@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState, useTransition } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type {
@@ -10,15 +11,19 @@ import type {
   RecombinationSeriesView,
   RecombinationStampName,
   RecombinationTargetRef,
+  SeriesRecombinationResult,
 } from "@/lib/series-recombination";
 import {
   chooseOneOfEach,
   collapsedChoice,
   composeTargetOf,
   composeTargets,
+  compositionConsequenceOf,
   compositionConsequences,
   compositionOutcome,
+  heldSeriesPicks,
   isLiveForRecombination,
+  planSeriesComposition,
   offersToChangeGiven,
   parseSeriesCriteria,
   SERIES_FILTER_PARAMS,
@@ -27,6 +32,7 @@ import {
   type ComposeTargets,
   type CompositionConsequence,
   type CompositionOfferChange,
+  type SeriesCompositionPlan,
 } from "@/lib/series-recombination-rules";
 import { formatItemNo } from "@/lib/item-number";
 import { OFFER_STATE_LABEL } from "@/lib/offer-rules";
@@ -41,6 +47,7 @@ import { PhotoThumb } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
 import { EntityNoChip } from "@/app/c/[collectionSlug]/shared/entity-no-chip";
 import {
   DialogActions,
+  DialogFooter,
   DialogPrimaryButton,
   DialogSecondaryButton,
   DialogShell,
@@ -57,7 +64,7 @@ import {
   SkeletonBlock,
   type CreatedInSittingEntry,
 } from "../lot-builder/lot-builder-chrome";
-import { useInvalidateOffers, useSeriesFromSingles } from "../use-offers-query";
+import { seriesFromSinglesQuery, useInvalidateOffers, useSeriesFromSingles } from "../use-offers-query";
 import { SpecialisedChecklistsToggle } from "@/app/c/[collectionSlug]/shared/specialised-checklists";
 import { NO_FACEBOOK_CHOICE } from "@/lib/facebook-post-rules";
 import { FacebookGroupSelect } from "../facebook-group-select";
@@ -97,6 +104,12 @@ import { useToast } from "@/app/toast-provider";
 // confirmation names the offer with a plain link, every setting stays — it is all in the address, and
 // the Facebook group is remembered — and the series are read again, so the copies just composed drop
 // out. The offers made since the screen was opened are listed above the series until it is left.
+//
+// **Compose all** (#3392) composes every listed series after one confirmation, each exactly as its own
+// card would with the defaults taken: the copies chosen on the card stay, the slots still open are
+// filled by *Choose one of each*, and the series goes where the card proposes. Each series is re-read
+// just before its commit, so one series taking a copy or changing an offer never leaves the next one
+// to be refused on a stale read; the picks are therefore held here, above the cards.
 
 /** The chosen copy's photo leading a slot's row, and a candidate's beside its line (#1266). */
 const CHOSEN_PHOTO = "4.5rem";
@@ -193,6 +206,12 @@ export function SeriesFromSinglesPanel({
   // the address, as on the Lot builder (#1680): a record of what this sitting did, not a question the
   // screen answers, and meant to go when the screen is left.
   const [created, setCreated] = useState<CreatedInSittingEntry[]>([]);
+  // Each card's own choices, by the series' key (#3392): held above the cards so *Compose all* takes
+  // the copies the collector already picked. A key that is no longer listed is simply never read.
+  const [chosenBySeries, setChosenBySeries] = useState<Record<string, Record<string, string>>>({});
+  // What *Compose all* was opened on (#3392), kept while it runs: each commit re-reads the series, so
+  // the list behind the dialog shrinks as it goes and the dialog must not follow it.
+  const [composingAll, setComposingAll] = useState<SeriesRecombinationResult | null>(null);
   const onComposed = (result: ComposeSeriesResult, checklistName: string) =>
     setCreated((prev) => [
       {
@@ -361,13 +380,21 @@ export function SeriesFromSinglesPanel({
           </Empty>
         ) : (
           <>
-            <span style={NOTE}>
-              {query.data.series.length === 1
-                ? "1 series"
-                : `${query.data.series.length} series`}{" "}
-              on {query.data.platformName} could be listed whole out of the singles there and the
-              copies not offered there yet.
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+              <span style={NOTE}>
+                {query.data.series.length === 1
+                  ? "1 series"
+                  : `${query.data.series.length} series`}{" "}
+                on {query.data.platformName} could be listed whole out of the singles there and the
+                copies not offered there yet.
+              </span>
+              <span style={{ flex: 1 }} />
+              {query.data.series.length > 1 ? (
+                <DialogPrimaryButton type="button" onClick={() => setComposingAll(query.data)}>
+                  <Icon name="newOffer" /> Compose all {query.data.series.length} series…
+                </DialogPrimaryButton>
+              ) : null}
+            </div>
             {query.data.series.map((series) => (
               <SeriesCard
                 key={series.key}
@@ -377,15 +404,34 @@ export function SeriesFromSinglesPanel({
                 platformId={platformId}
                 platformName={query.data.platformName}
                 criteriaQuery={criteriaQuery}
+                chosen={chosenBySeries[series.key] ?? NOTHING_CHOSEN}
+                setChosen={(update) =>
+                  setChosenBySeries((prev) => ({ ...prev, [series.key]: update(prev[series.key] ?? NOTHING_CHOSEN) }))
+                }
                 onComposed={(result) => onComposed(result, series.checklistName)}
               />
             ))}
           </>
         )}
       </div>
+      {composingAll ? (
+        <ComposeAllDialog
+          series={composingAll.series}
+          chosenBySeries={chosenBySeries}
+          collectionId={collectionId}
+          collectionSlug={collectionSlug}
+          platformId={platformId}
+          platformName={composingAll.platformName}
+          criteriaQuery={criteriaQuery}
+          onComposed={onComposed}
+          onClose={() => setComposingAll(null)}
+        />
+      ) : null}
     </div>
   );
 }
+
+const NOTHING_CHOSEN: Record<string, string> = {};
 
 function SeriesCard({
   series,
@@ -394,6 +440,8 @@ function SeriesCard({
   platformId,
   platformName,
   criteriaQuery,
+  chosen,
+  setChosen,
   onComposed,
 }: {
   series: RecombinationSeriesView;
@@ -402,10 +450,11 @@ function SeriesCard({
   platformId: string;
   platformName: string;
   criteriaQuery: string;
+  chosen: Record<string, string>;
+  setChosen: (update: (prev: Record<string, string>) => Record<string, string>) => void;
   onComposed: (result: ComposeSeriesResult) => void;
 }) {
   const cardId = useId();
-  const [chosen, setChosen] = useState<Record<string, string>>({});
   const [composing, setComposing] = useState(false);
   // Which groups of identical candidates are open, by slot and group (#1266). Collapsed by default:
   // the flood of identical lines is what collapsing exists to stop.
@@ -419,17 +468,7 @@ function SeriesCard({
     });
   // A slot with one copy is taken as is. A choice survives a refetch only while its copy is still
   // listed for the slot, so the card never composes out of a copy it no longer shows.
-  const picks = useMemo(() => {
-    const out: Record<string, string> = {};
-    for (const slot of series.slots) {
-      const only = slot.fillers.length === 1 ? slot.fillers[0].itemId : undefined;
-      const pick = chosen[slot.stamp.stampId];
-      const valid = slot.fillers.some((filler) => filler.itemId === pick) ? pick : undefined;
-      const itemId = only ?? valid;
-      if (itemId) out[slot.stamp.stampId] = itemId;
-    }
-    return out;
-  }, [series.slots, chosen]);
+  const picks = useMemo(() => heldSeriesPicks(series, chosen), [series, chosen]);
   const unchosen = series.slots.filter((slot) => !picks[slot.stamp.stampId]).length;
   // What the pick rules read of the slots (#1375): where each candidate comes from, and which offers
   // are live — the heading's figure and *Choose one of each* are one derivation over it.
@@ -940,6 +979,319 @@ function ComposeSeriesDialog({
       />
     </DialogShell>
   );
+}
+
+/** How one series fared under *Compose all* (#3392). */
+type ComposeAllStatus =
+  | { kind: "waiting" }
+  | { kind: "running" }
+  | { kind: "composed"; result: ComposeSeriesResult }
+  | { kind: "skipped"; message: string }
+  | { kind: "refused"; message: string };
+
+interface ComposeAllRow {
+  series: RecombinationSeriesView;
+  /** As the screen read it when the dialog opened; each commit plans again over a fresh read. */
+  plan: SeriesCompositionPlan | null;
+}
+
+/**
+ * Every listed series composed after one confirmation (#3392). The preview is each series planned the
+ * way its card would compose it with the defaults taken ({@link planSeriesComposition}); the commit
+ * then goes series by series, **re-reading the screen's series before each one** and planning it again
+ * over that read, so a copy or an offer an earlier series took never makes a later one refuse on what
+ * it showed. A series no longer listed by then is skipped and named; a refusal is named and the rest
+ * carry on — each commit is its own, as on its card.
+ */
+function ComposeAllDialog({
+  series,
+  chosenBySeries,
+  collectionId,
+  collectionSlug,
+  platformId,
+  platformName,
+  criteriaQuery,
+  onComposed,
+  onClose,
+}: {
+  series: readonly RecombinationSeriesView[];
+  chosenBySeries: Readonly<Record<string, Record<string, string>>>;
+  collectionId: string;
+  collectionSlug: string;
+  platformId: string;
+  platformName: string;
+  criteriaQuery: string;
+  onComposed: (result: ComposeSeriesResult, checklistName: string) => void;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const { invalidateAll } = useInvalidateOffers();
+  const { toast } = useToast();
+  // Planned once, on what the dialog opened over: the preview must not move under the cursor.
+  const [rows] = useState<ComposeAllRow[]>(() =>
+    series.map((one) => ({ series: one, plan: planSeriesComposition(one, chosenBySeries[one.key] ?? {}) }))
+  );
+  const [chosenAtOpen] = useState(chosenBySeries);
+  const [phase, setPhase] = useState<"review" | "running" | "done">("review");
+  const [statuses, setStatuses] = useState<Record<string, ComposeAllStatus>>({});
+  const setStatus = (key: string, status: ComposeAllStatus) => setStatuses((prev) => ({ ...prev, [key]: status }));
+
+  const facebook = useFacebookGroupChoice(collectionId, platformId);
+  const anyNew = rows.some((row) => row.plan && row.plan.target.offerId === null);
+  const asksGroup = anyNew && facebook.isFacebook;
+  const groupMissing = anyNew ? facebook.missing : null;
+
+  // The single offers changed, each counted once across the series, in the dialog's three notes.
+  const offerRefs = new Map<string, RecombinationOfferRef>();
+  for (const row of rows) {
+    for (const slot of row.series.slots) {
+      for (const filler of slot.fillers) for (const offer of filler.offers) offerRefs.set(offer.offerId, offer);
+    }
+  }
+  const byKind = new Map<string, Set<string>>();
+  for (const row of rows) {
+    for (const change of row.plan?.outcome ?? []) {
+      const kind = compositionConsequenceOf(change);
+      if (!kind) continue;
+      const ids = byKind.get(kind) ?? new Set<string>();
+      ids.add(change.offerId);
+      byKind.set(kind, ids);
+    }
+  }
+  const count = (kind: string) => byKind.get(kind)?.size ?? 0;
+  const offersWord = (n: number) => (n === 1 ? "1 offer" : `${n} offers`);
+  const notes: { tone: "warning" | "neutral"; text: string }[] = [];
+  if (count("live-emptied") > 0) {
+    notes.push({
+      tone: "warning",
+      text: `${offersWord(count("live-emptied"))} live on ${platformName} end up empty. They stay as they are and appear in Needs action: take each listing down on ${platformName}, then withdraw the offer.`,
+    });
+  }
+  if (count("live-kept") > 0) {
+    notes.push({
+      tone: "warning",
+      text: `${offersWord(count("live-kept"))} live on ${platformName} keep other sets and are flagged as changed: update each listing on ${platformName}.`,
+    });
+  }
+  if (count("withdrawn") > 0) {
+    notes.push({
+      tone: "neutral",
+      text: `${offersWord(count("withdrawn"))} not listed yet end up empty, so they are withdrawn.`,
+    });
+  }
+
+  const ready = rows.filter((row) => row.plan !== null);
+  const done = Object.values(statuses).filter((status) => status.kind !== "waiting" && status.kind !== "running").length;
+
+  async function run() {
+    setPhase("running");
+    const groupChoice = facebook.choice();
+    const { composeSeriesOfferAction } = await import("@/app/actions/offers");
+    let composed = 0;
+    let newOffers = 0;
+    for (const row of ready) {
+      const key = row.series.key;
+      setStatus(key, { kind: "running" });
+      try {
+        const fresh = await queryClient.fetchQuery({
+          ...seriesFromSinglesQuery(collectionId, platformId, criteriaQuery),
+          staleTime: 0,
+        });
+        const now = fresh.series.find((one) => one.key === key);
+        const plan = now ? planSeriesComposition(now, chosenAtOpen[key] ?? {}) : null;
+        if (!now || !plan) {
+          setStatus(key, {
+            kind: "skipped",
+            message: "No longer complete here — a series composed before it took a copy it needed, or its copies changed.",
+          });
+          continue;
+        }
+        const result = await composeSeriesOfferAction(
+          collectionId,
+          platformId,
+          now.checklistId,
+          now.combination,
+          criteriaQuery,
+          plan.picks,
+          plan.target,
+          plan.target.offerId ? NO_FACEBOOK_CHOICE : groupChoice
+        );
+        if (result.status !== "success") {
+          setStatus(key, { kind: "refused", message: result.message });
+          continue;
+        }
+        composed += 1;
+        if (result.addedToOfferNo === null) newOffers += 1;
+        setStatus(key, { kind: "composed", result });
+        onComposed(result, now.checklistName);
+      } catch {
+        setStatus(key, { kind: "refused", message: "Could not be composed. Try it again from its card." });
+      }
+    }
+    if (newOffers > 0) facebook.remember();
+    await invalidateAll(collectionId);
+    setPhase("done");
+    if (composed > 0) {
+      toast({ message: composed === 1 ? "1 series composed" : `${composed} series composed` });
+    }
+  }
+
+  const running = phase === "running";
+  return (
+    <DialogShell
+      title={`Compose all ${rows.length} series`}
+      onClose={running ? () => {} : onClose}
+      dismissable={!running}
+      maxWidth={FORM_DIALOG_COLUMNS_WIDTH}
+    >
+      <div style={COMPOSE_BODY}>
+        <span style={{ ...NOTE, flexShrink: 0 }}>
+          Each series is composed as its own card would compose it: the copies chosen on a card stay,
+          the rest are chosen as <em>Choose one of each</em> chooses them, and a series goes into the
+          offer that already lists it where there is one — otherwise into a new Preparing offer.
+        </span>
+        {phase === "review"
+          ? notes.map((note) => (
+              <div key={note.text} style={{ flexShrink: 0 }}>
+                <Callout tone={note.tone}>{note.text}</Callout>
+              </div>
+            ))
+          : null}
+        {asksGroup && phase === "review" ? (
+          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", flexShrink: 0 }}>
+            <span style={{ fontWeight: 600, color: "var(--color-text-secondary)" }}>Facebook group of the new offers</span>
+            <FacebookGroupSelect
+              ariaLabel="Facebook group the new offers are in"
+              groups={facebook.groups}
+              value={facebook.groupId}
+              onChange={facebook.choose}
+              style={{ ...FILTER_CONTROL_STYLE, cursor: "pointer" }}
+            />
+          </label>
+        ) : null}
+        <div style={OFFERS_TABLE_SCROLL}>
+          <table style={OFFERS_TABLE}>
+            <colgroup>
+              <col />
+              <col style={{ width: "5rem" }} />
+              <col style={{ width: "11rem" }} />
+              <col style={{ width: phase === "review" ? "10rem" : "16rem" }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th style={OFFERS_TH}>Series</th>
+                <th style={OFFERS_TH}>Copies</th>
+                <th style={OFFERS_TH}>Goes to</th>
+                <th style={OFFERS_TH}>{phase === "review" ? "Single offers changed" : "Outcome"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const target = row.plan?.target.offerId
+                  ? row.series.similar.offers.find((offer) => offer.offerId === row.plan!.target.offerId)
+                  : undefined;
+                const changed = row.plan?.outcome ?? [];
+                const live = changed.filter((change) => change.live).length;
+                return (
+                  <tr key={row.series.key}>
+                    <td style={OFFERS_TD}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
+                        <span style={{ color: "var(--color-text-primary)" }}>{row.series.checklistName}</span>
+                        {row.series.combinationLabels.map((label) => (
+                          <span key={label} style={ROW_CHIP}>
+                            {label}
+                          </span>
+                        ))}
+                      </span>
+                    </td>
+                    <td style={OFFERS_TD}>{row.series.slots.length}</td>
+                    <td style={OFFERS_TD}>
+                      {!row.plan ? (
+                        <span style={NOTE}>—</span>
+                      ) : target ? (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+                          Add to <EntityNoChip entity="offer" no={target.offerNo} prefix="o" />
+                          <OfferStateChip state={target.state} />
+                        </span>
+                      ) : (
+                        "New offer"
+                      )}
+                    </td>
+                    <td style={OFFERS_TD}>
+                      {phase === "review" ? (
+                        !row.plan ? (
+                          <span style={{ ...NOTE, color: "var(--color-warning)" }}>Cannot be planned; compose it from its card.</span>
+                        ) : changed.length === 0 ? (
+                          <span style={NOTE}>none</span>
+                        ) : (
+                          <span style={{ color: live > 0 ? "var(--color-warning)" : "var(--color-text-secondary)" }}>
+                            {changed.length}
+                            {live > 0 ? `, ${live} live` : ""}
+                          </span>
+                        )
+                      ) : (
+                        <ComposeAllOutcome
+                          status={statuses[row.series.key] ?? { kind: row.plan ? "waiting" : "skipped", message: "Not planned." }}
+                          collectionSlug={collectionSlug}
+                        />
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {phase === "done" ? (
+        <DialogFooter>
+          <DialogPrimaryButton type="button" onClick={onClose}>
+            Close
+          </DialogPrimaryButton>
+        </DialogFooter>
+      ) : (
+        <DialogActions
+          actionLabel={
+            running
+              ? `Composing ${Math.min(done + 1, ready.length)} of ${ready.length}…`
+              : `Compose ${ready.length} series`
+          }
+          onCancel={onClose}
+          onAction={run}
+          disabled={running || ready.length === 0 || (anyNew && facebook.loading) || groupMissing !== null}
+          cancelDisabled={running}
+          leading={
+            groupMissing && !running ? (
+              <span style={{ ...NOTE, color: "var(--color-warning)" }}>{groupMissing}</span>
+            ) : undefined
+          }
+        />
+      )}
+    </DialogShell>
+  );
+}
+
+function ComposeAllOutcome({ status, collectionSlug }: { status: ComposeAllStatus; collectionSlug: string }) {
+  switch (status.kind) {
+    case "waiting":
+      return <span style={NOTE}>Waiting</span>;
+    case "running":
+      return <span style={NOTE}>Composing…</span>;
+    case "composed":
+      return (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
+          <Icon name="check" size="xs" />
+          {status.result.addedToOfferNo !== null ? "Added to" : "Created"}
+          <Link href={`/c/${collectionSlug}/offers/${status.result.offerId}`} style={LINK}>
+            <EntityNoChip entity="offer" no={status.result.offerNo} prefix="o" />
+          </Link>
+        </span>
+      );
+    case "skipped":
+      return <span style={NOTE}>Skipped. {status.message}</span>;
+    case "refused":
+      return <span style={{ ...NOTE, color: "var(--color-warning)" }}>{status.message}</span>;
+  }
 }
 
 // The compose dialog's layout (#2472, from the mockup approved on 2026-11-09). The body is a column

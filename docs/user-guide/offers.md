@@ -2302,6 +2302,27 @@ is redrawn without it.
 **Created in this sitting**, above the series, lists the offers composed since you opened the
 screen, each with the series it took and a link to it. The list is cleared when you leave the screen.
 
+### Composing every series at once
+
+When more than one series is listed, **Compose all N series…** above the cards composes them all
+after one confirmation, instead of one dialog per card.
+
+- **Each series is composed as its own card would**, with every default taken: the copies you already
+  chose on a card stay; every place still open is filled the way **Choose one of each** fills it; and
+  the series goes into the offer that **already lists it** (the lowest-numbered one) where there is
+  one, otherwise into a **new Preparing offer**. To send a series somewhere else, compose it from its
+  card instead.
+- **The dialog** lists every series — its name and combination, how many copies, where it goes
+  (*New offer* or *Add to #N*), and how many single offers it changes, with how many of them are
+  live. What happens to those offers is said once above the table, counting each offer once: live
+  offers that end up empty, live offers that keep other sets, and offers never listed that are
+  withdrawn. On Facebook it asks once for the **Facebook group** of the new offers.
+- **Compose N series** then composes them **one after another**. Each series is **read again just
+  before it is composed**, so a copy or an offer an earlier series took never trips up a later one: a
+  series no longer complete by then is **skipped**, and one the app refuses is named with the reason;
+  either way the others carry on. The table shows the outcome of each — the offer it created or was
+  added to, as a link — and the offers appear under **Created in this sitting**.
+
 ## Listing — preparing, readying and posting offers
 
 After a bulk generation leaves dozens of offers in **Preparing**, getting them live — open an offer,

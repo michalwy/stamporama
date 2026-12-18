@@ -863,3 +863,117 @@ export function parseComposeTargetPlan(value: unknown): ComposeTargetPlan | null
   }
   return { offerId, matches: parsed };
 }
+
+// Composing every series at once (#3392) ---------------------------------------------------------
+
+/** A series card as planning reads it: its slots' candidates and the similar offers it could join. */
+export interface PlannableSeries {
+  slots: readonly {
+    stamp: { stampId: string };
+    fillers: readonly {
+      itemId: string;
+      itemNo: number;
+      offers: readonly { offerId: string; state: OfferState; setCount: number }[];
+      collision: CollisionCopy;
+    }[];
+  }[];
+  similar: { offers: readonly ComposeTargetOffer[]; members: readonly OfferMemberCopy[] };
+}
+
+/**
+ * The picks a card holds (#1211): a slot with one candidate takes it, and a choice counts only while
+ * its copy is still a candidate of its slot — so a card never composes out of a copy it no longer shows.
+ */
+export function heldSeriesPicks(series: PlannableSeries, chosen: PartialSeriesPicks): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const slot of series.slots) {
+    const only = slot.fillers.length === 1 ? slot.fillers[0].itemId : undefined;
+    const pick = chosen[slot.stamp.stampId];
+    const valid = slot.fillers.some((filler) => filler.itemId === pick) ? pick : undefined;
+    const itemId = only ?? valid;
+    if (itemId) out[slot.stamp.stampId] = itemId;
+  }
+  return out;
+}
+
+/** What composing one series without its own dialog does: the copies, where they go, and the single
+ *  offers it changes. */
+export interface SeriesCompositionPlan {
+  /** Every slot named, as the commit wants them. */
+  picks: Record<string, string>;
+  /** Where the series goes — the card's proposal — and every match as read, for the commit's check. */
+  target: ComposeTargetPlan;
+  /** Matches in active bidding, which never receive a set (#334). */
+  biddingMatches: string[];
+  outcome: CompositionOfferChange[];
+}
+
+/**
+ * One series planned the way its card would compose it **with every default taken** (#3392): the
+ * collector's picks stay, every slot still open is filled by {@link chooseOneOfEach}, and the series
+ * goes where the card proposes — the lowest-numbered similar offer, else a new one
+ * ({@link composeTargetOf}). Null when a slot has no candidate at all, which a listed series never has.
+ */
+export function planSeriesComposition(
+  series: PlannableSeries,
+  chosen: PartialSeriesPicks
+): SeriesCompositionPlan | null {
+  if (series.slots.some((slot) => slot.fillers.length === 0)) return null;
+  const offers = new Map<string, { state: OfferState; setCount: number }>();
+  for (const slot of series.slots) {
+    for (const filler of slot.fillers) {
+      for (const offer of filler.offers) offers.set(offer.offerId, { state: offer.state, setCount: offer.setCount });
+    }
+  }
+  const isLive = (offerId: string) => {
+    const offer = offers.get(offerId);
+    return offer !== undefined && isLiveForRecombination(offer.state);
+  };
+  const pickable: PickableSlot[] = series.slots.map((slot) => ({
+    stampId: slot.stamp.stampId,
+    copies: slot.fillers.map((filler) => ({
+      itemId: filler.itemId,
+      itemNo: filler.itemNo,
+      offerIds: filler.offers.map((offer) => offer.offerId),
+    })),
+  }));
+  const held = heldSeriesPicks(series, chosen);
+  const picks = { ...held, ...chooseOneOfEach(pickable, held, isLive) };
+  const fillers = series.slots.flatMap((slot) => {
+    const filler = slot.fillers.find((f) => f.itemId === picks[slot.stamp.stampId]);
+    return filler ? [filler] : [];
+  });
+  if (fillers.length !== series.slots.length) return null;
+  const similar = new Map(series.similar.offers.map((offer) => [offer.offerId, offer]));
+  const targets = composeTargets(
+    fillers.map((filler) => filler.collision),
+    series.similar.members,
+    similar
+  );
+  const offerId = composeTargetOf(targets, undefined);
+  return {
+    picks,
+    target: {
+      offerId,
+      matches: targets.matches.flatMap((id) => {
+        const offer = similar.get(id);
+        return offer
+          ? [
+              {
+                offerId: offer.offerId,
+                offerNo: offer.offerNo,
+                state: offer.state,
+                inActiveBidding: offer.inActiveBidding,
+                setCount: offer.setCount,
+              },
+            ]
+          : [];
+      }),
+    },
+    biddingMatches: targets.biddingMatches,
+    outcome: compositionOutcome(
+      fillers.map((filler) => ({ offerIds: filler.offers.map((offer) => offer.offerId) })),
+      offers
+    ),
+  };
+}

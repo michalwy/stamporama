@@ -25,11 +25,14 @@ import {
   parseComposeTargetPlan,
   parseSeriesCombination,
   parseSeriesCriteria,
+  planSeriesComposition,
+  heldSeriesPicks,
   seriesCriteriaParams,
   singlyOfferedCopies,
   type ComposeTargetOffer,
   type PickableCopy,
   type PickableSlot,
+  type PlannableSeries,
   type RecombinationCopy,
   type RecombinationOfferSet,
   type RecombinationSlot,
@@ -766,5 +769,88 @@ describe("where a composed series goes (#1369)", () => {
     assert.equal(parseComposeTargetPlan(undefined), null);
     assert.equal(parseComposeTargetPlan({ offerId: 3, matches: [] }), null);
     assert.equal(parseComposeTargetPlan({ offerId: null, matches: [{ ...ref("o3", 3), state: "gone" }] }), null);
+  });
+});
+
+// Compose all (#3392): each series planned as its card would compose it with the defaults taken.
+describe("planSeriesComposition", () => {
+  type Filler = PlannableSeries["slots"][number]["fillers"][number];
+  const filler = (
+    itemId: string,
+    itemNo: number,
+    stampId: string,
+    offers: { offerId: string; state?: OfferState; setCount?: number }[] = []
+  ): Filler => ({
+    itemId,
+    itemNo,
+    offers: offers.map((o) => ({ offerId: o.offerId, state: o.state ?? "preparing", setCount: o.setCount ?? 1 })),
+    collision: { itemId, stampId, conditionId: "mnh" },
+  });
+  const series = (
+    slots: [string, Filler[]][],
+    similar: PlannableSeries["similar"] = { offers: [], members: [] }
+  ): PlannableSeries => ({
+    slots: slots.map(([stampId, fillers]) => ({ stamp: { stampId }, fillers })),
+    similar,
+  });
+
+  it("keeps the card's picks and fills the open slots as Choose one of each does", () => {
+    const s = series([
+      ["s1", [filler("a", 1, "s1", [{ offerId: "o1" }]), filler("b", 2, "s1", [{ offerId: "o2" }])]],
+      ["s2", [filler("c", 3, "s2"), filler("d", 4, "s2", [{ offerId: "o3" }])]],
+      ["s3", [filler("e", 5, "s3", [{ offerId: "o4" }])]],
+    ]);
+    const plan = planSeriesComposition(s, { s1: "b" });
+    assert.deepEqual(plan?.picks, { s1: "b", s2: "c", s3: "e" });
+    assert.equal(plan?.target.offerId, null, "no similar offer: a new offer");
+    assert.deepEqual(
+      plan?.outcome.map((change) => [change.offerId, change.withdrawn]),
+      [
+        ["o2", true],
+        ["o4", true],
+      ]
+    );
+  });
+
+  it("ignores a card's pick that is no longer a candidate", () => {
+    const s = series([["s1", [filler("a", 1, "s1"), filler("b", 2, "s1")]]]);
+    assert.deepEqual(heldSeriesPicks(s, { s1: "gone" }), {});
+    assert.deepEqual(planSeriesComposition(s, { s1: "gone" })?.picks, { s1: "a" });
+  });
+
+  it("goes into the lowest-numbered similar offer, as the card proposes", () => {
+    const similarOffer = (offerId: string, offerNo: number): ComposeTargetOffer => ({
+      offerId,
+      offerNo,
+      state: "active",
+      inActiveBidding: false,
+      setCount: 2,
+    });
+    const s = series([["s1", [filler("a", 1, "s1")]], ["s2", [filler("b", 2, "s2")]]], {
+      offers: [similarOffer("o9", 9), similarOffer("o5", 5)],
+      members: ["o9", "o5"].flatMap((offerId) => [
+        { offerId, offerSetId: `${offerId}-set`, itemId: `${offerId}-x`, stampId: "s1", conditionId: "mnh" },
+        { offerId, offerSetId: `${offerId}-set`, itemId: `${offerId}-y`, stampId: "s2", conditionId: "mnh" },
+      ]),
+    });
+    const plan = planSeriesComposition(s, {});
+    assert.equal(plan?.target.offerId, "o5");
+    assert.deepEqual(
+      plan?.target.matches.map((offer) => [offer.offerId, offer.setCount]),
+      [
+        ["o5", 2],
+        ["o9", 2],
+      ]
+    );
+  });
+
+  it("keeps a live single offer live when it empties", () => {
+    const s = series([["s1", [filler("a", 1, "s1", [{ offerId: "o1", state: "active" }])]]]);
+    const change = planSeriesComposition(s, {})?.outcome[0];
+    assert.deepEqual([change?.live, change?.emptied, change?.withdrawn], [true, true, false]);
+  });
+
+  it("plans nothing for a slot with no candidate", () => {
+    assert.equal(planSeriesComposition(series([["s1", []]]), {}), null);
   });
 });
