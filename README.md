@@ -18,7 +18,7 @@ Stamporama helps you manage your stamp collection, track trades and purchases, h
 Install Docker, then run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/michalwy/stamporama/latest/scripts/install.sh | bash
+curl -fsSL "https://raw.githubusercontent.com/michalwy/stamporama/$(curl -fsSIL -o /dev/null -w '%{url_effective}' https://github.com/michalwy/stamporama/releases/latest | sed 's|.*/||')/scripts/install.sh" | bash
 ```
 
 The installer downloads the compose files, walks you through environment configuration, and starts the stack. Stamporama will be available on port 3000.
@@ -28,7 +28,7 @@ To manage the running stack:
 ```sh
 cd ~/stamporama
 docker compose ps
-curl -fsSL https://raw.githubusercontent.com/michalwy/stamporama/latest/scripts/update.sh | bash   # update (see Updating below)
+curl -fsSL "https://raw.githubusercontent.com/michalwy/stamporama/$(curl -fsSIL -o /dev/null -w '%{url_effective}' https://github.com/michalwy/stamporama/releases/latest | sed 's|.*/||')/scripts/update.sh" | bash   # update (see Updating below)
 docker compose down                                                                                   # stop
 ```
 
@@ -102,7 +102,7 @@ schedule. Keep a copy of the script in the installation directory for that:
 
 ```sh
 cd ~/stamporama
-curl -fsSL https://raw.githubusercontent.com/michalwy/stamporama/latest/scripts/update.sh -o update.sh
+curl -fsSL "https://raw.githubusercontent.com/michalwy/stamporama/$(curl -fsSIL -o /dev/null -w '%{url_effective}' https://github.com/michalwy/stamporama/releases/latest | sed 's|.*/||')/scripts/update.sh" -o update.sh
 ```
 
 then either a **cron** line (`crontab -e`, as a user who may run `docker`) — every night at 04:00:
