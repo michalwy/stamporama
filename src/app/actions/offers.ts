@@ -104,6 +104,12 @@ import {
   parseSeriesCriteria,
 } from "@/lib/series-recombination-rules";
 import { commitOfferGeneration, type OfferGeneratorResult } from "@/lib/offer-generator";
+import {
+  clearGenerationProgress,
+  generationProgressKey,
+  isGenerationRunId,
+  reportGenerationProgress,
+} from "@/lib/offer-generation-progress";
 import { parseGeneratorRequest, parsePlanFingerprint } from "@/lib/offer-generator-rules";
 import { readItemFilters } from "@/app/api/collections/[collectionId]/items/item-filters";
 import { readIncludeSpecialised, withCompletenessSwitch } from "@/lib/specialised-checklists-preference";
@@ -373,7 +379,9 @@ export type GenerateOffersActionState =
 export async function generateOffersAction(
   collectionId: string,
   query: string,
-  shown: unknown
+  shown: unknown,
+  /** The dialog's id for this pass (#3394): its progress is kept under it while the pass runs. */
+  runId?: unknown
 ): Promise<GenerateOffersActionState> {
   const session = await getSession();
   const request = parseGeneratorRequest(new URLSearchParams(query));
@@ -381,6 +389,7 @@ export async function generateOffersAction(
   if (!request || !expected) {
     return { status: "error", message: "The preview could not be read. Close it and generate again." };
   }
+  const progressKey = isGenerationRunId(runId) ? generationProgressKey(session.user.id, collectionId, runId) : null;
   try {
     const result = await commitOfferGeneration(
       session.user.id,
@@ -393,11 +402,14 @@ export async function generateOffersAction(
         ),
       },
       expected,
-      await readIncludeSpecialised(collectionId)
+      await readIncludeSpecialised(collectionId),
+      progressKey ? (report) => reportGenerationProgress(progressKey, report) : undefined
     );
     return { status: "success", ...result };
   } catch (e) {
     return fail(e, "Failed to generate the offers. Please try again.");
+  } finally {
+    if (progressKey) clearGenerationProgress(progressKey);
   }
 }
 

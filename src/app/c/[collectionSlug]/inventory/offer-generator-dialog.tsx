@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import type { GeneratorCombinationPart, GeneratorLineView, GeneratorOfferRef } from "@/lib/offer-generator";
 import {
   GENERATOR_MODES,
@@ -27,6 +27,8 @@ import { OFFER_STATE_LABEL } from "@/lib/offer-rules";
 import type { FacebookCreateChoice } from "@/lib/facebook-post-rules";
 import { suggestGeneratorPostTitle } from "@/lib/generator-post-title";
 import { formatEntityNo } from "@/lib/quick-jump";
+import { generationProgressLine, type GenerationProgressView } from "@/lib/offer-generation-progress-rules";
+import { IndeterminateBar, ProgressBar } from "@/app/progress-bar";
 import { DIALOG_MAX_HEIGHT, DIALOG_MAX_WIDTH, DialogActions, DialogBody, DialogShell } from "@/app/dialog-shell";
 import { formControl } from "@/app/control-style";
 import { Icon } from "@/app/icons";
@@ -348,6 +350,10 @@ export function OfferGeneratorDialog({
   const intoProposal = direct && openProposals.some((p) => p.proposalId === proposalId) ? proposalId : "";
   const [error, setError] = useState<string | undefined>();
   const [isPending, startTransition] = useTransition();
+  // The confirmed pass being written (#3394): its id, and how far the server says it has got.
+  const [runId, setRunId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<GenerationProgressView | null>(null);
+  useGenerationProgress(collectionId, isPending ? runId : null, setProgress);
   const vendorMaps = useAreaVendorMaps(areas, collectionId);
 
   const request = useMemo(
@@ -491,9 +497,15 @@ export function OfferGeneratorDialog({
         : {}),
       ...(intoProposal ? { proposalId: intoProposal } : {}),
     }).toString();
+    const run =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    setRunId(run);
+    setProgress(null);
     startTransition(async () => {
       const { generateOffersAction } = await import("@/app/actions/offers");
-      const result = await generateOffersAction(collectionId, commitQuery, shown);
+      const result = await generateOffersAction(collectionId, commitQuery, shown, run);
       if (result.status === "success") {
         if (direct) proposalChoice.remember(intoProposal);
         onDone({
@@ -756,6 +768,7 @@ export function OfferGeneratorDialog({
         </div>
       </DialogBody>
       <DialogActions
+        leading={isPending ? <GenerationProgress progress={progress} /> : undefined}
         actionLabel={isPending ? "Generating…" : actionLabel}
         disabled={!canConfirm}
         cancelDisabled={isPending}
@@ -764,6 +777,61 @@ export function OfferGeneratorDialog({
         onAction={confirm}
       />
     </DialogShell>
+  );
+}
+
+/** How often the dialog asks how far the pass has got. */
+const PROGRESS_POLL_MS = 750;
+
+/**
+ * Follow a confirmed pass on the server while it runs (#3394): ask every {@link PROGRESS_POLL_MS}
+ * how far it has got, and put the count in the tab's title, so a long pass can be followed from
+ * another tab. A failed read keeps the last answer; the pass's own result is what ends it.
+ */
+function useGenerationProgress(
+  collectionId: string,
+  runId: string | null,
+  onProgress: (progress: GenerationProgressView | null) => void
+) {
+  useEffect(() => {
+    if (!runId) return;
+    let stopped = false;
+    const title = document.title;
+    const ask = async () => {
+      try {
+        const res = await fetch(`/api/collections/${collectionId}/offers/generator/progress?run=${runId}`, {
+          cache: "no-store",
+        });
+        if (!res.ok || stopped) return;
+        const { progress } = (await res.json()) as { progress: GenerationProgressView | null };
+        if (stopped || !progress) return;
+        onProgress(progress);
+        // Its progress first, where a narrow tab still shows it (as `runProgressTitle` does).
+        if (progress.fraction !== null) {
+          document.title = `(${Math.floor(progress.fraction * 100)}%) Generating offers · ${title}`;
+        }
+      } catch {
+        // The next ask may answer; the bar keeps what it last showed.
+      }
+    };
+    void ask();
+    const timer = window.setInterval(() => void ask(), PROGRESS_POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.title = title;
+    };
+  }, [collectionId, runId, onProgress]);
+}
+
+/** The bar and its line in the footer while a pass is written (#3394). */
+function GenerationProgress({ progress }: { progress: GenerationProgressView | null }) {
+  const fraction = progress?.fraction ?? null;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", minWidth: "24rem" }} aria-live="polite">
+      {fraction === null ? <IndeterminateBar /> : <ProgressBar fraction={fraction} />}
+      <span style={{ ...HINT, fontSize: "0.8125rem" }}>{generationProgressLine(progress)}</span>
+    </div>
   );
 }
 
