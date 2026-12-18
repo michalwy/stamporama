@@ -540,3 +540,37 @@ export function parseStoredSortMode(raw: string | null): StoredSortMode {
     return { order: "card", session: EMPTY_SORT_SESSION, log: [] };
   }
 }
+
+/** One ref Sort mode's start question offers (#3387): the strip and how many copies it holds. */
+export interface SortStartRef {
+  ref: string;
+  count: number;
+}
+
+/** What Sort mode's start question offers for a location (#3387, the owner, 2026-12-18): the
+ *  **next** strip (the location's first free ref) and the **last** one (the strip its counter is
+ *  at), each only where the location has one, and which is picked by default — the next strip, the
+ *  answer to storing onto the previous strip by mistake; the last one when there is no next; else
+ *  a ref typed by hand. Pure: the caller hands in the location's ref usage. */
+export function sortStartChoices(usage: {
+  refs: readonly { ref: string; count: number }[];
+  highest: string | null;
+  suggestion: string | null;
+}): {
+  next: SortStartRef | null;
+  last: SortStartRef | null;
+  initial: "next" | "last" | "other";
+} {
+  const countOf = (ref: string) => {
+    const lower = ref.trim().toLocaleLowerCase();
+    return usage.refs.find((r) => r.ref.trim().toLocaleLowerCase() === lower)?.count ?? 0;
+  };
+  const highest = usage.highest?.trim() || null;
+  const suggestion = usage.suggestion?.trim() || null;
+  const last = highest ? { ref: highest, count: countOf(highest) } : null;
+  const next =
+    suggestion && suggestion.toLocaleLowerCase() !== highest?.toLocaleLowerCase()
+      ? { ref: suggestion, count: countOf(suggestion) }
+      : null;
+  return { next, last, initial: next ? "next" : last ? "last" : "other" };
+}

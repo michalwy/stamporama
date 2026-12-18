@@ -17,6 +17,7 @@ import {
   takeSortId,
   tilePlace,
   unpileSortId,
+  sortStartChoices,
   type SortCard,
   type SortQueueEntry,
 } from "../../src/lib/sort-mode";
@@ -395,5 +396,40 @@ describe("summarizeSortLog (#3026)", () => {
         ["BOX", [["A1", ["a"]]]],
       ],
     );
+  });
+});
+
+describe("sortStartChoices (#3387)", () => {
+  it("offers the next strip by default and the last one with its count", () => {
+    const c = sortStartChoices({
+      refs: [
+        { ref: "S2-8-4", count: 20 },
+        { ref: "S2-8-5", count: 12 },
+      ],
+      highest: "S2-8-5",
+      suggestion: "S2-8-6",
+    });
+    assert.deepEqual(c, {
+      next: { ref: "S2-8-6", count: 0 },
+      last: { ref: "S2-8-5", count: 12 },
+      initial: "next",
+    });
+  });
+
+  it("falls back to the last strip when there is no next one", () => {
+    const c = sortStartChoices({ refs: [{ ref: "7", count: 3 }], highest: "7", suggestion: null });
+    assert.equal(c.next, null);
+    assert.equal(c.initial, "last");
+  });
+
+  it("does not offer the same strip twice", () => {
+    const c = sortStartChoices({ refs: [], highest: "a1", suggestion: "A1" });
+    assert.equal(c.next, null);
+    assert.deepEqual(c.last, { ref: "a1", count: 0 });
+  });
+
+  it("asks for a typed ref when the location uses none", () => {
+    const c = sortStartChoices({ refs: [], highest: null, suggestion: null });
+    assert.deepEqual(c, { next: null, last: null, initial: "other" });
   });
 });

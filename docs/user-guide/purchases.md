@@ -3455,6 +3455,12 @@ across every lot, under the filters you have on: narrow with **Kept for** first 
 then *For sale*), and with **Lot state** if you like. When *Still needs: to sort* is on, the button
 says how many copies the round holds.
 
+First it asks **where you start sorting**: the location (the last one you used is already chosen)
+and the ref — the **next strip** (chosen unless you pick otherwise), **continue the last strip**
+(with how many copies are already on it), or another ref you type. Press **Start** (or Enter); what
+you chose fills *Putting on*, where you can still change it. **Close Sort mode** leaves without
+starting.
+
 The window has three columns:
 
 - **The copy** — its front photo as large as the window allows, with **Back** when it has one.
