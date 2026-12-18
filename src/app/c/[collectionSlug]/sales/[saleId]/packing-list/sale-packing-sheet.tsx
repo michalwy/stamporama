@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
+import { formatItemNo } from "@/lib/item-number";
 import {
   FREE_EXTRAS_KEY,
-  packingSameRefSpots,
+  packingLookAlikeLines,
   parsePackingRowOrder,
   sortPackingList,
   type PackingFormatSummary,
@@ -142,8 +143,8 @@ export function SalePackingSheet({
 
   const source = set ? bySet : shelf ? byLocation : undivided;
   const list = useMemo(() => sortPackingList(source, sortBy), [source, sortBy]);
-  // The same spots whatever the division, so read off the one sheet every mode has (#3368).
-  const crowded = useMemo(() => packingSameRefSpots(undivided), [undivided]);
+  // The same lines whatever the division, so read off the one sheet every mode has (#3383).
+  const crowded = useMemo(() => packingLookAlikeLines(undivided), [undivided]);
 
   const optionRows = [
     {
@@ -153,7 +154,7 @@ export function SalePackingSheet({
           <Segmented inline value={groupBy} onChange={setGroupBy} options={GROUP_BY_OPTIONS} />
           <SheetHint>
             {flat
-              ? "Sets follow one another, a heavier line between them; free extras come last."
+              ? "Sets follow one another, a grey line between them; free extras come last."
               : "Free extras always print as their own section at the end."}
           </SheetHint>
         </>
@@ -192,7 +193,7 @@ export function SalePackingSheet({
       headings={!flat}
       sameRefWarning
       notice={{
-        content: crowded.length > 0 ? <SameRefNotice spots={crowded} /> : null,
+        content: crowded.length > 0 ? <SameRefNotice lines={crowded} /> : null,
         label: "Same-ref check",
         key: SAME_REF_NOTICE_KEY,
       }}
@@ -210,11 +211,11 @@ function SheetHint({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * The spots that hold more than one stamp to pack (#3368), boxed above the first division: each spot,
- * the catalogue numbers to tell apart there, and how many copies come off it. Black and white only —
- * a heavy border and a drawn sign — so it reads the same on paper.
+ * The lines whose spot also holds other copies of their stamp (#3383), boxed above the first
+ * division: the spot, the stamp, the copy to pack and the copies to leave there. Black and white only
+ * — a heavy border and a drawn sign — so it reads the same on paper.
  */
-function SameRefNotice({ spots }: { spots: ReturnType<typeof packingSameRefSpots> }) {
+function SameRefNotice({ lines }: { lines: ReturnType<typeof packingLookAlikeLines> }) {
   const cell: React.CSSProperties = { ...TD, padding: "0.2rem 0.5rem" };
   return (
     <section
@@ -238,18 +239,29 @@ function SameRefNotice({ spots }: { spots: ReturnType<typeof packingSameRefSpots
           margin: 0,
         }}
       >
-        <Icon name="warning" size="sm" /> More than one stamp on one ref — check each before packing
+        <Icon name="warning" size="sm" /> Same stamp twice on one ref — pack the right copy
       </h2>
       <table style={{ borderCollapse: "collapse" }}>
+        <thead>
+          <tr>
+            <th style={{ ...TH, borderBottom: "none" }}>Ref</th>
+            <th style={{ ...TH, borderBottom: "none" }}>Stamp</th>
+            <th style={{ ...TH, borderBottom: "none" }}>Pack</th>
+            <th style={{ ...TH, borderBottom: "none" }}>Leave</th>
+          </tr>
+        </thead>
         <tbody>
-          {spots.map((spot) => (
-            <tr key={`${spot.location ?? ""}|${spot.ref}`}>
+          {lines.map((line) => (
+            <tr key={line.itemNo}>
               <td style={{ ...cell, fontWeight: 700, whiteSpace: "nowrap" }}>
-                {spot.location ? `${spot.location} · ${spot.ref}` : spot.ref}
+                {line.location ? `${line.location} · ${line.ref}` : line.ref}
               </td>
-              <td style={cell}>{spot.catalogs.join(", ")}</td>
-              <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-                {spot.copies} {spot.copies === 1 ? "copy" : "copies"}
+              <td style={cell}>{line.catalog}</td>
+              <td style={{ ...cell, fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                {formatItemNo(line.itemNo)}
+              </td>
+              <td style={{ ...cell, fontVariantNumeric: "tabular-nums" }}>
+                {line.lookAlikes.map(formatItemNo).join(", ")}
               </td>
             </tr>
           ))}

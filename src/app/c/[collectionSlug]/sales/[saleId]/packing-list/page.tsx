@@ -6,6 +6,7 @@ import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { getSaleDetail, listSaleCopies } from "@/lib/sales/sale-core";
+import { packingLookAlikes } from "@/lib/sales/packing-look-alikes";
 import { getCollectionAreas } from "@/lib/areas";
 import { getLocations } from "@/lib/locations";
 import { getStampFormats } from "@/lib/stamp-formats";
@@ -77,7 +78,7 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
   const sale = await getSaleDetail(session.user.id, saleId);
   if (!sale || sale.collectionId !== collection.id) notFound();
 
-  const [areas, issuePrefixes, locations, copies, issueFormats, formats] = await Promise.all([
+  const [areas, issuePrefixes, locations, saleCopies, issueFormats, formats] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     loadIssuePrefixMap(collection.id),
     getLocations(session.user.id, collection.id),
@@ -87,6 +88,9 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
   ]);
 
   const maps = buildAreaVendorMaps(areas, issuePrefixes);
+  // Other copies of the same stamp left on a copy's ref (#3383): the pieces not to pull by mistake.
+  const lookAlikes = await packingLookAlikes(collection.id, saleCopies);
+  const copies = saleCopies.map((c) => ({ ...c, lookAlikes: lookAlikes.get(c.id) ?? [] }));
   // The free extras (#2408) are a section of their own on every division (#2838), printed last.
   const list = buildPackingList(copies, areas, locations, maps, { locationLabel: "code", freeExtrasApart: true });
   const undivided = buildPackingList(copies, areas, locations, maps, {

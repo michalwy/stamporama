@@ -188,6 +188,10 @@ export interface PackingCopy {
   issuedYear?: number | null;
   issuedMonth?: number | null;
   issuedDay?: number | null;
+  /** The other copies of the same stamp (variants included) filed on this copy's location and ref
+   *  and not on the sheet (#3383), by copy number — what the packer could pull by mistake. Absent or
+   *  empty: none. Read on a sale's sheet only. */
+  lookAlikes?: readonly number[];
 }
 
 export interface PackingListRow {
@@ -239,10 +243,9 @@ export interface PackingListRow {
   line: PackingLine | null;
   /** The stamp's issue date, year then month then day, each null where unknown (#2838). */
   issued: { year: number | null; month: number | null; day: number | null };
-  /** How many **distinct stamps** of the whole sheet share this copy's location and ref (#3368) —
-   *  variants count apart, more copies of one stamp do not. Above 1 the packer must check which piece
-   *  to pull; 0 for a copy with no ref, which names no spot to share. */
-  sameRefStamps: number;
+  /** The other copies of the same stamp on this copy's location and ref (#3383), by copy number —
+   *  any at all and the packer must check that this copy, and not one of those, is pulled. */
+  lookAlikes: readonly number[];
 }
 
 /** One printed division of the sheet, with what it holds tallied. */
@@ -393,7 +396,6 @@ export function buildPackingList(
 
   const buckets = new Map<string, Bucket>();
   let currency: string | null = null;
-  const sameRef = sameRefStampCounts(copies);
 
   for (const copy of copies) {
     const locationPath = buildLocationPath(locations, copy.locationId);
@@ -457,7 +459,7 @@ export function buildPackingList(
         month: copy.issuedMonth ?? null,
         day: copy.issuedDay ?? null,
       },
-      sameRefStamps: sameRef.get(packingRefKey(copy) ?? "") ?? 0,
+      lookAlikes: copy.lookAlikes ?? [],
     });
   }
 
@@ -509,51 +511,34 @@ export function buildPackingList(
 
 /** The spot a copy is pulled from — its location and its ref — or null for a copy with no ref, which
  *  names no spot a second stamp could share (#3368). Refs compare trimmed, as they are read. */
-function packingRefKey(copy: Pick<PackingCopy, "locationId" | "locationRef">): string | null {
-  const ref = copy.locationRef?.trim();
-  return ref ? `${copy.locationId ?? ""}\u0000${ref}` : null;
-}
-
-/** Distinct stamps per spot over every copy of the sheet (#3368), the free extras included — they are
- *  pulled off the same shelves. */
-function sameRefStampCounts(copies: readonly Pick<PackingCopy, "locationId" | "locationRef" | "stampId">[]) {
-  const stamps = new Map<string, Set<string>>();
-  for (const copy of copies) {
-    const key = packingRefKey(copy);
-    if (!key) continue;
-    let set = stamps.get(key);
-    if (!set) stamps.set(key, (set = new Set()));
-    set.add(copy.stampId);
-  }
-  return new Map([...stamps].map(([key, set]) => [key, set.size]));
-}
-
-/** One spot on a sheet that holds more than one stamp to pack (#3368). */
-export interface PackingSameRefSpot {
+/** One line of a sheet whose spot also holds other copies of its stamp (#3383). */
+export interface PackingLookAlikeLine {
   /** The location as the sheet prints it (its code on a sale's sheet), or null when unfiled. */
   location: string | null;
   ref: string;
-  /** The distinct stamps' catalogue numbers, as their lines print them, in sheet order. */
-  catalogs: string[];
-  copies: number;
+  /** The stamp's catalogue number, as its line prints it. */
+  catalog: string;
+  /** The copy to pack. */
+  itemNo: number;
+  /** The copies of the same stamp to leave in the spot. */
+  lookAlikes: readonly number[];
 }
 
 /**
- * The spots of a sheet that hold more than one stamp to pack (#3368), for the warning box over it: in
- * the order the sheet first reaches them, each with the catalogue numbers of its stamps.
+ * The lines of a sheet whose spot also holds other copies of their stamp (#3383), for the warning
+ * box over it, in sheet order: where, which stamp, the copy to pack and the copies to leave.
  */
-export function packingSameRefSpots(list: PackingListData): PackingSameRefSpot[] {
-  const spots = new Map<string, PackingSameRefSpot>();
-  for (const row of list.groups.flatMap((g) => g.rows)) {
-    if (row.sameRefStamps < 2 || !row.locationRef) continue;
-    const ref = row.locationRef.trim();
-    const key = `${row.locationPath ?? ""}\u0000${ref}`;
-    let spot = spots.get(key);
-    if (!spot) spots.set(key, (spot = { location: row.location, ref, catalogs: [], copies: 0 }));
-    spot.copies += 1;
-    if (!spot.catalogs.includes(row.catalog)) spot.catalogs.push(row.catalog);
-  }
-  return [...spots.values()];
+export function packingLookAlikeLines(list: PackingListData): PackingLookAlikeLine[] {
+  return list.groups
+    .flatMap((g) => g.rows)
+    .filter((row) => row.lookAlikes.length > 0 && row.locationRef?.trim())
+    .map((row) => ({
+      location: row.location,
+      ref: row.locationRef!.trim(),
+      catalog: row.catalog,
+      itemNo: row.itemNo,
+      lookAlikes: row.lookAlikes,
+    }));
 }
 
 /**
