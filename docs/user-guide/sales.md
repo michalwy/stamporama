@@ -1059,7 +1059,7 @@ the sheet into **one section per sold set** instead:
 A set's heading and its own column header take room, and a parcel of many small sets prints pages of
 them. **Group by → Set, no headings** keeps the copies in exactly the order of the sheet by set — each
 set's copies together, the sets in the sale's order — but in **one table under one column header**:
-a **thick line** opens each set after the first, and nothing else is printed between them. The set's
+a **darker grey line** opens each set after the first, and nothing else is printed between them. The set's
 title, numbers and price are not printed; the **Offer no.** column, if you keep it on, says which
 listing a line came from. **Location** and **Ref** stay on, as on the sheet by set, and the free
 extras are the last block.
@@ -1071,7 +1071,7 @@ sheet warns you to check which piece you pull. A stamp's [variant](collections.m
 different stamp; several copies of the same stamp on one ref do not, since any of them is the right
 one to pack. Every line of such a spot is marked, whatever the grouping:
 
-- a **⚠** beside its tick box and a **thick bar** at its left edge;
+- a **⚠** beside its tick box and a **grey bar** at its left edge;
 - its **ref** printed bold in a box, while the **Ref** column is on.
 
 A box above the first section, beside **By issue format**, lists every such spot — `S1.AA · 12 —

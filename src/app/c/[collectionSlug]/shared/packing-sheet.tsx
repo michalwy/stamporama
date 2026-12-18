@@ -735,14 +735,15 @@ function CopyRow({
   divider = false,
 }: Omit<SectionProps, "group" | "icon" | "groupNote" | "groupAside" | "groupSubline"> & {
   row: PackingListRow;
-  /** The first line of a division on a sheet without headings (#3368): a heavier rule above it. */
+  /** The first line of a division on a sheet without headings (#3368): a stronger rule above it. */
   divider?: boolean;
 }) {
   const checked = ticks === "source" && row.packed;
   const crowded = crowdedSpot(row, ctx);
   // Borders print where background tints do not, so the division's rule and the crowded spot's bar
-  // are both drawn as borders (#3368).
-  const cell: React.CSSProperties = divider ? { ...TD, borderTop: "2px solid var(--color-text-primary)" } : TD;
+  // are both drawn as borders (#3368). Both are grey and thin: black, thick rules read too heavy on
+  // paper (#3381); the strong border colour still stands out against the light row rules.
+  const cell: React.CSSProperties = divider ? { ...TD, borderTop: "1.5px solid var(--color-border-strong)" } : TD;
   const busy = busyKey === row.key;
   const actions = rowActions?.(row) ?? null;
   const note = rowNote?.(row) ?? null;
@@ -755,7 +756,7 @@ function CopyRow({
             ...cell,
             textAlign: "center",
             whiteSpace: "nowrap",
-            borderLeft: crowded ? "3px solid var(--color-text-primary)" : undefined,
+            borderLeft: crowded ? "2px solid var(--color-border-strong)" : undefined,
           }}
           title={crowded ? `${row.sameRefStamps} different stamps on this ref — check before packing` : tickTitle?.(row)}
         >
