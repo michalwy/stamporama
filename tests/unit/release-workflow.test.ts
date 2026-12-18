@@ -41,7 +41,7 @@ describe("release workflow", () => {
     assert.ok(has(/^ {2}cancel-in-progress: false$/));
   });
 
-  it("publishes the Release and moves latest only after the tag run, in that order, and ends there", () => {
+  it("publishes the Release only after the tag run, in that order, and ends there", () => {
     const at = (name: string) => {
       const index = lines.findIndex((line) => line.trim() === `- name: ${name}`);
       assert.notEqual(index, -1, `no step "${name}"`);
@@ -53,11 +53,11 @@ describe("release workflow", () => {
       "Create the annotated tag",
       "Run CI on the tag and wait for it",
       "Publish the GitHub Release",
-      "Move latest",
     ].map(at);
     assert.deepEqual(order, [...order].sort((a, b) => a - b));
     const steps = lines.filter((line) => /^ {6}- name: /.test(line));
-    assert.equal(steps.at(-1)?.trim(), "- name: Move latest");
+    assert.equal(steps.at(-1)?.trim(), "- name: Publish the GitHub Release");
+    assert.ok(!has(/latest"? ?-f sha|refs\/tags\/latest/), "no moving latest tag (#3375)");
   });
 
   it("puts no expression inside a run: script, where free-text notes could become shell", () => {
