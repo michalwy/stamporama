@@ -31,6 +31,7 @@ import { groupPosts } from "./platform-module-registry";
 import { writeProposalLots } from "./proposals";
 import { readListedElsewhere, withoutTwinRow } from "./listed-elsewhere";
 import type { ListedElsewhereCopy } from "./listed-elsewhere-rules";
+import type { GenerationStepReport } from "./offer-generation-progress-rules";
 import {
   findPlanDrift,
   fingerprintPlan,
@@ -593,8 +594,11 @@ export async function commitOfferGeneration(
   collectionId: string,
   input: GeneratorInput,
   expected: PlanFingerprint,
-  includeSpecialised = false
+  includeSpecialised = false,
+  /** How far the pass has got (#3394): the dialog's bar, read while the pass runs. */
+  onProgress?: (report: GenerationStepReport) => void
 ): Promise<OfferGeneratorResult> {
+  onProgress?.({ step: "checking", done: 0, total: 0 });
   const state = await readGeneratorState(ownerId, collectionId, input, includeSpecialised);
   const skip = new Set(input.skip);
   const drift = findPlanDrift(keptFingerprint(expected, skip), keptFingerprint(fingerprintPlan(state.plan, state.offers), skip));
@@ -668,33 +672,39 @@ export async function commitOfferGeneration(
         newOffers,
         additions: [...additions.values()],
       },
-      postTitle !== undefined
-        ? {
-            // Split by the post's limit on lots (#2480), in the preview's order: one post when there is
-            // no limit or the pass fits under it, else as many as the limit needs, titled (1/3)….
-            inTransaction: async (tx, createdOfferIds) => {
-              const sizes = generatorPostSizes(createdOfferIds.length, input.maxLotsPerPost, input.postSplit);
-              const titles = generatorPostTitles(postTitle, sizes.length);
-              let start = 0;
-              for (const [index, size] of sizes.entries()) {
-                const lots = createdOfferIds.slice(start, start + size);
-                start += size;
-                made.posts.push(
-                  await posts.writePost(tx, collectionId, lots, titles[index], { allowOneLot: sizes.length > 1 })
-                );
-              }
-            },
-          }
-        : proposalId !== undefined
+      {
+        onProgress,
+        ...(postTitle !== undefined
           ? {
+              // Split by the post's limit on lots (#2480), in the preview's order: one post when there is
+              // no limit or the pass fits under it, else as many as the limit needs, titled (1/3)….
               inTransaction: async (tx, createdOfferIds) => {
-                await writeProposalLots(tx, collectionId, proposalId, createdOfferIds);
+                const sizes = generatorPostSizes(createdOfferIds.length, input.maxLotsPerPost, input.postSplit);
+                const titles = generatorPostTitles(postTitle, sizes.length);
+                let start = 0;
+                for (const [index, size] of sizes.entries()) {
+                  const lots = createdOfferIds.slice(start, start + size);
+                  start += size;
+                  made.posts.push(
+                    await posts.writePost(tx, collectionId, lots, titles[index], { allowOneLot: sizes.length > 1 })
+                  );
+                }
               },
             }
-          : {}
+          : proposalId !== undefined
+            ? {
+                inTransaction: async (tx, createdOfferIds) => {
+                  await writeProposalLots(tx, collectionId, proposalId, createdOfferIds);
+                },
+              }
+            : {}),
+      }
     );
     // A post captioned from the start has its lots' photos queued now (#1861), as *Post together*'s.
-    for (const post of made.posts) await posts.syncLotPhotos(post.postId);
+    for (const [index, post] of made.posts.entries()) {
+      onProgress?.({ step: "posts", done: index, total: made.posts.length });
+      await posts.syncLotPhotos(post.postId);
+    }
     return {
       createdOffers: written.createdOfferIds.length,
       changedOffers: written.changedOfferIds.length,

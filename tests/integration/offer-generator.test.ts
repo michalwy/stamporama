@@ -351,6 +351,38 @@ describe("offer generator (#1287)", () => {
     assert.ok(listed.listingContentChangedAt, "a listed offer receiving sets is flagged as changed after listing");
   });
 
+  it("reports its progress step by step, over the new offers and the ones receiving sets (#3394)", async () => {
+    const [s1, s2, s3] = await stamps(3);
+    await checklist([s1, s2]);
+    const listedId = await offer([[await copy(s1), await copy(s2)]], { state: "active" });
+    const copies = [await copy(s1), await copy(s2), await copy(s3)];
+    const input = ticked(copies, { mode: "sets-then-singles" });
+    const preview = await previewOfferGeneration(userId, collectionId, input);
+    assert.deepEqual(
+      preview.lines.map((line) => line.target.kind).sort(),
+      ["existing", "new"],
+      "one set to the listed offer, one single as a new offer"
+    );
+    assert.ok(preview.lines.some((line) => line.target.kind === "existing" && line.target.offerId === listedId));
+
+    const reports: string[] = [];
+    await commitOfferGeneration(userId, collectionId, input, preview.fingerprint, false, (report) =>
+      reports.push(`${report.step} ${report.done}/${report.total}`)
+    );
+    assert.deepEqual(reports, [
+      "checking 0/0",
+      "preparing 0/2",
+      "preparing 1/2",
+      "preparing 2/2",
+      "writing 0/2",
+      "writing 1/2",
+      "writing 2/2",
+      "finishing 0/2",
+      "finishing 1/2",
+      "finishing 2/2",
+    ]);
+  });
+
   it("never adds to an offer in active bidding and makes a new offer instead (#334)", async () => {
     const [s1] = await stamps(1);
     const biddingId = await offer([[await copy(s1)]], { state: "active", inActiveBidding: true });

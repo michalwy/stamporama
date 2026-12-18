@@ -2028,6 +2028,13 @@ The new offers are created exactly as quick offer mode creates them: no asking p
 titles and descriptions from the platform's templates, and **Preparing** — each is marked ready and
 published on its own afterwards.
 
+**A long pass shows how far it has got.** Once you confirm, a bar at the bottom of the dialog says what
+the pass is doing — checking the preview again, preparing the offers, writing them, adding their
+texts and categories — how many of how many, and, once there is enough to go on, about how long is
+left: *Writing offers · 120 of 259 · about 40 s left*. The tab's title shows the percentage too, so you
+can follow it from another tab. The pass is still all or nothing: until the result appears, nothing
+has been created.
+
 **On Facebook, the new offers go straight into a new post.** **In a new post** starts ticked and the post's **title** is suggested from what the new
 offers hold: the deepest area holding every copy and the span of their issues' years —
 *Generalgouvernement 1940–44*, or *1940–44* alone when the copies share no area. The suggestion

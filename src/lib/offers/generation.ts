@@ -5,6 +5,7 @@ import { markListingContentChanged } from "../offer-listing-sync";
 import { backfillOfferListingCategories, groupPosts } from "../platform-module-registry";
 import { FACEBOOK_PLATFORM_MODULE } from "../platform-modules";
 import type { PlanDrift } from "../offer-generator-rules";
+import type { GenerationStepReport } from "../offer-generation-progress-rules";
 import { assertCollectionOwner, assertOfferOwner, assertPlatform } from "./access";
 import { assertNotInAnotherFacebookAuction, assertAddableCopies, assertNotCommittedElsewhere } from "./copy-guards";
 import { type PreparedOfferCreation, prepareOfferCreation, writeOfferCreation, finishOfferCreation } from "./create";
@@ -88,9 +89,14 @@ export async function writeGeneratedOffers(
     /** Further writes that must stand or fall with the pass, run inside its transaction once every
      *  offer exists, given the new offers in the pass's order: putting them into one new post (#2030). */
     inTransaction?: (tx: DbTransaction, createdOfferIds: string[]) => Promise<void>;
+    /** How far the pass has got (#3394), once per offer in each of its three counted steps. */
+    onProgress?: (report: GenerationStepReport) => void;
   } = {}
 ): Promise<{ createdOfferIds: string[]; changedOfferIds: string[] }> {
   await assertCollectionOwner(ownerId, collectionId);
+  // Every step goes once over every offer the pass touches: the new ones and the ones receiving sets.
+  const total = input.newOffers.length + input.additions.length;
+  const report = (step: GenerationStepReport["step"], done: number) => opts.onProgress?.({ step, done, total });
   const itemIds = [...input.newOffers.flat(2), ...input.additions.flatMap((addition) => addition.sets.flat())];
   const addable = new Set(await assertAddableCopies(collectionId, itemIds));
   const lost = itemIds.find((itemId) => !addable.has(itemId));
@@ -98,6 +104,7 @@ export async function writeGeneratedOffers(
 
   const platform = await assertPlatform(collectionId, input.platformId);
   const additions: (GeneratedOffersInput["additions"][number] & { titles: (string | null)[] })[] = [];
+  report("preparing", 0);
   for (const addition of input.additions) {
     const ref = await assertOfferOwner(ownerId, addition.offerId);
     if (
@@ -116,6 +123,7 @@ export async function writeGeneratedOffers(
       titles.push(await generateConfiguredTitle(ownerId, collectionId, set, platform.titleTemplate, platform.titleLanguage));
     }
     additions.push({ ...addition, titles });
+    report("preparing", additions.length);
   }
 
   const prepared: PreparedOfferCreation[] = [];
@@ -138,6 +146,7 @@ export async function writeGeneratedOffers(
         { seedSets: sets }
       )
     );
+    report("preparing", additions.length + prepared.length);
   }
 
   const createdOfferIds = await prisma.$transaction(
@@ -177,8 +186,12 @@ export async function writeGeneratedOffers(
       if (sold) throw new GenerationChangedError({ kind: "copy", itemId: sold.itemId });
 
       const created: string[] = [];
-      for (const offer of prepared) created.push(await writeOfferCreation(tx, offer));
-      for (const addition of additions) {
+      report("writing", 0);
+      for (const offer of prepared) {
+        created.push(await writeOfferCreation(tx, offer));
+        report("writing", created.length);
+      }
+      for (const [added, addition] of additions.entries()) {
         const last = await tx.offerSet.aggregate({ where: { offerId: addition.offerId }, _max: { sortOrder: true } });
         const first = (last._max.sortOrder ?? -1) + 1;
         for (const [index, set] of addition.sets.entries()) {
@@ -191,6 +204,7 @@ export async function writeGeneratedOffers(
             },
           });
         }
+        report("writing", created.length + added + 1);
       }
       await markListingContentChanged(additions.map((addition) => addition.offerId), tx); // #542
       await opts.inTransaction?.(tx, created);
@@ -200,12 +214,15 @@ export async function writeGeneratedOffers(
     { timeout: 120_000, maxWait: 10_000 }
   );
 
+  report("finishing", 0);
   for (const [index, offerId] of createdOfferIds.entries()) {
     await finishOfferCreation(ownerId, offerId, prepared[index]);
+    report("finishing", index + 1);
   }
-  for (const { offerId } of additions) {
+  for (const [index, { offerId }] of additions.entries()) {
     await syncGeneratedTexts(ownerId, offerId); // #380/#365, as in addOfferSet
     await backfillOfferListingCategories(ownerId, offerId); // #494 and #609, as in addOfferSet
+    report("finishing", createdOfferIds.length + index + 1);
   }
   return { createdOfferIds, changedOfferIds: additions.map((addition) => addition.offerId) };
 }
