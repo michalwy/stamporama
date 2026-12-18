@@ -289,6 +289,15 @@ construction**. Do not compute a status anywhere else.
     `loudestLineReading`, `goalLineChipText`, `goalLineText`). One read per page
     (`collecting-goal-line-reads.ts`, through `getIntakeGoalHints`), under the inventory key like
     the marks. A line states no faults and offers no action; nothing a line says moves a figure.
+  - **A copy on a purchase** (#3391; the owner, 2026-12-18) wears `GoalChangeMark`
+    (`goals/goal-change-mark.tsx`) instead of the mark, through `InventoryItemRow`'s `goalMark`:
+    *now → with this copy*. Both sides are `positionStatus` over `judgeCopy` — the mark's reading —
+    without and with the copy (`goalChangeReadings`, `collecting-goal-change-rules.ts`), in the
+    copy's format row; **now never counts the copy itself**, even once it is *In collection*. One
+    read per purchase (`getPurchaseCopyGoals` in `collecting-goal-line-reads.ts`, through
+    `getIntakeGoalHints`), under the inventory key. Only the purchase screen's `CopyRow`; Sort mode,
+    the Copies list and the copy page keep the mark. A several-stamp copy or one with candidates in
+    several trees keeps `GoalMark`.
   - **The agent API** (#3132) reads the same things and decides nothing: the two vocabularies,
     `goals` on `get_stamp` / `get_copy` / `list_holdings` (`getGoalMarks`), `list_goal_positions`
     (the Stamps list under the Goal filter, with `getGoalPositionMarks` — the mark of each position

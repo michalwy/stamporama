@@ -78,7 +78,14 @@ import { loadSearchStampGoals } from "../../src/lib/collection-search-goals";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { authorizeCollectionCaller } from "../../src/lib/route-auth";
 import { formatItemNo } from "../../src/lib/item-number";
-import { getAuctionSaleLineGoals, getTradeReceiveLineGoals } from "../../src/lib/collecting-goal-line-reads";
+import {
+  getAuctionSaleLineGoals,
+  getPurchaseCopyGoals,
+  getTradeReceiveLineGoals,
+} from "../../src/lib/collecting-goal-line-reads";
+import { goalChangeReadings } from "../../src/lib/collecting-goal-change-rules";
+import { createPurchase } from "../../src/lib/purchases";
+import { createLot } from "../../src/lib/lots";
 import { goalLineAnswer, goalLineReadings } from "../../src/lib/collecting-goal-line-rules";
 import { createAuctionLot, createAuctionSale } from "../../src/lib/auctions";
 import { createTrade } from "../../src/lib/trades";
@@ -2040,6 +2047,33 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     assert.deepEqual(say(coming, p4, d.mnh), [["fills", "not_checked"]]);
     assert.deepEqual(say(coming, p2, d.mh), [["better", "not_checked"]]);
 
+    // A purchase (#3391): one answer for its copies' stamps, and each copy's *now → with this copy*.
+    const purchase = await createPurchase(userId, collectionId, { currency: "PLN", purchasedAt: "2026-12-18" });
+    const intakeLot = await createLot(userId, purchase.id, 10);
+    const intakeCopy = async (stampId: string, conditionId: string, inCollection: boolean) => {
+      const id = (
+        await createItem(userId, collectionId, { stampId, conditionId, inCollection, deliveryState: "to_sort" })
+      ).id;
+      await prisma.item.update({ where: { id }, data: { lotId: intakeLot } });
+      return id;
+    };
+    const mintP2 = await intakeCopy(p2, d.mnh, false);
+    const mintP4 = await intakeCopy(p4, d.mnh, true);
+    const bought = await getPurchaseCopyGoals(userId, collectionId, purchase.id);
+    assert.deepEqual(Object.keys(bought.stamps).sort(), sorted([p2, p4]));
+    const change = (stampId: string, itemId: string) =>
+      goalChangeReadings(bought, stampId, {
+        itemId,
+        conditionId: d.mnh,
+        certificateStatusId: null,
+        formatId: null,
+        keepThisOne: false,
+      }).map((r) => [r.kind, r.now, r.after]);
+    // p2 is held used, below the line: the mint copy lifts it.
+    assert.deepEqual(change(p2, mintP2), [["improves", "below_line", "fine"]]);
+    // The mint p4 is already marked In collection and being sorted: *now* still leaves it out.
+    assert.deepEqual(change(p4, mintP4), [["improves", "missing", "fine"]]);
+
     // Scoped to the collection and its owner: anyone else, or another collection, reads nothing.
     const strangerId = await seedUser("board-stranger");
     const elsewhere = await seedCollection(strangerId, "board-stranger", "PLN");
@@ -2050,13 +2084,18 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     assert.deepEqual(await getTradeReceiveLineGoals(strangerId, collectionId, trade.id), nothing);
     assert.deepEqual(await getTradeReceiveLineGoals(userId, elsewhere.collectionId, trade.id), nothing);
     assert.deepEqual(await getAuctionSaleLineGoals(userId, collectionId, "no-such-sale"), nothing);
+    assert.deepEqual(await getPurchaseCopyGoals(strangerId, collectionId, purchase.id), nothing);
+    assert.deepEqual(await getPurchaseCopyGoals(userId, elsewhere.collectionId, purchase.id), nothing);
     await cleanupUser(strangerId);
 
     // A paused goal says nothing about a line either; with no active goal the answer is empty.
     await setCollectingGoalPaused(userId, goalId, true);
     assert.deepEqual(await getAuctionSaleLineGoals(userId, collectionId, saleId), nothing);
     assert.deepEqual(await getTradeReceiveLineGoals(userId, collectionId, trade.id), nothing);
+    assert.deepEqual(await getPurchaseCopyGoals(userId, collectionId, purchase.id), nothing);
     await setCollectingGoalPaused(userId, goalId, false);
+    // The purchase's copies leave again: the tests after this one read p2 and p4 as they were.
+    await prisma.item.deleteMany({ where: { id: { in: [mintP2, mintP4] } } });
   });
 
   it("gives the search endpoint the goals' say for a batch of stamps, in the token's collection (#3131)", async () => {

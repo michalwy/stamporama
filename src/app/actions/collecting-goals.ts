@@ -38,7 +38,11 @@ import {
   type GoalWorklists,
   type StackGoalBest,
 } from "@/lib/collecting-goal-worklists";
-import { getAuctionSaleLineGoals, getTradeReceiveLineGoals } from "@/lib/collecting-goal-line-reads";
+import {
+  getAuctionSaleLineGoals,
+  getPurchaseCopyGoals,
+  getTradeReceiveLineGoals,
+} from "@/lib/collecting-goal-line-reads";
 import {
   getGoalAlbums,
   getGoalAlbumSheets,
@@ -218,6 +222,15 @@ export async function getTradeReceiveLineGoalsAction(
 ): Promise<IntakeGoalHints> {
   const session = await getSession();
   return getTradeReceiveLineGoals(session.user.id, collectionId, tradeId);
+}
+
+/** What the goals say about a purchase's copies (#3391) — one read for the purchase screen. */
+export async function getPurchaseCopyGoalsAction(
+  collectionId: string,
+  purchaseId: string
+): Promise<IntakeGoalHints> {
+  const session = await getSession();
+  return getPurchaseCopyGoals(session.user.id, collectionId, purchaseId);
 }
 
 // ── The stock work lists (#3127) ─────────────────────────────────────────────
