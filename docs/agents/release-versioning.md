@@ -120,7 +120,7 @@ and every one of them comes back clean.
       and the extension are published on top of them. If the run is red, or the image was not
       published, the workflow **deletes the tag and stops**: no Release and no `latest`;
    5. publishes the GitHub Release with your notes, `make_latest=true`;
-   6. recreates the lightweight `latest` tag on the commit (deleted and created, not updated: `GITHUB_TOKEN` cannot move a ref to a commit that changes workflow files, #3375). If that step failed, `move-latest.yml` repairs it for the newest release.
+   6. recreates `latest` as an annotated tag on the commit (deleted and created, never updated or a bare ref: `GITHUB_TOKEN` gets 403 for both when the commit changes workflow files, #3375). If that step failed, `move-latest.yml` repairs it for the newest release.
 
    **The published Release is where the release ends** (#3016); what deploys it happens outside
    this repository. After the Release is published, trigger the deployment as the project
