@@ -6,6 +6,8 @@
  * queue is one at a time because the Assistant handles one marketplace task at a time.
  */
 
+import type { QueuedListingPhotos } from "./listing-row-settle";
+
 export type ListingRunStatus = "queued" | "running" | "done" | "failed" | "skipped";
 
 export interface ListingRun {
@@ -178,11 +180,16 @@ export function listingRunSummary(runs: readonly ListingRun[]): string {
   ].join(" · ");
 }
 
-/** The row's own line about its run. */
-export function listingRunLabel(run: ListingRun): string {
+/** The row's own line about its run. A waiting one says how far its listing photos are (#3398): the
+ *  queue makes them ahead of an offer's turn (#2832), and the row did not say so. */
+export function listingRunLabel(run: ListingRun, photos: QueuedListingPhotos | null = null): string {
   switch (run.status) {
     case "queued":
-      return "Queued to list";
+      return photos === "ready"
+        ? "Queued to list · photos ready"
+        : photos === "making"
+          ? "Queued to list · making its photos…"
+          : "Queued to list";
     case "running":
       return run.message ?? "Listing…";
     case "done":
@@ -192,6 +199,27 @@ export function listingRunLabel(run: ListingRun): string {
     case "failed":
       return `Failed: ${run.message ?? "unknown error"}`;
   }
+}
+
+/**
+ * How far ahead of the open form the queue's photos are (#3398): how many of the offers waiting,
+ * counted **from the next one in line**, have their listing photos made — the form of each of those
+ * opens as soon as its turn comes — and whether photos of a waiting offer are being made right now.
+ */
+export function listingPhotosAhead(
+  runs: readonly ListingRun[],
+  photosOf: (offerId: string) => QueuedListingPhotos | null
+): { ready: number; making: boolean } {
+  const queued = runs.filter((r) => r.status === "queued");
+  let ready = 0;
+  while (ready < queued.length && photosOf(queued[ready].offerId) === "ready") ready++;
+  return { ready, making: queued.slice(ready).some((r) => photosOf(r.offerId) === "making") };
+}
+
+/** {@link listingPhotosAhead} in the queue strip's words; null when there is nothing to say. */
+export function listingPhotosAheadLabel(ahead: { ready: number; making: boolean }): string | null {
+  if (ahead.ready > 0) return `photos ready for the next ${ahead.ready}${ahead.making ? ", making more…" : ""}`;
+  return ahead.making ? "making the next photos…" : null;
 }
 
 /**

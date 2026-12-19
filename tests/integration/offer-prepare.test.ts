@@ -12,6 +12,7 @@ import { patchOffer } from "../../src/lib/offers/update";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import {
   listPreparingOffers,
+  readListingRows,
   type PrepareOffer,
 } from "../../src/lib/offers/prepare";
 import { pricingReadyFor } from "../../src/lib/offer-rules";
@@ -417,6 +418,26 @@ describe("the Prepare screen (#1894)", () => {
     assert.equal(facet(1950), ofYear(1950));
     assert.equal(facet(1955), ofYear(1955));
     assert.equal(facet(null), ofYear(null));
+  });
+
+  it("reads some rows by id as the list shows them — those preparing or ready, for the owner alone (#3398)", async () => {
+    // What a step of a listing run reads back instead of the whole list.
+    const preparing = await offer([[german]], { price: "9.00", platform: otherPlatformId });
+    const ready = await offer([[german2]], { price: "5.00", state: "ready", platform: otherPlatformId });
+    const listed = await offer([[french]], { price: "7.00", platform: otherPlatformId });
+    await prisma.offer.update({ where: { id: listed }, data: { state: "active" } });
+
+    // In the order asked; an offer that left both states — listed — has no row, which is how the
+    // screen learns that its row is gone. So has one that does not exist.
+    const read = await readListingRows(userId, collectionId, [ready, listed, preparing, "no-such-offer"]);
+    assert.deepEqual(read.map((r) => r.id), [ready, preparing]);
+    assert.deepEqual(read.map((r) => r.state), ["ready", "preparing"]);
+    // Each is the very row the list reads for the offer.
+    const inList = await rows({ platformId: otherPlatformId, states: ["preparing", "ready"] });
+    for (const row of read) assert.deepEqual(row, inList.find((r) => r.id === row.id));
+
+    assert.deepEqual(await readListingRows(userId, collectionId, []), []);
+    await assert.rejects(readListingRows("someone-else", collectionId, [preparing]));
   });
 
   it("refuses an offer of another collection's owner", async () => {

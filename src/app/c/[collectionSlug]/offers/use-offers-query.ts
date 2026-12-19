@@ -31,6 +31,8 @@ import type { ListingYearFacet } from "@/lib/listing-year-facets";
 import { lotsAwaitingPhotos, lotsDoneWaiting } from "@/lib/lot-photo-wait";
 import { READY_WAIT_POLL_MS, useLotPoll } from "./use-lot-poll";
 import { settleListingPrice } from "./listing/listing-price-refresh";
+import { settleListingRows, type SettleListingRowsOptions } from "./listing/listing-row-refresh";
+import { listingRowAwaitsPhotos } from "@/lib/listing-row-settle";
 import type { CatalogueFillLine } from "@/lib/lot-catalogue-fill";
 import type { ListedElsewhereEntry } from "@/lib/listed-elsewhere";
 import type { OwnOffers } from "@/lib/copy-open-offers";
@@ -222,8 +224,9 @@ export interface PrepareFilters {
  *  for a price review (#3046). */
 export type ListingTab = "preparing" | "ready" | "both" | "listable" | "review";
 
-/** The collection's Preparing offers for the Prepare screen (#1894), a page at a time. Asked again
- *  while a row it shows waits for its photos to turn it Ready (#1893), so the row leaves by itself. */
+/** The collection's Preparing offers for the Prepare screen (#1894), a page at a time. A row that
+ *  waits for its photos to turn it Ready (#1893) is asked after by id (#3398, `useListingPhotosAhead`),
+ *  so it leaves by itself without the list being read again. */
 export interface PrepareOffersPage {
   items: PrepareOffer[];
   nextCursor: string | null;
@@ -233,12 +236,15 @@ export interface PrepareOffersPage {
 
 /** One page of the Listing screen's offers — the infinite query's own request, also asked outside
  *  it by *List all* (#2930), which must not load every page into the list. `pageSize` is asked only
- *  when gathering the rest of the list (#3093): larger pages, fewer round trips. */
+ *  when gathering the rest of the list (#3093): larger pages, fewer round trips. `signal` is the
+ *  query's own (#3398): a read of the list that a newer one supersedes stops there, instead of
+ *  asking for every page it had left. */
 export async function fetchPrepareOffersPage(
   collectionId: string,
   filters: PrepareFilters,
   offset: string | undefined,
-  pageSize?: number
+  pageSize?: number,
+  signal?: AbortSignal
 ): Promise<PrepareOffersPage> {
   const params = new URLSearchParams();
   if (offset) params.set("offset", offset);
@@ -255,19 +261,24 @@ export async function fetchPrepareOffersPage(
     if (filters.reviewReason) params.set("reviewReason", filters.reviewReason);
     if (filters.reviewRead) params.set("reviewRead", filters.reviewRead);
   }
-  const res = await fetch(`/api/collections/${collectionId}/offers/prepare?${params.toString()}`);
+  const res = await fetch(`/api/collections/${collectionId}/offers/prepare?${params.toString()}`, { signal });
   if (!res.ok) throw new Error("Failed to fetch the offers being prepared");
   return res.json();
 }
 
 export function usePrepareOffersInfinite(collectionId: string, filters: PrepareFilters) {
+  // The Price review tab's rows are live offers, which the rows read (#3398) does not answer: a row
+  // of its that waits on photos still has the list asked again. Every other tab asks after the
+  // waiting rows alone, by id.
+  const review = filters.tab === "review";
   return useInfiniteQuery<PrepareOffersPage>({
     queryKey: offerKeys.prepare(collectionId, filters),
-    queryFn: ({ pageParam }) => fetchPrepareOffersPage(collectionId, filters, pageParam as string | undefined),
+    queryFn: ({ pageParam, signal }) =>
+      fetchPrepareOffersPage(collectionId, filters, pageParam as string | undefined, undefined, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     refetchInterval: (query) =>
-      query.state.data?.pages.some((page) => page.items.some((o) => o.readyAfterPhotos || o.photosRendering))
+      review && query.state.data?.pages.some((page) => page.items.some(listingRowAwaitsPhotos))
         ? READY_WAIT_POLL_MS
         : false,
   });
@@ -1058,6 +1069,11 @@ export function useInvalidateOffers() {
       field: "price" | "startingPrice",
       value: string | null
     ) => settleListingPrice(queryClient, collectionId, offerId, field, value),
+    /** What a step of a run did to some Listing rows (#3398): those rows read by id and written in
+     *  place — or taken out, where the offer left the tab — and the list never read again for it; see
+     *  {@link settleListingRows}. */
+    settleListingRows: (collectionId: string, offerIds: readonly string[], options?: SettleListingRowsOptions) =>
+      settleListingRows(queryClient, collectionId, offerIds, options),
     /** A Colnect market read kept from a Prepare row (#2808): that row's market line written in place,
      *  and no other Prepare row read again — a read is not a price. */
     settlePrepareMarket: (collectionId: string, offerId: string, colnectMarket: PrepareOffer["colnectMarket"]) => {

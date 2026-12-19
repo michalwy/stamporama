@@ -8,6 +8,8 @@ import {
   readGatherPageSize,
   LISTING_PHOTO_LOOKAHEAD,
   listingHandoffUnderWay,
+  listingPhotosAhead,
+  listingPhotosAheadLabel,
   listingQueueBusy,
   listingQueueProgress,
   listingRunLabel,
@@ -97,6 +99,40 @@ describe("the photos made ahead (#2832)", () => {
     let runs = patchListingRun(enqueueListingRuns([], [a, b, c]), "a", { status: "running" });
     runs = cancelQueuedListings(runs);
     assert.deepEqual(listingRunsToPrefetch(runs, new Set()), []);
+  });
+});
+
+describe("how far ahead the photos are (#3398)", () => {
+  const d = { offerId: "d", offerNo: 4 };
+  const photos = (known: Record<string, "making" | "ready">) => (offerId: string) => known[offerId] ?? null;
+
+  it("says on a waiting row whether its photos are made, or being made", () => {
+    const [run] = enqueueListingRuns([], [a]);
+    assert.equal(listingRunLabel(run), "Queued to list");
+    assert.equal(listingRunLabel(run, "ready"), "Queued to list · photos ready");
+    assert.equal(listingRunLabel(run, "making"), "Queued to list · making its photos…");
+    // Only a waiting row: a run that is open or over says what it always said.
+    assert.equal(listingRunLabel({ ...run, status: "done" }, "ready"), "Listed");
+  });
+
+  it("counts the offers with photos made from the next one in line", () => {
+    const runs = patchListingRun(enqueueListingRuns([], [a, b, c, d]), "a", { status: "running" });
+    assert.deepEqual(listingPhotosAhead(runs, photos({ b: "ready", c: "ready", d: "making" })), {
+      ready: 2,
+      making: true,
+    });
+    // Photos made further back do not count while the next in line has none: its form waits on them.
+    assert.deepEqual(listingPhotosAhead(runs, photos({ c: "ready", d: "ready" })), { ready: 0, making: false });
+    assert.deepEqual(listingPhotosAhead(runs, photos({ b: "making", c: "ready" })), { ready: 0, making: true });
+    // The open run's own photos are its handoff's to make: not ahead of anything.
+    assert.deepEqual(listingPhotosAhead(runs, photos({ a: "ready" })), { ready: 0, making: false });
+  });
+
+  it("says so in the queue strip's words, and nothing when there is nothing to say", () => {
+    assert.equal(listingPhotosAheadLabel({ ready: 3, making: false }), "photos ready for the next 3");
+    assert.equal(listingPhotosAheadLabel({ ready: 3, making: true }), "photos ready for the next 3, making more…");
+    assert.equal(listingPhotosAheadLabel({ ready: 0, making: true }), "making the next photos…");
+    assert.equal(listingPhotosAheadLabel({ ready: 0, making: false }), null);
   });
 });
 

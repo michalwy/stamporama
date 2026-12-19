@@ -770,6 +770,22 @@ export async function readPrepareOffers(
 }
 
 /**
+ * The given offers as the Listing screen's rows, as they stand now (#3398) — those still preparing or
+ * ready; an offer that has left both (listed, deleted) is simply absent, which is how the screen
+ * learns that its row is gone. What a step of a run on the screen reads back instead of the whole
+ * list: a row costs its own valuation and gate, never the list's narrowings or counts. Owner-checked
+ * here, since {@link readPrepareOffers} leaves that to its callers; the route caps how many are asked.
+ */
+export async function readListingRows(
+  ownerId: string,
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<PrepareOffer[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  return readPrepareOffers(ownerId, collectionId, offerIds, PREPARE_LIST_STATES);
+}
+
+/**
  * A Listing row's Colnect market as it stands, read after a kept read (#3088) — in **any open state**,
  * since the Listing screen reads Colnect for Ready rows and for the Price review tab's live ones, not
  * only Preparing ones. Null only for an offer that is not open or not on Colnect.

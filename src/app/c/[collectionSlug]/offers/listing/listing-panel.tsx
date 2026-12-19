@@ -53,7 +53,6 @@ import { PrepareItemsWindow } from "../prepare/prepare-offer-windows";
 import { usePrepareMarketReads } from "../prepare/use-prepare-market-reads";
 import {
   LISTING_ELEMENT_ID,
-  prefetchListingPhotos,
   useAssistantHandoff,
   useAssistantPresence,
 } from "../assistant-handoff";
@@ -65,6 +64,7 @@ import { ReviewPricesDialog } from "./review-prices-dialog";
 import { PriceReviewLine, PriceReviewRowActions } from "./price-review-line";
 import { usePricingStrategies } from "../pricing/use-pricing-strategies";
 import { useListingQueue } from "./use-listing-queue";
+import { useListingPhotosAhead } from "./use-listing-photos-ahead";
 import { useLinkAllWalk } from "./use-link-all-walk";
 import { AuctionLotCatalogValuesDialog } from "@/app/c/[collectionSlug]/auctions/auction-lot-catalog-values-dialog";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
@@ -72,7 +72,14 @@ import { catalogueFillEntries, unpricedVariantTreeLine, type CatalogueFillLine }
 import { useVariantPriceGrid } from "@/app/c/[collectionSlug]/shared/use-variant-price-grid";
 import { MATCH_ELEMENT_ID } from "../assistant-match-handoff";
 import { linkWalkSummary } from "@/lib/link-all-walk";
-import { GATHER_PAGE_SIZE, gatherRemainingPages, listingRunLabel, listingRunSummary } from "@/lib/listing-runs";
+import {
+  GATHER_PAGE_SIZE,
+  gatherRemainingPages,
+  listingPhotosAhead,
+  listingPhotosAheadLabel,
+  listingRunLabel,
+  listingRunSummary,
+} from "@/lib/listing-runs";
 import {
   COLNECT_PLATFORM_MODULE,
   DELCAMPE_PLATFORM_MODULE,
@@ -182,7 +189,7 @@ export function ListingPanel({
   const searchParams = useSearchParams();
   const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
-  const { invalidateAll, settlePreparePrice, settlePrepareMarket } = useInvalidateOffers();
+  const { invalidateAll, settlePreparePrice, settlePrepareMarket, settleListingRows } = useInvalidateOffers();
   const assistantPresent = useAssistantPresence();
 
   const { data: platforms = [] } = useOfferPlatforms(collectionId);
@@ -289,7 +296,12 @@ export function ListingPanel({
     collectionId,
     filters
   );
-  const rows = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
+  // An offer met twice is kept once: the pages are read by offset, and a row settled out of the list
+  // while its next page was on the way (#3398) can put one offer on two pages.
+  const rows = useMemo(() => {
+    const seen = new Set<string>();
+    return (data?.pages.flatMap((p) => p.items) ?? []).filter((o) => (seen.has(o.id) ? false : !!seen.add(o.id)));
+  }, [data]);
   const counts = data?.pages[0]?.counts;
   const platform = platforms.find((p) => p.id === platformId);
 
@@ -342,7 +354,9 @@ export function ListingPanel({
 
   /** *Use estimated price* / *Use cost as price*: the batch in chunks of {@link PRICING_CHUNK}, so the
    *  button can count them off, each chunk's refusals named against their rows. A figure under the
-   *  platform's minimum is raised to it on the server (the owner, 2026-12-06). */
+   *  platform's minimum is raised to it on the server (the owner, 2026-12-06). Each chunk's rows are
+   *  read back by id and written in place (#3398) — the list was read again whole after every chunk,
+   *  a read per five offers — and the list is read once, when the run ends. */
   function applyPrices(source: PriceFigureSource, batch: PrepareOffer[] = source === "estimated" ? estimable : costable) {
     if (batch.length === 0 || pricing) return;
     const noById = new Map(batch.map((o) => [o.id, o.offerNo] as const));
@@ -365,9 +379,13 @@ export function ListingPanel({
         skips.push(...result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
         setPricing({ source, done: Math.min(i + chunk.length, batch.length), total: batch.length });
         setBulkSkips([...skips]);
-        void invalidateAll(collectionId);
+        void settleListingRows(
+          collectionId,
+          chunk.map((o) => o.id)
+        );
       }
       setPricing(null);
+      void invalidateAll(collectionId);
       const what = source === "estimated" ? "estimated value" : "cost";
       toast({
         message: [
@@ -403,9 +421,13 @@ export function ListingPanel({
         skips.push(...result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
         setPricing({ source: "clear", done: Math.min(i + chunk.length, batch.length), total: batch.length });
         setBulkSkips([...skips]);
-        void invalidateAll(collectionId);
+        void settleListingRows(
+          collectionId,
+          chunk.map((o) => o.id)
+        );
       }
       setPricing(null);
+      void invalidateAll(collectionId);
       toast({
         message: [
           cleared > 0 ? `${cleared} price${cleared === 1 ? "" : "s"} cleared` : "No price was cleared",
@@ -564,12 +586,23 @@ export function ListingPanel({
   // The Items window lives here, not in its row (#3058): saving an item-ID or the parent flag in it
   // can take the row out of the list, and the window must stay open with the result in place.
   const [itemsFor, setItemsFor] = useState<PrepareOffer | null>(null);
-  // An offer saved on the platform activates itself (#412) and leaves the list; the photo step (#727)
-  // changes the row's pictures. Either way the list is read again.
   const refresh = useCallback(() => void invalidateAll(collectionId), [collectionId, invalidateAll]);
+  // An offer saved on the platform activates itself (#412) and leaves the list; the photo step (#727)
+  // changes the row's pictures; marking it ready changes its state. Each is a step of a listing run
+  // that changes its own row and no other (#3398): that row is read by id and written in place — or
+  // taken out, once listed — and the list is read whole once, when the queue ends. Reading it whole
+  // at every step is what kept the rows stale and the server busy for as long as a queue ran.
+  const settleRow = useCallback(
+    (offerId: string) => void settleListingRows(collectionId, [offerId]),
+    [collectionId, settleListingRows]
+  );
+  const rowListed = useCallback(
+    (offerId: string) => void settleListingRows(collectionId, [offerId], { gone: true }),
+    [collectionId, settleListingRows]
+  );
   const { handoff, start: startHandoff, dismiss: dismissHandoff, nodeRef } = useAssistantHandoff(
     collectionId,
-    { onActivated: refresh, onPhotosGenerated: refresh }
+    { onActivated: rowListed, onPhotosGenerated: settleRow }
   );
   const handoffRunning =
     handoff?.state === "generating" || handoff?.state === "loading" || handoff?.state === "running";
@@ -586,7 +619,7 @@ export function ListingPanel({
       const { setOfferStateAction } = await import("@/app/actions/offers");
       const result = await setOfferStateAction(offer.id, "ready");
       if (result.status !== "success") return result.message;
-      refresh();
+      settleRow(offer.id);
       if (result.awaitingPhotos) {
         return "The offer changed while its photos were generated, so they are being generated again — it turns ready when they are done; list it then.";
       }
@@ -622,17 +655,19 @@ export function ListingPanel({
   }
 
   /* ── List the ticked rows one after another (#2816) ───────────────────────────────────────────── */
-  const prefetchPhotos = useCallback(
-    (offerId: string) => void prefetchListingPhotos(collectionId, offerId),
-    [collectionId]
-  );
+  // The rows that wait on their photos are asked after by id, and the queue's photos made ahead are
+  // followed, so a waiting row and the strip can say how far ahead they are (#3398).
+  const photosAhead = useListingPhotosAhead(collectionId, reviewTab ? undefined : data?.pages);
   const queue = useListingQueue({
     handoff,
     start: listViaAssistant,
     dismiss: dismissHandoff,
-    prefetch: prefetchPhotos,
+    prefetch: photosAhead.prefetch,
   });
   const runByOffer = new Map(queue.runs.map((r) => [r.offerId, r]));
+  const photosAheadLabel = queue.busy
+    ? listingPhotosAheadLabel(listingPhotosAhead(queue.runs, photosAhead.photosOf))
+    : null;
   const listingBusy = queue.busy || !!handoffRunning;
   /** The ticked rows in view the row's own button could list: a platform the Assistant lists on,
    *  nothing but the photos in the way, not already waiting for its photos. */
@@ -1900,6 +1935,7 @@ export function ListingPanel({
                       ...(queue.runs.some((r) => r.status === "queued")
                         ? [`${queue.runs.filter((r) => r.status === "queued").length} queued`]
                         : []),
+                      ...(photosAheadLabel ? [photosAheadLabel] : []),
                       ...(listingRunSummary(queue.runs) ? [listingRunSummary(queue.runs)] : []),
                     ].join(" · ")}
                   </span>
@@ -1993,7 +2029,7 @@ export function ListingPanel({
                                   : "var(--color-text-secondary)",
                             }}
                           >
-                            {listingRunLabel(runByOffer.get(offer.id)!)}
+                            {listingRunLabel(runByOffer.get(offer.id)!, photosAhead.photosOf(offer.id))}
                           </div>
                         ) : null
                       }
