@@ -831,6 +831,9 @@ model Stamp {
   @@index([paperId])
   @@index([printingId])
   @@index([issueFormatId])
+  // *The variants of this stamp* (#3401): the self-relation read from the child side — Listing's
+  // stamp trees (#3397), umbrella and variant lookups. Without it each lookup read the whole table.
+  @@index([parentId])
   @@index([collectionId, issuedYear, primaryCatalogSortKey])
   @@index([collectionId, primaryCatalogSortKey])
   // *Which stamp is Colnect item 1234567* (#687/#688) — the join key read in the direction the list
