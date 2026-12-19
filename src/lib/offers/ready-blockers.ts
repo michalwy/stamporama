@@ -315,6 +315,31 @@ export async function loadColnectEntryPeersOf(
   return (await loadColnectEntryPeers(collectionId, family)).get(offerId) ?? [];
 }
 
+/** Past this many stamps the narrowing's own `IN` list stops paying for itself. */
+const ENTRY_PEER_FAMILY_LIMIT = 5000;
+
+/**
+ * {@link loadColnectEntryPeers} for the offers these sets belong to, read over the offers that could
+ * collide with them only (#3397) — {@link loadColnectEntryPeersOf}'s narrowing, for a page of Listing
+ * rows. The Listing screen asked about **every** Colnect offer in the collection for each page it
+ * read, the live ones included, so every request grew with the number of offers already listed: a
+ * few thousand offers read with their sets, and resolved, to say which of twenty-five rows share an
+ * entry. The answer for these offers is the same; offers outside their stamps' trees are not in it.
+ */
+export async function loadColnectEntryPeersForSets(
+  collectionId: string,
+  sets: readonly ListingSetRow[]
+): Promise<Map<string, ColnectEntryPeer[]>> {
+  const own = [
+    ...new Set(
+      sets.flatMap((set) => set.items.flatMap(({ item }) => [item.stampId, ...item.candidates.map((c) => c.stampId)]))
+    ),
+  ];
+  if (own.length === 0) return new Map();
+  const family = await stampTreeIds(collectionId, own);
+  return loadColnectEntryPeers(collectionId, family.length > ENTRY_PEER_FAMILY_LIMIT ? undefined : family);
+}
+
 /** {@link loadColnectEntryPeersOf} as the map `colnectSharedBlockers` reads. */
 export async function peersMapOf(collectionId: string, offerId: string): Promise<Map<string, ColnectEntryPeer[]>> {
   return new Map([[offerId, await loadColnectEntryPeersOf(collectionId, offerId)]]);

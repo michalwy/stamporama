@@ -57,7 +57,7 @@ import {
   LISTING_SETS_SELECT,
   resolveSetCatalogItemIds,
   listingBlockersFor,
-  loadColnectEntryPeers,
+  loadColnectEntryPeersForSets,
   colnectSharedBlockers,
   NO_COVERS,
   photoGateOf,
@@ -714,9 +714,11 @@ async function offersListableNow(collectionId: string, where: Prisma.OfferWhereI
     for (const [itemId, value] of resolved) catalogIds.set(itemId, value);
   }
   // A taken Colnect entry (#3055) keeps an offer out of the tab, as it keeps it from being listed.
-  const entryPeers = offers.some((o) => o.platform.platformModule === COLNECT_PLATFORM_MODULE)
-    ? await loadColnectEntryPeers(collectionId)
-    : new Map<string, ColnectEntryPeer[]>();
+  const colnectOffers = offers.filter((o) => o.platform.platformModule === COLNECT_PLATFORM_MODULE);
+  const entryPeers =
+    colnectOffers.length > 0
+      ? await loadColnectEntryPeersForSets(collectionId, colnectOffers.flatMap((o) => o.sets))
+      : new Map<string, ColnectEntryPeer[]>();
   const listable = new Set<string>();
   for (const offer of offers) {
     const blockers = prepareReadyBlockers({
@@ -870,10 +872,13 @@ async function buildPrepareOffers(
   )) {
     noCataloguePrice.add(itemId);
   }
-  // Colnect ID taken by #N (#3055): one read across the collection's Colnect offers, for the page.
-  const entryPeers = rows.some((row) => row.platform.platformModule === COLNECT_PLATFORM_MODULE)
-    ? await loadColnectEntryPeers(collectionId)
-    : new Map<string, ColnectEntryPeer[]>();
+  // Colnect ID taken by #N (#3055): one read for the page, over the Colnect offers that could share
+  // an entry with its rows — never every Colnect offer of the collection (#3397).
+  const colnectRows = rows.filter((row) => row.platform.platformModule === COLNECT_PLATFORM_MODULE);
+  const entryPeers =
+    colnectRows.length > 0
+      ? await loadColnectEntryPeersForSets(collectionId, colnectRows.flatMap((row) => row.sets))
+      : new Map<string, ColnectEntryPeer[]>();
 
   // base → offer currency, once per currency; null where no rate is known.
   const toOfferRates = new Map<string, number | null>();

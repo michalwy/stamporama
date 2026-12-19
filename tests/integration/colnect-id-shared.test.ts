@@ -11,8 +11,11 @@ import {
   mergeOffersInto,
 } from "../../src/lib/offers/merge";
 import { getOfferDetail } from "../../src/lib/offers/detail";
+import { listPreparingOffers, readPrepareOffers } from "../../src/lib/offers/prepare";
 import {
+  LISTING_SETS_SELECT,
   loadColnectEntryPeers,
+  loadColnectEntryPeersForSets,
   loadColnectEntryPeersOf,
 } from "../../src/lib/offers/ready-blockers";
 
@@ -190,6 +193,56 @@ describe("Same Colnect ID · N offers (#3055/#3073)", () => {
     const hand = await offerOf("a", handId);
     await assert.rejects(() => joinOfferInto(userId, hand.offerId, a.offerId), /same platform/);
     await assert.rejects(() => joinOfferInto(userId, a.offerId, a.offerId), /itself/);
+  });
+
+  it("tells a Listing row about offers on no page of the list, reading only those that can collide (#3397)", async () => {
+    // The Listing screen asked every Colnect offer of the collection for each page; it now asks the
+    // offers holding a stamp of its rows' trees. The chip must not notice.
+    s.r = (await prisma.stamp.create({ data: { collectionId, name: "Mi 720", colnectId: "7200" } })).id;
+    s.u = (await prisma.stamp.create({ data: { collectionId, name: "Mi 730", colnectId: "7300" } })).id;
+    const row = await offerOf("r");
+    const twin = await offerOf("r");
+    const live = await offerOf("r");
+    await prisma.offer.update({ where: { id: live.offerId }, data: { state: "active" } });
+    const unrelated = await offerOf("u");
+    // A variant listed as its parent's item (#3053) collides through the tree, not through its own stamp.
+    const variant = await offerOf("a");
+    const liveVariant = await offerOf("b");
+    await prisma.offer.update({ where: { id: liveVariant.offerId }, data: { state: "active" } });
+
+    const sharedWith = (o: { readyBlockers: { code: string }[] } | undefined) => {
+      const blocker = o?.readyBlockers.find((b) => b.code === "colnect-id-shared");
+      return blocker && "sharedWith" in blocker
+        ? (blocker.sharedWith as { offerId: string }[]).map((p) => p.offerId).sort()
+        : null;
+    };
+    const both = ["preparing", "ready"] as const;
+
+    // One row read by id: its twin is on no "page" of that read, and the live one on no page at all.
+    const [alone] = await readPrepareOffers(userId, collectionId, [row.offerId], both);
+    assert.deepEqual(sharedWith(alone), [twin.offerId, live.offerId].sort());
+    const [variantRow] = await readPrepareOffers(userId, collectionId, [variant.offerId], both);
+    assert.ok(sharedWith(variantRow)?.includes(liveVariant.offerId), "a variant's row finds the offer live on its parent's item");
+    const [other] = await readPrepareOffers(userId, collectionId, [unrelated.offerId], both);
+    assert.equal(sharedWith(other), null, "an offer alone on its entry carries no chip");
+
+    // A page of the list says the same of each of its rows.
+    const page = await listPreparingOffers(userId, collectionId, { states: [...both], pageSize: 100 });
+    assert.deepEqual(sharedWith(page.items.find((o) => o.id === row.offerId)), [twin.offerId, live.offerId].sort());
+    assert.deepEqual(sharedWith(page.items.find((o) => o.id === twin.offerId)), [row.offerId, live.offerId].sort());
+    assert.equal(sharedWith(page.items.find((o) => o.id === unrelated.offerId)), null);
+    // …and so does the Ready for listing narrowing: an offer sharing its entry is not listable.
+    const listable = await listPreparingOffers(userId, collectionId, { states: [...both], listable: true, pageSize: 100 });
+    assert.ok(!listable.items.some((o) => o.id === row.offerId || o.id === twin.offerId));
+
+    // The narrowed read answers for the rows asked as the whole collection's read does, and does not
+    // load the offers of other trees at all.
+    const sets = await prisma.offerSet.findMany({ where: { offerId: row.offerId }, select: LISTING_SETS_SELECT });
+    const narrowed = await loadColnectEntryPeersForSets(collectionId, sets);
+    const whole = await loadColnectEntryPeers(collectionId);
+    assert.deepEqual(peerIds(narrowed.get(row.offerId)), peerIds(whole.get(row.offerId)));
+    assert.ok(peerIds(whole.get(variant.offerId)).length > 0);
+    assert.equal(narrowed.get(variant.offerId), undefined, "offers of another tree are not read");
   });
 
   // Last in the file: it maps conditions to Colnect grades, which the cases above do without.
