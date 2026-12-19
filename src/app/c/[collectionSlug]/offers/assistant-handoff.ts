@@ -5,6 +5,7 @@ import type { ListingBlocker } from "@/lib/listing-preconditions";
 import { evaluatePhotoReadiness } from "@/lib/offer-photo-readiness";
 import { backgroundRunLockName, holdWebLock } from "@/lib/background-run";
 import { listingHandoffUnderWay, postedNotRecordedMessage, thrownReason } from "@/lib/listing-runs";
+import type { QueuedListingPhotos } from "@/lib/listing-row-settle";
 import type { OfferPhotoPlanView } from "./use-offers-query";
 
 // The page half of the **listing handoff** (#407, part of #155): how an offer crosses from
@@ -214,16 +215,26 @@ function photoBlockers(plan: OfferPhotoPlanView) {
  * the handoff's own photo step would make them — missing or out of date, no run already queued — and
  * best-effort: a failure here is the handoff's to report when the offer's turn comes, and that step
  * then waits on the run this started instead of starting one.
+ *
+ * Answers how far the photos are once asked (#3398) — already made, or being made now — so the queue
+ * can say how far ahead of the open form it is; null where that is not known (the plan could not be
+ * read, the run could not be started).
  */
-export async function prefetchListingPhotos(collectionId: string, offerId: string): Promise<void> {
+export async function prefetchListingPhotos(
+  collectionId: string,
+  offerId: string
+): Promise<QueuedListingPhotos | null> {
   const plan = await fetchPhotoPlan(collectionId, offerId);
-  if (!plan || plan.status === "queued" || plan.status === "running") return;
-  if (photoBlockers(plan).length === 0) return;
+  if (!plan) return null;
+  if (plan.status === "queued" || plan.status === "running") return "making";
+  if (photoBlockers(plan).length === 0) return "ready";
   try {
     const { generateOfferPhotosAction } = await import("@/app/actions/offers");
-    await generateOfferPhotosAction(offerId);
+    const queued = await generateOfferPhotosAction(offerId);
+    return queued.status === "error" ? null : "making";
   } catch {
     // The offer's own handoff asks again, and says what went wrong.
+    return null;
   }
 }
 

@@ -2598,13 +2598,17 @@ while no strategy is saved); **Mark ready**, **Check covers**, **Regenerate phot
   just that one: a Preparing one gets its photos and is marked ready on the way, and the
   platform's form opens filled in. **The next form opens only after you have pressed Save on the
   platform** for the one before — nothing is ever submitted for you. A line above the rows follows
-  the queue (*#4541: Waiting for you to save it on the platform · 3 queued · 2 listed*), each row says
-  how its own went, and a listed offer leaves the list as Active. **Skip** moves on without the form
+  the queue (*#4541: Waiting for you to save it on the platform · 3 queued · photos ready for the
+  next 3 · 2 listed*), each row says how its own went, and a listed offer leaves the list as Active
+  as soon as its listing is recorded — the rows keep up with the queue, step by step. **Skip** moves on without the form
   waiting for Save (it stays open on the platform), **Cancel queue** drops the offers not started yet,
   and a failure is written on its row while the queue carries on. Ticked offers that cannot be listed
   through the Assistant as they stand are left out, and a message says how many. While a form waits
   for your Save, the listing photos of the next five offers are already being made, so the next form
-  usually opens right after you save. If a listing you saved could not be recorded here — Stamporama
+  usually opens right after you save. You can see how far ahead they are: a waiting row says
+  *Queued to list · making its photos…* and then *Queued to list · photos ready*, and the line above
+  the rows counts the offers next in line whose photos are done (*photos ready for the next 3,
+  making more…*). If a listing you saved could not be recorded here — Stamporama
   did not answer, or refused to activate the offer — its row says so **with the listing's address**
   on the platform, and the queue moves on; record it with **Publish…** and that address rather than
   posting it again (the platform refuses a second listing of the same item in the same condition).
