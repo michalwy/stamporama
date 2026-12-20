@@ -98,7 +98,9 @@ import {
   aiPickText,
   aiPlacedCounts,
   aiPlacements,
+  aiRunOrder,
   aiToCheck,
+  inRunOrder,
   runCanAssign,
   type RunTileAiPick,
 } from "@/lib/ai-suggestions/run-placements";
@@ -472,9 +474,16 @@ export function IssueRunDialog({
   // Keyed on whether, not on the object the caller builds anew each render: the pieces keep their
   // identity for as long as the tiles do.
   const correcting = correction !== null;
+  /** The rows' order when the run started placed by the AI (#3417): the catalogue's, decided once
+   * with the start below. Null — the order the tiles were ticked in — for every other start. */
+  const [aiOrder, setAiOrder] = useState<readonly string[] | null>(null);
   const pieces = useMemo(
-    () => (correcting ? ticked.map((p) => ({ ...p, mark: null })) : ticked),
-    [correcting, ticked],
+    () =>
+      inRunOrder(
+        correcting ? ticked.map((p) => ({ ...p, mark: null })) : ticked,
+        aiOrder,
+      ),
+    [correcting, ticked, aiOrder],
   );
   const maps = useAreaVendorMaps(areas, collectionId);
   /** The checklist as the run reads it: its stamps in its own order, and the issues it covers — or,
@@ -777,8 +786,17 @@ export function IssueRunDialog({
       ? "in-turn"
       : runStart(pieces.length, checklist.stampIds.length, aiPlaced.size);
     if (start === "ai") {
-      // Placed by the AI (#3411): each tile on its read's first row, the rest without a stamp.
+      // Placed by the AI (#3411): each tile on its read's first row, the rest without a stamp — and
+      // the rows in catalogue order (#3417), so the values are typed down the price list, whatever
+      // order the set sits on the card in. The first of them is the tile in hand.
       setAiPlacing(true);
+      const order = aiRunOrder(
+        pieces.map((p) => p.tileId),
+        aiPlaced,
+        checklist.stampIds,
+      );
+      setAiOrder(order);
+      setActiveId(order[0] ?? "");
     } else if (start === "unassigned") {
       setUnassignedStart(checklist.stampIds.length);
       setCorrections(clearedAssignments(pieces.map((p) => p.tileId)));
@@ -1955,9 +1973,10 @@ export function IssueRunDialog({
                 words.oneStampIntro
               ) : aiPlacing ? (
                 <>
-                  Each tile starts on the stamp the AI put first for it. Look
-                  down the run at each pair, and press a stamp on the right to
-                  change a tile.
+                  Each tile starts on the stamp the AI put first for it, and
+                  the rows follow the catalogue, whatever order the tiles sit
+                  in on the card. Look down the run at each pair, and press a
+                  stamp on the right to change a tile.
                 </>
               ) : unassignedStart === null ? (
                 <>

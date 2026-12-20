@@ -121,3 +121,45 @@ export function aiPickText(pick: Pick<RunTileAiPick, "likelihood">, check: boole
   const word = AI_LIKELIHOOD_TEXT[pick.likelihood];
   return check ? `${word} — check` : word;
 }
+
+/**
+ * The order of a run placed by the AI (#3417): its rows follow the **catalogue**, not the card. A
+ * set often sits on a card out of order — backwards, or wrapped over two strips — and the values are
+ * typed down the rows against a price list in catalogue order, so the rows take the order of the
+ * stamps they were placed on: tiles on a stamp of the checklist's `sequence` in that sequence's
+ * order, then tiles on a stamp of a covered issue outside it, then tiles left without a stamp. Ties
+ * — two tiles on one stamp, and everything in the last two groups — keep the order they were ticked
+ * in. Decided once, when the run starts placed; a run ticked by hand keeps its tick order (#1220).
+ */
+export function aiRunOrder(
+  tileIds: readonly string[],
+  placed: ReadonlyMap<string, string>,
+  sequence: readonly string[]
+): string[] {
+  const at = new Map<string, number>();
+  sequence.forEach((stampId, i) => {
+    if (!at.has(stampId)) at.set(stampId, i);
+  });
+  const rank = (tileId: string): number => {
+    const stampId = placed.get(tileId);
+    if (!stampId) return sequence.length + 1;
+    return at.get(stampId) ?? sequence.length;
+  };
+  return tileIds
+    .map((tileId, i) => ({ tileId, i, rank: rank(tileId) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map((t) => t.tileId);
+}
+
+/** `items` in the order `tileIds` gives them; anything not named keeps its place after them. */
+export function inRunOrder<T extends { tileId: string }>(
+  items: readonly T[],
+  tileIds: readonly string[] | null
+): T[] {
+  if (!tileIds) return [...items];
+  const at = new Map(tileIds.map((id, i) => [id, i]));
+  return items
+    .map((item, i) => ({ item, i, at: at.get(item.tileId) ?? tileIds.length + i }))
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.item);
+}

@@ -6,7 +6,9 @@ import {
   aiPickText,
   aiPlacedCounts,
   aiPlacements,
+  aiRunOrder,
   aiToCheck,
+  inRunOrder,
   runCanAssign,
   runTileAiPicks,
   type RunTileAiPick,
@@ -192,5 +194,66 @@ describe("a checklist run placed by the AI's reads (#3411)", () => {
       assert.equal(aiPickFor(picks.get("t1"), null), null);
       assert.equal(aiPickFor(null, "s3"), null);
     });
+  });
+});
+
+describe("aiRunOrder (#3417)", () => {
+  const sequence = ["fi1223", "fi1224", "fi1225"];
+
+  it("puts a set that sits backwards on the card into catalogue order", () => {
+    const placed = new Map([
+      ["t12", "fi1225"],
+      ["t13", "fi1224"],
+      ["t14", "fi1223"],
+    ]);
+    assert.deepEqual(aiRunOrder(["t12", "t13", "t14"], placed, sequence), ["t14", "t13", "t12"]);
+  });
+
+  it("keeps the tick order between two tiles on one stamp", () => {
+    const placed = new Map([
+      ["a", "fi1225"],
+      ["b", "fi1223"],
+      ["c", "fi1225"],
+    ]);
+    assert.deepEqual(aiRunOrder(["a", "b", "c"], placed, sequence), ["b", "a", "c"]);
+  });
+
+  it("puts a stamp of a covered issue outside the sequence after it, and tiles without a stamp last", () => {
+    const placed = new Map([
+      ["none", ""],
+      ["other", "fi9999"],
+      ["last", "fi1225"],
+      ["first", "fi1223"],
+    ]);
+    placed.delete("none");
+    assert.deepEqual(aiRunOrder(["none", "other", "last", "first"], placed, sequence), [
+      "first",
+      "last",
+      "other",
+      "none",
+    ]);
+  });
+
+  it("leaves a run with no placement in tick order", () => {
+    assert.deepEqual(aiRunOrder(["x", "y"], new Map(), sequence), ["x", "y"]);
+  });
+});
+
+describe("inRunOrder (#3417)", () => {
+  const items = [{ tileId: "a" }, { tileId: "b" }, { tileId: "c" }];
+
+  it("orders the pieces by the given tile ids", () => {
+    assert.deepEqual(
+      inRunOrder(items, ["c", "a", "b"]).map((i) => i.tileId),
+      ["c", "a", "b"]
+    );
+  });
+
+  it("keeps the pieces as they are with no order, and unnamed ones after the named", () => {
+    assert.deepEqual(inRunOrder(items, null).map((i) => i.tileId), ["a", "b", "c"]);
+    assert.deepEqual(
+      inRunOrder(items, ["b"]).map((i) => i.tileId),
+      ["b", "a", "c"]
+    );
   });
 });
