@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  aiGroupCardsText,
+  aiGroupOtherCards,
   aiGroupsChipText,
+  aiGroupsOnCard,
   aiRunGroups,
   aiSetChecklists,
   aiSetCountText,
@@ -46,7 +49,14 @@ describe("the sets a card's AI reads make (#3412)", () => {
   it("makes a one-stamp group of tiles on one stamp that make no set", () => {
     const { groups } = aiRunGroups([tile(0, "s1", "other"), tile(1, "s1", "other"), tile(2, "s1", "other")]);
     assert.deepEqual(groups, [
-      { kind: "one-stamp", stampId: "s1", label: "s1", tileIds: ["t0", "t1", "t2"], mostLikely: 3 },
+      {
+        kind: "one-stamp",
+        stampId: "s1",
+        label: "s1",
+        tileIds: ["t0", "t1", "t2"],
+        cards: [{ card: 0, tiles: 3 }],
+        mostLikely: 3,
+      },
     ]);
   });
 
@@ -167,5 +177,66 @@ describe("the ticked tiles' dialog names a set (#3420)", () => {
     const same = aiTickedHint([tile(0, "a1", "a"), tile(1, "a1", "a")]);
     assert.ok(set && aiTickedIsSet(set));
     assert.ok(same && !aiTickedIsSet(same));
+  });
+});
+
+describe("sets across an order's cards (#3418)", () => {
+  const on = (card: number, position: number, stampId: string | null, issueId: string | null = "amph"): AiGroupTile => ({
+    ...tile(position, stampId, issueId),
+    tileId: `b${card}t${position}`,
+    card,
+  });
+  // Protected Amphibians and Reptiles: 3 tiles on card 1, 2 on card 2; a lone horse on each card.
+  const tiles = [
+    on(2, 1, "a5"),
+    on(1, 12, "a1"),
+    on(1, 3, "h1", "horses"),
+    on(2, 0, "a4"),
+    on(1, 14, "a3"),
+    on(1, 13, "a2"),
+    on(2, 7, "h2", "horses"),
+    on(2, 9, null),
+    on(1, 20, "w1", "well"),
+  ];
+  const all = aiRunGroups(tiles);
+
+  it("makes one set of a set that runs over two cards, card by card in card order", () => {
+    const amph = all.groups.find((g) => g.kind === "set" && g.issueId === "amph");
+    assert.deepEqual(amph?.tileIds, ["b1t12", "b1t13", "b1t14", "b2t0", "b2t1"]);
+    assert.deepEqual(amph?.cards, [
+      { card: 1, tiles: 3 },
+      { card: 2, tiles: 2 },
+    ]);
+    assert.equal(aiGroupCardsText(amph!), "Batch 1 · 3 · Batch 2 · 2");
+    assert.deepEqual(aiGroupOtherCards(amph!, 1), [{ card: 2, tiles: 2 }]);
+  });
+
+  it("joins a tile that is alone on its card to its issue's tiles on another card", () => {
+    const horses = all.groups.find((g) => g.kind === "set" && g.issueId === "horses");
+    assert.deepEqual(horses?.tileIds, ["b1t3", "b2t7"]);
+    assert.equal(aiGroupCardsText(horses!), "Batch 1 · 1 · Batch 2 · 1");
+    assert.deepEqual(all.alone, ["b1t20"]);
+    assert.deepEqual(
+      all.groups.map((g) => g.tileIds[0]),
+      ["b1t3", "b1t12"]
+    );
+  });
+
+  it("shows a card the groups that touch it, its own lone tiles and its unanswered ones", () => {
+    const card2 = aiGroupsOnCard(all, 2, tiles.filter((t) => t.card === 2));
+    assert.deepEqual(
+      card2.groups.map((g) => g.tileIds.length),
+      [2, 5]
+    );
+    assert.deepEqual(card2.alone, []);
+    assert.equal(card2.unanswered, 1);
+    const card1 = aiGroupsOnCard(all, 1, tiles.filter((t) => t.card === 1));
+    assert.deepEqual(card1.alone, ["b1t20"]);
+    assert.equal(card1.unanswered, 0);
+  });
+
+  it("names the chip for the order's band", () => {
+    assert.equal(aiGroupsChipText(all.groups, "all"), "2 sets in all scans");
+    assert.equal(aiGroupsChipText(all.groups), "2 sets on this card");
   });
 });

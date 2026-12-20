@@ -10,6 +10,8 @@ import type { ScanTileData } from "@/lib/scan-sheets";
 import type { IssueListItem } from "@/lib/issues";
 import { runTileAiPicks } from "@/lib/ai-suggestions/run-placements";
 import {
+  aiGroupCardsText,
+  aiGroupOtherCards,
   aiRunGroups,
   aiSetChecklists,
   aiSetCountText,
@@ -32,14 +34,20 @@ export type AiGroupTarget =
   | { kind: "picker" }
   | { kind: "one-stamp"; stampId: string; label: string };
 
-/** A card's waiting tiles as the band groups them: each with its read's first row. */
-export function aiGroupTilesOf(tiles: readonly ScanTileData[]): AiGroupTile[] {
+/** Where a band stands (#3418): on one card, showing the order's groups that touch it, or at the top
+ * of *Card scans*, showing every group of the order's cards. */
+export type AiBandScope = { kind: "card"; card: number } | { kind: "all"; cards: number };
+
+/** A card's waiting tiles as the band groups them: each with its read's first row, and the card it
+ * is on (#3418). */
+export function aiGroupTilesOf(tiles: readonly ScanTileData[], card?: number): AiGroupTile[] {
   return tiles
     .filter((t) => t.state === "unidentified" && t.frontBox != null)
     .map((t) => {
       const first = runTileAiPicks(t.candidates)[0] ?? null;
       return {
         tileId: t.id,
+        card,
         position: t.position,
         first: first
           ? {
@@ -94,18 +102,23 @@ export function AiSetsChip({
   );
 }
 
-/** The band under the card's header. */
+/** The band under the card's header, or at the top of *Card scans* for the whole order (#3418). */
 export function AiSetsBand({
   collectionId,
+  scope,
   tiles,
+  cardOf,
   grouped,
   busy,
   onIdentify,
   onHover,
 }: {
   collectionId: string;
-  /** The card's tiles — the thumbnails are read off them. */
+  scope: AiBandScope;
+  /** The order's tiles — the thumbnails are read off them. */
   tiles: readonly ScanTileData[];
+  /** Each tile's card (batch number), to split a group's thumbnails by card (#3418). */
+  cardOf: ReadonlyMap<string, number>;
   grouped: AiRunGroups;
   busy: boolean;
   /** Null where nothing can be identified: the band only shows the groups. */
@@ -129,6 +142,7 @@ export function AiSetsBand({
   const tileById = new Map(tiles.map((t) => [t.id, t]));
   const setCount = grouped.groups.filter((g) => g.kind === "set").length;
   const groupedTiles = grouped.groups.reduce((n, g) => n + g.tileIds.length, 0);
+  const acrossCards = grouped.groups.filter((g) => g.cards.length > 1).length;
 
   return (
     <div
@@ -153,16 +167,21 @@ export function AiSetsBand({
         }}
       >
         <strong style={{ color: VIOLET }}>
-          <Icon name="aiSuggestion" size="sm" /> Sets on this card
+          <Icon name="aiSuggestion" size="sm" />{" "}
+          {scope.kind === "all" ? "Sets in all scans" : "Sets on this card"}
         </strong>
         <span style={{ color: "var(--color-text-muted)" }}>
-          from the AI&rsquo;s first suggestion on each tile · you still check
-          every tile before anything is created
+          {scope.kind === "all" && `${scope.cards} cards · `}
+          from the AI&rsquo;s first suggestion on each tile
+          {scope.kind === "card" && ", across all this order's cards"} · you
+          still check every tile before anything is created
         </span>
         <span style={{ flex: 1 }} />
         <span style={{ color: "var(--color-text-muted)", fontSize: "0.75rem" }}>
           {setCount} {setCount === 1 ? "set" : "sets"} · {groupedTiles}{" "}
           {groupedTiles === 1 ? "tile" : "tiles"}
+          {acrossCards > 0 &&
+            ` · ${acrossCards} across cards`}
           {grouped.alone.length > 0 &&
             ` · ${grouped.alone.length} on ${grouped.alone.length === 1 ? "its" : "their"} own`}
           {grouped.unanswered > 0 &&
@@ -178,8 +197,10 @@ export function AiSetsBand({
           }
           letter={LETTERS[i] ?? "·"}
           collectionId={collectionId}
+          scope={scope}
           group={group}
           tiles={group.tileIds.flatMap((id) => tileById.get(id) ?? [])}
+          cardOf={cardOf}
           issue={
             group.kind === "set"
               ? (issues.data?.find((x) => x.issue.id === group.issueId) ?? null)
@@ -212,7 +233,8 @@ export function AiSetsBand({
               }}
             >
               the only tile of {grouped.alone.length === 1 ? "its" : "each"}{" "}
-              issue — open {grouped.alone.length === 1 ? "it" : "them"} as usual
+              issue in all scans — open {grouped.alone.length === 1 ? "it" : "them"}{" "}
+              as usual
             </span>
           </span>
           <Thumbs
@@ -257,8 +279,10 @@ const LETTER_STYLE: React.CSSProperties = {
 function AiGroupRow({
   letter,
   collectionId,
+  scope,
   group,
   tiles,
+  cardOf,
   issue,
   loading,
   busy,
@@ -267,8 +291,11 @@ function AiGroupRow({
 }: {
   letter: string;
   collectionId: string;
+  scope: AiBandScope;
   group: AiRunGroup;
+  /** The group's tiles, on every card, in card order. */
   tiles: readonly ScanTileData[];
+  cardOf: ReadonlyMap<string, number>;
   issue: {
     issue: IssueListItem;
     checklists: { id: string; name: string; stampIds: string[] }[];
@@ -301,13 +328,18 @@ function AiGroupRow({
     counts = `${group.tileIds.length} tiles → the same stamp`;
     target = { kind: "one-stamp", stampId: group.stampId, label: group.label };
     action = "Identify as one stamp…";
+    if (scope.kind === "card" && group.cards.length > 1)
+      action = `Identify all ${group.tileIds.length} as one stamp…`;
   } else {
     title = issue
       ? issueLabel(issue.issue.name, issue.issue.year)
       : loading
         ? "Reading the issue…"
         : "An issue";
-    action = "Identify as the set…";
+    action =
+      scope.kind === "card" && group.cards.length > 1
+        ? `Identify all ${group.tileIds.length} as the set…`
+        : "Identify as the set…";
     counts = aiSetCountText(group, chosen);
     if (!issue) {
       detail = null;
@@ -347,6 +379,14 @@ function AiGroupRow({
     <div style={ROW_STYLE} onMouseEnter={() => onHover(group.tileIds)}>
       <span style={LETTER_STYLE}>{letter}</span>
       <span style={{ flex: "0 0 16rem", minWidth: 0 }}>
+        {scope.kind === "card" && group.cards.length > 1 && (
+          <CardsPill>
+            continues on{" "}
+            {aiGroupOtherCards(group, scope.card)
+              .map((c) => `Batch ${c.card}`)
+              .join(", ")}
+          </CardsPill>
+        )}
         <strong
           style={{
             display: "block",
@@ -369,7 +409,18 @@ function AiGroupRow({
           </span>
         )}
       </span>
-      <Thumbs collectionId={collectionId} tiles={tiles} />
+      {scope.kind === "all" && <CardsCell group={group} />}
+      {scope.kind === "card" ? (
+        <OnThisCardThumbs
+          collectionId={collectionId}
+          card={scope.card}
+          group={group}
+          tiles={tiles}
+          cardOf={cardOf}
+        />
+      ) : (
+        <ByCardThumbs collectionId={collectionId} group={group} tiles={tiles} cardOf={cardOf} />
+      )}
       <span style={{ flex: 1 }} />
       <span style={{ flexShrink: 0, fontSize: "0.75rem", textAlign: "right" }}>
         <span style={{ display: "block" }}>{counts}</span>
@@ -402,15 +453,141 @@ function AiGroupRow({
   );
 }
 
+/** The amber mark of a group that runs over more than one card (#3418). */
+function CardsPill({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        marginBottom: "0.125rem",
+        padding: "0 0.375rem",
+        borderRadius: "999px",
+        border: "1px solid var(--color-warning)",
+        color: "var(--color-warning)",
+        fontSize: "0.6875rem",
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Which cards a group is on, on the band of all scans (#3418). */
+function CardsCell({ group }: { group: AiRunGroup }) {
+  return (
+    <span
+      style={{
+        flex: "0 0 9.5rem",
+        minWidth: 0,
+        fontSize: "0.75rem",
+        color: "var(--color-text-secondary)",
+      }}
+    >
+      {group.cards.length > 1 && (
+        <>
+          <CardsPill>{group.cards.length} cards</CardsPill>
+          <br />
+        </>
+      )}
+      {aiGroupCardsText(group)}
+    </span>
+  );
+}
+
+/** A dashed amber line between two cards' tiles of one group (#3418). */
+function CardBreak() {
+  return (
+    <span
+      aria-hidden
+      style={{
+        alignSelf: "stretch",
+        borderLeft: "2px dashed var(--color-warning)",
+        margin: "0 0.25rem",
+      }}
+    />
+  );
+}
+
+/** On the band of all scans (#3418): the group's tiles, split by card when it runs over more. */
+function ByCardThumbs({
+  collectionId,
+  group,
+  tiles,
+  cardOf,
+}: {
+  collectionId: string;
+  group: AiRunGroup;
+  tiles: readonly ScanTileData[];
+  cardOf: ReadonlyMap<string, number>;
+}) {
+  if (group.cards.length < 2) return <Thumbs collectionId={collectionId} tiles={tiles} />;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
+      {group.cards.map((c, i) => (
+        <span key={c.card} style={{ display: "inline-flex", alignItems: "center", minWidth: 0 }}>
+          {i > 0 && <CardBreak />}
+          <span
+            style={{
+              marginRight: "0.25rem",
+              fontSize: "0.625rem",
+              fontWeight: 700,
+              color: "var(--color-text-muted)",
+            }}
+          >
+            B{c.card}
+          </span>
+          <Thumbs
+            collectionId={collectionId}
+            tiles={tiles.filter((t) => cardOf.get(t.id) === c.card)}
+            max={7}
+          />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** On a card's band (#3418): this card's tiles of the group, then what is on the other cards. */
+function OnThisCardThumbs({
+  collectionId,
+  card,
+  group,
+  tiles,
+  cardOf,
+}: {
+  collectionId: string;
+  card: number;
+  group: AiRunGroup;
+  tiles: readonly ScanTileData[];
+  cardOf: ReadonlyMap<string, number>;
+}) {
+  const others = aiGroupOtherCards(group, card);
+  const here = tiles.filter((t) => cardOf.get(t.id) === card);
+  if (others.length === 0) return <Thumbs collectionId={collectionId} tiles={tiles} />;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", flexShrink: 1, minWidth: 0 }}>
+      <Thumbs collectionId={collectionId} tiles={here} />
+      <CardBreak />
+      <span style={{ fontSize: "0.75rem", color: "var(--color-warning)", whiteSpace: "nowrap" }}>
+        {others.map((c) => `+${c.tiles} on Batch ${c.card}`).join(" · ")}
+      </span>
+    </span>
+  );
+}
+
 /** The group's tiles, small, in card order. */
 function Thumbs({
   collectionId,
   tiles,
+  max = 14,
 }: {
   collectionId: string;
   tiles: readonly ScanTileData[];
+  max?: number;
 }) {
-  const shown = tiles.slice(0, 14);
+  const shown = tiles.slice(0, max);
   return (
     <span
       style={{
@@ -452,7 +629,10 @@ function Thumbs({
   );
 }
 
-/** The groups a card's tiles make — re-exported so the card reads one module. */
-export function aiGroupsOf(tiles: readonly ScanTileData[]): AiRunGroups {
-  return aiRunGroups(aiGroupTilesOf(tiles));
+/** The groups an order's cards make together (#3418) — every card's waiting tiles at once, so a set
+ * split over two cards is one group. */
+export function aiOrderGroupsOf(
+  batches: readonly { batchNo: number; tiles: readonly ScanTileData[] }[],
+): AiRunGroups {
+  return aiRunGroups(batches.flatMap((b) => aiGroupTilesOf(b.tiles, b.batchNo)));
 }

@@ -110,3 +110,30 @@ export function tileSideViews(
     })
     .filter((v): v is TileSideView => v != null);
 }
+
+/** A ticked run's piece as its name needs it: its place on its card, and which card (#3418). */
+export interface NamedTilePlace {
+  position: number;
+  /** The card's batch number; absent where it is not known, which reads as one card. */
+  card?: number | null;
+}
+
+/** Whether a run's pieces come from more than one card (#3418) — when each must say which. */
+export function piecesSpanCards(pieces: readonly NamedTilePlace[]): boolean {
+  const cards = new Set<number>();
+  for (const p of pieces) if (p.card != null) cards.add(p.card);
+  return cards.size > 1;
+}
+
+/** A piece's name in a run: *tile 5*, or *Batch 2 · tile 5* when the run spans cards (#3418), since
+ * tile numbers start again on every card. */
+export function tileName(piece: NamedTilePlace, spansCards: boolean): string {
+  const tile = `tile ${piece.position + 1}`;
+  return spansCards && piece.card != null ? `Batch ${piece.card} · ${tile}` : tile;
+}
+
+/** {@link tileName} at the start of a label: *Tile 5*, *Batch 2 · tile 5*. */
+export function tileTitle(piece: NamedTilePlace, spansCards: boolean): string {
+  const name = tileName(piece, spansCards);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}

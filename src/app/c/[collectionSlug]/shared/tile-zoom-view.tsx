@@ -46,7 +46,7 @@ import { AnnotationStyleControls } from "./annotation-style-controls";
 import { useAnnotationStyle } from "./use-annotation-style";
 import { SnapshotDialog } from "./snapshot-dialog";
 import { useEscapeLayer } from "@/app/escape-stack";
-import type { TileSideView } from "@/lib/scan-tile-view";
+import { piecesSpanCards, tileName, type TileSideView } from "@/lib/scan-tile-view";
 import {
   DEFAULT_SCAN_DPI,
   MM_PER_INCH,
@@ -323,6 +323,9 @@ export interface IdentifiedPiece {
   /** The side the Card scans strip showed it on (#2350), which the viewer opens on — the front
    * when absent. */
   side?: TileSideView["side"];
+  /** The card it is on — its batch number (#3418), so a run over two cards can say which. Absent
+   * where the caller does not know, which reads as one card. */
+  card?: number | null;
   /** The rows of the tile's AI read (#3181), in the AI's order — what a checklist run places the
    * tile by and says beside its row (#3411). Absent or empty for a tile the AI has not read. */
   ai?: RunTileAiPick[] | null;
@@ -565,6 +568,8 @@ function IdentifiedPieceGrid({
   runOrder?: boolean;
   onOpen: (tileId: string) => void;
 }) {
+  // Tile numbers start again on every card, so a run over two names each piece's card (#3418).
+  const spans = piecesSpanCards(pieces);
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
       <p
@@ -641,7 +646,7 @@ function IdentifiedPieceGrid({
                 }}
               />
               <span style={{ fontSize: "0.6875rem" }}>
-                {`#${turns.get(piece.tileId)} · tile ${piece.position + 1}`}
+                {`#${turns.get(piece.tileId)} · ${tileName(piece, spans)}`}
               </span>
             </button>
             </ThumbPreview>

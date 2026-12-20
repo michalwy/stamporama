@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { tileSideViews, type TileSheetRef, type TileViewSource } from "../../src/lib/scan-tile-view";
+import {
+  piecesSpanCards,
+  tileName,
+  tileSideViews,
+  type TileSheetRef,
+  type TileViewSource,
+} from "../../src/lib/scan-tile-view";
 
 // A batch as it is on screen: two scans of one stockbook card, and a tile cut from both.
 const FRONT_SHEET: TileSheetRef = { id: "sheet-front", purged: false };
@@ -144,5 +150,17 @@ describe("tileSideViews, without a recorded box", () => {
     );
     // A sheet from before profiles says nothing, which opens on the default.
     assert.deepEqual(tileSideViews(TILE, SHEETS).map((s) => s.scanningProfileId), [null, null]);
+  });
+});
+
+describe("a run's tile names across cards (#3418)", () => {
+  it("names the card only when the run spans more than one", () => {
+    const one = [{ position: 4, card: 1 }, { position: 5, card: 1 }];
+    const two = [{ position: 4, card: 1 }, { position: 0, card: 2 }];
+    assert.equal(piecesSpanCards(one), false);
+    assert.equal(piecesSpanCards(two), true);
+    assert.equal(piecesSpanCards([{ position: 0 }, { position: 1 }]), false);
+    assert.equal(tileName(one[0], piecesSpanCards(one)), "tile 5");
+    assert.equal(tileName(two[1], piecesSpanCards(two)), "Batch 2 · tile 1");
   });
 });
