@@ -227,6 +227,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "back-turnover",
       "late-backs",
       "packing-supplies",
+      "run-variant-family",
     ],
   },
   {
