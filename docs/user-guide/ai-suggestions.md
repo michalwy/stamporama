@@ -418,6 +418,15 @@ never flagged red.
 
 None of this asks the AI anything: it compares what was already seen with your marks, at no cost.
 
+### Older cards, and how good the flags are
+
+- **✦ Check marks** in a card's **⋮** menu reads the tiles that were never checked — a card cut before
+  this feature, or while the check was off — under the same switch, key and monthly limit. It shows
+  the count and an estimate of the cost.
+- Settings → AI suggestions → **This month** shows the month's condition checks (*412 tiles checked ·
+  0.27 USD*) and the **flag precision**: of the red frames you answered, how many you changed and how
+  many you kept with *Mark is right* (*78% right*). Only the first answer to each frame counts.
+
 About 0.0004 USD a tile, plus about 0.008 USD for each second look, inside the same monthly limit.
 Each read is one row of the month's spend.
 

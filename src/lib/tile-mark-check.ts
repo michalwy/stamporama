@@ -165,3 +165,22 @@ export function markCheckText(check: TileMarkCheck): { sentences: string[]; note
 export function markCheckChipText(check: TileMarkCheck): string {
   return `✦ ${check.condition.abbreviation}?`;
 }
+
+/**
+ * The tiles *✦ Check marks* puts in line (#3427): waiting or parked, with a front picture, and with
+ * no read of that front yet and none in line — a card cut before the check existed, or while it was
+ * off. The server asks again whether each still needs a call, so a stale list costs nothing.
+ */
+export function tilesToCheck(
+  tiles: readonly { id: string; state: string; frontPhotoId: string | null; conditionCheck?: TileConditionCheck | null }[]
+): string[] {
+  return tiles
+    .filter(
+      (t) =>
+        checkable(t.state) &&
+        t.frontPhotoId != null &&
+        !t.conditionCheck?.reading &&
+        t.conditionCheck?.reads.front == null
+    )
+    .map((t) => t.id);
+}

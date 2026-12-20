@@ -4,7 +4,12 @@ import { isValuationMethod, type ValuationMethod } from "@/lib/piece-valuation";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
-import { bumpTileSuggestion, requestTileSuggestions, requestWaitingSuggestions } from "@/lib/ai-suggestions/requests";
+import {
+  bumpTileSuggestion,
+  requestConditionChecks,
+  requestTileSuggestions,
+  requestWaitingSuggestions,
+} from "@/lib/ai-suggestions/requests";
 import { auth } from "@/lib/auth";
 import {
   commitCut,
@@ -703,6 +708,22 @@ export async function requestWaitingSuggestionsAction(tileIds: string[]): Promis
     return {
       status: "error",
       message: e instanceof Error ? e.message : "Failed to ask for suggestions. Please try again.",
+    };
+  }
+}
+
+/** *✦ Check marks* on a card (#3427): the card's tiles with no condition read yet. Says how many
+ *  were put in line. */
+export async function requestConditionChecksAction(
+  tileIds: string[]
+): Promise<{ status: "success"; queued: number } | { status: "error"; message: string }> {
+  const session = await getSession();
+  try {
+    return { status: "success", queued: await requestConditionChecks(session.user.id, tileIds) };
+  } catch (e) {
+    return {
+      status: "error",
+      message: e instanceof Error ? e.message : "Failed to check the marks. Please try again.",
     };
   }
 }

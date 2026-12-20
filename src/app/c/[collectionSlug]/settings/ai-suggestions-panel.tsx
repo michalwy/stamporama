@@ -23,7 +23,14 @@ import {
   formatUsd,
   parseLimitUsd,
 } from "@/lib/ai-suggestions/models";
-import { aiEscalationText, aiHitRate, aiSwitchStatusText, aiTypicalReadText } from "@/lib/ai-suggestions/status-text";
+import {
+  aiEscalationText,
+  aiHitRate,
+  aiSwitchStatusText,
+  aiTypicalReadText,
+  conditionChecksText,
+  conditionPrecision,
+} from "@/lib/ai-suggestions/status-text";
 import { SettingsFieldCard, SettingsFieldGrid } from "./settings-field-grid";
 import { forgetAiAvailable } from "@/app/c/[collectionSlug]/shared/use-ai-available";
 import { CatalogueFillCard } from "./catalogue-fill-card";
@@ -212,6 +219,8 @@ export function AiSuggestionsPanel({
   const escalations = aiEscalationText(status.thisMonth);
   /** The hit rate per model, shown once more than one model's rows were identified (#3272). */
   const modelHits = status.thisMonth.byModel.length > 1 ? status.thisMonth.byModel : [];
+  const conditionChecks = conditionChecksText(status.thisMonth);
+  const precision = conditionPrecision(status.thisMonth);
   const escalationModel = AI_MODELS.find((m) => m.id === "claude-sonnet-5-5");
 
   const keyField = (
@@ -546,6 +555,22 @@ export function AiSuggestionsPanel({
                 </b>{" "}
                 identified {thisMonthHits.identified === 1 ? "tile" : "tiles"} ({thisMonthHits.firstPct}), the
                 right stamp was on the list on <b>{thisMonthHits.onList}</b> ({thisMonthHits.onListPct}).
+              </p>
+            )}
+            {/* **The condition mark check** (#3427): the month's tiles checked and their cost, and the
+                flag precision — of the red frames answered, how many marks were changed (a real
+                mistake) and how many kept with *Mark is right*. */}
+            {conditionChecks && (
+              <p data-testid="ai-condition-month" style={{ margin: 0, fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+                Condition marks: {conditionChecks}
+                {precision ? (
+                  <>
+                    {" "}· red frames answered <b>{precision.answered}</b>: changed by you {precision.changed}, “Mark is
+                    right” {precision.kept} ({precision.rightPct} right)
+                  </>
+                ) : (
+                  " · no red frame answered yet"
+                )}
               </p>
             )}
             {modelHits.length > 0 && (

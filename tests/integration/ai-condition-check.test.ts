@@ -16,7 +16,8 @@ import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { commitCut, listScans, resolveTileMarkFlag, setTileMarks, uploadSheet } from "../../src/lib/scan-sheets";
 import type { Box } from "../../src/lib/scan-boxes";
-import { saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
+import { getAiSuggestionStatus, saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
+import { requestConditionChecks } from "../../src/lib/ai-suggestions/requests";
 import { claimNextConditionRead, runConditionRead } from "../../src/lib/ai-suggestions/condition-check";
 import { enqueueConditionReads } from "../../src/lib/ai-suggestions/queue";
 import { proposeConditionTraits } from "../../src/lib/ai-suggestions/condition-fill";
@@ -384,5 +385,36 @@ describe("The condition mark check (#3425)", () => {
     await prisma.scanTile.update({ where: { id: a }, data: { state: "discarded" } });
     await assert.rejects(resolveTileMarkFlag(userId, a, { keep: ["postmark"], red: false }), /dealt with/);
     await prisma.scanTile.update({ where: { id: a }, data: { state: "unidentified" } });
+  });
+
+  // ── Check marks and the precision (#3427) ────────────────────────────────────────────────────
+
+  it("Check marks queues only waiting tiles never read, and nothing when the check is off", async () => {
+    const [a, b, c] = tileIds;
+    await prisma.scanTileConditionRead.updateMany({ where: { collectionId }, data: { status: "done" } });
+    await prisma.scanTileConditionRead.delete({ where: { tileId: b } });
+    await prisma.scanTile.update({ where: { id: c }, data: { state: "discarded" } });
+    await prisma.scanTileConditionRead.delete({ where: { tileId: c } });
+
+    await updateAiSuggestionSettings(userId, collectionId, { checkConditionMarks: false });
+    await assert.rejects(requestConditionChecks(userId, [a, b, c]), /switched off/);
+    assert.equal(await prisma.scanTileConditionRead.count({ where: { collectionId, status: "queued" } }), 0);
+    await updateAiSuggestionSettings(userId, collectionId, { checkConditionMarks: true });
+
+    assert.equal(await requestConditionChecks(userId, [a, b, c]), 1);
+    const queued = await prisma.scanTileConditionRead.findMany({ where: { collectionId, status: "queued" }, select: { tileId: true } });
+    assert.deepEqual(queued.map((r) => r.tileId), [b]);
+    await assert.rejects(requestConditionChecks("someone-else", [b]));
+    await prisma.scanTile.update({ where: { id: c }, data: { state: "unidentified" } });
+  });
+
+  it("counts the month's condition checks and the red frames answered", async () => {
+    const status = await getAiSuggestionStatus(userId, collectionId);
+    assert.equal(status.thisMonth.conditionTiles, 3);
+    assert.ok(status.thisMonth.conditionMicroUsd > 0);
+    assert.equal(status.thisMonth.conditionChanged, 1);
+    assert.equal(status.thisMonth.conditionKept, 1);
+    // Condition reads are not tile reads: the hit rate is untouched.
+    assert.equal(status.thisMonth.tiles, 0);
   });
 });

@@ -78,3 +78,29 @@ export function aiEscalationText(m: { escalations: number; escalationMicroUsd: n
   const usd = (Math.ceil(m.escalationMicroUsd / 10_000) / 100).toFixed(2);
   return `${m.escalations} second ${m.escalations === 1 ? "read" : "reads"} by Sonnet (${usd} USD)`;
 }
+
+/** The flag precision (#3427): of the red frames the collector answered, how many were a real
+ *  mistake (the mark changed) and how many *Mark is right*. Null before any was answered. */
+export function conditionPrecision(m: { conditionChanged: number; conditionKept: number }): {
+  answered: number;
+  changed: number;
+  kept: number;
+  rightPct: string;
+} | null {
+  const answered = m.conditionChanged + m.conditionKept;
+  if (answered <= 0) return null;
+  return {
+    answered,
+    changed: m.conditionChanged,
+    kept: m.conditionKept,
+    rightPct: `${Math.round((100 * m.conditionChanged) / answered)}%`,
+  };
+}
+
+/** The month's condition checks as the page prints them: `412 tiles checked · 0.27 USD`; null
+ *  before any. */
+export function conditionChecksText(m: { conditionTiles: number; conditionMicroUsd: number }): string | null {
+  if (m.conditionTiles <= 0 && m.conditionMicroUsd <= 0) return null;
+  const usd = (Math.ceil(m.conditionMicroUsd / 10_000) / 100).toFixed(2);
+  return `${m.conditionTiles} ${m.conditionTiles === 1 ? "tile" : "tiles"} checked · ${usd} USD`;
+}

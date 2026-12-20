@@ -179,3 +179,29 @@ describe("the reads a screen is given", () => {
     assert.deepEqual(fittingConditions(withGum, noGum, null), []);
   });
 });
+
+describe("Check marks and the flag precision (#3427)", () => {
+  it("puts in line only waiting or parked tiles with a front and no front read, none already in line", async () => {
+    const { tilesToCheck } = await import("../../src/lib/tile-mark-check");
+    const read = check(reads({ front: side({}) }));
+    const tiles = [
+      { id: "never", state: "unidentified", frontPhotoId: "p", conditionCheck: null },
+      { id: "parked", state: "parked", frontPhotoId: "p", conditionCheck: check(reads({})) },
+      { id: "read", state: "unidentified", frontPhotoId: "p", conditionCheck: read },
+      { id: "queued", state: "unidentified", frontPhotoId: "p", conditionCheck: check(reads({}), { reading: true }) },
+      { id: "copy", state: "consumed", frontPhotoId: "p", conditionCheck: null },
+      { id: "back-only", state: "unidentified", frontPhotoId: null, conditionCheck: null },
+    ];
+    assert.deepEqual(tilesToCheck(tiles), ["never", "parked"]);
+  });
+
+  it("says nothing before a red frame was answered, and the share right once some were", async () => {
+    const { conditionChecksText, conditionPrecision } = await import("../../src/lib/ai-suggestions/status-text");
+    assert.equal(conditionPrecision({ conditionChanged: 0, conditionKept: 0 }), null);
+    assert.deepEqual(conditionPrecision({ conditionChanged: 7, conditionKept: 2 }), { answered: 9, changed: 7, kept: 2, rightPct: "78%" });
+    assert.deepEqual(conditionPrecision({ conditionChanged: 0, conditionKept: 3 })?.rightPct, "0%");
+    assert.equal(conditionChecksText({ conditionTiles: 0, conditionMicroUsd: 0 }), null);
+    assert.equal(conditionChecksText({ conditionTiles: 412, conditionMicroUsd: 268_000 }), "412 tiles checked · 0.27 USD");
+    assert.equal(conditionChecksText({ conditionTiles: 1, conditionMicroUsd: 400 }), "1 tile checked · 0.01 USD");
+  });
+});
