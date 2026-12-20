@@ -3356,13 +3356,20 @@ function OneStampSection({
               style={{ width: "3.5rem", height: "3.5rem", objectFit: "contain", flexShrink: 0 }}
             />
           ) : null}
-          <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+          {/* One wrapping line, chips then the name, as every other stamp row names a stamp —
+              a column stretched each chip into a box of its own (#3403). */}
+          <div
+            style={{
+              minWidth: 0,
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "0.3rem",
+              fontSize: "0.8125rem",
+            }}
+          >
             {named && <CatalogNumberChips chips={named.chips} />}
-            {named?.name && (
-              <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
-                {named.name}
-              </span>
-            )}
+            {named?.name && <span style={{ color: "var(--color-text-primary)" }}>{named.name}</span>}
           </div>
         </div>
       )}
