@@ -196,7 +196,8 @@ line appears only when at least two ticked tiles agree on an issue.
 
 However you reach it, a run on a checklist starts with each tile on the stamp the AI put first for it
 when that stamp is on the checklist or its issue: rows say *✦ most likely*, a placement the AI was
-less sure of says *✦ possible — check*, and the note above the run counts them. The details are in
+less sure of says *✦ possible — check*, the note above the run counts them, and the rows are in
+catalogue order whatever order the tiles sit in on the card. The details are in
 [Purchases](purchases.md), under *identify the tiles as the stamps of a checklist*.
 
 ## How the hit rate is measured

@@ -1982,7 +1982,11 @@ leave.
   first of its ✦ rows in *It could be* ([AI suggestions](ai-suggestions.md)), whenever that stamp is
   one the run can give it: a stamp of the checklist, or of the issue it covers. This start wins over
   the two below as soon as one tile is placed. A tile the AI put on another issue's stamp, or that
-  was not read, starts with **No stamp**, and its row names what the AI put first. Each placed row
+  was not read, starts with **No stamp**, and its row names what the AI put first. **The rows follow
+  the catalogue**, not the card: a set that sits backwards on the card, or over two strips, is
+  listed in the checklist's order, so you type the values down a price list; tiles on another stamp
+  of the issue come after them and tiles with no stamp last, and the copies are created in that
+  order. A run you ticked by hand without the AI keeps your tick order. Each placed row
   says *✦ most likely* beside its stamp; a placement the AI was less sure of says **✦ possible —
   check** in the warning colour. The note above the run counts them — *✦ Placed by the AI: 12 of 12
   tiles — 12 most likely, 0 to check* — and the footer adds *✦ 12 placed by the AI*. Nothing is
