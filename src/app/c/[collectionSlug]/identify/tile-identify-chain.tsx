@@ -855,6 +855,7 @@ export function TileIdentifyChainDialogs({
         <IntakeConditionDialog
           selection={tileSelection}
           collectionId={collectionId}
+          locationMemory="identify"
           scanning={scanning}
           conditions={conditions}
           certificateStatuses={certificateStatuses}

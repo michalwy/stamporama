@@ -61,9 +61,8 @@ import {
 import { locationRefUsageQueryOptions } from "@/app/c/[collectionSlug]/shared/location-ref-usage-query";
 import { usePersistedCollectionValue } from "@/app/c/[collectionSlug]/shared/use-persisted-collection-value";
 import {
-  readLast,
-  writeLast,
-  LS_LAST_LOCATION,
+  readLastLocation,
+  writeLastLocation,
 } from "@/app/c/[collectionSlug]/shared/add-copy-defaults";
 import { useAreaVendorMaps } from "@/app/c/[collectionSlug]/shared/use-area-vendor-maps";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
@@ -290,10 +289,11 @@ export function SortModeDialog({
   const take = (id: string) => setSession(takeSortId(queueIds, session, id));
 
   // ── The target: the Store dialog's own two fields ────────────────────────────────────────────
-  const [locationId, setLocationId] = useState(() => {
-    const last = readLast(LS_LAST_LOCATION, collectionId);
-    return locations.some((l) => l.id === last && l.assignable) ? last : "";
-  });
+  // Storing's own remembered location (#3408), shared with *Store copies* and with nothing that
+  // identifies: putting copies away must not change where the next identification files them.
+  const [locationId, setLocationId] = useState(() =>
+    readLastLocation("store", collectionId, locations),
+  );
   const [typedRef, setTypedRef] = useState<string | null>(null);
   const locationTree = useMemo(() => buildLocationTree(locations), [locations]);
   const usage = useLocationRefUsage(collectionId, locationId);
@@ -325,7 +325,7 @@ export function SortModeDialog({
           (i.photos.find((p) => p.role === "front") ?? i.photos[0])?.id ?? null,
       })),
     };
-    writeLast(LS_LAST_LOCATION, collectionId, locationId);
+    writeLastLocation("store", collectionId, locationId);
     const usageKey = locationRefUsageQueryOptions(
       collectionId,
       locationId,

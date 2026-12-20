@@ -127,14 +127,16 @@ import {
   writeLast,
   LS_LAST_CONDITION,
   LS_LAST_CERT,
-  LS_LAST_LOCATION,
   LS_LAST_DISPOSITION,
   LS_LAST_SCAN_LOT,
   LS_LAST_PIECE_FORMAT,
+  readLastLocation,
+  writeLastLocation,
+  type LocationMemory,
 } from "./add-copy-defaults";
 import { TextInput } from "./text-input";
+import { SeedOriginNote } from "./seed-origin-note";
 import {
-  SEED_ORIGIN_LABEL,
   keeperAnswers,
   keeperGroups,
   markFaultIds,
@@ -370,26 +372,9 @@ function OptionalNote() {
   );
 }
 
-/** Where a seeded field's value came from (#1550), beside its label: *marked on the tile* or *last
- * used* — the collector must be able to tell the two apart. Nothing once the field has been changed. */
-export function SeedOriginNote({ origin }: { origin: SeedOrigin | null }) {
-  if (!origin) return null;
-  return (
-    <span
-      style={{
-        marginLeft: "0.375rem",
-        fontSize: "0.75rem",
-        fontWeight: 400,
-        color:
-          origin === "marked"
-            ? "var(--color-accent)"
-            : "var(--color-text-muted)",
-      }}
-    >
-      {SEED_ORIGIN_LABEL[origin]}
-    </span>
-  );
-}
+// Beside a seeded field's label (#1550) — its own small module (#3408) so the copy form can say
+// *last used* without loading this dialog.
+export { SeedOriginNote };
 
 /** The form's two groups (#1931) side by side, or one under the other beside a piece, where the
  * picture takes the width. */
@@ -426,6 +411,9 @@ export interface IntakeConditionDialogProps {
   locations: LocationData[];
   isPending: boolean;
   error?: string;
+  /** Which remembered location this dialog opens on and writes back (#3408): `identify` on the
+   * scan-tile chain, `add` for lot intake — so storing elsewhere never changes what it suggests. */
+  locationMemory: LocationMemory;
   /** Overrides the confirm-button label. Used by the "add lot with stamps" flow where this
    * dialog only captures the choice and advances to the price step (so "Continue", not
    * "Add copy"). Defaults to the copy-count label. */
@@ -584,6 +572,7 @@ function IntakeConditionDialog({
   locations,
   isPending,
   error,
+  locationMemory,
   submitLabel,
   hidePhotos,
   pieces,
@@ -845,14 +834,23 @@ function IntakeConditionDialog({
   /** A piece's format must be one of a kind before it is saved (#2401). */
   const pieceFormatMissing =
     pieceMode && !offeredFormats.some((f) => f.id === formatId);
-  const [locationId, setLocationId] = useState(() => {
-    const last = prefill
-      ? prefill.locationId
-      : readLast(LS_LAST_LOCATION, collectionId);
+  const [locationId, setLocationIdNow] = useState(() => {
     // Only restore an assignable location that still exists (grouping-only nodes and
     // deleted ones fall back to none).
-    return locations.some((l) => l.id === last && l.assignable) ? last : "";
+    if (!prefill) return readLastLocation(locationMemory, collectionId, locations);
+    return locations.some((l) => l.id === prefill.locationId && l.assignable)
+      ? prefill.locationId
+      : "";
   });
+  /** *last used* (or *as repeated*) beside Location while it holds the value it opened on (#3408),
+   * as Condition says it — gone once the collector picks another. */
+  const [locationOrigin, setLocationOrigin] = useState<SeedOrigin | null>(
+    locationId ? (prefill ? "repeated" : "last-used") : null,
+  );
+  const setLocationId = (id: string) => {
+    setLocationIdNow(id);
+    setLocationOrigin(null);
+  };
   // Disposition preset for the copies this intake creates (#160): toggled instantly as chips,
   // carried into the created copies on submit. Remembered per collection like the other
   // choices, to speed up bulk intake.
@@ -1106,7 +1104,7 @@ function IntakeConditionDialog({
     // A piece has none (#2383), and leaves the condition the next loose stamp is seeded with alone.
     if (!coverPiece) writeLast(LS_LAST_CONDITION, collectionId, conditionId);
     writeLast(LS_LAST_CERT, collectionId, certId);
-    writeLast(LS_LAST_LOCATION, collectionId, locationId);
+    writeLastLocation(locationMemory, collectionId, locationId);
     writeLast(
       LS_LAST_DISPOSITION,
       collectionId,
@@ -2110,6 +2108,7 @@ function IntakeConditionDialog({
                   <LabelWithError htmlFor="intake-locationId-button">
                     Location
                     <OptionalNote />
+                    <SeedOriginNote origin={locationOrigin} />
                   </LabelWithError>
                   {locations.length === 0 ? (
                     <p
