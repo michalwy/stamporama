@@ -11,6 +11,7 @@ import {
   markCheckCounts,
   markCheckText,
   overprintOf,
+  tilesToCheck,
   withMarkChecks,
   type CheckableCondition,
   type TileMarkCheck,
@@ -61,6 +62,7 @@ import {
   proposeCutAction,
   recutBatchAction,
   removeBackScanAction,
+  requestConditionChecksAction,
   requestWaitingSuggestionsAction,
   setBackTurnoverAction,
   setBatchKindAction,
@@ -1264,6 +1266,25 @@ export function ScansCard({
     });
   };
 
+  /** *✦ Check marks* (#3427): the card's tiles with no condition read yet go to the check. */
+  const checkMarks = (tileIds: string[]) => {
+    setError(null);
+    startTransition(async () => {
+      const result = await requestConditionChecksAction(tileIds);
+      if (result.status === "error") setError(result.message);
+      else {
+        toast({
+          tone: "info",
+          message:
+            result.queued === 0
+              ? "Every tile's marks are already checked."
+              : `Checking the marks of ${result.queued} ${result.queued === 1 ? "tile" : "tiles"}.`,
+        });
+        refresh();
+      }
+    });
+  };
+
   /** *Suggest for waiting tiles (no hurry)* (#3271): the same tiles through the batch, at half price,
    *  answered within a day instead of now. */
   const suggestWaitingNoHurry = (tileIds: string[]) => {
@@ -1932,6 +1953,8 @@ export function ScansCard({
           ai={data?.ai ?? null}
           onSuggestWaiting={suggestWaiting}
           onSuggestWaitingNoHurry={suggestWaitingNoHurry}
+          markCheckOn={data?.conditionCheck != null}
+          onCheckMarks={checkMarks}
           onIdentifyAiGroup={canIdentify ? identifyAiGroup : null}
           orderAiGroups={orderAiGroups}
           orderTiles={allTiles}
@@ -2824,6 +2847,8 @@ function BatchSection({
   ai,
   onSuggestWaiting,
   onSuggestWaitingNoHurry,
+  markCheckOn,
+  onCheckMarks,
   onIdentifyAiGroup,
   orderAiGroups,
   orderTiles,
@@ -2905,6 +2930,10 @@ function BatchSection({
   onSuggestWaiting: (tileIds: string[]) => void;
   /** The same tiles through the batch at half price, answered within a day (#3271). */
   onSuggestWaitingNoHurry: (tileIds: string[]) => void;
+  /** Whether the condition mark check is on (#3427) — what offers *✦ Check marks*. */
+  markCheckOn: boolean;
+  /** *✦ Check marks*: put this card's unchecked tiles in line for the condition check. */
+  onCheckMarks: (tileIds: string[]) => void;
   /** Open a group of the card's AI band (#3412) — null where nothing can be identified (no open
    * lot), and the band then only shows the groups. */
   onIdentifyAiGroup: ((tileIds: string[], target: AiGroupTarget) => void) | null;
@@ -2996,6 +3025,8 @@ function BatchSection({
   const aiChip = batchAiChipText(aiSummary);
   /** The card's red and amber mark checks (#3426), over every tile like the counts beside them. */
   const cardChecks = markCheckCounts(batch.tiles);
+  /** The tiles *✦ Check marks* would put in line (#3427): no read of their front yet. */
+  const uncheckedIds = markCheckOn ? tilesToCheck(batch.tiles) : [];
   const aiWaitingIds = aiOn ? aiTiles.filter((t) => waitsForAi(t.strip)).map((t) => t.id) : [];
   // **The sets the reads make** (#3412): the card's waiting tiles grouped by the issue of their
   // first AI row — worked out from the shortlists already here, nothing asked of the AI.
@@ -3356,9 +3387,23 @@ function BatchSection({
                     },
                   ]
                 : []),
+              // **✦ Check marks** (#3427): a card cut before the condition check existed, or while it
+              // was off, checked in one go. Only with the check on and a tile not read yet.
+              ...(uncheckedIds.length > 0
+                ? [
+                    {
+                      key: "ai-check-marks",
+                      label: `Check marks (${uncheckedIds.length})`,
+                      icon: "aiSuggestion" as const,
+                      disabled: busy,
+                      hint: `About ${(uncheckedIds.length * 0.0004).toFixed(2)} USD: the AI says what it sees on each tile, and a mark that disagrees is flagged`,
+                      onSelect: () => onCheckMarks(uncheckedIds),
+                    },
+                  ]
+                : []),
               {
                 key: "recut",
-                separatorBefore: aiWaitingIds.length > 0 && ai != null,
+                separatorBefore: (aiWaitingIds.length > 0 && ai != null) || uncheckedIds.length > 0,
                 label: "Re-cut…",
                 icon: "refresh",
                 disabled: busy || !canRecut,

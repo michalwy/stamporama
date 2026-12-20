@@ -408,6 +408,41 @@ flagged to check. Nothing more is sent to the provider and nothing is stored. Th
 (option C: more pictures than §3 promises, a new ledger purpose) — left for later if the hit rate
 shows sets placed wrongly — and over identifying without the collector (option D).
 
+### 17. Checking the collector's condition marks, never grading (#3425–#3427; owner, 2026-12-20)
+
+A scan cannot tell U from CTO, or MNH from MNG, so the AI **never grades** and never proposes a
+condition. It catches the **obvious** slip in a condition marked on a tile before it reaches a copy:
+a tile marked MNH with a clear postmark, one marked *on piece* with no piece.
+
+- **Traits, not conditions.** Conditions are the collector's own vocabulary, so each says what it
+  means for the piece in five columns on `stamp_condition` (postmark, on piece / cover, perfin, gum,
+  hinge; `any` says nothing and never contradicts). *✦ Fill from names* proposes them once from the
+  names, abbreviations and symbols (a small call that sends only those; price columns are left out),
+  and the collector saves. The model is asked only **what it sees**, trait by trait: seen, how
+  clearly, and where. It also names an overprint it told apart from a postmark. It never sees the
+  marked condition.
+- **What is read and sent.** A separate, small structured read per waiting or parked tile, after a
+  cut, a back pairing or a turn, or on *✦ Check marks* for an older card. It sends the front at 800 px
+  and, when the back is scanned and *Send the back* is on, the back. That is the one change to §3,
+  the owner's choice C. Nothing about copies, prices, purchases or buyers is sent. The read is kept
+  per tile and keyed by the cut it read, so a re-cut or turned side is read again. A changed mark or
+  expectation is compared **in code, at no cost**, on the server for the queue and in the browser for
+  the screen.
+- **The second opinion.** A contradiction is *hard* only where the trait is plain when present (a
+  postmark on an unused mark, a piece where none was said, a hinge on never hinged, no gum where gum
+  was said) and the model saw it clearly. A hard one is read again by Sonnet before the frame turns
+  red, and stays amber when Sonnet disagrees. Weaker cases (*used, but no postmark seen*) are amber,
+  and amber is hidden unless the collector asks for it. Tiles flagged only by these rules get the
+  second read, so it costs little: about 0.0004 USD a tile, plus 0.008 USD for each second look.
+- **Shown, answered, measured.** A red frame and chip on the tile, header chips, the *Likely mark
+  mistakes* list (*Change to* a fitting condition, *Mark is right*, *Show*), a *Mistakes* side of the
+  Marks filter, and a line under *Condition* in the identification dialog. *Mark is right* is kept per
+  tile and trait. The first answer to a red frame is written on its ledger row (`changed` / `kept`),
+  and Settings shows the month's **flag precision**: the share of answered red frames whose mark was
+  changed. If it falls, the rules or the second opinion get stricter.
+- **Not covered.** The condition of a copy already identified, and anything a scan cannot show
+  (centring grades, faults).
+
 ## Consequences
 
 - A third party receives tile pictures and catalogue data when — and only when — the collector

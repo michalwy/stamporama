@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "../db";
 import { ScanAuthError, ScanValidationError, assertScanCollectionOwner } from "../scan-sheets";
-import { ASKED_PRIORITY, CARD_PRIORITY, kickAiSuggestions } from "./queue";
+import { ASKED_PRIORITY, CARD_PRIORITY, conditionCheckSettings, enqueueConditionReads, kickAiSuggestions } from "./queue";
 import { asAiSuggestionStatus, normalizeAiHint, waitsForAi } from "./tile-ai";
 
 // What the collector asks for from the tile dialog (#3181): read this tile now — the first time on a
@@ -131,4 +131,32 @@ export async function requestWaitingSuggestions(
   }
   if (waiting.length > 0) kickAiSuggestions();
   return waiting.length;
+}
+
+/**
+ * *✦ Check marks* on a card (#3427): put in line the condition read of every tile of `tileIds` that
+ * still needs one — a card cut before the check existed, or while it was off. Under the same switch
+ * and key as the check after a cut (and the same monthly limit, which the worker checks): with the
+ * check off it is refused, so the press is never a silent nothing. Only tiles whose front was never
+ * read are taken; waiting and parked ones with a front, as after a cut. Returns how many were put in line.
+ */
+export async function requestConditionChecks(ownerId: string, tileIds: string[]): Promise<number> {
+  const ids = [...new Set(tileIds)];
+  if (ids.length === 0) return 0;
+  const tiles = await prisma.scanTile.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, collectionId: true, conditionRead: { select: { front: true } } },
+  });
+  if (tiles.length !== ids.length) throw new ScanAuthError("Tile not found or access denied.");
+  const collectionIds = [...new Set(tiles.map((t) => t.collectionId))];
+  if (collectionIds.length !== 1) throw new ScanValidationError("Those tiles are not all in one collection.");
+  await assertScanCollectionOwner(ownerId, collectionIds[0]);
+  if (!(await conditionCheckSettings(collectionIds[0]))) {
+    throw new ScanValidationError("Checking condition marks is switched off in Settings → AI suggestions.");
+  }
+  // Only tiles whose front was never read: a tile already checked is not the press's business (its
+  // back, or a second read, is queued by the scan code when it is due).
+  const unread = tiles.filter((t) => t.conditionRead?.front == null).map((t) => t.id);
+  if (unread.length === 0) return 0;
+  return enqueueConditionReads(collectionIds[0], { tileIds: unread });
 }

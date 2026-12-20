@@ -50,6 +50,13 @@ export interface AiUsageMonth {
   escalationMicroUsd: number;
   /** The hit rate split by the model whose rows the collector saw (#3272), most identified first. */
   byModel: AiModelHits[];
+  /** The condition mark check that month (#3427): tiles read, and every condition call's cost
+   *  (inside `spentMicroUsd`) — Fill from names included. */
+  conditionTiles: number;
+  conditionMicroUsd: number;
+  /** Red frames answered (#3426): the mark changed, or *Mark is right*. */
+  conditionChanged: number;
+  conditionKept: number;
 }
 
 /** One model's share of a month's identified tiles. */
@@ -110,6 +117,10 @@ function emptyMonth(month: string): AiUsageMonth {
     escalations: 0,
     escalationMicroUsd: 0,
     byModel: [],
+    conditionTiles: 0,
+    conditionMicroUsd: 0,
+    conditionChanged: 0,
+    conditionKept: 0,
   };
 }
 
@@ -117,9 +128,12 @@ async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMon
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12, 1));
   const rows = await prisma.aiUsage.findMany({
     where: { collectionId, createdAt: { gte: since } },
-    select: { createdAt: true, costMicroUsd: true, purpose: true, model: true, outcome: true, durationMs: true },
+    select: { createdAt: true, costMicroUsd: true, purpose: true, model: true, outcome: true, durationMs: true, tileId: true },
   });
   const months = new Map<string, AiUsageMonth>();
+  /** The tiles the condition check read, per month — a tile read on both sides, or again by Sonnet,
+   *  is one tile. */
+  const conditionTiles = new Map<string, Set<string>>();
   const durations = new Map<string, number[]>();
   for (const r of rows) {
     const key = monthKeyUtc(r.createdAt);
@@ -127,6 +141,16 @@ async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMon
     m.spentMicroUsd += r.costMicroUsd;
     // A no-hurry read (#3271) is a tile read like any; a comparison's re-read is not counted here.
     if (r.purpose === "suggest" || r.purpose === "suggest_batch") m.tiles += 1;
+    if (r.purpose === "condition") {
+      m.conditionMicroUsd += r.costMicroUsd;
+      if (r.tileId) {
+        const set = conditionTiles.get(key) ?? new Set<string>();
+        set.add(r.tileId);
+        conditionTiles.set(key, set);
+      }
+      if (r.outcome === "changed") m.conditionChanged += 1;
+      if (r.outcome === "kept") m.conditionKept += 1;
+    }
     if (r.purpose === "escalate") {
       m.escalations += 1;
       m.escalationMicroUsd += r.costMicroUsd;
@@ -153,6 +177,10 @@ async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMon
     months.set(key, m);
   }
   for (const m of months.values()) m.byModel.sort((a, b) => b.identified - a.identified || a.model.localeCompare(b.model));
+  for (const [key, set] of conditionTiles) {
+    const m = months.get(key);
+    if (m) m.conditionTiles = set.size;
+  }
   for (const [key, list] of durations) {
     const m = months.get(key);
     if (m) m.typicalReadMs = medianMs(list);
