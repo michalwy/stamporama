@@ -235,6 +235,8 @@ export function identifiedPieceOf(t: SelectedTile): IdentifiedPiece {
     mark: isSelectableTile(t.tile) ? t.tile.mark : null,
     // What the AI read on it (#3411) — a checklist run starts each tile on its first row.
     ai: isSelectableTile(t.tile) ? runTileAiPicks(t.tile.candidates) : null,
+    // What the AI saw (#3426), for the condition step's red line.
+    conditionCheck: isSelectableTile(t.tile) ? (t.tile.conditionCheck ?? null) : null,
   };
 }
 

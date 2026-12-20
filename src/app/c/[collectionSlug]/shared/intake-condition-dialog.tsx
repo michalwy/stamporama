@@ -1,5 +1,6 @@
 "use client";
 
+import { ConditionCheckLine } from "./condition-check-line";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import {
   useCallback,
@@ -2026,6 +2027,17 @@ function IntakeConditionDialog({
                           </option>
                         ))}
                       </select>
+                      {/* The AI's check of the condition against the piece (#3426): the last
+                          moment before it reaches the copy. */}
+                      <ConditionCheckLine
+                        pieces={pieces}
+                        conditions={conditions}
+                        conditionId={conditionId}
+                        onChange={(id) => {
+                          setConditionId(id);
+                          setConditionOrigin(null);
+                        }}
+                      />
                     </div>
                   )}
                   {pieceMode && formatField}

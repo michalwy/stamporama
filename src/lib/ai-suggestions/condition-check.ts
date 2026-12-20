@@ -8,6 +8,8 @@ import {
   conditionFlags,
   conditionWorkNeeded,
   expectationsFromColumns,
+  storedConditionReads,
+  tilePictures,
   type ConditionSideRead,
   type TileSideName,
 } from "../condition-traits";
@@ -26,8 +28,6 @@ import {
   CONDITION_TILE_SELECT,
   conditionCheckSettings,
   setAiConditionKick,
-  storedConditionReads,
-  tilePictures,
 } from "./queue";
 import { ESCALATION_MODEL, MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason } from "./shortlist-rules";
 import { callStructured } from "./structured-call";

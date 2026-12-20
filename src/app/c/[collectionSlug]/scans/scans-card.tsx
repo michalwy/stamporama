@@ -1,10 +1,21 @@
 "use client";
 
 import type { ScanningSetup } from "@/lib/scanning-profile";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { lookalikeText } from "@/lib/perceptual-hash";
+import { useCollectionConditions } from "../shared/use-display-condition";
+import {
+  markCheckChipText,
+  markCheckCounts,
+  markCheckText,
+  overprintOf,
+  withMarkChecks,
+  type CheckableCondition,
+  type TileMarkCheck,
+} from "@/lib/tile-mark-check";
+import { MARK_CHECK_TONE, MarkMistakesDialog, type MarkMistakeRow } from "./mark-mistakes-dialog";
 import { Icon, type IconSize } from "@/app/icons";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import {
@@ -543,7 +554,27 @@ export function ScansCard({
   /** The files waiting in the pairs list before anything uploads (#2163). */
   const [pairingFiles, setPairingFiles] = useState<File[] | null>(null);
 
-  const batches = data?.batches ?? [];
+  /** The conditions with what each says about a piece (#3425), for checking the tiles' marks. */
+  const { data: conditionList } = useCollectionConditions(collectionId);
+  const checkConditions = useMemo(
+    () =>
+      new Map<string, CheckableCondition>(
+        (conditionList ?? []).map((c) => [
+          c.id,
+          { id: c.id, abbreviation: c.abbreviation, name: c.name, expectations: c.expectations },
+        ])
+      ),
+    [conditionList]
+  );
+  /** Every tile with its mark checked against what the AI saw (#3426): in code, at no cost, so a
+   * changed mark or a changed expectation answers at once. */
+  const batches = useMemo(
+    () => withMarkChecks(data?.batches ?? [], checkConditions, data?.conditionCheck ?? null),
+    [data?.batches, data?.conditionCheck, checkConditions]
+  );
+  /** The *Likely mark mistakes* list (#3426): over one card, or over every card (`null`). */
+  const [mistakesFor, setMistakesFor] = useState<{ batchNo: number | null } | null>(null);
+  const allChecks = markCheckCounts(batches.flatMap((b) => b.tiles));
   /** The Marks filter (#3004): every card's strip narrowed to the tiles still to be marked, or to
    * the marked ones, **together with** the chip in force. Remembered with the rest of the card's
    * view, and retired — derived, not reset — when its choice would show nothing. */
@@ -1517,6 +1548,16 @@ export function ScansCard({
             {unreviewedCutCount === 1 ? "cut" : "cuts"} not reviewed
           </FilterChip>
         )}
+        {/* **Likely mark mistakes** (#3426): the tiles whose condition mark the AI's reads
+            contradict, over every card. Red, because a wrong mark is about to become a wrong copy;
+            opening it lists them with their answers. */}
+        {open && (allChecks.mistakes > 0 || allChecks.toCheck > 0) && !reachesFinishedBatches(filter) && (
+          <MarkMistakesChip
+            counts={allChecks}
+            wording="section"
+            onClick={() => setMistakesFor({ batchNo: null })}
+          />
+        )}
         {/* **Sets in all scans** (#3418): the AI's sets over every card of the order, a set split
             over two cards one row. Only with more than one card to group — on one card it is that
             card's own band. Opening it opens the section. */}
@@ -1557,6 +1598,16 @@ export function ScansCard({
                   value: "marked",
                   label: <MarksOptionLabel text="Marked" count={marksCounts.marked} />,
                 },
+                // Only while a red frame stands anywhere (#3426): an option that always counts
+                // nothing would be one more word to read past on every sitting.
+                ...(marksCounts.mistakes > 0
+                  ? [
+                      {
+                        value: "mistakes" as const,
+                        label: <MarksOptionLabel text="Mistakes" count={marksCounts.mistakes} />,
+                      },
+                    ]
+                  : []),
               ]}
             />
           </Tooltip>
@@ -1820,6 +1871,7 @@ export function ScansCard({
           side={cardSide(stripSides, batch.batchNo)}
           onSetSide={(side) => patchScansUi(withCardSide(stripSides, batch.batchNo, side))}
           onOpenTile={setTileId}
+          onOpenMistakes={() => setMistakesFor({ batchNo: batch.batchNo })}
           arrivedTileId={arrivedTileId}
           selected={live}
           tickOrdinals={tickOrdinals}
@@ -2126,6 +2178,23 @@ export function ScansCard({
           }
           onConfirm={runConfirmed}
           onClose={() => setConfirm(null)}
+        />
+      )}
+
+      {mistakesFor && (
+        <MarkMistakesDialog
+          collectionId={collectionId}
+          title={
+            mistakesFor.batchNo == null
+              ? "Likely mark mistakes"
+              : `Likely mark mistakes · Batch ${mistakesFor.batchNo}`
+          }
+          rows={markMistakeRows(batches, mistakesFor.batchNo)}
+          onShow={(id) => {
+            setMistakesFor(null);
+            setTileId(id);
+          }}
+          onClose={() => setMistakesFor(null)}
         />
       )}
 
@@ -2732,6 +2801,7 @@ function BatchSection({
   side,
   onSetSide,
   onOpenTile,
+  onOpenMistakes,
   arrivedTileId,
   selected,
   tickOrdinals,
@@ -2786,6 +2856,8 @@ function BatchSection({
   /** This card's own switch: only its tiles turn. */
   onSetSide: (side: TileSide) => void;
   onOpenTile: (tileId: string) => void;
+  /** Open the *Likely mark mistakes* list on this card (#3426). */
+  onOpenMistakes: () => void;
   /** The tile a copy's scan marker opened the card on (#1924), flashing while this is set. */
   arrivedTileId: string | null;
   /** The tiles ticked to be identified together (#596) — the whole card's, since one selection
@@ -2922,6 +2994,8 @@ function BatchSection({
   const aiTiles = batch.tiles.map((t) => ({ id: t.id, strip: stripTileAi(t) }));
   const aiSummary = batchAiSummary(aiTiles.map((t) => t.strip));
   const aiChip = batchAiChipText(aiSummary);
+  /** The card's red and amber mark checks (#3426), over every tile like the counts beside them. */
+  const cardChecks = markCheckCounts(batch.tiles);
   const aiWaitingIds = aiOn ? aiTiles.filter((t) => waitsForAi(t.strip)).map((t) => t.id) : [];
   // **The sets the reads make** (#3412): the card's waiting tiles grouped by the issue of their
   // first AI row — worked out from the shortlists already here, nothing asked of the AI.
@@ -3076,6 +3150,11 @@ function BatchSection({
           {scansPurged && " · scan deleted"}
         </span>
         {aiChip && <BatchAiChip text={aiChip} />}
+        {/* **This card's likely mark mistakes** (#3426): red frames, and amber ones when the weaker
+            cases are shown. Opens the list on this card. */}
+        {open && (cardChecks.mistakes > 0 || cardChecks.toCheck > 0) && !reachesFinishedBatches(filter) && (
+          <MarkMistakesChip counts={cardChecks} wording="card" onClick={onOpenMistakes} />
+        )}
         {open && aiSetsText && !reachesFinishedBatches(filter) && (
           <AiSetsChip
             text={aiSetsText}
@@ -4471,6 +4550,9 @@ function TileCell({
   const picture = stripPicture(tile, side);
   const photoId = picture.photoId;
   const aiBadge = tileAiBadgeText(stripTileAi(tile));
+  /** The mark check (#3426): a red frame where the AI saw what the marked condition rules out. */
+  const check = selectable ? (tile.markCheck ?? null) : null;
+  const overprint = selectable ? overprintOf(tile.conditionCheck?.reads) : null;
 
   const style: React.CSSProperties = {
     display: "block",
@@ -4493,8 +4575,12 @@ function TileCell({
     // A **parked** tile (#597) keeps a coloured edge because it is still outstanding, but not the
     // accent one: the accent means *this needs you now*, and the whole point of parking is that this
     // piece does not, until the lamp is on the desk.
-    border: `2px solid ${
-      tile.outsideDescription
+    // A **likely mark mistake** (#3426) outranks them all, red and with a glow drawn outside the
+    // two pixels, so the frame still does not shift; an amber case is the same edge, dashed.
+    border: `2px ${check?.level === "amber" ? "dashed" : "solid"} ${
+      check
+        ? MARK_CHECK_TONE[check.level].border
+        : tile.outsideDescription
         ? "var(--color-warning-border)"
         : settled
           ? "var(--color-border)"
@@ -4511,7 +4597,9 @@ function TileCell({
       ? "0 0 0 3px var(--color-accent-soft)"
       : selected
         ? "0 0 0 3px var(--color-accent)"
-        : undefined,
+        : check?.level === "red"
+          ? `0 0 0 2px ${MARK_CHECK_TONE.red.border}, 0 0 12px ${MARK_CHECK_TONE.red.border}`
+          : undefined,
     borderRadius: "0.375rem",
     overflow: "hidden",
     background: droppable ? "var(--color-bg-subtle)" : "transparent",
@@ -4617,6 +4705,24 @@ function TileCell({
           <Icon name={tile.backPhotoId ? "check" : "noPhoto"} size={chrome.icon} />
         )}
       </div>
+      {/* **An overprint the AI told apart from a postmark** (#3426), so a mint stamp with a violet
+          handstamp is seen to have been looked at, not missed. */}
+      {overprint && (
+        <div
+          data-testid="tile-overprint-note"
+          style={{
+            padding: "0 0.25rem 0.25rem",
+            fontSize: "0.625rem",
+            lineHeight: 1.3,
+            color: "var(--color-tag-violet)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          overprint {overprint} · not a cancel
+        </div>
+      )}
       {/* **The shortlist, on the strip** (#607) — because that is what makes a return sitting
           plannable: five pieces narrowed to the same pair is one comparison at the colour key, not
           five, and reading that off the strip is what says so. Short labels, one catalogue number
@@ -4712,6 +4818,7 @@ function TileCell({
         <TileMarkSlot
           collectionId={collectionId}
           mark={tile.mark}
+          check={check}
           chrome={chrome}
           disabled={busy}
           onMark={onMark}
@@ -5097,6 +5204,85 @@ function stripTileAi(tile: ScanTileData): StripTileAi {
   };
 }
 
+/** A mark check as the tile chip's hint: its sentences and notes, one line. */
+function markCheckSentence(check: TileMarkCheck): string {
+  const { sentences, notes } = markCheckText(check);
+  return [...sentences, ...notes].join(" ");
+}
+
+/** The list's rows: every tile with a mark check, on one card or on every card (`batchNo` null). */
+function markMistakeRows(batches: readonly ScanBatchData[], batchNo: number | null): MarkMistakeRow[] {
+  return batches
+    .filter((b) => batchNo == null || b.batchNo === batchNo)
+    .flatMap((b) =>
+      b.tiles.flatMap((tile) =>
+        tile.markCheck
+          ? [{ tile: { ...tile, markCheck: tile.markCheck }, card: batchNo == null ? `Batch ${b.batchNo}` : null }]
+          : []
+      )
+    );
+}
+
+/**
+ * The red chip that opens the *Likely mark mistakes* list (#3426): *✦ 2 likely mark mistakes* at the
+ * top of Card scans, *✦ 2 mark mistakes* on a card, with the amber cases after it as *1 to check*.
+ * Red outranks everything else on the line, because a wrong mark is about to become a wrong copy.
+ */
+function MarkMistakesChip({
+  counts,
+  wording,
+  onClick,
+}: {
+  counts: { mistakes: number; toCheck: number };
+  wording: "section" | "card";
+  onClick: () => void;
+}) {
+  const noun = wording === "section" ? "likely mark mistake" : "mark mistake";
+  return (
+    <Tooltip content="The AI saw something on these tiles that the condition marked rules out. Click to see the list and answer each one.">
+      <button
+        type="button"
+        data-testid="mark-mistakes-chip"
+        onClick={onClick}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "0.35rem",
+          padding: "0.05rem 0.5rem",
+          borderRadius: "999px",
+          font: "inherit",
+          fontSize: "0.75rem",
+          fontWeight: 600,
+          whiteSpace: "nowrap",
+          cursor: "pointer",
+          border: `1px solid ${counts.mistakes > 0 ? MARK_CHECK_TONE.red.border : MARK_CHECK_TONE.amber.border}`,
+          background: counts.mistakes > 0 ? MARK_CHECK_TONE.red.border : MARK_CHECK_TONE.amber.soft,
+          color: counts.mistakes > 0 ? "#fff" : MARK_CHECK_TONE.amber.ink,
+        }}
+      >
+        {counts.mistakes > 0 && (
+          <span>
+            ✦ {counts.mistakes} {noun}
+            {counts.mistakes === 1 ? "" : "s"}
+          </span>
+        )}
+        {counts.toCheck > 0 && (
+          <span
+            style={
+              counts.mistakes > 0
+                ? { padding: "0 0.35rem", borderRadius: "999px", background: MARK_CHECK_TONE.amber.soft, color: MARK_CHECK_TONE.amber.ink }
+                : undefined
+            }
+          >
+            {counts.mistakes > 0 ? "" : "✦ "}
+            {counts.toCheck} to check
+          </span>
+        )}
+      </button>
+    </Tooltip>
+  );
+}
+
 /** The batch header's ✦ chip (#3182): *34 of 34 suggested*, *reading 12 of 34…*. */
 function BatchAiChip({ text }: { text: string }) {
   return (
@@ -5318,6 +5504,7 @@ function BackOnlyTile({
 function TileMarkSlot({
   collectionId,
   mark,
+  check,
   chrome,
   disabled,
   onMark,
@@ -5325,6 +5512,8 @@ function TileMarkSlot({
 }: {
   collectionId: string;
   mark: TileMark | null;
+  /** The mark check (#3426): when it flags the mark, the chip turns red (or amber) and asks. */
+  check?: TileMarkCheck | null;
   /** The mark is set at the tile's size (#1971) — at *Small*, a list row's condition chip. */
   chrome: ScanTileChrome;
   disabled: boolean;
@@ -5343,7 +5532,9 @@ function TileMarkSlot({
         disabled={disabled}
         ariaLabel={mark ? "Change this tile's marked condition" : "Mark this tile's condition"}
         hint={
-          mark
+          check
+            ? `${markCheckSentence(check)} Click to change the mark; the card's ✦ mark mistakes list also has Mark is right.`
+            : mark
             ? "Marked before identifying — click to change it, or type another abbreviation with the tile focused"
             : "Mark the condition, certificate, faults and tags from the card in hand — or type the abbreviation with the tile focused"
         }
@@ -5364,7 +5555,23 @@ function TileMarkSlot({
         }}
         onPatch={onMark}
       >
-        {mark ? (
+        {check ? (
+          <span
+            data-testid="tile-mark-check"
+            style={{
+              fontSize: `${chrome.markFontRem}rem`,
+              padding: chrome.markPadding,
+              fontWeight: 700,
+              borderRadius: "0.25rem",
+              whiteSpace: "nowrap",
+              border: `1px solid ${MARK_CHECK_TONE[check.level].border}`,
+              background: check.level === "red" ? MARK_CHECK_TONE.red.border : MARK_CHECK_TONE.amber.soft,
+              color: check.level === "red" ? "#fff" : MARK_CHECK_TONE.amber.ink,
+            }}
+          >
+            {markCheckChipText(check)}
+          </span>
+        ) : mark ? (
           <TileMarkChips
             collectionId={collectionId}
             mark={mark}
