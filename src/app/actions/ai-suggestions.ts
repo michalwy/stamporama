@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
 import { acceptCertificateRead } from "@/lib/ai-suggestions/certificate-read";
+import { proposeConditionTraits, type ConditionTraitsProposal } from "@/lib/ai-suggestions/condition-fill";
 import type { CertificateField, CertificateProposal } from "@/lib/ai-suggestions/certificate-read-rules";
 import {
   type CatalogueFillStatus,
@@ -26,6 +27,7 @@ import {
   startNoHurrySuggestions,
 } from "@/lib/ai-suggestions/batch-reads";
 import {
+  type AiSuggestionSettingsInput,
   type AiSuggestionStatus,
   checkAiApiKey,
   getAiSuggestionStatus,
@@ -95,7 +97,7 @@ export async function removeAiApiKeyAction(collectionId: string): Promise<AiSett
 
 export async function updateAiSuggestionSettingsAction(
   collectionId: string,
-  input: { enabled?: boolean; model?: string; runWhen?: string; monthlyLimitCents?: number; escalateWhenUnsure?: boolean }
+  input: AiSuggestionSettingsInput
 ): Promise<AiSettingsActionState> {
   const session = await getSession();
   try {
@@ -117,6 +119,23 @@ export async function aiActionsAvailableAction(collectionId: string): Promise<bo
     select: { id: true },
   });
   return owned ? aiActionsAvailable(collectionId) : false;
+}
+
+// ── Fill from names: what each condition says about the piece (#3425; ADR-0089 §17) ─────────────
+
+export type ConditionTraitsProposalState =
+  | { status: "success"; proposals: ConditionTraitsProposal[] }
+  | { status: "error"; message: string };
+
+/** Propose, from the conditions' names, what each says about the traits. Saves nothing. */
+export async function proposeConditionTraitsAction(collectionId: string): Promise<ConditionTraitsProposalState> {
+  const session = await getSession();
+  try {
+    const result = await proposeConditionTraits(session.user.id, collectionId);
+    return result.ok ? { status: "success", proposals: result.proposals } : { status: "error", message: result.message };
+  } catch (err) {
+    return failure(err, "The proposal could not be made.");
+  }
 }
 
 // ── Catalogue fill from photos (#3265; ADR-0089 §12) ──────────────────────────────────────────────

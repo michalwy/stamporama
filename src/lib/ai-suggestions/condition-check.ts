@@ -1,0 +1,312 @@
+import "server-only";
+import type Anthropic from "@anthropic-ai/sdk";
+import { prisma } from "../db";
+import { Prisma } from "../../generated/prisma/client";
+import { getScanTileImageOperation } from "../agent-api/operations/scan-tiles";
+import { ImageAnswer } from "../agent-api/types";
+import {
+  conditionFlags,
+  conditionWorkNeeded,
+  expectationsFromColumns,
+  type ConditionSideRead,
+  type TileSideName,
+} from "../condition-traits";
+import { queueWorker } from "../platform/jobs";
+import { openAiAccess } from "./access";
+import {
+  CONDITION_READ_EDGE,
+  CONDITION_READ_SCHEMA,
+  CONDITION_SYSTEM_PROMPT,
+  conditionRequestText,
+  sideReadsOf,
+  type RawConditionAnswer,
+} from "./condition-read-rules";
+import { DEFAULT_AI_MODEL } from "./models";
+import {
+  CONDITION_TILE_SELECT,
+  conditionCheckSettings,
+  setAiConditionKick,
+  storedConditionReads,
+  tilePictures,
+} from "./queue";
+import { ESCALATION_MODEL, MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason } from "./shortlist-rules";
+import { callStructured } from "./structured-call";
+
+/**
+ * The condition mark check's worker (#3425; ADR-0089 §17): reads what is seen on a tile and keeps it.
+ *
+ * One schema-forced request per tile with every side that needs reading — the front, and the back
+ * when it is scanned and the collection sends it — read by **Haiku** whatever model the tile reads
+ * use: this is a small look, not an identification. When that read contradicts the tile's mark
+ * outright, **Sonnet** reads the same side once (when the collection asks it to), and only a
+ * contradiction both see is drawn red. A mark changed later is compared again in code, at no cost;
+ * Sonnet is asked then only if the new mark contradicts a side it has not read.
+ *
+ * Same switch, key and monthly limit as every AI use (`openAiAccess`); every call is on the ledger
+ * under `condition`, with its tile.
+ */
+
+const POLL_INTERVAL_MS = 5_000;
+const RESUME_INTERVAL_MS = 30_000;
+/** Two at a time: a read is a single short request, and the tile reads keep their own slots. */
+const CONCURRENCY = 2;
+
+/** The read's model, and the second opinion's. */
+export const CONDITION_READ_MODEL = DEFAULT_AI_MODEL;
+export const CONDITION_SECOND_MODEL = ESCALATION_MODEL;
+
+interface ClaimedConditionRow {
+  tileId: string;
+  collectionId: string;
+  attempts: number;
+}
+
+const globalForConditionWorker = globalThis as unknown as { aiConditionLastResumeAt?: number };
+
+/** Take the next tile in line, the longest waiting first. */
+export async function claimNextConditionRead(now = new Date(), collectionId?: string): Promise<ClaimedConditionRow | null> {
+  for (;;) {
+    const next = await prisma.scanTileConditionRead.findFirst({
+      where: {
+        status: "queued",
+        OR: [{ notBefore: null }, { notBefore: { lte: now } }],
+        ...(collectionId ? { collectionId } : {}),
+      },
+      orderBy: { queuedAt: "asc" },
+      select: { tileId: true, collectionId: true, attempts: true },
+    });
+    if (!next) return null;
+    const won = await prisma.scanTileConditionRead.updateMany({
+      where: { tileId: next.tileId, status: "queued" },
+      data: { status: "running", startedAt: now, attempts: { increment: 1 } },
+    });
+    if (won.count === 1) return { ...next, attempts: next.attempts + 1 };
+  }
+}
+
+async function finish(
+  tileId: string,
+  data: { status: "done" | "failed" | "paused" | "skipped" | "queued"; blockedReason?: AiBlockedReason; error?: string; notBefore?: Date }
+): Promise<void> {
+  await prisma.scanTileConditionRead.updateMany({
+    where: { tileId },
+    data: {
+      status: data.status,
+      blockedReason: data.blockedReason ?? null,
+      error: data.error ?? null,
+      notBefore: data.notBefore ?? null,
+      finishedAt: data.status === "queued" ? null : new Date(),
+    },
+  });
+}
+
+/** One side's picture, as the read sends it. */
+async function sidePicture(
+  context: { ownerId: string; collectionId: string },
+  tileId: string,
+  side: TileSideName
+): Promise<{ mimeType: string; data: string }> {
+  const answer = await getScanTileImageOperation.handler(context, { tile_id: tileId, side, max_edge: CONDITION_READ_EDGE });
+  if (!(answer instanceof ImageAnswer) || answer.pictures.length === 0) throw new Error(`The tile has no ${side} picture.`);
+  return answer.pictures[0];
+}
+
+type SideReadResult =
+  | { ok: true; reads: Partial<Record<TileSideName, ConditionSideRead>>; costMicroUsd: number }
+  | { ok: false; reason: AiBlockedReason | "failed"; message: string; failure?: string };
+
+/** One request reading the given sides with the given model. */
+async function readSides(input: {
+  context: { ownerId: string; collectionId: string };
+  tileId: string;
+  sides: readonly { side: TileSideName; picture: string }[];
+  model: string;
+}): Promise<SideReadResult> {
+  const content: Anthropic.ContentBlockParam[] = [];
+  for (const { side } of input.sides) {
+    const picture = await sidePicture(input.context, input.tileId, side);
+    content.push({
+      type: "image",
+      source: { type: "base64", media_type: picture.mimeType as Anthropic.Base64ImageSource["media_type"], data: picture.data },
+    });
+  }
+  content.push({ type: "text", text: conditionRequestText(input.sides.map((s) => s.side)) });
+  const answer = await callStructured<RawConditionAnswer>({
+    collectionId: input.context.collectionId,
+    purpose: "condition",
+    tileId: input.tileId,
+    system: CONDITION_SYSTEM_PROMPT,
+    content,
+    schema: CONDITION_READ_SCHEMA as unknown as Record<string, unknown>,
+    model: input.model,
+    effort: input.model === CONDITION_SECOND_MODEL ? "medium" : "low",
+    maxTokens: 3_000,
+  });
+  if (!answer.ok) return answer;
+  const sent = Object.fromEntries(input.sides.map((s) => [s.side, s.picture])) as Partial<Record<TileSideName, string>>;
+  return {
+    ok: true,
+    reads: sideReadsOf(answer.value, sent, { model: input.model, at: new Date().toISOString() }),
+    costMicroUsd: answer.costMicroUsd,
+  };
+}
+
+/** Read one claimed tile and keep what was seen. Never throws for the tile's own trouble. */
+export async function runConditionRead(row: ClaimedConditionRow): Promise<void> {
+  const access = await openAiAccess(row.collectionId, "suggest");
+  if (!access.ok) {
+    await finish(row.tileId, { status: "paused", blockedReason: access.reason });
+    return;
+  }
+  const settings = await conditionCheckSettings(row.collectionId);
+  if (!settings) {
+    await finish(row.tileId, { status: "skipped" });
+    return;
+  }
+  const tile = await prisma.scanTile.findUnique({
+    where: { id: row.tileId },
+    select: { ...CONDITION_TILE_SELECT, collection: { select: { ownerId: true } } },
+  });
+  if (!tile || (tile.state !== "unidentified" && tile.state !== "parked") || !tile.frontSheetId) {
+    await finish(row.tileId, { status: "skipped" });
+    return;
+  }
+  const context = { ownerId: tile.collection.ownerId, collectionId: row.collectionId };
+  const pictures = tilePictures(tile);
+  const reads = storedConditionReads(tile.conditionRead);
+  const dismissed = tile.conditionRead?.dismissed ?? [];
+  const expectations = tile.markCondition ? expectationsFromColumns(tile.markCondition) : null;
+  const flagsNow = () =>
+    expectations ? conditionFlags({ expectations, reads, pictures, dismissed, askSecond: settings.askSecond }) : [];
+
+  let spent = 0;
+  const update: Prisma.ScanTileConditionReadUpdateInput = {};
+
+  const firstSides = conditionWorkNeeded({ reads, pictures, sendBack: settings.sendBack, flags: [] }).first;
+  if (firstSides.length > 0) {
+    const result = await readSides({
+      context,
+      tileId: row.tileId,
+      sides: firstSides.map((side) => ({ side, picture: pictures[side]! })),
+      model: CONDITION_READ_MODEL,
+    });
+    if (!result.ok) return failed(row, result);
+    spent += result.costMicroUsd;
+    for (const side of firstSides) {
+      const read = result.reads[side] ?? null;
+      reads[side] = read;
+      // A side read anew has no second opinion yet: an older one was of another picture.
+      reads[side === "front" ? "frontSecond" : "backSecond"] = null;
+      update[side] = read ? (read as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+      update[side === "front" ? "frontSecond" : "backSecond"] = Prisma.DbNull;
+    }
+  }
+
+  const secondSides = conditionWorkNeeded({ reads, pictures, sendBack: settings.sendBack, flags: flagsNow() }).second;
+  if (secondSides.length > 0) {
+    const access2 = await openAiAccess(row.collectionId, "suggest");
+    if (access2.ok) {
+      const result = await readSides({
+        context,
+        tileId: row.tileId,
+        sides: secondSides.map((side) => ({ side, picture: pictures[side]! })),
+        model: CONDITION_SECOND_MODEL,
+      });
+      if (result.ok) {
+        spent += result.costMicroUsd;
+        for (const side of secondSides) {
+          const key = side === "front" ? "frontSecond" : "backSecond";
+          const read = result.reads[side];
+          update[key] = read ? (read as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+        }
+      } else if (result.failure === "unavailable" && row.attempts < MAX_ATTEMPTS) {
+        // The first read is kept; the second opinion is asked again a little later.
+        await save(row.tileId, update, spent);
+        await finish(row.tileId, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
+        return;
+      } else {
+        console.error(`[ai-condition] tile ${row.tileId}: the second read failed: ${result.message}`);
+      }
+    }
+  }
+
+  await save(row.tileId, update, spent);
+  await finish(row.tileId, { status: "done" });
+}
+
+async function save(tileId: string, update: Prisma.ScanTileConditionReadUpdateInput, spent: number): Promise<void> {
+  if (Object.keys(update).length === 0 && spent === 0) return;
+  await prisma.scanTileConditionRead.update({
+    where: { tileId },
+    data: { ...update, costMicroUsd: { increment: spent } },
+  });
+}
+
+async function failed(
+  row: ClaimedConditionRow,
+  result: { reason: AiBlockedReason | "failed"; message: string; failure?: string }
+): Promise<void> {
+  if (result.reason !== "failed") {
+    await finish(row.tileId, { status: "paused", blockedReason: result.reason });
+    return;
+  }
+  if (result.failure === "refused" || result.failure === "billing") {
+    await finish(row.tileId, { status: "paused", blockedReason: result.failure });
+    return;
+  }
+  if (result.failure === "unavailable" && row.attempts < MAX_ATTEMPTS) {
+    await finish(row.tileId, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
+    return;
+  }
+  console.error(`[ai-condition] tile ${row.tileId}: ${result.message}`);
+  await finish(row.tileId, { status: "failed", error: result.message });
+}
+
+/** Queue again what waits on something that has since changed: the switch, a key, a new month. */
+export async function resumePausedConditionReads(): Promise<number> {
+  const paused = await prisma.scanTileConditionRead.groupBy({ by: ["collectionId"], where: { status: "paused" } });
+  let resumed = 0;
+  for (const { collectionId } of paused) {
+    const access = await openAiAccess(collectionId, "suggest");
+    if (!access.ok) continue;
+    const r = await prisma.scanTileConditionRead.updateMany({
+      where: { collectionId, status: "paused" },
+      data: { status: "queued", blockedReason: null, notBefore: null, attempts: 0 },
+    });
+    resumed += r.count;
+  }
+  return resumed;
+}
+
+export const aiConditionWorker = queueWorker<ClaimedConditionRow>({
+  id: "ai-condition-worker",
+  tag: "ai-condition",
+  pollEveryMs: POLL_INTERVAL_MS,
+  concurrency: CONCURRENCY,
+  async requeueStalled() {
+    const r = await prisma.scanTileConditionRead.updateMany({ where: { status: "running" }, data: { status: "queued" } });
+    if (r.count > 0) console.log(`[ai-condition] requeued ${r.count} tile(s) left mid-read by a restart`);
+  },
+  claim: () => claimNextConditionRead(),
+  async run(claimed) {
+    try {
+      await runConditionRead(claimed);
+    } catch (err) {
+      console.error(`[ai-condition] tile ${claimed.tileId} failed`, err);
+      await finish(claimed.tileId, { status: "failed", error: "The AI read failed." }).catch(() => {});
+      return { failed: err instanceof Error ? err.message : String(err) };
+    }
+  },
+  queueDepth: () => prisma.scanTileConditionRead.count({ where: { status: "queued" } }),
+  async onPoll() {
+    const last = globalForConditionWorker.aiConditionLastResumeAt ?? 0;
+    if (Date.now() - last < RESUME_INTERVAL_MS) return;
+    globalForConditionWorker.aiConditionLastResumeAt = Date.now();
+    try {
+      await resumePausedConditionReads();
+    } catch (err) {
+      console.error("[ai-condition] resuming paused tiles failed", err);
+    }
+  },
+  onStart: (worker) => setAiConditionKick(() => worker.kick()),
+});

@@ -146,14 +146,21 @@ describe("the schema this rule was reasoned about", () => {
     // `conversation` and `response`: a batched tile read's kept conversation and last answer from the
     // provider (#3271), which must go back to the provider exactly as they came; their top-level keys
     // (`messages`, `seen`, `viewed`, `ruledOut`; a Message's `id`, `content`, `usage`…) are no operator's.
+    // `front`, `frontSecond`, `back` and `backSecond`: what the AI saw on a scan tile's side (#3425),
+    // built by `sideReadsOf` from closed vocabularies and a few words it already trimmed; their
+    // top-level keys (`model`, `at`, `picture`, `traits`, `overprint`) are no operator's.
     assert.deepEqual(found, [
       "allegroCategoryParameters",
+      "back",
+      "backSecond",
       "colnectMarketRead",
       "conversation",
       "definition",
       "drawing",
       "drawing",
       "facebookPostSnapshot",
+      "front",
+      "frontSecond",
       "labels",
       "rates",
       "refs",
@@ -195,6 +202,8 @@ describe("the schema this rule was reasoned about", () => {
     // (#3271) the same, checked the same way.
     // `aiFilledFields` (a stamp's, #3265) holds the field keys an accepted AI proposal wrote — one of
     // four the code writes, never typed text.
+    // `dismissed` (a tile's condition read, #3425) holds the trait keys the collector said *Mark is
+    // right* for — one of five the code writes.
     const found = [...schema.matchAll(/^\s+(\w+)\s+String\[\]/gm)].map((m) => m[1]).sort();
     assert.deepEqual(found, [
       "aiFilledFields",
@@ -206,6 +215,7 @@ describe("the schema this rule was reasoned about", () => {
       "collectionIds",
       "conditionIds",
       "customSettings",
+      "dismissed",
       "formatIds",
       "issueFormatIds",
       "itemIds",

@@ -33,6 +33,7 @@ import { scrollIntoView } from "@/app/c/[collectionSlug]/shared/motion";
 import { AppVersionLabel } from "@/app/c/[collectionSlug]/shared/app-version-label";
 import { CatalogPanel } from "./catalogs-panel";
 import { ConditionsPanel } from "./conditions-panel";
+import { ConditionTraitsCard } from "./condition-traits-card";
 import { CertificateStatusesPanel } from "./certificate-statuses-panel";
 import { FormatsPanel } from "./formats-panel";
 import { FormatFactorsPanel } from "./format-factors-panel";
@@ -857,12 +858,16 @@ function SettingsEntryBody({
       return <CatalogPanel collectionId={collectionId} initialTree={initialTree} />;
     case "conditions":
       return (
-        <ConditionsPanel
-          collectionId={collectionId}
-          initialConditions={initialConditions}
-          titleLanguages={titleLanguages}
-          defaultLanguage={defaultLanguage}
-        />
+        <>
+          <ConditionsPanel
+            collectionId={collectionId}
+            initialConditions={initialConditions}
+            titleLanguages={titleLanguages}
+            defaultLanguage={defaultLanguage}
+          />
+          {/* What each condition says about the piece, for the AI's condition mark check (#3425). */}
+          <ConditionTraitsCard collectionId={collectionId} conditions={initialConditions} />
+        </>
       );
     case "certificates":
       return (

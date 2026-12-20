@@ -46,6 +46,7 @@ import { describeMailConfig, readMailConfig } from "@/lib/mail/config";
 import { mailWorker } from "@/lib/mail/worker";
 import { scanUploadWorker } from "@/lib/scan-upload-worker";
 import { aiSuggestionWorker } from "@/lib/ai-suggestions/worker";
+import { aiConditionWorker } from "@/lib/ai-suggestions/condition-check";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
 import { pollAllAllegroEvents, syncAllAllegroCollections } from "@/lib/allegro-sync";
 import {
@@ -422,6 +423,8 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
   scanUploadWorker,
   // AI suggestions for card-scan tiles (#3181): a cut only queues the tiles, and this reads them.
   aiSuggestionWorker,
+  // The condition mark check (#3425): what is seen on a tile, read after its cut and kept.
+  aiConditionWorker,
 ];
 
 let started = false;

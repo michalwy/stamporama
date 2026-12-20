@@ -419,6 +419,8 @@ model ScanTile {
   aiUsage    AiUsage[]
   /** The tile's AI read (#3181), and the stamps the collector ruled out for it. */
   aiSuggestion ScanTileSuggestion?
+  /** What the AI saw on the tile, to check its condition mark against (#3425). */
+  conditionRead ScanTileConditionRead?
   aiBatchReads AiBatchRead[]
   ruledOut     ScanTileRuledOut[]
   /** The faults marked on the tile before it is identified (#1558) — the third part of the mark
