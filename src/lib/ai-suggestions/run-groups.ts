@@ -153,3 +153,43 @@ export function aiSetCountText(
   const once = group.stampIds.length === group.tileIds.length ? ", each once" : "";
   return `${tiles} → ${stamps}${once}`;
 }
+
+/** What the checklist picker says of the tiles ticked by hand (#3413): the issue most of their reads
+ * point at, how many agree, and what the rest look like. */
+export interface AiTickedHint {
+  issueId: string;
+  /** Tiles whose first row is a stamp of that issue. */
+  agree: number;
+  total: number;
+  /** The distinct stamps of the issue the agreeing tiles were put on. */
+  stampIds: string[];
+  /** The tiles that do not agree, in the order given: their place and what the AI put first, or
+   * null for a tile with no answer. */
+  others: { position: number; label: string | null }[];
+}
+
+/**
+ * The issue the ticked tiles' reads agree on (#3413) — the one most of their first rows are on, the
+ * first met on a tie. Null when fewer than two tiles agree: one read is no set, and the picker is
+ * then left as it always was.
+ */
+export function aiTickedHint(tiles: readonly AiGroupTile[]): AiTickedHint | null {
+  const counts = new Map<string, number>();
+  for (const t of tiles) {
+    const issueId = t.first?.issueId;
+    if (issueId) counts.set(issueId, (counts.get(issueId) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  for (const [issueId, n] of counts) if (best === null || n > counts.get(best)!) best = issueId;
+  if (best === null || counts.get(best)! < 2) return null;
+  const agreeing = tiles.filter((t) => t.first?.issueId === best);
+  return {
+    issueId: best,
+    agree: agreeing.length,
+    total: tiles.length,
+    stampIds: [...new Set(agreeing.map((t) => t.first!.stampId))],
+    others: tiles
+      .filter((t) => t.first?.issueId !== best)
+      .map((t) => ({ position: t.position, label: t.first?.label ?? null })),
+  };
+}

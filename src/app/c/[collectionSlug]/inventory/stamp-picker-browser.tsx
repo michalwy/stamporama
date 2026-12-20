@@ -226,8 +226,11 @@ export function StampPickerBrowser({
   onCompare,
   aside,
   asideWidth,
+  banner,
   onClose,
 }: DialogAsideProps & {
+  /** A line above the browser (#3413) — the AI's word on the tiles a run is being picked for. */
+  banner?: React.ReactNode;
   collectionId: string;
   areas: CollectionAreaData[];
   /** The popup's heading — what it is being browsed *for*, where that is not a stamp. */
@@ -563,6 +566,7 @@ export function StampPickerBrowser({
         aside={aside}
         asideWidth={asideWidth}
       >
+        {banner}
         <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
           {/* The sidebar is authored for the page layout (max-height: 100vh, sticky);
               wrap it so a long area tree scrolls within the dialog instead. */}

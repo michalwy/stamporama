@@ -5,6 +5,7 @@ import {
   aiRunGroups,
   aiSetChecklists,
   aiSetCountText,
+  aiTickedHint,
   type AiGroupTile,
 } from "../../src/lib/ai-suggestions/run-groups";
 
@@ -123,5 +124,38 @@ describe("what the band says (#3412)", () => {
       aiSetCountText({ tileIds: ["t1", "t2"], stampIds: ["a"] }, null),
       "2 tiles → 1 stamp"
     );
+  });
+});
+
+describe("the picker's line for tiles ticked by hand (#3413)", () => {
+  it("names the issue most of the ticked tiles' reads agree on, and the rest", () => {
+    const hint = aiTickedHint([
+      tile(18, "b1", "pers"),
+      tile(19, "b2", "pers"),
+      tile(23, "w1", "well"),
+      tile(20, "b3", "pers"),
+      tile(30, null),
+    ]);
+    assert.deepEqual(hint, {
+      issueId: "pers",
+      agree: 3,
+      total: 5,
+      stampIds: ["b1", "b2", "b3"],
+      others: [
+        { position: 23, label: "w1" },
+        { position: 30, label: null },
+      ],
+    });
+  });
+
+  it("takes the first issue met on a tie", () => {
+    const hint = aiTickedHint([tile(0, "a1", "a"), tile(1, "b1", "b"), tile(2, "a2", "a"), tile(3, "b2", "b")]);
+    assert.equal(hint?.issueId, "a");
+  });
+
+  it("says nothing when fewer than two tiles agree, or none was read", () => {
+    assert.equal(aiTickedHint([tile(0, "a1", "a"), tile(1, "b1", "b")]), null);
+    assert.equal(aiTickedHint([tile(0, null), tile(1, null)]), null);
+    assert.equal(aiTickedHint([tile(0, "x", null), tile(1, "x", null)]), null);
   });
 });
