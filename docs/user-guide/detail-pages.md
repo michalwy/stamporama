@@ -178,7 +178,8 @@ Purchase, Sale, Offers. Only Details is always there; the rest appear when the c
   photo opens the measuring viewer, as on a copy.
 - **Copies' photos** — the photos of the copies you hold of this stamp, each titled with the copy it
   belongs to (*Copy 00012 · Front*), so a piece can be measured on the page where the stamp's size
-  is set. Only copies still in the collection whose stamp this is — a cover carrying it among
+  is set. Only copies you still hold, the same ones *you hold N* counts — none sold, traded away,
+  disposed of, lost or arrived damaged — and whose stamp this is: a cover carrying it among
   others is a picture of the cover. At most the first 60 are shown, and the card says so when there
   are more.
 - **Catalog prices** — averages inline, full per-edition breakdown behind the button.

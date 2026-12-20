@@ -20,6 +20,7 @@ import {
 } from "./photos/process";
 import { photoMeasureFrame, type MeasureFrame, type PhotoPixels } from "./photo-measure-frame";
 import { formatItemNo } from "./item-number";
+import { heldCopiesWhere } from "./copy-counts";
 import { normalizeRole, sortPhotos, type PhotoRole } from "./photo-order";
 // Moved to a pure module so the unit suite can hold the order (#2075); kept importable from here.
 export { normalizeRole, sortPhotos, type PhotoRole };
@@ -1342,8 +1343,10 @@ export const STAMP_COPY_PHOTO_LIMIT = 60;
  * held, beside the stamp's catalogue pictures of *a* specimen, so a copy's photo can be measured
  * where the stamp's size is written.
  *
- * Copies still in the collection, whose leading stamp is this one (a cover carrying it among others
- * is a picture of the cover), in copy-number order, front before back. Each is titled with the copy
+ * Only the copies held now, exactly the ones the stamp's *you hold N* counts (`heldCopiesWhere`): none
+ * sold, traded away, disposed of, lost or arrived damaged, nor a piece (a cover carrying it among
+ * others is a picture of the cover) or a copy still undecided between variant trees (#3423). In
+ * copy-number order, front before back. Each is titled with the copy
  * it belongs to and carried as an extra, so the strip names the piece rather than badging a dozen
  * *Front*s it cannot tell apart.
  */
@@ -1353,7 +1356,7 @@ export async function listStampCopyPhotos(
 ): Promise<{ photos: PhotoSummary[]; total: number }> {
   const collectionId = await resolveStampCollection(stampId);
   await assertCollectionOwner(ownerId, collectionId);
-  const where = { item: { stampId, collectionId, disposedAt: null } };
+  const where = { item: heldCopiesWhere(collectionId, [stampId]) };
   const [total, rows] = await Promise.all([
     prisma.photo.count({ where }),
     prisma.photo.findMany({
