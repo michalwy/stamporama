@@ -2206,6 +2206,19 @@ the condition step the button is at the right end of the box that names the stam
 same way; it is there for a single stamp — a whole set and a piece carrying several stamps have no
 one stamp to edit.
 
+**The catalogue lists variants you have not entered? Add them here too.** When the window is
+identifying one stamp, **Add variants…** sits beside *Edit stamp…* in *The stamp*. It opens the same
+*Add variant range* dialog as the stamp picker's **+ range**, under that stamp — or, when the stamp is
+itself a variant, under its parent, so `1144b` lands beside `1144a` — with the tile beside it. Type a
+single suffix (`a`) for one variant, or `a,b` / `a-c` for several. Once the stamp has variants, a
+**Which one is it?** line above its card lists the stamp (*not sure* — a copy whose variant is not
+settled) and each of its variants; press one and the whole window turns to it — the title, the row,
+the catalog value, the copies you hold and the stamp photo — while condition, location, disposition
+and each tile's own details stay as you set them. After adding **one** variant the window turns to it
+by itself; after adding several, the new ones are marked *new* and the line waits for your pick.
+Tiles identified as *one of several possible variants* keep that set: there is no *Which one is it?*
+line, and *Add variants…* only adds.
+
 It appears **only where there is a picture of that piece** — which means the scan-tile path and
 nothing else. Adding stamps by hand shows no picture at all, and deliberately does not fall back to
 the stamp's catalogue photo: that is a picture of *a* specimen of the stamp, not the one in your

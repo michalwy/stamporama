@@ -129,7 +129,7 @@ export async function applyIssueRangeSuggestionAction(
 
 export type IssueActionState =
   | { status: "idle" }
-  | { status: "success"; issueId?: string; stampId?: string }
+  | { status: "success"; issueId?: string; stampId?: string; stampIds?: string[] }
   | { status: "error"; message: string }
   // A write that would make a priced stamp an umbrella, handed back unperformed until the collector
   // says whether it keeps its own prices (#1573); the screen asks and submits again with the answer.
@@ -797,14 +797,15 @@ export async function addVariantRangeAction(
   if (blockMessage) return { status: "error", message: blockMessage };
 
   try {
-    await addVariantRangeToStamp(session.user.id, collectionId, issueId, parentStampId, {
+    // The new stamps are handed back (#3407) so the identify run can turn to the one just added.
+    const { stampIds } = await addVariantRangeToStamp(session.user.id, collectionId, issueId, parentStampId, {
       catalogVendorId,
       numbers: parsed.numbers,
       subtypeId,
       umbrellaPrices: umbrellaPricesPolicyFrom(formData.get(UMBRELLA_PRICES_FIELD)),
       parentCanBeMainType: parseParentCanBeMainType(formData),
     });
-    return { status: "success", issueId };
+    return { status: "success", issueId, stampIds };
   } catch (e) {
     const question = umbrellaPricesQuestion(e);
     if (question) return question;
