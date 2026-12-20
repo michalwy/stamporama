@@ -90,6 +90,19 @@ import {
   type RunVariantsOf,
 } from "@/lib/issue-run";
 import {
+  AI_LIKELIHOOD_TEXT,
+  type AiLikelihood,
+} from "@/lib/ai-suggestions/tile-ai";
+import {
+  aiPickFor,
+  aiPickText,
+  aiPlacedCounts,
+  aiPlacements,
+  aiToCheck,
+  runCanAssign,
+  type RunTileAiPick,
+} from "@/lib/ai-suggestions/run-placements";
+import {
   cellMark,
   parseCellAmount,
   summarizeUmbrellaCell,
@@ -358,6 +371,62 @@ const WARNING_FLAG: React.CSSProperties = {
   color: "var(--color-warning)",
   borderColor: "var(--color-warning-border, var(--color-border))",
 };
+
+/** The AI's word beside a run row's stamp (#3411) — violet, as every AI mark is (#3181). */
+const AI_ROW_WORD: React.CSSProperties = {
+  flexShrink: 0,
+  fontSize: "0.6875rem",
+  color: "var(--color-tag-violet)",
+  whiteSpace: "nowrap",
+};
+
+/** The AI's read of the tile in hand (#3411), above its stamp list: what it put first, how sure it
+ * was, and its one-line reason — the same words the tile dialog shows (#3181). */
+function RunTileAiLine({
+  tileNumber,
+  picks,
+  labelOf,
+}: {
+  tileNumber: number;
+  picks: readonly RunTileAiPick[];
+  labelOf: (stampId: string | null) => string | null;
+}) {
+  const first = picks[0];
+  const others = picks.slice(1);
+  return (
+    <p
+      style={{
+        margin: 0,
+        padding: "0.375rem 0.5rem",
+        borderRadius: "0.375rem",
+        border: "1px solid var(--color-tag-violet-border)",
+        background: "var(--color-tag-violet-soft)",
+        fontSize: "0.8125rem",
+        color: "var(--color-text-secondary)",
+      }}
+    >
+      <span style={{ color: "var(--color-tag-violet)", fontWeight: 600 }}>
+        <AiSpark /> The AI on tile {tileNumber}
+      </span>{" "}
+      — {AI_LIKELIHOOD_TEXT[first.likelihood]} {labelOf(first.stampId) ?? first.label}
+      {others.length === 0
+        ? ", its only suggestion"
+        : `; it also listed ${others
+            .map((p) => `${labelOf(p.stampId) ?? p.label} (${AI_LIKELIHOOD_TEXT[p.likelihood]})`)
+            .join(", ")}`}
+      .{first.reason ? ` ${first.reason}` : ""}
+    </p>
+  );
+}
+
+/** The violet ✦ every AI mark carries (#3181). */
+function AiSpark() {
+  return (
+    <span style={{ color: "var(--color-tag-violet)" }} aria-hidden>
+      <Icon name="aiSuggestion" size="sm" />
+    </span>
+  );
+}
 
 /** Taking a tile out of the run (#1246): a bare × that takes only an icon's room, where a secondary
  * button drew a box as large as the value field and read as a second input. Out of the Tab order, so
@@ -640,10 +709,24 @@ export function IssueRunDialog({
     const index = inRun.findIndex((p) => p.tileId === modifierError.tileId);
     return index === -1 ? undefined : `#${index + 1}: ${modifierError.message}`;
   })();
+  /** Where the AI's reads place the tiles on this checklist (#3411): each on the first row of its
+   * read, when the run can assign that stamp. Read off what the tiles already carry — nothing is
+   * asked of the AI here. Never for a run of one stamp, which has its stamp. */
+  const aiPlaced: ReadonlyMap<string, string> =
+    !oneStampId && checklist
+      ? aiPlacements(pieces, (p) => runCanAssign(checklist, p))
+      : new Map();
+  /** Whether the run stands on the AI's placements (#3411) — its start when any tile is placed, left
+   * by *Assign in turn*, taken again by *Place as the AI read*. */
+  const [aiPlacing, setAiPlacing] = useState(false);
+  const placedNow = aiPlacing ? aiPlaced : null;
+  const aiOf = (tileId: string) =>
+    pieces.find((p) => p.tileId === tileId)?.ai ?? null;
   const assignments = assignInTurn(
     inRun.map((p) => p.tileId),
     sequence,
     corrections,
+    placedNow,
   );
   // Every tile of a run of one stamp is that stamp (#3008): the same stamp twice is the point there,
   // not a slip to flag.
@@ -690,10 +773,13 @@ export function IssueRunDialog({
   const [unassignedStart, setUnassignedStart] = useState<number | null>(null);
   if (!startDecided && checklist) {
     setStartDecided(true);
-    if (
-      !oneStampId &&
-      runStart(pieces.length, checklist.stampIds.length) === "unassigned"
-    ) {
+    const start = oneStampId
+      ? "in-turn"
+      : runStart(pieces.length, checklist.stampIds.length, aiPlaced.size);
+    if (start === "ai") {
+      // Placed by the AI (#3411): each tile on its read's first row, the rest without a stamp.
+      setAiPlacing(true);
+    } else if (start === "unassigned") {
       setUnassignedStart(checklist.stampIds.length);
       setCorrections(clearedAssignments(pieces.map((p) => p.tileId)));
       setActiveId(pieces[0]?.tileId ?? "");
@@ -1238,6 +1324,7 @@ export function IssueRunDialog({
         inRun.map((p) => p.tileId),
         sequence,
         next,
+        placedNow,
       ),
       tileId,
     );
@@ -1264,6 +1351,15 @@ export function IssueRunDialog({
   function assignAllInTurn() {
     setCorrections(new Map());
     setUnassignedStart(null);
+    setAiPlacing(false);
+  }
+
+  /** *Place as the AI read* (#3411): every tile back on its read's first row, every correction
+   * dropped — the start a run placed by the AI had, after *Assign in turn* or a slip. */
+  function placeByAi() {
+    setCorrections(new Map());
+    setUnassignedStart(null);
+    setAiPlacing(true);
   }
 
   function takeOut(tileId: string) {
@@ -1751,6 +1847,8 @@ export function IssueRunDialog({
   /** Whether a run-wide action has anything to do: a stamp to clear, a tile not on its turn. */
   const anyAssigned = assignments.some((a) => a.stampId);
   const anyCorrected = assignments.some((a) => a.corrected);
+  /** What the note above a run placed by the AI counts (#3411). */
+  const aiCounts = aiPlacing ? aiPlacedCounts(assignments, aiOf) : null;
 
   return (
     <>
@@ -1855,6 +1953,12 @@ export function IssueRunDialog({
             <p style={{ ...MUTED, fontSize: "0.8125rem" }}>
               {oneStampId ? (
                 words.oneStampIntro
+              ) : aiPlacing ? (
+                <>
+                  Each tile starts on the stamp the AI put first for it. Look
+                  down the run at each pair, and press a stamp on the right to
+                  change a tile.
+                </>
               ) : unassignedStart === null ? (
                 <>
                   The tiles take this checklist&rsquo;s stamps in its own order,
@@ -2044,7 +2148,18 @@ export function IssueRunDialog({
                 </h3>
                 {/* The in-turn assignment is right for a whole set; for a few random stamps of it,
                     clearing lets each tile be assigned by hand, one click each (#1523). */}
-                {anyCorrected && (
+                {/* Back to the AI's placements (#3411), after Assign in turn or a correction. */}
+                {aiPlaced.size > 0 && (!aiPlacing || anyCorrected) && (
+                  <Tooltip content="Put every tile back on the stamp the AI put first for it, every correction dropped">
+                    <DialogSecondaryButton
+                      onClick={placeByAi}
+                      disabled={isPending}
+                    >
+                      <AiSpark /> Place as the AI read
+                    </DialogSecondaryButton>
+                  </Tooltip>
+                )}
+                {(anyCorrected || aiPlacing) && (
                   <Tooltip content="Give every tile its turn again — the checklist's stamps in order, every correction dropped">
                     <DialogSecondaryButton
                       onClick={assignAllInTurn}
@@ -2065,6 +2180,39 @@ export function IssueRunDialog({
                   </Tooltip>
                 )}
               </div>
+              {/* What the AI placed (#3411): the pairs to look at, the ones it was less sure of. */}
+              {aiCounts && (
+                <p
+                  style={{
+                    ...MUTED,
+                    padding: "0.375rem 0.5rem",
+                    borderRadius: "0.375rem",
+                    border: "1px solid var(--color-tag-violet-border)",
+                    background: "var(--color-tag-violet-soft)",
+                    color: "var(--color-text-secondary)",
+                  }}
+                >
+                  <span style={{ color: "var(--color-tag-violet)", fontWeight: 600 }}>
+                    <AiSpark /> Placed by the AI:
+                  </span>{" "}
+                  {aiCounts.placed} of {inRun.length}{" "}
+                  {inRun.length === 1 ? "tile" : "tiles"} —{" "}
+                  {aiCounts.mostLikely} most likely,{" "}
+                  <span
+                    style={
+                      aiCounts.toCheck > 0
+                        ? { color: "var(--color-warning)" }
+                        : undefined
+                    }
+                  >
+                    {aiCounts.toCheck} to check
+                  </span>
+                  {aiCounts.withoutStamp > 0 && (
+                    <>, {aiCounts.withoutStamp} without a stamp</>
+                  )}
+                  . Nothing is created until you press Identify.
+                </p>
+              )}
               {/* Why nothing is assigned (#1526), under the Assign in turn that undoes it. */}
               {unassignedStart !== null && (
                 <p style={MUTED}>
@@ -2223,6 +2371,11 @@ export function IssueRunDialog({
                 const label = labelOf(a.stampId) ?? "…";
                 const named = chipsOf(a.stampId);
                 const umbrella = onUmbrella.has(a.tileId);
+                /** What the AI read on this tile (#3411): its row for the stamp the tile is on, and
+                 * whether a placement it was less than sure of is to be checked. */
+                const tileAi = piece.ai ?? null;
+                const aiPick = candidates ? null : aiPickFor(tileAi, a.stampId);
+                const aiCheck = aiToCheck(a, tileAi);
                 /** The subject whose values on file the row shows under its field (#3213): its own,
                  * where the row carries the field and is not an umbrella's. */
                 const onFileKey =
@@ -2390,10 +2543,34 @@ export function IssueRunDialog({
                                   <span style={WARNING_FLAG}>umbrella</span>
                                 </Tooltip>
                               )}
+                              {/* The AI's word on this pair (#3411); less than sure is to check. */}
+                              {aiPick &&
+                                (aiCheck ? (
+                                  <Tooltip content="The AI put this stamp first but was not sure of it. Compare the tile with the stamp, and press another stamp on the right if it is not this one.">
+                                    <span style={WARNING_FLAG}>
+                                      ✦ {aiPickText(aiPick, true)}
+                                    </span>
+                                  </Tooltip>
+                                ) : (
+                                  <span style={AI_ROW_WORD}>
+                                    ✦ {aiPickText(aiPick, false)}
+                                  </span>
+                                ))}
                             </span>
                           ) : (
                             <span style={{ color: "var(--color-error)" }}>
                               No stamp
+                              {/* What the AI put first, when the run could not place it (#3411). */}
+                              {tileAi?.[0] && !candidates && (
+                                <span style={{ color: "var(--color-text-secondary)" }}>
+                                  {" "}
+                                  — <span style={AI_ROW_WORD}>✦ the AI put first</span>{" "}
+                                  {labelOf(tileAi[0].stampId) ?? tileAi[0].label}
+                                  {aiPlaced.has(a.tileId)
+                                    ? ""
+                                    : " (not on this checklist's issues)"}
+                                </span>
+                              )}
                             </span>
                           )}
                           {notes && (
@@ -2847,10 +3024,20 @@ export function IssueRunDialog({
                         disabled={isPending}
                         style={CREATE_LINK_STYLE}
                       >
-                        Back to its turn (
-                        {labelOf(sequence[activeIndex] ?? null) ?? "no stamp"})
+                        {placedNow
+                          ? // A run placed by the AI (#3411): the tile's start is the AI's stamp.
+                            `Back to the AI's stamp (${labelOf(placedNow.get(active.tileId) ?? null) ?? "no stamp"})`
+                          : `Back to its turn (${labelOf(sequence[activeIndex] ?? null) ?? "no stamp"})`}
                       </button>
                     </div>
+                  )}
+                  {/* What the AI read on the tile in hand (#3411): its first row and why. */}
+                  {active.ai && active.ai.length > 0 && (
+                    <RunTileAiLine
+                      tileNumber={active.position + 1}
+                      picks={active.ai}
+                      labelOf={labelOf}
+                    />
                   )}
                   {stampTools}
                   {(anyPerforation || watermarks.length > 0) && (
@@ -2905,6 +3092,7 @@ export function IssueRunDialog({
                               : null
                           }
                           chosen={node.stampId === current}
+                          ai={aiPickFor(active.ai, node.stampId)?.likelihood ?? null}
                           takenBy={assignments
                             .filter(
                               (b) =>
@@ -3281,6 +3469,12 @@ export function IssueRunDialog({
               }}
             >
               {summary}
+              {aiCounts && aiCounts.placed > 0 && (
+                <span style={{ color: "var(--color-tag-violet)" }}>
+                  {" "}
+                  · ✦ {aiCounts.placed} placed by the AI
+                </span>
+              )}
             </span>
           }
         />
@@ -4432,6 +4626,7 @@ function StampChoice({
   offChecklist,
   fold,
   chosen,
+  ai,
   takenBy,
   perforation,
   watermark,
@@ -4448,6 +4643,9 @@ function StampChoice({
   /** The row's caret, when something is drawn under it. */
   fold: { folded: boolean; onToggle: () => void } | null;
   chosen: boolean;
+  /** How likely the AI's read of the tile in hand found this stamp (#3411), or null when it is not
+   * on the read. */
+  ai: AiLikelihood | null;
   /** The other tiles of the run already on this stamp — still pickable, since two tiles on one stamp
    * are allowed (#1523). */
   takenBy: string[];
@@ -4525,7 +4723,7 @@ function StampChoice({
                 </span>
               )}
             </span>
-            {(offChecklist || takenBy.length > 0) && (
+            {(offChecklist || takenBy.length > 0 || ai) && (
               <span
                 style={{
                   display: "flex",
@@ -4534,6 +4732,9 @@ function StampChoice({
                   marginTop: "0.2rem",
                 }}
               >
+                {ai && (
+                  <span style={AI_ROW_WORD}>✦ {AI_LIKELIHOOD_TEXT[ai]}</span>
+                )}
                 {offChecklist && (
                   <span style={{ ...ROW_CHIP, fontSize: "0.6875rem" }}>
                     not on the checklist

@@ -2,6 +2,7 @@
 
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import type { TileMark } from "@/lib/tile-marks";
+import type { RunTileAiPick } from "@/lib/ai-suggestions/run-placements";
 import {
   useCallback,
   useEffect,
@@ -322,6 +323,9 @@ export interface IdentifiedPiece {
   /** The side the Card scans strip showed it on (#2350), which the viewer opens on — the front
    * when absent. */
   side?: TileSideView["side"];
+  /** The rows of the tile's AI read (#3181), in the AI's order — what a checklist run places the
+   * tile by and says beside its row (#3411). Absent or empty for a tile the AI has not read. */
+  ai?: RunTileAiPick[] | null;
 }
 
 /**

@@ -1976,6 +1976,19 @@ none of the three.
 The window takes the whole browser window, so the picture gets everything the two columns beside it
 leave.
 
+- **When the AI has read the tiles, each tile starts on the stamp the AI put first for it** — the
+  first of its ✦ rows in *It could be* ([AI suggestions](ai-suggestions.md)), whenever that stamp is
+  one the run can give it: a stamp of the checklist, or of the issue it covers. This start wins over
+  the two below as soon as one tile is placed. A tile the AI put on another issue's stamp, or that
+  was not read, starts with **No stamp**, and its row names what the AI put first. Each placed row
+  says *✦ most likely* beside its stamp; a placement the AI was less sure of says **✦ possible —
+  check** in the warning colour. The note above the run counts them — *✦ Placed by the AI: 12 of 12
+  tiles — 12 most likely, 0 to check* — and the footer adds *✦ 12 placed by the AI*. Nothing is
+  created until you press *Identify*, so look down the run at each pair of pictures. On the right,
+  the AI's line for the tile in hand says what it put first and why, and the stamp list marks the
+  AI's rows with ✦. A correction works as it always does; *Back to the AI's stamp* undoes it for one
+  tile, **✦ Place as the AI read** for the whole run, and **Assign in turn** leaves the AI's
+  placements for the checklist's order.
 - **When you ticked as many tiles as the checklist has stamps, the tiles take them in turn** — the
   card holds the whole set. They go in the checklist's own order — the order its issue's
   **Checklists…** editor shows, whether or not you ever rearranged it — the first tile you ticked
