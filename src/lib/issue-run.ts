@@ -289,6 +289,9 @@ export interface RunAssignment {
   /** Whether the collector chose this tile's answer — a stamp, or none by clearing — rather than the
    * tile taking its turn. */
   corrected: boolean;
+  /** Set on a run placed by the AI (#3411) for a tile whose stamp is the one its read put first —
+   * the tile's start, not the collector's answer. Absent on every other run. */
+  placed?: boolean;
 }
 
 /**
@@ -317,18 +320,28 @@ export type RunCorrections = ReadonlyMap<string, string | null>;
 export function assignInTurn(
   tileIds: readonly string[],
   sequence: readonly string[],
-  corrections: RunCorrections = new Map()
+  corrections: RunCorrections = new Map(),
+  placed: ReadonlyMap<string, string> | null = null
 ): RunAssignment[] {
-  return tileIds.map((tileId, i) =>
-    corrections.has(tileId)
-      ? { tileId, stampId: corrections.get(tileId) ?? null, corrected: true }
-      : { tileId, stampId: sequence[i] ?? null, corrected: false }
-  );
+  return tileIds.map((tileId, i) => {
+    if (corrections.has(tileId))
+      return { tileId, stampId: corrections.get(tileId) ?? null, corrected: true };
+    // A run placed by the AI (#3411): a tile starts on the stamp its read put first, or with none —
+    // never on its turn, which on a card of several sets is a guess the read has already beaten.
+    if (placed) {
+      const stampId = placed.get(tileId) ?? null;
+      return stampId
+        ? { tileId, stampId, corrected: false, placed: true }
+        : { tileId, stampId: null, corrected: false };
+    }
+    return { tileId, stampId: sequence[i] ?? null, corrected: false };
+  });
 }
 
 /**
- * How a run starts (#1526): **in turn only when the ticked tiles are as many as the checklist's
- * stamps** — the one case where the tiles are likely the whole set. Fewer or more is almost always
+ * How a run starts. **Placed by the AI** (#3411) when the read of at least one ticked tile puts a
+ * stamp of this run first (`aiPlacements`, `ai-suggestions/run-placements.ts`); otherwise (#1526) **in turn only when the ticked
+ * tiles are as many as the checklist's stamps** — the one case where the tiles are likely the whole set. Fewer or more is almost always
  * *several random stamps of it*, where every in-turn answer is wrong and was cleared by hand each
  * time (#1523), so such a run starts as after *Clear assignments*.
  *
@@ -337,7 +350,14 @@ export function assignInTurn(
  * added to the checklist meanwhile, does not revisit it. A checklist with no stamps yet starts in
  * turn — there is nothing to clear, and the stamps added to it then reach the tiles in turn (#1220).
  */
-export function runStart(tileCount: number, stampCount: number): "in-turn" | "unassigned" {
+export function runStart(
+  tileCount: number,
+  stampCount: number,
+  aiPlaced = 0
+): "ai" | "in-turn" | "unassigned" {
+  // The AI's reads first (#3411): one tile its read places on this run is a better start than the
+  // count can give — the order a card was ticked in says nothing about which value each tile is.
+  if (aiPlaced > 0) return "ai";
   return stampCount === 0 || tileCount === stampCount ? "in-turn" : "unassigned";
 }
 

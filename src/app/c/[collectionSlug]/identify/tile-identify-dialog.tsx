@@ -3,6 +3,7 @@
 import { lookalikeText } from "@/lib/perceptual-hash";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import { isSelectableTile } from "@/lib/scan-tile-selection";
+import { runTileAiPicks } from "@/lib/ai-suggestions/run-placements";
 import {
   useCallback,
   useEffect,
@@ -431,6 +432,8 @@ export function TileIdentifyDialog({
     // The mark seeds the identification (#1550) only while the tile is still to be identified —
     // identifying a consumed one again opens on what its copy is.
     mark: isSelectableTile(t.tile) ? t.tile.mark : null,
+    // What the AI read on it (#3411) — a checklist run starts each tile on its first row.
+    ai: isSelectableTile(t.tile) ? runTileAiPicks(t.tile.candidates) : null,
   }));
 
   /** What these pieces could be (#607) — one shortlist over the run, as a **union** with how many

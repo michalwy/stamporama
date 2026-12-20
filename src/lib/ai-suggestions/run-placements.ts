@@ -1,0 +1,123 @@
+/**
+ * A checklist run placed by the AI's reads (#3411; ADR-0089) — the pure half.
+ *
+ * The AI reads every tile after the cut (#3181) and its first row is usually right; a checklist run
+ * (`issue-run.ts`, #1225) starts each tile on that row when the run can assign the stamp, and says
+ * what the AI said beside each pair. Nothing is asked of the AI here: the reads already sit on the
+ * tiles. Kept apart from `issue-run.ts` because that file is the catalogue's and the reads are the
+ * AI module's (platform.md, *Module boundaries*); `assignInTurn` takes the placements as plain ids.
+ */
+
+import type { RunAssignment, RunChecklist } from "../issue-run";
+import { candidateLabel, type TileCandidate } from "../tile-candidates";
+import { AI_LIKELIHOOD_TEXT, type AiLikelihood } from "./tile-ai";
+
+/**
+ * One row of a tile's AI shortlist (#3181) as the run reads it. The tile's read already sits on the
+ * card; the run only places tiles by it and says what it said, so nothing new is asked of the AI.
+ */
+export interface RunTileAiPick {
+  stampId: string;
+  /** The issue the stamp is reported under (the first membership, as `TileCandidate` has it) — what
+   * says whether this run can assign the stamp before the issues' stamps are read. */
+  issueId: string | null;
+  likelihood: AiLikelihood;
+  reason: string | null;
+  /** The stamp in one line — its raw numbers, then its name — for a stamp the run does not list. */
+  label: string;
+}
+
+/** A tile's AI rows, in the AI's own order — what a piece carries into the run. Empty for a tile with
+ * no read, or one whose read found nothing. The collector's own rows are not the AI's word. */
+export function runTileAiPicks(candidates: readonly TileCandidate[]): RunTileAiPick[] {
+  return candidates
+    .flatMap((c) => (c.ai ? [{ c, ai: c.ai }] : []))
+    .sort((a, b) => a.ai.rank - b.ai.rank)
+    .map(({ c, ai }) => ({
+      stampId: c.stampId,
+      issueId: c.issueId,
+      likelihood: ai.likelihood,
+      reason: ai.reason,
+      label: candidateLabel(c),
+    }));
+}
+
+/** Whether the run can give a tile this stamp: one of the checklist's, or of the issues it covers —
+ * exactly what the stamp list on the right offers. */
+export function runCanAssign(
+  checklist: Pick<RunChecklist, "stampIds" | "issues">,
+  pick: Pick<RunTileAiPick, "stampId" | "issueId">
+): boolean {
+  return (
+    checklist.stampIds.includes(pick.stampId) ||
+    (pick.issueId != null && checklist.issues.some((i) => i.id === pick.issueId))
+  );
+}
+
+/**
+ * Where the AI's reads place the run's tiles (#3411): each tile on the **first** row of its read,
+ * when that stamp is one the run can assign. A tile whose first row is elsewhere — another issue —
+ * or that has no read is left out, and starts without a stamp: the run never reaches down the list
+ * for a lesser row to fill a gap, since the first row is the one the read stands behind.
+ */
+export function aiPlacements(
+  tiles: readonly { tileId: string; ai?: readonly RunTileAiPick[] | null }[],
+  canAssign: (pick: RunTileAiPick) => boolean
+): Map<string, string> {
+  const placed = new Map<string, string>();
+  for (const t of tiles) {
+    const first = t.ai?.[0];
+    if (first && canAssign(first)) placed.set(t.tileId, first.stampId);
+  }
+  return placed;
+}
+
+/** What the AI said of this stamp on this tile, or null when the stamp is not on its read. */
+export function aiPickFor(
+  picks: readonly RunTileAiPick[] | null | undefined,
+  stampId: string | null
+): RunTileAiPick | null {
+  if (!picks || !stampId) return null;
+  return picks.find((p) => p.stampId === stampId) ?? null;
+}
+
+/** A tile placed by the AI on a row it was less than sure of (#3411): flagged *check*, the way a
+ * tile on an umbrella is (#1247) — a signal, never a block. */
+export function aiToCheck(
+  assignment: RunAssignment,
+  picks: readonly RunTileAiPick[] | null | undefined
+): boolean {
+  if (!assignment.placed) return false;
+  const pick = aiPickFor(picks, assignment.stampId);
+  return pick != null && pick.likelihood !== "most_likely";
+}
+
+/** The note above a run placed by the AI (#3411): how many tiles stand where its reads put them, how
+ * many of those it was sure of, how many to check, and how many still have no stamp. */
+export interface AiPlacedCounts {
+  placed: number;
+  mostLikely: number;
+  toCheck: number;
+  withoutStamp: number;
+}
+
+export function aiPlacedCounts(
+  assignments: readonly RunAssignment[],
+  picksOf: (tileId: string) => readonly RunTileAiPick[] | null | undefined
+): AiPlacedCounts {
+  const counts: AiPlacedCounts = { placed: 0, mostLikely: 0, toCheck: 0, withoutStamp: 0 };
+  for (const a of assignments) {
+    if (!a.stampId) counts.withoutStamp++;
+    if (!a.placed) continue;
+    counts.placed++;
+    if (aiToCheck(a, picksOf(a.tileId))) counts.toCheck++;
+    else counts.mostLikely++;
+  }
+  return counts;
+}
+
+/** The likelihood as a run row says it: *most likely*, *possible — check*. */
+export function aiPickText(pick: Pick<RunTileAiPick, "likelihood">, check: boolean): string {
+  const word = AI_LIKELIHOOD_TEXT[pick.likelihood];
+  return check ? `${word} — check` : word;
+}
