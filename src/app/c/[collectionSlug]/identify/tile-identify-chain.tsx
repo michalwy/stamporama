@@ -1061,6 +1061,14 @@ export function TileIdentifyChainDialogs({
                 }
               : null
           }
+          // *Which one is it?* and a variant just added (#3407): the run turns to another stamp of the
+          // family: the same run, on that stamp, with every answer, own detail and tile kept. The
+          // write and a correction read the stamp off the run, so nothing else follows it here.
+          onSwitchStamp={
+            tileRunChecklist.oneStampId
+              ? (stampId) => setTileRunChecklist({ ...tileRunChecklist, oneStampId: stampId })
+              : undefined
+          }
           // A repeat off the history (#757, #3217): *For all tiles* opens on that identification's
           // answers. Null on every other way in.
           repeat={tileRunChecklist.oneStampId !== undefined ? tileRepeat : null}

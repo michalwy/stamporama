@@ -14,7 +14,7 @@ import {
   useTransition,
 } from "react";
 import { createPortal } from "react-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ConfirmDialog,
   DIALOG_MAX_HEIGHT,
@@ -30,7 +30,9 @@ import {
   buildLocationTree,
 } from "@/app/location-tree-select";
 import { defaultTreeSelectButtonClassName } from "@/app/tree-select";
-import { addStampToIssueAction } from "@/app/actions/issues";
+import { addStampToIssueAction, addVariantRangeAction } from "@/app/actions/issues";
+import { addVariantsParentId, runVariantFamily } from "@/lib/run-variant-family";
+import { AddVariantRangeDialog } from "../shared/add-variant-range-dialog";
 import type { CollectionAreaData } from "@/lib/areas";
 import { formatsToIdentifyAs } from "@/lib/piece-valuation";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
@@ -255,6 +257,12 @@ export interface IssueRunDialogProps {
    */
   candidates?: { stampIds: readonly string[]; label: string } | null;
   /**
+   * Turns a run of one stamp to another stamp of its family (#3407) — *Which one is it?*, or a
+   * variant just added with *Add variants…*. The caller re-renders the run on that stamp; everything
+   * typed for the copies stays. Absent, the run offers no switch.
+   */
+  onSwitchStamp?: (stampId: string) => void;
+  /**
    * The identification being **repeated** (#757, #3217) — a row of *Just identified*, pressed. *For
    * all tiles* opens on its answers instead of the remembered ones, each labelled **as repeated**
    * where the remembered one is labelled *last used*; the tiles' own marks still become their own
@@ -318,6 +326,18 @@ const MUTED: React.CSSProperties = {
   color: "var(--color-text-muted)",
 };
 
+/** A heading's text action — *Add variants…* beside *Edit stamp…* (#3407), drawn as that one is. */
+const HEADING_LINK: React.CSSProperties = {
+  padding: 0,
+  border: "none",
+  background: "none",
+  font: "inherit",
+  fontSize: "0.8125rem",
+  color: "var(--color-accent)",
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+};
+
 /** *Hide assigned* (#1579), above the tile in hand's stamp list. */
 const SWITCH_STYLE: React.CSSProperties = {
   display: "flex",
@@ -366,6 +386,7 @@ export function IssueRunDialog({
   issue,
   oneStampId = null,
   candidates = null,
+  onSwitchStamp,
   repeat = null,
   correction = null,
   pieces: ticked,
@@ -1452,6 +1473,91 @@ export function IssueRunDialog({
     });
   }
 
+  // ── Variants of the stamp, added and chosen without leaving the run (#3407) ───────────────────
+  /** The stamp's family — the umbrella, then its variants — offered by *Which one is it?*. */
+  const variantFamily = oneStampId ? runVariantFamily(members, oneStampId) : null;
+  /** *Add variants…* adds under the stamp, or under its parent when the stamp is a variant. */
+  const variantsParentId = oneStampId ? addVariantsParentId(members, oneStampId) : null;
+  const variantsParent = variantsParentId ? (memberById.get(variantsParentId) ?? null) : null;
+  const variantsIssue = variantsParentId ? (issueOfStamp.get(variantsParentId) ?? null) : null;
+  const [addingVariants, setAddingVariants] = useState(false);
+  const [variantsError, setVariantsError] = useState<string | undefined>();
+  const [creatingVariants, startCreatingVariants] = useTransition();
+  /** Variants added in this run: marked *new*, and several of them ask for a pick. */
+  const [addedVariants, setAddedVariants] = useState<ReadonlySet<string>>(new Set());
+  const queryClient = useQueryClient();
+  /** A set of possible stamps stays as picked (#3217): it is not switched to one of its family. */
+  const canSwitchStamp = !!onSwitchStamp && !candidates;
+  function createVariants(fd: FormData) {
+    if (!variantsIssue || !variantsParentId) return;
+    const issueId = variantsIssue.id;
+    const parentId = variantsParentId;
+    startCreatingVariants(async () => {
+      const result = await askUmbrella((answer) =>
+        addVariantRangeAction(collectionId, issueId, parentId, withUmbrellaAnswer(fd, answer)),
+      );
+      if (result.status === "success") {
+        const added = result.stampIds ?? [];
+        // The members re-read before the run turns to a new stamp, so its chips are there to draw;
+        // the issue lists and the Stamps list follow behind (#918).
+        void queryClient.invalidateQueries({ queryKey: ["issues", collectionId] });
+        void invalidateStampsAndIssues(collectionId);
+        await queryClient.invalidateQueries({
+          queryKey: ["inventory", collectionId, "issueMembers"],
+        });
+        setAddedVariants((prev) => new Set([...prev, ...added]));
+        // The umbrella's tree has new variants: its values are read again, what was typed stays.
+        rereadValues();
+        setAddingVariants(false);
+        setVariantsError(undefined);
+        // One variant added is the answer it was added for; several are picked from on the line.
+        if (added.length === 1 && canSwitchStamp) onSwitchStamp?.(added[0]);
+      } else if (result.status === "error") {
+        setVariantsError(result.message);
+      }
+    });
+  }
+  const addVariantsButton =
+    oneStampId && variantsParent && variantsIssue ? (
+      <button
+        type="button"
+        onClick={() => {
+          setVariantsError(undefined);
+          setAddingVariants(true);
+        }}
+        disabled={isPending || savingPrices}
+        title={`Add variants under ${labelOf(variantsParent.stampId) ?? "this stamp"}`}
+        style={HEADING_LINK}
+      >
+        Add variants…
+      </button>
+    ) : null;
+  const variantChoice =
+    oneStampId && canSwitchStamp && variantFamily ? (
+      <VariantChoice
+        family={variantFamily.map(({ stampId, depth }) => {
+          const named = chipsOf(stampId);
+          return {
+            stampId,
+            depth,
+            label: named?.chips[0]?.label ?? named?.name ?? "?",
+            umbrella: depth === 0 && (memberById.get(stampId)?.isUmbrella ?? false),
+            added: addedVariants.has(stampId),
+          };
+        })}
+        current={oneStampId}
+        // Several just added and none of them picked yet: the line is where the run waits.
+        asking={
+          [...addedVariants].filter((id) => variantFamily.some((m) => m.stampId === id)).length >
+            1 && !addedVariants.has(oneStampId)
+        }
+        disabled={isPending || savingPrices}
+        onPick={(stampId) => {
+          if (stampId !== oneStampId) onSwitchStamp?.(stampId);
+        }}
+      />
+    ) : null;
+
   const tileName = (tileId: string) => {
     const piece = pieces.find((p) => p.tileId === tileId);
     return `#${turnOf.get(tileId) ?? "?"} (tile ${(piece?.position ?? 0) + 1})`;
@@ -1655,7 +1761,7 @@ export function IssueRunDialog({
         height={DIALOG_MAX_HEIGHT}
         // A stamp being created over this dialog owns Escape, as the picker hands it over — and so
         // does the missing-values question, whose Escape is *Go back*.
-        dismissable={!addingStamp && !askingMissing}
+        dismissable={!addingStamp && !addingVariants && !askingMissing}
       >
         <div
           style={{
@@ -2691,8 +2797,19 @@ export function IssueRunDialog({
                       return photo ? photoThumbUrl(collectionId, photo.id) : null;
                     })()}
                     loading={membersLoading}
-                    action={editStamp.button}
+                    action={
+                      addVariantsButton ? (
+                        <span style={{ display: "inline-flex", gap: "0.375rem", alignItems: "baseline" }}>
+                          {addVariantsButton}
+                          <span style={MUTED}>·</span>
+                          {editStamp.button}
+                        </span>
+                      ) : (
+                        editStamp.button
+                      )
+                    }
                     candidateSet={candidates?.label ?? null}
+                    variantChoice={variantChoice}
                   >
                     {stampTools}
                   </OneStampSection>
@@ -3197,6 +3314,55 @@ export function IssueRunDialog({
         />
       )}
 
+      {/* *Add variants…* (#3407): the picker's range dialog (#722), under the stamp in hand, with the
+          tile beside it. Portalled to the body, as the stamp editor is (#3112): the shell's panel is
+          transformed, and a submit must not bubble into a form the run may sit in. */}
+      {addingVariants &&
+        variantsParent &&
+        variantsIssue &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div style={{ display: "contents" }} onSubmit={(e) => e.stopPropagation()}>
+            <AddVariantRangeDialog
+              aside={(() => {
+                const front = active ? pieceFrontPhotoId(active) : null;
+                return front ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={photoFullUrl(collectionId, front)}
+                    alt="The tile"
+                    style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                  />
+                ) : undefined;
+              })()}
+              asideWidth="16rem"
+              collectionId={collectionId}
+              issueId={variantsIssue.id}
+              issueName={issueLabel(variantsIssue.name, variantsIssue.year)}
+              areaId={variantsIssue.collectionAreaId}
+              parent={{
+                stampId: variantsParent.stampId,
+                name: variantsParent.name,
+                catalogNumbers: variantsParent.catalogNumbers,
+              }}
+              vendors={[
+                ...maps.vendorMapFor(variantsIssue.collectionAreaId, variantsIssue.id).values(),
+              ]}
+              primaryVendorId={maps.primaryVendorByArea.get(variantsIssue.collectionAreaId) ?? null}
+              isPending={creatingVariants}
+              error={variantsError}
+              onClose={() => {
+                if (!creatingVariants) {
+                  setAddingVariants(false);
+                  setVariantsError(undefined);
+                }
+              }}
+              onSubmit={createVariants}
+            />
+          </div>,
+          document.body,
+        )}
+
       {viewingIndex >= 0 && (
         <PhotoCompareLightbox
           slides={viewSlides}
@@ -3298,12 +3464,118 @@ const RUN_PICTURE = "4rem";
  * *The stamp* (#3008) — the right column's head in a run of one stamp, where a checklist's run has
  * the tile in hand's stamp list: every tile is this stamp, so it is named once, with its picture.
  */
+/**
+ * *Which one is it?* (#3407): the stamp's family as pills — the umbrella, read as *not sure*, then
+ * its variants — the one the run is on pressed. Pressing another turns the run to it.
+ */
+function VariantChoice({
+  family,
+  current,
+  asking,
+  disabled,
+  onPick,
+}: {
+  family: {
+    stampId: string;
+    depth: number;
+    label: string;
+    /** The umbrella at the head of the family: a copy of it is a variant not yet settled. */
+    umbrella: boolean;
+    /** Added in this run, with *Add variants…*. */
+    added: boolean;
+  }[];
+  current: string;
+  /** Several variants were just added and none is picked yet. */
+  asking: boolean;
+  disabled: boolean;
+  onPick: (stampId: string) => void;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "0.375rem",
+        ...(asking
+          ? {
+              padding: "0.375rem",
+              margin: "-0.375rem",
+              borderRadius: "0.5rem",
+              outline: "2px dashed var(--color-warning)",
+              outlineOffset: "-2px",
+            }
+          : null),
+      }}
+    >
+      <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+        Which one is it?
+        {asking && <span style={{ ...MUTED, marginLeft: "0.375rem" }}>Pick the variant this is.</span>}
+      </span>
+      <div role="radiogroup" aria-label="Which one is it?" style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem" }}>
+        {family.map((m) => {
+          const on = m.stampId === current;
+          return (
+            <button
+              key={m.stampId}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={disabled}
+              onClick={() => onPick(m.stampId)}
+              title={
+                m.umbrella
+                  ? "The stamp without settling the variant"
+                  : `Identify as ${m.label}`
+              }
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.3rem",
+                padding: "0.125rem 0.625rem",
+                marginLeft: m.depth > 1 ? `${(m.depth - 1) * 0.75}rem` : undefined,
+                borderRadius: "999px",
+                border: `1px solid ${on ? "var(--color-accent)" : "var(--color-border-strong)"}`,
+                background: on ? "var(--color-accent-soft)" : "var(--color-bg-elevated)",
+                color: on ? "var(--color-accent)" : "var(--color-text-primary)",
+                fontSize: "0.8125rem",
+                fontWeight: on ? 600 : 400,
+                cursor: disabled ? "default" : "pointer",
+              }}
+            >
+              {on && <span aria-hidden>✓</span>}
+              {m.label}
+              {m.umbrella && (
+                <span style={{ fontSize: "0.75rem", opacity: 0.75, fontWeight: 400 }}>not sure</span>
+              )}
+              {m.added && (
+                <span
+                  style={{
+                    fontSize: "0.6875rem",
+                    fontWeight: 700,
+                    padding: "0 0.25rem",
+                    borderRadius: "0.1875rem",
+                    color: "var(--color-warning)",
+                    background: "var(--color-warning-soft)",
+                  }}
+                >
+                  new
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function OneStampSection({
   named,
   photoUrl,
   loading,
   action,
   candidateSet,
+  variantChoice,
   children,
 }: {
   named: {
@@ -3317,6 +3589,8 @@ function OneStampSection({
   action?: React.ReactNode;
   /** A set of possible stamps (#1651, #3217), named — the card is then its first stamp's. */
   candidateSet?: string | null;
+  /** *Which one is it?* (#3407): the stamp's family, above its card, when it has variants. */
+  variantChoice?: React.ReactNode;
   /** The stamp's tools, under its card (#3212): the copies held of it and its photo choice. */
   children?: React.ReactNode;
 }) {
@@ -3335,6 +3609,7 @@ function OneStampSection({
           first one&rsquo;s.
         </p>
       )}
+      {variantChoice}
       {loading && !named ? (
         <p style={MUTED}>Loading the stamp…</p>
       ) : (
