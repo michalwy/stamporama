@@ -12,7 +12,7 @@ import {
   monthStartUtc,
 } from "./models";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage, tokenUsageOf } from "./access";
-import { requeuePausedSuggestions } from "./queue";
+import { requeuePausedConditionReads, requeuePausedSuggestions } from "./queue";
 import { medianMs } from "./status-text";
 
 // Settings → AI suggestions (#3180; ADR-0089): what the page shows and what it may change.
@@ -73,6 +73,12 @@ export interface AiSuggestionStatus {
   monthlyLimitCents: number;
   /** Read an unsure tile once more with Sonnet (#3272). */
   escalateWhenUnsure: boolean;
+  /** The condition mark check (#3425): on, Sonnet before a red frame, the weaker (amber) cases,
+   *  the tile's back sent when it is scanned. */
+  checkConditionMarks: boolean;
+  conditionAskSonnet: boolean;
+  conditionShowWeaker: boolean;
+  conditionSendBack: boolean;
   /** Whether the instance can seal a key at all (`STAMPORAMA_SECRET_KEY`). */
   secretKeyConfigured: boolean;
   thisMonth: AiUsageMonth;
@@ -86,6 +92,10 @@ const DEFAULTS = {
   runWhen: "after_cut" as AiRunWhen,
   monthlyLimitCents: 500,
   escalateWhenUnsure: true,
+  checkConditionMarks: true,
+  conditionAskSonnet: true,
+  conditionShowWeaker: false,
+  conditionSendBack: true,
 };
 
 function emptyMonth(month: string): AiUsageMonth {
@@ -127,7 +137,7 @@ async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMon
       else durations.set(key, [r.durationMs]);
     }
     // Counted in the month of the read, so a month's tiles and its hit rate are the same reads.
-    if (r.outcome) {
+    if (r.outcome === "first" || r.outcome === "listed" || r.outcome === "missed") {
       m.identified += 1;
       if (r.outcome === "first") m.firstRight += 1;
       if (r.outcome === "first" || r.outcome === "listed") m.onList += 1;
@@ -177,6 +187,10 @@ export async function getAiSuggestionStatus(
     runWhen: row && isAiRunWhen(row.runWhen) ? row.runWhen : DEFAULTS.runWhen,
     monthlyLimitCents: row?.monthlyLimitCents ?? DEFAULTS.monthlyLimitCents,
     escalateWhenUnsure: row?.escalateWhenUnsure ?? DEFAULTS.escalateWhenUnsure,
+    checkConditionMarks: row?.checkConditionMarks ?? DEFAULTS.checkConditionMarks,
+    conditionAskSonnet: row?.conditionAskSonnet ?? DEFAULTS.conditionAskSonnet,
+    conditionShowWeaker: row?.conditionShowWeaker ?? DEFAULTS.conditionShowWeaker,
+    conditionSendBack: row?.conditionSendBack ?? DEFAULTS.conditionSendBack,
     secretKeyConfigured: secretKeyConfigured(),
     thisMonth,
     earlierMonths: months.filter((m) => m.month !== thisKey).slice(0, 12),
@@ -225,6 +239,7 @@ export async function saveAiApiKey(
   });
   // Tiles paused on the old key (or on having none) are worth trying again with this one.
   await requeuePausedSuggestions(collectionId);
+  await requeuePausedConditionReads(collectionId);
 }
 
 /** Forget the key and switch suggestions off. The ledger stays: money spent stays spent. */
@@ -249,7 +264,14 @@ export interface AiSuggestionSettingsInput {
   runWhen?: string;
   monthlyLimitCents?: number;
   escalateWhenUnsure?: boolean;
+  checkConditionMarks?: boolean;
+  conditionAskSonnet?: boolean;
+  conditionShowWeaker?: boolean;
+  conditionSendBack?: boolean;
 }
+
+/** The condition check's switches (#3425), each a plain on or off. */
+const CONDITION_SWITCHES = ["checkConditionMarks", "conditionAskSonnet", "conditionShowWeaker", "conditionSendBack"] as const;
 
 /** Change the switch, the model, when tiles are read, the monthly limit, or the second read (#3272). */
 export async function updateAiSuggestionSettings(
@@ -264,8 +286,15 @@ export async function updateAiSuggestionSettings(
     runWhen?: string;
     monthlyLimitCents?: number;
     escalateWhenUnsure?: boolean;
+    checkConditionMarks?: boolean;
+    conditionAskSonnet?: boolean;
+    conditionShowWeaker?: boolean;
+    conditionSendBack?: boolean;
   } = {};
   if (input.escalateWhenUnsure !== undefined) data.escalateWhenUnsure = input.escalateWhenUnsure === true;
+  for (const key of CONDITION_SWITCHES) {
+    if (input[key] !== undefined) data[key] = input[key] === true;
+  }
   if (input.model !== undefined) {
     if (!isAiModel(input.model)) throw new Error("Choose one of the offered models.");
     data.model = input.model;
@@ -296,6 +325,7 @@ export async function updateAiSuggestionSettings(
   });
   // Switched on, or a higher limit: what was paused may go now.
   await requeuePausedSuggestions(collectionId);
+  await requeuePausedConditionReads(collectionId);
 }
 
 export type AiKeyCheckResult = { ok: true } | { ok: false; kind: string; message: string };
@@ -332,6 +362,7 @@ export async function checkAiApiKey(
     });
     await noteAiKeyWorked(collectionId, now);
     await requeuePausedSuggestions(collectionId);
+    await requeuePausedConditionReads(collectionId);
     return { ok: true };
   } catch (err) {
     const failure = await noteAiFailure(collectionId, err, now);

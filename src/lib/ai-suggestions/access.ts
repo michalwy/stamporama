@@ -34,7 +34,9 @@ export type AiUsagePurpose =
   | "certificate"
   | "compare"
   /** A card's waiting tile read "no hurry", through the Batch API (#3271). */
-  | "suggest_batch";
+  | "suggest_batch"
+  /** What is seen on a tile, to check its condition mark, and *Fill from names* (#3425). */
+  | "condition";
 
 export type AiAccess =
   | {

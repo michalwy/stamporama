@@ -226,6 +226,7 @@ model Collection {
   aiCatalogueProposals AiCatalogueProposal[]
   aiPhotoReads         AiPhotoRead[]
   scanTileSuggestions  ScanTileSuggestion[]
+  scanTileConditionReads ScanTileConditionRead[]
   allegroConnection AllegroConnection?
   allegroSyncState  AllegroSyncState?
   allegroOrders     AllegroOrder[]

@@ -13,6 +13,7 @@ import { offerPhotoWorker } from "./offer-photo-worker";
 import { mailWorker } from "./mail/worker";
 import { scanUploadWorker } from "./scan-upload-worker";
 import { aiSuggestionWorker } from "./ai-suggestions/worker";
+import { aiConditionWorker } from "./ai-suggestions/condition-check";
 
 // Background job timing for the instance's administrators (#3315): the administrator's panel
 // shows it, and the admin MCP tools (#3316) answer with the same figures. Every read asserts the
@@ -22,7 +23,13 @@ import { aiSuggestionWorker } from "./ai-suggestions/worker";
  * The queue workers of `instrumentation-node.ts`, for their queue depth. A worker is listed here
  * whether or not it has run, so an idle queue still shows with its depth.
  */
-const QUEUE_WORKERS: readonly QueueWorker[] = [offerPhotoWorker, mailWorker, scanUploadWorker, aiSuggestionWorker];
+const QUEUE_WORKERS: readonly QueueWorker[] = [
+  offerPhotoWorker,
+  mailWorker,
+  scanUploadWorker,
+  aiSuggestionWorker,
+  aiConditionWorker,
+];
 
 export interface AdminJobTiming extends JobTimingFigures {
   /** Jobs waiting in its queue now, for a queue worker; null for any other job or when unknown. */

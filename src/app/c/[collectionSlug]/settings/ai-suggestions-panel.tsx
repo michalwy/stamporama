@@ -181,6 +181,10 @@ export function AiSuggestionsPanel({
     runWhen?: AiRunWhen;
     monthlyLimitCents?: number;
     escalateWhenUnsure?: boolean;
+    checkConditionMarks?: boolean;
+    conditionAskSonnet?: boolean;
+    conditionShowWeaker?: boolean;
+    conditionSendBack?: boolean;
   }) {
     startTransition(async () => {
       const result = await updateAiSuggestionSettingsAction(collectionId, input);
@@ -298,6 +302,10 @@ export function AiSuggestionsPanel({
           <p style={helpTextStyle}>
             For a photo on the phone (What stamp is this?): the same as for a tile, with your photo in its
             place, and your hint.
+          </p>
+          <p style={helpTextStyle}>
+            For a tile&rsquo;s condition check: its front picture and, when it is scanned and sending it is on,
+            its back picture. For Fill from names: your condition names, abbreviations and symbols.
           </p>
           <p style={helpTextStyle}>
             For a certificate you read on a copy: the photo or PDF you pick, read once and not kept, and the
@@ -428,6 +436,44 @@ export function AiSuggestionsPanel({
               { value: "on", label: "On" },
             ]}
           />
+        </SettingsFieldCard>
+
+        {/* **The condition mark check** (#3425; ADR-0089 §17): the AI says what it sees on a tile
+            (postmark, piece, perfin; gum and hinge on the back) and a mark that disagrees with it is
+            flagged. The owner's choice C of 2026-12-20: on, Sonnet before red, amber off, back sent. */}
+        <SettingsFieldCard
+          label="Condition marks"
+          hint="Check my condition marks on tiles."
+          tooltip="After a card is cut, the AI says what it sees on each tile — a postmark, a piece of cover, a perfin; gum and a hinge on the back — and a mark that disagrees with what the condition says (Settings → Conditions) is flagged. It never grades a stamp. About 0.0004 USD a tile, inside the same monthly limit."
+        >
+          <div style={{ display: "grid", gap: "0.5rem" }}>
+            <Segmented
+              value={status.checkConditionMarks ? "on" : "off"}
+              onChange={(v) => update({ checkConditionMarks: v === "on" })}
+              disabled={isPending}
+              options={[
+                { value: "off", label: "Off" },
+                { value: "on", label: "On" },
+              ]}
+            />
+            {(
+              [
+                ["conditionAskSonnet", "Ask Sonnet before a red frame"],
+                ["conditionShowWeaker", "Also show weaker cases (amber)"],
+                ["conditionSendBack", "Send the back of a tile when scanned"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} style={radioRow}>
+                <input
+                  type="checkbox"
+                  checked={status[key]}
+                  disabled={isPending || !status.checkConditionMarks}
+                  onChange={(e) => update({ [key]: e.target.checked })}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
         </SettingsFieldCard>
 
         <SettingsFieldCard label="When" hint="When a tile is read.">

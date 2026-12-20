@@ -99,6 +99,15 @@ A **batched tile read** (§15, #3271) — a blind comparison or a no-hurry sugge
 what a live tile read sends, a round at a time. A comparison sends less: no ruled-out stamps, and
 nothing of the identification it is scored against.
 
+**The tile's back (#3425; owner, 2026-12-20).** Until the condition mark check (§17) only a tile's
+**front** was ever sent. The check sends the **back** too (800 px, as the front), when it is scanned
+and the collection's *Send the back of a tile when scanned* is on — the owner's choice C of
+2026-12-20, which amends this section. A back can carry an expert's pencil signature, a number or a
+dealer's stamp; it is still only a picture of the piece. A condition read sends the tile's front
+and/or back and its own fixed instructions, nothing else — not the mark, not the condition names, not
+the catalogue. *Fill from names* sends the collection's condition names (and their translations),
+abbreviations and symbols, nothing else.
+
 **Buyers (#3269; owner, 2026-12-15).** "Never anything about buyers" now reads: **buyer message text
 only, on the collector's press, no names or addresses**. Translating a buyer's message or drafting a
 reply (§10) sends the words of the conversation log's messages — and nothing else of the contact or

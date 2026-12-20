@@ -10,6 +10,7 @@ import {
   deleteStampCondition,
   reorderStampConditions,
   getStampConditions,
+  saveConditionExpectations,
   ConditionInUseError,
   ConditionUsedByRecordsError,
   CONDITION_TRANSLATION_FIELDS,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/conditions";
 import { parseTranslationValues } from "@/lib/translations";
 import { isTagColor, type TagColor } from "@/lib/tag-colors";
+import type { ConditionExpectations } from "@/lib/condition-traits";
 
 export type ConditionActionState =
   | { status: "idle" }
@@ -135,5 +137,19 @@ export async function reorderStampConditionsAction(
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to reorder conditions. Please try again." };
+  }
+}
+
+/** Save the Settings → Conditions table of what each condition says about the piece (#3425). */
+export async function saveConditionExpectationsAction(
+  collectionId: string,
+  rows: { id: string; expectations: ConditionExpectations; fromNames: boolean }[]
+): Promise<ConditionActionState> {
+  const session = await getSession();
+  try {
+    await saveConditionExpectations(session.user.id, collectionId, rows);
+    return { status: "success" };
+  } catch (err) {
+    return { status: "error", message: err instanceof Error ? err.message : "Failed to save." };
   }
 }

@@ -38,7 +38,10 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   catalogue numbers, issue title, area and year, and your colour names. For a phone
   [*What stamp is this?*](phone.md#what-stamp-is-this) photo, what a tile read sends, with your photo
   in place of the tile. For a [certificate you read](#reading-a-certificate), the photo or PDF you
-  pick, read once and not kept, and the names of your certificate kinds. Nothing else about buyers, and
+  pick, read once and not kept, and the names of your certificate kinds. For the
+  [condition mark check](#checking-your-condition-marks), the tile's front picture and, when it is
+  scanned and *Send the back of a tile when scanned* is on, its back picture; for *Fill from names*,
+  your condition names, abbreviations and symbols. Nothing else about buyers, and
   nothing about prices, sales or your copies, is sent. Anthropic does not train its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
   Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
@@ -49,6 +52,9 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   made and Haiku's suggestions stay. If Sonnet cannot answer either, Haiku's suggestions stay too.
   **Suggest again** on a tile is read by the chosen model only, never a second time. With Sonnet as
   the chosen model the switch changes nothing.
+- **Condition marks** — *Check my condition marks*, **on** to start; see
+  [Checking your condition marks](#checking-your-condition-marks). Below it: *Ask Sonnet before a red
+  frame* (on), *Also show weaker cases (amber)* (off) and *Send the back of a tile when scanned* (on).
 - **When** — *As soon as a card is cut* reads every tile in the background right after the cut, so
   the shortlists are ready within a minute or two. *Only when I press Suggest* reads a tile only when
   you ask.
@@ -362,6 +368,36 @@ same four details can be typed by hand in the copy form — see
 What is sent: the photo (scaled to 1600 pixels) or the PDF you pick, and the names of your
 certificate kinds — nothing of the copy, its stamp or its value. The file is read once and not kept.
 Each read is one row of the month's spend, under the same monthly limit.
+
+## Checking your condition marks
+
+The AI does not grade your stamps — a scan cannot tell U from CTO, or MNH from MNG. What it can do is
+catch an **obvious** slip in the condition you marked on a tile: a tile marked MNH that clearly has a
+postmark, one marked *Used, on piece* with no piece of cover.
+
+It works from two things:
+
+- **What each condition says about the piece** — Settings → Conditions, the table under the list:
+  for each of your conditions, *Postmark* (present / none), *On piece / cover* (no / piece / cover),
+  *Perfin*, *Gum (back)* and *Hinge (back)*. *any* says nothing about the trait, so it can never
+  disagree with what is seen; every condition starts at *any*. **✦ Fill from names** proposes the
+  whole table from your conditions' names, abbreviations and symbols (one small Haiku call); nothing
+  is saved until you press **Save**, and each cell can be changed by hand. A row saved as proposed
+  says *✦ from the name*. Price columns only are not listed.
+- **What is seen on the tile** — after a card is cut, each tile is read once more, separately from
+  the suggestions: the AI says whether it sees a postmark (and tells an overprint apart from one), a
+  piece of cover, a perfin, and — when the back is scanned and sent — gum and a hinge on the back.
+  What it saw is kept with the tile, so changing a mark later is compared at once, at no cost. A
+  side cut again or turned is read again.
+
+A mark that disagrees outright with what is seen — marked unused and a postmark is there; on piece
+and no piece; never hinged and a hinge on the back — is read once more by **Sonnet** before it is
+flagged, and is flagged only when both agree. That second look is made only on those few tiles.
+Weaker cases — *used, but no postmark seen* (a light cancel or one off the cut is easily missed) — are
+never flagged red.
+
+About 0.0004 USD a tile, plus about 0.008 USD for each second look, inside the same monthly limit.
+Each read is one row of the month's spend.
 
 ## When the key stops working
 

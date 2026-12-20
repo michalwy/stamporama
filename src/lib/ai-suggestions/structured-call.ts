@@ -5,6 +5,7 @@ import { secretKeyConfigured } from "../secret-box";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage, tokenUsageOf } from "./access";
 import { DEFAULT_AI_MODEL } from "./models";
 import type { AiBlockedReason } from "./shortlist-rules";
+import type { AiFailureKind } from "./provider-errors";
 
 // One request, one answer forced into a schema (structured outputs, `output_config.format`) — the
 // shape of every AI use beside the tile read that the collector starts with a press and waits for
@@ -13,11 +14,12 @@ import type { AiBlockedReason } from "./shortlist-rules";
 // written to the ledger under its own purpose whatever came of it; a refused key is latched.
 
 /** The ledger purposes a structured call may write (the check constraint lists them all). */
-export type AiCallPurpose = "translate" | "message" | "lot" | "certificate";
+export type AiCallPurpose = "translate" | "message" | "lot" | "certificate" | "condition";
 
 export type AiCallResult<T> =
   | { ok: true; value: T; costMicroUsd: number }
-  | { ok: false; reason: AiBlockedReason | "failed"; message: string };
+  /** `failure`: how the provider failed, when it did — busy (`unavailable`), the key refused, … */
+  | { ok: false; reason: AiBlockedReason | "failed"; message: string; failure?: AiFailureKind };
 
 /** What the collector is told when the call never left. */
 export const AI_BLOCKED_TEXT: Record<AiBlockedReason, string> = {
@@ -42,12 +44,14 @@ export interface StructuredCallInput {
   maxTokens?: number;
   /** Ask for citations-friendly or longer answers with a higher effort; defaults to `low`. */
   effort?: "low" | "medium" | "high";
+  /** The scan tile the call was about, for its ledger row (#3425). */
+  tileId?: string;
 }
 
 /** One answered request, its stop reason checked and its cost on the ledger. */
 type SentCall =
   | { ok: true; response: Anthropic.Message; costMicroUsd: number }
-  | { ok: false; reason: AiBlockedReason | "failed"; message: string };
+  | { ok: false; reason: AiBlockedReason | "failed"; message: string; failure?: AiFailureKind };
 
 /** Open access, send, write the ledger row and latch a refused key — what every call shares. */
 async function send(
@@ -68,12 +72,13 @@ async function send(
     });
   } catch (err) {
     const failure = await noteAiFailure(input.collectionId, err);
-    return { ok: false, reason: "failed", message: failure.message };
+    return { ok: false, reason: "failed", message: failure.message, failure: failure.kind };
   }
   const costMicroUsd = await recordAiUsage(input.collectionId, {
     purpose: input.purpose,
     model,
     usage: tokenUsageOf(response.usage),
+    tileId: input.tileId ?? null,
   });
   await noteAiKeyWorked(input.collectionId);
   if (response.stop_reason === "refusal") {

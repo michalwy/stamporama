@@ -29,6 +29,13 @@ model AiSuggestionSettings {
   /** Read a tile once more with Sonnet when the chosen model is itself unsure of it (#3272). On by
    * default — the owner's decision of 2026-12-15 — and inside the same monthly limit. */
   escalateWhenUnsure Boolean @default(true)
+  /** The condition mark check (#3425; ADR-0089 §17): on with the feature; Sonnet reads a side again
+   *  before a contradiction is drawn red; the weaker (amber) cases are hidden unless asked for; the
+   *  tile's back is sent when it is scanned. The owner's choice C of 2026-12-20. */
+  checkConditionMarks Boolean @default(true)
+  conditionAskSonnet  Boolean @default(true)
+  conditionShowWeaker Boolean @default(false)
+  conditionSendBack   Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -47,7 +54,8 @@ model AiUsage {
   createdAt    DateTime @default(now())
   /** `check`, `suggest`, `escalate` (a tile's second read by Sonnet, #3272), or one of the other AI
    * uses the check constraint lists: `translate`, `message`, `lot`, `catalogue`, `phone`,
-   * `certificate`, `compare` (#3265–#3271). */
+   * `certificate`, `compare` (#3265–#3271), `suggest_batch`, and `condition` (the condition mark
+   * check's reads and *Fill from names*, #3425). */
   purpose      String
   model        String
   inputTokens      Int
@@ -60,7 +68,9 @@ model AiUsage {
   tileId       String?
   /** How the collector's identification compared with this read (#3182): `first`, `listed` or
    * `missed`; null until the tile is identified, and on a read that was not the tile's last. On the
-   * ledger rather than the tile's read, so the hit rate outlives the card scans being deleted. */
+   * ledger rather than the tile's read, so the hit rate outlives the card scans being deleted. A
+   * condition read's flag the collector resolved (#3425): `changed` (the mark) or `kept` (*Mark is
+   * right*), for the flag precision. */
   outcome      String?
   /** A tile read's requests to the model, and how long it took from its first request to its
    * answer, in milliseconds (#3191): what Settings' *typical read* is the median of. Null on a check,
@@ -238,6 +248,42 @@ model ScanTileSuggestion {
   @@index([status, priority, queuedAt])
   @@index([collectionId, status])
   @@map("scan_tile_suggestion")
+}
+
+// What the AI saw on a scan tile, to check the collector's condition mark against (#3425; ADR-0089
+// §17), and the queue row the worker claims to see it. One per tile. The AI never grades: each side's
+// read says which traits are visible (a postmark, a piece, a perfin; gum and a hinge on the back),
+// and `condition-traits.ts` compares that with what the marked condition says. Each side is kept with
+// the picture it was read from, so a side cut again or turned is read again; `…Second` is Sonnet's
+// read of the side, made only when the first read contradicts the mark outright.
+model ScanTileConditionRead {
+  tileId        String    @id
+  collectionId  String
+  /** `queued`, `running`, `done`, `failed`, `paused` or `skipped` (CHECK). */
+  status        String    @default("queued")
+  /** Why a `paused` read waits — the tile read's reasons (`off`, `no_key`, `limit`, …). */
+  blockedReason String?
+  error         String?
+  queuedAt      DateTime  @default(now())
+  notBefore     DateTime?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  attempts      Int       @default(0)
+  /** A `ConditionSideRead` each (`condition-traits.ts`), or null when that side is not read. */
+  front         Json?
+  frontSecond   Json?
+  back          Json?
+  backSecond    Json?
+  /** The traits the collector said *Mark is right* for: never raised on this tile again. */
+  dismissed     String[]  @default([])
+  costMicroUsd  Int       @default(0)
+
+  tile       ScanTile   @relation(fields: [tileId], references: [id], onDelete: Cascade)
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([status, queuedAt])
+  @@index([collectionId, status])
+  @@map("scan_tile_condition_read")
 }
 
 // A **loose read** (#3267; ADR-0089 §13): a photo the collector took on the phone ("What stamp is

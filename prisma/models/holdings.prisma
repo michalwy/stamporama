@@ -17,6 +17,18 @@ model StampCondition {
    *  ⊠ EF / MeF / MiF — that no copy is ever in. On every price surface; in no picker that sets a
    *  copy's, a line's or any other record's condition. Refused while anything uses it. */
   priceOnly    Boolean @default(false)
+  /** What this condition says about the piece (#3425; ADR-0089 §17), one expectation per trait the
+   *  AI's condition check can see on a scan tile. `any` says nothing, so it never contradicts what
+   *  is seen — every condition starts there. Postmark, perfin, gum (on the back) and hinge (on the
+   *  back): `any` | `present` | `none`. On piece: `any` | `no` | `piece` | `cover`. CHECKs. */
+  expectPostmark String @default("any")
+  expectOnPiece  String @default("any")
+  expectPerfin   String @default("any")
+  expectGum      String @default("any")
+  expectHinge    String @default("any")
+  /** The expectations were last set by *✦ Fill from names* and saved as proposed; a change by hand
+   *  clears it. Only what the settings table shows beside the row. */
+  expectFromNames Boolean @default(false)
 
   collection    Collection          @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   catalogPrices StampCatalogPrice[]

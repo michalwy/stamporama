@@ -2,6 +2,12 @@ import "server-only";
 import { prisma, type DbTransaction } from "./db";
 import { isTagColor, type TagColor } from "./tag-colors";
 import {
+  cleanExpectations,
+  expectationColumns,
+  expectationsFromColumns,
+  type ConditionExpectations,
+} from "./condition-traits";
+import {
   CONDITION_RECORD_KINDS,
   COPY_CONDITION_WHERE,
   conditionRecordUsesText,
@@ -60,6 +66,10 @@ export interface StampConditionData {
   /** A price column only (#2374): on every price surface, in no picker that sets a copy's or a
    *  record's condition. */
   priceOnly: boolean;
+  /** What the condition says about the piece, for the AI's condition mark check (#3425). */
+  expectations: ConditionExpectations;
+  /** The expectations are as *✦ Fill from names* proposed them. */
+  expectFromNames: boolean;
 }
 
 /**
@@ -124,6 +134,12 @@ export async function getStampConditions(
       color: true,
       priceOnly: true,
       sortOrder: true,
+      expectPostmark: true,
+      expectOnPiece: true,
+      expectPerfin: true,
+      expectGum: true,
+      expectHinge: true,
+      expectFromNames: true,
       translations: { select: { language: true, name: true, abbreviation: true } },
     },
   });
@@ -137,6 +153,8 @@ export async function getStampConditions(
     sortOrder: c.sortOrder,
     color: isTagColor(c.color) ? c.color : null,
     priceOnly: c.priceOnly,
+    expectations: expectationsFromColumns(c),
+    expectFromNames: c.expectFromNames,
   }));
 }
 
@@ -304,6 +322,32 @@ export class ConditionInUseError extends Error {
  * Persists a new display order. `orderedIds` must contain exactly the collection's
  * condition ids. Rewrites `sortOrder` to match array position.
  */
+/**
+ * Save what conditions say about the piece (#3425; ADR-0089 §17) — the Settings → Conditions table,
+ * filled by hand or from *✦ Fill from names*. Every row must be one of the collection's conditions a
+ * copy can be in; each expectation is cleaned (anything unknown is `any`). `fromNames` marks a row
+ * saved exactly as the AI proposed it.
+ */
+export async function saveConditionExpectations(
+  ownerId: string,
+  collectionId: string,
+  rows: readonly { id: string; expectations: Partial<ConditionExpectations>; fromNames: boolean }[]
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  if (rows.length === 0) return;
+  const ids = [...new Set(rows.map((r) => r.id))];
+  const found = await prisma.stampCondition.count({ where: { id: { in: ids }, collectionId, ...COPY_CONDITION_WHERE } });
+  if (found !== ids.length) throw new Error("Stamp condition not found.");
+  await prisma.$transaction(
+    rows.map((r) =>
+      prisma.stampCondition.update({
+        where: { id: r.id },
+        data: { ...expectationColumns(cleanExpectations(r.expectations)), expectFromNames: r.fromNames === true },
+      })
+    )
+  );
+}
+
 export async function reorderStampConditions(
   ownerId: string,
   collectionId: string,
