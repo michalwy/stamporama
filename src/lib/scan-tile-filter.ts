@@ -35,6 +35,9 @@ export interface FilterableTile {
   /** The tile's mark (#1550), read by the Marks filter (#3004) for its condition alone. Absent reads
    * as unmarked. */
   mark?: { conditionId?: string | null } | null;
+  /** Whether the tile's mark carries a red frame (#3426) — what the Marks filter's *Mistakes* reads.
+   * Worked out on the client (`tile-mark-check.ts`); absent reads as no. */
+  markMistake?: boolean;
 }
 
 export type TileFilter = "all" | "waiting" | "parked" | "discarded" | "unreviewed";
@@ -178,10 +181,14 @@ export function showsSetAsideBatches(filter: TileFilter): boolean {
  * marked. And only a tile a mark can still seed (#1550) — waiting or parked — is either: a copy or a
  * discard hides under both, since neither can be marked any more and the filter is a worklist for
  * marking.
+ *
+ * **Mistakes** (#3426) narrows to the marked tiles whose mark carries a red frame: the AI saw
+ * something the marked condition rules out, and a second model agreed. Amber cases are not under it;
+ * they are in the *Likely mark mistakes* list.
  */
-export type MarksFilter = "all" | "unmarked" | "marked";
+export type MarksFilter = "all" | "unmarked" | "marked" | "mistakes";
 
-export const MARKS_FILTERS: readonly MarksFilter[] = ["all", "unmarked", "marked"];
+export const MARKS_FILTERS: readonly MarksFilter[] = ["all", "unmarked", "marked", "mistakes"];
 
 /** A stored choice read back; anything unrecognised is the unnarrowed strip. */
 export function parseMarksFilter(raw: unknown): MarksFilter {
@@ -205,6 +212,8 @@ export function matchesMarksFilter(tile: FilterableTile, marks: MarksFilter): bo
       return markable(tile) && !isMarkedTile(tile);
     case "marked":
       return markable(tile) && isMarkedTile(tile);
+    case "mistakes":
+      return markable(tile) && isMarkedTile(tile) && tile.markMistake === true;
   }
 }
 
@@ -212,15 +221,17 @@ export function matchesMarksFilter(tile: FilterableTile, marks: MarksFilter): bo
 export function marksFilterCounts(
   tiles: readonly FilterableTile[],
   filter: TileFilter
-): { unmarked: number; marked: number } {
+): { unmarked: number; marked: number; mistakes: number } {
   let unmarked = 0;
   let marked = 0;
+  let mistakes = 0;
   for (const t of tiles) {
     if (!matchesTileFilter(t, filter)) continue;
     if (matchesMarksFilter(t, "unmarked")) unmarked += 1;
     else if (matchesMarksFilter(t, "marked")) marked += 1;
+    if (matchesMarksFilter(t, "mistakes")) mistakes += 1;
   }
-  return { unmarked, marked };
+  return { unmarked, marked, mistakes };
 }
 
 /** The Marks narrowing in force: **it retires with what it counts**, as a chip does, so marking the
@@ -228,9 +239,10 @@ export function marksFilterCounts(
  * is still there when the count comes back. */
 export function effectiveMarksFilter(
   choice: MarksFilter,
-  counts: { unmarked: number; marked: number }
+  counts: { unmarked: number; marked: number; mistakes?: number }
 ): MarksFilter {
   if (choice === "unmarked" && counts.unmarked === 0) return "all";
   if (choice === "marked" && counts.marked === 0) return "all";
+  if (choice === "mistakes" && (counts.mistakes ?? 0) === 0) return "all";
   return choice;
 }

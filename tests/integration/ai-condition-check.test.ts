@@ -14,7 +14,7 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 import { prisma } from "../../src/lib/db";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
-import { commitCut, setTileMarks, uploadSheet } from "../../src/lib/scan-sheets";
+import { commitCut, listScans, resolveTileMarkFlag, setTileMarks, uploadSheet } from "../../src/lib/scan-sheets";
 import type { Box } from "../../src/lib/scan-boxes";
 import { saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { claimNextConditionRead, runConditionRead } from "../../src/lib/ai-suggestions/condition-check";
@@ -22,6 +22,7 @@ import { enqueueConditionReads } from "../../src/lib/ai-suggestions/queue";
 import { proposeConditionTraits } from "../../src/lib/ai-suggestions/condition-fill";
 import { getStampConditions, saveConditionExpectations } from "../../src/lib/conditions";
 import { conditionFlags, expectationsFromColumns, parseSideRead } from "../../src/lib/condition-traits";
+import { tileMarkCheck } from "../../src/lib/tile-mark-check";
 
 // The condition mark check (#3425; ADR-0089 §17): a cut queues its tiles, the worker reads what is
 // seen with Haiku and asks Sonnet only when the mark is contradicted outright, a mark change is
@@ -313,5 +314,75 @@ describe("The condition mark check (#3425)", () => {
       saveConditionExpectations(userId, collectionId, [{ id: ef.id, expectations: {}, fromNames: false }]),
       /not found/
     );
+  });
+
+  // ── Showing it on the card (#3426) ───────────────────────────────────────────────────────────
+
+  async function tileOnCard(tileId: string) {
+    const data = await listScans(userId, { purchaseId });
+    const tile = data.batches.flatMap((b) => b.tiles).find((t) => t.id === tileId);
+    assert.ok(tile);
+    return { data, tile };
+  }
+
+  async function outcomes(tileId: string) {
+    return (
+      await prisma.aiUsage.findMany({ where: { tileId, purpose: "condition" }, orderBy: { createdAt: "asc" }, select: { outcome: true } })
+    ).map((r) => r.outcome);
+  }
+
+  it("hands the card each waiting tile's current reads and the display switches", async () => {
+    const [a] = tileIds;
+    const { data, tile } = await tileOnCard(a);
+    assert.deepEqual(data.conditionCheck, { askSecond: true, showWeaker: false });
+    assert.equal(tile.conditionCheck?.reads.front?.model, HAIKU);
+    assert.equal(tile.conditionCheck?.reads.frontSecond?.model, SONNET);
+    assert.deepEqual(tile.conditionCheck?.settings, { askSecond: true, showWeaker: false });
+    assert.equal(tile.conditionCheck?.backScanned, true);
+    // The client's comparison: MNH with a postmark both models saw is red, and U fits.
+    const conditions = new Map(
+      (await getStampConditions(userId, collectionId)).map((c) => [c.id, { id: c.id, abbreviation: c.abbreviation, name: c.name, expectations: c.expectations }])
+    );
+    const check = tileMarkCheck(tile, conditions, data.conditionCheck ?? null);
+    assert.equal(check?.level, "red");
+    assert.deepEqual(check?.fits.map((c) => c.id), [used]);
+
+    await updateAiSuggestionSettings(userId, collectionId, { checkConditionMarks: false });
+    const off = await tileOnCard(a);
+    assert.equal(off.data.conditionCheck, null);
+    assert.equal(off.tile.conditionCheck, null);
+    await updateAiSuggestionSettings(userId, collectionId, { checkConditionMarks: true });
+  });
+
+  it("keeps a mark on Mark is right, and notes only the first answer in the ledger", async () => {
+    const [a] = tileIds;
+    await resolveTileMarkFlag(userId, a, { keep: ["postmark"], red: true });
+    assert.deepEqual((await readRow(a))?.dismissed, ["postmark"]);
+    assert.deepEqual((await outcomes(a)).filter(Boolean), ["kept"]);
+    assert.equal((await outcomes(a)).at(-1), "kept", "on the latest read");
+    const { tile } = await tileOnCard(a);
+    assert.deepEqual(tile.conditionCheck?.dismissed, ["postmark"]);
+    // A second answer on the same tile changes the mark but not what was counted.
+    await resolveTileMarkFlag(userId, a, { changeTo: used, red: true });
+    assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: a } })).markConditionId, used);
+    assert.deepEqual((await outcomes(a)).filter(Boolean), ["kept"]);
+  });
+
+  it("changes the mark on Change to, counting it only for a red frame", async () => {
+    const [, b, c] = tileIds;
+    await resolveTileMarkFlag(userId, c, { changeTo: used, red: true });
+    assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: c } })).markConditionId, used);
+    assert.equal((await outcomes(c)).at(-1), "changed");
+    await resolveTileMarkFlag(userId, b, { changeTo: used, red: false });
+    assert.ok((await outcomes(b)).every((o) => o === null));
+  });
+
+  it("refuses an unknown trait, a stranger and a tile already dealt with", async () => {
+    const [a] = tileIds;
+    await assert.rejects(resolveTileMarkFlag(userId, a, { keep: ["colour"], red: false }), /traits/);
+    await assert.rejects(resolveTileMarkFlag("someone-else", a, { keep: ["postmark"], red: false }));
+    await prisma.scanTile.update({ where: { id: a }, data: { state: "discarded" } });
+    await assert.rejects(resolveTileMarkFlag(userId, a, { keep: ["postmark"], red: false }), /dealt with/);
+    await prisma.scanTile.update({ where: { id: a }, data: { state: "unidentified" } });
   });
 });

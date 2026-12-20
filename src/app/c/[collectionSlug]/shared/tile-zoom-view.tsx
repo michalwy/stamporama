@@ -1,5 +1,6 @@
 "use client";
 
+import type { TileConditionCheck } from "@/lib/tile-mark-check";
 import type { ScanningSetup } from "@/lib/scanning-profile";
 import type { TileMark } from "@/lib/tile-marks";
 import type { RunTileAiPick } from "@/lib/ai-suggestions/run-placements";
@@ -329,6 +330,10 @@ export interface IdentifiedPiece {
   /** The rows of the tile's AI read (#3181), in the AI's order — what a checklist run places the
    * tile by and says beside its row (#3411). Absent or empty for a tile the AI has not read. */
   ai?: RunTileAiPick[] | null;
+  /** What the AI saw on the tile for checking its condition (#3426), so the condition step can say
+   * when the condition chosen there contradicts it. Absent where nothing was read or the check is
+   * off. */
+  conditionCheck?: TileConditionCheck | null;
 }
 
 /**

@@ -4,9 +4,8 @@ import {
   conditionFlags,
   conditionWorkNeeded,
   expectationsFromColumns,
-  parseSideRead,
-  pictureKey,
-  type TileConditionReads,
+  storedConditionReads,
+  tilePictures,
 } from "../condition-traits";
 
 // The front of the AI suggestion queue (#3181; ADR-0089, ADR-0018): what puts a tile in line. The
@@ -146,42 +145,6 @@ export const CONDITION_TILE_SELECT = {
   },
 } as const;
 
-/** The pictures a tile's sides are now, as `pictureKey` names them. */
-export function tilePictures(tile: {
-  frontSheetId: string | null;
-  frontX: number | null;
-  frontY: number | null;
-  frontW: number | null;
-  frontH: number | null;
-  frontTurn: number;
-  backSheetId: string | null;
-  backX: number | null;
-  backY: number | null;
-  backW: number | null;
-  backH: number | null;
-  backTurn: number;
-}): { front: string | null; back: string | null } {
-  return {
-    front: pictureKey({ sheetId: tile.frontSheetId, x: tile.frontX, y: tile.frontY, w: tile.frontW, h: tile.frontH, turn: tile.frontTurn }),
-    back: pictureKey({ sheetId: tile.backSheetId, x: tile.backX, y: tile.backY, w: tile.backW, h: tile.backH, turn: tile.backTurn }),
-  };
-}
-
-/** What is stored for a tile, read back into the rules' shape. */
-export function storedConditionReads(row: {
-  front: unknown;
-  frontSecond: unknown;
-  back: unknown;
-  backSecond: unknown;
-} | null): TileConditionReads {
-  return {
-    front: parseSideRead(row?.front),
-    frontSecond: parseSideRead(row?.frontSecond),
-    back: parseSideRead(row?.back),
-    backSecond: parseSideRead(row?.backSecond),
-  };
-}
-
 /**
  * Put in line the tiles of `where` that need a condition read now (a waiting or parked tile with a
  * front). Returns how many were queued. The scan code calls it best-effort, after its own write.
@@ -244,4 +207,24 @@ export async function requeuePausedConditionReads(collectionId: string): Promise
   });
   if (r.count > 0) kickAiConditionReads();
   return r.count;
+}
+
+/**
+ * Note how the collector answered a red frame (#3426) on the tile's latest condition read in the
+ * ledger: `changed` (the mark was changed to a condition that fits) or `kept` (*Mark is right*).
+ * Only the first answer counts, so the flag precision in Settings (#3427) counts frames, not
+ * clicks. Bookkeeping, never a reason for the answer to fail: an error is logged and swallowed.
+ */
+export async function noteConditionOutcome(tileId: string, outcome: "changed" | "kept"): Promise<void> {
+  try {
+    const ledger = await prisma.aiUsage.findFirst({
+      where: { tileId, purpose: "condition" },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, outcome: true },
+    });
+    if (!ledger || ledger.outcome) return;
+    await prisma.aiUsage.update({ where: { id: ledger.id }, data: { outcome } });
+  } catch (err) {
+    console.error(`[ai-suggestions] noting the condition outcome of tile ${tileId} failed`, err);
+  }
 }

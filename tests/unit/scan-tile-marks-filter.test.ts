@@ -64,9 +64,9 @@ describe("Marks filter (#3004)", () => {
   });
 
   it("counts each side under the chip in force", () => {
-    assert.deepEqual(marksFilterCounts(tiles, "all"), { unmarked: 2, marked: 2 });
-    assert.deepEqual(marksFilterCounts(tiles, "waiting"), { unmarked: 1, marked: 1 });
-    assert.deepEqual(marksFilterCounts(tiles, "discarded"), { unmarked: 0, marked: 0 });
+    assert.deepEqual(marksFilterCounts(tiles, "all"), { unmarked: 2, marked: 2, mistakes: 0 });
+    assert.deepEqual(marksFilterCounts(tiles, "waiting"), { unmarked: 1, marked: 1, mistakes: 0 });
+    assert.deepEqual(marksFilterCounts(tiles, "discarded"), { unmarked: 0, marked: 0, mistakes: 0 });
   });
 
   it("retires to all when its side would show nothing, and keeps the choice otherwise", () => {

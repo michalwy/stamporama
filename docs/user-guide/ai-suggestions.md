@@ -396,6 +396,28 @@ flagged, and is flagged only when both agree. That second look is made only on t
 Weaker cases — *used, but no postmark seen* (a light cancel or one off the cut is easily missed) — are
 never flagged red.
 
+### What a flagged tile looks like
+
+- **A red frame** around the tile, with a glow, and its condition chip turned red with a question
+  mark — **✦ MNH?**. Hover the chip for the sentence (*Marked MNH, but a postmark is visible (round
+  black, right half).*); click it to change the mark as usual. With **Also show weaker cases** on in
+  Settings, the weaker ones get a **dashed amber** frame and an amber chip instead.
+- On the card's header line, **✦ 2 mark mistakes** (and *1 to check* for amber ones); at the top of
+  *Card scans*, **✦ 2 likely mark mistakes** over every card. Either opens **Likely mark mistakes**:
+  one row per tile with its picture, your mark, what was seen, and three buttons —
+  **Change to U** (one button for each of your conditions that fits what was seen),
+  **Mark is right** (kept on the tile; the same trait is not raised on it again) and **Show** (opens
+  the tile, to look at the piece).
+- **Marks → Mistakes** narrows every card to the tiles with a red frame. It appears only while there
+  is one.
+- A tile whose front shows an overprint the AI told apart from a postmark says so under its picture
+  (*overprint “Groszy” · not a cancel*), so you can see it was looked at, not missed.
+- In the **identification dialog**, a red line under *Condition* when the condition chosen there
+  contradicts what was seen — the last moment before it reaches the copy. It follows the field, so a
+  condition you pick there is checked too, and it offers *Change to …* and *Mark is right*.
+
+None of this asks the AI anything: it compares what was already seen with your marks, at no cost.
+
 About 0.0004 USD a tile, plus about 0.008 USD for each second look, inside the same monthly limit.
 Each read is one row of the month's spend.
 

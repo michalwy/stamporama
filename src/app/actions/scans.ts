@@ -19,6 +19,7 @@ import {
   setBackTurnover,
   setBatchLabel,
   setCommitDetectedCuts,
+  resolveTileMarkFlag,
   setTileMarks,
   turnTileSide,
   unpairTileBack,
@@ -275,6 +276,26 @@ export async function markTilesAction(
     return {
       status: "error",
       message: e instanceof Error ? e.message : "Failed to mark the tiles. Please try again.",
+    };
+  }
+}
+
+/**
+ * Answer a likely mark mistake on a tile (#3426): change its condition to one that fits what the AI
+ * saw, or keep the mark for the traits named (*Mark is right*).
+ */
+export async function resolveTileMarkFlagAction(
+  tileId: string,
+  answer: { changeTo: string; red: boolean } | { keep: string[]; red: boolean }
+): Promise<ScanActionState> {
+  const session = await getSession();
+  try {
+    await resolveTileMarkFlag(session.user.id, tileId, answer);
+    return { status: "success" };
+  } catch (e) {
+    return {
+      status: "error",
+      message: e instanceof Error ? e.message : "Failed to answer the mark check. Please try again.",
     };
   }
 }

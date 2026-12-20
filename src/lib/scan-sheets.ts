@@ -4,6 +4,8 @@ import { stat } from "node:fs/promises";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "./db";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
+import { currentReads, isConditionTrait, storedConditionReads, tilePictures } from "./condition-traits";
+import type { MarkCheckSettings, TileConditionCheck, TileMarkCheck } from "./tile-mark-check";
 import { asScanUploadStatus, queueAhead, type ScanUploadCard } from "./scan-upload-status-rules";
 import { resolveScanProfileId } from "./scanning-profiles";
 import { ScanningProfileError } from "./catalog/stamp-size-profile";
@@ -74,7 +76,7 @@ import {
   type QuarterTurn,
 } from "./tile-turn";
 import { VARIANT_FLAG_SELECT } from "./variant-classification";
-import { enqueueAfterCut, enqueueConditionReads } from "./ai-suggestions/queue";
+import { enqueueAfterCut, enqueueConditionReads, noteConditionOutcome } from "./ai-suggestions/queue";
 import { readProgress } from "./ai-suggestions/progress";
 import {
   asBackTurnover,
@@ -1723,6 +1725,41 @@ export async function setTileMarks(
 }
 
 /**
+ * Answer a *likely mark mistake* on one tile (#3426): change its condition to one that fits what
+ * was seen, or keep the mark (*Mark is right*) — which is remembered on the tile for those traits,
+ * so the same trait is never raised on it again. `red` says the flag answered was a red frame; only
+ * those are counted in the ledger for the flag precision (#3427).
+ */
+export async function resolveTileMarkFlag(
+  ownerId: string,
+  tileId: string,
+  answer: { changeTo: string; red: boolean } | { keep: readonly string[]; red: boolean }
+): Promise<void> {
+  if ("changeTo" in answer) {
+    await setTileMarks(ownerId, [tileId], { conditionId: answer.changeTo });
+    if (answer.red) await noteConditionOutcome(tileId, "changed");
+    return;
+  }
+  const traits = [...new Set(answer.keep)];
+  if (traits.length === 0 || !traits.every(isConditionTrait)) {
+    throw new ScanValidationError("Say which of the tile's traits the mark is right about.");
+  }
+  const tile = await prisma.scanTile.findUnique({
+    where: { id: tileId },
+    select: { collectionId: true, state: true, conditionRead: { select: { dismissed: true } } },
+  });
+  if (!tile) throw new ScanAuthError("Tile not found or access denied.");
+  await assertScanCollectionOwner(ownerId, tile.collectionId);
+  if (!isOpenTileState(tile.state)) {
+    throw new ScanValidationError("That tile has already been dealt with, so its mark is no longer checked.");
+  }
+  if (!tile.conditionRead) throw new ScanValidationError("Nothing was read on that tile yet.");
+  const dismissed = [...new Set([...tile.conditionRead.dismissed, ...traits])];
+  await prisma.scanTileConditionRead.update({ where: { tileId }, data: { dismissed } });
+  if (answer.red) await noteConditionOutcome(tileId, "kept");
+}
+
+/**
  * Take a back off the tile it is paired to, and stand it back up as a **back-only tile** (#648).
  *
  * The inverse of {@link pairTilesManually} and deliberately its exact shape in reverse: the back
@@ -2826,6 +2863,16 @@ export interface ScanTileData {
   /** When the mark last changed — carried back into the editor with the box on a re-cut, so a
    * pairing can still tell which of two marks was given last. */
   markedAt: string | null;
+  /** What the AI saw on the tile's current pictures, for checking its condition mark (#3426), or
+   * null when nothing is stored or the check is off. Only on a waiting or parked tile; the comparison with the marked
+   * condition is the client's (`tile-mark-check.ts`), so a changed mark answers at once. */
+  conditionCheck?: TileConditionCheck | null;
+  /** The check of the mark against those reads (#3426) — **worked out on the client** by
+   * `withMarkChecks`, never sent by the server: absent, or null, when there is nothing to show. */
+  markCheck?: TileMarkCheck | null;
+  /** Whether {@link markCheck} is a red frame; what the Marks filter's *Mistakes* reads. Client-only,
+   * as `markCheck` is. */
+  markMistake?: boolean;
   /** The copy a `consumed` tile became (#567). Null on every other tile, and also on a consumed
    * one whose copy was deleted afterwards — the tile stays consumed either way, because its images
    * left with the copy.
@@ -2961,6 +3008,9 @@ export interface ScansData {
   /** The collection's AI suggestion settings (#3181), as far as the card screen needs them: whether
    *  a tile can be read, and when. Null when the collection never set them up. */
   ai: TileAiSettings | null;
+  /** How the condition-mark check is shown (#3426); null when the check is off (no AI, no key, or
+   * *Check my condition marks* switched off), which hides every frame and chip. */
+  conditionCheck?: MarkCheckSettings | null;
   batches: ScanBatchData[];
   /** Scans whose bytes are in and that are not a card yet (#1567) — waiting their turn, being
    * prepared, failed — and the ones finished since, which is how a page that watched one being
@@ -3326,6 +3376,11 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
         frontTurn: true,
         backTurn: true,
         frontDhash: true,
+        frontSheetId: true,
+        backSheetId: true,
+        conditionRead: {
+          select: { status: true, front: true, frontSecond: true, back: true, backSecond: true, dismissed: true },
+        },
         markConditionId: true,
         markCertificateStatusId: true,
         markedAt: true,
@@ -3448,6 +3503,24 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
     if (isSheetKind(s.kind) && (data.side === "front" || batch.front == null)) batch.kind = s.kind;
   }
 
+  const ai = await prisma.aiSuggestionSettings.findUnique({
+    where: { collectionId: owner.collectionId },
+    select: {
+      enabled: true,
+      apiKeySealed: true,
+      runWhen: true,
+      monthlyLimitCents: true,
+      model: true,
+      checkConditionMarks: true,
+      conditionAskSonnet: true,
+      conditionShowWeaker: true,
+    },
+  });
+  const conditionCheck: MarkCheckSettings | null =
+    ai?.enabled && ai.apiKeySealed !== null && ai.checkConditionMarks
+      ? { askSecond: ai.conditionAskSonnet, showWeaker: ai.conditionShowWeaker }
+      : null;
+
   // Near-identical pieces on one card (#3273), between the tiles still to be identified.
   const lookalikes = new Map<string, number[]>();
   const openByBatch = new Map<number, { id: string; position: number; hash: bigint | null }[]>();
@@ -3477,6 +3550,7 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
       note: t.note,
       mark: tileMark(t),
       markedAt: tileMark(t) && t.markedAt ? t.markedAt.toISOString() : null,
+      conditionCheck: conditionCheck ? tileConditionCheck(t, conditionCheck) : null,
       ...tileAiFields(t.id, t),
       item: t.item
         ? {
@@ -3529,11 +3603,8 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
     });
   }
 
-  const ai = await prisma.aiSuggestionSettings.findUnique({
-    where: { collectionId: owner.collectionId },
-    select: { enabled: true, apiKeySealed: true, runWhen: true, monthlyLimitCents: true, model: true },
-  });
   return {
+    conditionCheck,
     ai: ai
       ? {
           enabled: ai.enabled,
@@ -3554,6 +3625,41 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
         })
       ).lastBackTurnover
     ),
+  };
+}
+
+/** A waiting or parked tile's stored condition reads, cut down to its current pictures (#3426). */
+function tileConditionCheck(t: {
+  state: string;
+  frontSheetId: string | null;
+  frontX: number | null;
+  frontY: number | null;
+  frontW: number | null;
+  frontH: number | null;
+  frontTurn: number;
+  backSheetId: string | null;
+  backX: number | null;
+  backY: number | null;
+  backW: number | null;
+  backH: number | null;
+  backTurn: number;
+  conditionRead: {
+    status: string;
+    front: unknown;
+    frontSecond: unknown;
+    back: unknown;
+    backSecond: unknown;
+    dismissed: string[];
+  } | null;
+}, settings: MarkCheckSettings): TileConditionCheck | null {
+  if (!isOpenTileState(t.state) || !t.conditionRead) return null;
+  const pictures = tilePictures(t);
+  return {
+    reads: currentReads(storedConditionReads(t.conditionRead), pictures),
+    dismissed: t.conditionRead.dismissed,
+    reading: t.conditionRead.status === "queued" || t.conditionRead.status === "running",
+    backScanned: pictures.back != null,
+    settings,
   };
 }
 

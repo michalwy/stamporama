@@ -216,6 +216,42 @@ export function pictureKey(side: {
   return [side.sheetId, side.x, side.y, side.w, side.h, side.turn].join(":");
 }
 
+/** The pictures a tile's sides are now, as `pictureKey` names them. */
+export function tilePictures(tile: {
+  frontSheetId: string | null;
+  frontX: number | null;
+  frontY: number | null;
+  frontW: number | null;
+  frontH: number | null;
+  frontTurn: number;
+  backSheetId: string | null;
+  backX: number | null;
+  backY: number | null;
+  backW: number | null;
+  backH: number | null;
+  backTurn: number;
+}): { front: string | null; back: string | null } {
+  return {
+    front: pictureKey({ sheetId: tile.frontSheetId, x: tile.frontX, y: tile.frontY, w: tile.frontW, h: tile.frontH, turn: tile.frontTurn }),
+    back: pictureKey({ sheetId: tile.backSheetId, x: tile.backX, y: tile.backY, w: tile.backW, h: tile.backH, turn: tile.backTurn }),
+  };
+}
+
+/** What is stored for a tile, read back into the rules' shape. */
+export function storedConditionReads(row: {
+  front: unknown;
+  frontSecond: unknown;
+  back: unknown;
+  backSecond: unknown;
+} | null): TileConditionReads {
+  return {
+    front: parseSideRead(row?.front),
+    frontSecond: parseSideRead(row?.frontSecond),
+    back: parseSideRead(row?.back),
+    backSecond: parseSideRead(row?.backSecond),
+  };
+}
+
 /** A stored side read, checked for shape; anything else reads as no read at all. */
 export function parseSideRead(value: unknown): ConditionSideRead | null {
   if (!value || typeof value !== "object") return null;
@@ -387,4 +423,65 @@ export function seenPhrase(trait: ConditionTrait, seen: SeenTrait): string {
 export function flagSentence(markAbbreviation: string, flag: ConditionFlag): string {
   const where = flag.seen.where.trim();
   return `Marked ${markAbbreviation}, but ${seenPhrase(flag.trait, flag.seen)}${where ? ` (${where})` : ""}.`;
+}
+
+// ── Showing it ───────────────────────────────────────────────────────────────────────────────────
+
+/** The stored reads with every read of an older cut taken out: what a screen is given. */
+export function currentReads(reads: TileConditionReads, pictures: { front: string | null; back: string | null }): TileConditionReads {
+  return {
+    front: currentRead(reads.front, pictures.front),
+    frontSecond: currentRead(reads.frontSecond, pictures.front),
+    back: currentRead(reads.back, pictures.back),
+    backSecond: currentRead(reads.backSecond, pictures.back),
+  };
+}
+
+/**
+ * {@link conditionFlags} for reads already known to be current ({@link currentReads}): the pictures
+ * are the reads' own, so a screen that never sees the cut can still ask.
+ */
+export function flagsOfCurrentReads(input: {
+  expectations: ConditionExpectations;
+  reads: TileConditionReads;
+  dismissed: readonly string[];
+  askSecond: boolean;
+}): ConditionFlag[] {
+  return conditionFlags({
+    ...input,
+    pictures: { front: input.reads.front?.picture ?? null, back: input.reads.back?.picture ?? null },
+  });
+}
+
+/**
+ * The flags a screen draws: red always, amber only when the collector asked to see the weaker
+ * cases, pending never (the second model has not read the side yet, and a frame that appears and
+ * goes again is worse than one that comes a few seconds late).
+ */
+export function visibleFlags(flags: readonly ConditionFlag[], showWeaker: boolean): ConditionFlag[] {
+  return flags.filter((f) => f.level === "red" || (f.level === "amber" && showWeaker));
+}
+
+/**
+ * The conditions that fit what was seen: those that say something about the piece and that nothing
+ * read contradicts, not even weakly, in the order given. What *Change to* offers. `excludeId` is
+ * the condition marked now.
+ */
+export function fittingConditions<C extends { id: string; expectations: ConditionExpectations }>(
+  conditions: readonly C[],
+  reads: TileConditionReads,
+  excludeId: string | null
+): C[] {
+  const seen: Partial<Record<ConditionTrait, SeenTrait>> = {
+    ...(reads.front?.traits ?? {}),
+    ...(reads.back?.traits ?? {}),
+  };
+  const sides = { front: reads.front != null, back: reads.back != null };
+  return conditions.filter((c) => {
+    if (c.id === excludeId || !saysAnything(c.expectations)) return false;
+    return CONDITION_TRAITS.every((trait) => {
+      if (!sides[TRAIT_DEFINITIONS[trait].side]) return true;
+      return contradiction(trait, c.expectations[trait], seen[trait]) === null;
+    });
+  });
 }
