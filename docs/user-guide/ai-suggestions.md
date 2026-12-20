@@ -156,6 +156,32 @@ land on each tile exactly as live ones do; until then the tile's dialog says it 
 no-hurry batch, and the card's chip says how many are due. If you identify a tile, set it aside or
 press **Suggest again** on it meanwhile, the batch's answer is not put on it.
 
+### Sets on this card
+
+A card is usually a few sets and a stray or two, and the AI's reads already say which. When two or
+more waiting tiles are put first on stamps of one issue, the card's line shows **✦ N sets on this
+card**. Press it for a band under the card's header, one row per set: a letter, the issue's name and
+year, the checklist the set will open on, the tiles' thumbnails, *12 tiles → 12 of 12 stamps, each
+once* and how many the AI was sure of (*✦ 12 most likely*, *· 2 to check*). Point at a row and its
+tiles are outlined on the card.
+
+- **Identify as the set…** ticks the row's tiles in card order and opens the run on that checklist
+  with **each tile already on the stamp the AI put first** (see *identify the tiles as the stamps of a checklist* in
+  [Purchases](purchases.md)). You look at each pair and type the values; nothing is created until you
+  press *Identify*.
+- **The checklist** is the issue's checklist holding most of the stamps the AI suggested. When the
+  issue has several (*Single*, *With label*, *Pairs with label*), a list on the row switches it, and
+  each says how many of the suggested stamps it holds. A tile that belongs to another checklist is
+  taken out of the run with **×** and identified on its own. When no checklist holds the stamps, the
+  button opens the checklist picker instead.
+- **Two or more tiles the AI put on the same stamp**, and on no set, make a **×3 one stamp** row,
+  whose **Identify as one stamp…** opens the run of one stamp for them.
+- **A tile alone of its issue** stays as it is (*1 tile on its own*), and so do tiles with no answer
+  yet — not read, still being read, or *none fits*.
+
+The band reads only what the tiles already carry: nothing is sent to the AI and nothing costs
+anything. Without an open lot it shows the sets but not the buttons.
+
 ## How the hit rate is measured
 
 When you identify a tile the AI read — by any way of identifying it, including several tiles at once,

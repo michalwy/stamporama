@@ -33,6 +33,8 @@ import { getRunCatalogValues, type RunCatalogValues } from "@/lib/issue-run-valu
 import type { TranslationValueMap } from "@/lib/translations";
 import { isChecklistKind, type ChecklistKind } from "@/lib/checklist-kind";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
+import { getIssueListItem } from "@/lib/shell/issue-reads";
+import type { IssueListItem } from "@/lib/issues";
 
 // Server actions for the checklists editors: an issue's own (#531), scoped to that issue — ADR-0020
 // §7's rule, and the reason those take no anchor the calling screen has already answered — and the
@@ -104,6 +106,46 @@ export async function getRunChecklistAction(
 ): Promise<RunChecklist | null> {
   const session = await getSession();
   return getRunChecklist(session.user.id, collectionId, checklistId);
+}
+
+/** An issue a card's AI reads point at (#3412), with its checklists — what the card's sets band
+ *  names a set by and opens its run on. */
+export interface AiSetIssue {
+  issue: IssueListItem;
+  checklists: { id: string; name: string; stampIds: string[] }[];
+}
+
+/** The most issues one card's band asks for at once — far more than a card holds sets. */
+const AI_SET_ISSUES_MAX = 40;
+
+/** The issues a card's sets are on (#3412), each with its checklists in the issue's order. An id
+ *  that is not this collection's issue is left out. */
+export async function getAiSetIssuesAction(
+  collectionId: string,
+  issueIds: string[]
+): Promise<AiSetIssue[]> {
+  const session = await getSession();
+  const includeSpecialised = await readIncludeSpecialised(collectionId);
+  const ids = [...new Set(issueIds)].slice(0, AI_SET_ISSUES_MAX);
+  const found = await Promise.all(
+    ids.map(async (issueId) => {
+      const issue = await getIssueListItem(session.user.id, collectionId, issueId, {
+        includeSpecialised,
+      });
+      if (!issue) return null;
+      const checklists = await getChecklistsForIssue(
+        session.user.id,
+        collectionId,
+        issueId,
+        includeSpecialised
+      );
+      return {
+        issue,
+        checklists: checklists.map((c) => ({ id: c.id, name: c.name, stampIds: c.stampIds })),
+      };
+    })
+  );
+  return found.filter((f): f is AiSetIssue => f !== null);
 }
 
 /** A run of one stamp (#3008) — several tiles identified as the same stamp, each copy its own. */

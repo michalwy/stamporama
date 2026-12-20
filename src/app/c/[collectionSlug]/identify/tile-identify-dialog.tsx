@@ -219,6 +219,22 @@ export interface TileStampPick {
   name?: string | null;
 }
 
+/** A tile as the identification chain carries it (#592) — built here and by the card's AI sets band
+ * (#3412), so a set opened from the band is the same piece the dialog would have handed on. */
+export function identifiedPieceOf(t: SelectedTile): IdentifiedPiece {
+  return {
+    tileId: t.tile.id,
+    sides: t.sides,
+    side: t.side,
+    position: t.tile.position,
+    // The mark seeds the identification (#1550) only while the tile is still to be identified —
+    // identifying a consumed one again opens on what its copy is.
+    mark: isSelectableTile(t.tile) ? t.tile.mark : null,
+    // What the AI read on it (#3411) — a checklist run starts each tile on its first row.
+    ai: isSelectableTile(t.tile) ? runTileAiPicks(t.tile.candidates) : null,
+  };
+}
+
 /**
  * A tile this dialog is about, with **the sides already worked out** (#592).
  *
@@ -424,17 +440,7 @@ export function TileIdentifyDialog({
   const count = tiles.length;
   /** What the identification chain carries (#592/#596): the pieces themselves, so every dialog after
    * this one shows the very pictures the outcome was chosen from. */
-  const pieces: IdentifiedPiece[] = tiles.map((t) => ({
-    tileId: t.tile.id,
-    sides: t.sides,
-    side: t.side,
-    position: t.tile.position,
-    // The mark seeds the identification (#1550) only while the tile is still to be identified —
-    // identifying a consumed one again opens on what its copy is.
-    mark: isSelectableTile(t.tile) ? t.tile.mark : null,
-    // What the AI read on it (#3411) — a checklist run starts each tile on its first row.
-    ai: isSelectableTile(t.tile) ? runTileAiPicks(t.tile.candidates) : null,
-  }));
+  const pieces: IdentifiedPiece[] = tiles.map(identifiedPieceOf);
 
   /** What these pieces could be (#607) — one shortlist over the run, as a **union** with how many
    * tiles carry each possibility. The tiles arrive with lists of their own (one narrowed yesterday,
