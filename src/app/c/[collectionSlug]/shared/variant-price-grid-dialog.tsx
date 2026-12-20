@@ -164,9 +164,9 @@ export function VariantPriceGridDialog({
   // block — and clipped by its `overflow: hidden`. Portalled, the panel is fixed against the viewport
   // wherever it is opened from.
   if (typeof document === "undefined") return null;
+
   // The app's wide-dialog width (#3405): the condition columns fit without a sideways scroll on an
   // ordinary desktop window; a narrower one still scrolls the grid.
-
   return createPortal(
     <DialogShell title="Variant prices" onClose={close} maxWidth="min(96vw, 100rem)">
       <DialogBody>
