@@ -182,6 +182,23 @@ tiles are outlined on the card.
 The band reads only what the tiles already carry: nothing is sent to the AI and nothing costs
 anything. Without an open lot it shows the sets but not the buttons.
 
+### Tiles you tick yourself
+
+Ticking tiles and pressing **As the stamps of a checklist…** works as always. When the AI has read
+those tiles, the browse popup opens with a line on top: **✦ 5 of 6 ticked tiles look like
+Personalities (II), 1962** — the issue most of their first suggestions are on — and what the rest
+look like (*the rest: tile 24 like Fi 1189pp — The Poisoned Well*). **Its stamps, as the AI read them
+(checklist)** opens the run on that issue's checklist holding most of the suggested stamps, with each
+tile already placed. Pick any other checklist below and the run starts as it otherwise would. The
+line appears only when at least two ticked tiles agree on an issue.
+
+### In the run
+
+However you reach it, a run on a checklist starts with each tile on the stamp the AI put first for it
+when that stamp is on the checklist or its issue: rows say *✦ most likely*, a placement the AI was
+less sure of says *✦ possible — check*, and the note above the run counts them. The details are in
+[Purchases](purchases.md), under *identify the tiles as the stamps of a checklist*.
+
 ## How the hit rate is measured
 
 When you identify a tile the AI read — by any way of identifying it, including several tiles at once,

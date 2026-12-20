@@ -386,6 +386,19 @@ Kept: `ai_compare_run` (model, tile count, estimate, status) and `ai_batch_read`
 use: its turn, conversation, last answer, tokens, cost, shortlist, outcome), both additive and deleted
 with the collection; a read goes with its tile.
 
+### 16. Whole sets from the reads already made (#3411–#3413; owner, 2026-12-20)
+
+The tile reads of §7 are also put together into sets, by plain code and with **no new call**: a
+checklist run starts each tile on the first row of its read when the run can assign that stamp
+(#3411); a card shows the sets its waiting tiles' first rows make, grouped by issue, and opens each as
+that placed run on the issue's checklist holding most of the suggested stamps (#3412); the checklist
+picker names the issue the ticked tiles' reads agree on (#3413). §6 stands: every tile is still
+checked and *Identify* pressed by the collector, and a placement the AI was less than sure of is
+flagged to check. Nothing more is sent to the provider and nothing is stored. The owner chose this
+(option B of the 2026-12-20 analysis) over one joint read per set with the checklist's pictures
+(option C: more pictures than §3 promises, a new ledger purpose) — left for later if the hit rate
+shows sets placed wrongly — and over identifying without the collector (option D).
+
 ## Consequences
 
 - A third party receives tile pictures and catalogue data when — and only when — the collector

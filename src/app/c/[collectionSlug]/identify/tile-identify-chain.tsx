@@ -57,6 +57,7 @@ import type { IdentifyHistoryAnswers } from "@/lib/tile-identify-history";
 import type { TileStampPick } from "./tile-identify-dialog";
 import type { IssueListItem } from "@/lib/issues";
 import { IssueRunDialog } from "../issue-run/issue-run-dialog";
+import { AiPickerHint } from "./ai-picker-hint";
 import {
   runBackTarget,
   runCorrectionFormFields,
@@ -1028,6 +1029,18 @@ export function TileIdentifyChainDialogs({
             />
           }
           asideWidth="26rem"
+          // The issue the ticked tiles' AI reads agree on (#3413), one press from the placed run.
+          banner={
+            <AiPickerHint
+              collectionId={collectionId}
+              pieces={tileIntake}
+              onOpen={(checklistId, issue) => {
+                setTileRunChecklist({ checklistId, issue });
+                setError(undefined);
+                setTileStep("issue-run");
+              }}
+            />
+          }
           // Never reached while browsing for a checklist — a stamp pressed names one instead.
           onPick={() => undefined}
           issueRun={{
