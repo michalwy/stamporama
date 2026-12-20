@@ -5,7 +5,7 @@ import { Icon } from "@/app/icons";
 import { DialogSecondaryButton } from "@/app/dialog-shell";
 import { issueLabel } from "@/app/c/[collectionSlug]/inventory/stamp-picker-shared";
 import type { IssueListItem } from "@/lib/issues";
-import { aiSetChecklists, aiTickedHint } from "@/lib/ai-suggestions/run-groups";
+import { aiSetChecklists, aiTickedHint, aiTickedIsSet } from "@/lib/ai-suggestions/run-groups";
 import type { IdentifiedPiece } from "../shared/tile-zoom-view";
 
 const VIOLET = "var(--color-tag-violet)";
@@ -20,13 +20,18 @@ export function AiPickerHint({
   collectionId,
   pieces,
   onOpen,
+  inDialog = false,
 }: {
   collectionId: string;
   /** The ticked tiles, in the order ticked. */
   pieces: readonly IdentifiedPiece[];
   onOpen: (checklistId: string, issue: IssueListItem) => void;
+  /** Drawn in the ticked tiles' dialog (#3420) rather than the checklist picker: only for a **set**
+   * — the agreeing reads on two or more different stamps — since tiles the AI put on one stamp are
+   * what that dialog identifies already, and it says so in the dialog's words. */
+  inDialog?: boolean;
 }) {
-  const hint = aiTickedHint(
+  const read0 = aiTickedHint(
     pieces.map((p) => {
       const first = p.ai?.[0] ?? null;
       return {
@@ -43,6 +48,7 @@ export function AiPickerHint({
       };
     })
   );
+  const hint = inDialog && read0 && !aiTickedIsSet(read0) ? null : read0;
   const issueId = hint?.issueId ?? null;
   const read = useQuery({
     queryKey: ["checklists", collectionId, "aiSets", issueId ? [issueId] : []] as const,
@@ -81,6 +87,12 @@ export function AiPickerHint({
         <strong>
           {found ? issueLabel(found.issue.name, found.issue.year) : read.isLoading ? "…" : "one issue"}
         </strong>
+        {inDialog && (
+          <>
+            {" "}
+            — {hint.stampIds.length} different stamps, a set rather than one stamp
+          </>
+        )}
         {shownOthers.length > 0 && (
           <>
             {" "}
@@ -98,7 +110,7 @@ export function AiPickerHint({
           onClick={() => onOpen(chosen.id, found.issue)}
           style={{ flexShrink: 0, color: VIOLET, borderColor: "var(--color-tag-violet-border)" }}
         >
-          Its stamps, as the AI read them ({chosen.name})
+          {inDialog ? `Identify as the set… (${chosen.name})` : `Its stamps, as the AI read them (${chosen.name})`}
         </DialogSecondaryButton>
       )}
     </div>

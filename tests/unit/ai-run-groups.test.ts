@@ -6,6 +6,7 @@ import {
   aiSetChecklists,
   aiSetCountText,
   aiTickedHint,
+  aiTickedIsSet,
   type AiGroupTile,
 } from "../../src/lib/ai-suggestions/run-groups";
 
@@ -157,5 +158,14 @@ describe("the picker's line for tiles ticked by hand (#3413)", () => {
     assert.equal(aiTickedHint([tile(0, "a1", "a"), tile(1, "b1", "b")]), null);
     assert.equal(aiTickedHint([tile(0, null), tile(1, null)]), null);
     assert.equal(aiTickedHint([tile(0, "x", null), tile(1, "x", null)]), null);
+  });
+});
+
+describe("the ticked tiles' dialog names a set (#3420)", () => {
+  it("only when the agreeing reads are different stamps of the issue", () => {
+    const set = aiTickedHint([tile(0, "a1", "a"), tile(1, "a2", "a")]);
+    const same = aiTickedHint([tile(0, "a1", "a"), tile(1, "a1", "a")]);
+    assert.ok(set && aiTickedIsSet(set));
+    assert.ok(same && !aiTickedIsSet(same));
   });
 });

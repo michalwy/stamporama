@@ -52,6 +52,7 @@ import { catalogChipLabels, type CatalogChipLabel } from "@/lib/area-vendor";
 import { formatItemNo } from "@/lib/item-number";
 import type { ItemListItem } from "@/lib/holdings/copy-list";
 import type { ScanTileData } from "@/lib/scan-sheets";
+import type { IssueListItem } from "@/lib/issues";
 import type { TileSideView } from "@/lib/scan-tile-view";
 import {
   candidateLabel,
@@ -88,6 +89,7 @@ import type {
   IdentifyHistoryEntry,
 } from "@/lib/tile-identify-history";
 import { IdentifyHistory } from "./identify-history";
+import { AiPickerHint } from "./ai-picker-hint";
 import { MeasuredMark, MeasuredNarrowing } from "../shared/measured-marks";
 import {
   IDENTIFY_PIECE_MIN_WIDTH,
@@ -300,7 +302,10 @@ interface Props {
    * turn, rather than one stamp for all of it (#596). Offered only for a run: one tile is one stamp,
    * which is the picker's own question.
    */
-  onIdentifyIssueRun: (pieces: IdentifiedPiece[]) => void;
+  onIdentifyIssueRun: (
+    pieces: IdentifiedPiece[],
+    on?: { checklistId: string; issue: IssueListItem },
+  ) => void;
   /**
    * The screen's last identifications, newest first (#757) — drawn beside the piece, each with its
    * picture, and each a press away from identifying this tile the same way.
@@ -831,6 +836,17 @@ export function TileIdentifyDialog({
             flexDirection: "column",
           }}
         >
+          {/* **A set, said at once** (#3420): ticked tiles whose AI reads put them on different
+              stamps of one issue are a set rather than one stamp, and the line opens the run on its
+              checklist placed by the AI (#3411) — the picker's hint (#3413), moved up to here. */}
+          {count > 1 && !settled && canIdentify && (
+            <AiPickerHint
+              inDialog
+              collectionId={collectionId}
+              pieces={pieces}
+              onOpen={(checklistId, issue) => onIdentifyIssueRun(pieces, { checklistId, issue })}
+            />
+          )}
           {/* A parked tile's note sits **above** the outcomes, not instead of them (#597): it is
               what the collector wrote to themselves about this piece, so it is the first thing to
               read on coming back — and the identification it was waiting for is right underneath,

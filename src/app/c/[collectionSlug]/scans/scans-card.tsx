@@ -1925,9 +1925,9 @@ export function ScansCard({
           }}
           // A set, not a run of duplicates (#1220): the pieces take the checklist's stamps in the
           // order they were ticked, which is already the order the dialog holds them in (#2526).
-          onIdentifyIssueRun={(pieces) => {
+          onIdentifyIssueRun={(pieces, on) => {
             closeDialog();
-            onIdentifyIssueRun(pieces);
+            onIdentifyIssueRun(pieces, on);
           }}
           // What has already been identified on this screen (#757) — derived here, where the batches
           // are, rather than fetched by the dialog: a consumed tile carries the whole of what it
