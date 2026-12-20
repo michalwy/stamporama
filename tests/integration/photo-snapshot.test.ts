@@ -404,6 +404,28 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
     assert.equal(photos[0].id, frontPhotoId);
   });
 
+  it("lists only the copies still held — none arrived damaged or disposed of (#3423)", async () => {
+    const before = await prisma.item.findUniqueOrThrow({
+      where: { id: itemId },
+      select: { deliveryState: true },
+    });
+    try {
+      await prisma.item.update({ where: { id: itemId }, data: { deliveryState: "damaged" } });
+      assert.equal((await listStampCopyPhotos(userId, stampId)).total, 0, "a damaged arrival is not held");
+      await prisma.item.update({
+        where: { id: itemId },
+        data: { deliveryState: before.deliveryState, disposedAt: new Date() },
+      });
+      assert.equal((await listStampCopyPhotos(userId, stampId)).total, 0, "a disposed copy is not held");
+    } finally {
+      await prisma.item.update({
+        where: { id: itemId },
+        data: { deliveryState: before.deliveryState, disposedAt: null },
+      });
+    }
+    assert.ok((await listStampCopyPhotos(userId, stampId)).total > 0);
+  });
+
   it("writes a measured size, and replaces a stated one only when told to", async () => {
     const sizeOf = async () => {
       const row = await prisma.stamp.findUniqueOrThrow({
