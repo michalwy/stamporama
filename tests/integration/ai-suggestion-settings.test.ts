@@ -241,6 +241,10 @@ describe("AI suggestions settings (#3180)", () => {
         escalations: 0,
         escalationMicroUsd: 0,
         byModel: [],
+        conditionTiles: 0,
+        conditionMicroUsd: 0,
+        conditionChanged: 0,
+        conditionKept: 0,
       },
     ]);
   });
