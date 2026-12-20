@@ -237,8 +237,10 @@ export interface TileIdentifyChainState {
   ) => void;
   /** What `ScansCard.onIdentifyAsPiece` is given (#2401) — one tile, identified as a piece. */
   onIdentifyAsPiece: (pieces: IdentifiedPiece[]) => void;
-  /** What `ScansCard.onIdentifyIssueRun` is given (#1220) — the run, in the order it was ticked. */
-  onIdentifyIssueRun: (pieces: IdentifiedPiece[]) => void;
+  /** What `ScansCard.onIdentifyIssueRun` is given (#1220) — the run, in the order it was ticked.
+   * With `on`, the checklist is already chosen (#3412, a set on the card's AI band) and the run
+   * opens on it, skipping the picker. */
+  onIdentifyIssueRun: (pieces: IdentifiedPiece[], on?: TileRunChecklist) => void;
   /** What `ScansCard.onReidentifyTile` is given. */
   onReidentifyTile: (piece: IdentifiedPiece, copy: NonNullable<ScanTileData["item"]>) => void;
   /** What `ScansCard.onRepeatIdentification` is given (#757) — a row of the history, pressed. */
@@ -368,7 +370,7 @@ export function useTileIdentifyChain(input: {
     // A ticked run as the stamps of a checklist (#1220, #1225): the checklist is asked first, through
     // the picker that can create its issue, and the run's own dialog follows. Nothing an ordinary identification
     // carries rides along — no repeat, no cover, no correction — since each tile gets its own stamp.
-    onIdentifyIssueRun: (pieces) => {
+    onIdentifyIssueRun: (pieces, on) => {
       setTileIntake(pieces);
       setTileSelection(null);
       setTileRepeat(null);
@@ -376,10 +378,10 @@ export function useTileIdentifyChain(input: {
       setTileCorrection(null);
       setTileStamps(null);
       setTileLeadPick(null);
-      setTileRunChecklist(null);
+      setTileRunChecklist(on ?? null);
       setTileBackToDialog(null);
       setError(undefined);
-      setTileStep("issue-picker");
+      setTileStep(on ? "issue-run" : "issue-picker");
     },
     // *Identify as a piece* (#2401): the picker ticks every stamp on it, the first ticked leading,
     // and the condition step opens as a piece's. One tile only — a piece is one piece of paper.

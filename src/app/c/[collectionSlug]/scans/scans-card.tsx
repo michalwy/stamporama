@@ -143,10 +143,14 @@ import {
 } from "./scan-cut-editor";
 import {
   TileIdentifyDialog,
+  identifiedPieceOf,
   type SelectedTile,
   type TileStampPick,
 } from "../identify/tile-identify-dialog";
 import type { IdentifiedPiece } from "../shared/tile-zoom-view";
+import type { TileRunChecklist } from "../identify/tile-identify-chain";
+import { AiSetsBand, AiSetsChip, aiGroupsOf, type AiGroupTarget } from "./ai-sets-band";
+import { aiGroupsChipText } from "@/lib/ai-suggestions/run-groups";
 import { useInvalidateLotCopies } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/use-lot-copies-query";
 import { useFollowAiReads, useInvalidateScans, useScans } from "../shared/use-scans-query";
 import { followedTileIds } from "@/lib/ai-suggestions/follow-reads";
@@ -297,7 +301,7 @@ interface Props {
   onIdentifyAsPiece: (pieces: IdentifiedPiece[]) => void;
   /** *As the stamps of a checklist* (#1220, #1225): the ticked run handed up **in the order it was
    * ticked**, which is the order the pieces take the checklist's stamps in. */
-  onIdentifyIssueRun: (pieces: IdentifiedPiece[]) => void;
+  onIdentifyIssueRun: (pieces: IdentifiedPiece[], on?: TileRunChecklist) => void;
   /** A row of the identification history, pressed (#757): the same handover as `onIdentifyTiles`,
    * for a tile that is to be identified the way an earlier one of this screen was. The answers come
    * from **here** — they are read off the screen's own consumed tiles — and the panel above owns
@@ -806,6 +810,26 @@ export function ScansCard({
   const closeDialog = () => {
     setTileId(null);
     setSelectionOpen(false);
+  };
+
+  /** *Identify as the set…* on the card's AI band (#3412): the group's tiles are ticked in card
+   * order — the order the band lists them in — and handed on as the dialog would hand them, opening
+   * the run on the chosen checklist placed by the AI (#3411), the checklist picker when the set has
+   * no checklist, or the run of one stamp for a same-stamp group. */
+  const identifyAiGroup = (tileIds: string[], target: AiGroupTarget) => {
+    const tiles = tileIds.flatMap((id) => {
+      const tile = allTiles.find((t) => t.id === id);
+      return tile && isSelectableTile(tile) ? [tile] : [];
+    });
+    if (tiles.length === 0) return;
+    closeDialog();
+    setSelected(new Set(tiles.map((t) => t.id)));
+    const pieces = tiles.map((t) => identifiedPieceOf(withSides(t)));
+    if (target.kind === "one-stamp")
+      onIdentifyTiles(pieces, { stampId: target.stampId, label: target.label });
+    else if (target.kind === "checklist")
+      onIdentifyIssueRun(pieces, { checklistId: target.checklistId, issue: target.issue });
+    else onIdentifyIssueRun(pieces);
   };
 
   /**
@@ -1801,6 +1825,7 @@ export function ScansCard({
           ai={data?.ai ?? null}
           onSuggestWaiting={suggestWaiting}
           onSuggestWaitingNoHurry={suggestWaitingNoHurry}
+          onIdentifyAiGroup={canIdentify ? identifyAiGroup : null}
           onSetKind={(kind) => changeKind(batch, kind)}
           onPair={pair}
           onMark={markTiles}
@@ -2669,6 +2694,7 @@ function BatchSection({
   ai,
   onSuggestWaiting,
   onSuggestWaitingNoHurry,
+  onIdentifyAiGroup,
   onSetKind,
   onPair,
   onMark,
@@ -2742,6 +2768,9 @@ function BatchSection({
   onSuggestWaiting: (tileIds: string[]) => void;
   /** The same tiles through the batch at half price, answered within a day (#3271). */
   onSuggestWaitingNoHurry: (tileIds: string[]) => void;
+  /** Open a group of the card's AI band (#3412) — null where nothing can be identified (no open
+   * lot), and the band then only shows the groups. */
+  onIdentifyAiGroup: ((tileIds: string[], target: AiGroupTarget) => void) | null;
   /** Say what kind of card this is (#1195). On a batch already cut, the parent confirms and re-cuts;
    * this only reports the press. */
   onSetKind: (kind: SheetKind) => void;
@@ -2820,6 +2849,13 @@ function BatchSection({
   const aiSummary = batchAiSummary(aiTiles.map((t) => t.strip));
   const aiChip = batchAiChipText(aiSummary);
   const aiWaitingIds = aiOn ? aiTiles.filter((t) => waitsForAi(t.strip)).map((t) => t.id) : [];
+  // **The sets the reads make** (#3412): the card's waiting tiles grouped by the issue of their
+  // first AI row — worked out from the shortlists already here, nothing asked of the AI.
+  const aiGroups = aiGroupsOf(batch.tiles);
+  const aiSetsText = aiGroupsChipText(aiGroups.groups);
+  const [aiSetsOpen, setAiSetsOpen] = useState(false);
+  /** The band row under the pointer: its tiles are outlined on the grid. */
+  const [aiHovered, setAiHovered] = useState<ReadonlySet<string> | null>(null);
 
   const editorSheet = (sheet: ScanSheetData): ScanCutEditorSheet =>
     editorSheetOf(batch, sheet);
@@ -2963,6 +2999,16 @@ function BatchSection({
           {scansPurged && " · scan deleted"}
         </span>
         {aiChip && <BatchAiChip text={aiChip} />}
+        {open && aiSetsText && !reachesFinishedBatches(filter) && (
+          <AiSetsChip
+            text={aiSetsText}
+            open={aiSetsOpen}
+            onToggle={() => {
+              setAiSetsOpen((v) => !v);
+              setAiHovered(null);
+            }}
+          />
+        )}
         <span style={{ flex: 1 }} />
 
         {/* **This card's fronts or backs** (#2350) — the section's switch, for one card. Greyed out
@@ -3212,6 +3258,17 @@ function BatchSection({
         </Muted>
       )}
 
+      {open && aiSetsOpen && aiSetsText && !reachesFinishedBatches(filter) && (
+        <AiSetsBand
+          collectionId={collectionId}
+          tiles={batch.tiles}
+          grouped={aiGroups}
+          busy={busy}
+          onIdentify={onIdentifyAiGroup}
+          onHover={(ids) => setAiHovered(ids ? new Set(ids) : null)}
+        />
+      )}
+
       {open && frontTiles.length > 0 && (
         <div
           style={{
@@ -3223,8 +3280,18 @@ function BatchSection({
           }}
         >
           {frontTiles.map((tile) => (
-            <TileCell
+            // Outlined while its row of the AI's sets band is under the pointer (#3412).
+            <div
               key={tile.id}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                borderRadius: "0.5rem",
+                outline: aiHovered?.has(tile.id) ? "2px dashed var(--color-tag-violet)" : undefined,
+                outlineOffset: "2px",
+              }}
+            >
+            <TileCell
               tile={tile}
               collectionId={collectionId}
               side={side}
@@ -3250,6 +3317,7 @@ function BatchSection({
               onKey={(e) => onTileKey(tile, e)}
               busy={busy}
             />
+            </div>
           ))}
         </div>
       )}
