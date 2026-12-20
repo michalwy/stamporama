@@ -309,7 +309,8 @@ interface Props {
    */
   onIdentifyIssueRun: (
     pieces: IdentifiedPiece[],
-    on?: { checklistId: string; issue: IssueListItem },
+    /** `openedFromAi`: the AI's *Identify as the set…* (#3420), so the run starts placed (#3433). */
+    on?: { checklistId: string; issue: IssueListItem; openedFromAi?: true },
   ) => void;
   /**
    * The screen's last identifications, newest first (#757) — drawn beside the piece, each with its
@@ -849,7 +850,9 @@ export function TileIdentifyDialog({
               inDialog
               collectionId={collectionId}
               pieces={pieces}
-              onOpen={(checklistId, issue) => onIdentifyIssueRun(pieces, { checklistId, issue })}
+              onOpen={(checklistId, issue) =>
+                onIdentifyIssueRun(pieces, { checklistId, issue, openedFromAi: true })
+              }
             />
           )}
           {/* A parked tile's note sits **above** the outcomes, not instead of them (#597): it is

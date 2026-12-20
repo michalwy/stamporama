@@ -218,8 +218,9 @@ those tiles, the browse popup opens with a line on top: **✦ 5 of 6 ticked tile
 Personalities (II), 1962** — the issue most of their first suggestions are on — and what the rest
 look like (*the rest: tile 24 like Fi 1189pp — The Poisoned Well*). **Its stamps, as the AI read them
 (checklist)** opens the run on that issue's checklist holding most of the suggested stamps, with each
-tile already placed. Pick any other checklist below and the run starts as it otherwise would. The
-line appears only when at least two ticked tiles agree on an issue.
+tile already placed. Pick a checklist yourself below — that one or any other — and the run starts as
+it always has, without the AI: in turn or with nothing assigned, in the order you ticked the tiles.
+The line appears only when at least two ticked tiles agree on an issue.
 
 You do not have to press *As the stamps of a checklist…* to see it. When the ticked tiles' first
 suggestions are **different stamps of one issue**, the *N tiles selected* window says so at the top
@@ -230,10 +231,14 @@ it was, since identifying the tiles as one stamp is then the right answer.
 
 ### In the run
 
-However you reach it, a run on a checklist starts with each tile on the stamp the AI put first for it
-when that stamp is on the checklist or its issue: rows say *✦ most likely*, a placement the AI was
+A run you open from one of the AI buttons — *Identify as the set…* or *Its stamps, as the AI read
+them* — starts with each tile on the stamp the AI put first for it when that stamp is on the checklist
+or its issue: rows say *✦ most likely*, a placement the AI was
 less sure of says *✦ possible — check*, the note above the run counts them, and the rows are in
-catalogue order whatever order the tiles sit in on the card. The details are in
+catalogue order whatever order the tiles sit in on the card. A run on a checklist **you picked
+yourself** is not placed and not reordered: it starts as it always has, in the order you ticked the
+tiles; the AI's line for the tile in hand and its ✦ marks in the stamp list are still there to look
+at. The details are in
 [Purchases](purchases.md), under *identify the tiles as the stamps of a checklist*.
 
 ## How the hit rate is measured

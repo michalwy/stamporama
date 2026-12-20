@@ -196,6 +196,12 @@ export interface TileRunChecklist {
    * series view, every tile on this stamp, one row for one tile.
    */
   oneStampId?: string;
+  /**
+   * The run was opened from an AI action (#3433) — *Identify as the set…* or *Its stamps, as the AI
+   * read them* — so it starts placed by the AI's reads, in catalogue order (#3411, #3417). Absent for
+   * a checklist picked by hand, which starts as it always did (#1526), in tick order.
+   */
+  openedFromAi?: true;
 }
 
 /** Where the chain is and what it is carrying. Held by {@link useTileIdentifyChain} and handed
@@ -1035,7 +1041,7 @@ export function TileIdentifyChainDialogs({
               collectionId={collectionId}
               pieces={tileIntake}
               onOpen={(checklistId, issue) => {
-                setTileRunChecklist({ checklistId, issue });
+                setTileRunChecklist({ checklistId, issue, openedFromAi: true });
                 setError(undefined);
                 setTileStep("issue-run");
               }}
@@ -1067,6 +1073,9 @@ export function TileIdentifyChainDialogs({
           checklistId={tileRunChecklist.checklistId}
           issue={tileRunChecklist.issue}
           oneStampId={tileRunChecklist.oneStampId ?? null}
+          // Placed by the AI only when an AI action opened the run (#3433); a checklist picked by
+          // hand starts as before #3411.
+          openedFromAi={tileRunChecklist.openedFromAi === true}
           // The stamps the tiles might be (#1651, #3217), in place of the one stamp — only on the
           // run they were picked for, which is the one their first stamp names.
           candidates={
