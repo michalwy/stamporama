@@ -72,6 +72,21 @@ export function aiPlacements(
   return placed;
 }
 
+/**
+ * The placements a checklist run **starts** on (#3433): the AI's (`aiPlacements`) only for a run
+ * opened from an AI action — *Identify as the set…* on the AI sets band (#3412, #3418) or in the
+ * ticked tiles' window (#3420), *Its stamps, as the AI read them* in the checklist picker (#3413).
+ * A checklist the collector picked by hand starts as it did before #3411 (the owner, 2026-12-20):
+ * none, so `runStart` falls to the #1526 count rule and the rows keep the tick order.
+ */
+export function runStartPlacements(
+  tiles: readonly { tileId: string; ai?: readonly RunTileAiPick[] | null }[],
+  canAssign: (pick: RunTileAiPick) => boolean,
+  openedFromAi: boolean
+): Map<string, string> {
+  return openedFromAi ? aiPlacements(tiles, canAssign) : new Map();
+}
+
 /** What the AI said of this stamp on this tile, or null when the stamp is not on its read. */
 export function aiPickFor(
   picks: readonly RunTileAiPick[] | null | undefined,

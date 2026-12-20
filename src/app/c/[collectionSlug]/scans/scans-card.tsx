@@ -888,7 +888,11 @@ export function ScansCard({
     if (target.kind === "one-stamp")
       onIdentifyTiles(pieces, { stampId: target.stampId, label: target.label });
     else if (target.kind === "checklist")
-      onIdentifyIssueRun(pieces, { checklistId: target.checklistId, issue: target.issue });
+      onIdentifyIssueRun(pieces, {
+        checklistId: target.checklistId,
+        issue: target.issue,
+        openedFromAi: true,
+      });
     else onIdentifyIssueRun(pieces);
   };
 

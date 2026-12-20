@@ -98,11 +98,11 @@ import {
   aiPickFor,
   aiPickText,
   aiPlacedCounts,
-  aiPlacements,
   aiRunOrder,
   aiToCheck,
   inRunOrder,
   runCanAssign,
+  runStartPlacements,
   type RunTileAiPick,
 } from "@/lib/ai-suggestions/run-placements";
 import {
@@ -259,6 +259,13 @@ export interface IssueRunDialogProps {
   /** The issue row the checklist was picked from — where a stamp added during the run goes, when the
    * checklist is that issue's own. Null for a run of one stamp. */
   issue: IssueListItem | null;
+  /**
+   * The run was opened from an AI action (#3433) — *Identify as the set…*, *Its stamps, as the AI
+   * read them* — and so starts with each tile placed by its read, in catalogue order (#3411, #3417).
+   * False for a checklist the collector picked by hand: the run starts as before #3411 (#1526), in
+   * tick order, and offers no *Place as the AI read*.
+   */
+  openedFromAi?: boolean;
   /**
    * **One stamp** for every tile (#3008): several tiles identified as the same stamp, through this
    * form so each copy can have its own details — condition, certificate, format, faults, tags, lot,
@@ -458,6 +465,7 @@ export function IssueRunDialog({
   locations,
   checklistId,
   issue,
+  openedFromAi = false,
   oneStampId = null,
   candidates = null,
   onSwitchStamp,
@@ -721,11 +729,16 @@ export function IssueRunDialog({
     return index === -1 ? undefined : `#${index + 1}: ${modifierError.message}`;
   })();
   /** Where the AI's reads place the tiles on this checklist (#3411): each on the first row of its
-   * read, when the run can assign that stamp. Read off what the tiles already carry — nothing is
+   * read, when the run can assign that stamp — and only when an AI action opened the run (#3433); a
+   * checklist picked by hand is placed by nothing. Read off what the tiles already carry — nothing is
    * asked of the AI here. Never for a run of one stamp, which has its stamp. */
   const aiPlaced: ReadonlyMap<string, string> =
     !oneStampId && checklist
-      ? aiPlacements(pieces, (p) => runCanAssign(checklist, p))
+      ? runStartPlacements(
+          pieces,
+          (p) => runCanAssign(checklist, p),
+          openedFromAi,
+        )
       : new Map();
   /** Whether the run stands on the AI's placements (#3411) — its start when any tile is placed, left
    * by *Assign in turn*, taken again by *Place as the AI read*. */
@@ -2589,7 +2602,7 @@ export function IssueRunDialog({
                                   {" "}
                                   — <span style={AI_ROW_WORD}>✦ the AI put first</span>{" "}
                                   {labelOf(tileAi[0].stampId) ?? tileAi[0].label}
-                                  {aiPlaced.has(a.tileId)
+                                  {checklist && runCanAssign(checklist, tileAi[0])
                                     ? ""
                                     : " (not on this checklist's issues)"}
                                 </span>

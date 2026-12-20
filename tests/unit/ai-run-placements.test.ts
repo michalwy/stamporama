@@ -10,6 +10,7 @@ import {
   aiToCheck,
   inRunOrder,
   runCanAssign,
+  runStartPlacements,
   runTileAiPicks,
   type RunTileAiPick,
 } from "../../src/lib/ai-suggestions/run-placements";
@@ -255,5 +256,48 @@ describe("inRunOrder (#3417)", () => {
       inRunOrder(items, ["b"]).map((i) => i.tileId),
       ["b", "a", "c"]
     );
+  });
+});
+
+describe("runStartPlacements (#3433)", () => {
+  const tiles = [
+    { tileId: "t1", ai: [pick("s3", "plants")] },
+    { tileId: "t2", ai: [pick("s1", "plants")] },
+    { tileId: "t3", ai: [pick("s2", "plants")] },
+    { tileId: "t4", ai: [pick("s4", "plants")] },
+  ];
+  const tileIds = tiles.map((t) => t.tileId);
+  const sequence = checklist.stampIds;
+
+  it("places the tiles of a run opened from an AI action, in catalogue order", () => {
+    const placed = runStartPlacements(tiles, canAssign, true);
+    assert.deepEqual([...placed], [
+      ["t1", "s3"],
+      ["t2", "s1"],
+      ["t3", "s2"],
+      ["t4", "s4"],
+    ]);
+    assert.equal(runStart(tiles.length, sequence.length, placed.size), "ai");
+    assert.deepEqual(aiRunOrder(tileIds, placed, sequence), ["t2", "t3", "t1", "t4"]);
+  });
+
+  it("places nothing on a checklist picked by hand: the run starts as before #3411, in tick order", () => {
+    const placed = runStartPlacements(tiles, canAssign, false);
+    assert.equal(placed.size, 0);
+    // As many tiles as stamps: in turn, the tiles taking the checklist's stamps in tick order.
+    assert.equal(runStart(tiles.length, sequence.length, placed.size), "in-turn");
+    assert.deepEqual(
+      assignInTurn(tileIds, sequence, new Map(), null).map((a) => [a.tileId, a.stampId]),
+      [
+        ["t1", "s1"],
+        ["t2", "s2"],
+        ["t3", "s3"],
+        ["t4", "s4"],
+      ]
+    );
+    assert.deepEqual(aiRunOrder(tileIds, placed, sequence), tileIds);
+    // A scattering of the set: unassigned, whatever the reads say.
+    const two = runStartPlacements(tiles.slice(0, 2), canAssign, false);
+    assert.equal(runStart(2, sequence.length, two.size), "unassigned");
   });
 });

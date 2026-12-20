@@ -1980,15 +1980,18 @@ none of the three.
 The window takes the whole browser window, so the picture gets everything the two columns beside it
 leave.
 
-- **When the AI has read the tiles, each tile starts on the stamp the AI put first for it** — the
-  first of its ✦ rows in *It could be* ([AI suggestions](ai-suggestions.md)), whenever that stamp is
-  one the run can give it: a stamp of the checklist, or of the issue it covers. This start wins over
-  the two below as soon as one tile is placed. A tile the AI put on another issue's stamp, or that
+- **When you opened the run from an AI button, each tile starts on the stamp the AI put first for
+  it** — *Identify as the set…* on a card's AI sets band or in the *N tiles selected* window, or *Its
+  stamps, as the AI read them* in the checklist picker ([AI suggestions](ai-suggestions.md)). Each
+  tile takes the first of its ✦ rows in *It could be*, whenever that stamp is one the run can give
+  it: a stamp of the checklist, or of the issue it covers. This start wins over the two below as soon
+  as one tile is placed. **A checklist you pick yourself is never placed by the AI**: the run starts
+  by the two rules below and keeps your tick order, even when the AI has read the tiles. A tile the AI put on another issue's stamp, or that
   was not read, starts with **No stamp**, and its row names what the AI put first. **The rows follow
   the catalogue**, not the card: a set that sits backwards on the card, or over two strips, is
   listed in the checklist's order, so you type the values down a price list; tiles on another stamp
   of the issue come after them and tiles with no stamp last, and the copies are created in that
-  order. A run you ticked by hand without the AI keeps your tick order. Each placed row
+  order. A run on a checklist you picked yourself keeps your tick order. Each placed row
   says *✦ most likely* beside its stamp; a placement the AI was less sure of says **✦ possible —
   check** in the warning colour. The note above the run counts them — *✦ Placed by the AI: 12 of 12
   tiles — 12 most likely, 0 to check* — and the footer adds *✦ 12 placed by the AI*. Nothing is
