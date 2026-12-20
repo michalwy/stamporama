@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth";
 import { parseSnapshotRequest } from "@/lib/annotations";
 import { saveAnnotatedSnapshot, type SnapshotOwner } from "@/lib/photo-snapshot";
 import { PhotoAuthError, PhotoValidationError } from "@/lib/photos";
+import { listStampCopyPhotos } from "@/lib/copy-photos";
 import {
   getPhotoMeasureTarget,
   getStampSizeSources,
@@ -94,7 +95,12 @@ export async function getStampSizeSourcesAction(
 ): Promise<StampSizeSourcesActionState> {
   const session = await getSession();
   try {
-    return { status: "success", sources: await getStampSizeSources(session.user.id, stampId) };
+    return { status: "success", sources: await getStampSizeSources(
+        session.user.id,
+        stampId,
+        async () => (await listStampCopyPhotos(session.user.id, stampId)).photos
+      ),
+    };
   } catch (err) {
     if (err instanceof StampMeasuredSizeError || err instanceof PhotoAuthError) {
       return { status: "error", message: err.message };

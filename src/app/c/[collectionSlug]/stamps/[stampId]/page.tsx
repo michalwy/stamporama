@@ -9,7 +9,7 @@ import { getCollectionAreas } from "@/lib/areas";
 import { getStampListItem, getStampRelatives } from "@/lib/shell/stamp-reads";
 import { getIssueListItem } from "@/lib/shell/issue-reads";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
-import { listStampCopyPhotos } from "@/lib/photos";
+import { listStampCopyPhotos } from "@/lib/copy-photos";
 import { RecordRecentVisit } from "@/app/c/[collectionSlug]/shared/record-recent-visit";
 import { StampDetailPanel } from "./stamp-detail-panel";
 import { Screen } from "@/app/screen";
