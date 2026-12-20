@@ -2,15 +2,58 @@
 
 import { lsGet, lsSet, lsRemove } from "./lot-view-prefs";
 
-// Shared "remember last-used" storage for repeated entry (#121, #234, #342). The condition,
-// location, and disposition last chosen are remembered per collection and pre-filled at every
-// add-copy entry point — the inventory add dialog (#99) and lot intake (#121) — so all of them
-// read and write the same keys. Kept under the original `intake` namespace so values already
+// Shared "remember last-used" storage for repeated entry (#121, #234, #342). The condition and
+// disposition last chosen are remembered per collection and pre-filled at every add-copy entry
+// point — the inventory add dialog (#99), lot intake (#121) and identification — so all of them
+// read and write the same keys. The location is remembered per use case instead (#3408, below). Kept under the original `intake` namespace so values already
 // remembered from lot intake carry over. Ids are collection-specific, hence the per-collection
 // suffix.
 export const LS_LAST_CONDITION = "stamporama:intake:conditionId";
 export const LS_LAST_CERT = "stamporama:intake:certId";
-export const LS_LAST_LOCATION = "stamporama:intake:locationId";
+// The location is the exception (#3408): it is remembered **per use case**, not shared, because the
+// places that take one put copies in different places — identification files tiles onto the scan
+// pages, Sort mode puts them away into albums and stockbooks, and one shared memory let each undo the
+// other. Use `readLastLocation` / `writeLastLocation` with the use case's `LocationMemory`.
+export type LocationMemory = "add" | "identify" | "store" | "move";
+
+const LOCATION_MEMORY_KEYS: Record<LocationMemory, string> = {
+  // Adding by hand — the Inventory *Add copy* dialog and lot intake on a purchase. Keeps the original
+  // shared key, so what was remembered before #3408 carries over here.
+  add: "stamporama:intake:locationId",
+  // Identifying scan tiles — the *Set condition* step and the identify run.
+  identify: "stamporama:identify:locationId",
+  // Putting to-sort copies away — Sort mode and the purchase screen's *Store copies*.
+  store: "stamporama:store:locationId",
+  // *Mark order arrived* and *Move copies to location* on a purchase.
+  move: "stamporama:move:locationId",
+};
+
+/** The storage key one use case's remembered location lives under, before the collection suffix. */
+export function locationMemoryKey(memory: LocationMemory): string {
+  return LOCATION_MEMORY_KEYS[memory];
+}
+
+/**
+ * The location last used by this use case in this collection — `""` when none was remembered, or
+ * when the remembered one was deleted or can no longer hold copies.
+ */
+export function readLastLocation(
+  memory: LocationMemory,
+  collectionId: string,
+  locations: ReadonlyArray<{ id: string; assignable: boolean }>
+): string {
+  const last = readLast(LOCATION_MEMORY_KEYS[memory], collectionId);
+  return locations.some((l) => l.id === last && l.assignable) ? last : "";
+}
+
+/** Remember the location this use case just used; an empty one forgets it. */
+export function writeLastLocation(
+  memory: LocationMemory,
+  collectionId: string,
+  locationId: string
+): void {
+  writeLast(LOCATION_MEMORY_KEYS[memory], collectionId, locationId);
+}
 // Disposition stored as a comma-joined list of the active flag keys.
 export const LS_LAST_DISPOSITION = "stamporama:intake:disposition";
 
@@ -87,12 +130,11 @@ export function readAddCopyDefaults(
   locations: ReadonlyArray<{ id: string; assignable: boolean }>
 ): AddCopyDefaults {
   const cond = readLast(LS_LAST_CONDITION, collectionId);
-  const loc = readLast(LS_LAST_LOCATION, collectionId);
   const raw = readLast(LS_LAST_DISPOSITION, collectionId);
   const active = new Set(raw.split(",").filter(Boolean));
   return {
     conditionId: conditions.some((c) => c.id === cond) ? cond : "",
-    locationId: locations.some((l) => l.id === loc && l.assignable) ? loc : "",
+    locationId: readLastLocation("add", collectionId, locations),
     disposition: raw
       ? {
           inCollection: active.has("inCollection"),
@@ -103,7 +145,8 @@ export function readAddCopyDefaults(
   };
 }
 
-/** Remember the condition, location, and disposition just used, shared across every entry point. */
+/** Remember the condition and disposition just used (shared across every entry point) and the
+ * location (the *adding by hand* memory, #3408). */
 export function writeAddCopyDefaults(
   collectionId: string,
   /** `conditionId` null leaves the remembered one alone: a piece has none (#2383), and a cover
@@ -111,7 +154,7 @@ export function writeAddCopyDefaults(
   values: { conditionId: string | null; locationId: string; disposition: AddCopyDisposition }
 ): void {
   if (values.conditionId !== null) writeLast(LS_LAST_CONDITION, collectionId, values.conditionId);
-  writeLast(LS_LAST_LOCATION, collectionId, values.locationId);
+  writeLastLocation("add", collectionId, values.locationId);
   writeLast(
     LS_LAST_DISPOSITION,
     collectionId,

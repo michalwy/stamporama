@@ -2609,7 +2609,8 @@ clears *For sale* and *For trade*, and pressing either of those clears *In colle
 and *For trade* combine. All of these apply to
 every copy created in that step. Your last choices — disposition included — are remembered and
 pre-filled for the next stamp, so sorting a parcel into the same box, condition, and
-disposition is quick. When you are adding a **single stamp** you can also **attach
+disposition is quick. A remembered location is labelled **last used**; it is the one lot intake
+last used, kept apart from the one identification and storing remember. When you are adding a **single stamp** you can also **attach
 photos** to that copy right here (front/back plus extra images); a whole-issue intake creates
 several distinct copies, so photos are offered only for single-stamp intake.
 
@@ -3381,7 +3382,12 @@ needs photographing. Unlike *to sort* and *unpriced*, that count includes closed
 photographing usually happens once the stamps are in hand.
 
 When you put copies into a **location** (storing, moving, or setting one copy's), the picker
-remembers the last location you used and pre-selects it, so working box after box is one click.
+remembers the last location you used and pre-selects it, labelled **last used**, so working box
+after box is one click. **Each kind of work remembers its own location**, per collection and in this
+browser: **identifying** tiles (the identify screen and the condition step), **storing** (Sort mode
+and *Store copies*), **adding by hand** (lot intake and *Add copy* on Inventory), and **Mark order
+arrived** with **Move copies to location**. So sorting into an album does not change the location
+your next identification opens on — tiles you identify onto your scan pages keep going there.
 If you realise mid-sort that you need a **new** location, add it on the
 [Locations](locations.md) screen — in another tab if you like — and it appears in the picker as
 soon as you come back to this one. No page reload needed.

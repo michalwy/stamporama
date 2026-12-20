@@ -189,8 +189,9 @@ import {
   LS_LAST_CERT,
   LS_LAST_CONDITION,
   LS_LAST_DISPOSITION,
-  LS_LAST_LOCATION,
   LS_LAST_SCAN_LOT,
+  readLastLocation,
+  writeLastLocation,
 } from "../shared/add-copy-defaults";
 import { TextInput } from "../shared/text-input";
 import { usePersistedFlag } from "../shared/use-persisted-flag";
@@ -750,16 +751,24 @@ export function IssueRunDialog({
   ) {
     setFormatId("");
   }
-  const [location, setLocation] = useState(() => {
+  // The run is identification, so it opens on — and writes back — identification's own remembered
+  // location (#3408): storing in Sort mode never changes it.
+  const [location, setSharedLocation] = useState(() => {
     if (openingAnswers) return openingAnswers.location;
-    const last = readLast(LS_LAST_LOCATION, collectionId);
     return {
-      locationId: locations.some((l) => l.id === last && l.assignable)
-        ? last
-        : "",
+      locationId: readLastLocation("identify", collectionId, locations),
       locationRef: "",
     };
   });
+  /** Labelled like the condition above (#3408) while the location is the one it opened on. A typed
+   * ref leaves the place as it was, so only a change of place clears it. */
+  const [locationFromLast, setLocationFromLast] = useState(
+    !correction && location.locationId !== "",
+  );
+  const setLocation = (value: { locationId: string; locationRef: string }) => {
+    if (value.locationId !== location.locationId) setLocationFromLast(false);
+    setSharedLocation(value);
+  };
   const [disposition, setDisposition] = useState(() => {
     if (openingAnswers) return openingAnswers.disposition;
     const flags = new Set(
@@ -1383,7 +1392,7 @@ export function IssueRunDialog({
     }
     writeLast(LS_LAST_CONDITION, collectionId, conditionId);
     writeLast(LS_LAST_CERT, collectionId, certificateStatusId);
-    writeLast(LS_LAST_LOCATION, collectionId, location.locationId);
+    writeLastLocation("identify", collectionId, location.locationId);
     writeLast(
       LS_LAST_DISPOSITION,
       collectionId,
@@ -1801,6 +1810,9 @@ export function IssueRunDialog({
               <div>
                 <LabelWithError htmlFor="run-location-button">
                   Location (optional)
+                  <SeedOriginNote
+                    origin={locationFromLast ? sharedOrigin : null}
+                  />
                 </LabelWithError>
                 <LocationFields
                   name="run-location"

@@ -59,6 +59,7 @@ import {
 } from "@/app/c/[collectionSlug]/shared/add-copy-defaults";
 import { Icon } from "@/app/icons";
 import { Segmented } from "@/app/c/[collectionSlug]/shared/segmented";
+import { SeedOriginNote } from "@/app/c/[collectionSlug]/shared/seed-origin-note";
 import {
   DEFAULT_FRANKING,
   FRANKINGS,
@@ -261,7 +262,15 @@ export function InventoryItemFormDialog({
   );
 
   const [stampId, setStampId] = useState(item?.stampId ?? initialStampId ?? "");
-  const [locationId, setLocationId] = useState(item?.locationId ?? addDefaults?.locationId ?? "");
+  const [locationId, setLocationIdNow] = useState(item?.locationId ?? addDefaults?.locationId ?? "");
+  // *last used* beside Location while it holds the remembered one (#3408) — add mode only.
+  const [locationFromLast, setLocationFromLast] = useState(
+    item?.locationId == null && !!addDefaults?.locationId
+  );
+  const setLocationId = (id: string) => {
+    setLocationIdNow(id);
+    setLocationFromLast(false);
+  };
   // Auto-focus the in-location ref after a location is picked (#222): the Ref input is disabled
   // until a location is set, so focus after the re-render that enables it, driven by a flag the
   // select's change handler raises.
@@ -1020,7 +1029,10 @@ export function InventoryItemFormDialog({
                 ) : (
                   <div style={{ display: "flex", gap: "0.75rem" }}>
                     <div style={{ flex: 3 }}>
-                      <LabelWithError htmlFor="copy-location-button">Location</LabelWithError>
+                      <LabelWithError htmlFor="copy-location-button">
+                        Location
+                        <SeedOriginNote origin={locationFromLast ? "last-used" : null} />
+                      </LabelWithError>
                       <LocationTreeSelect
                         locations={locations}
                         locationTree={locationTree}

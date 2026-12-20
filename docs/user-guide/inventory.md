@@ -1041,7 +1041,9 @@ laid out the same way.
 
 > **Remembered defaults** — your last-used **condition**, **location**, and **disposition**
 > are remembered per collection and pre-filled the next time you add a copy — anywhere, whether
-> from this dialog or from [lot intake](purchases.md). Adding many copies with the same settings
+> from this dialog or from [lot intake](purchases.md). The location is shared only by these two:
+> identifying tiles and storing in Sort mode each remember their own, so they never change the one
+> filled in here. A remembered location is labelled **last used** until you change it. Adding many copies with the same settings
 > (e.g. filing a whole lot into one box) then only takes a stamp pick. Override any field per
 > copy; the new choices become the defaults for the next add.
 

@@ -202,9 +202,8 @@ import {
   type IntakeGroupScope,
 } from "@/lib/intake-groups";
 import {
-  readLast,
-  writeLast,
-  LS_LAST_LOCATION,
+  readLastLocation,
+  writeLastLocation,
 } from "@/app/c/[collectionSlug]/shared/add-copy-defaults";
 import {
   StampPickerBrowser,
@@ -235,6 +234,7 @@ import {
   type PendingSelection,
 } from "@/app/c/[collectionSlug]/shared/intake-condition-dialog";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
+import { SeedOriginNote } from "@/app/c/[collectionSlug]/shared/seed-origin-note";
 import { describeLotCopiesToReview } from "@/lib/copy-review";
 import { useUmbrellaPricesQuestion, withUmbrellaAnswer } from "@/app/c/[collectionSlug]/shared/umbrella-prices-question";
 import { CaretCell, CheckCell } from "@/app/c/[collectionSlug]/shared/cell-target";
@@ -2217,6 +2217,7 @@ export function PurchaseDetailPanel({
         <IntakeConditionDialog
           selection={wsSelection}
           collectionId={collectionId}
+          locationMemory="add"
           scanning={scanning}
           conditions={conditions}
           certificateStatuses={certificateStatuses}
@@ -4289,6 +4290,7 @@ function LotCard({
         <IntakeConditionDialog
           selection={pending}
           collectionId={collectionId}
+          locationMemory="add"
           scanning={scanning}
           conditions={conditions}
           certificateStatuses={certificateStatuses}
@@ -4887,7 +4889,8 @@ function LotDialog({
  * arrival flow (optional "incoming box") and the bulk "move copies to location" actions
  * (#121). With `allowNone` the confirm is enabled with no location chosen (arrival / clearing);
  * otherwise a location must be selected. When `rememberForCollectionId` is set, the picker
- * pre-fills with the last location used in that collection and stores the chosen one on
+ * pre-fills with the last location these two used in that collection — their own memory (#3408),
+ * apart from identification's and storing's — and stores the chosen one on
  * confirm, so repeated filing defaults to where you just filed. */
 function LocationPickerDialog({
   title,
@@ -4914,13 +4917,18 @@ function LocationPickerDialog({
   onClose: () => void;
   onConfirm: (locationId: string) => void;
 }) {
-  const [locationId, setLocationId] = useState(() => {
+  const [locationId, setLocationIdNow] = useState(() => {
     if (initialLocationId) return initialLocationId;
     if (!rememberForCollectionId) return "";
     // Restore the last-used location, but only if it still exists and can hold copies.
-    const last = readLast(LS_LAST_LOCATION, rememberForCollectionId);
-    return locations.some((l) => l.id === last && l.assignable) ? last : "";
+    return readLastLocation("move", rememberForCollectionId, locations);
   });
+  // *last used* beside Location while it holds the remembered one (#3408).
+  const [fromLast, setFromLast] = useState(!initialLocationId && locationId !== "");
+  const setLocationId = (id: string) => {
+    setLocationIdNow(id);
+    setFromLast(false);
+  };
   const locationTree = useMemo(() => buildLocationTree(locations), [locations]);
   const canConfirm = !isPending && (allowNone || locationId !== "");
   return (
@@ -4930,7 +4938,7 @@ function LocationPickerDialog({
         onSubmit={(e) => {
           e.preventDefault();
           if (rememberForCollectionId && locationId) {
-            writeLast(LS_LAST_LOCATION, rememberForCollectionId, locationId);
+            writeLastLocation("move", rememberForCollectionId, locationId);
           }
           onConfirm(locationId);
         }}
@@ -4939,7 +4947,10 @@ function LocationPickerDialog({
           <p style={{ margin: "0 0 1rem", fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
             {message}
           </p>
-          <LabelWithError htmlFor="loc-picker-button">Location</LabelWithError>
+          <LabelWithError htmlFor="loc-picker-button">
+            Location
+            <SeedOriginNote origin={fromLast ? "last-used" : null} />
+          </LabelWithError>
           {locations.length === 0 ? (
             <p style={{ margin: "0.25rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
               No locations defined yet. Add some on the Locations screen first.
@@ -5036,10 +5047,16 @@ function StoreCopiesDialog({
   }) => void;
 }) {
   const params = useParams<{ collectionSlug: string }>();
-  const [locationId, setLocationId] = useState(() => {
-    const last = readLast(LS_LAST_LOCATION, collectionId);
-    return locations.some((l) => l.id === last && l.assignable) ? last : "";
-  });
+  // Storing's own remembered location (#3408), shared with Sort mode: putting copies away never
+  // changes where identification files the next tile.
+  const [locationId, setLocationIdNow] = useState(() =>
+    readLastLocation("store", collectionId, locations)
+  );
+  const [fromLast, setFromLast] = useState(locationId !== "");
+  const setLocationId = (id: string) => {
+    setLocationIdNow(id);
+    setFromLast(false);
+  };
   const [flags, setFlags] = useState({ inCollection: true, forSale: false, forTrade: false });
   // "Leave as is" is a mode over the three chips, not a fourth flag: the chips keep whatever
   // they were set to, so stepping in and back out of it does not lose the choice made first.
@@ -5066,7 +5083,7 @@ function StoreCopiesDialog({
         style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (locationId) writeLast(LS_LAST_LOCATION, collectionId, locationId);
+          if (locationId) writeLastLocation("store", collectionId, locationId);
           onConfirm({
             disposition: keepDisposition ? null : flags,
             locationId,
@@ -5084,7 +5101,10 @@ function StoreCopiesDialog({
             </InfoHint>
           </p>
 
-          <LabelWithError htmlFor="store-copies-location">Location</LabelWithError>
+          <LabelWithError htmlFor="store-copies-location">
+            Location
+            <SeedOriginNote origin={fromLast ? "last-used" : null} />
+          </LabelWithError>
           {locations.length === 0 ? (
             <p style={{ margin: "0.25rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
               No locations defined yet. Add some on the Locations screen first.
@@ -5436,8 +5456,8 @@ function DispositionInline({
 
 
 
-// The last condition/certificate/location/disposition chosen for an add-copy are remembered
-// across every entry point (#121, #234) — see shared/add-copy-defaults (readLast/writeLast).
+// The last condition/certificate/disposition chosen for an add-copy are remembered across every
+// entry point (#121, #234), the location per use case (#3408) — see shared/add-copy-defaults.
 // Persisted order-level view preferences (#121): whether copies group by lot and/or by issue, and
 // how the copies inside sort. Held **per collection** — they are a way of reading an order, not a
 // fact about one, so a collector who works by issue works by issue everywhere. What belongs to one
