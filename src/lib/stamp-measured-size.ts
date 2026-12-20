@@ -1,7 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
 import {
-  listStampCopyPhotos,
   measureFrameOf,
   PHOTO_FRAME_SELECT,
   sortPhotos,
@@ -122,9 +121,15 @@ export interface StampSizeSources {
   unmeasurable: number;
 }
 
+/**
+ * `copyPhotos` reads the stamp's copies' photos (`listStampCopyPhotos`), passed in by the caller
+ * because which copies are held is a holdings rule this catalog module cannot read up (#3423). It
+ * is called only once the stamp is known to be the owner's.
+ */
 export async function getStampSizeSources(
   ownerId: string,
-  stampId: string
+  stampId: string,
+  copyPhotos: () => Promise<PhotoSummary[]>
 ): Promise<StampSizeSources> {
   const stamp = await prisma.stamp.findUnique({
     where: { id: stampId },
@@ -153,8 +158,7 @@ export async function getStampSizeSources(
       measureFrame: measureFrameOf(p),
     }))
     .sort(sortPhotos);
-  const copies = await listStampCopyPhotos(ownerId, stampId);
-  const all = [...own, ...copies.photos];
+  const all = [...own, ...(await copyPhotos())];
   const photos = all.filter((p) => p.measureFrame);
   return {
     size: {

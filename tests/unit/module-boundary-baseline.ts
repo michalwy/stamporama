@@ -87,7 +87,6 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["photo-scales.ts", "item-number.ts"],
     ["photo-scales.ts", "offer-labels.ts"],
     ["photo-scales.ts", "scanning-profiles.ts"],
-    ["photos.ts", "item-number.ts"],
     ["photos.ts", "tile-stamp-photo.ts"],
     ["photos.ts", "variant-classification.ts"],
     ["photos/collage.ts", "collage-label.ts"],
