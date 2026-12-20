@@ -35,6 +35,7 @@ import { addVariantsParentId, runVariantFamily } from "@/lib/run-variant-family"
 import { AddVariantRangeDialog } from "../shared/add-variant-range-dialog";
 import type { CollectionAreaData } from "@/lib/areas";
 import { formatsToIdentifyAs } from "@/lib/piece-valuation";
+import { piecesSpanCards, tileName, tileTitle } from "@/lib/scan-tile-view";
 import type { CertificateStatusData } from "@/lib/certificate-statuses";
 import type { StampConditionData } from "@/lib/conditions";
 import type { IssueListItem } from "@/lib/issues";
@@ -385,11 +386,12 @@ const AI_ROW_WORD: React.CSSProperties = {
 /** The AI's read of the tile in hand (#3411), above its stamp list: what it put first, how sure it
  * was, and its one-line reason — the same words the tile dialog shows (#3181). */
 function RunTileAiLine({
-  tileNumber,
+  tile,
   picks,
   labelOf,
 }: {
-  tileNumber: number;
+  /** The tile's name in the run — *tile 5*, or *Batch 2 · tile 5* over two cards (#3418). */
+  tile: string;
   picks: readonly RunTileAiPick[];
   labelOf: (stampId: string | null) => string | null;
 }) {
@@ -408,7 +410,7 @@ function RunTileAiLine({
       }}
     >
       <span style={{ color: "var(--color-tag-violet)", fontWeight: 600 }}>
-        <AiSpark /> The AI on tile {tileNumber}
+        <AiSpark /> The AI on {tile}
       </span>{" "}
       — {AI_LIKELIHOOD_TEXT[first.likelihood]} {labelOf(first.stampId) ?? first.label}
       {others.length === 0
@@ -748,6 +750,8 @@ export function IssueRunDialog({
   );
   const blockers = runBlockers(assignments);
   const turnOf = new Map(inRun.map((p, i) => [p.tileId, i + 1]));
+  /** Tile numbers start again on every card: a run over two names each tile's card (#3418). */
+  const spansCards = piecesSpanCards(pieces);
 
   /** The tile in hand. Follows the run when that tile is taken out of it. */
   const [activeId, setActiveId] = useState(pieces[0]?.tileId ?? "");
@@ -1681,9 +1685,9 @@ export function IssueRunDialog({
       />
     ) : null;
 
-  const tileName = (tileId: string) => {
+  const rowName = (tileId: string) => {
     const piece = pieces.find((p) => p.tileId === tileId);
-    return `#${turnOf.get(tileId) ?? "?"} (tile ${(piece?.position ?? 0) + 1})`;
+    return `#${turnOf.get(tileId) ?? "?"} (${tileName(piece ?? { position: 0 }, spansCards)})`;
   };
   // The words that follow the number of rows (#3216): one tile reads as one tile.
   const words = runWords(
@@ -1704,8 +1708,8 @@ export function IssueRunDialog({
         : blockers.length > 0
           ? oneRow
             ? // The last row has no × (#3216), so taking it out is not offered.
-              `${tileName(blockers[0])} has no stamp — give it one.`
-            : `${blockers.map(tileName).join(", ")} ${blockers.length === 1 ? "has" : "have"} no stamp — give ${blockers.length === 1 ? "it one" : "each one"}, or take ${blockers.length === 1 ? "it" : "them"} out of the run.`
+              `${rowName(blockers[0])} has no stamp — give it one.`
+            : `${blockers.map(rowName).join(", ")} ${blockers.length === 1 ? "has" : "have"} no stamp — give ${blockers.length === 1 ? "it one" : "each one"}, or take ${blockers.length === 1 ? "it" : "them"} out of the run.`
           : withoutCondition.length > 0
             ? words.conditionMissing
             : oneStampId
@@ -1805,13 +1809,13 @@ export function IssueRunDialog({
           const stampLabel = labelOf(stampId);
           return {
             key: piece.tileId,
-            label: `#${i + 1} · tile ${piece.position + 1} as ${stampLabel ?? "no stamp"}`,
+            label: `#${i + 1} · ${tileName(piece, spansCards)} as ${stampLabel ?? "no stamp"}`,
             panels: [
               // What is in hand first, its back beside its front where one is paired (#1920), then
               // what it is being called.
               ...piece.sides.map((side) => ({
                 key: `${side.side}:${side.photoId}`,
-                label: `Tile ${piece.position + 1} — ${side.side}`,
+                label: `${tileTitle(piece, spansCards)} — ${side.side}`,
                 src: photoFullUrl(collectionId, side.photoId),
               })),
               {
@@ -1919,8 +1923,8 @@ export function IssueRunDialog({
                   }}
                 >
                   <span>
-                    <strong>#{activeIndex + 1}</strong> of {inRun.length} · tile{" "}
-                    {active.position + 1}
+                    <strong>#{activeIndex + 1}</strong> of {inRun.length} ·{" "}
+                    {tileName(active, spansCards)}
                   </span>
                   <span style={{ flex: 1 }} />
                   <DialogSecondaryButton
@@ -2484,7 +2488,7 @@ export function IssueRunDialog({
                                 : null
                             }
                             thumbSrc={thumb}
-                            label={`Tile ${piece.position + 1}${back ? " — front; a press shows its back too" : ""}`}
+                            label={`${tileTitle(piece, spansCards)}${back ? " — front; a press shows its back too" : ""}`}
                             empty="No picture"
                             onOpen={() => setViewingId(a.tileId)}
                           />
@@ -2622,7 +2626,7 @@ export function IssueRunDialog({
                             whiteSpace: "nowrap",
                           }}
                         >
-                          tile {piece.position + 1}
+                          {tileName(piece, spansCards)}
                         </span>
                         {/* The condition and certificate in the colours the collector knows them by on
                             every list (#728), so a run of mixed conditions (#1550) reads down the
@@ -2963,7 +2967,8 @@ export function IssueRunDialog({
                         onClick={() => putBack(p.tileId)}
                         disabled={isPending}
                       >
-                        <Icon name="restore" size="sm" /> Tile {p.position + 1}
+                        <Icon name="restore" size="sm" />{" "}
+                        {tileTitle(p, spansCards)}
                       </DialogSecondaryButton>
                     ))}
                 </div>
@@ -3053,7 +3058,7 @@ export function IssueRunDialog({
                   {/* What the AI read on the tile in hand (#3411): its first row and why. */}
                   {active.ai && active.ai.length > 0 && (
                     <RunTileAiLine
-                      tileNumber={active.position + 1}
+                      tile={tileName(active, spansCards)}
                       picks={active.ai}
                       labelOf={labelOf}
                     />

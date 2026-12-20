@@ -1939,7 +1939,9 @@ anywhere on the card. Press **Work through N tiles**, then **As the stamps of a 
 the right of the dialog's footer, directly before **Identify N tiles as one stamp**, since the two are
 the two answers to *what are these tiles*. A single tile has no such button. When the AI has read the card, its
 line may already show **✦ N sets on this card**: that band ticks a set's tiles and opens the run on
-its checklist for you ([AI suggestions](ai-suggestions.md), *Sets on this card*).
+its checklist for you ([AI suggestions](ai-suggestions.md), *Sets on this card*), and with more than
+one card the *Card scans* header's **✦ N sets in all scans** lists the sets of every card, a set split
+over two cards as one (*Sets over several cards*).
 
 **A run is built on a checklist, not on an issue.** An issue often has several checklists —
 imperforate and perforated stamps collected separately, say — and each is identified separately too.

@@ -149,8 +149,18 @@ import {
 } from "../identify/tile-identify-dialog";
 import type { IdentifiedPiece } from "../shared/tile-zoom-view";
 import type { TileRunChecklist } from "../identify/tile-identify-chain";
-import { AiSetsBand, AiSetsChip, aiGroupsOf, type AiGroupTarget } from "./ai-sets-band";
-import { aiGroupsChipText } from "@/lib/ai-suggestions/run-groups";
+import {
+  AiSetsBand,
+  AiSetsChip,
+  aiGroupTilesOf,
+  aiOrderGroupsOf,
+  type AiGroupTarget,
+} from "./ai-sets-band";
+import {
+  aiGroupsChipText,
+  aiGroupsOnCard,
+  type AiRunGroups,
+} from "@/lib/ai-suggestions/run-groups";
 import { useInvalidateLotCopies } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/use-lot-copies-query";
 import { useFollowAiReads, useInvalidateScans, useScans } from "../shared/use-scans-query";
 import { followedTileIds } from "@/lib/ai-suggestions/follow-reads";
@@ -667,6 +677,22 @@ export function ScansCard({
    */
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const allTiles = batches.flatMap((b) => b.tiles);
+  /**
+   * **The sets the AI's reads make, over every card of the order** (#3418): one grouping of all the
+   * waiting tiles, so a set split over two cards of a parcel is one group. Each card's band shows
+   * the groups that touch it (#3412); the band at the top of the section shows them all, when more
+   * than one card has tiles to group. Worked out from the shortlists already here — nothing is asked
+   * of the AI.
+   */
+  const orderAiGroups = aiOrderGroupsOf(batches);
+  const tileCard = new Map(batches.flatMap((b) => b.tiles.map((t) => [t.id, b.batchNo] as const)));
+  const aiCardCount = batches.filter((b) => aiGroupTilesOf(b.tiles).length > 0).length;
+  const allSetsText =
+    aiCardCount > 1 ? aiGroupsChipText(orderAiGroups.groups, "all") : null;
+  const [allSetsOpen, setAllSetsOpen] = useState(false);
+  /** The tiles of the band row under the pointer — outlined on every card they are on. */
+  const [aiHovered, setAiHovered] = useState<ReadonlySet<string> | null>(null);
+  const hoverAi = (ids: readonly string[] | null) => setAiHovered(ids ? new Set(ids) : null);
   const live = pruneSelection(selected, allTiles);
   if (live.size !== selected.size) setSelected(live);
   /** Every ticked tile, chip or no chip — the figure the bar counts *from*, and nothing else. */
@@ -780,6 +806,7 @@ export function ScansCard({
       sides: tileSideViews(tile, { front: batch?.front ?? null, back: batch?.back ?? null }),
       // The dialog opens on the side the strip shows it on (#2350) — its front, when it has no back.
       side: batch ? stripPicture(tile, cardSide(stripSides, batch.batchNo)).shown : undefined,
+      card: batch?.batchNo,
     };
   };
 
@@ -1490,6 +1517,21 @@ export function ScansCard({
             {unreviewedCutCount === 1 ? "cut" : "cuts"} not reviewed
           </FilterChip>
         )}
+        {/* **Sets in all scans** (#3418): the AI's sets over every card of the order, a set split
+            over two cards one row. Only with more than one card to group — on one card it is that
+            card's own band. Opening it opens the section. */}
+        {allSetsText && !reachesFinishedBatches(filter) && (
+          <AiSetsChip
+            text={allSetsText}
+            open={open && allSetsOpen}
+            onToggle={() => {
+              const next = !(open && allSetsOpen);
+              setAllSetsOpen(next);
+              if (next) setOpen(true);
+              setAiHovered(null);
+            }}
+          />
+        )}
         <span style={{ flex: 1 }} />
         {/* **Marks** (#3004) — every card's strip narrowed to the tiles still to be marked, or to
             the marked ones, while a card's condition is being marked. On the line, beside *View*, because it is used
@@ -1733,6 +1775,19 @@ export function ScansCard({
           and the only way left to untick them. A bar that vanished would leave a selection nothing
           on screen could reach, coming back later with nothing to explain it (#1021 settled the
           same question one list over). */}
+      {allSetsOpen && allSetsText && !reachesFinishedBatches(filter) && (
+        <AiSetsBand
+          collectionId={collectionId}
+          scope={{ kind: "all", cards: aiCardCount }}
+          tiles={allTiles}
+          cardOf={tileCard}
+          grouped={orderAiGroups}
+          busy={pending || detecting}
+          onIdentify={canIdentify ? identifyAiGroup : null}
+          onHover={hoverAi}
+        />
+      )}
+
       {tickedTiles.length > 0 && !reachesFinishedBatches(filter) && (
         <TileSelectionBar
           collectionId={collectionId}
@@ -1826,6 +1881,11 @@ export function ScansCard({
           onSuggestWaiting={suggestWaiting}
           onSuggestWaitingNoHurry={suggestWaitingNoHurry}
           onIdentifyAiGroup={canIdentify ? identifyAiGroup : null}
+          orderAiGroups={orderAiGroups}
+          orderTiles={allTiles}
+          tileCard={tileCard}
+          aiHovered={aiHovered}
+          onAiHover={hoverAi}
           onSetKind={(kind) => changeKind(batch, kind)}
           onPair={pair}
           onMark={markTiles}
@@ -2695,6 +2755,11 @@ function BatchSection({
   onSuggestWaiting,
   onSuggestWaitingNoHurry,
   onIdentifyAiGroup,
+  orderAiGroups,
+  orderTiles,
+  tileCard,
+  aiHovered,
+  onAiHover,
   onSetKind,
   onPair,
   onMark,
@@ -2771,6 +2836,15 @@ function BatchSection({
   /** Open a group of the card's AI band (#3412) — null where nothing can be identified (no open
    * lot), and the band then only shows the groups. */
   onIdentifyAiGroup: ((tileIds: string[], target: AiGroupTarget) => void) | null;
+  /** The AI's groups over every card of the order (#3418) — this card's band shows those that touch
+   * it, a set that continues on another card included, whole. */
+  orderAiGroups: AiRunGroups;
+  /** Every tile of the order, for the thumbnails of a group's other cards. */
+  orderTiles: readonly ScanTileData[];
+  tileCard: ReadonlyMap<string, number>;
+  /** The tiles of the band row under the pointer, on any card — outlined here (#3412, #3418). */
+  aiHovered: ReadonlySet<string> | null;
+  onAiHover: (tileIds: readonly string[] | null) => void;
   /** Say what kind of card this is (#1195). On a batch already cut, the parent confirms and re-cuts;
    * this only reports the press. */
   onSetKind: (kind: SheetKind) => void;
@@ -2851,11 +2925,14 @@ function BatchSection({
   const aiWaitingIds = aiOn ? aiTiles.filter((t) => waitsForAi(t.strip)).map((t) => t.id) : [];
   // **The sets the reads make** (#3412): the card's waiting tiles grouped by the issue of their
   // first AI row — worked out from the shortlists already here, nothing asked of the AI.
-  const aiGroups = aiGroupsOf(batch.tiles);
+  // Since #3418 the grouping is the order's, so a set that continues on another card is one group.
+  const aiGroups = aiGroupsOnCard(
+    orderAiGroups,
+    batch.batchNo,
+    aiGroupTilesOf(batch.tiles, batch.batchNo),
+  );
   const aiSetsText = aiGroupsChipText(aiGroups.groups);
   const [aiSetsOpen, setAiSetsOpen] = useState(false);
-  /** The band row under the pointer: its tiles are outlined on the grid. */
-  const [aiHovered, setAiHovered] = useState<ReadonlySet<string> | null>(null);
 
   const editorSheet = (sheet: ScanSheetData): ScanCutEditorSheet =>
     editorSheetOf(batch, sheet);
@@ -3005,7 +3082,7 @@ function BatchSection({
             open={aiSetsOpen}
             onToggle={() => {
               setAiSetsOpen((v) => !v);
-              setAiHovered(null);
+              onAiHover(null);
             }}
           />
         )}
@@ -3261,11 +3338,13 @@ function BatchSection({
       {open && aiSetsOpen && aiSetsText && !reachesFinishedBatches(filter) && (
         <AiSetsBand
           collectionId={collectionId}
-          tiles={batch.tiles}
+          scope={{ kind: "card", card: batch.batchNo }}
+          tiles={orderTiles}
+          cardOf={tileCard}
           grouped={aiGroups}
           busy={busy}
           onIdentify={onIdentifyAiGroup}
-          onHover={(ids) => setAiHovered(ids ? new Set(ids) : null)}
+          onHover={onAiHover}
         />
       )}
 

@@ -15,7 +15,9 @@ import type { AiLikelihood } from "./tile-ai";
 /** A waiting tile as the band reads it: its place on the card and its read's first row. */
 export interface AiGroupTile {
   tileId: string;
-  /** Card order (`ScanTile.position`). */
+  /** The card it is on — its batch number, in card order (#3418). Absent reads as one card. */
+  card?: number;
+  /** Its place on that card (`ScanTile.position`). */
   position: number;
   /** The read's first row, or null for a tile with no answer — not read, still reading, none
    * fits, failed. */
@@ -27,11 +29,19 @@ export interface AiGroupTile {
   } | null;
 }
 
+/** How many of a group's tiles sit on one card (#3418). */
+export interface AiGroupCard {
+  card: number;
+  tiles: number;
+}
+
 export interface AiSetGroup {
   kind: "set";
   issueId: string;
-  /** In card order. */
+  /** In card order: card by card, each card's tiles by their place. */
   tileIds: string[];
+  /** The cards its tiles are on, in card order (#3418). */
+  cards: AiGroupCard[];
   /** The distinct stamps the tiles' first rows name, in card order. */
   stampIds: string[];
   /** How many of the tiles the AI put on their stamp as *most likely*. */
@@ -43,6 +53,7 @@ export interface AiOneStampGroup {
   stampId: string;
   label: string;
   tileIds: string[];
+  cards: AiGroupCard[];
   mostLikely: number;
 }
 
@@ -57,9 +68,29 @@ export interface AiRunGroups {
   unanswered: number;
 }
 
-/** The card's waiting tiles, grouped by their reads' first rows. */
+/** Card order across an order's cards (#3418): card by card, then by place on the card. */
+function cardOrder(a: AiGroupTile, b: AiGroupTile): number {
+  return (a.card ?? 0) - (b.card ?? 0) || a.position - b.position;
+}
+
+/** The cards a group's tiles are on, and how many on each, in card order. */
+function cardsOf(bucket: readonly AiGroupTile[]): AiGroupCard[] {
+  const cards: AiGroupCard[] = [];
+  for (const t of bucket) {
+    const card = t.card ?? 0;
+    const last = cards[cards.length - 1];
+    if (last && last.card === card) last.tiles++;
+    else cards.push({ card, tiles: 1 });
+  }
+  return cards;
+}
+
+/**
+ * The waiting tiles, grouped by their reads' first rows — of one card (#3412) or, since #3418, of
+ * **every card of an order** at once, so a set that runs over two cards of a parcel is one group.
+ */
 export function aiRunGroups(tiles: readonly AiGroupTile[]): AiRunGroups {
-  const ordered = [...tiles].sort((a, b) => a.position - b.position);
+  const ordered = [...tiles].sort(cardOrder);
   const buckets = new Map<string, AiGroupTile[]>();
   let unanswered = 0;
   for (const t of ordered) {
@@ -73,7 +104,7 @@ export function aiRunGroups(tiles: readonly AiGroupTile[]): AiRunGroups {
     if (bucket) bucket.push(t);
     else buckets.set(key, [t]);
   }
-  const groups: { at: number; group: AiRunGroup }[] = [];
+  const groups: { at: AiGroupTile; group: AiRunGroup }[] = [];
   const alone: string[] = [];
   for (const bucket of buckets.values()) {
     if (bucket.length < 2) {
@@ -84,18 +115,55 @@ export function aiRunGroups(tiles: readonly AiGroupTile[]): AiRunGroups {
     const tileIds = bucket.map((t) => t.tileId);
     const mostLikely = bucket.filter((t) => t.first!.likelihood === "most_likely").length;
     const first = bucket[0].first!;
+    const cards = cardsOf(bucket);
     groups.push({
-      at: bucket[0].position,
+      at: bucket[0],
       group:
         stampIds.length >= 2 && first.issueId
-          ? { kind: "set", issueId: first.issueId, tileIds, stampIds, mostLikely }
-          : { kind: "one-stamp", stampId: first.stampId, label: first.label, tileIds, mostLikely },
+          ? { kind: "set", issueId: first.issueId, tileIds, cards, stampIds, mostLikely }
+          : {
+              kind: "one-stamp",
+              stampId: first.stampId,
+              label: first.label,
+              tileIds,
+              cards,
+              mostLikely,
+            },
     });
   }
-  groups.sort((a, b) => a.at - b.at);
-  const positionOf = new Map(ordered.map((t) => [t.tileId, t.position]));
-  alone.sort((a, b) => positionOf.get(a)! - positionOf.get(b)!);
+  groups.sort((a, b) => cardOrder(a.at, b.at));
+  const tileOf = new Map(ordered.map((t) => [t.tileId, t]));
+  alone.sort((a, b) => cardOrder(tileOf.get(a)!, tileOf.get(b)!));
   return { groups: groups.map((g) => g.group), alone, unanswered };
+}
+
+/**
+ * What one card's band shows of an order's groups (#3418): the groups with a tile on this card —
+ * a set that continues on another card included, whole — the tiles on their own that sit here, and
+ * this card's tiles without an answer.
+ */
+export function aiGroupsOnCard(
+  all: AiRunGroups,
+  card: number,
+  cardTiles: readonly AiGroupTile[]
+): AiRunGroups {
+  const here = new Set(cardTiles.map((t) => t.tileId));
+  return {
+    groups: all.groups.filter((g) => g.cards.some((c) => c.card === card)),
+    alone: all.alone.filter((id) => here.has(id)),
+    unanswered: cardTiles.filter((t) => !t.first).length,
+  };
+}
+
+/** The cards a group runs over beside `card`, in card order (#3418) — what *continues on…* names. */
+export function aiGroupOtherCards(group: Pick<AiRunGroup, "cards">, card: number): AiGroupCard[] {
+  return group.cards.filter((c) => c.card !== card);
+}
+
+/** The words for a group's cards on the band of all scans (#3418): *Batch 1 · 7 · Batch 2 · 5*. */
+export function aiGroupCardsText(group: Pick<AiRunGroup, "cards">): string {
+  if (group.cards.length === 1) return `Batch ${group.cards[0].card}`;
+  return group.cards.map((c) => `Batch ${c.card} · ${c.tiles}`).join(" · ");
 }
 
 /** One checklist of a set's issue, as the band offers it. */
@@ -132,13 +200,18 @@ export function aiSetChecklists(
   return { options, chosenId: best?.id ?? null };
 }
 
-/** What the band's chip says (#3412), or null when the card makes no group. */
-export function aiGroupsChipText(groups: readonly AiRunGroup[]): string | null {
+/** What the band's chip says (#3412), or null when the card makes no group — *on this card*, or
+ * *in all scans* for the order's band (#3418). */
+export function aiGroupsChipText(
+  groups: readonly AiRunGroup[],
+  where: "card" | "all" = "card"
+): string | null {
   const sets = groups.filter((g) => g.kind === "set").length;
   const same = groups.length - sets;
+  const place = where === "all" ? "in all scans" : "on this card";
   if (groups.length === 0) return null;
-  if (sets === 0) return `${same} same-stamp ${same === 1 ? "group" : "groups"} on this card`;
-  return `${sets} ${sets === 1 ? "set" : "sets"} on this card`;
+  if (sets === 0) return `${same} same-stamp ${same === 1 ? "group" : "groups"} ${place}`;
+  return `${sets} ${sets === 1 ? "set" : "sets"} ${place}`;
 }
 
 /** A set row's count: *12 tiles → 12 of 12 stamps, each once*. */

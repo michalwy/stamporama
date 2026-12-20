@@ -229,6 +229,7 @@ export function identifiedPieceOf(t: SelectedTile): IdentifiedPiece {
     sides: t.sides,
     side: t.side,
     position: t.tile.position,
+    card: t.card ?? null,
     // The mark seeds the identification (#1550) only while the tile is still to be identified —
     // identifying a consumed one again opens on what its copy is.
     mark: isSelectableTile(t.tile) ? t.tile.mark : null,
@@ -250,6 +251,8 @@ export interface SelectedTile {
   sides: TileSideView[];
   /** The side the strip shows it on (#2350) — the viewer opens on it. */
   side?: TileSideView["side"];
+  /** The card it is on — its batch number (#3418). */
+  card?: number;
 }
 
 interface Props {

@@ -182,6 +182,29 @@ tiles are outlined on the card.
 The band reads only what the tiles already carry: nothing is sent to the AI and nothing costs
 anything. Without an open lot it shows the sets but not the buttons.
 
+### Sets over several cards
+
+A set does not always fit on one card: half of *Protected Amphibians and Reptiles* can end a card and
+the rest start the next. The sets are worked out over **every card of the order at once**, so such a
+set is one row, not two halves:
+
+- **Sets in all scans.** When more than one card of the order has tiles to group, the *Card scans*
+  header shows **✦ N sets in all scans**. Press it for a band at the top of the section with every
+  set of the order, card by card. A row names the cards its tiles are on (*Batch 1*, or *Batch 1 · 7
+  · Batch 2 · 5*), a set on more than one card carries an amber **2 cards** mark, and its thumbnails
+  are split by card. Point at a row and its tiles are outlined on every card.
+- **On each card.** The card's own band shows the sets that have tiles on it. A set that continues
+  on another card says **continues on Batch 2**, shows this card's tiles and then *+5 on Batch 2*,
+  and its button is **Identify all 12 as the set…**. A tile that would be alone on its card joins
+  its issue's tiles on the other cards; *on its own* means the only tile of its issue in all the
+  order's scans.
+- **The run.** *Identify as the set…* ticks all the set's tiles, card by card, and opens the run as
+  above. When the tiles come from more than one card, each row names its card — *Batch 2 · tile 3* —
+  since tile numbers start again on every card.
+
+Only the waiting tiles of this order count; other orders' scans never join a set, because the copies
+are created in this order's lots.
+
 ### Tiles you tick yourself
 
 Ticking tiles and pressing **As the stamps of a checklist…** works as always. When the AI has read
