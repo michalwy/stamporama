@@ -192,6 +192,13 @@ look like (*the rest: tile 24 like Fi 1189pp — The Poisoned Well*). **Its stam
 tile already placed. Pick any other checklist below and the run starts as it otherwise would. The
 line appears only when at least two ticked tiles agree on an issue.
 
+You do not have to press *As the stamps of a checklist…* to see it. When the ticked tiles' first
+suggestions are **different stamps of one issue**, the *N tiles selected* window says so at the top
+of its right column — **✦ 12 of 12 ticked tiles look like Protected Amphibians and Reptiles (1963) —
+12 different stamps, a set rather than one stamp** — and **Identify as the set… (checklist)** opens
+the run straight away, placed by the AI. When the suggestions agree on one stamp the window stays as
+it was, since identifying the tiles as one stamp is then the right answer.
+
 ### In the run
 
 However you reach it, a run on a checklist starts with each tile on the stamp the AI put first for it

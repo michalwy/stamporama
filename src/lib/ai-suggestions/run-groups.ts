@@ -193,3 +193,9 @@ export function aiTickedHint(tiles: readonly AiGroupTile[]): AiTickedHint | null
       .map((t) => ({ position: t.position, label: t.first?.label ?? null })),
   };
 }
+
+/** Whether the agreeing reads make a **set** (#3420): two or more different stamps of the issue, not
+ * one stamp read on several tiles — which the ticked tiles' dialog identifies as it stands. */
+export function aiTickedIsSet(hint: Pick<AiTickedHint, "stampIds">): boolean {
+  return hint.stampIds.length >= 2;
+}
