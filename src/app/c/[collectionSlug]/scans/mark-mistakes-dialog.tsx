@@ -125,11 +125,11 @@ function MistakeRow({
       style={{
         display: "flex",
         gap: "0.75rem",
-        alignItems: "center",
+        alignItems: "flex-start",
         border: "1px solid var(--color-border)",
         borderLeft: `4px solid ${tone.border}`,
         borderRadius: "0.375rem",
-        padding: "0.4rem 0.6rem",
+        padding: "0.6rem 0.75rem",
         background: tone.soft,
       }}
     >
@@ -138,32 +138,39 @@ function MistakeRow({
         <img
           src={`/api/collections/${collectionId}/photos/${tile.frontPhotoId}/thumb`}
           alt={`Tile ${tile.position + 1}`}
-          style={{ height: "3.5rem", width: "auto", borderRadius: "0.125rem", flexShrink: 0 }}
+          style={{ height: "4.5rem", width: "auto", borderRadius: "0.125rem", flexShrink: 0 }}
         />
       )}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 600, fontSize: "0.8125rem" }}>
-          {card ? `${card} · ` : ""}Tile {tile.position + 1} · marked {check.condition.abbreviation}
-        </div>
-        {sentences.map((s) => (
-          <div key={s} style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
-            {s}
+      {/* Text first, its answers on their own line beneath it (#3431): beside the text, the
+          buttons squeezed it to a word per line and ran out of the dialog. */}
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+        <div>
+          <div style={{ fontWeight: 600, fontSize: "0.8125rem" }}>
+            {card ? `${card} · ` : ""}Tile {tile.position + 1} · marked {check.condition.abbreviation}
           </div>
-        ))}
-        {notes.length > 0 && (
-          <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{notes.join(" ")}</div>
-        )}
-      </div>
-      <div style={{ display: "flex", gap: "0.375rem", flexWrap: "wrap", justifyContent: "flex-end", flexShrink: 0 }}>
-        {check.fits.slice(0, 3).map((c) => (
-          <DialogSecondaryButton key={c.id} disabled={busy} onClick={() => onChange(c.id)}>
-            Change to {c.abbreviation}
+          {sentences.map((s) => (
+            <div key={s} style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)" }}>
+              {s}
+            </div>
+          ))}
+          {notes.length > 0 && (
+            <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)", marginTop: "0.125rem" }}>
+              {notes.join(" ")}
+            </div>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
+          {check.fits.slice(0, 3).map((c) => (
+            <DialogSecondaryButton key={c.id} disabled={busy} onClick={() => onChange(c.id)}>
+              Change to {c.abbreviation}
+            </DialogSecondaryButton>
+          ))}
+          <DialogSecondaryButton disabled={busy} onClick={onKeep}>
+            Mark is right
           </DialogSecondaryButton>
-        ))}
-        <DialogSecondaryButton disabled={busy} onClick={onKeep}>
-          Mark is right
-        </DialogSecondaryButton>
-        <DialogSecondaryButton onClick={onShow}>Show</DialogSecondaryButton>
+          <span style={{ flex: 1 }} />
+          <DialogSecondaryButton onClick={onShow}>Show</DialogSecondaryButton>
+        </div>
       </div>
     </div>
   );
