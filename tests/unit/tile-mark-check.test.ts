@@ -20,6 +20,7 @@ import {
   withMarkChecks,
   type CheckableCondition,
   type MarkCheckSettings,
+  type MarkCheckedTile,
   type TileConditionCheck,
 } from "../../src/lib/tile-mark-check";
 import {
@@ -130,8 +131,8 @@ describe("tileMarkCheck", () => {
 
 describe("withMarkChecks and the counts", () => {
   it("attaches the check, marks red tiles as mistakes and leaves untouched batches as they were", () => {
-    const red = { id: "a", state: "unidentified", mark: { conditionId: "mnh" }, conditionCheck: check(postmarked) };
-    const fine = { id: "b", state: "unidentified", mark: { conditionId: "u" }, conditionCheck: check(postmarked) };
+    const red: MarkCheckedTile = { state: "unidentified", mark: { conditionId: "mnh" }, conditionCheck: check(postmarked) };
+    const fine: MarkCheckedTile = { state: "unidentified", mark: { conditionId: "u" }, conditionCheck: check(postmarked) };
     const quiet = { tiles: [fine] };
     const out = withMarkChecks([{ tiles: [red, fine] }, quiet], conditions, SETTINGS);
     assert.equal(out[0].tiles[0].markMistake, true);
