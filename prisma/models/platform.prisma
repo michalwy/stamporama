@@ -35,29 +35,10 @@ model User {
   @@map("user")
 }
 
-// One locally held copy of a **remote** storage object (#591), and the `used` a least-recently-used
-// cache needs somewhere to record.
-//
-// Emphatically not `ScanUpload`'s neighbour in kind, however alike two tables of local bytes look:
-// a chunk (#590) was never remote and has an explicit lifecycle, while every row here is a copy of
-// something that still exists in the bucket and can be thrown away at any moment without losing
-// anything. Nothing may merge the two on the strength of both being local bytes.
-//
-// **A table rather than filesystem metadata**, because there is no filesystem metadata to use:
-// `atime` is off on most modern mounts (`relatime`, `noatime`) and `mtime` records writing, not
-// use. A row touched per access is affordable precisely because only *work* populates the cache
-// and never delivery (see `StorageAccess`), so accesses are few and large — it would not be if
-// every thumbnail served counted. It also means the cache **survives a restart**, without which
-// the first detection after a deploy fetches back the 200 MB this exists to stop.
-//
-// **The row and the file may drift, and neither trusts the other.** A row whose file is gone is a
-// *miss*, not an error; a file with no row is garbage the eviction pass collects. A cache that
-// throws when its own bookkeeping is stale is worse than no cache, because every caller then has
-// to handle a failure that has nothing to do with what it asked for.
-//
-// `key` is the backend-agnostic storage key, which is already collection-scoped (ADR-0011) — so
-// *clear this collection's entries* is a delete by prefix and the cache needs no partitioning to
-// be clearable per collection, while its cap stays one number for the instance.
+// **Not used since #3456**: nothing reads or writes this table. It was the index of the local cache of
+// remote storage objects (#591), which is now read from the cache's own directory, so that each
+// process describes only the files it has (ADR-0094 §11, `src/lib/storage/cache-directory.ts`). It
+// stays because dropping it is a destructive migration, which waits for the owner's decision.
 model StorageCacheEntry {
   /** Which binding the original lives on. Part of the identity because the same key names a
    * different object on a different backend, and because the cache is only ever in front of a

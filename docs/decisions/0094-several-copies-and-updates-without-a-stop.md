@@ -176,7 +176,7 @@ restart. The files survive a restart too. The index is therefore read from the d
 last use are properties of the files, and the cache sets the time of last use itself instead of
 relying on the file system to do it. Each process keeps, bounds and sweeps its own directory. The
 table `storage_cache_entry` stays, unused; dropping it is a destructive migration and waits for the
-owner's decision.
+owner's decision. Implemented in #3456.
 
 ### 12. Configuration from the environment, two writable places
 
