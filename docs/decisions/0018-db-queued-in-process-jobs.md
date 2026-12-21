@@ -2,7 +2,10 @@
 
 ## Status
 
-Accepted
+Accepted. ADR-0094 (#3442) amends it: background work runs in the one process that holds a lease
+(decisions 2 and 3), interrupted jobs are requeued when a process gains that lease instead of at
+every start, and a separate worker becomes possible (decision 6). Until its issues land, what is
+written here, the single instance included, describes the code.
 
 ## Context
 
