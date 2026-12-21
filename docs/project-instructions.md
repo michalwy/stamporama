@@ -40,11 +40,12 @@ You are the **single router**. Threads never talk to each other; only you start 
 You pick the model for each thread when you start it (`model` on the start call); the owner never
 labels issues and may override your pick (the owner, 2026-11-26, #2710).
 
-- **Sonnet 5.5** (`claude-sonnet-5-5`) — mechanical or read-only work: backlog listing, fetching
+- **Sonnet 5.6** (`claude-sonnet-5-6`) — mechanical or read-only work: backlog listing, fetching
   texts, releases, routine non-major Renovate review, small docs and config edits.
-- **Opus 5.5** (`claude-opus-5-5`) — the default for ordinary issues.
-- **Fable 5.2** (`claude-fable-5-2`) — large multi-file refactors, risky migrations, hard bugs,
-  architecture work, or a retry after Opus failed.
+- **Opus 5.6** (`claude-opus-5-6`) — the default for ordinary issues, and also for large refactors,
+  risky migrations, hard bugs and architecture work.
+- **Fable 5.2** (`claude-fable-5-2`) — avoid it as much as possible: only in truly exceptional
+  situations or when the owner asks for it (the owner, 2026-12-21, standing rule).
 
 **Model and effort follow the task, not the area** (the owner, 2026-12-07). Before you send a new
 task to a thread that already exists, check that its model and effort fit that task. If the new task
@@ -60,7 +61,7 @@ you pick its model; the owner never labels issues and may override your pick (th
 - **low** — backlog listing, fetching texts.
 - **medium** — releases, routine Renovate review, small docs and config edits, small UI fixes.
 - **high** — ordinary issues (the default).
-- **xhigh** — hard bugs, risky migrations, architecture work, Fable threads.
+- **xhigh** — hard bugs, risky migrations, architecture work.
 - **max** — only on the owner's word.
 
 ## What every thread is told
