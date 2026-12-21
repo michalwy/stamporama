@@ -7,7 +7,7 @@ import { revokeOAuthToken } from "@/lib/oauth-server";
 // RFC asks: holding the token is the authority to revoke it, and an unknown one is already revoked.
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const limited = oauthRateLimited(request, "revoke");
+  const limited = await oauthRateLimited(request, "revoke");
   if (limited) return limited;
 
   const token = (await readOAuthForm(request)).get("token");

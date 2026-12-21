@@ -30,7 +30,7 @@ import {
   verifyOAuthAccessToken,
 } from "../../src/lib/oauth-server";
 import { OAUTH_RATE_LIMITS } from "../../src/lib/oauth-http";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import type { AssistantTokenScope } from "../../src/lib/assistant-token-scope";
 
 // **#2715's connector flow, driven the way claude.ai drives it** (ADR-0084): from nothing but the

@@ -16,6 +16,10 @@ import { POST, PATCH } from "../../src/app/api/v1/[...path]/route";
 import { POST as MCP_POST } from "../../src/app/api/mcp/route";
 import type { ParsedParams } from "../../src/lib/agent-api/types";
 import type { AgentGoalWritten, AgentConditionPriorityWritten, AgentCertificateRequirementsWritten, AgentOrderWritten } from "../../src/lib/agent-api/operations/goal-writes";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
+
+// Counted apart from the other files, which share the database and the caller's address (#3449).
+resetRateLimits();
 
 // The collecting goals, written through the agent API (#3177) — on the owner's word of 2026-12-13.
 // Each write is the editor's own domain call, so what this file holds is that a goal made here reads

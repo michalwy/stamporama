@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { recordShareLinkPageVisit } from "@/lib/share-link-page-visit";
 import {
   readSharedOfferSpecification,
@@ -65,7 +66,7 @@ interface SharePageProps {
 export default async function OfferSpecificationSharePage({ params }: SharePageProps) {
   const { token } = await params;
 
-  const limited = rateLimit(
+  const limited = await rateLimit(
     `offer-spec-share:${clientAddress(await headers())}`,
     SHARE_PAGE_LIMIT,
     SHARE_WINDOW_MS

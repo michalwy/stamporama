@@ -118,6 +118,12 @@ names a header the proxy sets itself, replacing whatever the client sent; Better
 the app takes the **last** entry of `X-Forwarded-For` — what the nearest proxy appended — and never
 the first, which is whatever the client chose to send (`clientAddress`, `src/lib/rate-limit.ts`).
 
+**Rate limits are counted in the database** (#3449; ADR-0094 §9), so several copies of the app count
+together and a restart forgets nothing. The app's own fixed windows are rows of `rate_limit_window`,
+counted by one statement with the database's clock (`src/lib/rate-limit-store.ts`); Better Auth counts
+in `rate_limit`. An address reaches neither table: both keep a digest keyed with `BETTER_AUTH_SECRET`.
+A request that cannot be counted by the app's own limiter is let through, and the failure logged.
+
 ## Docker Image
 
 The `Dockerfile` uses five stages:

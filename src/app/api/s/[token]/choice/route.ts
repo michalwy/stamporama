@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { VISITOR_FALLBACK_MESSAGE, visitorMessage } from "@/lib/visitor-error";
 import { SaleActionBlockedError } from "@/lib/sales/sale-core";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { verifySaleShareToken } from "@/lib/sale-share";
 import { saveBuyerSetChoice } from "@/lib/sale-share-choice";
 
@@ -29,7 +30,7 @@ export async function POST(
 ) {
   const { token } = await params;
 
-  const limited = rateLimit(
+  const limited = await rateLimit(
     `sale-share-choice:${clientAddress(request.headers)}`,
     CHOICE_LIMIT,
     CHOICE_WINDOW_MS

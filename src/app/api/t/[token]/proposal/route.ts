@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { VISITOR_FALLBACK_MESSAGE, visitorMessage } from "@/lib/visitor-error";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { verifyTradeShareToken } from "@/lib/trade-share";
 import { saveTradeCopyProposal } from "@/lib/trade-proposals";
 
@@ -27,7 +28,7 @@ export async function POST(
 ) {
   const { token } = await params;
 
-  const limited = rateLimit(
+  const limited = await rateLimit(
     `trade-share-proposal:${clientAddress(request.headers)}`,
     PROPOSAL_LIMIT,
     PROPOSAL_WINDOW_MS

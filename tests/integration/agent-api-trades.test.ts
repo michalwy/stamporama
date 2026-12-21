@@ -19,6 +19,10 @@ import type {
   AgentTradeRow,
 } from "../../src/lib/agent-api/trade-reads";
 import type { ListResponse } from "../../src/lib/agent-api/list";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
+
+// Counted apart from the other files, which share the database and the caller's address (#3449).
+resetRateLimits();
 
 // **Checklist gaps and trades (#712), driven through the real route with a real token.**
 //

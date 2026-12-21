@@ -25,7 +25,8 @@ import { catalogueExportFile } from "@/lib/agent-api/operations/catalogue-export
 import { importResultFile } from "@/lib/agent-api/operations/imports";
 import { readBoundedBody } from "@/lib/bounded-body";
 import { AGENT_FILE_LINK_LIMIT } from "@/lib/endpoint-rate-limits";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 
 // Where a one-time file link is followed (#3107, #3108).
 //
@@ -59,8 +60,8 @@ function linkRefusal(reason: keyof typeof AGENT_FILE_LINK_REFUSALS): NextRespons
   return refusal(status, message);
 }
 
-function limited(request: NextRequest): NextResponse | null {
-  const counted = rateLimit(
+async function limited(request: NextRequest): Promise<NextResponse | null> {
+  const counted = await rateLimit(
     `agent-file:${clientAddress(request.headers)}`,
     AGENT_FILE_LINK_LIMIT.limit,
     AGENT_FILE_LINK_LIMIT.windowMs
@@ -125,7 +126,7 @@ function fileResponse(chunks: AsyncGenerator<string>, contentType: string, fileN
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ key: string }> }) {
   const { key } = await params;
-  const tooMany = limited(request);
+  const tooMany = await limited(request);
   if (tooMany) return tooMany;
 
   const now = new Date();
@@ -164,7 +165,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
  */
 async function upload(request: NextRequest, { params }: { params: Promise<{ key: string }> }) {
   const { key } = await params;
-  const tooMany = limited(request);
+  const tooMany = await limited(request);
   if (tooMany) return tooMany;
 
   const now = new Date();

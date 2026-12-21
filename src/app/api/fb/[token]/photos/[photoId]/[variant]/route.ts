@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { canServeFacebookPostPreviewPhoto, verifyFacebookPostPreviewToken } from "@/lib/facebook-post-preview";
 import { getPhotoForServing } from "@/lib/photos";
 import { getStorage, toWebStream, variantKey } from "@/lib/storage";
@@ -24,7 +25,7 @@ export async function GET(
 ) {
   const { token, photoId, variant } = await params;
 
-  const limited = rateLimit(`fb-preview-photo:${clientAddress(request.headers)}`, PHOTO_LIMIT, PHOTO_WINDOW_MS);
+  const limited = await rateLimit(`fb-preview-photo:${clientAddress(request.headers)}`, PHOTO_LIMIT, PHOTO_WINDOW_MS);
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many requests" },

@@ -20,6 +20,10 @@ import {
 import { assertAgentApiScope, resolveAgentApiCaller } from "../../src/lib/route-auth";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { mcpChallenge, oauthBaseUrl } from "../../src/lib/oauth-rules";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
+
+// Counted apart from the other files, which share the database and the caller's address (#3449).
+resetRateLimits();
 
 // **#709's endpoint, driven the way a client drives it** (`agent-api.md`).
 //

@@ -13,7 +13,8 @@ import {
 import { operationsForMcpCaller } from "@/lib/agent-api/admin-registry";
 import { MCP_VIEWS } from "@/lib/agent-api/view-registry";
 import { getAppVersion } from "@/lib/version";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
 
 // `POST /api/mcp` (#709) — the remote MCP endpoint, served by the app itself.
@@ -83,7 +84,7 @@ function unauthenticated(request: NextRequest, credentialRefused: boolean): Next
 
 export async function POST(request: NextRequest): Promise<NextResponse | Response> {
   // Before the credential is looked at (#2745): `endpoint-rate-limits.ts` has the figure and why.
-  const limited = rateLimit(`mcp:${clientAddress(request.headers)}`, MCP_LIMIT.limit, MCP_LIMIT.windowMs);
+  const limited = await rateLimit(`mcp:${clientAddress(request.headers)}`, MCP_LIMIT.limit, MCP_LIMIT.windowMs);
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many requests. Wait a moment and try again." },

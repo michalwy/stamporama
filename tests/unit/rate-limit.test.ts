@@ -1,41 +1,44 @@
-import { describe, it, beforeEach } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   CLIENT_IP_HEADER_SETTING,
   clientAddress,
   configuredClientIpHeader,
-  rateLimit,
-  resetRateLimits,
+  rateLimitDigest,
+  rateLimitVerdict,
 } from "../../src/lib/rate-limit";
 
-// The fixed-window limiter behind the one surface reachable without a session (#640).
+// The rules of the fixed-window limiter behind the surfaces reachable without a session (#640). The
+// counting is in the database since #3449: `tests/integration/rate-limit.test.ts`.
 
-describe("rateLimit", () => {
-  beforeEach(resetRateLimits);
-
+describe("rateLimitVerdict", () => {
   it("allows up to the limit and refuses the one after it", () => {
-    for (let i = 0; i < 3; i++) {
-      assert.equal(rateLimit("k", 3, 1000, 0).ok, true, `hit ${i + 1} should pass`);
+    for (let count = 1; count <= 3; count++) {
+      assert.deepEqual(rateLimitVerdict(count, 3, 1000), { ok: true, retryAfter: 0 }, `hit ${count} should pass`);
     }
-    assert.equal(rateLimit("k", 3, 1000, 0).ok, false);
+    assert.equal(rateLimitVerdict(4, 3, 1000).ok, false);
   });
 
   it("reports how long the caller must wait, in whole seconds and never zero", () => {
-    for (let i = 0; i < 3; i++) rateLimit("k", 3, 5000, 0);
-    assert.equal(rateLimit("k", 3, 5000, 4900).retryAfter, 1);
-    assert.equal(rateLimit("k", 3, 5000, 0).retryAfter, 5);
+    assert.equal(rateLimitVerdict(4, 3, 100).retryAfter, 1);
+    assert.equal(rateLimitVerdict(4, 3, 0).retryAfter, 1);
+    assert.equal(rateLimitVerdict(4, 3, 4001).retryAfter, 5);
+    assert.equal(rateLimitVerdict(4, 3, 5000).retryAfter, 5);
+  });
+});
+
+// A key names the client's address, and only its digest is stored (#3449).
+
+describe("rateLimitDigest", () => {
+  it("is the same for the same key and secret, so several copies of the app count together", () => {
+    assert.equal(rateLimitDigest("mcp:198.51.100.9", "s"), rateLimitDigest("mcp:198.51.100.9", "s"));
   });
 
-  it("starts a fresh window once the old one has ended", () => {
-    for (let i = 0; i < 3; i++) rateLimit("k", 3, 1000, 0);
-    assert.equal(rateLimit("k", 3, 1000, 500).ok, false);
-    assert.equal(rateLimit("k", 3, 1000, 1000).ok, true);
-  });
-
-  it("counts each key on its own — one partner reloading must not lock out another", () => {
-    for (let i = 0; i < 3; i++) rateLimit("a", 3, 1000, 0);
-    assert.equal(rateLimit("a", 3, 1000, 0).ok, false);
-    assert.equal(rateLimit("b", 3, 1000, 0).ok, true);
+  it("tells keys apart, and says nothing of what they were", () => {
+    const digest = rateLimitDigest("mcp:198.51.100.9", "s");
+    assert.match(digest, /^[0-9a-f]{64}$/);
+    assert.notEqual(digest, rateLimitDigest("mcp:198.51.100.8", "s"));
+    assert.notEqual(digest, rateLimitDigest("mcp:198.51.100.9", "another"));
   });
 });
 

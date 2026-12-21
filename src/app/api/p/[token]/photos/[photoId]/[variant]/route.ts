@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { canServeProposalSharePhoto, verifyProposalShareToken } from "@/lib/proposal-handout";
 import { getPhotoForServing } from "@/lib/photos";
 import { getStorage, toWebStream, variantKey } from "@/lib/storage";
@@ -25,7 +26,7 @@ export async function GET(
 ) {
   const { token, photoId, variant } = await params;
 
-  const limited = rateLimit(`proposal-photo:${clientAddress(request.headers)}`, PHOTO_LIMIT, PHOTO_WINDOW_MS);
+  const limited = await rateLimit(`proposal-photo:${clientAddress(request.headers)}`, PHOTO_LIMIT, PHOTO_WINDOW_MS);
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many requests" },

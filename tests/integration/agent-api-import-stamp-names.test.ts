@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { IMPORT_MAX_ROWS } from "../../src/lib/agent-api/imports";
 import { PATCH, POST } from "../../src/app/api/v1/[...path]/route";
 import { GET as FILE_GET, PUT as FILE_PUT } from "../../src/app/api/files/[key]/route";

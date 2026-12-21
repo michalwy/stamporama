@@ -2,7 +2,8 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { appBaseUrl } from "./app-url";
 import { oauthBaseUrl } from "./oauth-rules";
-import { clientAddress, rateLimit } from "./rate-limit";
+import { clientAddress } from "./rate-limit";
+import { rateLimit } from "./rate-limit-store";
 
 // What the OAuth routes share and the pure rules cannot hold (#2715): reading the instance's address
 // off a request, the two headers every answer carries, and the rate limit.
@@ -39,11 +40,11 @@ const WINDOW_MS = 10 * 60 * 1000;
 export const OAUTH_RATE_LIMITS = { register: 20, token: 300, revoke: 60 } as const;
 
 /** `null` when the call may go ahead, the `429` to return when it may not. */
-export function oauthRateLimited(
+export async function oauthRateLimited(
   request: NextRequest,
   endpoint: keyof typeof OAUTH_RATE_LIMITS
-): NextResponse | null {
-  const limited = rateLimit(
+): Promise<NextResponse | null> {
+  const limited = await rateLimit(
     `oauth-${endpoint}:${clientAddress(request.headers)}`,
     OAUTH_RATE_LIMITS[endpoint],
     WINDOW_MS

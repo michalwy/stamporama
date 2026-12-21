@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { recordShareLinkPageVisit } from "@/lib/share-link-page-visit";
 import { readSharedProposalDocument, verifyProposalShareToken } from "@/lib/proposal-handout";
 import {
@@ -57,7 +58,7 @@ interface SharePageProps {
 export default async function ProposalSharePage({ params }: SharePageProps) {
   const { token } = await params;
 
-  const limited = rateLimit(`proposal-share:${clientAddress(await headers())}`, SHARE_PAGE_LIMIT, SHARE_WINDOW_MS);
+  const limited = await rateLimit(`proposal-share:${clientAddress(await headers())}`, SHARE_PAGE_LIMIT, SHARE_WINDOW_MS);
   if (!limited.ok) {
     return <Notice message="Too many requests. Please wait a moment and reload the page." />;
   }

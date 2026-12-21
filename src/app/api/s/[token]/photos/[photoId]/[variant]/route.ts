@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { verifySaleShareToken } from "@/lib/sale-share";
 import { canServeSaleSharePhoto } from "@/lib/sale-share-choice";
 import { getPhotoForServing } from "@/lib/photos";
@@ -36,7 +37,7 @@ export async function GET(
 ) {
   const { token, photoId, variant } = await params;
 
-  const limited = rateLimit(
+  const limited = await rateLimit(
     `sale-share-photo:${clientAddress(request.headers)}`,
     PHOTO_LIMIT,
     PHOTO_WINDOW_MS

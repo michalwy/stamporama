@@ -7,7 +7,7 @@ import { createAssistantToken } from "../../src/lib/api-tokens";
 import { AGENT_FILE_LINK_TTL_MS } from "../../src/lib/agent-file-link-rules";
 import { claimAgentFileLink, mintAgentFileLink } from "../../src/lib/agent-file-links";
 import { AGENT_FILE_LINK_LIMIT } from "../../src/lib/endpoint-rate-limits";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { buildOpenApiDocument } from "../../src/lib/agent-api/openapi";
 import { POST } from "../../src/app/api/v1/[...path]/route";

@@ -83,6 +83,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "sign-in-*",
       "storage*",
       "rate-limit",
+      "rate-limit-store",
       "endpoint-rate-limits",
       "slug",
       "zip*",

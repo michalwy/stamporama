@@ -26,7 +26,7 @@ import {
   parseFeedbackSubmission,
 } from "../../src/lib/feedback-rules";
 import { CLOSED_FEEDBACK_PICTURE_DAYS, MAX_FEEDBACK_REQUEST_BYTES } from "../../src/lib/feedback-attachment-rules";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { resetFeedbackNotify } from "../../src/lib/feedback-notify";
 import { deleteAccountAsAdmin } from "../../src/lib/admin";
 import { POST as postFeedback } from "../../src/app/api/feedback/route";

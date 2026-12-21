@@ -5,7 +5,7 @@ import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createAgentImport } from "../../src/lib/agent-imports";
 import { findCatalogDuplicatesForStamp, findCatalogDuplicatesForStamps } from "../../src/lib/duplicate-catalog";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { AGENT_FILE_LINK_TTL_MS } from "../../src/lib/agent-file-link-rules";
 import { IMPORT_ABANDONED_AFTER_MS, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS } from "../../src/lib/agent-api/imports";
 import { applyImportRows } from "../../src/lib/agent-api/operations/imports";

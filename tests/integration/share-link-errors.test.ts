@@ -6,7 +6,7 @@ import { prisma } from "../../src/lib/db";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { createTrade } from "../../src/lib/trades";
 import { createTradeShareToken } from "../../src/lib/trade-share";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { POST as postPicks } from "../../src/app/api/p/[token]/picks/route";
 import { POST as postTradeProposal } from "../../src/app/api/t/[token]/proposal/route";
 
