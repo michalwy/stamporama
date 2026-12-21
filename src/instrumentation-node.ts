@@ -21,9 +21,11 @@ import {
   periodicJob,
   setJobRunRecorder,
   startBackgroundJobs,
+  stopBackgroundJobs,
   type BackgroundJob,
 } from "@/lib/platform/jobs";
 import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
+import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "@/lib/platform/shutdown";
 import { takeEventLoopReading } from "@/lib/platform/event-loop";
 import { EVENT_LOOP_SAMPLE_EVERY_MS, JOB_TIMING_RETENTION_DAYS } from "@/lib/platform/job-timing-rules";
 import { gcStaleUploads } from "@/lib/photos";
@@ -447,5 +449,10 @@ export async function start(): Promise<void> {
 
   // Every run of every job is written down (#3315): the registry times it, this records it.
   setJobRunRecorder(recordJobRun);
+  // A stop gives the jobs in hand a moment and puts the rest back in their queues (#3447). Not under
+  // `next dev`, which stops and starts its server over and over; the requeue at start does it there.
+  if (process.env.NODE_ENV === "production") {
+    stopBeforeExit("SIGTERM", () => stopBackgroundJobs(STOP_JOBS_WITHIN_MS));
+  }
   await startBackgroundJobs(BACKGROUND_JOBS);
 }

@@ -47,6 +47,7 @@ import {
 import { removeFacebookLot } from "../../src/lib/facebook-posts";
 import {
   claimNextOfferPhotoJob,
+  offerPhotoWorker,
   requeueStalledOfferPhotoJobs,
   runOfferPhotoJob,
 } from "../../src/lib/offer-photo-worker";
@@ -580,6 +581,9 @@ describe("a captioned Facebook post (#1841)", () => {
     assert.deepEqual(lot, { kind: "lot", offerId: a });
     assert.equal(await claimNextOfferPhotoJob(only), null, "nothing else waits for this offer");
     assert.deepEqual(await requeueStalledOfferPhotoJobs(only), { offers: 0, lots: 1 });
+    assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
+    // A stopping process puts it back the same way (#3447).
+    await offerPhotoWorker.giveBack(lot!);
     assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
     assert.equal(await runOfferPhotoJob(lot!), undefined);
     const drawn = await readyPhoto(postId, a);

@@ -107,6 +107,10 @@ export const offerPhotoWorker = queueWorker<OfferPhotoJob>({
   async requeueStalled() {
     await requeueStalledOfferPhotoJobs();
   },
+  async giveBack({ kind, offerId }) {
+    if (kind === "lot") await (await groupPosts()).requeueStalledLotPhotos({ offerId });
+    else await requeueStalledOfferPhotoGenerations({ offerId });
+  },
   // Not the function itself: the registry hands a claim how many jobs are in flight, which is not
   // the offer this one narrows to.
   claim: () => claimNextOfferPhotoJob(),

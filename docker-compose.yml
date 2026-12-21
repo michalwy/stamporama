@@ -63,7 +63,9 @@ services:
       STAMPORAMA_RESEND_FROM: ${STAMPORAMA_RESEND_FROM:-}
       STAMPORAMA_VERSION: ${STAMPORAMA_VERSION:-dev}
       STAMPORAMA_BUILD_DATE: ${STAMPORAMA_BUILD_DATE:-}
-    command: sh -c "pnpm exec prisma migrate deploy && pnpm start"
+    # `exec`, so the server itself receives the SIGTERM of a stop and ends cleanly (#3447).
+    command: sh -c "pnpm exec prisma migrate deploy && exec node node_modules/next/dist/bin/next start"
+    stop_grace_period: 30s
     # Persist uploaded photo bytes (#112) written under STAMPORAMA_DATA_DIR (default /data)
     # so they survive container rebuilds, matching the production stack. The hot-reload dev
     # overlay runs with NODE_ENV=development and writes to ./.data on the bind-mounted repo

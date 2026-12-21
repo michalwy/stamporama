@@ -35,6 +35,7 @@ export const scanUploadWorker = queueWorker<string>({
       console.log(`[scan-uploads] requeued ${requeued} scan(s) left mid-preparation by a restart`);
     }
   },
+  giveBack: async (uploadId) => void (await requeueStalledScanUploads({ id: uploadId })),
   claim: () => claimNextScanUpload(),
   /** Never throws: a failing scan is recorded on its row, with the reason the card shows, and said
    * to the job's timing (#3315). */

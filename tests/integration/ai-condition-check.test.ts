@@ -18,7 +18,7 @@ import { commitCut, listScans, resolveTileMarkFlag, setTileMarks, uploadSheet } 
 import type { Box } from "../../src/lib/scan-boxes";
 import { getAiSuggestionStatus, saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { requestConditionChecks } from "../../src/lib/ai-suggestions/requests";
-import { claimNextConditionRead, runConditionRead } from "../../src/lib/ai-suggestions/condition-check";
+import { aiConditionWorker, claimNextConditionRead, runConditionRead } from "../../src/lib/ai-suggestions/condition-check";
 import { enqueueConditionReads } from "../../src/lib/ai-suggestions/queue";
 import { proposeConditionTraits } from "../../src/lib/ai-suggestions/condition-fill";
 import { getStampConditions, saveConditionExpectations } from "../../src/lib/conditions";
@@ -178,6 +178,16 @@ describe("The condition mark check (#3425)", () => {
     assert.equal(tileIds.length, 3);
     const rows = await prisma.scanTileConditionRead.findMany({ where: { collectionId }, select: { tileId: true, status: true } });
     assert.deepEqual(rows.map((r) => r.status).sort(), ["queued", "queued", "queued"]);
+  });
+
+  it("puts back the tile a stopping process had in hand, and no other (#3447)", async () => {
+    const first = (await claimNextConditionRead(new Date(), collectionId))!;
+    const second = (await claimNextConditionRead(new Date(), collectionId))!;
+    await aiConditionWorker.giveBack(first);
+    assert.equal((await readRow(first.tileId))?.status, "queued");
+    assert.equal((await readRow(second.tileId))?.status, "running");
+    await aiConditionWorker.giveBack(second);
+    await prisma.scanTileConditionRead.updateMany({ where: { collectionId }, data: { attempts: 0 } });
   });
 
   it("reads the front with Haiku, and asks Sonnet only when the mark is contradicted outright", async () => {

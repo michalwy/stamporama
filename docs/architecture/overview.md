@@ -19,7 +19,7 @@ The `COMPOSE_FILE` variable in `.env` sets the active file list so operators can
 ```
 ┌─────────────────────────────────┐
 │  app  (Next.js, port 3000)      │
-│  pnpm start (next start)        │
+│  next start                     │
 └──────────────┬──────────────────┘
                │ DATABASE_URL
                ▼
@@ -47,6 +47,24 @@ Production does not run a database container. The operator provides an external 
 There is no updater service: a self-hoster updates with `scripts/update.sh`, by hand or from the
 host's cron or a systemd timer (README, *Updating*). The `autoupdate` profile's Watchtower was
 removed in #2690 because Watchtower is unmaintained (ADR-0083).
+
+### Health and stopping (ADR-0094)
+
+Two addresses say how a process is doing; neither needs a sign-in or says more than its status
+(#3447). `GET /api/health/live` answers `200` while the process does and reads nothing.
+`GET /api/health/ready` answers `200` once the database answers and has every migration this build
+ships, `503` until then (`src/lib/platform/health.ts`); a migration the build does not know does not
+count against it, and file storage is not asked. The compose file's health check uses the ready
+address.
+
+The server is started by `node` directly, as the image's default command and through `exec` in the
+compose files, so it receives the `SIGTERM` of a stop. Next.js then accepts no new connections,
+finishes the requests in hand and exits. The job registry stops beside it
+(`stopBackgroundJobs` in `src/lib/platform/jobs.ts`): nothing new is claimed, what is in hand gets up
+to 20 seconds, and a queue job still running goes back to its queue. `src/lib/platform/shutdown.ts`
+holds the exit until that is done. The compose files allow the container 30 seconds
+(`stop_grace_period`). A killed process does none of this; the requeue at the next start recovers its
+jobs. A compose file that still says `pnpm start` works as before, without the clean stop.
 
 ### Releases and deployment
 
@@ -116,7 +134,7 @@ Only `base` names an image; every other stage derives from it, `runner` included
 deliberately not repeated here — a second copy of it is what let this table go on saying
 `node:22-alpine` through the move to Node 24 (#1058).
 
-The runner stage ships the full `node_modules` (not Next.js standalone output), so `pnpm start` works without re-installing. `pnpm-workspace.yaml` is copied to the runner as a safety net for the build-scripts allowlist.
+The runner stage ships the full `node_modules` (not Next.js standalone output), so the server and the package's scripts run without re-installing. `pnpm-workspace.yaml` is copied to the runner as a safety net for the build-scripts allowlist.
 
 The `STAMPORAMA_VERSION` build argument is baked into the image and exposed at runtime via `process.env.STAMPORAMA_VERSION`. The `getAppVersion()` function in `src/lib/version.ts` reads it.
 
@@ -135,10 +153,10 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 | Context | Command | Notes |
 |---|---|---|
 | Writing a migration | By hand under `prisma/migrations/`, then `pnpm prisma:generate` | Never `prisma migrate dev`, `migrate reset` or `db push` — see `AGENTS.md` (#989) |
-| Docker Compose (any stack) | `prisma migrate deploy` | Runs automatically on container start before `pnpm start`/`pnpm dev` |
+| Docker Compose (any stack) | `prisma migrate deploy` | Runs automatically on container start before `next start`/`next dev` |
 | Integration tests | `pnpm exec prisma migrate deploy` | Applied automatically by `pnpm test:integration` |
 | CI (integration job) | `pnpm exec prisma migrate deploy` | Runs against a fresh service-container DB |
-| Production | Handled automatically on container start | `docker-compose.prod.yml` runs migrate deploy before `pnpm start` |
+| Production | Handled automatically on container start | `docker-compose.prod.yml` runs migrate deploy before the server starts |
 
 **Schema:** a folder (#3305). `prisma/schema.prisma` holds the PostgreSQL datasource and the generator (client output at `src/generated/prisma`); the models live in `prisma/models/<module>.prisma`, one file per module of the module map below — a table in the file of the module that mainly writes it, an enum beside its main user. `prisma.config.ts` points Prisma at `prisma/`, which reads every `.prisma` file under it; migrations stay in `prisma/migrations/`.
 

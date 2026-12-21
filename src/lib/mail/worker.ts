@@ -22,6 +22,7 @@ export const mailWorker = queueWorker<{ id: string; provider: MailProvider }>({
     const requeued = await requeueStalledMail();
     if (requeued > 0) console.log(`[mail] requeued ${requeued} message(s) left mid-send by a restart`);
   },
+  giveBack: async ({ id }) => void (await requeueStalledMail({ id })),
   // Nothing is claimed on an instance with no provider: queued rows wait.
   async claim() {
     const provider = activeMailProvider();
