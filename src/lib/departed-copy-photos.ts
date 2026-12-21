@@ -180,8 +180,14 @@ async function reducePhoto(photo: ReduciblePhoto, now: Date): Promise<number | n
 
   // The row moves to the new bytes in one conditional write: a photo edited, turned or deleted
   // meanwhile is not overwritten, and the new bytes go again instead.
+  // So is one whose files went to another backend, where the new ones are not (#3457).
   const moved = await prisma.photo.updateMany({
-    where: { id: photo.id, storageKey: photo.storageKey, reducedAt: null },
+    where: {
+      id: photo.id,
+      storageBackend: photo.storageBackend,
+      storageKey: photo.storageKey,
+      reducedAt: null,
+    },
     data: {
       storageKey: newPrefix,
       mime: reduced.mime,

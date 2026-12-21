@@ -45,7 +45,17 @@ so there is usually nothing to configure. Only a proxy set *below* that needs an
 Worth setting too: `STAMPORAMA_CLIENT_IP_HEADER`, naming the header your proxy sets to the
 client's address, which the rate limits key on (see `.env.prod.example`).
 
-Alternatively, photos can be stored in **Google Cloud Storage** — the installer asks for the bucket and service-account key and sets it up for you (or configure it by hand via the GCS section of `.env.prod.example`). Photos are served via short-lived signed URLs so bytes bypass the app. Switching is safe at any time — existing filesystem photos keep serving from the volume while new photos write to GCS, and the optional `pnpm photos:migrate:gcs` command moves old photos across so the volume can be retired.
+Alternatively, photos can be stored in **Google Cloud Storage** — the installer asks for the bucket and service-account key and sets it up for you (or configure it by hand via the GCS section of `.env.prod.example`). Photos are served via short-lived signed URLs so bytes bypass the app. Switching is safe at any time — existing files keep serving from the volume while new ones are written to GCS.
+
+To retire the volume, move the old files across. `pnpm photos:migrate:gcs` moves **every kind of file the app stores**, not only photos: photos, card scans, album ornaments and pictures, and the files kept with sales, conversations and feedback reports. The app can keep running meanwhile, and running the command again resumes it.
+
+```bash
+docker compose exec app pnpm photos:migrate:gcs --dry-run   # what would move
+docker compose exec app pnpm photos:migrate:gcs             # copy, check each copy, keep the files on the volume
+docker compose exec app pnpm photos:migrate:gcs --verify    # compare every row with what is stored; changes nothing
+```
+
+`--verify` lists every file that is missing or not of the expected size and ends with an error if there is one; the size of a thumbnail or a preview is not recorded, so for those it checks that the file is there and not empty. Once it reports that everything is there and nothing is on disk, no stored file is left that only the volume has. `--delete-source` deletes each file from the volume as soon as its copy has been checked, for when the disk is short. What the command leaves on the volume can go: photos dropped into a form and not saved yet, the parts of a card scan still being uploaded or waiting to be prepared, and the local cache. Let scans in progress finish first.
 
 The instance can also **send you email** — reminders and reports as features arrive that use it. It
 is optional and off until a provider is chosen: the installer asks, or set it by hand in the mail

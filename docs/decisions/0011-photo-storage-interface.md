@@ -137,9 +137,11 @@ anticipated — no schema change, no caller edits:
   unreachable/misconfigured bucket surfaces in the logs immediately, not on the first upload. The
   probe is non-fatal: a failure is logged loudly but never aborts startup.
 - **Optional migration.** `pnpm photos:migrate:gcs` (`scripts/migrate-photos-to-gcs.ts`) copies
-  each filesystem photo to the bucket, flips its `storageBackend`, and — with `--delete-source` —
-  removes the disk bytes so the `stamporama-data` volume can eventually be retired. Idempotent
-  (selects only rows still on `filesystem`); not required to enable GCS.
+  each stored file from disk to the bucket, checks the copy, flips the row's `storageBackend`, and —
+  with `--delete-source` — removes the disk bytes so the `stamporama-data` volume can eventually be
+  retired. Since #3457 it moves every kind of row that names a backend, not only photos, and
+  `--verify` compares every row with what is stored. Idempotent (selects only rows still on
+  `filesystem`); not required to enable GCS.
 
 ### 8. Large uploads chunk over HTTP; they do not upload straight to storage (#590)
 
