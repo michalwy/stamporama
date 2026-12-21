@@ -185,7 +185,7 @@ The mechanism, its retry rule and its sweep are in `docs/agents/storage-and-jobs
 
 > Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 11 (#3442): the index
 > is read from the cache's own directory instead of a table, so that each process describes only its
-> own files. Not implemented yet.
+> own files. Implemented in #3456; the paragraph on the table below is history.
 
 With GCS selected, the app fetched back bytes it had written seconds earlier. A card scan is
 assembled, written to the bucket, and the very next thing that happens is detection reading it to

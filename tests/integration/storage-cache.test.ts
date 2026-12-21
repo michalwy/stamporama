@@ -1,11 +1,10 @@
 import { describe, it, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { createReadStream, mkdtempSync } from "node:fs";
-import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { prisma } from "../../src/lib/db";
 import {
   CachingStorage,
   cacheRoot,
@@ -14,6 +13,7 @@ import {
   sweepStorageCache,
   withCache,
 } from "../../src/lib/storage/cache";
+import { CacheDirectory } from "../../src/lib/storage/cache-directory";
 import { FilesystemStorage } from "../../src/lib/storage/filesystem";
 import type {
   ResolveResult,
@@ -26,14 +26,14 @@ const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-storage-cache-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
 // The size-bounded local cache in front of a remote backend (#591). Its arithmetic is unit-tested;
-// what needs a database and a real disk is the contract the issue is written against:
+// what needs a real disk is the contract the issue is written against:
 //
 //   - with a remote backend, detection reads a scan the app has just written **without fetching it
 //     back**, and regenerating an offer's collages twice fetches its sources **once**;
 //   - the filesystem backend stores **nothing twice**;
 //   - disk is bounded by the **cap**, not by how much was written in an hour;
 //   - a read that delivers bytes to a client populates nothing;
-//   - row and file may drift, and neither is allowed to turn that into an error.
+//   - the directory is the index (#3456): a file that has gone is a miss and never an error.
 
 /** A stand-in for a remote backend that counts what it is asked for. Every `get` it records is a
  * fetch the cache failed to save, which is the whole measurement here. */
@@ -116,7 +116,7 @@ async function readAll(object: StorageObject): Promise<Buffer> {
   return collect(object.stream);
 }
 
-/** Every file currently held in the cache directory, however the index feels about it. */
+/** Every file currently held in the cache directory. */
 async function cachedFiles(dir = cacheRoot()): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => null);
   if (!entries) return [];
@@ -127,6 +127,12 @@ async function cachedFiles(dir = cacheRoot()): Promise<string[]> {
     else found.push(full);
   }
   return found;
+}
+
+/** The keys of the copies held, read off the directory. */
+async function cachedKeys(): Promise<string[]> {
+  const root = path.join(cacheRoot(), "gcs");
+  return (await cachedFiles()).map((file) => path.relative(root, file)).sort();
 }
 
 const COLLECTION = "col-one";
@@ -145,13 +151,11 @@ describe("local storage cache (#591)", () => {
   });
 
   beforeEach(async () => {
-    await prisma.storageCacheEntry.deleteMany({});
     await rm(cacheRoot(), { recursive: true, force: true });
     process.env.STAMPORAMA_STORAGE_CACHE_MAX_MB = "8";
   });
 
   after(async () => {
-    await prisma.storageCacheEntry.deleteMany({});
     delete process.env.STAMPORAMA_STORAGE_CACHE_MAX_MB;
     await rm(DATA_DIR, { recursive: true, force: true });
   });
@@ -197,7 +201,7 @@ describe("local storage cache (#591)", () => {
     await readAll(await storage.get(key, MIME, "delivery"));
 
     assert.equal(remote.gets, 2);
-    assert.equal(await prisma.storageCacheEntry.count(), 0);
+    assert.equal((await storageCacheUsage()).entries, 0);
     assert.deepEqual(await cachedFiles(), []);
   });
 
@@ -210,16 +214,15 @@ describe("local storage cache (#591)", () => {
 
     // The source is warm because something did real work over it.
     await storage.put(from, bytes, MIME, "work");
-    assert.equal(await prisma.storageCacheEntry.count(), 1);
+    assert.equal((await storageCacheUsage()).entries, 1);
     // And the destination key is stale from an earlier life, which a copy must not let survive.
     await storage.put(to, blob(16 * 1024, 1), MIME, "work");
-    assert.equal(await prisma.storageCacheEntry.count(), 2);
+    assert.equal((await storageCacheUsage()).entries, 2);
 
     await storage.copy(from, to);
 
-    const rows = await prisma.storageCacheEntry.findMany({ select: { key: true } });
     assert.deepEqual(
-      rows.map((r) => r.key),
+      await cachedKeys(),
       [from],
       "the source survives — unlike a move, the object it copies is still there"
     );
@@ -244,7 +247,7 @@ describe("local storage cache (#591)", () => {
 
     const resolved = await storage.resolveUrl(key, MIME);
     assert.equal(resolved.kind, "redirect");
-    assert.equal(await prisma.storageCacheEntry.count(), 0);
+    assert.equal((await storageCacheUsage()).entries, 0);
   });
 
   it("stores nothing twice on the filesystem backend", async () => {
@@ -257,7 +260,7 @@ describe("local storage cache (#591)", () => {
     await filesystem.put(key, blob(2048), MIME, "work");
     await readAll(await filesystem.get(key, MIME, "work"));
 
-    assert.equal(await prisma.storageCacheEntry.count(), 0);
+    assert.equal((await storageCacheUsage()).entries, 0);
     assert.deepEqual(await cachedFiles(), []);
   });
 
@@ -279,14 +282,13 @@ describe("local storage cache (#591)", () => {
       `held ${usage.bytes} B against a ${usage.maxBytes} B cap`
     );
     // And what survived is the most recently used, which is what least-recently-used means.
-    const held = await prisma.storageCacheEntry.findMany({ select: { key: true } });
-    const keys = held.map((row) => row.key);
+    const keys = await cachedKeys();
     assert.ok(keys.includes(`${COLLECTION}/big-11/full.jpg`));
     assert.ok(!keys.includes(`${COLLECTION}/big-0/full.jpg`));
 
-    // The disk agrees with the index: an eviction takes the file, not only the row.
+    // And the figure Settings shows is what the disk holds.
     const files = await cachedFiles();
-    assert.equal(files.length, keys.length);
+    assert.equal(files.length, usage.entries);
   });
 
   it("bounds disk when the populates overlap, not only when they are one at a time", async () => {
@@ -327,55 +329,53 @@ describe("local storage cache (#591)", () => {
     }
     await sweepStorageCache();
 
-    const held = await prisma.storageCacheEntry.findMany({ select: { key: true } });
+    const held = await cachedKeys();
     assert.ok(
-      held.some((row) => row.key === oldest),
+      held.includes(oldest),
       "the touched object must outlive the ones written before the touch"
     );
-    assert.ok(!held.some((row) => row.key === `${COLLECTION}/lru-1/full.jpg`));
+    assert.ok(!held.includes(`${COLLECTION}/lru-1/full.jpg`));
   });
 
-  it("treats a row whose file has gone as a miss, not an error", async () => {
+  it("treats a file that has gone as a miss, not an error", async () => {
     const remote = new CountingStorage();
     const storage = new CachingStorage(remote);
     const key = `${COLLECTION}/drift-1/full.jpg`;
     const bytes = blob(8192, 9);
     await storage.put(key, bytes, MIME, "work");
 
-    // The volume was restored, or someone tidied up. The row still says the copy is here.
+    // The volume was restored, or someone tidied up.
     for (const file of await cachedFiles()) await rm(file, { force: true });
 
     const read = await storage.get(key, MIME, "work");
     assert.deepEqual(await readAll(read), bytes);
-    assert.equal(remote.gets, 1, "a stale row is a miss, and the object is fetched");
+    assert.equal(remote.gets, 1, "a copy that has gone is a miss, and the object is fetched");
   });
 
-  it("collects a file no row claims, and drops a row no file backs", async () => {
+  it("adopts a file an earlier version left, and collects one a dead writer left half done", async () => {
+    // Until #3456 a file no row claimed was garbage. The directory is the index now, so the file is
+    // a copy like any other; garbage is what a writer that died had not finished.
     const remote = new CountingStorage();
     const storage = new CachingStorage(remote);
     await storage.put(`${COLLECTION}/kept/full.jpg`, blob(4096), MIME, "work");
 
-    // Garbage: a copy whose row never landed, or whose row has been evicted already.
-    const orphan = path.join(cacheRoot(), "gcs", COLLECTION, "orphan", "full.jpg");
-    await mkdir(path.dirname(orphan), { recursive: true });
-    await writeFile(orphan, blob(2048));
-    // And the other half of the drift: a row whose file is gone.
-    await prisma.storageCacheEntry.create({
-      data: { backend: "gcs", key: `${COLLECTION}/ghost/full.jpg`, sizeBytes: 1234 },
-    });
+    const adopted = path.join(cacheRoot(), "gcs", COLLECTION, "adopted", "full.jpg");
+    await mkdir(path.dirname(adopted), { recursive: true });
+    await writeFile(adopted, blob(2048));
+    const abandoned = path.join(cacheRoot(), ".partial", "abandoned");
+    await writeFile(abandoned, blob(2048));
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    await utimes(abandoned, old, old);
+    const inHand = path.join(cacheRoot(), ".partial", "in-hand");
+    await writeFile(inHand, blob(2048));
 
     const swept = await sweepStorageCache();
-    assert.ok(swept.files >= 1);
-    assert.equal(await stat(orphan).catch(() => null), null);
-    assert.equal(
-      await prisma.storageCacheEntry.count({ where: { key: `${COLLECTION}/ghost/full.jpg` } }),
-      0
-    );
-    // The live entry is untouched by either half.
-    assert.equal(
-      await prisma.storageCacheEntry.count({ where: { key: `${COLLECTION}/kept/full.jpg` } }),
-      1
-    );
+    assert.deepEqual(swept, { files: 1, bytes: 2048 });
+    assert.equal(await stat(abandoned).catch(() => null), null);
+    assert.ok(await stat(inHand), "a copy being written now is somebody's");
+    assert.ok(await stat(adopted));
+    // The figure counts copies, not what is being written.
+    assert.equal((await storageCacheUsage()).entries, 2);
   });
 
   it("deletes through, so a cached copy cannot outlive its object", async () => {
@@ -383,12 +383,11 @@ describe("local storage cache (#591)", () => {
     const storage = new CachingStorage(remote);
     const key = `${COLLECTION}/swept/original.jpg`;
     await storage.put(key, blob(4096), MIME, "work");
-    assert.equal(await prisma.storageCacheEntry.count({ where: { key } }), 1);
+    assert.deepEqual(await cachedKeys(), [key]);
 
     // What a retention sweep does (#578).
     await storage.delete(key);
 
-    assert.equal(await prisma.storageCacheEntry.count({ where: { key } }), 0);
     assert.deepEqual(await cachedFiles(), []);
   });
 
@@ -402,12 +401,7 @@ describe("local storage cache (#591)", () => {
     const cleared = await clearStorageCacheForCollection(COLLECTION);
     assert.equal(cleared.files, 2);
 
-    const left = await prisma.storageCacheEntry.findMany({ select: { key: true } });
-    assert.deepEqual(
-      left.map((row) => row.key),
-      [`${OTHER}/c/full.jpg`]
-    );
-    assert.equal((await cachedFiles()).length, 1);
+    assert.deepEqual(await cachedKeys(), [`${OTHER}/c/full.jpg`]);
   });
 
   it("holds nothing at all when the operator has switched it off", async () => {
@@ -421,7 +415,7 @@ describe("local storage cache (#591)", () => {
     assert.deepEqual(await readAll(await storage.get(key, MIME, "work")), bytes);
 
     assert.equal(remote.gets, 1, "with no cache, a work read is a fetch");
-    assert.equal(await prisma.storageCacheEntry.count(), 0);
+    assert.equal((await storageCacheUsage()).entries, 0);
     assert.deepEqual(await cachedFiles(), []);
   });
 
@@ -434,7 +428,7 @@ describe("local storage cache (#591)", () => {
     process.env.STAMPORAMA_STORAGE_CACHE_MAX_MB = "0";
     await sweepStorageCache();
 
-    assert.equal(await prisma.storageCacheEntry.count(), 0);
+    assert.equal((await storageCacheUsage()).entries, 0);
     assert.deepEqual(await cachedFiles(), []);
   });
 
@@ -463,7 +457,7 @@ describe("local storage cache (#591)", () => {
       /bucket unreachable/
     );
     // A copy of an object that is not there would be a lie the next reader believes.
-    assert.equal(await prisma.storageCacheEntry.count(), 0);
+    assert.equal((await storageCacheUsage()).entries, 0);
     assert.deepEqual(await cachedFiles(), []);
   });
 
@@ -483,5 +477,121 @@ describe("local storage cache (#591)", () => {
     const hit = await storage.get(key, MIME, "work");
     assert.equal(hit.sizeBytes, bytes.byteLength);
     assert.deepEqual(await readAll(hit), bytes);
+  });
+
+  /** A copy as an earlier process left it: in place, and not used since this one began. */
+  async function leftBehind(key: string, bytes: Buffer): Promise<void> {
+    const file = path.join(cacheRoot(), "gcs", key);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, bytes);
+    const before = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    await utimes(file, before, before);
+  }
+
+  it("serves a copy an earlier process left, reading none of the original's bytes (#3456)", async () => {
+    const remote = new CountingStorage();
+    const storage = new CachingStorage(remote);
+    const key = `${COLLECTION}/before-update/original.jpg`;
+    const bytes = blob(32 * 1024, 6);
+    await remote.put(key, bytes, MIME);
+    await leftBehind(key, bytes);
+
+    let opened: Readable | null = null;
+    const get = remote.get.bind(remote);
+    remote.get = async (k, mime) => {
+      const object = await get(k, mime);
+      opened = object.stream;
+      return object;
+    };
+    assert.deepEqual(await readAll(await storage.get(key, MIME, "work")), bytes);
+    assert.ok(opened);
+    assert.equal((opened as Readable).readableDidRead, false, "only the size is asked for");
+    assert.equal((opened as Readable).destroyed, true);
+
+    // Once is enough: from here on it is a copy like any other.
+    assert.deepEqual(await readAll(await storage.get(key, MIME, "work")), bytes);
+    assert.equal(remote.gets, 1);
+  });
+
+  it("fetches an object whose copy was left cut short (#3456)", async () => {
+    const remote = new CountingStorage();
+    const storage = new CachingStorage(remote);
+    const key = `${COLLECTION}/cut-short/original.jpg`;
+    const bytes = blob(32 * 1024, 6);
+    await remote.put(key, bytes, MIME);
+    await leftBehind(key, bytes.subarray(0, 1000));
+
+    assert.deepEqual(await readAll(await storage.get(key, MIME, "work")), bytes);
+    assert.equal((await storageCacheUsage()).bytes, bytes.byteLength, "and the whole one is held");
+  });
+
+  it("never serves half of a copy another read is still fetching (#3456)", async () => {
+    const remote = new CountingStorage();
+    const storage = new CachingStorage(remote);
+    const key = `${COLLECTION}/slow/original.jpg`;
+    const bytes = blob(64 * 1024, 2);
+    await remote.put(key, bytes, MIME);
+    const slow = async (): Promise<StorageObject> => ({
+      stream: Readable.from(
+        (async function* () {
+          yield bytes.subarray(0, 1000);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          yield bytes.subarray(1000);
+        })()
+      ),
+      sizeBytes: bytes.byteLength,
+      mime: MIME,
+    });
+    remote.get = slow;
+    const first = storage.get(key, MIME, "work");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const second = storage.get(key, MIME, "work");
+    assert.deepEqual(await readAll(await second), bytes);
+    assert.deepEqual(await readAll(await first), bytes);
+  });
+
+  it("two processes with a directory each keep, evict and clear their own (#3456)", async () => {
+    const remote = new CountingStorage();
+    const directories = ["a", "b"].map((name) => new CacheDirectory(path.join(DATA_DIR, "two", name)));
+    const [one, two] = directories.map((dir) => new CachingStorage(remote, () => dir));
+    const key = `${COLLECTION}/both/original.jpg`;
+    const bytes = blob(4096, 8);
+    await one!.put(key, bytes, MIME, "work");
+    assert.deepEqual(await readAll(await two!.get(key, MIME, "work")), bytes);
+    assert.equal(remote.gets, 1, "the other process's copy is not this one's");
+
+    // The first fills past the cap; the second keeps what it has.
+    for (let i = 0; i < 12; i += 1) {
+      await one!.put(`${COLLECTION}/fill-${i}/full.jpg`, blob(MB, i), MIME, "work");
+    }
+    await directories[0]!.sweep();
+    assert.ok((await directories[0]!.usage()).bytes <= 8 * MB);
+    assert.deepEqual(await directories[1]!.usage(), { bytes: 4096, entries: 1 });
+    await directories[0]!.clear(COLLECTION);
+    assert.deepEqual(await readAll(await two!.get(key, MIME, "work")), bytes);
+    assert.equal(remote.gets, 1);
+  });
+
+  it("two processes on one directory share its copies and its cap (#3456)", async () => {
+    const remote = new CountingStorage();
+    const root = path.join(DATA_DIR, "shared");
+    const directories = [new CacheDirectory(root), new CacheDirectory(root)];
+    const [one, two] = directories.map((dir) => new CachingStorage(remote, () => dir));
+    await Promise.all(
+      Array.from({ length: 24 }, (_, i) =>
+        (i % 2 ? one! : two!).put(`${COLLECTION}/s-${i}/full.jpg`, blob(MB, i), MIME, "work")
+      )
+    );
+    await Promise.all(directories.map((dir) => dir.sweep()));
+    const held = await directories[0]!.usage();
+    assert.ok(held.bytes <= 8 * MB, `held ${held.bytes} B`);
+
+    const key = `${COLLECTION}/handed-over/original.jpg`;
+    await one!.put(key, blob(4096, 3), MIME, "work");
+    await readAll(await two!.get(key, MIME, "work"));
+    assert.equal(remote.gets, 0, "written by one, read by the other");
+    // A copy the other removes is a miss here, never an error.
+    await two!.delete(key);
+    await assert.rejects(one!.get(key, MIME, "work"), /No such object/);
   });
 });

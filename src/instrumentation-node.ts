@@ -283,8 +283,8 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
     },
   }),
 
-  // The storage cache sweep (#591): the drift the local cache of remote objects allows — a row whose
-  // file has gone, a file no row claims. The cap itself is kept on every populating write, not here.
+  // The storage cache sweep (#591): the cap once more, and what a writer that died left half written.
+  // It speaks about this process's own directory (#3456). The cap is kept on every populating write.
   // It deletes nothing of the collector's (every object is a copy of one still on the remote
   // backend), and is a no-op on the filesystem backend, where there is no cache.
   periodicJob({
