@@ -178,7 +178,8 @@ restart — you connect once.
   thing being tested, and that is a different answer from Allegro refusing it.
 - **Needs reconnecting** appears when Allegro has refused to renew the connection — typically
   because you revoked it in your Allegro account, or the application's secret changed. Press
-  **Reconnect with a code** and go through the short flow again.
+  **Reconnect with a code** and go through the short flow again. Allegro being unreachable for a
+  while does not cause it: the connection stays, and the next attempt renews it.
 
 ### Permissions
 

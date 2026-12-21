@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   ALLEGRO_SALE_OFFERS_WRITE_SCOPE,
@@ -9,8 +9,10 @@ import {
   authorizationUrl,
   deviceCodeUrl,
   grantsOfferPublishing,
+  isRefreshRefusal,
   readTokenResponse,
   readTokenScopes,
+  refreshAccessToken,
 } from "../../src/lib/allegro-oauth";
 
 describe("allegroApiBase", () => {
@@ -182,5 +184,82 @@ describe("grantsOfferPublishing", () => {
 
   it("stays null where the scopes are unknown, rather than warning without a basis", () => {
     assert.equal(grantsOfferPublishing(null), null);
+  });
+});
+
+describe("refreshAccessToken (#3445)", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const refresh = (timeoutMs = 1_000) =>
+    refreshAccessToken({
+      clientId: "id",
+      clientSecret: "secret",
+      userAgent: "Stamporama/test",
+      sandbox: true,
+      refreshToken: "rt",
+      timeoutMs,
+    });
+
+  /** What a failed refresh threw. */
+  async function failure(answer: () => Promise<Response>, timeoutMs?: number): Promise<unknown> {
+    globalThis.fetch = (async () => answer()) as typeof fetch;
+    try {
+      await refresh(timeoutMs);
+    } catch (err) {
+      return err;
+    }
+    assert.fail("the refresh was expected to fail");
+  }
+
+  it("reads a client error as Allegro refusing the token", async () => {
+    const err = await failure(async () => Response.json({ error: "invalid_grant" }, { status: 400 }));
+    assert.ok(err instanceof AllegroOAuthError);
+    assert.equal(err.status, 400);
+    assert.equal(isRefreshRefusal(err), true);
+    assert.equal(
+      isRefreshRefusal(
+        await failure(async () => Response.json({ error: "invalid_client" }, { status: 401 }))
+      ),
+      true
+    );
+  });
+
+  it("reads a failing or busy Allegro, and no answer at all, as no verdict on the token", async () => {
+    for (const status of [408, 429, 500, 502, 503]) {
+      const err = await failure(async () => new Response("", { status }));
+      assert.equal(isRefreshRefusal(err), false, `HTTP ${status}`);
+    }
+    assert.equal(
+      isRefreshRefusal(
+        await failure(async () => {
+          throw new TypeError("fetch failed");
+        })
+      ),
+      false
+    );
+  });
+
+  it("says that time ran out when the body never came", async () => {
+    const err = await failure(async () => {
+      const stalled = new Response(null, { status: 200 });
+      stalled.json = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        throw new Error("aborted");
+      };
+      return stalled;
+    }, 10);
+    assert.equal((err as Error).name, "TimeoutError");
+    assert.equal(isRefreshRefusal(err), false);
+  });
+
+  it("keeps a pair that arrived, however late", async () => {
+    globalThis.fetch = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return Response.json({ access_token: "at", refresh_token: "rt2", expires_in: 60 });
+    }) as typeof fetch;
+    assert.equal((await refresh(10)).refreshToken, "rt2");
   });
 });
