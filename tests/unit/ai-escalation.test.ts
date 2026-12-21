@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ESCALATION_MODEL, isUnsureShortlist, shouldEscalate } from "../../src/lib/ai-suggestions/shortlist-rules";
+import { ESCALATION_MODEL } from "../../src/lib/ai-suggestions/models";
+import { isUnsureShortlist, shouldEscalate } from "../../src/lib/ai-suggestions/shortlist-rules";
 import { aiEscalationText } from "../../src/lib/ai-suggestions/status-text";
 
 // A second read by Sonnet when Haiku is unsure of a tile (#3272; ADR-0089 §1). "Unsure" is the
@@ -38,6 +39,7 @@ describe("shouldEscalate (#3272)", () => {
 
   it("does not escalate a read that was Sonnet's already — one second read, never a third", () => {
     assert.equal(shouldEscalate({ ...unsure, model: ESCALATION_MODEL }), false);
+    assert.equal(shouldEscalate({ ...unsure, model: "claude-sonnet-5-5" }), false, "nor one by the Sonnet it replaced (#3439)");
   });
 
   it("does not escalate Suggest again on a tile already read", () => {

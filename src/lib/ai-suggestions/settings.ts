@@ -6,7 +6,7 @@ import {
   type AiKeyProblem,
   type AiRunWhen,
   DEFAULT_AI_MODEL,
-  isAiModel,
+  currentAiModelId,
   isAiRunWhen,
   monthKeyUtc,
   monthStartUtc,
@@ -211,7 +211,7 @@ export async function getAiSuggestionStatus(
     keyWorkedAt: row?.keyWorkedAt?.toISOString() ?? null,
     keyProblem: problem,
     keyProblemAt: row?.keyProblemAt?.toISOString() ?? null,
-    model: row && isAiModel(row.model) ? row.model : DEFAULTS.model,
+    model: (row && currentAiModelId(row.model)) ?? DEFAULTS.model,
     runWhen: row && isAiRunWhen(row.runWhen) ? row.runWhen : DEFAULTS.runWhen,
     monthlyLimitCents: row?.monthlyLimitCents ?? DEFAULTS.monthlyLimitCents,
     escalateWhenUnsure: row?.escalateWhenUnsure ?? DEFAULTS.escalateWhenUnsure,
@@ -324,8 +324,10 @@ export async function updateAiSuggestionSettings(
     if (input[key] !== undefined) data[key] = input[key] === true;
   }
   if (input.model !== undefined) {
-    if (!isAiModel(input.model)) throw new Error("Choose one of the offered models.");
-    data.model = input.model;
+    // A page opened before a model was replaced still posts the old one: its successor is saved.
+    const model = currentAiModelId(input.model);
+    if (!model) throw new Error("Choose one of the offered models.");
+    data.model = model;
   }
   if (input.runWhen !== undefined) {
     if (!isAiRunWhen(input.runWhen)) throw new Error("Choose when tiles are read.");

@@ -20,6 +20,8 @@ import {
   AI_KEY_PROBLEM_TEXT,
   AI_MODELS,
   type AiRunWhen,
+  ESCALATION_MODEL,
+  aiModelLabel,
   formatUsd,
   parseLimitUsd,
 } from "@/lib/ai-suggestions/models";
@@ -221,7 +223,6 @@ export function AiSuggestionsPanel({
   const modelHits = status.thisMonth.byModel.length > 1 ? status.thisMonth.byModel : [];
   const conditionChecks = conditionChecksText(status.thisMonth);
   const precision = conditionPrecision(status.thisMonth);
-  const escalationModel = AI_MODELS.find((m) => m.id === "claude-sonnet-5-5");
 
   const keyField = (
     <div style={{ display: "grid", gap: "0.5rem" }}>
@@ -431,7 +432,7 @@ export function AiSuggestionsPanel({
           hint="Ask Sonnet when Haiku is unsure."
           tooltip="When Haiku marks no suggestion as most likely, or finds nothing that fits, the tile is read once more by Sonnet and its suggestions replace Haiku's. About 0.025 USD a tile, inside the same monthly limit. Suggest again is read by the chosen model only."
           status={
-            status.model === escalationModel?.id
+            status.model === ESCALATION_MODEL
               ? "Sonnet is the chosen model, so every tile is read by it already."
               : undefined
           }
@@ -579,7 +580,7 @@ export function AiSuggestionsPanel({
                   const rate = aiHitRate(h);
                   return (
                     <li key={h.model}>
-                      {AI_MODELS.find((m) => m.id === h.model)?.label ?? h.model}: first right on {h.firstRight} of{" "}
+                      {aiModelLabel(h.model)}: first right on {h.firstRight} of{" "}
                       {h.identified} ({rate?.firstPct}), on the list on {h.onList} ({rate?.onListPct})
                     </li>
                   );

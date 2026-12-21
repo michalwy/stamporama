@@ -47,8 +47,8 @@ export const AI_MODELS: readonly AiModel[] = [
     note: "recommended",
   },
   {
-    id: "claude-sonnet-5-5",
-    label: "Claude Sonnet 5.5",
+    id: "claude-sonnet-5-6",
+    label: "Claude Sonnet 5.6",
     input: 2,
     output: 10,
     cacheRead: 0.1,
@@ -58,14 +58,55 @@ export const AI_MODELS: readonly AiModel[] = [
   },
 ];
 
+/**
+ * Models offered once and since replaced (#3439). Still known, because the ledger, a tile's rows and
+ * a batch out at the time name them: each keeps its own label and prices. A collection that chose one
+ * reads with its successor (`currentAiModelId`).
+ */
+export const REPLACED_AI_MODELS: readonly (AiModel & { replacedBy: string })[] = [
+  {
+    id: "claude-sonnet-5-5",
+    label: "Claude Sonnet 5.5",
+    input: 2,
+    output: 10,
+    cacheRead: 0.1,
+    cacheWrite: 2.5,
+    per1000TilesUsd: 25,
+    note: "replaced by Sonnet 5.6",
+    replacedBy: "claude-sonnet-5-6",
+  },
+];
+
 export const DEFAULT_AI_MODEL = AI_MODELS[0].id;
 
+/**
+ * The model a second read goes to when the first one was unsure (#3272): Sonnet, about twenty times
+ * Haiku's price, paid only on the tiles Haiku itself could not settle.
+ */
+export const ESCALATION_MODEL = "claude-sonnet-5-6";
+
+/** A model's facts, offered now or replaced since; the default's for an id never offered. */
 export function aiModel(id: string): AiModel {
-  return AI_MODELS.find((m) => m.id === id) ?? AI_MODELS[0];
+  return knownAiModel(id) ?? AI_MODELS[0];
 }
 
-export function isAiModel(id: string): boolean {
-  return AI_MODELS.some((m) => m.id === id);
+function knownAiModel(id: string): AiModel | undefined {
+  return AI_MODELS.find((m) => m.id === id) ?? REPLACED_AI_MODELS.find((m) => m.id === id);
+}
+
+/** A model's name for the page, or the id itself for one this app never offered. */
+export function aiModelLabel(id: string): string {
+  return knownAiModel(id)?.label ?? id;
+}
+
+/**
+ * The offered model a chosen id stands for: itself, the successor of one that was replaced (#3439),
+ * or null for an id never offered. Every stored or posted choice goes through here, so a collection
+ * saved with a replaced model reads with its successor and no row has to be rewritten.
+ */
+export function currentAiModelId(id: string): string | null {
+  if (AI_MODELS.some((m) => m.id === id)) return id;
+  return REPLACED_AI_MODELS.find((m) => m.id === id)?.replacedBy ?? null;
 }
 
 /** When tiles are read: as soon as a card is cut, or only when the collector presses Suggest. */

@@ -5,6 +5,8 @@ import { SecretDecryptError, openSecret, secretKeyConfigured } from "../secret-b
 import {
   type AiKeyProblem,
   type AiTokenUsage,
+  DEFAULT_AI_MODEL,
+  currentAiModelId,
   monthStartUtc,
   requestCostMicroUsd,
   withinMonthlyLimit,
@@ -100,7 +102,7 @@ export async function openAiAccess(
   return {
     ok: true,
     client: clientFor(apiKey),
-    model: row.model,
+    model: currentAiModelId(row.model) ?? DEFAULT_AI_MODEL,
     settings: { monthlyLimitCents: row.monthlyLimitCents, escalateWhenUnsure: row.escalateWhenUnsure },
   };
 }

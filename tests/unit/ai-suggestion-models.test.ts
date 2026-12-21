@@ -4,7 +4,11 @@ import Anthropic from "@anthropic-ai/sdk";
 import {
   AI_MODELS,
   DEFAULT_AI_MODEL,
+  ESCALATION_MODEL,
+  REPLACED_AI_MODELS,
   aiModel,
+  aiModelLabel,
+  currentAiModelId,
   formatCents,
   formatUsd,
   monthKeyUtc,
@@ -29,15 +33,29 @@ const usage = (input: number, output: number, cacheRead = 0, cacheWrite = 0) => 
 });
 
 describe("AI models offered (#3180)", () => {
-  it("starts with Haiku 5.5, the owner's choice, and offers Sonnet 5.5", () => {
+  it("starts with Haiku 5.5, the owner's choice, and offers Sonnet 5.6 (#3439)", () => {
     assert.equal(DEFAULT_AI_MODEL, "claude-haiku-5-5");
     assert.deepEqual(
       AI_MODELS.map((m) => m.id),
-      ["claude-haiku-5-5", "claude-sonnet-5-5"]
+      ["claude-haiku-5-5", "claude-sonnet-5-6"]
     );
   });
 
-  it("falls back to the default for an id it does not offer", () => {
+  it("reads a chosen Sonnet 5.5 as Sonnet 5.6, and keeps its own name and prices for what it did (#3439)", () => {
+    assert.equal(currentAiModelId("claude-sonnet-5-5"), "claude-sonnet-5-6");
+    assert.equal(currentAiModelId("claude-sonnet-5-6"), "claude-sonnet-5-6");
+    assert.equal(currentAiModelId("claude-haiku-5-5"), "claude-haiku-5-5");
+    assert.equal(currentAiModelId("claude-unknown"), null);
+    assert.equal(aiModelLabel("claude-sonnet-5-5"), "Claude Sonnet 5.5");
+    assert.equal(aiModelLabel("claude-unknown"), "claude-unknown");
+    for (const old of REPLACED_AI_MODELS) assert.ok(AI_MODELS.some((m) => m.id === old.replacedBy), old.id);
+  });
+
+  it("asks Sonnet 5.6 for a second read (#3439)", () => {
+    assert.equal(ESCALATION_MODEL, "claude-sonnet-5-6");
+  });
+
+  it("falls back to the default for an id it does not know", () => {
     assert.equal(aiModel("claude-unknown").id, DEFAULT_AI_MODEL);
   });
 });
@@ -55,8 +73,11 @@ describe("the cost of a request (#3180)", () => {
     assert.equal(requestCostMicroUsd("claude-haiku-5-5", usage(0, 0, 0, 100_000)), 12_500);
   });
 
-  it("prices Sonnet 5.5 at 2 / 10 USD per million tokens", () => {
-    assert.equal(requestCostMicroUsd("claude-sonnet-5-5", usage(1000, 100)), 2000 + 1000);
+  it("prices Sonnet 5.6 at 2 / 10 USD per million tokens, and Sonnet 5.5 as it was", () => {
+    for (const id of ["claude-sonnet-5-6", "claude-sonnet-5-5"]) {
+      assert.equal(requestCostMicroUsd(id, usage(1000, 100)), 2000 + 1000);
+      assert.equal(requestCostMicroUsd(id, usage(0, 0, 100_000, 100_000)), 10_000 + 250_000);
+    }
   });
 
   it("rounds up, so a call of a few tokens is never free in the ledger", () => {

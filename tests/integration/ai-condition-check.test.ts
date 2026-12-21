@@ -33,7 +33,7 @@ import { tileMarkCheck } from "../../src/lib/tile-mark-check";
 const KEY = "sk-ant-api03-test-key-0123456789abcdefghijklmnopqrstuvwxyz";
 const realFetch = globalThis.fetch;
 const HAIKU = "claude-haiku-5-5";
-const SONNET = "claude-sonnet-5-5";
+const SONNET = "claude-sonnet-5-6";
 const USAGE = { input_tokens: 2000, output_tokens: 150, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
 type SentBody = {

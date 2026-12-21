@@ -122,6 +122,10 @@ export async function readLot(input: {
 
     if (response.stop_reason === "refusal") return done({ kind: "no_answer", why: "refusal" });
     if (response.stop_reason === "max_tokens") return done({ kind: "no_answer", why: "cut_short" });
+    // Tools run only at `tool_use`, as in a tile read (`takeTileTurn`, #3439).
+    if (response.stop_reason !== "tool_use" && response.stop_reason !== "end_turn") {
+      return done({ kind: "no_answer", why: "cut_short" });
+    }
 
     const uses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     const submit = uses.find((u) => u.name === SUBMIT_LOT_TOOL.name);

@@ -8,11 +8,11 @@ import { clearReadProgress, setReadProgress } from "./progress";
 import { ASKED_PRIORITY, setAiSuggestionKick } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
 import { applySuggestion } from "./apply-suggestion";
+import { ESCALATION_MODEL } from "./models";
 import { queueWorker } from "../platform/jobs";
 
 export { applySuggestion };
 import {
-  ESCALATION_MODEL,
   ESCALATION_PROGRESS_TEXT,
   MAX_ATTEMPTS,
   RETRY_AFTER_MS,

@@ -235,6 +235,14 @@ describe("Reading an auction lot with the AI (#3266)", () => {
     assert.ok(!retried.messages[0].content.some((b) => b.type === "image"));
   });
 
+  it("proposes nothing from an answer that did not match its schema (#3439)", async () => {
+    const [search, submit] = searchThenSubmit([{ ref: ref1, quantity: 1, grades: [], note: "" }]);
+    (submit.body as { stop_reason: string }).stop_reason = "schema_enforcement_failed";
+    stubProvider([search, submit]);
+    const answer = await readAuctionLotWithAi(userId, collectionId, lotId, { description: DESCRIPTION, photos: [] });
+    assert.equal(answer.ok, false);
+  });
+
   it("saves the accepted lines as the lot's lines, replacing what it had, with no review marker", async () => {
     await saveAuctionLotReadLines(userId, collectionId, lotId, [{ stampId: mi2, conditionIds: [], quantity: 1 }]);
     await saveAuctionLotReadLines(userId, collectionId, lotId, [
