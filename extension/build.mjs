@@ -52,6 +52,9 @@ async function copyStatic() {
   }
   await writeFile(resolve(outdir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
+  // The licence travels with the built extension (#3441); the repository holds it once, at its root.
+  await cp(resolve(root, "../LICENSE"), resolve(outdir, "LICENSE"));
+
   await cp(resolve(root, "src/popup/index.html"), resolve(outdir, "popup.html"));
   await cp(resolve(root, "src/capture/index.html"), resolve(outdir, "capture.html"));
   await cp(resolve(root, "src/search/index.html"), resolve(outdir, "search.html"));

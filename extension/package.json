@@ -2,6 +2,7 @@
   "name": "@stamporama/assistant",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "Stamporama Assistant — MV3 browser extension shell (#253, part of #155)",
   "type": "module",
   "scripts": {

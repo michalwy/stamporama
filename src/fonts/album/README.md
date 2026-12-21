@@ -37,6 +37,9 @@ re-deltaed.
 
 ## Licences
 
+**Each font keeps its own licence**; the program's (`AGPL-3.0-only`, the repository's `LICENSE`) does
+not cover the files here (#3441).
+
 Liberation Serif, Liberation Sans and both Noto families are **SIL OFL 1.1** —
 `LICENSE-Liberation-OFL.txt` and `LICENSE-Noto-OFL.txt`.
 
@@ -47,7 +50,8 @@ GPL itself in `LICENSE-LiberationSansNarrow-GPLv2.txt`). Clause 1(a) of that exc
 that matters here: embedding the font in a document does not make the document GPL, so an album PDF
 carrying a subset of it is unaffected. Shipping it was decided deliberately rather than by
 oversight — the alternative was dropping the only Arial Narrow metric match, which is what box
-labels under narrow boxes are set in.
+labels under narrow boxes are set in. It stays, shipped as a **separate work beside the
+program**, under its own licence (the owner, 2026-12-21, #3441); keep both of its licence texts here.
 
 ## Coverage
 

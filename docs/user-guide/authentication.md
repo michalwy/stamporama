@@ -31,6 +31,8 @@ While registration is open:
 
 If your credentials are incorrect, an error message is shown and you can try again.
 
+The small **Source code** link under the form opens the program's source; it needs no account.
+
 ### Where signing in takes you
 
 **Back to the screen you came from.** If being sent to the sign-in page interrupted you — on an intake sheet, an offer, an album page — signing in returns you there rather than to your collections page, so you do not have to find it again through the sidebar. This works whether you signed out yourself or the session ended for one of the reasons below.

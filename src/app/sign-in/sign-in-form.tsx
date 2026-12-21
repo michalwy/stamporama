@@ -6,6 +6,7 @@ import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { formControl } from "@/app/control-style";
+import { SourceCodeLink } from "@/app/source-code-link";
 
 interface SignInFormProps {
   /** The instance refused a session this browser still holds, said in one sentence (#1175). */
@@ -208,6 +209,17 @@ export default function SignInForm({ signedOutNotice, landing, registrationOpen 
             </Link>
           </p>
         )}
+
+        <p
+          style={{
+            margin: "1.5rem 0 0",
+            textAlign: "center",
+            fontSize: "0.75rem",
+            color: "var(--color-text-muted)",
+          }}
+        >
+          <SourceCodeLink />
+        </p>
       </div>
     </main>
   );

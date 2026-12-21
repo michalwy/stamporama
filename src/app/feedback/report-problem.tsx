@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { feedbackLabels } from "@/lib/feedback-labels";
+import { SourceCodeLink } from "@/app/source-code-link";
 import { FeedbackDialog } from "./feedback-dialog";
 // Loaded with the entry point, not with the dialog: the page's errors are remembered from the
 // moment a screen carrying it is drawn.
@@ -48,7 +49,8 @@ const SHARED_LINK: CSSProperties = {
 /**
  * The entry point on a page shared with a customer (#2720): one muted line at the foot of the page,
  * in the page's language, and nothing on paper. Discreet on purpose — the page is the seller's
- * document for their buyer, and this is not part of it.
+ * document for their buyer, and this is not part of it. Beside it, as quietly, the link to the
+ * program's source (#3441).
  */
 export function SharedPageFeedback({ language }: { language?: string | null }) {
   const [open, setOpen] = useState(false);
@@ -58,6 +60,10 @@ export function SharedPageFeedback({ language }: { language?: string | null }) {
       <button type="button" onClick={() => setOpen(true)} style={SHARED_LINK}>
         {labels.entry}
       </button>
+      <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+        {" · "}
+        <SourceCodeLink language={language} />
+      </span>
       {open && <FeedbackDialog labels={labels} anonymous onClose={() => setOpen(false)} />}
     </footer>
   );

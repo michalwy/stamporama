@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "packageManager": "pnpm@12.29.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "scripts": {
     "predev": "tsx scripts/build-mcp-views.ts",
     "dev": "next dev --webpack",
