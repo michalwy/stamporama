@@ -24,7 +24,8 @@ services:
       - stamporama-data:/data
       # Google Cloud Storage backend (#138, optional): mount your service-account key read-only
       # and set GOOGLE_APPLICATION_CREDENTIALS + STAMPORAMA_GCS_* in .env. The stamporama-data
-      # volume above can be dropped once all photos are migrated (pnpm photos:migrate:gcs).
+      # volume above can be dropped once every stored file has been moved and checked
+      # (pnpm photos:migrate:gcs, then the same with --verify; see README.md).
       # - /secrets/gcs-key.json:/secrets/gcs-key.json:ro
     restart: unless-stopped
     healthcheck:

@@ -187,7 +187,7 @@ an ordinary user on a read-only file system, so that this stays true.
 
 With a remote backend nothing in the data directory has to outlive the container. Moving an existing
 installation's files to such a backend therefore has to move every kind the app stores, not only
-photos.
+photos (implemented in #3457).
 
 ### 13. Expand first, contract later
 

@@ -1,116 +1,75 @@
 import "dotenv/config";
 import { prisma } from "../src/lib/db";
-import { getStorage, variantKey, type PhotoVariant } from "../src/lib/storage";
+import { parseArgs } from "./stored-files/args";
+import { checkStoredFiles, moveStoredFiles } from "./stored-files/mover";
 
-// Optional fs→GCS migration (#138, ADR-0011). Copies each filesystem photo's stored bytes to
-// the GCS bucket under the *same* key, then flips its `storageBackend` column to `gcs`. Purely a
-// convenience so the filesystem volume can eventually be retired — enabling GCS does NOT require
-// it (write-one, read-many means new photos already write to GCS while old ones keep streaming
-// from disk). Idempotent: only rows still on `filesystem` are selected, so re-running resumes.
+// Optional move of an installation's stored files from disk to the GCS bucket (#138, #3457;
+// ADR-0011 §7). Copies each row's files under the *same* keys, checks the copies, then flips the
+// row's `storageBackend` to `gcs`. The name says photos because that is what it moved at first; it
+// moves every kind of file the app keeps (`stored-files/kinds.ts`), so that the volume can be given
+// up. Enabling GCS does NOT require it: new files go to the bucket and old ones keep being read from
+// disk. Only rows still on disk are taken, so running it again resumes. Unsaved uploads are left to
+// expire.
 //
-//   pnpm photos:migrate:gcs              # copy bytes to GCS and flip the column, keep fs bytes
-//   pnpm photos:migrate:gcs --delete-source   # also delete the filesystem bytes after each flip
-//   pnpm photos:migrate:gcs --dry-run         # report what would move, change nothing
+//   pnpm photos:migrate:gcs                   # copy, check, point the rows at the bucket; keep the files on disk
+//   pnpm photos:migrate:gcs --delete-source   # and delete each file from disk once its row points at the bucket
+//   pnpm photos:migrate:gcs --dry-run         # say what would move, change nothing
+//   pnpm photos:migrate:gcs --verify          # compare every row with what is stored, change nothing
 //
 // Requires the GCS env (STAMPORAMA_GCS_BUCKET, GOOGLE_APPLICATION_CREDENTIALS, …) to be set.
-// Committed `Photo` rows are migrated; transient `PhotoUpload` staging rows are left to age out
-// via the orphan-GC sweep.
 
-const VARIANTS: PhotoVariant[] = ["full", "thumb"];
-const CONCURRENCY = 4;
+const TAG = "[photos:migrate:gcs]";
+const log = (line: string) => console.log(line);
 
-const args = new Set(process.argv.slice(2));
-const dryRun = args.has("--dry-run");
-const deleteSource = args.has("--delete-source");
+async function verify(): Promise<void> {
+  const kinds = await checkStoredFiles({ log });
+  const sum = (of: (kind: (typeof kinds)[number]) => number) =>
+    kinds.reduce((total, kind) => total + of(kind), 0);
+  const problems = sum((kind) => kind.problems.length);
+  const onDisk = sum((kind) => kind.onDisk);
+  console.log(
+    `${TAG} checked ${sum((kind) => kind.files)} file(s) of ${sum((kind) => kind.rows)} row(s): ` +
+      (problems === 0 ? "all there" : `${problems} PROBLEM(S), listed above`) +
+      (onDisk > 0 ? `; ${onDisk} row(s) still have their files on disk` : "; nothing is on disk")
+  );
+  if (problems > 0) process.exitCode = 1;
+}
 
-async function migrateOne(photo: {
-  id: string;
-  storageKey: string;
-  mime: string;
-}): Promise<void> {
-  const src = getStorage("filesystem");
-  const dst = getStorage("gcs");
-
-  // Copy both derivatives to GCS under the identical key. `delivery` on both halves (#591): a
-  // migration is a byte copy, and nothing is about to operate on these — filling the cache with
-  // every photo in the collection as they went past would evict the working set to hold a backlog
-  // nobody asked for.
-  for (const variant of VARIANTS) {
-    const key = variantKey(photo.storageKey, variant, photo.mime);
-    const object = await src.get(key, photo.mime, "delivery");
-    await dst.put(key, object.stream, photo.mime, "delivery");
+async function move(dryRun: boolean, deleteSource: boolean): Promise<void> {
+  console.log(
+    `${TAG} moving stored files from disk to the bucket` +
+      (dryRun ? " (dry run, no changes)" : "") +
+      (deleteSource ? " (will delete each file from disk once moved)" : "")
+  );
+  const kinds = await moveStoredFiles({ dryRun, deleteSource, log });
+  const sum = (of: (kind: (typeof kinds)[number]) => number) =>
+    kinds.reduce((total, kind) => total + of(kind), 0);
+  const left = sum((kind) => kind.left);
+  if (dryRun) {
+    console.log(`${TAG} ${left} row(s) would move.`);
+    return;
   }
-
-  // Flip the column only after both variants are safely on GCS.
-  await prisma.photo.update({
-    where: { id: photo.id },
-    data: { storageBackend: "gcs" },
-  });
-
-  // Best-effort source cleanup once the row points at GCS.
-  if (deleteSource) {
-    for (const variant of VARIANTS) {
-      await src
-        .delete(variantKey(photo.storageKey, variant, photo.mime))
-        .catch(() => {});
-    }
+  const failed = sum((kind) => kind.failed);
+  console.log(
+    `${TAG} done: ${sum((kind) => kind.moved)} row(s) moved, ${failed} failed, ${left} still on disk.` +
+      (left > 0 ? " Run it again to take those." : " Check the result with --verify.")
+  );
+  if (process.env.STAMPORAMA_STORAGE_BACKEND?.trim() !== "gcs") {
+    console.log(
+      `${TAG} STAMPORAMA_STORAGE_BACKEND is not "gcs", so new files are still written to disk.`
+    );
   }
+  if (failed > 0) process.exitCode = 1;
 }
 
 async function main(): Promise<void> {
-  const pending = await prisma.photo.findMany({
-    where: { storageBackend: "filesystem" },
-    select: { id: true, storageKey: true, mime: true },
-  });
-
-  if (pending.length === 0) {
-    console.log("[photos:migrate:gcs] nothing to migrate — no filesystem photos.");
-    return;
-  }
-
-  console.log(
-    `[photos:migrate:gcs] ${pending.length} photo(s) on filesystem` +
-      (dryRun ? " (dry run — no changes)" : "") +
-      (deleteSource ? " (will delete source bytes)" : "")
-  );
-
-  if (dryRun) {
-    for (const p of pending) {
-      console.log(`  would migrate ${p.id} (${p.storageKey})`);
-    }
-    return;
-  }
-
-  let done = 0;
-  let failed = 0;
-  // Simple fixed-size worker pool over the queue.
-  const queue = [...pending];
-  async function worker(): Promise<void> {
-    for (let next = queue.shift(); next; next = queue.shift()) {
-      try {
-        await migrateOne(next);
-        done += 1;
-        console.log(`  migrated ${next.id} (${done}/${pending.length})`);
-      } catch (err) {
-        failed += 1;
-        console.error(`  FAILED ${next.id}:`, err);
-      }
-    }
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, pending.length) }, worker)
-  );
-
-  console.log(
-    `[photos:migrate:gcs] done — ${done} migrated, ${failed} failed.` +
-      (failed > 0 ? " Re-run to retry the failures." : "")
-  );
-  if (failed > 0) process.exitCode = 1;
+  const args = parseArgs(process.argv.slice(2));
+  await (args.verify ? verify() : move(args.dryRun, args.deleteSource));
 }
 
 main()
   .catch((err) => {
-    console.error("[photos:migrate:gcs] fatal:", err);
+    console.error(`${TAG} fatal:`, err instanceof Error ? err.message : err);
     process.exitCode = 1;
   })
   .finally(() => prisma.$disconnect());
