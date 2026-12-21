@@ -11,6 +11,7 @@ import {
   requeueStalledMail,
   sendTestMail,
 } from "../../src/lib/mail/messages";
+import { mailWorker } from "../../src/lib/mail/worker";
 import { MailSendError, type MailProvider, type OutgoingMail } from "../../src/lib/mail/provider";
 import { MAIL_MAX_ATTEMPTS } from "../../src/lib/mail/retry-rules";
 
@@ -185,6 +186,19 @@ describe("mail to the collector (#1372)", () => {
     assert.equal(after.unseenFailures, 0);
     assert.equal(after.undelivered.length, 1, "the tab still lists it");
     assert.equal(await markFailedMailSeen(userId, collectionId), 0);
+  });
+
+  it("puts back the message a stopping process had in hand, and leaves one already sent (#3447)", async () => {
+    const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
+    assert.equal(await claimNextDueMail(new Date(), only()), id);
+    const provider = fakeProvider(["ok"]);
+    await mailWorker.giveBack({ id, provider });
+    const row = await prisma.mailMessage.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.status, "queued");
+    assert.equal(row.attempts, 0, "so it is repeated under the same idempotency key");
+    await pass(provider, new Date());
+    await mailWorker.giveBack({ id, provider });
+    assert.equal((await prisma.mailMessage.findUniqueOrThrow({ where: { id } })).status, "sent");
   });
 
   it("repeats an attempt a restart interrupted under the same name", async () => {

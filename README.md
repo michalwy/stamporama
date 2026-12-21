@@ -141,6 +141,34 @@ An update runs the release's database migrations as the app starts, and nothing 
 first — **back up your database before an update**, or schedule the update after your nightly
 backup. A scheduled update with a pinned `TAG` changes nothing but the compose files.
 
+### If you keep a compose file of your own
+
+`docker-compose.prod.yml` is updated for you. A compose file you wrote yourself keeps working as it
+is, `pnpm prisma:migrate:deploy && pnpm start` included, but three lines are worth copying from it:
+
+```yaml
+    command: sh -c "pnpm prisma:migrate:deploy && exec node node_modules/next/dist/bin/next start"
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/api/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+```
+
+- **`command`, with `exec node …`**: the server itself then hears that the container is being stopped.
+  With `pnpm start` it does not, so every stop and update waits ten seconds and ends in a kill, which
+  cuts off whatever was being saved or worked on.
+- **`stop_grace_period`**: how long Docker lets it finish. An idle server stops in about a second; one
+  with background work in hand takes up to twenty more, and puts what is left back in its queue.
+- **`healthcheck`**: the container is *healthy* once the database answers and has every migration of
+  this version, instead of as soon as a page is served.
+
+A proxy or a monitor can ask the same two addresses; neither needs signing in, and neither says more
+than its status:
+
+| Address | `200` when | Otherwise |
+|---|---|---|
+| `/api/health/live` | the server answers | no answer |
+| `/api/health/ready` | the database answers and has every migration of this version | `503`; the reason is in the server's log |
+
 There is no built-in auto-updater any more: Watchtower, which the `autoupdate` profile used to
 start, is unmaintained (its repository was archived in December 2025), and it was removed in #2690 —
 [ADR-0083](docs/decisions/0083-self-hosters-update-without-watchtower.md) records why. An `.env` that still says

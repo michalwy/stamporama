@@ -34,6 +34,7 @@ import {
   requeueStalledOfferPhotoGenerations,
   runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
+import { offerPhotoWorker } from "../../src/lib/offer-photo-worker";
 import { getStorage, variantKey } from "../../src/lib/storage";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 
@@ -413,9 +414,16 @@ describe("offer photo generation (#311)", () => {
     assert.equal(await requeueStalledOfferPhotoGenerations({ offerId }), 1);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "queued");
 
+    // A process that stops cleanly puts it back itself (#3447).
+    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
+    await offerPhotoWorker.giveBack({ kind: "offer", offerId });
+    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "queued");
+
     assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
     await runOfferPhotoGeneration(offerId);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "ready");
+    await offerPhotoWorker.giveBack({ kind: "offer", offerId });
+    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "ready", "a finished run is left alone");
     assert.equal(await claimNextOfferPhotoGeneration({ offerId }), null, "the queue is drained");
   });
 

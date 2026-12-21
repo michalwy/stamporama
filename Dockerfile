@@ -95,4 +95,6 @@ COPY --chmod=0755 scripts/docker-pnpm.sh /usr/local/bin/pnpm
 EXPOSE 3000
 
 ENTRYPOINT ["stamporama-entrypoint"]
-CMD ["pnpm", "start"]
+# `node` itself, with no shell and no package manager in front, so the server receives the SIGTERM of
+# a stop and ends by itself (#3447; ADR-0094). `pnpm start` stays, for compose files that call it.
+CMD ["node", "node_modules/next/dist/bin/next", "start"]

@@ -11,7 +11,11 @@
 services:
   app:
     image: ghcr.io/michalwy/stamporama:${TAG:-latest}
-    command: sh -c "pnpm prisma:migrate:deploy && pnpm start"
+    # `exec`, so the server itself receives the SIGTERM of a stop (#3447): it finishes the requests in
+    # hand, gives background work up to 20 seconds, puts what is left back in its queue and exits. The
+    # grace period is what Docker allows for that before it kills the container.
+    command: sh -c "pnpm prisma:migrate:deploy && exec node node_modules/next/dist/bin/next start"
+    stop_grace_period: 30s
     env_file:
       - .env
     ports:
@@ -27,11 +31,14 @@ services:
       # volume above can be dropped once all photos are migrated (pnpm photos:migrate:gcs).
       # - /secrets/gcs-key.json:/secrets/gcs-key.json:ro
     restart: unless-stopped
+    # Healthy once the database answers and has every migration of this version (#3447). An image from
+    # before that address existed (a pinned TAG) answers 404 there and is asked for its front page,
+    # as it always was.
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "node -e \"fetch('http://localhost:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
+          "node -e \"const u = 'http://localhost:3000'; fetch(u + '/api/health/ready').then(r => r.status === 404 ? fetch(u + '/') : r).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
         ]
       interval: 30s
       timeout: 5s

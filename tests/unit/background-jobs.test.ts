@@ -8,6 +8,7 @@ import {
   queueWorker,
   setJobRunRecorder,
   startBackgroundJobs,
+  stopBackgroundJobs,
   stopBackgroundJobsForTests,
   type JobRunRecord,
 } from "../../src/lib/platform/jobs";
@@ -153,6 +154,7 @@ describe("queueWorker", () => {
       requeueStalled: async () => {
         order.push("requeue");
       },
+      giveBack: async () => {},
       claim: async (running) => {
         claims.push(running);
         return jobs.shift() ?? null;
@@ -209,6 +211,7 @@ describe("queueWorker", () => {
       tag: "test",
       pollEveryMs: 5_000,
       requeueStalled: async () => {},
+      giveBack: async () => {},
       claim: async () => jobs.shift() ?? null,
       run: async (job) => {
         ran.push(job);
@@ -238,6 +241,7 @@ describe("queueWorker", () => {
       requeueStalled: async () => {
         throw new Error("requeue");
       },
+      giveBack: async () => {},
       claim: async () => {
         if (failClaim) {
           failClaim = false;
@@ -270,6 +274,7 @@ describe("queueWorker", () => {
       tag: "test",
       pollEveryMs: 1_000,
       requeueStalled: async () => {},
+      giveBack: async () => {},
       claim: async () => null,
       run: async () => {},
       onPoll: async () => {
@@ -323,6 +328,7 @@ describe("startBackgroundJobs", () => {
       tag: "test",
       pollEveryMs: 1_000,
       requeueStalled: async () => {},
+      giveBack: async () => {},
       claim: async () => {
         claimed += 1;
         return null;
@@ -348,6 +354,136 @@ describe("startBackgroundJobs", () => {
   });
 });
 
+describe("stopBackgroundJobs (#3447)", () => {
+  /** A worker over an array, whose jobs end when the test says so. */
+  function stoppable(id: string, jobs: string[], options: { concurrency?: number; claimGate?: Promise<void> } = {}) {
+    const finish = new Map<string, () => void>();
+    const givenBack: string[] = [];
+    const worker = queueWorker<string>({
+      id,
+      tag: "test",
+      pollEveryMs: 5_000,
+      concurrency: options.concurrency,
+      requeueStalled: async () => {},
+      claim: async () => {
+        const job = jobs.shift() ?? null;
+        if (job !== null) await options.claimGate;
+        return job;
+      },
+      giveBack: async (job) => {
+        givenBack.push(job);
+      },
+      run: (job) => new Promise<void>((resolve) => finish.set(job, resolve)),
+    });
+    return { worker, finish, givenBack, jobs };
+  }
+
+  it("waits for the job in hand, and claims nothing more", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const q = stoppable("stop-finishes", ["a", "b"]);
+    await q.worker.start();
+    await settle();
+    const stopped = stopBackgroundJobs(20_000);
+    q.finish.get("a")!();
+    assert.deepEqual(await stopped, { finished: 1, givenBack: 0 });
+    mock.timers.tick(60_000);
+    q.worker.kick();
+    await settle();
+    assert.deepEqual(q.jobs, ["b"], "the next job stays in the queue");
+    assert.deepEqual(q.givenBack, []);
+  });
+
+  it("gives back what has not finished when the time is up, and only that", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const q = stoppable("stop-gives-back", ["quick", "slow"], { concurrency: 2 });
+    await q.worker.start();
+    await settle();
+    let done = false;
+    const stopped = stopBackgroundJobs(20_000).finally(() => (done = true));
+    q.finish.get("quick")!();
+    mock.timers.tick(19_999);
+    await settle();
+    assert.equal(done, false);
+    mock.timers.tick(1);
+    assert.deepEqual(await stopped, { finished: 1, givenBack: 1 });
+    assert.deepEqual(q.givenBack, ["slow"]);
+  });
+
+  it("puts back a job whose claim was on its way when the stop began", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const gate = deferred();
+    const q = stoppable("stop-claiming", ["late"], { claimGate: gate.promise });
+    await q.worker.start();
+    await settle();
+    const stopped = stopBackgroundJobs(20_000);
+    gate.resolve();
+    await stopped;
+    assert.deepEqual(q.givenBack, ["late"]);
+    assert.equal(q.finish.has("late"), false, "it was never run");
+  });
+
+  it("waits for a periodic pass, begins no other, and has nothing to give back", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const gate = deferred();
+    let runs = 0;
+    await periodicJob({
+      id: "stop-periodic",
+      tag: "test",
+      firstRunAfterMs: 0,
+      everyMs: 1_000,
+      failure: "pass failed",
+      run: async () => {
+        runs += 1;
+        await gate.promise;
+      },
+    }).start();
+    mock.timers.tick(0);
+    await settle();
+    const stopped = stopBackgroundJobs(20_000);
+    gate.resolve();
+    assert.deepEqual(await stopped, { finished: 1, givenBack: 0 });
+    mock.timers.tick(10_000);
+    await settle();
+    assert.equal(runs, 1);
+  });
+
+  it("does not wait on a queue it cannot reach: the requeue at the next start is the guarantee", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const jobs = ["a"];
+    const worker = queueWorker<string>({
+      id: "stop-database-away",
+      tag: "test",
+      pollEveryMs: 5_000,
+      requeueStalled: async () => {},
+      claim: async () => jobs.shift() ?? null,
+      giveBack: () => new Promise<void>(() => {}),
+      run: () => new Promise<void>(() => {}),
+    });
+    await worker.start();
+    await settle();
+    const stopped = stopBackgroundJobs(1_000);
+    mock.timers.tick(1_000);
+    await settle();
+    mock.timers.tick(3_000);
+    assert.deepEqual(await stopped, { finished: 0, givenBack: 0 });
+  });
+
+  it("starts no further job when the stop comes during the start", async () => {
+    const gate = deferred();
+    let second = 0;
+    const starting = startBackgroundJobs([
+      bootJob({ id: "stop-boot-1", tag: "t", failure: "f", wait: true, run: () => gate.promise }),
+      bootJob({ id: "stop-boot-2", tag: "t", failure: "f", wait: true, run: async () => void (second += 1) }),
+    ]);
+    await settle();
+    const stopped = stopBackgroundJobs(20_000);
+    gate.resolve();
+    await stopped;
+    await starting;
+    assert.equal(second, 0);
+  });
+});
+
 describe("job timing (#3315)", () => {
   it("hands every run of every shape to the recorder, with its outcome", async () => {
     mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
@@ -361,6 +497,7 @@ describe("job timing (#3315)", () => {
       tag: "test",
       pollEveryMs: 60_000,
       requeueStalled: async () => {},
+      giveBack: async () => {},
       claim: async () => queue.shift() ?? null,
       run: async (job) => {
         if (job === "said-failed") return { failed: "recorded on its row" };
@@ -425,6 +562,7 @@ describe("job timing (#3315)", () => {
       tag: "test",
       pollEveryMs: 1_000,
       requeueStalled: async () => {},
+      giveBack: async () => {},
       claim: async () => null,
       run: async () => {},
     });

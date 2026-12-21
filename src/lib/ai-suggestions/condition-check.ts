@@ -278,15 +278,25 @@ export async function resumePausedConditionReads(): Promise<number> {
   return resumed;
 }
 
+/** Queue again what a previous process left mid-read, or the one tile a stopping process gives back. */
+export async function requeueStalledConditionReads(only?: { tileId: string }): Promise<number> {
+  const r = await prisma.scanTileConditionRead.updateMany({
+    where: { status: "running", ...only },
+    data: { status: "queued" },
+  });
+  return r.count;
+}
+
 export const aiConditionWorker = queueWorker<ClaimedConditionRow>({
   id: "ai-condition-worker",
   tag: "ai-condition",
   pollEveryMs: POLL_INTERVAL_MS,
   concurrency: CONCURRENCY,
   async requeueStalled() {
-    const r = await prisma.scanTileConditionRead.updateMany({ where: { status: "running" }, data: { status: "queued" } });
-    if (r.count > 0) console.log(`[ai-condition] requeued ${r.count} tile(s) left mid-read by a restart`);
+    const requeued = await requeueStalledConditionReads();
+    if (requeued > 0) console.log(`[ai-condition] requeued ${requeued} tile(s) left mid-read by a restart`);
   },
+  giveBack: async ({ tileId }) => void (await requeueStalledConditionReads({ tileId })),
   claim: () => claimNextConditionRead(),
   async run(claimed) {
     try {

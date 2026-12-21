@@ -22,6 +22,11 @@
 // nothing and makes every `kick` a no-op, so a process that only serves requests leaves the queues
 // to the process that works them. Unset, or `on`, is today's behaviour: everything runs here.
 //
+// **The process stops them cleanly** (#3447; ADR-0094 decision 4): `stopBackgroundJobs` clears every
+// timer, claims nothing more, gives what is in hand a limited time and puts a queue job that did not
+// finish back in its queue. It is a courtesy: a killed process does none of it, and the requeue at
+// start is still what recovers its jobs.
+//
 // State lives on `globalThis`, keyed by the job's id, like the Prisma and storage clients: a plain
 // module-level object resets on every `next dev` hot reload, which would leave the old timers
 // running and stack a second set beside them. Starting a job twice is therefore a no-op.
@@ -44,12 +49,14 @@ export interface PeriodicJob extends JobBase {
   readonly everyMs: number;
 }
 
-export interface QueueWorker extends JobBase {
+export interface QueueWorker<T = unknown> extends JobBase {
   readonly kind: "queue";
   readonly pollEveryMs: number;
   readonly concurrency: number;
   /** Drain now rather than on the next poll. Fire-and-forget; does nothing with background work off. */
   kick(): void;
+  /** Put one claimed job back in its queue: what a stop does with a job that did not finish (#3447). */
+  giveBack(job: T): Promise<void>;
   /** How many jobs wait in its queue now (#3315), or null when the worker cannot say. */
   queueDepth(): Promise<number | null>;
 }
@@ -119,6 +126,14 @@ function backgroundJobsEnabled(): boolean {
 
 // ── State ──
 
+/** Something in hand that a stop waits for: a run of a job, or a claim on its way to being one. */
+interface InHand {
+  done: Promise<unknown>;
+  /** Puts its job back in the queue; absent for what has no queue to go back to. */
+  giveBack?: () => Promise<void>;
+  tag: string;
+}
+
 interface JobState {
   /** A periodic pass in flight, or how many queue jobs are. */
   running: number;
@@ -126,7 +141,25 @@ interface JobState {
   timers: ReturnType<typeof setTimeout>[];
 }
 
-const globalForJobs = globalThis as unknown as { backgroundJobs?: Map<string, JobState> };
+const globalForJobs = globalThis as unknown as {
+  backgroundJobs?: Map<string, JobState>;
+  backgroundJobsInHand?: Set<InHand>;
+  backgroundJobsStopping?: boolean;
+};
+
+function stopping(): boolean {
+  return globalForJobs.backgroundJobsStopping === true;
+}
+
+function inHand(): Set<InHand> {
+  return (globalForJobs.backgroundJobsInHand ??= new Set());
+}
+
+/** Let a stop wait for `done`, which never rejects, and give its job back if it runs out of time. */
+function hold(entry: InHand): void {
+  inHand().add(entry);
+  void entry.done.finally(() => inHand().delete(entry));
+}
 
 function stateOf(id: string): JobState {
   if (!globalForJobs.backgroundJobs) globalForJobs.backgroundJobs = new Map();
@@ -151,7 +184,19 @@ function unref<T extends ReturnType<typeof setTimeout>>(timer: T): T {
  * around a job (a worker's requeue at start, its poll) is not a run and is not timed. A recorder
  * that fails is logged and the job carries on: timing must never stop the work it measures.
  */
-async function runGuarded(
+function runGuarded(
+  tag: string,
+  failure: string,
+  work: () => Promise<JobOutcome | unknown>,
+  timed?: { id: string; kind: BackgroundJob["kind"] },
+  giveBack?: () => Promise<void>
+): Promise<void> {
+  const done = runAndRecord(tag, failure, work, timed);
+  if (timed) hold({ done, giveBack, tag });
+  return done;
+}
+
+async function runAndRecord(
   tag: string,
   failure: string,
   work: () => Promise<JobOutcome | unknown>,
@@ -235,6 +280,12 @@ export function queueWorker<T>(spec: {
   /** Put back in the queue what a previous process left mid-run; says what it did. Run at start. */
   requeueStalled: () => Promise<void>;
   /**
+   * Put one claimed job back in the queue, because this process is stopping before the job is done
+   * (#3447). As `requeueStalled` puts it back, and only if the row still says it is running: it may
+   * have finished in the meantime.
+   */
+  giveBack: (job: T) => Promise<void>;
+  /**
    * Take the next job off the queue, or null when there is none. `running` is how many of this
    * worker's jobs are in flight, so a worker can keep a slot for one kind of job.
    */
@@ -250,18 +301,28 @@ export function queueWorker<T>(spec: {
   onPoll?: () => Promise<void>;
   /** Called once at start, after the requeue and before the first poll. */
   onStart?: (worker: QueueWorker) => void;
-}): QueueWorker {
+}): QueueWorker<T> {
   const concurrency = spec.concurrency ?? 1;
+
+  /** Claim the next job; one that arrives after the stop began goes straight back. */
+  const claimUnlessStopping = async (running: number): Promise<T | null> => {
+    const job = await spec.claim(running);
+    if (job === null || !stopping()) return job;
+    await spec.giveBack(job);
+    return null;
+  };
 
   /** Fill the free slots with claimed jobs; each slot takes the next job when its own is done. */
   const drain = async (): Promise<void> => {
     const state = stateOf(spec.id);
-    while (state.running < concurrency) {
+    while (state.running < concurrency && !stopping()) {
       const running = state.running;
       state.running += 1;
       let job: T | null;
       try {
-        job = await spec.claim(running);
+        const claiming = claimUnlessStopping(running);
+        hold({ done: claiming.catch(() => {}), tag: spec.tag });
+        job = await claiming;
       } catch (err) {
         // Claiming itself failed (a database hiccup): the next poll retries.
         state.running -= 1;
@@ -273,7 +334,9 @@ export function queueWorker<T>(spec: {
         return;
       }
       const claimed = job;
-      void runGuarded(spec.tag, "job failed", () => spec.run(claimed), { id: spec.id, kind: "queue" }).finally(() => {
+      void runGuarded(spec.tag, "job failed", () => spec.run(claimed), { id: spec.id, kind: "queue" }, () =>
+        spec.giveBack(claimed)
+      ).finally(() => {
         state.running -= 1;
         void drain();
       });
@@ -285,7 +348,7 @@ export function queueWorker<T>(spec: {
     await drain();
   };
 
-  const worker: QueueWorker = {
+  const worker: QueueWorker<T> = {
     kind: "queue",
     id: spec.id,
     tag: spec.tag,
@@ -294,6 +357,7 @@ export function queueWorker<T>(spec: {
     kick() {
       if (backgroundJobsEnabled()) void drain();
     },
+    giveBack: (job) => spec.giveBack(job),
     async queueDepth() {
       return spec.queueDepth ? spec.queueDepth() : null;
     },
@@ -302,6 +366,7 @@ export function queueWorker<T>(spec: {
       if (state.started) return;
       state.started = true;
       await runGuarded(spec.tag, "requeue at start failed", spec.requeueStalled);
+      if (stopping()) return;
       spec.onStart?.(worker);
       state.timers.push(unref(setInterval(() => void poll(), spec.pollEveryMs)));
       void poll();
@@ -357,14 +422,74 @@ export async function startBackgroundJobs(jobs: readonly BackgroundJob[]): Promi
       `[jobs] ${BACKGROUND_JOBS_ENV}=${setting.unrecognised} is neither "on" nor "off"; background work runs`
     );
   }
-  for (const job of jobs) await job.start();
+  for (const job of jobs) {
+    if (stopping()) return;
+    await job.start();
+  }
 }
 
-/** Stop every job's timers in this process. For tests; the app never stops its jobs. */
+// ── Stopping ──
+
+/** How long giving jobs back may take: with the database away, the requeue at the next start does it. */
+const GIVE_BACK_WITHIN_MS = 3_000;
+
+/** Resolves true when `work` is done, false when `ms` have passed first. */
+async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Not `unref`ed: this timer may be all that keeps the process up until its jobs are given back.
+  const late = new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), ms)));
+  try {
+    return await Promise.race([work.then(() => true as const), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Stop this process's background work (#3447; ADR-0094 decision 4). From the call on nothing new is
+ * claimed and no pass begins. Whatever is in hand gets up to `limitMs` to finish, periodic passes
+ * included: one cut off between a marketplace's answer and the row that records it costs more than
+ * the wait. A queue job still running then goes back to its queue. Never rejects.
+ */
+export async function stopBackgroundJobs(limitMs: number): Promise<{ finished: number; givenBack: number }> {
+  globalForJobs.backgroundJobsStopping = true;
+  for (const state of globalForJobs.backgroundJobs?.values() ?? []) {
+    for (const timer of state.timers) clearTimeout(timer);
+    state.timers = [];
+  }
+  const held = [...inHand()];
+  if (held.length === 0) return { finished: 0, givenBack: 0 };
+  console.log(`[jobs] stopping: ${held.length} in hand, up to ${Math.round(limitMs / 1000)} s to finish`);
+  await within(limitMs, Promise.allSettled(held.map((entry) => entry.done)));
+
+  const unfinished = held.filter((entry) => inHand().has(entry));
+  let givenBack = 0;
+  await within(
+    GIVE_BACK_WITHIN_MS,
+    Promise.all(
+      unfinished.map(async ({ giveBack, tag }) => {
+        if (!giveBack) return;
+        try {
+          await giveBack();
+          givenBack += 1;
+        } catch (err) {
+          console.error(`[${tag}] giving a job back failed; the next start requeues it`, err);
+        }
+      })
+    )
+  );
+  const finished = held.length - unfinished.length;
+  console.log(`[jobs] stopped: ${finished} finished, ${givenBack} put back in the queue`);
+  return { finished, givenBack };
+}
+
+/** Forget every job in this process and its timers, so the next test starts afresh. For tests only. */
 export function stopBackgroundJobsForTests(): void {
   for (const state of globalForJobs.backgroundJobs?.values() ?? []) {
     for (const timer of state.timers) clearTimeout(timer);
   }
   globalForJobs.backgroundJobs = new Map();
+  globalForJobs.backgroundJobsInHand = new Set();
+  globalForJobs.backgroundJobsStopping = false;
   globalForRecorder.backgroundJobRecorder = null;
 }

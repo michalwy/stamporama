@@ -128,8 +128,8 @@ export async function attemptMail(
 }
 
 /** Put back what a previous process left mid-send, giving the attempt back so it is repeated under
- * the same idempotency key. Run once at boot. */
-export async function requeueStalledMail(only?: { collectionId: string }): Promise<number> {
+ * the same idempotency key. Run once at boot, and for one message a stopping process gives back (#3447). */
+export async function requeueStalledMail(only?: { collectionId: string } | { id: string }): Promise<number> {
   const result = await prisma.mailMessage.updateMany({
     where: { status: "sending", ...only },
     data: { status: "queued", attempts: { decrement: 1 } },

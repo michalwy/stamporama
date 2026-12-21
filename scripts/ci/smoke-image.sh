@@ -7,7 +7,9 @@
 # an empty PostgreSQL in the same compose project, so what is tested is what an installation runs:
 # the entrypoint, the drop to the unprivileged user, `prisma migrate deploy` over every migration,
 # and `next start`. It passes when the container is healthy, has not restarted, and the app's
-# process belongs to `node`. On a failure the container's log is printed; it holds nothing but this
+# process belongs to `node`. Then it is stopped (#3447): the server must end by itself within
+# SMOKE_STOP_WITHIN seconds (default 10; it has nothing in hand), rather than be killed once the
+# compose file's grace period is over. On a failure the container's log is printed; it holds nothing but this
 # throwaway instance's own output.
 #
 # The release build runs it after pushing an image by digest and before the version tag is put on
@@ -103,3 +105,15 @@ uids="$(docker top "$container" -eo pid,uid,args | awk 'NR > 1 && /next/ { print
 [ "$uids" = "$node_uid " ] || fail "the app's process should belong to node (uid $node_uid), found uid: ${uids:-no process}"
 
 echo "smoke: healthy, no restarts, running as node"
+
+# The stop (#3447). 143 is a process that ended itself on SIGTERM; 137 is one that was killed.
+stop_within="${SMOKE_STOP_WITHIN:-10}"
+stop_began="$(date +%s%N)"
+compose stop app >/dev/null 2>&1 || fail "docker compose stop failed."
+stop_ms=$((($(date +%s%N) - stop_began) / 1000000))
+exit_code="$(docker inspect -f '{{.State.ExitCode}}' "$container")"
+[ "$exit_code" != "137" ] || fail "the container did not stop by itself and was killed after ${stop_ms} ms."
+[ "$exit_code" = "143" ] || [ "$exit_code" = "0" ] || fail "the container stopped with exit code $exit_code."
+[ "$stop_ms" -le "$((stop_within * 1000))" ] || fail "the container took ${stop_ms} ms to stop; at most ${stop_within} s expected."
+
+echo "smoke: stopped by itself in ${stop_ms} ms (exit code $exit_code)"

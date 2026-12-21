@@ -24,6 +24,7 @@ import {
   retryScanUpload,
   uploadChunkBytes,
 } from "../../src/lib/scan-uploads";
+import { scanUploadWorker } from "../../src/lib/scan-upload-worker";
 import { getActionItems } from "../../src/lib/action-items";
 import { SCAN_UPLOAD_STALL_MS } from "../../src/lib/scan-upload-status-rules";
 import { getStorage, sheetVariantKey } from "../../src/lib/storage";
@@ -328,6 +329,23 @@ describe("chunked card scan upload (#590)", () => {
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
     await prepareNext(opened.id);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore + 1);
+  });
+
+  it("puts back the scan a stopping process had in hand, and makes one card of it (#3447)", async () => {
+    const opened = await sendParts(await card());
+    await finalizeScanUpload(userId, opened.id);
+    assert.equal(await claimNextScanUpload(), opened.id);
+    const status = async () =>
+      (await prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id }, select: { status: true } })).status;
+    await scanUploadWorker.giveBack(opened.id);
+    assert.equal(await status(), "queued");
+    // The preparation given up on may run on for a moment: it makes no card.
+    await assert.rejects(() => prepareScanUpload(opened.id));
+    const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
+    await prepareNext(opened.id);
+    assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore + 1);
+    await scanUploadWorker.giveBack(opened.id);
+    assert.equal(await status(), "done", "a finished scan is left alone");
   });
 
   it("makes no card of a scan discarded while it was being prepared", async () => {

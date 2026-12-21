@@ -295,9 +295,12 @@ export async function resumePausedSuggestions(): Promise<number> {
   return resumed;
 }
 
-/** Queue again what a previous process left mid-read. */
-export async function requeueStalledSuggestions(): Promise<number> {
-  const r = await prisma.scanTileSuggestion.updateMany({ where: { status: "running" }, data: { status: "queued" } });
+/** Queue again what a previous process left mid-read, or the one tile a stopping process gives back. */
+export async function requeueStalledSuggestions(only?: { tileId: string }): Promise<number> {
+  const r = await prisma.scanTileSuggestion.updateMany({
+    where: { status: "running", ...only },
+    data: { status: "queued" },
+  });
   return r.count;
 }
 
@@ -315,6 +318,7 @@ export const aiSuggestionWorker = queueWorker<ClaimedRow>({
     const requeued = await requeueStalledSuggestions();
     if (requeued > 0) console.log(`[ai-suggestions] requeued ${requeued} tile(s) left mid-read by a restart`);
   },
+  giveBack: async ({ tileId }) => void (await requeueStalledSuggestions({ tileId })),
   claim: (running) =>
     claimNextSuggestion(new Date(), undefined, running >= CONCURRENCY ? ASKED_PRIORITY : undefined),
   async run(claimed) {

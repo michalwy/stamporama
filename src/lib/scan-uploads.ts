@@ -542,14 +542,17 @@ export async function claimNextScanUpload(): Promise<string | null> {
  *
  * **Except a scan that is already a card** (#2164): with *Commit detected cuts* on the row stays
  * `preparing` past the sheet, while the cut is made, and names the sheet. Preparing it again would
- * make a second batch, so it is done — its cut, if the stop came first, waits for the collector. */
-export async function requeueStalledScanUploads(): Promise<number> {
+ * make a second batch, so it is done — its cut, if the stop came first, waits for the collector.
+ *
+ * `only` narrows it to one scan: the one a stopping process gives back (#3447). A preparation that
+ * carries on for a moment after that makes no card, since its transaction asks for `preparing`. */
+export async function requeueStalledScanUploads(only?: { id: string }): Promise<number> {
   await prisma.scanUpload.updateMany({
-    where: { status: "preparing", sheetId: { not: null } },
+    where: { status: "preparing", sheetId: { not: null }, ...only },
     data: { status: "done" },
   });
   const { count } = await prisma.scanUpload.updateMany({
-    where: { status: "preparing" },
+    where: { status: "preparing", ...only },
     data: { status: "queued" },
   });
   return count;

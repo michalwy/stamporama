@@ -24,6 +24,7 @@ import { bumpTileSuggestion, requestTileSuggestions } from "../../src/lib/ai-sug
 import { clearReadProgress, readProgress, setReadProgress } from "../../src/lib/ai-suggestions/progress";
 import {
   claimNextSuggestion,
+  aiSuggestionWorker,
   requeueStalledSuggestions,
   resumePausedSuggestions,
   runSuggestion,
@@ -671,6 +672,16 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     assert.equal(await requeueStalledSuggestions(), 1);
     assert.equal((await suggestion(tileIds[1])).status, "queued");
     await prisma.scanTileSuggestion.deleteMany({ where: { tileId: tileIds[1] } });
+  });
+
+  it("puts back the tile a stopping process had in hand, and no other (#3447)", async () => {
+    await requestTileSuggestions(userId, [tileIds[0], tileIds[1]]);
+    const first = (await claimNextSuggestion(new Date(), collectionId))!;
+    const second = (await claimNextSuggestion(new Date(), collectionId))!;
+    await aiSuggestionWorker.giveBack(first);
+    assert.equal((await suggestion(first.tileId)).status, "queued");
+    assert.equal((await suggestion(second.tileId)).status, "running");
+    await prisma.scanTileSuggestion.deleteMany({ where: { tileId: { in: [tileIds[0], tileIds[1]] } } });
   });
 
   it("queues nothing on a cut when tiles are read on demand", async () => {
