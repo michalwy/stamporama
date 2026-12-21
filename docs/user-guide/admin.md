@@ -58,6 +58,9 @@ such switch: accounts are made there.
 
 ## Feedback reports
 
+This section is shown only where [in-app feedback is turned on](feedback.md#turning-it-on)
+(`STAMPORAMA_FEEDBACK=on`); it is off by default. Reports sent earlier are kept while it is off.
+
 Under the accounts is the list of reports sent with [Report a problem](feedback.md) — from inside
 the app and from pages shared with customers. It opens on the **new** ones; the chips above the list
 switch to *Triaged*, *Resolved*, *Dismissed* or *All*.
@@ -78,7 +81,8 @@ pictures however old it is.
 
 An agent connected to the instance as an administrator can do the same through the admin tools
 `list_feedback`, `get_feedback`, `get_feedback_attachment` (one of a report's pictures, which the
-agent sees as a picture) and `update_feedback` ([Agent API](agent-api.md)).
+agent sees as a picture) and `update_feedback` ([Agent API](agent-api.md)), offered while in-app
+feedback is on.
 
 ## Background jobs
 

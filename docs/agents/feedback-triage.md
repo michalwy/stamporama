@@ -12,7 +12,9 @@ Read [`feedback.md`](feedback.md) for how reports are stored and what the tools 
 ## What you work with
 
 The **admin MCP tools** on the instance's connector (`/api/mcp`), offered only to a credential whose
-account is an administrator:
+account is an administrator, and only where the installation takes in-app feedback
+(`STAMPORAMA_FEEDBACK=on`, #3477). If `list_job_runs` is there and `list_feedback` is not, it is
+turned off: say so in your reply and stop. The reports are kept.
 
 - `list_feedback` — reports, newest first; `status=new` is the queue.
 - `get_feedback` — one report with everything sent with it, `attachments` listing its pictures.

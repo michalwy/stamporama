@@ -8,6 +8,7 @@ import { getAdminOverview, getAdminStorage, isAdmin } from "@/lib/admin";
 import { ThemeToggle } from "@/components/theme-toggle";
 import SignOutButton from "../collections/sign-out-button";
 import { listFeedbackReports } from "@/lib/feedback";
+import { feedbackEnabled } from "@/lib/feedback-setting";
 import { AdminPanel } from "./admin-panel";
 import { FeedbackSection } from "./feedback-section";
 import { JobTimingSection } from "./job-timing-section";
@@ -30,8 +31,11 @@ export default async function AdminPage() {
   // from the database first and the figures stream in when the measurement ends.
   const storage = getAdminStorage(session.user.id);
   // The newest reports, every status (#2720). The panel narrows them itself; an agent that wants
-  // the rest pages through `list_feedback`.
-  const feedback = await listFeedbackReports(session.user.id, { limit: FEEDBACK_SHOWN, offset: 0 });
+  // the rest pages through `list_feedback`. None where the installation takes no feedback (#3477);
+  // what is stored stays, and is listed again when it does.
+  const feedback = feedbackEnabled()
+    ? await listFeedbackReports(session.user.id, { limit: FEEDBACK_SHOWN, offset: 0 })
+    : null;
   // Background job timing (#3315): the database's figures, read when the page is opened.
   const jobTiming = await getJobTimingSummary(session.user.id);
 
@@ -81,14 +85,16 @@ export default async function AdminPage() {
             })),
           }))}
         >
-          <FeedbackSection
-            total={feedback.total}
-            reports={feedback.reports.map((report) => ({
-              ...report,
-              createdAt: report.createdAt.toISOString(),
-              updatedAt: report.updatedAt.toISOString(),
-            }))}
-          />
+          {feedback && (
+            <FeedbackSection
+              total={feedback.total}
+              reports={feedback.reports.map((report) => ({
+                ...report,
+                createdAt: report.createdAt.toISOString(),
+                updatedAt: report.updatedAt.toISOString(),
+              }))}
+            />
+          )}
           <JobTimingSection summary={jobTiming} />
         </AdminPanel>
       </main>

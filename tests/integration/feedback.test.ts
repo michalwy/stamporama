@@ -9,6 +9,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createCollection } from "../../src/lib/shell/collection-setup";
+import { auth } from "../../src/lib/auth";
 import { AdminError } from "../../src/lib/admin-access";
 import {
   FeedbackAttachmentError,
@@ -52,6 +53,9 @@ process.env.STAMPORAMA_DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-fe
 // carries this run's marker in its message and every count is of those.
 
 const RUN = `feedback-${Date.now()}`;
+
+// In-app feedback is off unless the installation turns it on (#3477); off is the last block's subject.
+process.env.STAMPORAMA_FEEDBACK = "on";
 
 // This file's administrator is named the way an operator names one (#2729).
 process.env.ADMIN_EMAILS = `test-${RUN}-admin@example.com`;
@@ -861,6 +865,99 @@ describe("in-app feedback", () => {
       assert.equal((await send("unconfigured")).status, 200);
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(fired.length, 0);
+    });
+  });
+
+  // #3477: the setting off, by its absence and by an empty value.
+  describe("where the installation takes no feedback", () => {
+    const TOOLS = ["get_feedback", "get_feedback_attachment", "list_feedback", "update_feedback"];
+    const JOB_TOOLS = ["get_job_timing", "list_job_runs"];
+    let adminToken: string;
+    let collectorToken: string;
+    let reportId: string;
+
+    before(async () => {
+      const adminCollection = await createCollection(adminId, `Admin off ${RUN}`, "EUR");
+      adminToken = (await createAssistantToken(adminId, adminCollection.id, { label: "admin off", scope: "read_write", kind: "agent" })).token;
+      collectorToken = (await createAssistantToken(collectorId, collectionId, { label: "collector off", scope: "read", kind: "agent" })).token;
+      // Sent while it was on, which is how an installation comes to have reports at all.
+      const sent = await postFeedback(
+        feedbackRequest({ kind: "idea", message: `${RUN} before it was off`, route: `/p/${PROPOSAL_TOKEN}` }, "203.0.113.95")
+      );
+      assert.equal(sent.status, 200);
+      reportId = (await ownReports()).find((row) => row.message.includes("before it was off"))!.id;
+    });
+
+    beforeEach(() => {
+      delete process.env.STAMPORAMA_FEEDBACK;
+    });
+
+    after(() => {
+      process.env.STAMPORAMA_FEEDBACK = "on";
+    });
+
+    it("refuses a report signed out and signed in, before reading any of it, and tells nobody", async (t) => {
+      resetFeedbackNotify();
+      process.env.FEEDBACK_NOTIFY_URL = "https://trigger.example.test/fire";
+      process.env.FEEDBACK_NOTIFY_TOKEN = "test-token";
+      const fetched = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+      const session = t.mock.method(auth.api, "getSession", async () => ({ user: { id: collectorId } }) as never);
+      const before = (await ownReports()).length;
+      try {
+        for (const setting of [undefined, ""]) {
+          if (setting === undefined) delete process.env.STAMPORAMA_FEEDBACK;
+          else process.env.STAMPORAMA_FEEDBACK = setting;
+          for (const shared of [true, false]) {
+            const { stream, state } = trackedStream(3, 16);
+            const refusedReport = await postFeedback(
+              streamedRequest(stream, { "content-length": "48", cookie: "session=anything" }, "203.0.113.96", { shared })
+            );
+            assert.equal(refusedReport.status, 403);
+            assert.equal((await refusedReport.json()).ok, false);
+            assert.equal(state.pulled, 0, "nothing was read");
+          }
+        }
+        assert.equal(session.mock.callCount(), 0, "refused before anybody is asked who they are");
+        assert.equal(fetched.mock.callCount(), 0);
+        assert.equal((await ownReports()).length, before);
+
+        // The same signed-in sender, once it is on: the refusal was the setting's and nothing else's.
+        process.env.STAMPORAMA_FEEDBACK = "on";
+        const taken = await postFeedback(
+          feedbackRequest({ kind: "idea", message: `${RUN} on again`, route: "/c/x/stamps" }, "203.0.113.96", { shared: false })
+        );
+        assert.equal(taken.status, 200);
+        assert.equal(session.mock.callCount(), 1);
+      } finally {
+        delete process.env.FEEDBACK_NOTIFY_URL;
+        delete process.env.FEEDBACK_NOTIFY_TOKEN;
+        resetFeedbackNotify();
+      }
+    });
+
+    it("offers an administrator no feedback tool, and every other one", async () => {
+      const off = await toolNames(adminToken);
+      assert.deepEqual(off.filter((name) => TOOLS.includes(name)), []);
+      assert.deepEqual(off.filter((name) => JOB_TOOLS.includes(name)).sort(), JOB_TOOLS);
+      assert.deepEqual(off.filter((name) => !JOB_TOOLS.includes(name)), await toolNames(collectorToken));
+      for (const name of TOOLS) {
+        const answer = await mcp(adminToken, "tools/call", { name, arguments: { feedback_id: reportId } });
+        assert.ok(answer.error, name);
+        assert.match(answer.error.message, /no tool named/);
+      }
+
+      process.env.STAMPORAMA_FEEDBACK = "on";
+      const on = await toolNames(adminToken);
+      assert.deepEqual(on.filter((name) => !TOOLS.includes(name)), off);
+      assert.deepEqual(on.filter((name) => TOOLS.includes(name)).sort(), TOOLS);
+    });
+
+    it("keeps the reports it has, and lists them again once it is on", async () => {
+      assert.ok(await prisma.feedbackReport.findUnique({ where: { id: reportId } }));
+      process.env.STAMPORAMA_FEEDBACK = "on";
+      const listed = await callTool(adminToken, "list_feedback", { status: "new", limit: 100 });
+      assert.equal(listed.isError, false);
+      assert.ok((listed.body.items as { id: string }[]).some((item) => item.id === reportId));
     });
   });
 });

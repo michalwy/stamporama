@@ -1,5 +1,6 @@
 import "server-only";
 import { isAdmin } from "../admin-access";
+import { feedbackEnabled } from "../feedback-setting";
 import { OPERATIONS } from "./registry";
 import {
   getFeedbackAttachmentOperation,
@@ -21,21 +22,31 @@ import { VIEW_ONLY_OPERATIONS } from "./view-registry";
 // `tools/list`, and a call by name is answered exactly as a call to a tool that was never there.
 // The scope check is the ordinary one, so a `read` credential is still refused on `update_feedback`.
 
-export const ADMIN_OPERATIONS: readonly Operation[] = [
+/** The four about feedback reports, offered only where the installation takes them (#3477). */
+const FEEDBACK_OPERATIONS: readonly Operation[] = [
   listFeedbackOperation,
   getFeedbackOperation,
   getFeedbackAttachmentOperation,
   updateFeedbackOperation,
+];
+
+export const ADMIN_OPERATIONS: readonly Operation[] = [
+  ...FEEDBACK_OPERATIONS,
   getJobTimingOperation,
   listJobRunsOperation,
 ];
 
 /**
  * The tools one MCP caller may be offered: the registry and the view-only operations (#3237), plus
- * the administrator's when it is one. Which of them a *request* is offered is narrowed once more in
+ * the administrator's when it is one — without the feedback tools where in-app feedback is off
+ * (#3477), and a call to one of those by name is then a call to a tool that does not exist. Which of them a *request* is offered is narrowed once more in
  * `mcp.ts`: the view-only ones go only to a request that declares the MCP Apps extension.
  */
 export async function operationsForMcpCaller(ownerId: string): Promise<readonly Operation[]> {
   const offered = [...OPERATIONS, ...VIEW_ONLY_OPERATIONS];
-  return (await isAdmin(ownerId)) ? [...offered, ...ADMIN_OPERATIONS] : offered;
+  if (!(await isAdmin(ownerId))) return offered;
+  const forAdmin = feedbackEnabled()
+    ? ADMIN_OPERATIONS
+    : ADMIN_OPERATIONS.filter((operation) => !FEEDBACK_OPERATIONS.includes(operation));
+  return [...offered, ...forAdmin];
 }

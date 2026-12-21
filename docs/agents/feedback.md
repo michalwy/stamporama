@@ -4,6 +4,16 @@
 before touching `src/lib/feedback*.ts`, `src/app/feedback/`, `/api/feedback` or the admin MCP tools.
 The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [`admin.md`](admin.md).
 
+- **It is the installation's setting, off by default** (#3477; the owner, 2026-12-21).
+  `STAMPORAMA_FEEDBACK=on`, read per call by `feedbackEnabled()` (`feedback-setting.ts`, pure, server
+  side only; components are handed the answer); not a switch on the panel. **Off:** the sidebar's icon
+  is a plain link to the project's new-issue page (`SidebarFeedback`, `NEW_ISSUE_URL`), with nothing
+  filled in; the shared pages keep their *Source code* link and show nothing in the entry's place;
+  `POST /api/feedback` answers `403` before it reads anything, the session included; the panel leaves
+  its section out; and the four feedback tools are not in an administrator's list
+  (`operationsForMcpCaller`). **Nothing is deleted by turning it off**, and the picture sweep goes on.
+  Everything below is about an installation that has it on. A new way in asks the setting, which
+  `tests/unit/feedback-setting.test.ts` holds.
 - **Two entry points, one dialog.** Inside a collection it is the sidebar's *Report a problem* (a
   row when the sidebar is open, an icon on the rail), signed in. On the five pages shared with a
   customer — `/p`, `/s`, `/t`, `/spec`, `/fb` — it is `SharedPageFeedback`: one muted, non-printing

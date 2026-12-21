@@ -1276,8 +1276,9 @@ long run is better done a card or fifty tiles at a time.
 ## For an administrator: feedback reports
 
 When the account that connected the assistant is an [administrator](admin.md) of the instance, the
-connector also offers four tools about the instance rather than a collection — the reports sent
-with [Report a problem](feedback.md):
+connector also offers tools about the instance rather than a collection. Four are the reports sent
+with [Report a problem](feedback.md), and are there only where
+[in-app feedback is turned on](feedback.md#turning-it-on):
 
 - `list_feedback` — the reports, newest first, optionally only those in one status;
 - `get_feedback` — one report with everything sent with it, including a list of the pictures
@@ -1287,7 +1288,7 @@ with [Report a problem](feedback.md):
 - `update_feedback` — set its status, the GitHub issue it became and a note (needs a credential
   that may write).
 
-Two more read how the server's background jobs are doing — the figures of the *Background jobs*
+Two more, always there for an administrator, read how the server's background jobs are doing — the figures of the *Background jobs*
 section of the [administrator's panel](admin.md#background-jobs) — so the assistant can analyse
 them:
 

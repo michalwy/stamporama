@@ -69,5 +69,5 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
   everybody's: the one `instance_settings` row, which only `admin.test.ts` writes and removes.
   Administrators are per process: a test file that needs one sets `process.env.ADMIN_EMAILS` to its
   own account's email before it asks (each file runs in its own process).
-- **The panel also lists the feedback reports** (#2720) under the accounts — `FeedbackSection`, the newest 200 with status chips, a report opening in a two-column dialog with its context and the three fields an administrator sets. The rules are in [`feedback.md`](feedback.md).
+- **The panel also lists the feedback reports** (#2720) under the accounts, where in-app feedback is on (#3477) — `FeedbackSection`, the newest 200 with status chips, a report opening in a two-column dialog with its context and the three fields an administrator sets. The rules are in [`feedback.md`](feedback.md).
 - **The panel ends with background job timing** (#3315) — `JobTimingSection`, read from `getJobTimingSummary` (`admin-job-timing.ts`, `assertAdmin` first): one row per job id with a run on record plus every queue worker (with its queue depth, even before its first run), and the event-loop figures. The rules of recording are in [`storage-and-jobs.md`](storage-and-jobs.md).

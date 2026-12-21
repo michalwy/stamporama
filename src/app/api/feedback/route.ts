@@ -7,6 +7,7 @@ import {
   checkFeedbackFiles,
 } from "@/lib/feedback-attachment-rules";
 import { fireFeedbackNotification } from "@/lib/feedback-notify";
+import { feedbackEnabled } from "@/lib/feedback-setting";
 import { isIssuedSharedPageToken } from "@/lib/feedback-shared-page";
 import {
   ANONYMOUS_PER_ADDRESS,
@@ -21,6 +22,9 @@ import { rateLimit } from "@/lib/rate-limit-store";
 
 // `POST /api/feedback` (#2720) — where "Report a problem" sends, from inside the app and from the
 // pages shared with customers.
+//
+// **Only where the installation takes feedback** (#3477): with `STAMPORAMA_FEEDBACK` off, which is the
+// default, every request is refused before anything of it is read.
 //
 // **It takes a request with no session, on purpose**: a customer looking at a shared page has no
 // account. What an anonymous request may do is add one row of bounded text, and how often is
@@ -57,6 +61,8 @@ function declaredLength(request: NextRequest): number | null {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (!feedbackEnabled()) return refuse(403, "This installation does not take reports.");
+
   const declared = declaredLength(request);
   if (declared === null) return refuse(411, "Send the report with its length (Content-Length).");
   if (declared > MAX_FEEDBACK_REQUEST_BYTES) return refuse(413, FEEDBACK_FILES_MESSAGES.too_large);

@@ -29,6 +29,7 @@ import { OtherLinePieces } from "./copy-pieces";
 import { viewerTitle } from "@/lib/sale-share-viewer";
 import { Icon } from "@/app/icons";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
+import { feedbackEnabled } from "@/lib/feedback-setting";
 import { getAppReleaseDate, getAppVersionLabel } from "@/lib/version";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { ROW_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
@@ -225,7 +226,7 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
           </>
         )}
         <LanguageSwitch current={language} label={labels.language} />
-        <SharedPageFeedback language={language} />
+        <SharedPageFeedback language={language} enabled={feedbackEnabled()} />
         <AppVersion />
       </main>
     </>
