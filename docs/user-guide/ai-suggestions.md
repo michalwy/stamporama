@@ -44,7 +44,8 @@ connection uses. If it is not set, the page says so and a key cannot be saved.
   your condition names, abbreviations and symbols. Nothing else about buyers, and
   nothing about prices, sales or your copies, is sent. Anthropic does not train its models on data sent through the API.
 - **Model** — *Claude Haiku 5.5*, about 1.30 USD per 1000 tiles, is the one to start with. *Claude
-  Sonnet 5.5*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough.
+  Sonnet 5.6*, about 25 USD per 1000 tiles, is there if Haiku's suggestions are not good enough. If you
+  had chosen Sonnet 5.5, your choice is now Sonnet 5.6, at the same price per token.
 - **Second read** — *Ask Sonnet when Haiku is unsure*, **on** to start. When Haiku calls none of its
   suggestions *most likely*, or finds nothing that fits, the tile is read once more by Sonnet, and
   Sonnet's suggestions replace Haiku's. That costs about 0.025 USD a tile, only on the tiles Haiku

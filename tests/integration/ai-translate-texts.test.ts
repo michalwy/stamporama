@@ -121,6 +121,19 @@ describe("Suggesting missing translations (#3268)", () => {
     );
   });
 
+  it("reads the last text block, and never an answer that did not match its schema (#3439)", async () => {
+    await prisma.aiUsage.deleteMany({ where: { collectionId } });
+    const ask = () => suggestTranslations(userId, collectionId, [{ id: "c", kind: "color:name", text: "czerwony", languages: ["de"] }]);
+    const answer = { type: "text", text: JSON.stringify({ translations: [{ id: "c", language: "de", text: "rot" }] }) };
+
+    stubProvider([{ type: "text", text: '{"translations": [' }, answer]);
+    assert.deepEqual(await ask(), { ok: true, translations: [{ id: "c", language: "de", text: "rot" }] });
+
+    stubProvider([answer], "schema_enforcement_failed");
+    assert.deepEqual(await ask(), { ok: false, message: "The model's answer could not be read." });
+    assert.equal(await prisma.aiUsage.count({ where: { collectionId } }), 2, "both calls were billed");
+  });
+
   it("says why when suggestions are off or the limit is reached", async () => {
     await updateAiSuggestionSettings(userId, collectionId, { enabled: false });
     assert.equal(await aiActionsAvailable(collectionId), false);

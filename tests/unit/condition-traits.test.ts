@@ -96,8 +96,8 @@ describe("conditionFlags — a tile's flags against its mark (#3425)", () => {
   });
 
   it("is red when the second model agrees, amber when it does not", () => {
-    const agree = read(FRONT, { postmark: clear("present"), onPiece: clear("none"), perfin: clear("none") }, "claude-sonnet-5-5");
-    const disagree = read(FRONT, { postmark: clear("none"), onPiece: clear("none"), perfin: clear("none") }, "claude-sonnet-5-5");
+    const agree = read(FRONT, { postmark: clear("present"), onPiece: clear("none"), perfin: clear("none") }, "claude-sonnet-5-6");
+    const disagree = read(FRONT, { postmark: clear("none"), onPiece: clear("none"), perfin: clear("none") }, "claude-sonnet-5-6");
     const base = { expectations: MNH, pictures, dismissed: [], askSecond: true };
     const red = conditionFlags({ ...base, reads: { front: postmarked, frontSecond: agree, back: null, backSecond: null } });
     assert.deepEqual(red.map((f) => [f.trait, f.level, f.confirmed]), [["postmark", "red", true]]);

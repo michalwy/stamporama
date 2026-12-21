@@ -146,7 +146,7 @@ describe("what the model is told and given", () => {
 
   it("caps one read at cents on the cheap model and more on the dear one", () => {
     assert.equal(maxTileCostMicroUsd("claude-haiku-5-5"), 20_000);
-    assert.equal(maxTileCostMicroUsd("claude-sonnet-5-5"), 300_000);
+    assert.equal(maxTileCostMicroUsd("claude-sonnet-5-6"), 300_000);
   });
 });
 

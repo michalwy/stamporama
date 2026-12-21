@@ -119,7 +119,7 @@ describe("Suggest for waiting tiles", () => {
   it("estimates the cost from the chosen model's figure per 1000 tiles", () => {
     assert.equal(suggestCostText(34, "claude-haiku-5-5"), "About 0.04 USD with Haiku 5.5");
     assert.equal(suggestCostText(1000, "claude-haiku-5-5"), "About 1.30 USD with Haiku 5.5");
-    assert.equal(suggestCostText(34, "claude-sonnet-5-5"), "About 0.85 USD with Sonnet 5.5");
+    assert.equal(suggestCostText(34, "claude-sonnet-5-6"), "About 0.85 USD with Sonnet 5.6");
   });
 
   it("never estimates nothing for a card of a few tiles", () => {

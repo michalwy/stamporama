@@ -87,7 +87,18 @@ async function send(
   if (response.stop_reason === "max_tokens") {
     return { ok: false, reason: "failed", message: "The model's answer was cut short." };
   }
+  // Any other early stop, above all `schema_enforcement_failed` (Sonnet 5.6, #3439): an answer that
+  // never matched its schema comes back missing or unfinished, and is not one to parse.
+  if (response.stop_reason !== "end_turn") {
+    return { ok: false, reason: "failed", message: "The model's answer could not be read." };
+  }
   return { ok: true, response, costMicroUsd };
+}
+
+/** The JSON of a schema-forced answer: the **last** text block, since an earlier one may hold JSON
+ *  the model did not finish (#3439). */
+export function structuredAnswerText(message: Anthropic.Message): string {
+  return message.content.filter((b): b is Anthropic.TextBlock => b.type === "text").at(-1)?.text ?? "";
 }
 
 /**
@@ -100,12 +111,8 @@ export async function callStructured<T>(input: StructuredCallInput): Promise<AiC
     format: { type: "json_schema", schema: input.schema },
   });
   if (!sent.ok) return sent;
-  const text = sent.response.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("");
   try {
-    return { ok: true, value: JSON.parse(text) as T, costMicroUsd: sent.costMicroUsd };
+    return { ok: true, value: JSON.parse(structuredAnswerText(sent.response)) as T, costMicroUsd: sent.costMicroUsd };
   } catch {
     return { ok: false, reason: "failed", message: "The model's answer could not be read." };
   }

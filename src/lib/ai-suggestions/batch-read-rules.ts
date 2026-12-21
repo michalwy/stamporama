@@ -114,7 +114,7 @@ export function restorePictures(
 /** What a live tile read typically costs when the collection has no reads of that model yet. */
 const TYPICAL_LIVE_READ_MICRO_USD: Record<string, number> = {
   "claude-haiku-5-5": 1_300,
-  "claude-sonnet-5-5": 25_000,
+  "claude-sonnet-5-6": 25_000,
 };
 
 /**

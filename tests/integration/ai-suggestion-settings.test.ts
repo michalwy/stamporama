@@ -181,14 +181,26 @@ describe("AI suggestions settings (#3180)", () => {
     await assert.rejects(updateAiSuggestionSettings(userId, collectionId, { runWhen: "nightly" }), /when tiles/);
     await assert.rejects(updateAiSuggestionSettings(userId, collectionId, { monthlyLimitCents: -1 }), /0 or more/);
     await updateAiSuggestionSettings(userId, collectionId, {
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       runWhen: "on_demand",
       monthlyLimitCents: 1250,
     });
     const status = await getAiSuggestionStatus(userId, collectionId);
-    assert.equal(status.model, "claude-sonnet-5-5");
+    assert.equal(status.model, "claude-sonnet-5-6");
     assert.equal(status.runWhen, "on_demand");
     assert.equal(status.monthlyLimitCents, 1250);
+  });
+
+  it("reads a saved Sonnet 5.5 as Sonnet 5.6, without rewriting the row (#3439)", async () => {
+    await prisma.aiSuggestionSettings.update({ where: { collectionId }, data: { model: "claude-sonnet-5-5" } });
+    assert.equal((await getAiSuggestionStatus(userId, collectionId)).model, "claude-sonnet-5-6");
+    const access = await openAiAccess(collectionId, "check");
+    assert.equal(access.ok && access.model, "claude-sonnet-5-6");
+    const row = () => prisma.aiSuggestionSettings.findUniqueOrThrow({ where: { collectionId } });
+    assert.equal((await row()).model, "claude-sonnet-5-5");
+    // A page opened before the change still posts the old id.
+    await updateAiSuggestionSettings(userId, collectionId, { model: "claude-sonnet-5-5" });
+    assert.equal((await row()).model, "claude-sonnet-5-6");
   });
 
   it("blocks a suggestion once the month's spend reaches the limit, and only this month's counts", async () => {
@@ -296,7 +308,7 @@ describe("AI suggestions settings (#3180)", () => {
     await row("suggest", "claude-haiku-5-5", 300, "first");
     await row("suggest", "claude-haiku-5-5", 300, "missed");
     await row("suggest", "claude-haiku-5-5", 300, null); // the read Sonnet's replaced
-    await row("escalate", "claude-sonnet-5-5", 25_000, "listed");
+    await row("escalate", "claude-sonnet-5-6", 25_000, "listed");
     const status = await getAiSuggestionStatus(userId, collectionId, now);
     assert.equal(status.escalateWhenUnsure, true);
     assert.equal(status.thisMonth.tiles, 3, "a second read is not another tile");
@@ -306,7 +318,7 @@ describe("AI suggestions settings (#3180)", () => {
     assert.equal(status.thisMonth.identified, 3);
     assert.deepEqual(status.thisMonth.byModel, [
       { model: "claude-haiku-5-5", identified: 2, firstRight: 1, onList: 1 },
-      { model: "claude-sonnet-5-5", identified: 1, firstRight: 0, onList: 1 },
+      { model: "claude-sonnet-5-6", identified: 1, firstRight: 0, onList: 1 },
     ]);
     await updateAiSuggestionSettings(userId, collectionId, { escalateWhenUnsure: false });
     assert.equal((await getAiSuggestionStatus(userId, collectionId, now)).escalateWhenUnsure, false);

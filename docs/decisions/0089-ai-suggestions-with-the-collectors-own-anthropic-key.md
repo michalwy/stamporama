@@ -26,9 +26,17 @@ The provider is Anthropic, called with `@anthropic-ai/sdk` (pinned exactly, as e
 here is). The SDK is the official client: typed requests and errors, retries with backoff on 429 and
 5xx, timeouts. A hand-written `fetch` client would re-implement exactly those and drift from the
 API. Models offered: **Claude Haiku 5.5** (the default, about 1.30 USD per 1000 tiles) and **Claude
-Sonnet 5.5** (about 25 USD), the owner's choice to start cheap and move up only if the measured hit
+Sonnet 5.6** (about 25 USD), the owner's choice to start cheap and move up only if the measured hit
 rate asks for it (#3182). Ordinary requests, several tiles in parallel; no overnight Batch API — the
 collector identifies minutes after the cut, not the next morning (owner, 2026-12-13).
+
+**From Sonnet 5.5 to Sonnet 5.6 (#3439; owner, 2026-12-21).** Sonnet was 5.5 until then; 5.6 costs the
+same per token and counts tokens the same way. A replaced model stays known (`REPLACED_AI_MODELS`) with
+its label and prices, because the ledger, tiles' rows and batches still out name it; it is no longer
+offered, and a collection that had chosen it reads with its successor (`currentAiModelId`) with no row
+rewritten. Sonnet 5.6 can end an answer with `schema_enforcement_failed` — billed, but missing or
+unfinished — so an answer is parsed only at `end_turn` and a tool call run only at `tool_use`; any other
+stop is a read without an answer.
 
 **A second read by Sonnet when Haiku is unsure (#3272; owner, 2026-12-15).** Haiku settles most
 tiles at a fraction of the price; the hard ones are where Sonnet earns its price. So when the chosen
@@ -299,7 +307,7 @@ rules, all from the issue:
   alone — and lists them in `Stamp.aiFilledFields`, shown as ✦ AI beside the value. A database trigger
   takes a field off that list when any later write changes its value, whoever makes it.
 - **Through the Message Batches API**, at half price, answered within a day; Haiku 5.5 by default,
-  Sonnet 5.5 on the card for one run. A run is at most 1000 stamps (with a photo, an empty field, and no
+  Sonnet 5.6 on the card for one run. A run is at most 1000 stamps (with a photo, an empty field, and no
   earlier proposal), sent as batches of 250; one run at a time.
 - **The monthly limit stops a run before anything is sent**: the run's most it can cost (a generous
   per-request estimate, halved) plus this month's spend must fit under the limit, or the run is refused.
@@ -358,7 +366,7 @@ the certificate file with the copy was not decided, so the file is not stored.
 
 Two uses of the tile read (§7) at the batch's half price, for work nobody is waiting on:
 
-- **Compare on my tiles** (Settings → AI suggestions): a model (Haiku 5.5 or Sonnet 5.5) re-reads up
+- **Compare on my tiles** (Settings → AI suggestions): a model (Haiku 5.5 or Sonnet 5.6) re-reads up
   to 500 identified tiles (default 100, newest first; consumed, with a copy and a front picture —
   the picture is read off the copy it became). The read is **blind**: the same prompt, tools and
   limits as a live read, with no ruled-out stamps (what the collector ruled out speaks of the answer)

@@ -27,7 +27,7 @@ import { claimNextSuggestion, runSuggestion } from "../../src/lib/ai-suggestions
 const KEY = "sk-ant-api03-test-key-0123456789abcdefghijklmnopqrstuvwxyz";
 const realFetch = globalThis.fetch;
 const HAIKU = "claude-haiku-5-5";
-const SONNET = "claude-sonnet-5-5";
+const SONNET = "claude-sonnet-5-6";
 
 let sent: { model: string }[] = [];
 const USAGE = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
@@ -205,6 +205,29 @@ describe("A second read by Sonnet when Haiku is unsure (#3272)", () => {
     assert.equal(read2.status, "done");
     assert.equal(read2.model, HAIKU);
     assert.equal(read2.costMicroUsd, 300 + 3000);
+  });
+
+  it("never uses an answer that did not match its schema, and books what it cost (#3439)", async () => {
+    // Asked again as a tile not read before, so the second read is due.
+    await prisma.scanTileCandidate.deleteMany({ where: { tileId: tileIds[2] } });
+    await prisma.scanTileSuggestion.delete({ where: { tileId: tileIds[2] } });
+    await prisma.aiUsage.deleteMany({ where: { tileId: tileIds[2] } });
+    await requestTileSuggestions(userId, [tileIds[2]]);
+    stubProvider([
+      ...read([{ ref: `st ${a.no}`, likelihood: "possible" }]),
+      message([toolUse("s", "search_catalogue", { text: "Birds" })]),
+      message(
+        [toolUse("x", "submit_shortlist", { reads: "A bird.", candidates: [{ ref: `st ${b.no}`, likelihood: "most_likely", reason: "" }] })],
+        "schema_enforcement_failed"
+      ),
+    ]);
+    await workTile(tileIds[2]);
+    assert.deepEqual(sent.map((r) => r.model), [HAIKU, HAIKU, SONNET, SONNET]);
+    assert.deepEqual(await aiRows(tileIds[2]), [[a.id, "possible"]], "Haiku's answer stands");
+    assert.deepEqual(await ledger(tileIds[2]), [
+      ["suggest", HAIKU, 300],
+      ["escalate", SONNET, 6000],
+    ]);
   });
 
   it("does not escalate Suggest again on a tile already read", async () => {

@@ -23,13 +23,13 @@ import {
   sideReadsOf,
   type RawConditionAnswer,
 } from "./condition-read-rules";
-import { DEFAULT_AI_MODEL } from "./models";
+import { DEFAULT_AI_MODEL, ESCALATION_MODEL } from "./models";
 import {
   CONDITION_TILE_SELECT,
   conditionCheckSettings,
   setAiConditionKick,
 } from "./queue";
-import { ESCALATION_MODEL, MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason } from "./shortlist-rules";
+import { MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason } from "./shortlist-rules";
 import { callStructured } from "./structured-call";
 
 /**

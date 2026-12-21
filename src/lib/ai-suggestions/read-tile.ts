@@ -514,6 +514,11 @@ export async function takeTileTurn(
   const { state, messages } = setup;
   if (response.stop_reason === "refusal") return { kind: "final", result: { kind: "no_answer", why: "refusal" } };
   if (response.stop_reason === "max_tokens") return { kind: "final", result: { kind: "no_answer", why: "cut_short" } };
+  // Tools run only at `tool_use`. Any other early stop, above all a strict answer that never matched
+  // its schema (`schema_enforcement_failed`, Sonnet 5.6, #3439), may hold a call that is not whole.
+  if (response.stop_reason !== "tool_use" && response.stop_reason !== "end_turn") {
+    return { kind: "final", result: { kind: "no_answer", why: "cut_short" } };
+  }
 
   const uses = response.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
   const submit = uses.find((u) => u.name === SUBMIT_TOOL.name);

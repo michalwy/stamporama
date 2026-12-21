@@ -126,7 +126,7 @@ describe("the lot read's tools and limits", () => {
 
   it("stop a read at a few cents on Haiku", () => {
     assert.equal(maxLotCostMicroUsd("claude-haiku-5-5"), 60_000);
-    assert.ok(maxLotCostMicroUsd("claude-sonnet-5-5") > 60_000);
+    assert.ok(maxLotCostMicroUsd("claude-sonnet-5-6") > 60_000);
   });
 
   it("take pictures as JPEG, PNG, WebP or GIF", () => {

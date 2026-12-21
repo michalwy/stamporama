@@ -145,6 +145,6 @@ describe("costs", () => {
     const one = catalogueRunEstimateMicroUsd("claude-haiku-5-5", 1);
     assert.ok(one > 0);
     assert.equal(catalogueRunEstimateMicroUsd("claude-haiku-5-5", 1000), one * 1000);
-    assert.ok(catalogueRunEstimateMicroUsd("claude-sonnet-5-5", 1) > one);
+    assert.ok(catalogueRunEstimateMicroUsd("claude-sonnet-5-6", 1) > one);
   });
 });

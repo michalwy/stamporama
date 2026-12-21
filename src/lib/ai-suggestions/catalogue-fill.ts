@@ -5,7 +5,7 @@ import { readPhotoForAgent, type StoredPhotoRef } from "../agent-pictures";
 import { normalizeRole, sortPhotos } from "../photo-order";
 import { loadStampLabels } from "../agent-api/operations/stamp-refs";
 import { monthSpendMicroUsd, noteAiFailure, openAiAccess } from "./access";
-import { AI_BLOCKED_TEXT } from "./structured-call";
+import { AI_BLOCKED_TEXT, structuredAnswerText } from "./structured-call";
 import { type AiBatchHandler, type AiBatchRequest, cancelAiBatch, submitAiBatch } from "./batches";
 import {
   CATALOGUE_FILL_FIELDS,
@@ -21,7 +21,7 @@ import {
   readCatalogueAnswer,
   writableFields,
 } from "./catalogue-fill-rules";
-import { AI_MODELS, DEFAULT_AI_MODEL, isAiModel } from "./models";
+import { AI_MODELS, DEFAULT_AI_MODEL, currentAiModelId } from "./models";
 
 // Filling the catalogue's empty fields from each stamp's own catalogue photo, through the Batch API
 // (#3265; ADR-0089 §12). The collector presses *Fill empty fields from photos* in Settings → AI
@@ -133,7 +133,7 @@ export async function startCatalogueFill(
   input: { model?: string } = {}
 ): Promise<StartCatalogueFillResult> {
   await assertCollectionOwner(ownerId, collectionId);
-  const model = input.model && isAiModel(input.model) ? input.model : DEFAULT_AI_MODEL;
+  const model = currentAiModelId(input.model ?? "") ?? DEFAULT_AI_MODEL;
   if (preparing().has(collectionId)) return { ok: false, message: "A run is being prepared already." };
   const running = await prisma.aiBatch.count({ where: { collectionId, purpose: "catalogue", status: "in_progress" } });
   if (running > 0) return { ok: false, message: "The last run is still being read. Start the next one when it is back." };
@@ -243,7 +243,9 @@ async function requestFor(
     customId: facts.id,
     params: {
       model,
-      max_tokens: 600,
+      // The answer is under 150 tokens; the rest is room for the model's thinking, and for output a
+      // schema check may drop without returning it (#3439).
+      max_tokens: 1_200,
       system: [{ type: "text", text: CATALOGUE_FILL_SYSTEM_PROMPT }],
       messages: [
         {
@@ -322,13 +324,10 @@ export async function cancelCatalogueFill(ownerId: string, collectionId: string)
 // ── Collecting ────────────────────────────────────────────────────────────────────────────────────
 
 function answerOf(message: Anthropic.Message): unknown {
-  if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") return null;
-  const text = message.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("");
+  // Refused, cut short, or never in the schema's form (`schema_enforcement_failed`, #3439).
+  if (message.stop_reason !== "end_turn") return null;
   try {
-    return JSON.parse(text);
+    return JSON.parse(structuredAnswerText(message));
   } catch {
     return null;
   }

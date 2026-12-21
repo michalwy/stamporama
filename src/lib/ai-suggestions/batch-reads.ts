@@ -18,7 +18,7 @@ import {
   type CompareFigures,
   type PictureSource,
 } from "./batch-read-rules";
-import { AI_MODELS, DEFAULT_AI_MODEL, isAiModel, type AiTokenUsage } from "./models";
+import { AI_MODELS, DEFAULT_AI_MODEL, currentAiModelId, type AiTokenUsage } from "./models";
 import {
   areaPaths,
   openTileRead,
@@ -108,7 +108,7 @@ export async function estimateCompareRun(
   input: { model?: string; tiles?: number }
 ): Promise<CompareEstimate> {
   await assertCollectionOwner(ownerId, collectionId);
-  const model = input.model && isAiModel(input.model) ? input.model : DEFAULT_AI_MODEL;
+  const model = currentAiModelId(input.model ?? "") ?? DEFAULT_AI_MODEL;
   const available = await prisma.scanTile.count({ where: identifiedTilesWhere(collectionId) });
   const wanted = Math.min(MAX_COMPARE_TILES, Math.max(1, Math.floor(input.tiles ?? DEFAULT_COMPARE_TILES)));
   const tiles = Math.min(wanted, available);

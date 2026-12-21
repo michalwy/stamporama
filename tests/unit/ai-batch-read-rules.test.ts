@@ -68,7 +68,7 @@ describe("a read's conversation between rounds", () => {
 describe("the estimate before a comparison", () => {
   it("uses the list figure at half price with a quarter on top while there are no live reads", () => {
     assert.equal(compareEstimateMicroUsd("claude-haiku-5-5", 100, null), Math.ceil((1_300 / 2) * 1.25 * 100));
-    assert.equal(compareEstimateMicroUsd("claude-sonnet-5-5", 10, null), Math.ceil((25_000 / 2) * 1.25 * 10));
+    assert.equal(compareEstimateMicroUsd("claude-sonnet-5-6", 10, null), Math.ceil((25_000 / 2) * 1.25 * 10));
   });
 
   it("uses the collection's own typical read when it is dearer than the list figure", () => {
@@ -126,7 +126,7 @@ describe("no-hurry suggestions on the card", () => {
   const tile = (aiStatus: StripTileAi["aiStatus"]): StripTileAi => ({ state: "unidentified", hasFront: true, aiStatus, aiRows: 0 });
 
   it("estimates half the live figure", () => {
-    assert.equal(noHurryCostText(1000, "claude-sonnet-5-5"), "About 12.50 USD at half price, back within a day");
+    assert.equal(noHurryCostText(1000, "claude-sonnet-5-6"), "About 12.50 USD at half price, back within a day");
     assert.equal(noHurryCostText(1, "claude-haiku-5-5"), "About 0.01 USD at half price, back within a day");
   });
 

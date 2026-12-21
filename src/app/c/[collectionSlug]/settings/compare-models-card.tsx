@@ -21,7 +21,7 @@ import {
   durationText,
   percentOf,
 } from "@/lib/ai-suggestions/batch-read-rules";
-import { DEFAULT_AI_MODEL, aiModel, formatUsd } from "@/lib/ai-suggestions/models";
+import { DEFAULT_AI_MODEL, aiModelLabel, formatUsd } from "@/lib/ai-suggestions/models";
 import { SettingsFieldCard } from "./settings-field-grid";
 
 // Settings → AI suggestions → **Compare on my tiles** (#3271; ADR-0089 §15): a model re-reads tiles
@@ -78,7 +78,7 @@ function RunRow({ run, mounted }: { run: CompareRunView; mounted: boolean }) {
   return (
     <tr style={{ borderTop: "1px solid var(--color-border)" }}>
       <td style={{ ...cell, textAlign: "left" }}>
-        {aiModel(run.model).label}
+        {aiModelLabel(run.model)}
         <div style={{ ...helpText, fontSize: "0.75rem" }}>
           {when(run.createdAt, mounted)}
           {label ? ` · ${label}` : run.status === "canceled" ? " · stopped" : ""}
@@ -149,7 +149,7 @@ export function CompareModelsCard({ collectionId }: { collectionId: string }) {
           {running ? (
             <div style={{ display: "grid", gap: "0.5rem" }}>
               <p style={{ ...helpText, color: "var(--color-text-secondary)" }}>
-                {aiModel(running.model).label} is reading {running.figures.tiles} tiles: round {Math.max(1, running.round)},{" "}
+                {aiModelLabel(running.model)} is reading {running.figures.tiles} tiles: round {Math.max(1, running.round)},{" "}
                 {running.figures.finished} back so far.
               </p>
               <div>
@@ -222,7 +222,7 @@ export function CompareModelsCard({ collectionId }: { collectionId: string }) {
                 {compare.live.map((hit) => (
                   <tr key={`live-${hit.model}`} style={{ borderTop: "1px solid var(--color-border)" }}>
                     <td style={{ ...cell, textAlign: "left" }}>
-                      {aiModel(hit.model).label}
+                      {aiModelLabel(hit.model)}
                       <div style={{ ...helpText, fontSize: "0.75rem" }}>live, last 90 days</div>
                     </td>
                     <td style={cell}>{hit.identified}</td>
