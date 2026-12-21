@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { prisma } from "./db";
+import type { AllegroConnection, Prisma } from "@/generated/prisma/client";
+import { type DbTransaction, prisma } from "./db";
 import { appBaseUrl } from "./app-url";
 import { AllegroApiError, allegroWhoAmI } from "./allegro-api";
 import { getAppVersion } from "./version";
@@ -12,6 +13,7 @@ import {
   authorizationUrl,
   exchangeAuthorizationCode,
   grantsOfferPublishing,
+  isRefreshRefusal,
   readTokenScopes,
   pollDeviceToken,
   refreshAccessToken,
@@ -37,6 +39,24 @@ import {
  *  revoked one to the caller, and re-running a page of orders to find that out is worse than one
  *  early refresh. */
 const REFRESH_LEEWAY_MS = 120_000;
+
+/** How long the steps of one refresh may take (#3445). */
+export interface AllegroRefreshLimits {
+  /** For Allegro to answer the refresh call. */
+  callMs: number;
+  /** For a caller to wait while another one refreshes. Longer than {@link callMs}, so that whoever
+   *  waits outlasts one call that gets no answer. */
+  lockWaitMs: number;
+  /** Added to the limits that end the transaction, so that the call's own limit always comes first
+   *  and those are met only by a caller that hangs or has died. */
+  marginMs: number;
+}
+
+const REFRESH_LIMITS: AllegroRefreshLimits = {
+  callMs: 10_000,
+  lockWaitMs: 15_000,
+  marginMs: 5_000,
+};
 
 // ---------------------------------------------------------------------------
 // Pending flows
@@ -608,8 +628,9 @@ export interface AllegroCallCredentials {
   userAgent: string;
 }
 
-/** Raised when there is no usable grant. Distinct from an API failure, because the fix is a
- *  reconnection in Settings rather than a retry. */
+/** Raised when there is no token to call with. Distinct from an API failure, because the fix is
+ *  usually a reconnection in Settings rather than a retry — and where Allegro merely did not answer a
+ *  refresh (#3445), the message says to try again. */
 export class AllegroNotConnectedError extends Error {
   constructor(message: string) {
     super(message);
@@ -654,26 +675,31 @@ export async function markAllegroPublishRefused(
   });
 }
 
-/**
- * A usable access token for this collection, refreshed ahead of expiry.
- *
- * The entry point for everything downstream (#467, #463): a caller either gets a token it can use
- * for the next couple of minutes, or an {@link AllegroNotConnectedError} — never a token that is
- * about to expire, and never a decision to make about refreshing.
- */
-export async function getAllegroAccessToken(
-  ownerId: string,
-  collectionId: string
-): Promise<AllegroCallCredentials> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.allegroConnection.findUnique({ where: { collectionId } });
+/** What the stored row amounts to at this moment. Read once without a lock, which is all a valid
+ *  token costs, and again under it before a refresh (#3445). */
+type StoredGrant =
+  | { status: "usable"; credentials: AllegroCallCredentials }
+  | { status: "unusable"; message: string }
+  /** The secrets no longer decrypt. Carries the sealed refresh token it is true of. */
+  | { status: "unreadable"; message: string; refreshTokenSealed: string }
+  | { status: "expired"; grant: ExpiredGrant };
+
+interface ExpiredGrant extends OpenedCredentials {
+  refreshToken: string;
+  /** The same token as the row holds it. Sealing is salted, so this names one stored value exactly:
+   *  a row that still carries it has not been given another token since. */
+  refreshTokenSealed: string;
+}
+
+function readStoredGrant(row: AllegroConnection | null): StoredGrant {
   if (!row || !row.refreshTokenSealed) {
-    throw new AllegroNotConnectedError("This collection is not connected to Allegro.");
+    return { status: "unusable", message: "This collection is not connected to Allegro." };
   }
   if (row.needsReconnect) {
-    throw new AllegroNotConnectedError(
-      row.lastError ?? "The Allegro connection needs reconnecting."
-    );
+    return {
+      status: "unusable",
+      message: row.lastError ?? "The Allegro connection needs reconnecting.",
+    };
   }
 
   let clientSecret: string;
@@ -684,52 +710,225 @@ export async function getAllegroAccessToken(
     refreshToken = openSecret(row.refreshTokenSealed);
     accessToken = row.accessTokenSealed ? openSecret(row.accessTokenSealed) : null;
   } catch (err) {
-    // Unreadable secrets are exactly as unusable as a rejected refresh, and the collector's next
-    // step is the same either way — so they land in the same state rather than in an error only a
-    // log would show.
-    const message =
-      err instanceof SecretDecryptError || err instanceof SecretKeyMissingError
-        ? err.message
-        : "The stored Allegro credentials could not be read.";
-    await latchNeedsReconnect(collectionId, message);
-    throw new AllegroNotConnectedError(message);
+    return {
+      status: "unreadable",
+      message:
+        err instanceof SecretDecryptError || err instanceof SecretKeyMissingError
+          ? err.message
+          : "The stored Allegro credentials could not be read.",
+      refreshTokenSealed: row.refreshTokenSealed,
+    };
   }
 
-  const stillFresh =
+  const userAgent = allegroUserAgent(row.applicationName, getAppVersion());
+  if (
     accessToken !== null &&
     row.expiresAt !== null &&
-    row.expiresAt.getTime() - REFRESH_LEEWAY_MS > Date.now();
-  const userAgent = allegroUserAgent(row.applicationName, getAppVersion());
-  if (stillFresh) return { accessToken: accessToken!, sandbox: row.sandbox, userAgent };
-
-  let refreshed: AllegroTokenResponse;
-  try {
-    refreshed = await refreshAccessToken({
+    row.expiresAt.getTime() - REFRESH_LEEWAY_MS > Date.now()
+  ) {
+    return { status: "usable", credentials: { accessToken, sandbox: row.sandbox, userAgent } };
+  }
+  return {
+    status: "expired",
+    grant: {
       clientId: row.clientId,
       clientSecret,
       sandbox: row.sandbox,
-      refreshToken,
       userAgent,
-    });
-  } catch (err) {
-    const message = describeError(err);
-    await latchNeedsReconnect(collectionId, message);
-    throw new AllegroNotConnectedError(`Allegro refused to refresh the connection: ${message}`);
-  }
-
-  await prisma.allegroConnection.update({
-    where: { collectionId },
-    data: {
-      accessTokenSealed: sealSecret(refreshed.accessToken),
-      ...(refreshed.refreshToken ? { refreshTokenSealed: sealSecret(refreshed.refreshToken) } : {}),
-      expiresAt: refreshed.expiresAt,
-      needsReconnect: false,
-      lastError: null,
-      lastRefreshedAt: new Date(),
+      refreshToken,
+      refreshTokenSealed: row.refreshTokenSealed,
     },
-  });
+  };
+}
 
-  return { accessToken: refreshed.accessToken, sandbox: row.sandbox, userAgent };
+/** The end of every path that calls nobody: the token, or the reason there is none. */
+async function credentialsFrom(
+  collectionId: string,
+  stored: Exclude<StoredGrant, { status: "expired" }>
+): Promise<AllegroCallCredentials> {
+  if (stored.status === "usable") return stored.credentials;
+  if (stored.status === "unreadable") {
+    // Unreadable secrets are exactly as unusable as a rejected refresh, and the collector's next
+    // step is the same either way — so they land in the same state rather than in an error only a
+    // log would show.
+    await updateWhileStored(prisma, collectionId, stored.refreshTokenSealed, {
+      needsReconnect: true,
+      lastError: stored.message,
+    });
+  }
+  throw new AllegroNotConnectedError(stored.message);
+}
+
+/** Write to the connection only while the refresh token it holds is still the one the caller knows
+ *  (#3445), and say whether it was. A connection renewed or made again in the meantime is left as it
+ *  is: what the caller learned is about a token nobody uses any more. */
+async function updateWhileStored(
+  db: DbTransaction,
+  collectionId: string,
+  refreshTokenSealed: string,
+  data: Prisma.AllegroConnectionUpdateManyMutationInput
+): Promise<boolean> {
+  const { count } = await db.allegroConnection.updateMany({
+    where: { collectionId, refreshTokenSealed },
+    data,
+  });
+  return count > 0;
+}
+
+/** What came of asking Allegro for a new pair. */
+type RefreshAnswer =
+  | { status: "granted"; token: AllegroTokenResponse }
+  | { status: "refused"; message: string }
+  /** No verdict on the token: no answer in time, no connection, or Allegro itself failing. */
+  | { status: "unanswered"; message: string };
+
+async function askForRefresh(grant: ExpiredGrant, timeoutMs: number): Promise<RefreshAnswer> {
+  try {
+    return { status: "granted", token: await refreshAccessToken({ ...grant, timeoutMs }) };
+  } catch (err) {
+    if (isRefreshRefusal(err)) return { status: "refused", message: describeError(err) };
+    const timedOut = err instanceof Error && err.name === "TimeoutError";
+    return {
+      status: "unanswered",
+      message: timedOut
+        ? `Allegro did not answer within ${Math.ceil(timeoutMs / 1000)} seconds.`
+        : describeError(err),
+    };
+  }
+}
+
+/** Store what Allegro answered. False when the row has been given another token meanwhile, and so was
+ *  left alone. */
+async function recordRefresh(
+  db: DbTransaction,
+  collectionId: string,
+  grant: ExpiredGrant,
+  answer: RefreshAnswer
+): Promise<boolean> {
+  if (answer.status === "unanswered") return true;
+  if (answer.status === "refused") {
+    return updateWhileStored(db, collectionId, grant.refreshTokenSealed, {
+      needsReconnect: true,
+      lastError: answer.message,
+    });
+  }
+  const { token } = answer;
+  return updateWhileStored(db, collectionId, grant.refreshTokenSealed, {
+    accessTokenSealed: sealSecret(token.accessToken),
+    ...(token.refreshToken ? { refreshTokenSealed: sealSecret(token.refreshToken) } : {}),
+    expiresAt: token.expiresAt,
+    needsReconnect: false,
+    lastError: null,
+    lastRefreshedAt: new Date(),
+  });
+}
+
+/** PostgreSQL's `lock_not_available`, which is how `lock_timeout` ends a wait. */
+function isLockWaitTimeout(err: unknown): boolean {
+  const meta = (err as { meta?: { driverAdapterError?: { cause?: { originalCode?: string } } } })
+    ?.meta;
+  return meta?.driverAdapterError?.cause?.originalCode === "55P03";
+}
+
+/**
+ * Refresh the grant, one caller at a time per connection (#3445; ADR-0094 §9).
+ *
+ * The sync, the event poll and a person's own action each come here for themselves, possibly from
+ * different processes, and a refresh token sent twice may be refused the second time. So the row is
+ * locked for the length of the call, and whoever waited reads it again: normally the token it wanted
+ * has just been stored, and Allegro is not asked.
+ *
+ * Nothing inside the transaction may use `prisma`: a write to this row on another connection would
+ * wait for the lock held here.
+ *
+ * The lock has three ends besides the ordinary one. The call has a time limit; the transaction has a
+ * longer one, kept by this process; and the database ends a session that sits idle in the transaction
+ * for too long, which is what frees the row when this process hangs or its machine is gone.
+ */
+async function refreshUnderLock(
+  collectionId: string,
+  limits: AllegroRefreshLimits
+): Promise<AllegroCallCredentials> {
+  // Kept outside the transaction, so that an answer that arrived is not lost with it.
+  let asked = null as { grant: ExpiredGrant; answer: RefreshAnswer } | null;
+  let settled: Exclude<StoredGrant, { status: "expired" }> | null = null;
+  let recorded = true;
+
+  try {
+    settled = await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(limits.lockWaitMs)}, true),
+          set_config('idle_in_transaction_session_timeout', ${String(limits.callMs + limits.marginMs)}, true)`;
+        await tx.$queryRaw`SELECT "id" FROM "allegro_connection" WHERE "collectionId" = ${collectionId} FOR UPDATE`;
+        const stored = readStoredGrant(
+          await tx.allegroConnection.findUnique({ where: { collectionId } })
+        );
+        if (stored.status !== "expired") return stored;
+
+        const { grant } = stored;
+        const answer = await askForRefresh(grant, limits.callMs);
+        asked = { grant, answer };
+        await recordRefresh(tx, collectionId, grant, answer);
+        return null;
+      },
+      { maxWait: 10_000, timeout: limits.lockWaitMs + limits.callMs + limits.marginMs }
+    );
+  } catch (err) {
+    if (!asked) {
+      if (!isLockWaitTimeout(err)) throw err;
+      throw new AllegroNotConnectedError(
+        "The Allegro connection is still being renewed. Try again in a moment."
+      );
+    }
+    // The lock was lost while Allegro was answering. The answer still counts — a new pair above all,
+    // since the token it was traded for may be spent — unless the row has moved on without it.
+    recorded = await recordRefresh(prisma, collectionId, asked.grant, asked.answer);
+  }
+  if (settled) return credentialsFrom(collectionId, settled);
+  if (!asked) throw new Error("The Allegro refresh ended without an answer.");
+
+  const { grant, answer } = asked;
+  if (!recorded) {
+    const now = readStoredGrant(
+      await prisma.allegroConnection.findUnique({ where: { collectionId } })
+    );
+    if (now.status === "usable") return now.credentials;
+  }
+  if (answer.status === "granted") {
+    return {
+      accessToken: answer.token.accessToken,
+      sandbox: grant.sandbox,
+      userAgent: grant.userAgent,
+    };
+  }
+  throw new AllegroNotConnectedError(
+    answer.status === "refused"
+      ? `Allegro refused to refresh the connection: ${answer.message}`
+      : `The Allegro connection could not be renewed just now. Try again in a few minutes. (${answer.message})`
+  );
+}
+
+/**
+ * A usable access token for this collection, refreshed ahead of expiry.
+ *
+ * The entry point for everything downstream (#467, #463): a caller either gets a token it can use
+ * for the next couple of minutes, or an {@link AllegroNotConnectedError} — never a token that is
+ * about to expire, and never a decision to make about refreshing. A token that is still valid costs
+ * one read and no lock; an expired one is refreshed by {@link refreshUnderLock}.
+ */
+export async function getAllegroAccessToken(
+  ownerId: string,
+  collectionId: string,
+  /** For the tests, which cannot wait as long as Allegro is given. */
+  limits: AllegroRefreshLimits = REFRESH_LIMITS
+): Promise<AllegroCallCredentials> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const stored = readStoredGrant(
+    await prisma.allegroConnection.findUnique({ where: { collectionId } })
+  );
+  return stored.status === "expired"
+    ? refreshUnderLock(collectionId, limits)
+    : credentialsFrom(collectionId, stored);
 }
 
 /** One authenticated call, end to end — the check Settings offers and the shape #467 and #463 will

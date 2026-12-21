@@ -139,13 +139,15 @@ function oauthHeaders(opts: {
 
 /** Raised when Allegro refuses an exchange. Carries Allegro's own `error` code where there is one,
  *  because the device poll has to tell "still waiting" apart from "denied" and both arrive as a
- *  400. */
+ *  400 — and the HTTP status, null where the answer was a success this app could not read. */
 export class AllegroOAuthError extends Error {
   readonly code: string | null;
-  constructor(message: string, code: string | null = null) {
+  readonly status: number | null;
+  constructor(message: string, code: string | null = null, status: number | null = null) {
     super(message);
     this.name = "AllegroOAuthError";
     this.code = code;
+    this.status = status;
   }
 }
 
@@ -172,7 +174,8 @@ function oauthError(res: Response, body: Record<string, unknown>): AllegroOAuthE
   const description = str(body.error_description) ?? str(body.message);
   return new AllegroOAuthError(
     description ?? code ?? `Allegro returned HTTP ${res.status}.`,
-    code
+    code,
+    res.status
   );
 }
 
@@ -342,6 +345,9 @@ export async function exchangeAuthorizationCode(opts: {
  * belongs to the initial authorization-code exchange only. An earlier version of this branched on
  * how the grant was obtained; it was wrong, and it would have failed every code-flow refresh three
  * months in, where the cost is a silent reconnection rather than a visible error.
+ *
+ * It is the one exchange with a time limit (#3445): the caller holds a lock on the connection for as
+ * long as this takes. The limit covers the body as well as the headers.
  */
 export async function refreshAccessToken(opts: {
   clientId: string;
@@ -350,7 +356,10 @@ export async function refreshAccessToken(opts: {
   userAgent: string;
   sandbox: boolean;
   refreshToken: string;
+  /** How long Allegro has to answer, in ms, after which this rejects with a `TimeoutError`. */
+  timeoutMs: number;
 }): Promise<AllegroTokenResponse> {
+  const signal = AbortSignal.timeout(opts.timeoutMs);
   const params = new URLSearchParams({
     grant_type: "refresh_token",
     refresh_token: opts.refreshToken,
@@ -360,10 +369,25 @@ export async function refreshAccessToken(opts: {
     method: "POST",
     headers: oauthHeaders(opts),
     body: params,
+    signal,
   });
   const body = await readJson(res);
+  // `readJson` answers `{}` for a body cut off by the limit, which would read as a malformed answer.
+  // One that did arrive counts however late it is: the pair in it replaces the token just spent.
+  if (Object.keys(body).length === 0) signal.throwIfAborted();
   if (!res.ok) throw oauthError(res, body);
   return readTokenResponse(body);
+}
+
+/**
+ * Whether a failed refresh means Allegro **refused the refresh token** (#3445): it answered, with a
+ * client error. No answer in time, a dropped connection, a 5xx or a rate limit say nothing about the
+ * token, and the same one may well be accepted a minute later — so none of them is a reason to make
+ * the collector connect again.
+ */
+export function isRefreshRefusal(err: unknown): boolean {
+  if (!(err instanceof AllegroOAuthError) || err.status === null) return false;
+  return err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
 }
 
 // ---------------------------------------------------------------------------

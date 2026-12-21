@@ -254,8 +254,11 @@ already passed around whole, so no caller downstream had to learn that any of th
   on it: the partner share link on a trade is sealed with the same key so the collector can read
   their own address back (#681; ADR-0039 §9). That one does **not** make the variable required —
   a keyless install still mints links that work, and simply cannot show them a second time.
-- A failed refresh puts the connection into an explicit `needs_reconnect` state, surfaced in
-  Settings, rather than letting every later call fail on its own with a different message.
+- A refused refresh puts the connection into an explicit `needs_reconnect` state, surfaced in
+  Settings, rather than letting every later call fail on its own with a different message. A refresh
+  Allegro did not answer does not (#3445): it says nothing about the grant. Refreshes are taken one at
+  a time per connection, under a lock on its row
+  ([ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 9).
 - Every call to Allegro now names the application. A collector who registered theirs under a
   different name says so in Settings → Allegro; leaving it blank is supported and still identifies
   the software.
