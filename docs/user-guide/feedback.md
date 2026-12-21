@@ -33,7 +33,7 @@ pictures are deleted. The report itself stays.
 
 The pages a seller shares by link — an offer's specification, a proposal, a post's preview, a
 choice of copies, a trade — carry a small **Report a problem** link at the bottom, in the page's
-language. It needs no account. You may leave an email address if you want an answer; it is
+language, with a **Source code** link to the program's source beside it. Reporting needs no account. You may leave an email address if you want an answer; it is
 optional. You may add pictures the same way as inside the app (above).
 
 The link in your address bar is private to you, so it is **not** stored with the report: only which

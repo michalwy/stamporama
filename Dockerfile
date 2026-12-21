@@ -67,6 +67,7 @@ ENV STAMPORAMA_BUILD_DATE=$STAMPORAMA_BUILD_DATE
 # fresh named volume mounted over it starts out as `node`'s too.
 RUN apk add --no-cache su-exec && mkdir -p /data && chown node:node /data
 
+COPY --from=builder /app/LICENSE ./LICENSE
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
 # `node`'s, because `next start` writes its cache (optimised images) under `.next/cache`.

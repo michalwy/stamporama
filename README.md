@@ -227,4 +227,14 @@ Removing the worktree releases the number; `pnpm slot release` releases it witho
 
 ## License
 
-MIT
+Stamporama is free software, licensed under the
+[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). If you run a modified
+version as a network service, the AGPL requires you to offer its source to that service's users: the
+app's **Source code** links go to the address in `src/lib/source-code.ts`, so point it at yours.
+
+Versions already published under the MIT license stay available under MIT.
+
+**Third-party fonts** in [`src/fonts/album`](src/fonts/album/README.md) are not covered by the
+license above; each keeps its own, with its text beside it. Liberation Serif, Liberation Sans and the
+Noto fonts are under the SIL Open Font License 1.1. Liberation Sans Narrow is under the GNU General
+Public License version 2 with a font exception, and is shipped as a separate work beside the program.

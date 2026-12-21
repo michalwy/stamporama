@@ -18,6 +18,7 @@ import { useSidebarFold } from "./shared/use-sidebar-fold";
 import { isSidebarFoldShortcut } from "./sidebar-fold";
 import { FOOTER_BUTTON_SIZE, railIconButtonStyle } from "./sidebar-rail-style";
 import { ReportProblem } from "@/app/feedback/report-problem";
+import { SourceCodeLink } from "@/app/source-code-link";
 import {
   SECTION_ICONS,
   SECTION_LABELS,
@@ -1381,6 +1382,8 @@ export function CollectionSidebar({
             }}
           >
             <AppVersionLabel version={appVersion} releaseDate={appReleaseDate} />
+            {" · "}
+            <SourceCodeLink />
           </p>
         </div>
       </div>
