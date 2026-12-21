@@ -103,6 +103,35 @@ model Verification {
   @@map("verification")
 }
 
+// One client's current window under one of the app's own rate limits (#3449; ADR-0094 §9), counted by
+// `src/lib/rate-limit-store.ts` with one statement and the database's clock. The installation's own
+// table: no collection. `key` is a digest of what is limited and who is knocking, so no address is
+// stored. A row past `endsAt` means nothing and is deleted when another window begins. The table is
+// UNLOGGED in its migration, which Prisma cannot express: a crash empties it, and every window then
+// starts again.
+model RateLimitWindow {
+  key    String   @id
+  count  Int
+  endsAt DateTime @db.Timestamptz(3)
+
+  @@index([endsAt])
+  @@map("rate_limit_window")
+}
+
+// The sign-in library's own counts (#3449): Better Auth's `rateLimit` model, in the shape and under
+// the name it asks for when `rateLimit.storage` is `"database"` (`auth.ts`). Nothing else writes it,
+// and it deletes its old rows itself. `key` is stored as a digest (`auth-rate-limit.ts`); the library
+// hands over the address and the path. UNLOGGED, like the table above.
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  /** Milliseconds since 1970, by the clock of the process that counted. */
+  lastRequest BigInt
+
+  @@map("rate_limit")
+}
+
 // One email to the collector, queued by a feature of this collection and sent through the mail
 // provider the instance was deployed with (#1372; ADR-0060).
 //

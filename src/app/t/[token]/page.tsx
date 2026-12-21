@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { recordShareLinkPageVisit } from "@/lib/share-link-page-visit";
 import {
   readTradeShareView,
@@ -78,7 +79,7 @@ export default async function TradeSharePage({ params, searchParams }: SharePage
   const { token } = await params;
   const query = await searchParams;
 
-  const limited = rateLimit(
+  const limited = await rateLimit(
     `trade-share:${clientAddress(await headers())}`,
     SHARE_PAGE_LIMIT,
     SHARE_WINDOW_MS

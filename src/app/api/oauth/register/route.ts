@@ -9,7 +9,7 @@ import { registerOAuthClient } from "@/lib/oauth-server";
 // registration must say is `checkClientRegistration`'s, on the pure side.
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const limited = oauthRateLimited(request, "register");
+  const limited = await oauthRateLimited(request, "register");
   if (limited) return limited;
 
   let body: unknown;

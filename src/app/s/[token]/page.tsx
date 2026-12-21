@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Lock } from "lucide-react";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { recordShareLinkPageVisit } from "@/lib/share-link-page-visit";
 import { verifySaleShareToken } from "@/lib/sale-share";
 import {
@@ -92,7 +93,7 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
   const { token } = await params;
   const { lang } = await searchParams;
 
-  const limited = rateLimit(
+  const limited = await rateLimit(
     `sale-share:${clientAddress(await headers())}`,
     SHARE_PAGE_LIMIT,
     SHARE_WINDOW_MS

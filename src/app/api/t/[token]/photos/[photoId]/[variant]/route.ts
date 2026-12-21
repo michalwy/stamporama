@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { canServeTradeSharePhoto, verifyTradeShareToken } from "@/lib/trade-share";
 import { canServeTradeShareCandidatePhoto } from "@/lib/trade-proposals";
 import { getPhotoForServing } from "@/lib/photos";
@@ -33,7 +34,7 @@ export async function GET(
 ) {
   const { token, photoId, variant } = await params;
 
-  const limited = rateLimit(
+  const limited = await rateLimit(
     `trade-share-photo:${clientAddress(request.headers)}`,
     PHOTO_LIMIT,
     PHOTO_WINDOW_MS

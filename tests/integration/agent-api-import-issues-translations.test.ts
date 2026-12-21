@@ -5,7 +5,7 @@ import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { recordAgentImportOutcome } from "../../src/lib/agent-imports";
 import { findCatalogDuplicatesForCandidates, findCatalogDuplicatesForContexts } from "../../src/lib/duplicate-catalog";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { IMPORT_MAX_LINE_CHARS, IMPORT_MAX_ROWS, readIssuePayload } from "../../src/lib/agent-api/imports";
 import { loadCatalogueWorld } from "../../src/lib/agent-api/operations/catalog-edits";
 import { applyIssueRow } from "../../src/lib/agent-api/operations/imports";

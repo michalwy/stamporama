@@ -16,7 +16,8 @@ import {
   parseFeedbackSubmission,
 } from "@/lib/feedback-rules";
 import { readBoundedBody } from "@/lib/bounded-body";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 
 // `POST /api/feedback` (#2720) — where "Report a problem" sends, from inside the app and from the
 // pages shared with customers.
@@ -67,10 +68,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return refuse(401, "Sign in to send a report from here.");
   }
 
-  const limited = userId
+  const limited = await (userId
     ? rateLimit(`feedback:user:${userId}`, SIGNED_IN_LIMIT, ANONYMOUS_WINDOW_MS)
-    : rateLimit(`feedback:address:${clientAddress(request.headers)}`, ANONYMOUS_PER_ADDRESS, ANONYMOUS_WINDOW_MS);
-  const flooded = !userId && limited.ok && !rateLimit("feedback:anonymous", ANONYMOUS_TOTAL, ANONYMOUS_WINDOW_MS).ok;
+    : rateLimit(`feedback:address:${clientAddress(request.headers)}`, ANONYMOUS_PER_ADDRESS, ANONYMOUS_WINDOW_MS));
+  const flooded =
+    !userId && limited.ok && !(await rateLimit("feedback:anonymous", ANONYMOUS_TOTAL, ANONYMOUS_WINDOW_MS)).ok;
   if (!limited.ok || flooded) {
     return refuse(429, "Too many reports. Try again later.", {
       "Retry-After": String(limited.retryAfter || 60),

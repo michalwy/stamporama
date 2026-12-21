@@ -30,6 +30,10 @@ import { GET as REST_GET } from "../../src/app/api/v1/[...path]/route";
 import { POST as MCP_POST } from "../../src/app/api/mcp/route";
 import { answerOf, refusalSentence, type ToolAnswer } from "../../mcp-views/shared/answers";
 import { loadPictures } from "../../mcp-views/shared/pictures";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
+
+// Counted apart from the other files, which share the database and the caller's address (#3449).
+resetRateLimits();
 
 // Bytes go through the filesystem backend, pointed at a throwaway directory (the photo tests' rule).
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-view-pictures-"));

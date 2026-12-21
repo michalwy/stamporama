@@ -6,6 +6,10 @@ import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { recordJobRun } from "../../src/lib/platform/job-runs";
 import { POST as postMcp } from "../../src/app/api/mcp/route";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
+
+// Counted apart from the other files, which share the database and the caller's address (#3449).
+resetRateLimits();
 
 // The administrator's job timing tools over MCP (#3316): `get_job_timing` answers with the panel's
 // figures (#3315) and `list_job_runs` pages through the recorded runs with its filters — for an

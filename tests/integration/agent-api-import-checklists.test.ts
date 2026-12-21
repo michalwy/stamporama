@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../../src/lib/db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { recordAgentImportOutcome } from "../../src/lib/agent-imports";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { IMPORT_MAX_LINE_CHARS, IMPORT_MAX_ROWS, readChecklistPayload } from "../../src/lib/agent-api/imports";
 import { applyChecklistImportRow } from "../../src/lib/agent-api/operations/checklists";
 import { applyChecklistRow } from "../../src/lib/agent-api/operations/imports";

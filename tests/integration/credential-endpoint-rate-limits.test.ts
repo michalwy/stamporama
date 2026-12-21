@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { POST as REGISTER } from "../../src/app/api/assistant/register/route";
 import { POST as MCP } from "../../src/app/api/mcp/route";
 import { ASSISTANT_REGISTER_LIMIT, MCP_LIMIT } from "../../src/lib/endpoint-rate-limits";
-import { resetRateLimits } from "../../src/lib/rate-limit";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
 
 // The rate limits of the two credential endpoints reachable without a session (#2745): Assistant
 // registration and the MCP endpoint. Each is counted per client address **before** the request is

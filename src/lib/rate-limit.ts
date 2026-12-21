@@ -1,47 +1,19 @@
-// A small fixed-window rate limiter, in this process's memory (#640).
+import { createHmac } from "node:crypto";
+
+// The rules of the app's own rate limits (#640): what a count means, how a limit's key is stored, and
+// whose address a request is counted under. The counting itself is `rate-limit-store.ts`, in the
+// database (#3449).
 //
-// It exists for the one surface that is reachable **without a session**: the partner's share link and
-// the photo route beside it. Everything else in the app is behind sign-in, where the account is the
-// limit; a bearer token in a URL is not, and a link that has escaped is a link that can be walked.
+// The limits exist for the surfaces that are reachable **without a session**: the shared pages, the
+// photo routes beside them, and the endpoints that take a credential. Everything else in the app is
+// behind sign-in, where the account is the limit; a bearer token in a URL is not, and a link that has
+// escaped is a link that can be walked.
 //
-// Deliberately small and deliberately in-process. There is no Redis in this deployment and adding one
-// for this would be a piece of infrastructure to run for a self-hosted app with one collector on it.
-// A fixed window over an in-memory map is coarse — a burst on the boundary can get through twice the
-// allowance — and that is fine: what this stops is a script guessing token after token, not a precise
-// quota. If the app ever runs on more than one node, this becomes per-node and needs replacing; the
-// note is here so that is a decision rather than a surprise.
+// A fixed window is coarse — a burst on the boundary can get through twice the allowance — and that
+// is fine: what this stops is a script guessing token after token, not a precise quota.
 //
-// Pinned to `globalThis` for the reason every long-lived object in this app is: `next dev` re-evaluates
-// modules on every hot reload, and a fresh map per reload is a limiter that forgets everything each
-// time a file is saved.
-//
-// Deliberately **not** marked `server-only`, unlike its callers: it touches no database, no storage
-// and no request context, only a map and a clock. That keeps it testable in the unit suite, where
-// there is no shim for that import — and there is nothing here a client bundle could misuse, since a
-// counter in a browser tab limits nobody.
-
-interface Window {
-  count: number;
-  /** Epoch ms at which this window ends and the count resets. */
-  resetAt: number;
-}
-
-const globalForRateLimit = globalThis as unknown as {
-  rateLimitWindows?: Map<string, Window>;
-};
-
-const windows = (globalForRateLimit.rateLimitWindows ??= new Map<string, Window>());
-
-/** Windows outlive their usefulness by definition; sweep the expired ones whenever the map has grown
- *  enough to be worth walking, so a long-running instance does not accumulate one entry per address
- *  that ever knocked. */
-const SWEEP_AT = 5000;
-
-function sweep(now: number): void {
-  for (const [key, window] of windows) {
-    if (window.resetAt <= now) windows.delete(key);
-  }
-}
+// **Pure**: no database and no request context, so the unit suite can hold it. Nothing here is for a
+// client bundle.
 
 export interface RateLimitResult {
   ok: boolean;
@@ -50,34 +22,24 @@ export interface RateLimitResult {
 }
 
 /**
- * Count one hit against `key` and say whether it is allowed.
- *
- * `key` should name **what is being protected and who is knocking**, in that order — the caller
- * composes it, because only the caller knows which of the two matters. The share page keys on the
- * client address so that one partner refreshing does not lock out another.
+ * What a window's count means for the hit that was just counted in it: `count` includes that hit, and
+ * `remainingMs` is how long the window still lasts.
  */
-export function rateLimit(
-  key: string,
-  limit: number,
-  windowMs: number,
-  now: number = Date.now()
-): RateLimitResult {
-  if (windows.size >= SWEEP_AT) sweep(now);
-  const existing = windows.get(key);
-  if (!existing || existing.resetAt <= now) {
-    windows.set(key, { count: 1, resetAt: now + windowMs });
-    return { ok: true, retryAfter: 0 };
-  }
-  existing.count += 1;
-  if (existing.count > limit) {
-    return { ok: false, retryAfter: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
-  }
-  return { ok: true, retryAfter: 0 };
+export function rateLimitVerdict(count: number, limit: number, remainingMs: number): RateLimitResult {
+  if (count <= limit) return { ok: true, retryAfter: 0 };
+  return { ok: false, retryAfter: Math.max(1, Math.ceil(remainingMs / 1000)) };
 }
 
-/** Clear every window. For tests, which must not inherit each other's counts. */
-export function resetRateLimits(): void {
-  windows.clear();
+/**
+ * The form a limit's key is stored in. A key names the client's address, and an address is not
+ * something to keep a list of: what reaches the database is this digest, never the address.
+ *
+ * Keyed with the installation's own secret where there is one, because there are few enough IPv4
+ * addresses to try them all against a plain digest. Every copy of the app has the same secret, so
+ * they count together; changing it starts every window again and does nothing else.
+ */
+export function rateLimitDigest(key: string, secret: string = process.env.BETTER_AUTH_SECRET ?? ""): string {
+  return createHmac("sha256", `rate-limit:${secret}`).update(key, "utf8").digest("hex");
 }
 
 /** The environment setting naming the header the instance's trusted reverse proxy sets (#2747). */

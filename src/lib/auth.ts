@@ -4,6 +4,7 @@ import { prisma } from "./db";
 import { SESSION_OPTIONS } from "./session-lifetime";
 import { signUpGuard } from "./registration";
 import { instanceHasAccounts, isRegistrationOpen } from "./registration-server";
+import { withDigestedRateLimitKeys } from "./auth-rate-limit";
 import { configuredClientIpHeader } from "./rate-limit";
 
 // The header the instance's trusted reverse proxy sets (#2747): the app's own limiters key on it
@@ -12,7 +13,7 @@ import { configuredClientIpHeader } from "./rate-limit";
 const clientIpHeader = configuredClientIpHeader();
 
 export const auth = betterAuth({
-  database: prismaAdapter(prisma, { provider: "postgresql" }),
+  database: prismaAdapter(withDigestedRateLimitKeys(prisma), { provider: "postgresql" }),
   emailAndPassword: { enabled: true },
   baseURL: process.env.BETTER_AUTH_URL,
   secret: process.env.BETTER_AUTH_SECRET,
@@ -22,6 +23,9 @@ export const auth = betterAuth({
   // `expiresIn` is also the `Max-Age` of the cookie written at sign-in, so it can never exceed
   // 400 days: above that the sign-in itself throws (#1468).
   session: SESSION_OPTIONS,
+  // Its rate limit is counted in the database, so several copies of the app count together (#3449,
+  // ADR-0094 §9). The limits are the library's own; like before, they apply in production only.
+  rateLimit: { storage: "database" },
   // New accounts only while registration is open (#2713), and an administrator's address only for
   // the instance's first account (#2748): refused server-side, whatever the UI shows.
   hooks: { before: signUpGuard(isRegistrationOpen, instanceHasAccounts) },

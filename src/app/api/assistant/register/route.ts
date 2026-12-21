@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { redeemAssistantRegistrationCode } from "@/lib/assistant-registration";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { ASSISTANT_REGISTER_LIMIT } from "@/lib/endpoint-rate-limits";
 
 // Registration code → Assistant token exchange (#252, part of #155). Called by the extension's
@@ -14,7 +15,7 @@ import { ASSISTANT_REGISTER_LIMIT } from "@/lib/endpoint-rate-limits";
 
 export async function POST(request: NextRequest) {
   // Before the body is read (#2745): `endpoint-rate-limits.ts` has the figure and the reasoning.
-  const limited = rateLimit(
+  const limited = await rateLimit(
     `assistant-register:${clientAddress(request.headers)}`,
     ASSISTANT_REGISTER_LIMIT.limit,
     ASSISTANT_REGISTER_LIMIT.windowMs

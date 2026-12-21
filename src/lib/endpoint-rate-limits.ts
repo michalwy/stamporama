@@ -1,7 +1,8 @@
 // The allowances of the credential endpoints that are reachable without a session (#2745), here
 // rather than in their route files because a route file may export only what Next.js expects of
 // one, and the tests read the same figures. Each is counted per client address (`rate-limit.ts`,
-// `clientAddress`) **before** the request is read, so a refused caller costs a map lookup.
+// `clientAddress`) **before** the request is read, so a refused caller costs one statement
+// (`rate-limit-store.ts`).
 
 /**
  * `POST /api/assistant/register`, per address per ten minutes. The extension registers once per

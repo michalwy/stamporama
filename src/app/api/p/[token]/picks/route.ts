@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { VISITOR_FALLBACK_MESSAGE, visitorMessage } from "@/lib/visitor-error";
-import { clientAddress, rateLimit } from "@/lib/rate-limit";
+import { clientAddress } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit-store";
 import { saveProposalBuyerPick, verifyProposalShareToken } from "@/lib/proposal-handout";
 
 // A lot the proposal's buyer ticks or unticks on their page (#2601), on its way in.
@@ -18,7 +19,7 @@ const PICK_WINDOW_MS = 60_000;
 export async function POST(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
 
-  const limited = rateLimit(`proposal-share-pick:${clientAddress(request.headers)}`, PICK_LIMIT, PICK_WINDOW_MS);
+  const limited = await rateLimit(`proposal-share-pick:${clientAddress(request.headers)}`, PICK_LIMIT, PICK_WINDOW_MS);
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many changes at once. Wait a moment and try again." },

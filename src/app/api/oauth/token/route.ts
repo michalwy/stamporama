@@ -15,7 +15,7 @@ import { exchangeAuthorizationCode, refreshOAuthTokens } from "@/lib/oauth-serve
 // redirect URI and its verifier, and a refresh token to the client it was issued to.
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const limited = oauthRateLimited(request, "token");
+  const limited = await oauthRateLimited(request, "token");
   if (limited) return limited;
 
   const form = await readOAuthForm(request);

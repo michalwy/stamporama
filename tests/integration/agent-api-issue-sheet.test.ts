@@ -10,6 +10,10 @@ import type { AgentChecklistGaps } from "../../src/lib/agent-api/checklist-reads
 import { GET } from "../../src/app/api/v1/[...path]/route";
 import { POST as MCP_POST } from "../../src/app/api/mcp/route";
 import { fixMessage, gapGroups, readSheet } from "../../mcp-views/issue-sheet/sheet";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
+
+// Counted apart from the other files, which share the database and the caller's address (#3449).
+resetRateLimits();
 
 // **`show_issue_sheet` (#3239), through the real route with a real token.** The *Done when*: for a
 // fixture issue the answer lists every stamp in tree order with its numbers, prices, holdings and
