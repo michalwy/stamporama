@@ -143,6 +143,10 @@ anticipated — no schema change, no caller edits:
 
 ### 8. Large uploads chunk over HTTP; they do not upload straight to storage (#590)
 
+> Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 10 (#3442), which
+> answers the reasoning below: parts stay on local disk, except where a remote backend is used and the
+> process that receives them leaves background work to another. Not implemented yet.
+
 A card scanned at 1200 dpi is 100–200 MB, and the request never reached the app: Cloudflare caps a
 body at 100 MB and nginx defaults `client_max_body_size` to 1 MB, so `MAX_UPLOAD_BYTES` (200 MB) was
 asking the operator's proxy for something most of them refuse.
@@ -178,6 +182,10 @@ the `Storage` seam worth having in the first place.
 The mechanism, its retry rule and its sweep are in `docs/agents/storage-and-jobs.md`.
 
 ### 9. A remote backend is fronted by a size-bounded local cache (#591)
+
+> Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 11 (#3442): the index
+> is read from the cache's own directory instead of a table, so that each process describes only its
+> own files. Not implemented yet.
 
 With GCS selected, the app fetched back bytes it had written seconds earlier. A card scan is
 assembled, written to the bucket, and the very next thing that happens is detection reading it to
