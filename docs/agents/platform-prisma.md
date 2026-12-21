@@ -18,6 +18,8 @@ The extended client, the generated client, PostgreSQL, hand-written migrations, 
 
 - **One session at a time writes a migration.** A migration is a timestamped file, and nothing about working on a branch keeps two of them apart: two sessions each add one, each runs the suite against its own database, each branch is green, and the two only ever meet once both are in one tree — where `migrate deploy` applies them in filename order, an order neither author ran. If that order is wrong, or the two touch the same column, the fix cannot be an edit, because the rule above has no exception: it is a *third* migration correcting the pair, written by whoever notices, which is strictly more work than not having written them in parallel. Per-worktree slots do not help here and are not meant to — they give each worktree its own database, which isolates the *state*, not the *ordering*, and two isolated databases is exactly how both branches came to be green. So a task that adds a migration runs alone; a task without one parallelises freely, which is nearly all of them.
 
+- **Expand first, contract later: the previous release has to work on the new schema** (#3446, [ADR-0094](../decisions/0094-several-copies-and-updates-without-a-stop.md) decision 13). The rules are in [*Expand first, contract later*](#expand-first-contract-later) below; read them before writing a migration.
+
 - A data migration that **renumbers a column covered by a unique index must drop that index first**. PostgreSQL checks unique *indexes* immediately — only a unique *constraint* declared `DEFERRABLE` can be deferred, and Prisma writes indexes — while the order rows are updated in is unspecified, so a renumbering that shifts values along an existing sequence transiently duplicates one and fails on whichever row it happens to reach first. It is the classic `UPDATE … SET n = n + 1` collision, and it fails *sometimes*: green on one database and red on another. Nothing in the suite can catch it either, because integration tests run `migrate deploy` against a fresh database, where the table the migration rewrites is empty. `20260814210000_scan_batch_on_purchase` has the hazard and shipped with it deliberately — the whole scan-ingest track (#566–#587) releases together, so no database ever holds the intermediate state, and every fresh deploy renumbers an empty table. Do not copy the shape from it.
 
 - **The schema has three sets of triggers, and all live only in their migrations** — nowhere in `src/`, and `prisma migrate diff` sees none of them.
@@ -51,3 +53,38 @@ The extended client, the generated client, PostgreSQL, hand-written migrations, 
   - **Six are ordinary pre-existing drift** that nobody has closed: an index Prisma would name differently (`allegro_category_parameter_memory`), a `DEFAULT 'EUR'` the schema does not declare (`collection.baseCurrency`), an index in the database and not in the model (`contact.defaultDelcampeListingProfileId`), a foreign key the migration wrote without `ON UPDATE CASCADE` (`issue.collectionAreaId`), and `DEFAULT ARRAY[]::text[]` on four scalar-list columns (`lot_builder_preset`, `offer_photo_entry`). Every one is expressible in the schema, so every one is closeable — by a *new* migration, never an edit.
 
   **The list above is evidence, not a lookup table.** It was taken at `7637244` (and the structural half re-derived at #744) and the second kind grows whenever a hand-written migration says something the model does not; a reader who treats it as exhaustive and finds a fifteenth table will conclude they have real drift, and a reader who treats it as a permitted-noise list will wave through their own. Neither is what it is for. **Nothing about a difference being old makes it noise** — the only question the command answers is whether *your* table is in the output, and the structural ones above are the only entries where the answer "yes, and it is fine" is structural rather than a judgement.
+
+## Expand first, contract later
+
+During an update the old and the new version can use one database at the same time, and a rollback
+runs the old version on the new schema (#3446, [ADR-0094](../decisions/0094-several-copies-and-updates-without-a-stop.md)
+decision 13). So **a release only adds to the schema, and what became unused is dropped in a later
+release**. The question to ask of each statement is: *does the code of the last published release
+still read and write this correctly once it has run?*
+
+| The change | How it is written |
+| --- | --- |
+| A new column | It may be empty or has a `DEFAULT`: the old version's inserts do not name it. `stamp."aiFilledFields"` (default empty) and `album."goalId"` (nullable) are both right. |
+| A new column every row must have | Add it with a `DEFAULT`, fill the rows there are, then `SET NOT NULL`, as `purchase."statusChangedAt"` was. Without the default, the old version cannot save a row. |
+| A new table | The old version neither reads nor writes it, so a row it saves has no counterpart there. The new code reads "no row" as an ordinary answer: an album with no `album_chapter` row is one chapter of its own area. |
+| A new foreign key | `ON DELETE SET NULL` or `CASCADE`. One that restricts refuses a delete the old version allows. |
+| A rename | Three steps over at least two releases: add the new column and copy the values; a release that writes both and reads the new one, accepting it empty; a later release drops the old one. `album_text_block."afterAlbumEntryId"` was renamed in place, which is **not** done any more: the old version names its columns in every read, so every read of the table fails. A changed type is a rename. |
+| A new `CHECK`, `NOT NULL` or unique index | It holds for what the previous release **still writes**, not only for the rows in the table. If that release can write something it refuses, first ship the code that no longer does, and add the constraint a release later. Widening a `CHECK` (`ai_usage_purpose_check`) is safe. |
+| A new value in a status, a kind or a PostgreSQL enum | The old version will read it. Say what it does with it: a text status its code does not know is usually passed over, while a value its Prisma enum lacks (`ItemLocationMoveSource`) makes the whole read fail. Where it fails, the release that knows the value comes before the one that writes it. |
+| A dropped table, column or value | Only when the previous release already neither reads nor writes it, and with the owner's decision recorded in the issue, as for every destructive migration ([`merge-checklist.md`](merge-checklist.md) § 2). *Unused in this branch* is not enough: `want` and its tables were dropped in the same change that removed the code, so the release before it could not run on the new schema. |
+
+- **Rows written between the migration and the end of the old version are the old version's rows.** A
+  backfill in the migration does not reach them. Either the database fills the column itself, as the
+  triggers for `stamp."stampNo"` and `"searchName"` do, or the new code accepts the column empty.
+- **Code accepts a row that a data pass has not reached yet.** A pass at the start (`bootJob`, such as
+  `scan-hash-backfill`) runs beside the requests, and another copy may already be serving. A missing
+  value reads as *not known yet*, never as an error or as a fact: a scan with no hash shows no
+  duplicate warning. A pass can be run again and passes over what is done, because an old version may
+  add rows after it.
+- **A pull request with a migration says so in its body**: that the previous release works on the new
+  schema, or why it cannot ([`merge-checklist.md`](merge-checklist.md) § 2). A release that needs a
+  stop after all says so in its notes ([`release-versioning.md`](release-versioning.md) § *When an
+  update needs a stop*).
+
+There is no automatic check: this is a rule for the author, and the line in the pull request is what
+shows it was applied. Migrations written before #3446 do not all follow it and are not corrected.
