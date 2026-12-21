@@ -8,3 +8,7 @@ allowBuilds:
   prisma: true
   sharp: true
   unrs-resolver: true
+
+overrides:
+  # prisma pins mysql2 exactly, to a version with GHSA-f763-mv98-7rv9 (#3483).
+  'mysql2@<3.25.0': ^3.25.0
