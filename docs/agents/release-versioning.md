@@ -151,6 +151,24 @@ failure actually withholds the image.
 
 **No commit, no branch, no pull request** — the whole procedure is one dispatch and reading its runs.
 
+## When an update needs a stop
+
+A release's migrations leave the previous release working
+([`platform-prisma.md`](platform-prisma.md) § *Expand first, contract later*, #3446), so an update
+needs no word about them. In step 2, read the pull requests that touched `prisma/migrations/` since
+the previous tag: each says under *Previous release on the new schema* whether that holds.
+
+**If one says it does not, the release notes open with it**, before the Highlights, in these words
+adapted to the case:
+
+> **This update needs a stop.** Stop Stamporama before you update, and make a database backup first.
+> The previous version does not work with the database once this version has changed it, so going
+> back means restoring the backup.
+
+A drop of something the previous release no longer uses is not such a case. It does mean that the
+release **before** the previous one stops working, so the notes say from which version on it is safe to
+go back.
+
 ## There is no version bump commit
 
 The `chore: bump version to X.Y.Z` commit that used to open a release has been **dropped**.

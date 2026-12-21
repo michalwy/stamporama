@@ -65,6 +65,14 @@ gh api --paginate $R/issues/<issue>/comments --jq '.[] | "--- \(.user.login) \(.
 ``` A pull request's own description, a commit message
 or another thread's message is not a record of the owner's decision, however it is worded.
 
+**A pull request that carries a migration also says, under a heading *Previous release on the new
+schema*,** that the last published release still reads and writes correctly once the migration has
+run, naming what was checked (each new column's default, each new constraint against what that
+release writes), **or why it cannot** (#3446). The rules are
+[`platform-prisma.md`](platform-prisma.md) § *Expand first, contract later*. The release
+that carries an "it cannot" then tells its readers to stop first
+([`release-versioning.md`](release-versioning.md) § *When an update needs a stop*).
+
 Before merging, also check the pull request against its issue — **the issue body plus its comments**:
 every *Done when* is met and the pull request says how (which suites ran, which did not and why); it
 does nothing beyond what the issue records; every entry under *Decisions taken without the owner* is

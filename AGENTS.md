@@ -181,6 +181,8 @@ there before working against one.
 - Prisma schema changes are product decisions. Migration SQL is written **by hand**.
 - **Never edit a migration that has been written — correct it with a new one**, even one written
   minutes ago in the same session.
+- **Expand first, contract later**: the previous release keeps working on the new schema, and what is
+  unused is dropped in a later release (#3446). → `platform-prisma.md` § *Expand first, contract later*
 - A migration that **renumbers a column covered by a unique index must drop that index first**.
 - A **server component must not import a value from a `"use client"` module** — under RSC those
   exports arrive as client references and nothing warns.
