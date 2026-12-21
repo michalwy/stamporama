@@ -12,6 +12,10 @@ daily rather than monthly. The rule is unchanged — see *Amendment: the 400-day
 **Amended by #2426** (2026-11-04): a server action is the one request the cookie is not renewed on —
 see *Amendment: not on a server action* below.
 
+**Kept by [ADR-0096](0096-accounts-from-an-external-identity-provider.md)** (#3476, the owner,
+2026-12-21): an installation that takes its people from an external provider has the same 400 days,
+renewed at each visit. What that means for somebody removed at the provider is said there.
+
 ## Context
 
 The collector was returned to the sign-in screen in the middle of working. Not often, but
