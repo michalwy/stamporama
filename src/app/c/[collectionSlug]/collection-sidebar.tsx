@@ -16,7 +16,6 @@ import { useAnchoredPlacement } from "@/app/use-anchored-placement";
 import { useSidebarFold } from "./shared/use-sidebar-fold";
 import { isSidebarFoldShortcut } from "./sidebar-fold";
 import { FOOTER_BUTTON_SIZE, FOOTER_BUTTON_SIZE_OF_SEVEN, railIconButtonStyle } from "./sidebar-rail-style";
-import { ReportProblem } from "@/app/feedback/report-problem";
 import { SourceCodeLink } from "@/app/source-code-link";
 import {
   SECTION_ICONS,
@@ -35,6 +34,7 @@ import {
   navScreenByPath,
   type NavNode,
 } from "./nav-entries";
+import { SidebarFeedback } from "./sidebar-feedback";
 import { useSidebarPins } from "./shared/use-sidebar-pins";
 import { Tooltip, type TooltipPlacement } from "./shared/tooltip";
 import { ThemeCycleButton } from "./theme-cycle-button";
@@ -56,6 +56,8 @@ interface CollectionSidebarProps {
   appReleaseDate: string | null;
   /** Where the person's account is, when an external provider keeps it (#3479); `null` otherwise. */
   accountUrl: string | null;
+  /** Whether this installation takes in-app feedback (#3477). */
+  feedbackEnabled: boolean;
 }
 
 /** The tint in force, so a group's guide line, an entry's icon and an active row draw themselves in
@@ -817,6 +819,7 @@ export function CollectionSidebar({
   appVersion,
   appReleaseDate,
   accountUrl,
+  feedbackEnabled,
 }: CollectionSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -1165,15 +1168,7 @@ export function CollectionSidebar({
               active={false}
             />
             <ThemeCycleButton placement="right" />
-            <ReportProblem collectionSlug={collectionSlug}>
-              {(open) => (
-                <Tooltip content="Report a problem" placement="right">
-                  <button type="button" aria-label="Report a problem" onClick={open} style={railIconButtonStyle(false)}>
-                    <Icon name="feedback" />
-                  </button>
-                </Tooltip>
-              )}
-            </ReportProblem>
+            <SidebarFeedback collectionSlug={collectionSlug} enabled={feedbackEnabled} placement="right" />
             {accountUrl && <AccountLink href={accountUrl} placement="right" />}
             <Tooltip content="Sign out" placement="right">
               <button
@@ -1356,22 +1351,7 @@ export function CollectionSidebar({
               size={footerButtonSize}
             />
             <ThemeCycleButton placement="top" size={footerButtonSize} />
-            {/* "Report a problem" (#2720): sends a remark about the app itself, with the screen's
-                address and the browser attached. */}
-            <ReportProblem collectionSlug={collectionSlug}>
-              {(open) => (
-                <Tooltip content="Report a problem">
-                  <button
-                    type="button"
-                    aria-label="Report a problem"
-                    onClick={open}
-                    style={railIconButtonStyle(false, footerButtonSize)}
-                  >
-                    <Icon name="feedback" />
-                  </button>
-                </Tooltip>
-              )}
-            </ReportProblem>
+            <SidebarFeedback collectionSlug={collectionSlug} enabled={feedbackEnabled} size={footerButtonSize} />
             {accountUrl && <AccountLink href={accountUrl} placement="top" size={footerButtonSize} />}
             <Tooltip content="Sign out" align="end">
               <button

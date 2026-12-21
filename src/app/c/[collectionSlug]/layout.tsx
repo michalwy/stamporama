@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { externalProvider } from "@/lib/auth-source";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { QueryProvider } from "@/app/query-provider";
+import { feedbackEnabled } from "@/lib/feedback-setting";
 import { getAppReleaseDate, getAppVersionLabel } from "@/lib/version";
 import { CollectionSidebar } from "./collection-sidebar";
 import { CollectionFrame } from "./collection-frame";
@@ -84,6 +85,7 @@ export default async function CollectionLayout({
                   appVersion={getAppVersionLabel()}
                   appReleaseDate={getAppReleaseDate()}
                   accountUrl={externalProvider()?.accountUrl ?? null}
+                  feedbackEnabled={feedbackEnabled()}
                 />
               }
               corner={<ScanUploadsPanel collectionId={collection.id} collectionSlug={collectionSlug} />}

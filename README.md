@@ -63,6 +63,10 @@ section of `.env.prod.example`. Resend is the one provider so far, and it only s
 on a domain you have verified with Resend. Mail only ever goes to your own account address; check it
 with **Settings → Email → Send a test message** — see [Email](docs/user-guide/email.md).
 
+**In-app feedback is off by default**: the sidebar links to this project's issue page. If you want
+the people who use your installation to send reports to *you*, set `STAMPORAMA_FEEDBACK=on` in `.env`;
+an administrator then reads them at `/admin` — see [Reporting a problem](docs/user-guide/feedback.md).
+
 Stamporama also has a few **phone screens** for use away from the desk — at a fair, or handling the
 day's sales — added to an Android phone's home screen as an icon. The phone works online against
 your own server, so the server needs **one HTTPS address reachable from outside home, the same on

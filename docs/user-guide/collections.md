@@ -74,7 +74,8 @@ Once inside a collection at `/c/[slug]`, the left sidebar shows:
 - A **row of icons in the footer**, from left to right: **All collections** (back to the
   collection picker), **Settings**, **Phone screens**, the **theme** (its icon shows the mode in
   force — a sun for Light, a moon for Dark, both for Auto — and a click switches to the next one),
-  **Report a problem** and **Sign out**, with **Account** before it where you
+  **Report a problem** — or **Report an issue on GitHub**, where the installation takes no
+  [in-app feedback](feedback.md) — and **Sign out**, with **Account** before it where you
   [sign in somewhere else](authentication.md#when-you-sign-in-somewhere-else). Hover an icon for its name. There is no quick-switch
   dropdown for collections: changing collection is a rare enough act that it does not need a
   permanent control in the sidebar's most prominent row
@@ -121,8 +122,8 @@ The folded column keeps everything within one click:
 - **one icon per section**. Click it and the section's entries open beside the column, sub-entries
   included, in the section's colour; choose one to go there and the panel closes. Click outside it
   or press Escape to close it without choosing;
-- **All collections**, **Settings**, **Phone screens**, the **theme**, **Report a problem** and
-  **Sign out** at the bottom — the same icons as the whole sidebar's footer row. The app version is
+- **All collections**, **Settings**, **Phone screens**, the **theme**, **Report a problem**
+  (or **Report an issue on GitHub**) and **Sign out** at the bottom — the same icons as the whole sidebar's footer row. The app version is
   in the whole sidebar only.
 
 Hover any icon for its name. The icon of the screen you are on is highlighted — or, for a screen

@@ -5,6 +5,9 @@
 // **A modified version points this at its own source.** One constant, so there is one place to change.
 export const SOURCE_CODE_URL = "https://github.com/michalwy/stamporama";
 
+/** Where the project takes reports, for an installation that takes none of its own (#3477). */
+export const NEW_ISSUE_URL = `${SOURCE_CODE_URL}/issues/new`;
+
 const LABELS: Record<string, string> = {
   en: "Source code",
   pl: "Kod źródłowy",

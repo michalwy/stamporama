@@ -127,6 +127,8 @@ export async function openIsolation(name: string): Promise<Isolation> {
   const dataDir = mkdtempSync(path.join(tmpdir(), "stamporama-isolation-"));
   process.env.STAMPORAMA_DATA_DIR = dataDir;
   process.env.STAMPORAMA_BACKGROUND_JOBS = "off";
+  // On, so that sending a report is asked about at all: where it is off the route answers nobody (#3477).
+  process.env.STAMPORAMA_FEEDBACK = "on";
   process.env.STAMPORAMA_SECRET_KEY = SECRET;
   process.env.BETTER_AUTH_SECRET = SECRET;
   process.env.BETTER_AUTH_URL = "http://localhost:3000";

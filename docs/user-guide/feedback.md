@@ -3,6 +3,26 @@
 Something does not work, something could be better, or you have a question about Stamporama itself:
 say so from where you are.
 
+**Whether reports go to whoever runs your installation is that installation's setting, and it is off
+unless they turned it on.** The icon in the sidebar says which it is:
+
+- **Report a problem**: in-app feedback is on, and the rest of this page is about it.
+- **Report an issue on GitHub**: it is off. The link opens a new, empty issue in the Stamporama
+  project, in a new tab. That page is public and needs a GitHub account, so leave out names, addresses
+  and links to pages somebody shared with you. The pages shared by link then carry no way to report.
+
+## Turning it on
+
+For whoever runs the installation: set `STAMPORAMA_FEEDBACK=on` in its `.env` and start the app
+again. Turn it on only if somebody reads the reports: a person who sends one expects an answer.
+Leaving it out, or empty, is off.
+
+Turning it off deletes nothing. The reports already sent are kept, and are listed again once it is
+turned on. Pictures of closed reports are still deleted after 90 days, on or off.
+
+**Updating from a version that always had it:** set `STAMPORAMA_FEEDBACK=on` before you update to keep
+it. Older versions ignore the setting, so it can be there early.
+
 ## From inside a collection
 
 Choose **Report a problem** — the speech-bubble icon in the row at the bottom of the sidebar. Pick what it is — a **problem**, an **idea** or a **question** — and write what you did,
@@ -41,5 +61,5 @@ kind of page it was.
 
 ## Where reports go
 
-To whoever runs the instance: they are listed in the [administrator's panel](admin.md#feedback-reports),
+To whoever runs the instance, never to the Stamporama project: they are listed in the [administrator's panel](admin.md#feedback-reports),
 where each gets a status and, when it becomes one, a link to the issue tracking it.

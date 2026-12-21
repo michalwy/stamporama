@@ -50,18 +50,21 @@ const SHARED_LINK: CSSProperties = {
  * The entry point on a page shared with a customer (#2720): one muted line at the foot of the page,
  * in the page's language, and nothing on paper. Discreet on purpose — the page is the seller's
  * document for their buyer, and this is not part of it. Beside it, as quietly, the link to the
- * program's source (#3441).
+ * program's source (#3441), which stands alone where the installation takes no in-app feedback
+ * (#3477): a buyer is not sent to the program's own issue page.
  */
-export function SharedPageFeedback({ language }: { language?: string | null }) {
+export function SharedPageFeedback({ language, enabled }: { language?: string | null; enabled: boolean }) {
   const [open, setOpen] = useState(false);
   const labels = feedbackLabels(language);
   return (
     <footer className="no-print" style={{ marginTop: "2.5rem", textAlign: "center" }}>
-      <button type="button" onClick={() => setOpen(true)} style={SHARED_LINK}>
-        {labels.entry}
-      </button>
+      {enabled && (
+        <button type="button" onClick={() => setOpen(true)} style={SHARED_LINK}>
+          {labels.entry}
+        </button>
+      )}
       <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-        {" · "}
+        {enabled && " · "}
         <SourceCodeLink language={language} />
       </span>
       {open && <FeedbackDialog labels={labels} anonymous onClose={() => setOpen(false)} />}

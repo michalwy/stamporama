@@ -621,6 +621,12 @@ print_summary() {
     echo "Send a test from Settings → Email; the boot log says the same: docker compose logs app | grep '\[mail\]'" >/dev/tty
     echo >/dev/tty
   fi
+  # Mentioned, never switched on here (#3477): a report is worth sending only where somebody reads it.
+  if [ -z "$(get_env STAMPORAMA_FEEDBACK || true)" ]; then
+    echo "In-app feedback is off: the app links to the project's issue page instead." >/dev/tty
+    echo "To collect reports here, set STAMPORAMA_FEEDBACK=on in .env and run: docker compose up -d" >/dev/tty
+    echo >/dev/tty
+  fi
   # Worth saying out loud, because it is the one file whose loss silently breaks something that
   # still looks intact in a restored database (#476).
   echo "Your .env holds STAMPORAMA_SECRET_KEY, which encrypts stored marketplace credentials." >/dev/tty
