@@ -429,7 +429,7 @@ export async function updateGoalFromParams(context: OperationContext, params: Pa
   const edit = goalEditFrom(params, vocabulary, false);
   const input = goalInput(edit, stored, vocabulary);
   const before = (await figuresByGoal(context)).get(stored.id) ?? EMPTY_FIGURES;
-  await relayingDomainRefusals(() => updateCollectingGoal(context.ownerId, stored.id, input));
+  await relayingDomainRefusals(() => updateCollectingGoal(context.ownerId, context.collectionId, stored.id, input));
   return goalAnswer(context, stored.id, before);
 }
 
@@ -636,7 +636,7 @@ export async function updateConditionPriorityFromParams(
     line !== null ? line : stored.goodEnoughTiers !== null && stored.goodEnoughTiers < tiers.length ? stored.goodEnoughTiers : null;
   const before = await figuresByGoal(context);
   await relayingDomainRefusals(() =>
-    updateConditionPreset(context.ownerId, stored.id, { name: name ?? stored.name, tiers, goodEnoughTiers })
+    updateConditionPreset(context.ownerId, context.collectionId, stored.id, { name: name ?? stored.name, tiers, goodEnoughTiers })
   );
   return conditionPriorityAnswer(context, stored.id, before);
 }
@@ -764,7 +764,7 @@ export async function updateCertificateRequirementsFromParams(
     : stored.ladder.map((step) => ({ minValue: step.minValue, certificateStatusIds: step.certificateStatusIds }));
   const before = await figuresByGoal(context);
   await relayingDomainRefusals(() =>
-    updateCertificatePreset(context.ownerId, stored.id, { name: name ?? stored.name, ladder })
+    updateCertificatePreset(context.ownerId, context.collectionId, stored.id, { name: name ?? stored.name, ladder })
   );
   return certificateSetAnswer(context, stored.id, before);
 }

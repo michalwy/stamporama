@@ -436,13 +436,13 @@ export function ChecklistEstimatedValueSection({
 
 // ── Shared shell and reads ────────────────────────────────────────────────────
 
-export function useStampEstimatedValue(stampId: string) {
+export function useStampEstimatedValue(collectionId: string, stampId: string) {
   return useQuery<StampEstimatedValue>({
     queryKey: ["stampEstimatedValue", stampId],
     staleTime: 30_000,
     queryFn: async () => {
       const { getStampEstimatedValueAction } = await import("@/app/actions/stamps");
-      return getStampEstimatedValueAction(stampId);
+      return getStampEstimatedValueAction(collectionId, stampId);
     },
   });
 }

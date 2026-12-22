@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   readGoalsForStamps,
   readGoalsStock,
@@ -278,7 +278,7 @@ export async function getGoalToCertifyList(ownerId: string, collectionId: string
 }
 
 async function assertCopyInCollection(collectionId: string, itemId: string): Promise<void> {
-  const row = await prisma.item.findFirst({ where: { id: itemId, collectionId }, select: { id: true } });
+  const row = await collectionDb(collectionId).item.findFirst({ where: { id: itemId, collectionId }, select: { id: true } });
   if (!row) throw new Error("Copy not found.");
 }
 
@@ -333,7 +333,7 @@ export async function getStackGoalBests(
 ): Promise<Record<string, StackGoalBest[]>> {
   const itemIds = [...new Set(stacks.flatMap((s) => s.itemIds))];
   if (itemIds.length === 0) return {};
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { id: { in: itemIds }, collectionId },
     select: { id: true, stampId: true },
   });

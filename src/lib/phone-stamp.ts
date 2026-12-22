@@ -92,7 +92,7 @@ export async function getPhoneStamp(
     getStampConditions(ownerId, collectionId),
     getCertificateStatuses(ownerId, collectionId),
     getStampFormats(ownerId, collectionId),
-    getStampMarketEvidenceByStamp(ownerId, stampId),
+    getStampMarketEvidenceByStamp(ownerId, collectionId, stampId),
     getStampPriceDetails(ownerId, collectionId, stampId),
   ]);
 

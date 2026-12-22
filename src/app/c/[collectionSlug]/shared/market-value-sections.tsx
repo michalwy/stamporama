@@ -407,11 +407,13 @@ function ChecklistTotalDetails({
  * "where did **this** figure come from".
  */
 export function StampMarketValueSection({
+  collectionId,
   stampId,
   query,
   certificates,
   onMenuOpenChange,
 }: {
+  collectionId: string;
   stampId: string;
   query: UseQueryResult<StampMarketEvidence>;
   certificates: CertColumn[];
@@ -448,7 +450,11 @@ export function StampMarketValueSection({
               <p style={{ ...mutedSmallStyle, margin: "0.5rem 0 0" }}>{anchoringSentence(evidence)}</p>
             </>
           )}
-          <StampPriceObservationList stampId={stampId} onMenuOpenChange={onMenuOpenChange} />
+          <StampPriceObservationList
+            collectionId={collectionId}
+            stampId={stampId}
+            onMenuOpenChange={onMenuOpenChange}
+          />
         </>
       }
     >
@@ -571,13 +577,13 @@ function ChecklistCell({ cell, data }: { cell: ChecklistMarketCell; data: Checkl
  * unioned across every grid in the window and that union cannot be taken before the figures are in.
  * Nothing is stored server-side (ADR-0022 §7), so there is nothing to invalidate: a lot's final
  * price edited on the auctions screen changes the next answer this asks for. */
-export function useStampMarketValue(stampId: string) {
+export function useStampMarketValue(collectionId: string, stampId: string) {
   return useQuery<StampMarketEvidence>({
     queryKey: ["stampMarketValue", stampId],
     staleTime: 30_000,
     queryFn: async () => {
       const { getStampMarketValueAction } = await import("@/app/actions/stamps");
-      return getStampMarketValueAction(stampId);
+      return getStampMarketValueAction(collectionId, stampId);
     },
   });
 }

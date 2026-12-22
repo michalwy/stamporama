@@ -120,7 +120,7 @@ export function CertificateStatusesPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateCertificateStatusAction(current.id, fd)
+                  ? updateCertificateStatusAction(collectionId, current.id, fd)
                   : createCertificateStatusAction(collectionId, fd)
               }
               onSaved={() => {
@@ -143,7 +143,7 @@ export function CertificateStatusesPanel({
                           This cannot be undone.
                         </>
                       ),
-                      run: () => deleteCertificateStatusAction(current.id),
+                      run: () => deleteCertificateStatusAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

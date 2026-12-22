@@ -103,20 +103,20 @@ function keyLabel(o: PriceObservationView): string {
     .join(" · ");
 }
 
-export function useStampPriceObservations(stampId: string) {
+export function useStampPriceObservations(collectionId: string, stampId: string) {
   return useQuery<StampPriceObservations>({
     queryKey: ["stampPriceObservations", stampId],
     staleTime: 30_000,
     queryFn: async () => {
       const { getStampPriceObservationsAction } = await import("@/app/actions/price-observations");
-      return getStampPriceObservationsAction(stampId);
+      return getStampPriceObservationsAction(collectionId, stampId);
     },
   });
 }
 
 /** Everything an observation moves: the stamp's own figures in this window, every total and every
  * bid recommendation built on market value — and, through the learned ratio, other stamps'. */
-function useInvalidateAfterWrite(stampId: string, collectionId: string | undefined) {
+function useInvalidateAfterWrite(collectionId: string, stampId: string) {
   const queryClient = useQueryClient();
   return () =>
     Promise.all(
@@ -126,7 +126,8 @@ function useInvalidateAfterWrite(stampId: string, collectionId: string | undefin
         ["stampEstimatedValue"],
         ["checklistMarketValue"],
         ["checklistEstimatedValue"],
-        ...(collectionId ? [inventoryKeys.all(collectionId), auctionKeys.all(collectionId)] : []),
+        inventoryKeys.all(collectionId),
+        auctionKeys.all(collectionId),
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey }))
     );
 }
@@ -138,19 +139,21 @@ function useInvalidateAfterWrite(stampId: string, collectionId: string | undefin
  * while a menu is open — one Escape would otherwise close both (#361).
  */
 export function StampPriceObservationList({
+  collectionId,
   stampId,
   onMenuOpenChange,
 }: {
+  collectionId: string;
   stampId: string;
   onMenuOpenChange?: (open: boolean) => void;
 }) {
-  const query = useStampPriceObservations(stampId);
+  const query = useStampPriceObservations(collectionId, stampId);
   const [editing, setEditing] = useState<PriceObservationView | "new" | null>(null);
   const [deleting, setDeleting] = useState<PriceObservationView | null>(null);
   const [deleteError, setDeleteError] = useState<string | undefined>();
   const [isDeleting, startDelete] = useTransition();
   const data = query.data;
-  const invalidate = useInvalidateAfterWrite(stampId, data?.collectionId);
+  const invalidate = useInvalidateAfterWrite(collectionId, stampId);
 
   const counted = data?.observations.filter((o) => o.notCounted === null) ?? [];
   const hints = data?.observations.filter((o) => o.notCounted !== null) ?? [];
@@ -160,7 +163,7 @@ export function StampPriceObservationList({
     setDeleteError(undefined);
     startDelete(async () => {
       const { deletePriceObservationAction } = await import("@/app/actions/price-observations");
-      const result = await deletePriceObservationAction(deleting.id);
+      const result = await deletePriceObservationAction(collectionId, deleting.id);
       if (result.status === "error") {
         setDeleteError(result.message);
         return;
@@ -232,7 +235,7 @@ export function StampPriceObservationList({
         createPortal(
           <PriceObservationFormDialog
             stampId={stampId}
-            collectionId={data.collectionId}
+            collectionId={collectionId}
             umbrella={data.umbrella}
             observation={editing === "new" ? undefined : editing}
             onClose={() => setEditing(null)}
@@ -470,8 +473,8 @@ function PriceObservationFormDialog({
     startTransition(async () => {
       const actions = await import("@/app/actions/price-observations");
       const result = observation
-        ? await actions.updatePriceObservationAction(observation.id, raw)
-        : await actions.createPriceObservationAction(stampId, raw);
+        ? await actions.updatePriceObservationAction(collectionId, observation.id, raw)
+        : await actions.createPriceObservationAction(collectionId, stampId, raw);
       if (result.status === "error") setError(result.message);
       else onSaved();
     });

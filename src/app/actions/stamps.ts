@@ -689,9 +689,12 @@ export async function getStampPriceDetailsAction(
  * (#457; ADR-0022 §8), with the markets it was judged by and the results from other markets left
  * out of it (#1634). Read on demand beside the catalogue prices in the Valuation dialog — nothing
  * is stored, so a lot's final price edited on the auctions screen changes the next answer. */
-export async function getStampMarketValueAction(stampId: string): Promise<StampMarketEvidence> {
+export async function getStampMarketValueAction(
+  collectionId: string,
+  stampId: string
+): Promise<StampMarketEvidence> {
   const session = await getSession();
-  return getStampMarketEvidenceByStamp(session.user.id, stampId);
+  return getStampMarketEvidenceByStamp(session.user.id, collectionId, stampId);
 }
 
 /** What this stamp is **likely** worth where nothing has been recorded for it: catalogue value ×
@@ -699,10 +702,11 @@ export async function getStampMarketValueAction(stampId: string): Promise<StampM
  * market has actually measured is left to the Market value section and absent here. Read on demand
  * beside the two figures above it; nothing is stored (ADR-0022 §7). */
 export async function getStampEstimatedValueAction(
+  collectionId: string,
   stampId: string
 ): Promise<StampEstimatedValue> {
   const session = await getSession();
-  return getStampEstimatedValue(session.user.id, stampId);
+  return getStampEstimatedValue(session.user.id, collectionId, stampId);
 }
 
 /** What the collector has paid for this stamp, per `condition × certificate × format` key over the

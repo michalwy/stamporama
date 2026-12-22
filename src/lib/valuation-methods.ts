@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import type { ValuationMethod } from "./piece-valuation";
 import {
   methodReadsRole,
@@ -14,7 +14,7 @@ import {
 // role of each method (#2375; ADR-0077), set on Settings → Valuation methods.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -29,22 +29,23 @@ export async function setCollectionValuationMethod(
   method: ValuationMethod
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.collection.update({ where: { id: collectionId }, data: { valuationMethod: method } });
+  await collectionDb(collectionId).collection.update({ where: { id: collectionId }, data: { valuationMethod: method } });
 }
 
 /** An area's own method, or null to follow its parent. */
 export async function setAreaValuationMethod(
   ownerId: string,
+  collectionId: string,
   areaId: string,
   method: ValuationMethod | null
 ): Promise<void> {
-  const area = await prisma.collectionArea.findUnique({
-    where: { id: areaId },
-    select: { collectionId: true },
+  await assertCollectionOwner(ownerId, collectionId);
+  const area = await collectionDb(collectionId).collectionArea.findFirst({
+    where: { id: areaId, collectionId },
+    select: { id: true },
   });
   if (!area) throw new Error("Area not found.");
-  await assertCollectionOwner(ownerId, area.collectionId);
-  await prisma.collectionArea.update({ where: { id: areaId }, data: { valuationMethod: method } });
+  await collectionDb(collectionId).collectionArea.update({ where: { id: areaId }, data: { valuationMethod: method } });
 }
 
 /** Which condition plays each role of each method (#2375) — a role absent is not set up. */
@@ -53,7 +54,7 @@ export async function getValuationMethodRoles(
   collectionId: string
 ): Promise<ValuationMethodRoles> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.valuationMethodRole.findMany({
+  const rows = await collectionDb(collectionId).valuationMethodRole.findMany({
     where: { collectionId },
     select: { method: true, role: true, conditionId: true },
   });
@@ -76,15 +77,15 @@ export async function setValuationMethodRole(
   }
   const key = { collectionId, method: input.method, role: input.role };
   if (input.conditionId === null) {
-    await prisma.valuationMethodRole.deleteMany({ where: key });
+    await collectionDb(collectionId).valuationMethodRole.deleteMany({ where: key });
     return;
   }
-  const condition = await prisma.stampCondition.findFirst({
+  const condition = await collectionDb(collectionId).stampCondition.findFirst({
     where: { id: input.conditionId, collectionId },
     select: { id: true },
   });
   if (!condition) throw new Error("Condition not found in this collection.");
-  await prisma.valuationMethodRole.upsert({
+  await collectionDb(collectionId).valuationMethodRole.upsert({
     where: { collectionId_method_role: key },
     create: { ...key, conditionId: input.conditionId },
     update: { conditionId: input.conditionId },

@@ -90,6 +90,7 @@ export async function createFormatFactorAction(
 }
 
 export async function updateFormatFactorAction(
+  collectionId: string,
   factorId: string,
   formData: FormData
 ): Promise<FormatFactorActionState> {
@@ -97,7 +98,7 @@ export async function updateFormatFactorAction(
   const parsed = parseInput(formData);
   if ("error" in parsed) return { status: "error", message: parsed.error };
   try {
-    await updateFormatFactor(session.user.id, factorId, parsed);
+    await updateFormatFactor(session.user.id, collectionId, factorId, parsed);
     return { status: "success" };
   } catch (err) {
     if (err instanceof DuplicateFormatFactorError) {
@@ -108,11 +109,12 @@ export async function updateFormatFactorAction(
 }
 
 export async function deleteFormatFactorAction(
+  collectionId: string,
   factorId: string
 ): Promise<FormatFactorActionState> {
   const session = await getSession();
   try {
-    await deleteFormatFactor(session.user.id, factorId);
+    await deleteFormatFactor(session.user.id, collectionId, factorId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete multiplier. Please try again." };

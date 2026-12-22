@@ -210,7 +210,7 @@ describe("condition priority presets — storage (#3124)", () => {
 
   it("renames, and refuses a name another preset has", async () => {
     const [preset] = await listConditionPresets(userId, d.collectionId);
-    await renameConditionPreset(userId, preset.id, "  Mint before used ");
+    await renameConditionPreset(userId, d.collectionId, preset.id, "  Mint before used ");
     assert.equal((await listConditionPresets(userId, d.collectionId))[0].name, "Mint before used");
 
     const second = await createConditionPreset(userId, d.collectionId, {
@@ -219,7 +219,7 @@ describe("condition priority presets — storage (#3124)", () => {
       goodEnoughTiers: 1,
     });
     await assert.rejects(
-      () => renameConditionPreset(userId, second, "Mint before used"),
+      () => renameConditionPreset(userId, d.collectionId, second, "Mint before used"),
       ConditionPresetNameTakenError
     );
     await assert.rejects(
@@ -231,12 +231,12 @@ describe("condition priority presets — storage (#3124)", () => {
         }),
       ConditionPresetNameTakenError
     );
-    await assert.rejects(() => renameConditionPreset(userId, second, "  "), /Name is required/);
+    await assert.rejects(() => renameConditionPreset(userId, d.collectionId, second, "  "), /Name is required/);
   });
 
   it("replaces the tiers and moves the line", async () => {
     const [preset] = await listConditionPresets(userId, d.collectionId);
-    await updateConditionPreset(userId, preset.id, {
+    await updateConditionPreset(userId, d.collectionId, preset.id, {
       name: preset.name,
       tiers: [[d.mnh], [d.mh], [d.used]],
       goodEnoughTiers: 2,
@@ -286,22 +286,22 @@ describe("condition priority presets — storage (#3124)", () => {
       { id: goalId, name: "Poland 1918–1939" },
     ]);
 
-    await assert.rejects(() => deleteConditionPreset(userId, preset.id), (err) => {
+    await assert.rejects(() => deleteConditionPreset(userId, d.collectionId, preset.id), (err) => {
       assert.ok(err instanceof ConditionPresetInUseError);
       assert.deepEqual(err.goalNames, ["Poland 1918–1939"]);
       return true;
     });
     // A paused goal still names it.
-    await setCollectingGoalPaused(userId, goalId, true);
-    await assert.rejects(() => deleteConditionPreset(userId, preset.id), ConditionPresetInUseError);
+    await setCollectingGoalPaused(userId, d.collectionId, goalId, true);
+    await assert.rejects(() => deleteConditionPreset(userId, d.collectionId, preset.id), ConditionPresetInUseError);
     // The database refuses too, whatever the check above said.
     await assert.rejects(() => prisma.conditionPreset.delete({ where: { id: preset.id } }));
 
-    await deleteConditionPreset(userId, unused.id);
-    await updateCollectingGoal(userId, goalId, goalInput(d, { presetId: null }));
-    await deleteConditionPreset(userId, preset.id);
+    await deleteConditionPreset(userId, d.collectionId, unused.id);
+    await updateCollectingGoal(userId, d.collectionId, goalId, goalInput(d, { presetId: null }));
+    await deleteConditionPreset(userId, d.collectionId, preset.id);
     assert.deepEqual(await listConditionPresets(userId, d.collectionId), []);
-    await deleteCollectingGoal(userId, goalId);
+    await deleteCollectingGoal(userId, d.collectionId, goalId);
   });
 
   it("refuses another collector's preset", async () => {
@@ -316,11 +316,11 @@ describe("condition priority presets — storage (#3124)", () => {
       DENIED
     );
     await assert.rejects(
-      () => updateConditionPreset(otherId, id, { name: "Theirs", tiers: [], goodEnoughTiers: null }),
+      () => updateConditionPreset(otherId, d.collectionId, id, { name: "Theirs", tiers: [], goodEnoughTiers: null }),
       DENIED
     );
-    await assert.rejects(() => renameConditionPreset(otherId, id, "Theirs"), DENIED);
-    await assert.rejects(() => deleteConditionPreset(otherId, id), DENIED);
+    await assert.rejects(() => renameConditionPreset(otherId, d.collectionId, id, "Theirs"), DENIED);
+    await assert.rejects(() => deleteConditionPreset(otherId, d.collectionId, id), DENIED);
     await assert.rejects(() => reorderConditionPresets(otherId, d.collectionId, [id]), DENIED);
     // Nor can a goal of another collection name it.
     await assert.rejects(
@@ -332,7 +332,7 @@ describe("condition priority presets — storage (#3124)", () => {
 
   it("loses a condition's entries with the condition", async () => {
     const [preset] = await listConditionPresets(userId, d.collectionId);
-    await updateConditionPreset(userId, preset.id, {
+    await updateConditionPreset(userId, d.collectionId, preset.id, {
       name: preset.name,
       tiers: [[d.mnh], [d.fdc], [d.used]],
       goodEnoughTiers: 2,
@@ -387,7 +387,7 @@ describe("collecting goals — storage (#3124)", () => {
         ],
       })
     );
-    const goal = await getCollectingGoal(userId, id);
+    const goal = await getCollectingGoal(userId, d.collectionId, id);
     assert.equal(goal.name, "Poland 1918–1939");
     assert.equal(goal.paused, false);
     assert.equal(goal.presetId, presetId);
@@ -416,43 +416,43 @@ describe("collecting goals — storage (#3124)", () => {
 
   it("renames, and refuses a name another goal has", async () => {
     const [goal] = await listCollectingGoals(userId, d.collectionId);
-    await renameCollectingGoal(userId, goal.id, "Europe to 1945");
-    assert.equal((await getCollectingGoal(userId, goal.id)).name, "Europe to 1945");
+    await renameCollectingGoal(userId, d.collectionId, goal.id, "Europe to 1945");
+    assert.equal((await getCollectingGoal(userId, d.collectionId, goal.id)).name, "Europe to 1945");
     // The rest of the goal is as it was.
-    assert.equal((await getCollectingGoal(userId, goal.id)).lines.length, 3);
+    assert.equal((await getCollectingGoal(userId, d.collectionId, goal.id)).lines.length, 3);
 
     const second = await createCollectingGoal(userId, d.collectionId, goalInput(d, { name: "Germany" }));
-    await assert.rejects(() => renameCollectingGoal(userId, second, "Europe to 1945"), CollectingGoalNameTakenError);
+    await assert.rejects(() => renameCollectingGoal(userId, d.collectionId, second, "Europe to 1945"), CollectingGoalNameTakenError);
     await assert.rejects(
       () => createCollectingGoal(userId, d.collectionId, goalInput(d, { name: "Germany" })),
       CollectingGoalNameTakenError
     );
     await assert.rejects(
-      () => updateCollectingGoal(userId, second, goalInput(d, { name: "Europe to 1945" })),
+      () => updateCollectingGoal(userId, d.collectionId, second, goalInput(d, { name: "Europe to 1945" })),
       CollectingGoalNameTakenError
     );
   });
 
   it("replaces the lines and the ladder on update, and leaves the pause alone", async () => {
     const [goal] = await listCollectingGoals(userId, d.collectionId);
-    await setCollectingGoalPaused(userId, goal.id, true);
+    await setCollectingGoalPaused(userId, d.collectionId, goal.id, true);
     await updateCollectingGoal(
       userId,
-      goal.id,
+      d.collectionId, goal.id,
       goalInput(d, {
         name: "Europe to 1945",
         lines: [{ areaId: d.germany, yearFrom: null, yearTo: null, except: false, checklistKinds: null }],
         ladder: [{ minValue: 500, certificateStatusIds: [d.guarantee] }],
       })
     );
-    const after = await getCollectingGoal(userId, goal.id);
+    const after = await getCollectingGoal(userId, d.collectionId, goal.id);
     assert.equal(after.paused, true);
     assert.equal(after.presetId, null);
     assert.deepEqual(after.checklistKinds, ["standard"]);
     assert.deepEqual(after.lines.map((l) => l.areaId), [d.germany]);
     assert.deepEqual(after.ladder, [{ minValue: 500, certificateStatusIds: [d.guarantee] }]);
-    await setCollectingGoalPaused(userId, goal.id, false);
-    assert.equal((await getCollectingGoal(userId, goal.id)).paused, false);
+    await setCollectingGoalPaused(userId, d.collectionId, goal.id, false);
+    assert.equal((await getCollectingGoal(userId, d.collectionId, goal.id)).paused, false);
   });
 
   it("refuses a goal the rules or the collection do not allow", async () => {
@@ -490,15 +490,15 @@ describe("collecting goals — storage (#3124)", () => {
   it("refuses another collector's goal", async () => {
     const [goal] = await listCollectingGoals(userId, d.collectionId);
     await assert.rejects(() => listCollectingGoals(otherId, d.collectionId), DENIED);
-    await assert.rejects(() => getCollectingGoal(otherId, goal.id), DENIED);
+    await assert.rejects(() => getCollectingGoal(otherId, d.collectionId, goal.id), DENIED);
     await assert.rejects(() => createCollectingGoal(otherId, d.collectionId, goalInput(d)), DENIED);
-    await assert.rejects(() => updateCollectingGoal(otherId, goal.id, goalInput(d)), DENIED);
-    await assert.rejects(() => renameCollectingGoal(otherId, goal.id, "Theirs"), DENIED);
-    await assert.rejects(() => setCollectingGoalPaused(otherId, goal.id, true), DENIED);
+    await assert.rejects(() => updateCollectingGoal(otherId, d.collectionId, goal.id, goalInput(d)), DENIED);
+    await assert.rejects(() => renameCollectingGoal(otherId, d.collectionId, goal.id, "Theirs"), DENIED);
+    await assert.rejects(() => setCollectingGoalPaused(otherId, d.collectionId, goal.id, true), DENIED);
     await assert.rejects(() => reorderCollectingGoals(otherId, d.collectionId, [goal.id]), DENIED);
-    await assert.rejects(() => deleteCollectingGoal(otherId, goal.id), DENIED);
-    await assert.rejects(() => getGoalPositions(otherId, goal.id), DENIED);
-    await assert.rejects(() => readGoal(otherId, goal.id), DENIED);
+    await assert.rejects(() => deleteCollectingGoal(otherId, d.collectionId, goal.id), DENIED);
+    await assert.rejects(() => getGoalPositions(otherId, d.collectionId, goal.id), DENIED);
+    await assert.rejects(() => readGoal(otherId, d.collectionId, goal.id), DENIED);
     await assert.rejects(() => getGoalsCoveringStamps(otherId, d.collectionId, []), DENIED);
     assert.equal((await listCollectingGoals(userId, d.collectionId)).length, 2);
   });
@@ -527,7 +527,7 @@ describe("collecting goals — storage (#3124)", () => {
     );
     await prisma.collectionArea.delete({ where: { id: extra } });
     await prisma.certificateStatus.delete({ where: { id: signature } });
-    const goal = await getCollectingGoal(userId, id);
+    const goal = await getCollectingGoal(userId, d.collectionId, id);
     assert.deepEqual(goal.lines.map((l) => l.areaId), [d.poland]);
     // The step that named only the deleted status is gone with it.
     assert.deepEqual(goal.ladder, [{ minValue: 300, certificateStatusIds: [d.photo] }]);
@@ -535,7 +535,7 @@ describe("collecting goals — storage (#3124)", () => {
 
   it("deletes a goal with its lines and its ladder", async () => {
     const goals = await listCollectingGoals(userId, d.collectionId);
-    for (const goal of goals) await deleteCollectingGoal(userId, goal.id);
+    for (const goal of goals) await deleteCollectingGoal(userId, d.collectionId, goal.id);
     assert.deepEqual(await listCollectingGoals(userId, d.collectionId), []);
     assert.equal(await prisma.collectingGoalScope.count({ where: { goal: { collectionId: d.collectionId } } }), 0);
     assert.equal(await prisma.collectingGoalCertStep.count({ where: { goal: { collectionId: d.collectionId } } }), 0);
@@ -618,7 +618,7 @@ describe("certificate requirement sets (#3171)", () => {
       /not in this collection/
     );
     await assert.rejects(() => listCertificatePresets(otherId, d.collectionId), DENIED);
-    await assert.rejects(() => deleteCertificatePreset(otherId, standard), DENIED);
+    await assert.rejects(() => deleteCertificatePreset(otherId, d.collectionId, standard), DENIED);
   });
 
   it("a goal on a set reads the set's ladder and keeps no rows of its own", async () => {
@@ -633,7 +633,7 @@ describe("certificate requirement sets (#3171)", () => {
         ladder: [{ minValue: 5, certificateStatusIds: [d.guarantee] }],
       })
     );
-    const goal = await getCollectingGoal(userId, goalId);
+    const goal = await getCollectingGoal(userId, d.collectionId, goalId);
     assert.equal(goal.certPresetId, standard.id);
     assert.equal(goal.certPresetName, "Standard certificates");
     assert.deepEqual(goal.ladder, standard.ladder);
@@ -658,7 +658,7 @@ describe("certificate requirement sets (#3171)", () => {
       d.collectionId,
       goalInput(d, { name: "Also on the set", certPresetId: standard.id })
     );
-    await updateCertificatePreset(userId, standard.id, {
+    await updateCertificatePreset(userId, d.collectionId, standard.id, {
       name: "Standard certificates",
       ladder: [{ minValue: 300, certificateStatusIds: [d.photo, d.guarantee] }],
     });
@@ -672,7 +672,7 @@ describe("certificate requirement sets (#3171)", () => {
 
   it("refuses to delete a set in use, and deletes it once no goal names it", async () => {
     const [, standard] = await listCertificatePresets(userId, d.collectionId);
-    await assert.rejects(() => deleteCertificatePreset(userId, standard.id), (err: unknown) => {
+    await assert.rejects(() => deleteCertificatePreset(userId, d.collectionId, standard.id), (err: unknown) => {
       assert.ok(err instanceof CertificatePresetInUseError);
       assert.deepEqual(err.goalNames, ["On the set", "Also on the set"]);
       return true;
@@ -681,7 +681,7 @@ describe("certificate requirement sets (#3171)", () => {
     for (const goal of (await listCollectingGoals(userId, d.collectionId)).filter((g) => g.certPresetId === standard.id)) {
       await updateCollectingGoal(
         userId,
-        goal.id,
+        d.collectionId, goal.id,
         goalInput(d, {
           name: goal.name,
           certPresetId: null,
@@ -689,7 +689,7 @@ describe("certificate requirement sets (#3171)", () => {
         })
       );
     }
-    await deleteCertificatePreset(userId, standard.id);
+    await deleteCertificatePreset(userId, d.collectionId, standard.id);
     const goals = await listCollectingGoals(userId, d.collectionId);
     assert.deepEqual(
       goals.map((g) => [g.name, g.certPresetId, g.certPresetName, g.ladder]),
@@ -706,7 +706,7 @@ describe("certificate requirement sets (#3171)", () => {
       d.collectionId,
       goalInput(d, { name: "Own rows", ladder: [{ minValue: 700, certificateStatusIds: [d.photo] }] })
     );
-    const goal = await getCollectingGoal(userId, id);
+    const goal = await getCollectingGoal(userId, d.collectionId, id);
     assert.equal(goal.certPresetId, null);
     assert.equal(goal.certPresetName, null);
     assert.deepEqual(goal.ladder, [{ minValue: 700, certificateStatusIds: [d.photo] }]);
@@ -861,8 +861,8 @@ describe("collecting goals — the reads (#3124)", () => {
       });
       // The same figure the goal's own positions give once it is saved.
       const saved = await createCollectingGoal(userId, collectionId, goalInput(d, { name: "Counted", lines: [line()] }));
-      assert.equal((await getGoalPositions(userId, saved)).length, 3);
-      await deleteCollectingGoal(userId, saved);
+      assert.equal((await getGoalPositions(userId, collectionId, saved)).length, 3);
+      await deleteCollectingGoal(userId, collectionId, saved);
 
       // Specialised checklists, 1925 only: the two variants and 227. The umbrella 226 is named on
       // no specialised checklist, nor is the stray stamp; the undated stamp falls outside the years.
@@ -932,13 +932,13 @@ describe("collecting goals — the reads (#3124)", () => {
       })
     );
 
-    const positions = await getGoalPositions(userId, goalId);
+    const positions = await getGoalPositions(userId, d.collectionId, goalId);
     // 227 is on two counted checklists and is one position; 999 is on none and has none.
     assert.deepEqual(positions.map((p) => p.stampId).sort(), [s226, s226x, s226y, s227, s300, s400].sort());
     assert.deepEqual(positions.find((p) => p.stampId === s227)?.checklistIds.sort(), [listStandard, listSpecialised].sort());
     assert.deepEqual(positions.find((p) => p.stampId === s400)?.checklistIds, [listGerman]);
 
-    const reading = await readGoal(userId, goalId);
+    const reading = await readGoal(userId, d.collectionId, goalId);
     assert.deepEqual(
       Object.fromEntries(reading.positions.map((p) => [p.stampId, p.status])),
       {
@@ -983,7 +983,7 @@ describe("collecting goals — the reads (#3124)", () => {
       assert.equal(owned.get(c.checklistId) ?? 0, c.owned);
       assert.equal(required.get(c.checklistId), c.requiredCount);
     }
-    await deleteCollectingGoal(userId, goalId);
+    await deleteCollectingGoal(userId, d.collectionId, goalId);
   });
 
   it("covers stamps by scope and checklist kinds, batched over the stamps asked", async () => {
@@ -1045,12 +1045,12 @@ describe("collecting goals — the reads (#3124)", () => {
     assert.equal(both.get(s300)?.[0].status, "missing");
     assert.deepEqual([...readings.positions.get(polandStandard)!.keys()], [s226]);
 
-    const held = await getHeldCopiesForPositions(userId, polandStandard, [s226, s227, s226y, s300]);
+    const held = await getHeldCopiesForPositions(userId, d.collectionId, polandStandard, [s226, s227, s226y, s300]);
     // 226y is no position of a goal counting standard checklists only, and 300 is outside its years.
     assert.deepEqual([...held.keys()].sort(), [s226, s227].sort());
     assert.deepEqual(held.get(s227)?.[0].copies.map((c) => c.itemId), [copy227]);
 
-    for (const id of [polandStandard, polandBoth, paused]) await deleteCollectingGoal(userId, id);
+    for (const id of [polandStandard, polandBoth, paused]) await deleteCollectingGoal(userId, d.collectionId, id);
   });
 
   it("holds for a position only copies in the collection, in hand, and not being replaced", async () => {
@@ -1060,7 +1060,7 @@ describe("collecting goals — the reads (#3124)", () => {
       goalInput(d, { name: "Held", lines: [{ areaId: d.poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null }] })
     );
     const heldFor = async (positionId: string) =>
-      (await getHeldCopiesForPositions(userId, goalId, [positionId])).get(positionId)![0];
+      (await getHeldCopiesForPositions(userId, d.collectionId, goalId, [positionId])).get(positionId)![0];
 
     // On its way: listed by *You hold*, not yet held for the goal.
     const coming = await createItem(userId, d.collectionId, {
@@ -1090,7 +1090,7 @@ describe("collecting goals — the reads (#3124)", () => {
     assert.deepEqual((await heldFor(s227)).copies.map((c) => c.itemId), [copy227]);
 
     await prisma.item.delete({ where: { id: coming.id } });
-    await deleteCollectingGoal(userId, goalId);
+    await deleteCollectingGoal(userId, d.collectionId, goalId);
   });
 
   it("takes the threshold value from the reader behind the Set condition field", async () => {
@@ -1210,7 +1210,7 @@ describe("collecting goals — the reads (#3124)", () => {
       })
     );
     const position = async (stampId: string) =>
-      (await getHeldCopiesForPositions(userId, goalId, [stampId])).get(stampId)![0];
+      (await getHeldCopiesForPositions(userId, d.collectionId, goalId, [stampId])).get(stampId)![0];
 
     // 226y MNH is worth 1,400 PLN and has no certificate: the 226 it fills lacks the required one.
     let p226 = await position(s226);
@@ -1237,18 +1237,18 @@ describe("collecting goals — the reads (#3124)", () => {
     ]);
 
     // *Keep this one* reads fine in every goal, and only its owner may set it.
-    await setItemKeepThisOne(userId, copy227, true);
+    await setItemKeepThisOne(userId, d.collectionId, copy227, true);
     assert.equal((await position(s227)).status, "fine");
     assert.equal((await position(s227)).copies[0].keepThisOne, true);
     const otherId = await seedUser("reads-other");
-    await assert.rejects(() => setItemKeepThisOne(otherId, copy227, false), DENIED);
+    await assert.rejects(() => setItemKeepThisOne(otherId, d.collectionId, copy227, false), DENIED);
     await prisma.user.delete({ where: { id: otherId } });
-    await setItemKeepThisOne(userId, copy227, false);
+    await setItemKeepThisOne(userId, d.collectionId, copy227, false);
     assert.equal((await position(s227)).status, "missing");
 
     await prisma.item.update({ where: { id: copy226y }, data: { conditionId: d.mnh } });
-    await deleteCollectingGoal(userId, goalId);
-    await deleteConditionPreset(userId, presetId);
+    await deleteCollectingGoal(userId, d.collectionId, goalId);
+    await deleteConditionPreset(userId, d.collectionId, presetId);
   });
 
   it("reads what the hint at intake needs for a run's stamps at once, and writes nothing (#3126)", async () => {
@@ -1384,15 +1384,15 @@ describe("collecting goals — the reads (#3124)", () => {
     await prisma.item.delete({ where: { id: taken.id } });
 
     // *Keep mine* sets the marker, and that copy is not proposed for replacement again.
-    await setItemKeepThisOne(userId, copy227, true);
+    await setItemKeepThisOne(userId, d.collectionId, copy227, true);
     const kept = await hintFor(s227, d.mnh);
     assert.equal(kept.kind, "kept");
     assert.equal(kept.action, null);
     assert.equal(kept.keepMineItemId, null);
-    await setItemKeepThisOne(userId, copy227, false);
+    await setItemKeepThisOne(userId, d.collectionId, copy227, false);
 
     // A paused goal says nothing.
-    await setCollectingGoalPaused(userId, goalId, true);
+    await setCollectingGoalPaused(userId, d.collectionId, goalId, true);
     assert.deepEqual((await getIntakeGoalHints(userId, d.collectionId, asked)).stamps, {});
 
     const otherId = await seedUser("hints-other");
@@ -1400,8 +1400,8 @@ describe("collecting goals — the reads (#3124)", () => {
     await prisma.user.delete({ where: { id: otherId } });
 
     await prisma.fault.delete({ where: { id: faultId } });
-    await deleteCollectingGoal(userId, goalId);
-    await deleteConditionPreset(userId, presetId);
+    await deleteCollectingGoal(userId, d.collectionId, goalId);
+    await deleteConditionPreset(userId, d.collectionId, presetId);
   });
 
   it("derives the stock work lists and takes their actions: suggested, to certify, keep mine (#3127)", async () => {
@@ -1500,10 +1500,10 @@ describe("collecting goals — the reads (#3124)", () => {
     await prisma.item.delete({ where: { id: twin.id } });
 
     // *Keep mine* marks the held copy, and the row is gone for good — on this read and the next.
-    await setItemKeepThisOne(userId, copy227, true);
+    await setItemKeepThisOne(userId, collectionId, copy227, true);
     assert.deepEqual((await getGoalWorklists(userId, collectionId)).replace, []);
     assert.deepEqual((await getGoalWorklists(userId, collectionId)).replace, []);
-    await setItemKeepThisOne(userId, copy227, false);
+    await setItemKeepThisOne(userId, collectionId, copy227, false);
     assert.equal((await getGoalWorklists(userId, collectionId)).replace.length, 1);
 
     // Taking the suggestion records the pair the *Replaces* button records, and the copy from stock
@@ -1550,8 +1550,8 @@ describe("collecting goals — the reads (#3124)", () => {
     await prisma.itemReplacement.deleteMany({ where: { collectionId } });
     await prisma.item.delete({ where: { id: stock227.id } });
     await prisma.item.update({ where: { id: stock300.id }, data: { inCollection: false, forSale: true } });
-    await deleteCollectingGoal(userId, goalId);
-    await deleteConditionPreset(userId, presetId);
+    await deleteCollectingGoal(userId, collectionId, goalId);
+    await deleteConditionPreset(userId, collectionId, presetId);
   });
 });
 
@@ -1699,7 +1699,7 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
   const sorted = (ids: string[]) => [...ids].sort();
 
   it("counts each goal's positions by status", async () => {
-    const reading = await readGoal(userId, goalId);
+    const reading = await readGoal(userId, d.collectionId, goalId);
     assert.deepEqual(
       Object.fromEntries(reading.positions.map((p) => [p.stampId, p.status])),
       {
@@ -1726,7 +1726,7 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
   });
 
   it("lists under a goal and a status exactly the stamps the board counts — Stamps, Issues, Copies", async () => {
-    const reading = await readGoal(userId, goalId);
+    const reading = await readGoal(userId, d.collectionId, goalId);
     const [row] = await getGoalBoard(userId, d.collectionId);
     const issueOf = new Map([
       [p1, issueA],
@@ -1782,7 +1782,7 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
   });
 
   it("counts Completeness for the goal only, by its own rules, whole or by line (#3146)", async () => {
-    const reading = await readGoal(userId, goalId);
+    const reading = await readGoal(userId, d.collectionId, goalId);
     const report = await getCompletenessReport(userId, d.collectionId, { goalId });
     assert.ok(report);
     assert.equal(report.goal.id, goalId);
@@ -1934,17 +1934,17 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     }
 
     // A kept copy reads fine on the mark, on the board and under the filter alike.
-    await setItemKeepThisOne(userId, c2, true);
+    await setItemKeepThisOne(userId, d.collectionId, c2, true);
     assert.equal((await getGoalMarks(userId, d.collectionId, [p2])).byStamp[p2][0].status, "fine");
     assert.equal((await getGoalMarks(userId, d.collectionId, [p2])).byStamp[p2][0].kept, true);
     assert.equal((await getGoalBoard(userId, d.collectionId))[0].counts.fine, 3);
     assert.deepEqual(await stampsOf("below_line"), []);
-    await setItemKeepThisOne(userId, c2, false);
+    await setItemKeepThisOne(userId, d.collectionId, c2, false);
   });
 
   it("moves with the good enough line", async () => {
     // The line under the last tier — where a new preset has it: used is fine.
-    await updateConditionPreset(userId, presetId, { name: "Mint first", tiers: [[d.mnh], [d.mh], [d.used]], goodEnoughTiers: null });
+    await updateConditionPreset(userId, d.collectionId, presetId, { name: "Mint first", tiers: [[d.mnh], [d.mh], [d.used]], goodEnoughTiers: null });
     assert.deepEqual((await getGoalBoard(userId, d.collectionId))[0].counts, {
       fine: 3,
       below_line: 0,
@@ -1952,7 +1952,7 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
       missing: 2,
     });
     assert.deepEqual(await stampsOf("fine"), sorted([p1, p1x, p2]));
-    await updateConditionPreset(userId, presetId, { name: "Mint first", tiers: [[d.mnh], [d.mh], [d.used]], goodEnoughTiers: 2 });
+    await updateConditionPreset(userId, d.collectionId, presetId, { name: "Mint first", tiers: [[d.mnh], [d.mh], [d.used]], goodEnoughTiers: 2 });
     assert.deepEqual(await stampsOf("below_line"), [p2]);
   });
 
@@ -2089,11 +2089,11 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     await cleanupUser(strangerId);
 
     // A paused goal says nothing about a line either; with no active goal the answer is empty.
-    await setCollectingGoalPaused(userId, goalId, true);
+    await setCollectingGoalPaused(userId, collectionId, goalId, true);
     assert.deepEqual(await getAuctionSaleLineGoals(userId, collectionId, saleId), nothing);
     assert.deepEqual(await getTradeReceiveLineGoals(userId, collectionId, trade.id), nothing);
     assert.deepEqual(await getPurchaseCopyGoals(userId, collectionId, purchase.id), nothing);
-    await setCollectingGoalPaused(userId, goalId, false);
+    await setCollectingGoalPaused(userId, collectionId, goalId, false);
     // The purchase's copies leave again: the tests after this one read p2 and p4 as they were.
     await prisma.item.deleteMany({ where: { id: { in: [mintP2, mintP4] } } });
   });
@@ -2151,9 +2151,9 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
 
     // No stamps, a paused goal, no goal: an empty answer, never an error.
     assert.equal((await loadSearchStampGoals(userId, collectionId, [])).size, 0);
-    await setCollectingGoalPaused(userId, goalId, true);
+    await setCollectingGoalPaused(userId, collectionId, goalId, true);
     assert.equal((await loadSearchStampGoals(userId, collectionId, batch)).size, 0);
-    await setCollectingGoalPaused(userId, goalId, false);
+    await setCollectingGoalPaused(userId, collectionId, goalId, false);
   });
 
   it("gives the phone the desk's own marks, and the certificate rule's values (#3129)", async () => {
@@ -2206,31 +2206,31 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     assert.deepEqual(both?.marks, (await getGoalMarks(userId, d.collectionId, [p5])).byStamp[p5]);
     assert.equal(both?.marks.length, 2);
     assert.deepEqual(both?.rules.map((r) => r.goalId), [goalId]);
-    await deleteCollectingGoal(userId, second);
+    await deleteCollectingGoal(userId, d.collectionId, second);
 
     // A paused goal says nothing on the phone either.
-    await setCollectingGoalPaused(userId, goalId, true);
+    await setCollectingGoalPaused(userId, d.collectionId, goalId, true);
     assert.equal(await getPhoneStampGoals(userId, d.collectionId, p5), null);
     assert.deepEqual(await getPhoneGoalMarks(userId, d.collectionId, [p5]), {});
-    await setCollectingGoalPaused(userId, goalId, false);
+    await setCollectingGoalPaused(userId, d.collectionId, goalId, false);
   });
 
   it("keeps a paused goal off the rows and on its own board, and changes nothing with no goal", async () => {
     const all = await countStamps(userId, d.collectionId, {});
     assert.equal(all, 8);
 
-    await setCollectingGoalPaused(userId, goalId, true);
+    await setCollectingGoalPaused(userId, d.collectionId, goalId, true);
     assert.deepEqual((await getGoalMarks(userId, d.collectionId, [p1, p2])).byStamp, {});
     assert.equal((await getGoalBoard(userId, d.collectionId))[0].positions, 6);
     // Its figures still open their lists.
     assert.deepEqual(await stampsOf("missing"), sorted([p3, p4]));
-    await setCollectingGoalPaused(userId, goalId, false);
+    await setCollectingGoalPaused(userId, d.collectionId, goalId, false);
 
     // A goal the collection does not have keeps nothing — it never falls back to every stamp.
     assert.equal(await countStamps(userId, d.collectionId, { goal: { goalId: "no-such-goal", status: "any" } }), 0);
     assert.deepEqual(await filterItemIds(userId, d.collectionId, { goal: { goalId: "no-such-goal", status: "any" } }), []);
 
-    await deleteCollectingGoal(userId, goalId);
+    await deleteCollectingGoal(userId, d.collectionId, goalId);
     assert.deepEqual(await getGoalBoard(userId, d.collectionId), []);
     assert.deepEqual(await getGoalMarks(userId, d.collectionId, [p1, p2, p3]), { baseCurrency: "", byStamp: {}, otherFormats: {} });
     assert.equal(await countStamps(userId, d.collectionId, {}), all);

@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import {
   normalizePresetTiers,
@@ -19,7 +20,7 @@ import {
 // deleted from under its goals.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -28,13 +29,12 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolvePresetCollection(presetId: string): Promise<string> {
-  const preset = await prisma.conditionPreset.findUnique({
-    where: { id: presetId },
-    select: { collectionId: true },
+async function assertPresetInCollection(collectionId: string, presetId: string): Promise<void> {
+  const preset = await collectionDb(collectionId).conditionPreset.findFirst({
+    where: { id: presetId, collectionId },
+    select: { id: true },
   });
   if (!preset) throw new Error("Condition priority preset not found.");
-  return preset.collectionId;
 }
 
 /** Raised on `@@unique([collectionId, name])`. */
@@ -111,7 +111,7 @@ export async function listConditionPresets(
   collectionId: string
 ): Promise<ConditionPresetData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.conditionPreset.findMany({
+  const rows = await collectionDb(collectionId).conditionPreset.findMany({
     where: { collectionId },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: PRESET_SELECT,
@@ -128,7 +128,7 @@ async function validateRanking(collectionId: string, input: PresetTiersInput): P
   const ranking = normalizePresetTiers(input);
   const ids = ranking.entries.map((e) => e.conditionId);
   if (ids.length > 0) {
-    const found = await prisma.stampCondition.count({
+    const found = await collectionDb(collectionId).stampCondition.count({
       where: { collectionId, id: { in: ids }, ...COPY_CONDITION_WHERE },
     });
     if (found !== ids.length) {
@@ -167,9 +167,9 @@ export async function createConditionPreset(
   const ranking = await validateRanking(collectionId, input);
 
   // New rows sort to the end; `createdAt` orders a tie.
-  const count = await prisma.conditionPreset.count({ where: { collectionId } });
+  const count = await collectionDb(collectionId).conditionPreset.count({ where: { collectionId } });
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       const preset = await tx.conditionPreset.create({
         data: { collectionId, name, sortOrder: count, goodEnoughRank: ranking.goodEnoughRank },
         select: { id: true },
@@ -190,17 +190,18 @@ export async function createConditionPreset(
  */
 export async function updateConditionPreset(
   ownerId: string,
+  collectionId: string,
   presetId: string,
   input: ConditionPresetInput
 ): Promise<void> {
-  const collectionId = await resolvePresetCollection(presetId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertPresetInCollection(collectionId, presetId);
   const name = input.name.trim();
   if (!name) throw new Error("Name is required.");
   const ranking = await validateRanking(collectionId, input);
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       await tx.conditionPreset.update({
         where: { id: presetId },
         data: { name, goodEnoughRank: ranking.goodEnoughRank },
@@ -215,15 +216,16 @@ export async function updateConditionPreset(
 /** Rename a preset, leaving its ranking as it is. */
 export async function renameConditionPreset(
   ownerId: string,
+  collectionId: string,
   presetId: string,
   newName: string
 ): Promise<void> {
-  const collectionId = await resolvePresetCollection(presetId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertPresetInCollection(collectionId, presetId);
   const name = newName.trim();
   if (!name) throw new Error("Name is required.");
   try {
-    await prisma.conditionPreset.update({ where: { id: presetId }, data: { name } });
+    await collectionDb(collectionId).conditionPreset.update({ where: { id: presetId }, data: { name } });
   } catch (err) {
     rethrowNameClash(err, name);
   }
@@ -235,20 +237,27 @@ export async function renameConditionPreset(
  * without anyone having said so. The foreign key (`NO ACTION`) is the backstop for a goal that
  * takes the preset between the check and the delete.
  */
-export async function deleteConditionPreset(ownerId: string, presetId: string): Promise<void> {
-  const collectionId = await resolvePresetCollection(presetId);
+export async function deleteConditionPreset(
+  ownerId: string,
+  collectionId: string,
+  presetId: string
+): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const goals = await prisma.collectingGoal.findMany({
-    where: { presetId },
+  await assertPresetInCollection(collectionId, presetId);
+  const goals = await collectionDb(collectionId).collectingGoal.findMany({
+    where: { collectionId, presetId },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: { name: true },
   });
   if (goals.length > 0) throw new ConditionPresetInUseError(goals.map((g) => g.name));
   try {
-    await prisma.conditionPreset.delete({ where: { id: presetId } });
+    await collectionDb(collectionId).conditionPreset.delete({ where: { id: presetId } });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") {
-      const now = await prisma.collectingGoal.findMany({ where: { presetId }, select: { name: true } });
+      const now = await collectionDb(collectionId).collectingGoal.findMany({
+        where: { collectionId, presetId },
+        select: { name: true },
+      });
       throw new ConditionPresetInUseError(now.map((g) => g.name));
     }
     throw err;
@@ -261,7 +270,7 @@ export async function reorderConditionPresets(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.conditionPreset.findMany({
+  const existing = await collectionDb(collectionId).conditionPreset.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -273,7 +282,9 @@ export async function reorderConditionPresets(
   ) {
     throw new Error("Reorder list does not match the collection's condition priority presets.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) => prisma.conditionPreset.update({ where: { id }, data: { sortOrder: i } }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.conditionPreset.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }

@@ -96,7 +96,7 @@ describe("updateCertificateStatus", () => {
   });
 
   it("updates name and abbreviation without touching sortOrder", async () => {
-    await updateCertificateStatus(userId, statusId, { name: "Guarantee", abbreviation: "Gu" });
+    await updateCertificateStatus(userId, collectionId, statusId, { name: "Guarantee", abbreviation: "Gu" });
     const s = await prisma.certificateStatus.findUniqueOrThrow({ where: { id: statusId } });
     assert.equal(s.name, "Guarantee");
     assert.equal(s.abbreviation, "Gu");
@@ -104,14 +104,14 @@ describe("updateCertificateStatus", () => {
   });
 
   it("sets a percentage and clears it again (#1242)", async () => {
-    await updateCertificateStatus(userId, statusId, {
+    await updateCertificateStatus(userId, collectionId, statusId, {
       name: "Guarantee",
       abbreviation: "Gu",
       pricePercent: 150,
     });
     let s = await prisma.certificateStatus.findUniqueOrThrow({ where: { id: statusId } });
     assert.equal(s.pricePercent, 150);
-    await updateCertificateStatus(userId, statusId, {
+    await updateCertificateStatus(userId, collectionId, statusId, {
       name: "Guarantee",
       abbreviation: "Gu",
       pricePercent: null,
@@ -122,7 +122,7 @@ describe("updateCertificateStatus", () => {
 
   it("throws when status does not belong to user", async () => {
     await assert.rejects(
-      () => updateCertificateStatus("wrong-user", statusId, { name: "X", abbreviation: "X" }),
+      () => updateCertificateStatus("wrong-user", collectionId, statusId, { name: "X", abbreviation: "X" }),
       /access denied/i
     );
   });
@@ -147,7 +147,7 @@ describe("deleteCertificateStatus", () => {
     const s = await prisma.certificateStatus.create({
       data: { collectionId, name: "Guarantee", abbreviation: "Gu", sortOrder: 0 },
     });
-    await deleteCertificateStatus(userId, s.id);
+    await deleteCertificateStatus(userId, collectionId, s.id);
     const found = await prisma.certificateStatus.findUnique({ where: { id: s.id } });
     assert.equal(found, null);
   });
@@ -157,7 +157,7 @@ describe("deleteCertificateStatus", () => {
       data: { collectionId, name: "Certificate", abbreviation: "Cert", sortOrder: 1 },
     });
     await assert.rejects(
-      () => deleteCertificateStatus("wrong-user", s.id),
+      () => deleteCertificateStatus("wrong-user", collectionId, s.id),
       /access denied/i
     );
   });
@@ -191,7 +191,7 @@ describe("deleteCertificateStatus", () => {
     });
 
     await assert.rejects(
-      () => deleteCertificateStatus(userId, status.id),
+      () => deleteCertificateStatus(userId, collectionId, status.id),
       (err) => err instanceof CertificateStatusInUseError
     );
   });

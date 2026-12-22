@@ -311,7 +311,7 @@ export async function recordPriceObservations(
         houseId,
         terms: houseId ? (terms.get(houseId) ?? null) : null,
       });
-      const id = await createPriceObservation(context.ownerId, stamp.stampId, raw, { rateCache });
+      const id = await createPriceObservation(context.ownerId, context.collectionId, stamp.stampId, raw, { rateCache });
       outcomes.push({ entry, id });
     } catch (err) {
       if (err instanceof DuplicatePriceObservationError) {
@@ -555,7 +555,7 @@ export async function correctPriceObservation(
   if (!changed) throw invalidRequest("Nothing to change was sent. Send a field to correct, or `clear`.");
 
   try {
-    await updatePriceObservation(context.ownerId, observationId, raw);
+    await updatePriceObservation(context.ownerId, context.collectionId, observationId, raw);
   } catch (err) {
     if (err instanceof DuplicatePriceObservationError) {
       throw invalidRequest(
@@ -615,7 +615,7 @@ export const updatePriceObservationOperation: Operation = {
 async function removeObservation(context: OperationContext, params: ParsedParams) {
   const observationId = requiredString(params, "observationId");
   const view = await loadObservation(context, observationId);
-  await deletePriceObservation(context.ownerId, observationId);
+  await deletePriceObservation(context.ownerId, context.collectionId, observationId);
   return { deleted: observationId, stampId: view.stampId };
 }
 

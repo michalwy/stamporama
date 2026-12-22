@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getIntakeGoalHints, type IntakeGoalHints } from "./collecting-goal-reads";
 
 // What the collecting goals say about the lines of an auction sale and of the receive side of a
@@ -21,7 +21,7 @@ export async function getAuctionSaleLineGoals(
   collectionId: string,
   saleId: string
 ): Promise<IntakeGoalHints> {
-  const rows = await prisma.auctionLotLine.findMany({
+  const rows = await collectionDb(collectionId).auctionLotLine.findMany({
     where: { auctionLot: { auctionSale: { id: saleId, collectionId, collection: { ownerId } } } },
     select: { stampId: true },
     distinct: ["stampId"],
@@ -41,7 +41,7 @@ export async function getTradeReceiveLineGoals(
   collectionId: string,
   tradeId: string
 ): Promise<IntakeGoalHints> {
-  const rows = await prisma.tradeLine.findMany({
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: {
       side: "receive",
       stampId: { not: null },
@@ -62,7 +62,7 @@ export async function getPurchaseCopyGoals(
   collectionId: string,
   purchaseId: string
 ): Promise<IntakeGoalHints> {
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { collectionId, lot: { purchase: { id: purchaseId, collectionId, collection: { ownerId } } } },
     select: { stampId: true },
     distinct: ["stampId"],

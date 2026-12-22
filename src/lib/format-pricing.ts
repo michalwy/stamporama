@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { getFormatFactorRows } from "./format-factors";
 import { formatFactorKey, resolveFormatFactor } from "./format-factor";
 import { getStampFormats, type StampFormatData } from "./stamp-formats";
@@ -22,15 +23,6 @@ export interface StampFormatPricing {
   factors: Record<string, number>;
 }
 
-async function resolveStampCollection(stampId: string): Promise<string> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
-    select: { collectionId: true },
-  });
-  if (!stamp) throw new Error("Stamp not found.");
-  return stamp.collectionId;
-}
-
 /**
  * The stamp's area and every ancestor of it, nearest first — what an area-anchored factor is
  * matched against. Built from the **primary** area link, the same one the inventory list and the
@@ -38,14 +30,14 @@ async function resolveStampCollection(stampId: string): Promise<string> {
  * Falls back to any link when none is marked primary.
  */
 async function areaPathIds(collectionId: string, stampId: string): Promise<string[]> {
-  const links = await prisma.stampCollectionArea.findMany({
-    where: { stampId },
+  const links = await collectionDb(collectionId).stampCollectionArea.findMany({
+    where: { stampId, stamp: { collectionId } },
     select: { collectionAreaId: true, isPrimary: true },
   });
   if (links.length === 0) return [];
   const start = (links.find((l) => l.isPrimary) ?? links[0]).collectionAreaId;
 
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true },
   });
@@ -70,22 +62,24 @@ async function areaPathIds(collectionId: string, stampId: string): Promise<strin
  */
 export async function getStampFormatPricing(
   ownerId: string,
+  collectionId: string,
   stampId: string
 ): Promise<StampFormatPricing> {
-  const collectionId = await resolveStampCollection(stampId);
-  const [formats, rows, areaPath, stamp] = await Promise.all([
-    getStampFormats(ownerId, collectionId),
+  // Asks whose the collection is, before anything is read from it.
+  const formats = await getStampFormats(ownerId, collectionId);
+  const [rows, areaPath, stamp] = await Promise.all([
     getFormatFactorRows(collectionId),
     areaPathIds(collectionId, stampId),
-    prisma.stamp.findUnique({
-      where: { id: stampId },
+    collectionDb(collectionId).stamp.findFirst({
+      where: { id: stampId, collectionId },
       select: { issueMemberships: { select: { issueId: true }, take: 1 } },
     }),
   ]);
+  if (!stamp) throw new Error("Stamp not found.");
   // A stamp belongs to at most one issue in practice; an issue anchor matches that one.
-  const issueId = stamp?.issueMemberships[0]?.issueId ?? null;
+  const issueId = stamp.issueMemberships[0]?.issueId ?? null;
 
-  const conditions = await prisma.stampCondition.findMany({
+  const conditions = await collectionDb(collectionId).stampCondition.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -133,7 +127,8 @@ export async function makeFormatFactorResolver(
  * {@link makeFormatFactorResolver} is this bound to one (format, condition) pair.
  */
 export async function makeFormatFactorLookup(
-  collectionId: string
+  collectionId: string,
+  db?: DbTransaction
 ): Promise<
   (
     formatId: string | null,
@@ -142,10 +137,9 @@ export async function makeFormatFactorLookup(
     conditionId: string | null
   ) => number | null
 > {
-  const [rows, areas] = await Promise.all([
-    getFormatFactorRows(collectionId),
-    prisma.collectionArea.findMany({ where: { collectionId }, select: { id: true, parentId: true } }),
-  ]);
+  if (!db) return collectionDb(collectionId).$transaction((tx) => makeFormatFactorLookup(collectionId, tx));
+  const rows = await getFormatFactorRows(collectionId, db);
+  const areas = await db.collectionArea.findMany({ where: { collectionId }, select: { id: true, parentId: true } });
   if (rows.length === 0) return () => null;
 
   const parentOf = new Map(areas.map((a) => [a.id, a.parentId]));
@@ -184,18 +178,17 @@ export async function makeFormatFactorLookup(
  * primary one, or the issue's — and up the tree.
  */
 export async function makeStillValidLookup(
-  collectionId: string
+  collectionId: string,
+  tx: DbTransaction
 ): Promise<(areaId: string | null, issueId: string | null) => boolean> {
-  const [areas, issues] = await Promise.all([
-    prisma.collectionArea.findMany({
-      where: { collectionId },
-      select: { id: true, parentId: true, stillValidForPostage: true },
-    }),
-    prisma.issue.findMany({
-      where: { collectionId, stillValidForPostage: { not: null } },
-      select: { id: true, stillValidForPostage: true },
-    }),
-  ]);
+  const areas = await tx.collectionArea.findMany({
+    where: { collectionId },
+    select: { id: true, parentId: true, stillValidForPostage: true },
+  });
+  const issues = await tx.issue.findMany({
+    where: { collectionId, stillValidForPostage: { not: null } },
+    select: { id: true, stillValidForPostage: true },
+  });
   if (!areas.some((a) => a.stillValidForPostage) && !issues.some((i) => i.stillValidForPostage)) {
     return () => false;
   }

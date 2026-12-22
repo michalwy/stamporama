@@ -123,7 +123,7 @@ describe("collecting goals by format (#3173)", () => {
     vpair3 = await copy(s3, vpair);
 
     goalId = await createCollectingGoal(userId, collectionId, input());
-    const stored = await getCollectingGoal(userId, goalId);
+    const stored = await getCollectingGoal(userId, collectionId, goalId);
     [singles, pairs] = stored.formats!.map((r) => r.id);
   });
 
@@ -138,7 +138,7 @@ describe("collecting goals by format (#3173)", () => {
   });
 
   it("stores the rows in order and a line's own choice of them, and keeps a row's id across an edit", async () => {
-    const goal = await getCollectingGoal(userId, goalId);
+    const goal = await getCollectingGoal(userId, collectionId, goalId);
     assert.deepEqual(
       goal.formats!.map((r) => r.formatIds),
       [
@@ -155,27 +155,27 @@ describe("collecting goals by format (#3173)", () => {
     // gets its own; a line naming a row by position follows it.
     await updateCollectingGoal(
       userId,
-      goalId,
+      collectionId, goalId,
       input({
         formats: [{ id: pairs, formatIds: [hpair, vpair] }, { id: singles, formatIds: [null, margin] }],
         lines: [{ areaId: poland, yearFrom: 1920, yearTo: 1939, except: false, checklistKinds: null, formatRows: [1] }],
       })
     );
-    const reordered = await getCollectingGoal(userId, goalId);
+    const reordered = await getCollectingGoal(userId, collectionId, goalId);
     assert.deepEqual(reordered.formats!.map((r) => r.id), [pairs, singles]);
     assert.deepEqual(reordered.lines[0].formatRowIds, [singles]);
 
     // Back to the goal the reads below expect, the rows' ids unchanged.
     await updateCollectingGoal(
       userId,
-      goalId,
+      collectionId, goalId,
       input({ formats: [{ id: singles, formatIds: [null, margin] }, { id: pairs, formatIds: [hpair, vpair] }] })
     );
-    assert.deepEqual((await getCollectingGoal(userId, goalId)).formats!.map((r) => r.id), [singles, pairs]);
+    assert.deepEqual((await getCollectingGoal(userId, collectionId, goalId)).formats!.map((r) => r.id), [singles, pairs]);
 
     // Without formats the goal reads *Any format*, as every goal before #3173 does.
     const anyId = await createCollectingGoal(userId, collectionId, input({ name: "Any format", formats: undefined, lines: [input().lines[0]] }));
-    assert.equal((await getCollectingGoal(userId, anyId)).formats, null);
+    assert.equal((await getCollectingGoal(userId, collectionId, anyId)).formats, null);
     await prisma.collectingGoal.delete({ where: { id: anyId } });
   });
 
@@ -201,7 +201,7 @@ describe("collecting goals by format (#3173)", () => {
   });
 
   it("reads a position per stamp and row, each filled only by a copy in one of the row's formats", async () => {
-    const reading = await readGoal(userId, goalId);
+    const reading = await readGoal(userId, collectionId, goalId);
     const status = Object.fromEntries(reading.positions.map((p) => [`${p.stampId}~${p.rowId}`, p.status]));
     assert.deepEqual(status, {
       [`${s1}~${singles}`]: "fine",
@@ -227,7 +227,7 @@ describe("collecting goals by format (#3173)", () => {
     ]);
 
     // The editor's counter agrees before the goal is saved.
-    const goal = await getCollectingGoal(userId, goalId);
+    const goal = await getCollectingGoal(userId, collectionId, goalId);
     const counters = await getGoalScopeCounters(userId, collectionId, {
       checklistKinds: goal.checklistKinds,
       formats: input().formats,

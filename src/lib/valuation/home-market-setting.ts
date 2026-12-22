@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { normalizeMarketCode } from "../market-anchoring";
 import { forgetRealizationRatios } from "../realization-ratio-cache";
 
@@ -18,14 +18,14 @@ export async function setCollectionHomeMarket(
 ): Promise<void> {
   const code = normalizeMarketCode(market);
   if (!code) throw new Error("The home market is a two-letter country code, such as PL.");
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
   if (!col || col.ownerId !== ownerId) {
     throw new Error("Collection not found or access denied.");
   }
-  await prisma.collection.update({
+  await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
     data: { homeMarket: code },
   });

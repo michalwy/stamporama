@@ -62,12 +62,13 @@ export async function createCertificatePresetAction(
 }
 
 export async function updateCertificatePresetAction(
+  collectionId: string,
   presetId: string,
   input: CertificatePresetInput
 ): Promise<CertificatePresetActionState> {
   const session = await getSession();
   try {
-    await updateCertificatePreset(session.user.id, presetId, input);
+    await updateCertificatePreset(session.user.id, collectionId, presetId, input);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the set. Please try again.");
@@ -75,11 +76,12 @@ export async function updateCertificatePresetAction(
 }
 
 export async function deleteCertificatePresetAction(
+  collectionId: string,
   presetId: string
 ): Promise<CertificatePresetActionState> {
   const session = await getSession();
   try {
-    await deleteCertificatePreset(session.user.id, presetId);
+    await deleteCertificatePreset(session.user.id, collectionId, presetId);
     return { status: "success" };
   } catch (err) {
     // *Used by the goal …* is the one refusal worth its own words here.

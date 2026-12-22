@@ -507,7 +507,7 @@ export async function updateItemAction(
     await applyChosenFaults(session.user.id, collectionId, itemId, formData, "edit");
     // *Keep this one* (#3127), when the form showed its tick box — absent leaves the marker alone.
     if (formData.has("keepThisOneField")) {
-      await setItemKeepThisOne(session.user.id, itemId, bool(formData, "keepThisOne"));
+      await setItemKeepThisOne(session.user.id, collectionId, itemId, bool(formData, "keepThisOne"));
     }
     return { status: "success" };
   } catch (e) {

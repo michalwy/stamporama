@@ -162,7 +162,7 @@ describe("what a write names is in its collection", () => {
     const names = ["format", "area", "issue", "condition"] as const;
     await check(names, (r) => createFormatFactor(ownerId, mine.collectionId, input(r)), factors);
     const { id } = await prisma.stampFormatFactor.findFirstOrThrow({ where: { collectionId: mine.collectionId } });
-    await check(names, (r) => updateFormatFactor(ownerId, id, input(r)), factors);
+    await check(names, (r) => updateFormatFactor(ownerId, mine.collectionId, id, input(r)), factors);
   });
 
   it("an issue's numbers, prefixes and generated stamps", async () => {

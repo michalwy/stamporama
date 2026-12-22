@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   extractMarketDatapoints,
   extractObservationDatapoints,
@@ -157,7 +157,7 @@ interface CatalogueLadderContext {
 async function loadCatalogueLadderContext(collectionId: string): Promise<CatalogueLadderContext> {
   const [catalogueByArea, names] = await Promise.all([
     buildEffectivePrimaryCatalogMap(collectionId),
-    prisma.catalogName.findMany({
+    collectionDb(collectionId).catalogName.findMany({
       where: { vendor: { collectionId } },
       select: {
         id: true,
@@ -318,12 +318,12 @@ export function loadRealizationRatios(collectionId: string): Promise<Realization
 
 async function learnRealizationRatios(collectionId: string): Promise<RealizationRatioResolver> {
   const [collection, catalogues, lots, observationRows] = await Promise.all([
-    prisma.collection.findUnique({
+    collectionDb(collectionId).collection.findUnique({
       where: { id: collectionId },
       select: { bidFallbackPercent: true },
     }),
     loadCatalogueLadderContext(collectionId),
-    prisma.auctionLot.findMany({
+    collectionDb(collectionId).auctionLot.findMany({
       where: {
         // The lifecycle plus a price, and nothing else (ADR-0022 §2): won, lost and merely observed
         // are all real prices the market paid.
@@ -342,7 +342,7 @@ async function learnRealizationRatios(collectionId: string): Promise<Realization
       select: RATIO_LOT_SELECT,
     }).then(onlySettledLots),
     // Only the ones that name a condition can be exact; the extraction judges the rest.
-    prisma.priceObservation.findMany({
+    collectionDb(collectionId).priceObservation.findMany({
       where: {
         collectionId,
         conditionId: { not: null },
@@ -359,8 +359,8 @@ async function learnRealizationRatios(collectionId: string): Promise<Realization
   const homeMarket = await getCollectionHomeMarket(collectionId);
   const [baseCurrency, areas, conditions, anchorsByArea] = await Promise.all([
     getCollectionBaseCurrency(collectionId),
-    prisma.collectionArea.findMany({ where: { collectionId }, select: { id: true, name: true } }),
-    prisma.stampCondition.findMany({
+    collectionDb(collectionId).collectionArea.findMany({ where: { collectionId }, select: { id: true, name: true } }),
+    collectionDb(collectionId).stampCondition.findMany({
       where: { collectionId },
       // Conditions are named by their **abbreviation** (`MNH`), which is what every other
       // figure-beside-a-condition surface prints.
@@ -569,7 +569,7 @@ export async function readLearnedCatalogueFactors(
 ): Promise<Map<string, { factor: number | null; n: number }>> {
   const [resolver, names] = await Promise.all([
     loadRealizationRatios(collectionId),
-    prisma.catalogName.findMany({ where: { vendor: { collectionId } }, select: { id: true } }),
+    collectionDb(collectionId).catalogName.findMany({ where: { vendor: { collectionId } }, select: { id: true } }),
   ]);
   return new Map(
     names.map(({ id }) => {

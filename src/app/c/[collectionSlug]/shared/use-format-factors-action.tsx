@@ -151,7 +151,7 @@ export function FormatFactorsDialog({
     run(
       () =>
         current?.kind === "edit"
-          ? updateFormatFactorAction(current.factor.id, fd)
+          ? updateFormatFactorAction(collectionId, current.factor.id, fd)
           : createFormatFactorAction(collectionId, fd),
       () => setEditing(null)
     );
@@ -387,7 +387,7 @@ export function FormatFactorsDialog({
             }
           }}
           onConfirm={() =>
-            run(() => deleteFormatFactorAction(deleting.id), () => setDeleting(null))
+            run(() => deleteFormatFactorAction(collectionId, deleting.id), () => setDeleting(null))
           }
           isPending={isPending}
           error={error}

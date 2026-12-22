@@ -116,7 +116,7 @@ describe("year facets count the rows inside the collecting goals (#3169)", () =>
   });
 
   it("carries no goal figure while no goal speaks — a paused goal says nothing", async () => {
-    await setCollectingGoalPaused(userId, goalId, true);
+    await setCollectingGoalPaused(userId, collectionId, goalId, true);
     try {
       for (const facet of await listStampYearFacets(userId, collectionId, {}))
         assert.equal(facet.goalCount, undefined);
@@ -125,7 +125,7 @@ describe("year facets count the rows inside the collecting goals (#3169)", () =>
       for (const facet of await listIssueYearFacets(userId, collectionId, {}))
         assert.equal(facet.goalCount, undefined);
     } finally {
-      await setCollectingGoalPaused(userId, goalId, false);
+      await setCollectingGoalPaused(userId, collectionId, goalId, false);
     }
   });
 });

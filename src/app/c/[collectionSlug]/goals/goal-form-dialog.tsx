@@ -360,7 +360,7 @@ export function GoalFormDialog({
     }
     startTransition(async () => {
       const result = goal
-        ? await updateCollectingGoalAction(goal.id, read.value)
+        ? await updateCollectingGoalAction(collectionId, goal.id, read.value)
         : await createCollectingGoalAction(collectionId, read.value);
       if (result.status === "error") {
         setError(result.message);
@@ -375,7 +375,7 @@ export function GoalFormDialog({
     if (!goal) return;
     setError(null);
     startTransition(async () => {
-      const result = await setCollectingGoalPausedAction(goal.id, !goal.paused);
+      const result = await setCollectingGoalPausedAction(collectionId, goal.id, !goal.paused);
       if (result.status === "error") setError(result.message);
       onChanged();
     });
@@ -385,7 +385,7 @@ export function GoalFormDialog({
     if (!goal) return;
     setError(null);
     startTransition(async () => {
-      const result = await deleteCollectingGoalAction(goal.id);
+      const result = await deleteCollectingGoalAction(collectionId, goal.id);
       if (result.status === "error") {
         setError(result.message);
         setAsking("none");

@@ -96,12 +96,13 @@ export async function createCollectingGoalAction(
 }
 
 export async function updateCollectingGoalAction(
+  collectionId: string,
   goalId: string,
   input: CollectingGoalInput
 ): Promise<CollectingGoalActionState> {
   const session = await getSession();
   try {
-    await updateCollectingGoal(session.user.id, goalId, input);
+    await updateCollectingGoal(session.user.id, collectionId, goalId, input);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the goal. Please try again.");
@@ -109,12 +110,13 @@ export async function updateCollectingGoalAction(
 }
 
 export async function renameCollectingGoalAction(
+  collectionId: string,
   goalId: string,
   name: string
 ): Promise<CollectingGoalActionState> {
   const session = await getSession();
   try {
-    await renameCollectingGoal(session.user.id, goalId, name);
+    await renameCollectingGoal(session.user.id, collectionId, goalId, name);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to rename the goal. Please try again.");
@@ -122,12 +124,13 @@ export async function renameCollectingGoalAction(
 }
 
 export async function setCollectingGoalPausedAction(
+  collectionId: string,
   goalId: string,
   paused: boolean
 ): Promise<CollectingGoalActionState> {
   const session = await getSession();
   try {
-    await setCollectingGoalPaused(session.user.id, goalId, paused);
+    await setCollectingGoalPaused(session.user.id, collectionId, goalId, paused);
     return { status: "success" };
   } catch {
     return {
@@ -139,10 +142,13 @@ export async function setCollectingGoalPausedAction(
   }
 }
 
-export async function deleteCollectingGoalAction(goalId: string): Promise<CollectingGoalActionState> {
+export async function deleteCollectingGoalAction(
+  collectionId: string,
+  goalId: string
+): Promise<CollectingGoalActionState> {
   const session = await getSession();
   try {
-    await deleteCollectingGoal(session.user.id, goalId);
+    await deleteCollectingGoal(session.user.id, collectionId, goalId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete the goal. Please try again." };
@@ -164,12 +170,13 @@ export async function reorderCollectingGoalsAction(
 
 /** Set or clear a copy's *keep this one* marker (ADR-0087 §9). */
 export async function setItemKeepThisOneAction(
+  collectionId: string,
   itemId: string,
   keep: boolean
 ): Promise<CollectingGoalActionState> {
   const session = await getSession();
   try {
-    await setItemKeepThisOne(session.user.id, itemId, keep);
+    await setItemKeepThisOne(session.user.id, collectionId, itemId, keep);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update the copy. Please try again." };

@@ -197,7 +197,7 @@ export function CopyDetailPanel({
   const toggleKeepThisOne = () =>
     startKeeping(async () => {
       const { setItemKeepThisOneAction } = await import("@/app/actions/collecting-goals");
-      const result = await setItemKeepThisOneAction(item.id, !item.keepThisOne);
+      const result = await setItemKeepThisOneAction(collectionId, item.id, !item.keepThisOne);
       if (result.status === "error") {
         toast({ message: result.message, tone: "error" });
         return;

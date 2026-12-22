@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { anyHeldCopiesWhere } from "./copy-counts";
 import { asChecklistKind, type ChecklistKind } from "./checklist-kind";
 import { loadVariantChains } from "./checklist-variant-rollup";
@@ -87,8 +88,12 @@ import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
 //   the stamp (its lines' choice), read from the copies of that row's formats only. Every reading
 //   carries its `rowId` — null under *Any format* — so a goal without rows reads exactly as before.
 
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+async function assertCollectionOwner(
+  ownerId: string,
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
+): Promise<void> {
+  const col = await db.collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -130,6 +135,11 @@ const LOADED_GOAL_SELECT = {
   },
 } as const;
 
+interface LoadGoalsOptions {
+  goalIds?: readonly string[];
+  includePaused?: boolean;
+}
+
 /**
  * The collection's goals in their own order, resolved against the area tree. Two queries.
  *
@@ -138,9 +148,11 @@ const LOADED_GOAL_SELECT = {
  */
 async function loadGoals(
   collectionId: string,
-  opts: { goalIds?: readonly string[]; includePaused?: boolean } = {}
+  opts: LoadGoalsOptions = {},
+  db?: DbTransaction
 ): Promise<LoadedGoal[]> {
-  const rows = await prisma.collectingGoal.findMany({
+  if (!db) return collectionDb(collectionId).$transaction((tx) => loadGoals(collectionId, opts, tx));
+  const rows = await db.collectingGoal.findMany({
     where: {
       collectionId,
       ...(opts.goalIds ? { id: { in: [...opts.goalIds] } } : {}),
@@ -150,15 +162,13 @@ async function loadGoals(
     select: LOADED_GOAL_SELECT,
   });
   if (rows.length === 0) return [];
-  const [areas, formatNames] = await Promise.all([
-    prisma.collectionArea.findMany({
-      where: { collectionId },
-      select: { id: true, parentId: true },
-    }),
-    rows.some((row) => row.byFormat)
-      ? prisma.stampFormat.findMany({ where: { collectionId }, select: { id: true, name: true } })
-      : [],
-  ]);
+  const areas = await db.collectionArea.findMany({
+    where: { collectionId },
+    select: { id: true, parentId: true },
+  });
+  const formatNames = rows.some((row) => row.byFormat)
+    ? await db.stampFormat.findMany({ where: { collectionId }, select: { id: true, name: true } })
+    : [];
   const nameOf = formatNameOf(formatNames);
   return rows.map((row) => {
     const ladderRows = goalLadderRows(row);
@@ -186,6 +196,18 @@ async function loadGoals(
   });
 }
 
+/** {@link loadGoals} for whoever asks: that the collection is theirs is read with it. */
+async function loadGoalsOf(
+  ownerId: string,
+  collectionId: string,
+  opts: LoadGoalsOptions = {}
+): Promise<LoadedGoal[]> {
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    await assertCollectionOwner(ownerId, collectionId, tx);
+    return loadGoals(collectionId, opts, tx);
+  });
+}
+
 /** A format by its name, the single as *Single* (ADR-0020). */
 function formatNameOf(formats: readonly { id: string; name: string }[]): (id: FormatId) => string {
   const names = new Map(formats.map((f) => [f.id, f.name]));
@@ -197,11 +219,12 @@ function formatNameOf(formats: readonly { id: string; name: string }[]): (id: Fo
 /** A stamp's place for the scope rules: every area it is linked to, and its own issued year. */
 async function loadScopeStamps(
   collectionId: string,
-  stampIds: Iterable<string>
+  stampIds: Iterable<string>,
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<Map<string, ScopeStamp>> {
   const ids = [...new Set(stampIds)];
   if (ids.length === 0) return new Map();
-  const rows = await prisma.stamp.findMany({
+  const rows = await db.stamp.findMany({
     where: { collectionId, id: { in: ids } },
     select: {
       id: true,
@@ -285,26 +308,26 @@ async function loadAnswers(
   const asked = [...new Set(stampIds)];
   if (goals.length === 0 || asked.length === 0) return NO_ANSWERS;
 
-  const chains = await loadVariantChains(collectionId, asked);
-  const chainIds = new Set<string>();
-  for (const chain of chains.values()) for (const id of chain) chainIds.add(id);
-
   const kinds = new Set<ChecklistKind>();
   for (const goal of goals) for (const kind of scopeChecklistKinds(goal.scope)) kinds.add(kind);
 
-  const [memberships, stamps] = await Promise.all([
-    kinds.size === 0
-      ? []
-      : prisma.checklistStamp.findMany({
-          where: {
-            stampId: { in: [...chainIds] },
-            checklist: { collectionId, kind: { in: [...kinds] } },
-            ...COUNTING_CHECKLIST_MEMBER,
-          },
-          select: { checklistId: true, stampId: true, checklist: { select: { kind: true } } },
-        }),
-    loadScopeStamps(collectionId, chainIds),
-  ]);
+  const { chains, memberships, stamps } = await collectionDb(collectionId).$transaction(async (tx) => {
+    const chains = await loadVariantChains(collectionId, asked, tx);
+    const chainIds = new Set<string>();
+    for (const chain of chains.values()) for (const id of chain) chainIds.add(id);
+    const memberships =
+      kinds.size === 0
+        ? []
+        : await tx.checklistStamp.findMany({
+            where: {
+              stampId: { in: [...chainIds] },
+              checklist: { collectionId, kind: { in: [...kinds] } },
+              ...COUNTING_CHECKLIST_MEMBER,
+            },
+            select: { checklistId: true, stampId: true, checklist: { select: { kind: true } } },
+          });
+    return { chains, memberships, stamps: await loadScopeStamps(collectionId, chainIds, tx) };
+  });
 
   // Each checklist with the members it has along the chains — all `satisfiedMember` can reach —
   // and, per stamp, the checklists naming it, so a chain is asked only the checklists that could
@@ -495,7 +518,7 @@ async function umbrellaVariantValues(
 
   const ids = new Set(roots);
   for (const set of descendants.values()) for (const id of set) ids.add(id);
-  const rows = await prisma.stamp.findMany({
+  const rows = await collectionDb(collectionId).stamp.findMany({
     where: { collectionId, id: { in: [...ids] } },
     select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT },
   });
@@ -599,7 +622,7 @@ async function readOlderEditions(
   olderEditions: Map<string, number>
 ): Promise<void> {
   if (unrecorded.length === 0) return;
-  const rows = await prisma.stampCatalogPrice.findMany({
+  const rows = await collectionDb(collectionId).stampCatalogPrice.findMany({
     where: {
       stampId: { in: [...new Set(unrecorded.map((u) => u.stampId))] },
       conditionId: { in: [...new Set(unrecorded.map((u) => u.conditionId))] },
@@ -710,8 +733,8 @@ async function loadHeldCopies(
   if (stampIds !== null && stampIds.length === 0) return [];
   // A pair one of whose copies has left is closed before it is read — `replacements.ts`'s own
   // convention — so a copy is not kept out by a pair that is already moot.
-  await closeMootReplacements(prisma, collectionId);
-  return prisma.item.findMany({
+  await closeMootReplacements(collectionDb(collectionId), collectionId);
+  return collectionDb(collectionId).item.findMany({
     where: {
       ...anyHeldCopiesWhere(collectionId),
       ...(stampIds !== null ? { stampId: { in: [...stampIds] } } : {}),
@@ -885,9 +908,8 @@ export async function getGoalsCoveringStamps(
   stampIds: readonly string[],
   opts: { includePaused?: boolean } = {}
 ): Promise<GoalsCoveringStamps> {
-  await assertCollectionOwner(ownerId, collectionId);
   const asked = [...new Set(stampIds)];
-  const goals = await loadGoals(collectionId, opts);
+  const goals = await loadGoalsOf(ownerId, collectionId, opts);
   const answers = await loadAnswers(collectionId, goals, asked);
   return { goals, byStamp: coverageOf(goals, answers, asked) };
 }
@@ -917,9 +939,8 @@ export async function readGoalsForStamps(
   stampIds: readonly string[],
   opts: { includePaused?: boolean } = {}
 ): Promise<GoalStampReadings> {
-  await assertCollectionOwner(ownerId, collectionId);
   const asked = [...new Set(stampIds)];
-  const goals = await loadGoals(collectionId, opts);
+  const goals = await loadGoalsOf(ownerId, collectionId, opts);
   const answers = await loadAnswers(collectionId, goals, asked);
   const byStamp = coverageOf(goals, answers, asked);
 
@@ -998,12 +1019,11 @@ export interface GoalsStockReading {
  * A fixed handful of queries whatever the collection holds; empty after one when it has no goal.
  */
 export async function readGoalsStock(ownerId: string, collectionId: string): Promise<GoalsStockReading> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const goals = await loadGoals(collectionId);
+  const goals = await loadGoalsOf(ownerId, collectionId);
   if (goals.length === 0) return { goals, positions: new Map() };
 
-  await closeMootReplacements(prisma, collectionId);
-  const rows = await prisma.item.findMany({
+  await closeMootReplacements(collectionDb(collectionId), collectionId);
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { ...anyHeldCopiesWhere(collectionId), deliveryState: { in: ["delivered", "to_sort"] } },
     orderBy: [{ itemNo: "asc" }],
     select: {
@@ -1056,10 +1076,9 @@ export async function countCollectionCopiesOutsideGoals(
   ownerId: string,
   collectionId: string
 ): Promise<number | null> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const goals = await loadGoals(collectionId, { includePaused: true });
+  const goals = await loadGoalsOf(ownerId, collectionId, { includePaused: true });
   if (goals.length === 0) return null;
-  const copies = await prisma.item.findMany({
+  const copies = await collectionDb(collectionId).item.findMany({
     where: {
       ...anyHeldCopiesWhere(collectionId),
       inCollection: true,
@@ -1101,16 +1120,10 @@ function goalHoldsCopy(goal: LoadedGoal, answers: GoalAnswers, stampId: string, 
 
 // ── A goal's positions ───────────────────────────────────────────────────────
 
-async function loadOwnedGoal(ownerId: string, goalId: string): Promise<{ collectionId: string; goal: LoadedGoal }> {
-  const row = await prisma.collectingGoal.findUnique({
-    where: { id: goalId },
-    select: { collectionId: true },
-  });
-  if (!row) throw new Error("Collecting goal not found.");
-  await assertCollectionOwner(ownerId, row.collectionId);
-  const [goal] = await loadGoals(row.collectionId, { goalIds: [goalId], includePaused: true });
+async function loadOwnedGoal(ownerId: string, collectionId: string, goalId: string): Promise<LoadedGoal> {
+  const [goal] = await loadGoalsOf(ownerId, collectionId, { goalIds: [goalId], includePaused: true });
   if (!goal) throw new Error("Collecting goal not found.");
-  return { collectionId: row.collectionId, goal };
+  return goal;
 }
 
 /** A stamp that is a position of a goal: the checklists naming it, and the format rows it is a
@@ -1134,7 +1147,7 @@ async function loadGoalPositions(
   const areaIds = scopeAreaIds(scope);
   if (kinds.length === 0 || areaIds.length === 0) return new Map();
 
-  const memberships = await prisma.checklistStamp.findMany({
+  const memberships = await collectionDb(collectionId).checklistStamp.findMany({
     where: {
       checklist: { collectionId, kind: { in: kinds } },
       stamp: {
@@ -1189,8 +1202,12 @@ export interface GoalPosition {
  * **A goal's positions** — what it consists of: each stamp once, however many format rows it is a
  * position in (#3173). A paused goal answers too: its own screen shows it.
  */
-export async function getGoalPositions(ownerId: string, goalId: string): Promise<GoalPosition[]> {
-  const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+export async function getGoalPositions(
+  ownerId: string,
+  collectionId: string,
+  goalId: string
+): Promise<GoalPosition[]> {
+  const goal = await loadOwnedGoal(ownerId, collectionId, goalId);
   const positions = await loadGoalPositions(collectionId, goal.scope);
   return [...positions].map(([stampId, { checklistIds }]) => ({ stampId, checklistIds }));
 }
@@ -1209,8 +1226,12 @@ export interface GoalReading {
  * asked which positions it answers — because the copies are bounded by what the collector holds
  * while a goal may name tens of thousands of stamps, nearly all of them simply missing.
  */
-export async function readGoal(ownerId: string, goalId: string): Promise<GoalReading> {
-  const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+export async function readGoal(
+  ownerId: string,
+  collectionId: string,
+  goalId: string
+): Promise<GoalReading> {
+  const goal = await loadOwnedGoal(ownerId, collectionId, goalId);
   const read = await readGoalsWhole(ownerId, collectionId, [goal]);
   return { goal, positions: read.get(goal.id) ?? [] };
 }
@@ -1282,8 +1303,7 @@ export async function readGoalCompleteness(
   lineId: string | null = null,
   rowId?: string
 ): Promise<GoalCompletenessReading | null> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const [goal] = await loadGoals(collectionId, { goalIds: [goalId], includePaused: true });
+  const [goal] = await loadGoalsOf(ownerId, collectionId, { goalIds: [goalId], includePaused: true });
   if (!goal) return null;
   const line = lineId === null ? null : (goal.scope.lines.find((l) => l.id === lineId && !l.except) ?? null);
   if (lineId !== null && line === null) return null;
@@ -1312,10 +1332,11 @@ export async function readGoalCompleteness(
  */
 export async function getHeldCopiesForPositions(
   ownerId: string,
+  collectionId: string,
   goalId: string,
   positionIds: readonly string[]
 ): Promise<Map<string, GoalPositionReading[]>> {
-  const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+  const goal = await loadOwnedGoal(ownerId, collectionId, goalId);
   return heldCopiesForPositions(ownerId, collectionId, goal, positionIds);
 }
 
@@ -1384,10 +1405,11 @@ export interface GoalPositionMarks {
  */
 export async function getGoalPositionMarks(
   ownerId: string,
+  collectionId: string,
   goalId: string,
   positionIds: readonly string[]
 ): Promise<GoalPositionMarks> {
-  const { collectionId, goal } = await loadOwnedGoal(ownerId, goalId);
+  const goal = await loadOwnedGoal(ownerId, collectionId, goalId);
   const [readings, baseCurrency] = await Promise.all([
     heldCopiesForPositions(ownerId, collectionId, goal, positionIds),
     getCollectionBaseCurrency(collectionId),
@@ -1485,7 +1507,7 @@ export async function getGoalScopeCounters(
     ),
     formats,
   };
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true },
   });
@@ -1508,7 +1530,7 @@ export async function getGoalScopeCounters(
 
   const [positions, rows] = await Promise.all([
     loadGoalPositions(collectionId, resolved),
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: {
         AND: [
           COUNTS_TOWARDS_SERIES_STAMP,
@@ -1666,19 +1688,19 @@ export async function getIntakeGoalHints(
 
   const byFormat = readings.goals.some((g) => speaking.has(g.id) && g.formats !== null);
   const [conditions, faulty, formats] = await Promise.all([
-    prisma.stampCondition.findMany({
+    collectionDb(collectionId).stampCondition.findMany({
       where: { collectionId, priceOnly: false },
       select: { id: true },
     }),
     copyIds.size === 0
       ? []
-      : prisma.itemFault.findMany({
+      : collectionDb(collectionId).itemFault.findMany({
           where: { itemId: { in: [...copyIds] } },
           select: { itemId: true },
           distinct: ["itemId"],
         }),
     byFormat
-      ? prisma.stampFormat.findMany({ where: { collectionId }, select: { id: true, name: true } })
+      ? collectionDb(collectionId).stampFormat.findMany({ where: { collectionId }, select: { id: true, name: true } })
       : [],
   ]);
   const { values, catalogues } = await loadThresholdValues(
@@ -1735,8 +1757,7 @@ export interface GoalBoardRow {
  * own — with its four figures. The copies are read once for all the goals.
  */
 export async function getGoalBoard(ownerId: string, collectionId: string): Promise<GoalBoardRow[]> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const goals = await loadGoals(collectionId, { includePaused: true });
+  const goals = await loadGoalsOf(ownerId, collectionId, { includePaused: true });
   if (goals.length === 0) return [];
   const read = await readGoalsWhole(ownerId, collectionId, goals);
   return goals.map((goal) => {
@@ -1774,8 +1795,7 @@ export async function getGoalLineBoard(
   collectionId: string,
   goalId: string
 ): Promise<GoalLineBoardRow[] | null> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const [goal] = await loadGoals(collectionId, { goalIds: [goalId], includePaused: true });
+  const [goal] = await loadGoalsOf(ownerId, collectionId, { goalIds: [goalId], includePaused: true });
   if (!goal) return null;
   const own = goal.scope.lines.filter((l) => !l.except);
   if (own.length === 0) return [];
@@ -1848,7 +1868,7 @@ async function statusPositionsOf(
       rows.filter(inRow).map((rowId) => ({ stampId, checklistIds, rowId }))
     );
   }
-  const collection = await prisma.collection.findUnique({
+  const collection = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });

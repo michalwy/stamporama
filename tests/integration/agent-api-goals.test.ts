@@ -209,7 +209,7 @@ describe("the collecting goal reads of the agent API (#3132)", () => {
     c5 = await copy(collectionId, p5, mnh);
     // Used — below A's line — and marked keep this one.
     c6 = await copy(collectionId, p6, used);
-    await setItemKeepThisOne(userId, c6, true);
+    await setItemKeepThisOne(userId, collectionId, c6, true);
     // In stock, not in the collection.
     stock4 = await copy(collectionId, p4, mnh, false);
     await copy(collectionId, g1, mnh);

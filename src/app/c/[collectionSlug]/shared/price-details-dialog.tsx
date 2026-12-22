@@ -210,6 +210,7 @@ export function PriceDetailsDialog({
         {!isLoading && target.kind === "stamp" && stampQuery.data && (
           <StampSections
             data={stampQuery.data}
+            collectionId={target.collectionId}
             stampId={target.stampId}
             scope={scope}
             currencyMode={currencyMode}
@@ -235,19 +236,21 @@ export function PriceDetailsDialog({
 
 function StampSections({
   data,
+  collectionId,
   stampId,
   scope,
   currencyMode,
   onMenuOpenChange,
 }: {
   data: StampPriceDetails;
+  collectionId: string;
   stampId: string;
   scope: Scope;
   currencyMode: CurrencyMode;
   onMenuOpenChange: (open: boolean) => void;
 }) {
-  const market = useStampMarketValue(stampId);
-  const estimate = useStampEstimatedValue(stampId);
+  const market = useStampMarketValue(collectionId, stampId);
+  const estimate = useStampEstimatedValue(collectionId, stampId);
   const purchases = useStampPurchaseCosts(stampId);
   const editions = data.editions.filter((e) => scope === "all" || e.isNewest);
 
@@ -271,6 +274,7 @@ function StampSections({
     return (
       <>
         <StampMarketValueSection
+          collectionId={collectionId}
           stampId={stampId}
           query={market}
           certificates={certColumns}
@@ -286,6 +290,7 @@ function StampSections({
   return (
     <>
       <StampMarketValueSection
+        collectionId={collectionId}
         stampId={stampId}
         query={market}
         certificates={certColumns}

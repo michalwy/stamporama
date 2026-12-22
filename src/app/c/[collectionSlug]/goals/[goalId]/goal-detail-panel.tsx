@@ -143,7 +143,7 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
   function togglePause(current: CollectingGoalData) {
     setError(null);
     startTransition(async () => {
-      const result = await setCollectingGoalPausedAction(current.id, !current.paused);
+      const result = await setCollectingGoalPausedAction(collectionId, current.id, !current.paused);
       if (result.status === "error") setError(result.message);
       refresh();
     });
@@ -152,7 +152,7 @@ export function GoalDetailPanel({ collectionId, collectionSlug, baseCurrency, ar
   function remove(current: CollectingGoalData) {
     setError(null);
     startTransition(async () => {
-      const result = await deleteCollectingGoalAction(current.id);
+      const result = await deleteCollectingGoalAction(collectionId, current.id);
       if (result.status === "error") {
         setError(result.message);
         return;
