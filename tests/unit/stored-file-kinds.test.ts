@@ -61,10 +61,15 @@ describe("the kinds of stored files the mover knows (#3457)", () => {
       { key: "c/p/full.png", mime: "image/png", expectedBytes: 9 },
       { key: "c/p/thumb.png", mime: "image/png", expectedBytes: null },
     ]);
-    assert.deepEqual(row("ScanSheet", { storageKey: "c/sheets/s", mime: "image/jpeg", sizeBytes: 9 }), [
+    const scan = { storageKey: "c/sheets/s", mime: "image/jpeg", sizeBytes: 9, width: 2049, height: 4096 };
+    assert.deepEqual(row("ScanSheet", { ...scan, piecesBytes: null }), [
       { key: "c/sheets/s/original.jpg", mime: "image/jpeg", expectedBytes: 9 },
       { key: "c/sheets/s/view.jpg", mime: "image/jpeg", expectedBytes: null },
     ]);
+    assert.deepEqual(
+      row("ScanSheet", { ...scan, mime: "image/png", piecesBytes: 5 }).slice(2),
+      [0, 1, 2, 3].map((i) => ({ key: `c/sheets/s/pieces/${i}.jpg`, mime: "image/jpeg", expectedBytes: null }))
+    );
     const pdf = { storageKey: "c/sale/1/original.pdf", thumbKey: null, contentType: "application/pdf", sizeBytes: 9 };
     assert.deepEqual(row("SaleAttachment", pdf), [
       { key: "c/sale/1/original.pdf", mime: "application/pdf", expectedBytes: 9 },

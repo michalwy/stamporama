@@ -6,11 +6,10 @@ import {
   getActiveStorage,
   getStorage,
   permanentPrefix,
-  sheetVariantKey,
   variantKey,
 } from "./storage";
 import { FULL_MAX_EDGE, processImage } from "./photos/process";
-import { extractSheetRegion } from "./photos/sheet";
+import { readSheetRegion, type RetainedSheet } from "./photos/sheet-region";
 import { PhotoAuthError, PhotoValidationError, deletePhotoVariants } from "./photos";
 import { photoMeasureFrame, type MeasureFrame } from "./photo-measure-frame";
 import {
@@ -56,6 +55,7 @@ const SHEET_SELECT = {
   mime: true,
   width: true,
   height: true,
+  piecesOrientation: true,
   purgedAt: true,
 } as const;
 
@@ -197,13 +197,7 @@ export async function saveAnnotatedSnapshot(
 interface TileSideSource {
   box: Box;
   turn: QuarterTurn;
-  sheet: {
-    storageBackend: string;
-    storageKey: string;
-    mime: string;
-    width: number;
-    height: number;
-  } | null;
+  sheet: RetainedSheet | null;
 }
 
 /**
@@ -270,12 +264,7 @@ async function cropFromSheet(
   if (onSheet.x + onSheet.w > sheet.width || onSheet.y + onSheet.h > sheet.height) {
     throw new PhotoValidationError("The region is not on the card.");
   }
-  const original = await readBytes(
-    sheet.storageBackend,
-    sheetVariantKey(sheet.storageKey, "original", sheet.mime),
-    sheet.mime
-  );
-  const crop = await extractSheetRegion(original, onSheet, Math.min(region.w, FULL_MAX_EDGE), side.turn);
+  const crop = await readSheetRegion(sheet, onSheet, Math.min(region.w, FULL_MAX_EDGE), side.turn);
   return { buffer: crop.buffer, size: { width: crop.width, height: crop.height } };
 }
 

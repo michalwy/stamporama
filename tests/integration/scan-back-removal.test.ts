@@ -17,7 +17,7 @@ import {
   uploadSheet,
 } from "../../src/lib/scan-sheets";
 import { discardTile, identifyTileAsNewCopy } from "../../src/lib/scan-tiles";
-import { getStorage, variantKey, sheetVariantKey } from "../../src/lib/storage";
+import { getStorage, variantKey } from "../../src/lib/storage";
 import type { Box } from "../../src/lib/scan-boxes";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-scan-back-removal-"));
@@ -214,12 +214,8 @@ describe("removing a batch's back scan (#1915)", () => {
     // The back is gone: the sheet, its bytes, and every crop of it.
     assert.equal(await prisma.scanSheet.count({ where: { id: backSheetId } }), 0);
     assert.equal(
-      await exists(
-        backSheet.storageBackend,
-        sheetVariantKey(backSheet.storageKey, "original", backSheet.mime),
-        backSheet.mime
-      ),
-      false
+      (await getStorage(backSheet.storageBackend).usage(backSheet.storageKey)).objects,
+      0
     );
     assert.equal(await prisma.photo.count({ where: { scanSheetId: backSheetId } }), 0);
     assert.equal(await photoExists(copyBack), false);

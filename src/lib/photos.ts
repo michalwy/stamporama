@@ -1296,7 +1296,7 @@ export async function getCollectionPhotoStorageBytes(
     }),
     collectionDb(collectionId).scanSheet.aggregate({
       where: { collectionId },
-      _sum: { sizeBytes: true },
+      _sum: { sizeBytes: true, piecesBytes: true },
     }),
     // The files kept with conversation log entries (#2150): the collector's data, on the same volume.
     collectionDb(collectionId).conversationAttachment.aggregate({
@@ -1316,6 +1316,7 @@ export async function getCollectionPhotoStorageBytes(
     (tilePhotos._sum.sizeBytes ?? 0) +
     (purchasePhotos._sum.sizeBytes ?? 0) +
     (scanSheets._sum.sizeBytes ?? 0) +
+    (scanSheets._sum.piecesBytes ?? 0) +
     (attachments._sum.sizeBytes ?? 0) +
     (saleFiles._sum.sizeBytes ?? 0)
   );

@@ -227,7 +227,8 @@ describe("retained-scan retention (#578)", () => {
     const freed = await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
     assert.equal(freed.sheets, 1);
     assert.ok(freed.bytes > 0, "the sweep reports what it freed, for the boot log to state");
-    assert.equal(await originalExists(sheetId), false);
+    const { storageBackend, storageKey } = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheetId } });
+    assert.equal((await getStorage(storageBackend).usage(storageKey)).objects, 0, "its pieces (#3578) go with it");
   });
 
   it("keeps the row, and the batch still lists what the card held", async () => {
@@ -239,6 +240,7 @@ describe("retained-scan retention (#578)", () => {
     const sheet = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheetId } });
     assert.ok(sheet.purgedAt, "the row survives the purge, saying it was purged");
     assert.equal(sheet.sizeBytes, 0, "and stops counting bytes it no longer holds");
+    assert.equal(sheet.piecesBytes, null);
 
     const { batches } = await listScans(userId, { collectionId, purchaseId });
     assert.equal(batches[0].tiles.length, 2, "the record of what the card held is untouched");

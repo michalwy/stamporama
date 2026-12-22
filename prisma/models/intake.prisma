@@ -259,6 +259,14 @@ model ScanSheet {
   /** The retained original's size, counted in the collection's storage total: it is the largest
    * object the app stores and it would be dishonest for it to be the invisible one. */
   sizeBytes      Int
+  /** What the scan's pieces weigh together (#3578): the scan at full size once more, in squares, so
+   * that zooming into it reads a corner and not the whole. Counted in the storage total beside
+   * `sizeBytes`. Null on a scan that has none: from before there were any, with transparent parts, or
+   * purged. */
+  piecesBytes    Int?
+  /** The EXIF orientation of the frame the pieces were cut in, which is the scan file's own; null
+   * where there are no pieces. */
+  piecesOrientation Int?
   /** When the **last** tile of this batch left `unidentified` (#567) — consumed into a copy or
    * discarded. From that moment nothing on the batch is left to work (a re-cut keeps every consumed
    * tile, #2055), so the retained original has no remaining function. Nothing reads it yet; #578's retention sweep is

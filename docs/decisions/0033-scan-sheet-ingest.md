@@ -356,6 +356,10 @@ Two calls follow, and both are about not lying to the collector.
 at `FULL_MAX_EDGE` against a 600 dpi card's ~7000 px, so a control that meant one *view* pixel would
 read `1:1` while showing a threefold downscale — misreporting the very thing it is there for.
 
+> Since #3578 the region is put together from the scan's **pieces**, stored at its preparation, and read from
+> the original only for a scan that has none ([ADR-0099](0099-pictures-go-to-storage-and-are-worked-on-in-the-background.md)
+> decision 5). The cut still takes the original.
+
 **Past the view's own scale, the visible region is served from the retained original.** Zooming the
 derivative alone magnifies that downscale: a larger blur rather than more stamp. It is one `extract`
 on bytes that decision 3 already keeps, and it is what they are kept for. Below that threshold the

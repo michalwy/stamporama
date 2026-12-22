@@ -192,8 +192,8 @@ describe("moving every kind of stored file to the bucket (#3457)", () => {
       prisma.photo.create({ data: { ...base, ...sized, purchaseId, storageKey: `${at}/p`, mime: "image/jpeg", sizeBytes } })
     );
     const sheet = { ...base, ...sized, collectionId, purchaseId, mime: "image/png", viewWidth: 5, viewHeight: 5 };
-    await add("ScanSheet", [file(`${at}/s/original.png`, "image/png", 200_000), file(`${at}/s/view.png`, "image/png", 800)], (sizeBytes) =>
-      prisma.scanSheet.create({ data: { ...sheet, batchNo: round * 2, side: "front", storageKey: `${at}/s`, sizeBytes } })
+    await add("ScanSheet", [file(`${at}/s/original.png`, "image/png", 200_000), file(`${at}/s/view.png`, "image/png", 800), file(`${at}/s/pieces/0.jpg`, "image/jpeg", 600)], (sizeBytes) =>
+      prisma.scanSheet.create({ data: { ...sheet, batchNo: round * 2, side: "front", storageKey: `${at}/s`, sizeBytes, piecesBytes: 600, piecesOrientation: 1 } })
     );
     await add("AlbumOrnament", [file(`${at}/o/original.svg`, "image/svg+xml", 300)], (sizeBytes) =>
       prisma.albumOrnament.create({ data: { ...base, collectionId, name: "O", storageKey: `${at}/o/original.svg`, sizeBytes, drawing: {} } })

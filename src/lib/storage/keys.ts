@@ -75,6 +75,25 @@ export function sheetVariantKey(
   return `${prefix}/${variant}.${extForMime(mime)}`;
 }
 
+/** The edge of the square pieces a card scan is also stored in (#3578). A screen's worth of a scan
+ * is one to nine of them. **Changing it strands the pieces already stored**: their names and places
+ * follow from it. */
+export const SHEET_PIECE_EDGE = 2048;
+
+/** How many pieces a scan of this size has. The same for a scan lying on its side. */
+export function sheetPieceCount(width: number, height: number): number {
+  return Math.ceil(width / SHEET_PIECE_EDGE) * Math.ceil(height / SHEET_PIECE_EDGE);
+}
+
+/** The key of one piece of a card scan (#3578): `<prefix>/pieces/<index>.jpg`, counted row by row in
+ * the frame the scan's file stores. */
+export function sheetPieceKey(prefix: string, index: number): string {
+  return `${prefix}/pieces/${index}.jpg`;
+}
+
+/** What a piece is stored as, whatever the scan is. */
+export const SHEET_PIECE_MIME = "image/jpeg";
+
 /** The key of an uploaded corner ornament's file (#1427): `<collectionId>/ornaments/<id>/original.svg`.
  * Under the collection like every other permanent key, in a segment of its own. */
 export function ornamentKey(collectionId: string, ornamentId: string): string {

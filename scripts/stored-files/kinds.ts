@@ -1,4 +1,10 @@
-import { sheetVariantKey, variantKey } from "../../src/lib/storage/keys";
+import {
+  SHEET_PIECE_MIME,
+  sheetPieceCount,
+  sheetPieceKey,
+  sheetVariantKey,
+  variantKey,
+} from "../../src/lib/storage/keys";
 
 // Every kind of row that names a storage backend, and which files it stands for (#3457). The mover
 // and its check (`mover.ts`) know nothing about any one model: a new kind is an entry here, and
@@ -74,7 +80,7 @@ export const STORED_KINDS: readonly StoredKind[] = [
   {
     model: "ScanSheet",
     label: "card scans",
-    columns: ["storageKey", "mime", "sizeBytes", "purgedAt"],
+    columns: ["storageKey", "mime", "sizeBytes", "width", "height", "piecesBytes", "purgedAt"],
     of: ofCollection,
     // The retention sweep deleted their files and kept the row (#578).
     where: { purgedAt: null },
@@ -84,6 +90,11 @@ export const STORED_KINDS: readonly StoredKind[] = [
       return [
         { key: sheetVariantKey(prefix, "original", mime), mime, expectedBytes: bytes(row.sizeBytes) },
         { key: sheetVariantKey(prefix, "view", mime), mime, expectedBytes: null },
+        // A scan from before #3578 has no pieces.
+        ...Array.from(
+          { length: row.piecesBytes === null ? 0 : sheetPieceCount(Number(row.width), Number(row.height)) },
+          (_, index) => ({ key: sheetPieceKey(prefix, index), mime: SHEET_PIECE_MIME, expectedBytes: null })
+        ),
       ];
     },
   },

@@ -10,7 +10,7 @@ import { getSheetForServing, renderSheetRegion, ScanValidationError } from "@/li
  * **A sibling of `[variant]`, not a parameter on it.** That route hands back an object that exists
  * in storage: it takes the redirect fork a GCS binding needs, and its `immutable` cache header is
  * true because a sheet's bytes are written once under a key that is never rewritten. A region is
- * none of that — it is computed per request from the original, so there is no URL to redirect a
+ * none of that — it is put together per request from the scan's pieces (#3578), so there is no URL to redirect a
  * browser to and no stored object to name. Folding it in would have meant a branch skipping the
  * redirect fork on one variant value, which is the kind of quiet exception that later gets a scan
  * served as a signed URL to a crop that was never uploaded. Next resolves the static segment ahead
@@ -18,8 +18,8 @@ import { getSheetForServing, renderSheetRegion, ScanValidationError } from "@/li
  *
  * The response is still `immutable`: the query names a fixed crop of bytes that are retained and
  * never resampled, so the same URL is the same picture forever. That, plus the editor's own grid
- * snapping, is what keeps a pan from re-deriving nearly the same crop on every frame — each one
- * costs a full decode of a 30 Mpx original.
+ * snapping, is what keeps a pan from re-deriving nearly the same crop on every frame. For a scan that
+ * has no pieces each one costs a full decode of the original.
  *
  * Session only, no Assistant bearer, matching the sibling route: the extension has no business with
  * an intake scan.

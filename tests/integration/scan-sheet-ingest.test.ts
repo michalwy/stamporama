@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { buffer } from "node:stream/consumers";
 import sharp from "sharp";
 import { prisma } from "./owner-db";
 import { deleteLot } from "../../src/lib/lots";
@@ -170,6 +171,11 @@ async function photoBytesExist(photo: {
   }
 }
 
+/** How many files storage holds for this sheet, its pieces (#3578) among them. */
+async function sheetFiles(sheet: { storageBackend: string; storageKey: string }): Promise<number> {
+  return (await getStorage(sheet.storageBackend).usage(sheet.storageKey)).objects;
+}
+
 async function sheetBytesExist(sheet: {
   storageBackend: string;
   storageKey: string;
@@ -189,6 +195,12 @@ async function sheetBytesExist(sheet: {
 const RED: [number, number, number] = [220, 30, 30];
 const GREEN: [number, number, number] = [30, 200, 30];
 const BLUE: [number, number, number] = [30, 30, 220];
+
+/** A colour read through a scan's pieces, which are JPEGs and may be a level or two off (#3578). */
+function assertNear(actual: readonly (number | undefined)[], expected: readonly number[]): void {
+  assert.ok(expected.every((level, i) => Math.abs(actual[i]! - level) <= 3), `${actual} for ${expected}`);
+}
+
 /** An album page's own colour (#1195) — cream paper, which is what the border of one looks like. */
 const PAGE: [number, number, number] = [238, 235, 226];
 
@@ -665,9 +677,9 @@ describe("scan sheet ingest (#566)", () => {
     await deletePurchase(userId, collectionId, purchaseId);
   });
 
-  it("serves a zoomed region from the original, not from the display copy (#579)", async () => {
+  it("serves a zoomed region at the scan's full size, not from the display copy (#579)", async () => {
     // The reason the editor can be trusted to catch a box clipping a perforation: past the `view`
-    // derivative's own scale the visible region comes from the retained original. `view` is capped
+    // derivative's own scale the visible region comes from the scan at its full size. `view` is capped
     // at FULL_MAX_EDGE, so on this 4000 px card it holds a 600 px box at 375 px — a region that
     // comes back at the box's full 600 could not have been taken from it.
     const purchaseId = await newOrder();
@@ -682,13 +694,39 @@ describe("scan sheet ingest (#566)", () => {
     assert.equal(info.width, box.w);
     assert.equal(info.height, box.h);
     const at = ((info.height >> 1) * info.width + (info.width >> 1)) * info.channels;
-    assert.deepEqual([data[at], data[at + 1], data[at + 2]], GREEN);
+    assertNear([data[at], data[at + 1], data[at + 2]], GREEN);
 
     // The same guard the cut has: a region outside the card is named rather than left to `extract`.
     await assert.rejects(
       () => renderSheetRegion(serving, { x: SHEET_W - 10, y: 0, w: 100, h: 100 }, 100),
       ScanValidationError
     );
+
+    await deletePurchase(userId, collectionId, purchaseId);
+  });
+
+  it("looks at a scan through its pieces, and at one that has none through the original (#3578)", async () => {
+    const purchaseId = await newOrder();
+    const { id } = await uploadFront(purchaseId);
+    const row = await prisma.scanSheet.findUniqueOrThrow({ where: { id } });
+    const count = Math.ceil(SHEET_W / 2048) * Math.ceil(SHEET_H / 2048);
+    assert.equal(await sheetFiles(row), 2 + count, "the original, the view and the pieces");
+    assert.ok(row.piecesBytes! > 0);
+    assert.equal(row.piecesOrientation, 1);
+
+    const storage = getStorage(row.storageBackend);
+    const original = sheetVariantKey(row.storageKey, "original", row.mime);
+    const bytes = await buffer((await storage.get(original, row.mime, "work")).stream);
+    const box = FRONT_BOXES[1];
+    const look = async () => renderSheetRegion((await getSheetForServing(collectionId, id))!, box, 200);
+
+    await storage.delete(original);
+    assert.equal((await look()).mime, "image/jpeg", "the original is not read");
+
+    await storage.put(original, bytes, row.mime, "work");
+    await storage.deletePrefix(`${row.storageKey}/pieces`);
+    await prisma.scanSheet.update({ where: { id }, data: { piecesBytes: null, piecesOrientation: null } });
+    assert.equal((await look()).mime, "image/png", "a scan from before there were pieces");
 
     await deletePurchase(userId, collectionId, purchaseId);
   });
@@ -764,15 +802,15 @@ describe("scan sheet ingest (#566)", () => {
     const turned = await renderSheetRegion(serving, box, box.h, 90);
     const px = await sharp(turned.buffer).raw().toBuffer({ resolveWithObject: true });
     assert.deepEqual([px.info.width, px.info.height], [box.h, box.w]);
-    assert.deepEqual(colourAt(px, px.info.width - 40, 40), GREEN);
-    assert.deepEqual(colourAt(px, 40, 40), RED);
+    assertNear(colourAt(px, px.info.width - 40, 40), GREEN);
+    assertNear(colourAt(px, 40, 40), RED);
 
     // The render width is the width **as drawn**: asked for half of it, a region laid the other way
     // comes back half as wide as it stands, with the mark in the bottom-left corner.
     const half = await renderSheetRegion(serving, box, box.h / 2, 270);
     const hp = await sharp(half.buffer).raw().toBuffer({ resolveWithObject: true });
     assert.deepEqual([hp.info.width, hp.info.height], [box.h / 2, box.w / 2]);
-    assert.deepEqual(colourAt(hp, 20, hp.info.height - 20), GREEN);
+    assertNear(colourAt(hp, 20, hp.info.height - 20), GREEN);
 
     await assert.rejects(() => renderSheetRegion(serving, box, box.w, 45), ScanValidationError);
 
@@ -981,7 +1019,7 @@ describe("scan sheet ingest (#566)", () => {
     const row = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheet.id } });
     // The retained original is the largest object the app stores; a total that left it out would
     // be the one number an operator sizing a volume must not be given.
-    assert.equal(afterUpload - before, row.sizeBytes);
+    assert.equal(afterUpload - before, row.sizeBytes + row.piecesBytes!);
 
     await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
     const afterCut = await getCollectionPhotoStorageBytes(userId, collectionId);
@@ -1001,7 +1039,7 @@ describe("scan sheet ingest (#566)", () => {
 
     await deleteBatch(userId, { collectionId, purchaseId }, 1);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), 0);
-    assert.equal(await sheetBytesExist(sheetRow), false);
+    assert.equal(await sheetFiles(sheetRow), 0);
     for (const p of photos) assert.equal(await photoBytesExist(p), false);
 
     // And again through the purchase, which since #586 is the path that has to survive a cascade —
@@ -1012,7 +1050,7 @@ describe("scan sheet ingest (#566)", () => {
     const secondPhotos = await prisma.photo.findMany({ where: { tile: { purchaseId } } });
 
     await deletePurchase(userId, collectionId, purchaseId);
-    assert.equal(await sheetBytesExist(secondRow), false);
+    assert.equal(await sheetFiles(secondRow), 0);
     for (const p of secondPhotos) assert.equal(await photoBytesExist(p), false);
   });
 
@@ -1030,7 +1068,7 @@ describe("scan sheet ingest (#566)", () => {
     });
     assert.notEqual(second.id, first.id);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId, batchNo: 1 } }), 1);
-    assert.equal(await sheetBytesExist(firstRow), false, "the replaced scan's bytes go with it");
+    assert.equal(await sheetFiles(firstRow), 0, "the replaced scan's bytes go with it");
 
     // Once it has been cut, the tiles' boxes were drawn over *these* pixels, so replacing it would
     // leave them describing an image that is no longer there.

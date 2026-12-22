@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import type { Prisma } from "@/generated/prisma/client";
 import { ownedCollection } from "./collection-owner";
 import type { DbTransaction } from "./db";
@@ -8,6 +8,7 @@ import { collectionDb, instanceTaskDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { currentReads, isConditionTrait, storedConditionReads, tilePictures } from "./condition-traits";
 import type { MarkCheckSettings, TileConditionCheck, TileMarkCheck } from "./tile-mark-check";
+import { uploadDir } from "./scan-upload-parts";
 import { asScanUploadStatus, queueAhead, type ScanUploadCard } from "./scan-upload-status-rules";
 import { resolveScanProfileId } from "./scanning-profiles";
 import { ScanningProfileError } from "./catalog/stamp-size-profile";
@@ -15,10 +16,12 @@ import {
   getActiveStorage,
   getStorage,
   permanentPrefix,
+  SHEET_PIECE_MIME,
+  sheetPieceKey,
   sheetPrefix,
   sheetVariantKey,
   variantKey,
-  type SheetVariant,
+  type Storage,
 } from "./storage";
 import { deletePhotoVariants } from "./photos";
 import {
@@ -29,7 +32,8 @@ import {
   turnImage,
   type ProcessedImage,
 } from "./photos/process";
-import { cutSheet, extractSheetRegion, prepareSheet, type SheetSource } from "./photos/sheet";
+import { cutSheet, prepareSheet, withSheetPieces, type SheetSource } from "./photos/sheet";
+import { readSheetRegion, type RetainedSheet } from "./photos/sheet-region";
 import { computeDHash } from "./photos/dhash";
 import { intakeDocumentRef } from "./purchase-kind";
 import { lookalikeTiles, toStoredHash, fromStoredHash } from "./perceptual-hash";
@@ -371,6 +375,7 @@ export async function uploadSheet(
   const storage = getActiveStorage();
   const mime = prepared.mime;
 
+  let pieces: StoredPieces | null;
   try {
     // The one write in the app that is unambiguously **work** (#591): the retained original is
     // written and the very next thing that happens is detection reading it back to propose the
@@ -389,8 +394,9 @@ export async function uploadSheet(
       mime,
       "delivery"
     );
+    pieces = await storePieces(storage, prefix, input.source, id);
   } catch (err) {
-    await deleteSheetVariants(storage.backend, prefix, mime);
+    await deleteSheetFiles(storage.backend, prefix);
     throw err;
   }
 
@@ -419,6 +425,8 @@ export async function uploadSheet(
           viewWidth: prepared.view.width,
           viewHeight: prepared.view.height,
           sizeBytes: prepared.sizeBytes,
+          piecesBytes: pieces?.sizeBytes ?? null,
+          piecesOrientation: pieces?.orientation ?? null,
           dhash: toStoredHash(dhash),
         },
       });
@@ -432,12 +440,12 @@ export async function uploadSheet(
       if (within) await within(tx, id);
     });
   } catch (err) {
-    await deleteSheetVariants(storage.backend, prefix, mime);
+    await deleteSheetFiles(storage.backend, prefix);
     throw err;
   }
 
   if (existing) {
-    await deleteSheetVariants(existing.storageBackend, existing.storageKey, existing.mime);
+    await deleteSheetFiles(existing.storageBackend, existing.storageKey);
   }
 
   return {
@@ -450,6 +458,50 @@ export async function uploadSheet(
     viewWidth: prepared.view.width,
     viewHeight: prepared.view.height,
   };
+}
+
+interface StoredPieces {
+  sizeBytes: number;
+  orientation: number;
+}
+
+/** How many pieces of one sheet go to storage at a time. */
+const PIECES_AT_ONCE = 6;
+
+/**
+ * Store a sheet's pieces (#3578), or nothing where it has none. Too little memory for them is no reason
+ * to refuse a scan: without them a look at it reads the original, as it did before there were any.
+ */
+async function storePieces(
+  storage: Storage,
+  prefix: string,
+  source: SheetSource,
+  sheetId: string
+): Promise<StoredPieces | null> {
+  try {
+    // Beside the uploads' own files, so that what a killed process leaves goes with theirs.
+    return await withSheetPieces(source, uploadDir(`pieces-${sheetId}`), async (made) => {
+      const waiting = made.paths.map((file, index) => ({ file, index }));
+      await Promise.all(
+        Array.from({ length: PIECES_AT_ONCE }, async () => {
+          for (let next = waiting.shift(); next; next = waiting.shift()) {
+            // `delivery`: nobody may ever zoom into this scan, so they do not fill the cache on their
+            // way out. The look itself reads them as `work`.
+            await storage.put(
+              sheetPieceKey(prefix, next.index),
+              await readFile(next.file),
+              SHEET_PIECE_MIME,
+              "delivery"
+            );
+          }
+        })
+      );
+      return { sizeBytes: made.sizeBytes, orientation: made.orientation };
+    });
+  } catch (err) {
+    if (err instanceof UnsupportedImageError) return null;
+    throw err;
+  }
 }
 
 /** How large the scan is, before anything decodes it. A path is `stat`ed rather than read: the cap
@@ -2578,7 +2630,7 @@ export async function deleteBatches(
 
   await Promise.all([
     ...photos.map((p) => deletePhotoVariants(p.storageBackend, p.storageKey, p.mime)),
-    ...sheets.map((s) => deleteSheetVariants(s.storageBackend, s.storageKey, s.mime)),
+    ...sheets.map((s) => deleteSheetFiles(s.storageBackend, s.storageKey)),
   ]);
   return { batches, copiesKept };
 }
@@ -2667,7 +2719,7 @@ export async function removeBackScan(
 
   await Promise.all([
     ...photos.map((p) => deletePhotoVariants(p.storageBackend, p.storageKey, p.mime)),
-    deleteSheetVariants(sheet.storageBackend, sheet.storageKey, sheet.mime),
+    deleteSheetFiles(sheet.storageBackend, sheet.storageKey),
   ]);
   return report;
 }
@@ -2751,21 +2803,17 @@ export async function deleteScanStorageRefs(refs: readonly ScanStorageRef[]): Pr
     refs.map((r) =>
       r.kind === "photo"
         ? deletePhotoVariants(r.backend, r.storageKey, r.mime)
-        : deleteSheetVariants(r.backend, r.storageKey, r.mime)
+        : deleteSheetFiles(r.backend, r.storageKey)
     )
   );
 }
 
-async function deleteSheetVariants(
-  backend: string,
-  storageKey: string,
-  mime: string
-): Promise<void> {
-  const storage = getStorage(backend);
-  const variants: SheetVariant[] = ["original", "view"];
-  await Promise.all(
-    variants.map((v) => storage.delete(sheetVariantKey(storageKey, v, mime)).catch(() => {}))
-  );
+/** Everything stored for a sheet: the original, its display copy and its pieces. A sheet's prefix is
+ * its own, so all of it goes at once and no list of its files has to be kept. */
+async function deleteSheetFiles(backend: string, storageKey: string): Promise<void> {
+  await getStorage(backend)
+    .deletePrefix(storageKey)
+    .catch(() => {});
 }
 
 // ── Retention (#578) ──────────────────────────────────────────────────────────────────────────
@@ -2786,7 +2834,7 @@ export interface ScanSheetPurge {
   /** Sheets whose bytes were deleted. Both sides of a batch are stamped together, so a two-sided
    * batch counts as two. */
   sheets: number;
-  /** `sizeBytes` those sheets were carrying — what the collection's storage total (#144) drops by. */
+  /** What those sheets were carrying — what the collection's storage total (#144) drops by. */
   bytes: number;
 }
 
@@ -2801,13 +2849,13 @@ export interface ScanSheetPurge {
  * again; and if a discard is put back or the batch is re-cut, that stamp is cleared, so the clock
  * never counts down on a batch still being worked.
  *
- * **The bytes go and the row stays.** The sheet is marked `purgedAt` and its `sizeBytes` drops to 0
+ * **The bytes go and the row stays.** The sheet is marked `purgedAt` and its sizes drop to nothing
  * — so the storage total moves without any reader having to learn about the flag — while the batch
  * keeps listing what it held and a re-cut refuses with {@link PURGED_SCAN_MESSAGE} rather than
  * failing on a file that is not there. That is the whole reason to keep the row.
  *
- * Both variants go, `original` and `view` alike: the derivative exists only to be drawn on in the
- * cut editor, and a batch that can never be cut again has no use for it either.
+ * The original, the `view` and the pieces all go: the last two exist only to be looked at in the cut
+ * editor, and a batch that can never be cut again has no use for them either.
  *
  * The period is resolved **per collection**, so a pass per collection rather than one query across
  * all of them — the cutoff is different for each, and a collection that keeps for ever has no cutoff
@@ -2843,8 +2891,8 @@ export async function purgeFinishedScanSheets(
         id: true,
         storageBackend: true,
         storageKey: true,
-        mime: true,
         sizeBytes: true,
+        piecesBytes: true,
       },
     });
 
@@ -2854,11 +2902,11 @@ export async function purgeFinishedScanSheets(
       // would leave a sheet the app still believes it can cut from.
       await collectionDb(collection.id).scanSheet.update({
         where: { id: sheet.id },
-        data: { purgedAt: now, sizeBytes: 0 },
+        data: { purgedAt: now, sizeBytes: 0, piecesBytes: null, piecesOrientation: null },
       });
-      await deleteSheetVariants(sheet.storageBackend, sheet.storageKey, sheet.mime);
+      await deleteSheetFiles(sheet.storageBackend, sheet.storageKey);
       result.sheets += 1;
-      result.bytes += sheet.sizeBytes;
+      result.bytes += sheet.sizeBytes + (sheet.piecesBytes ?? 0);
     }
   }
 
@@ -3768,16 +3816,11 @@ export async function countParkedTiles(owner: ScanOwner): Promise<number> {
 export async function getSheetForServing(collectionId: string, sheetId: string): Promise<{
   collectionId: string;
   ownerId: string;
-  storageBackend: string;
-  storageKey: string;
-  mime: string;
-  width: number;
-  height: number;
   /** True once the retention sweep has taken the bytes (#578). The row still resolves — the route
    * needs the owning collection to answer safely — so the check belongs to the caller, which turns
    * it into a plain *not found* rather than a storage error out of the backend. */
   purged: boolean;
-} | null> {
+} & RetainedSheet | null> {
   const sheet = await collectionDb(collectionId).scanSheet.findUnique({
     where: { id: sheetId, collectionId },
     select: {
@@ -3786,6 +3829,7 @@ export async function getSheetForServing(collectionId: string, sheetId: string):
       mime: true,
       width: true,
       height: true,
+      piecesOrientation: true,
       purgedAt: true,
       collectionId: true,
       collection: { select: { ownerId: true } },
@@ -3800,6 +3844,7 @@ export async function getSheetForServing(collectionId: string, sheetId: string):
     mime: sheet.mime,
     width: sheet.width,
     height: sheet.height,
+    piecesOrientation: sheet.piecesOrientation,
     purged: sheet.purgedAt != null,
   };
 }
@@ -3808,22 +3853,15 @@ export async function getSheetForServing(collectionId: string, sheetId: string):
  * Render one region of a retained scan at display size (#579) — what the cut editor asks for once
  * it is zoomed past the `view` derivative's own scale.
  *
- * Nothing is stored and nothing is remembered: the region is derived from the same retained bytes
- * the cut is taken from, through the same `.rotate()`, so a region and the crop that a box will
- * eventually become are the same pixels. That identity is the point — it is what makes zooming a
- * way of checking the cut rather than a second rendering of it.
+ * Nothing is remembered: the region is put together from the scan's pieces (#3578), which are the scan
+ * at its full size, by the same reading of a box as the cut's. So a region shows exactly what the crop
+ * of the same box will — which is what makes zooming a way of checking the cut.
  *
  * The box is validated against the sheet's own dimensions here rather than trusted from a URL:
  * `sharp.extract` refuses a region outside the image, and a named refusal beats a 500.
  */
 export async function renderSheetRegion(
-  sheet: {
-    storageBackend: string;
-    storageKey: string;
-    mime: string;
-    width: number;
-    height: number;
-  },
+  sheet: RetainedSheet,
   box: Box,
   renderWidth: number,
   /** The tile's quarter-turn (#1006). The box stays the sheet's; the region is turned after it is
@@ -3837,7 +3875,6 @@ export async function renderSheetRegion(
   if (!isQuarterTurn(turn)) {
     throw new ScanValidationError("A region turns by quarter-turns only.");
   }
-  const original = await readSheetOriginal(sheet.storageBackend, sheet.storageKey, sheet.mime);
-  const region = await extractSheetRegion(original, box, renderWidth, turn);
+  const region = await readSheetRegion(sheet, box, renderWidth, turn);
   return { buffer: region.buffer, mime: region.mime };
 }

@@ -2113,7 +2113,7 @@ Two collections on one Stamporama are swept on their own terms, so a collection 
 
 Directly below it sits **Keep card scans of finished batches**, the same three answers about a very different kind of file.
 
-When you scan a stockbook card and cut it into tiles ([scan a card, cut it into stamps](purchases.md#scan-a-card-cut-it-into-stamps)), Stamporama keeps the scan at full size so you can draw the cut again if it came out wrong. Once every tile on the card has become a copy or been discarded, that batch can never be cut again — and the scan, which is the biggest file this app stores, has nothing left to do but sit there.
+When you scan a stockbook card and cut it into tiles ([scan a card, cut it into stamps](purchases.md#scan-a-card-cut-it-into-stamps)), Stamporama keeps the scan at full size so you can draw the cut again if it came out wrong, and once more in small squares, so that zooming into it is quick. The storage figure counts both. Once every tile on the card has become a copy or been discarded, that batch can never be cut again — and the scan, which is the biggest file this app stores, has nothing left to do but sit there.
 
 This setting can have it deleted after a while. **It is off unless you switch it on**, and that is deliberate: a listing's generated images can always be made again, but a card scan cannot — the stockbook has been taken apart, and there is nothing left to scan. So Stamporama will not delete one on a timer you never asked for.
 
