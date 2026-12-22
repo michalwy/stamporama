@@ -1,0 +1,412 @@
+// Server actions over the catalogue: areas, issues, stamps, numbers, prices, checklists, dictionaries.
+import { collection, form, ids, TYPED } from "../build";
+import type { ActionList } from "../types";
+
+const area = (id: (row: string) => string) => ({
+  name: TYPED,
+  parentId: id("collection_area"),
+  primaryCatalogNameId: id("catalog_name"),
+  primaryCatalogVendorId: id("catalog_vendor"),
+  assignable: "true",
+  catalogNameIds: JSON.stringify([id("catalog_name")]),
+  areaVendors: JSON.stringify([{ catalogVendorId: id("catalog_vendor"), areaPrefix: "PL", prefixJoined: false }]),
+});
+
+const price = (id: (row: string) => string) => ({
+  stampId: id("stamp"),
+  conditionId: id("stamp_condition"),
+  certificateStatusId: id("certificate_status"),
+});
+
+const observation = (id: (row: string) => string) => ({
+  conditionId: id("stamp_condition"),
+  certificateStatusId: id("certificate_status"),
+  certificateUncertain: false,
+  formatId: id("stamp_format"),
+  price: "12",
+  currency: "EUR",
+  priceBasis: "hammer",
+  premiumPercent: "",
+  premiumFixed: "",
+  soldOn: "2026-05-02",
+  platformId: id("platform.plain"),
+  platformName: null,
+  auctionHouseId: id("contact"),
+  auctionHouseName: null,
+  auctionName: TYPED,
+  lotNo: "1",
+  url: "",
+});
+
+export const catalogActions: readonly ActionList[] = [
+  {
+    file: "areas",
+    entries: {
+      getAreaFormOptionsAction: collection,
+      createCollectionAreaAction: ({ id }) => [id("collection"), form(area(id))],
+      updateCollectionAreaAction: ({ id }) => [id("collection_area.empty"), form(area(id))],
+      deleteCollectionAreaAction: ids("collection_area.empty"),
+      reorderCollectionAreasAction: ({ id }) => [
+        id("collection"),
+        id("collection_area"),
+        [id("collection_area.branch"), id("collection_area.child")],
+      ],
+    },
+  },
+  {
+    file: "catalog",
+    entries: {
+      createCatalogVendorAction: ({ id }) => [id("collection"), form({ name: TYPED, abbreviation: "Ty" })],
+      updateCatalogVendorAction: ({ id }) => [id("catalog_vendor"), form({ name: TYPED, abbreviation: "Ty" })],
+      deleteCatalogVendorAction: ids("catalog_vendor.unused"),
+      createCatalogNameAction: ({ id }) => [id("catalog_vendor"), form({ name: TYPED, currency: "EUR" })],
+      updateCatalogNameAction: ({ id }) => [id("catalog_name"), form({ name: TYPED, currency: "EUR" })],
+      deleteCatalogNameAction: ids("catalog_name.second"),
+      createCatalogEditionAction: ({ id }) => [id("catalog_name"), form({ year: "2026" })],
+      updateCatalogEditionAction: ({ id }) => [id("catalog_edition.old"), form({ year: "2019" })],
+      deleteCatalogEditionAction: ids("catalog_edition.old"),
+      getCatalogTreeAction: collection,
+    },
+  },
+  {
+    file: "catalog-import",
+    entries: {
+      previewCatalogImportAction: ({ id }) => [id("collection"), id("collection_area"), "900-901\t1960\tTyped", { spec: 0, year: 1, name: 2 }],
+      commitCatalogImportAction: ({ id }) => [id("collection"), id("collection_area"), "900-901\t1960\tTyped", { spec: 0, year: 1, name: 2 }],
+    },
+  },
+  {
+    file: "certificate-statuses",
+    entries: {
+      getCertificateStatusesAction: collection,
+      createCertificateStatusAction: ({ id }) => [id("collection"), form({ name: TYPED, abbreviation: "ty" })],
+      updateCertificateStatusAction: ({ id }) => [id("certificate_status"), form({ name: TYPED, abbreviation: "ty" })],
+      deleteCertificateStatusAction: ids("certificate_status.unused"),
+      reorderCertificateStatusesAction: ({ id }) => [id("collection"), [id("certificate_status.unused"), id("certificate_status")]],
+    },
+  },
+  {
+    file: "checklists",
+    entries: {
+      getChecklistsForIssueAction: ids("collection", "issue"),
+      getIssueChecklistHeadlinesAction: ids("collection", "issue"),
+      getRunChecklistAction: ids("collection", "checklist"),
+      getAiSetIssuesAction: ({ id }) => [id("collection"), [id("issue")]],
+      getOneStampRunAction: ids("collection", "stamp"),
+      getRunCatalogValuesAction: ({ id }) => [{ subjects: [price(id)], umbrellaIds: [id("stamp.variant")] }],
+      listSpanningChecklistsAction: collection,
+      createChecklistAction: ({ id }) => [id("collection"), id("issue"), TYPED],
+      renameChecklistAction: ({ id }) => [id("checklist"), TYPED],
+      setChecklistKindAction: ({ id }) => [id("checklist"), "specialised"],
+      deleteChecklistAction: ids("checklist.second"),
+      reorderChecklistsAction: ({ id }) => [id("collection"), id("issue"), [id("checklist.second"), id("checklist")]],
+      setChecklistStampsAction: ({ id }) => [id("checklist"), [id("stamp")]],
+      reorderChecklistStampsAction: ({ id }) => [id("checklist"), [id("stamp.second"), id("stamp")]],
+      followIssueOrderAction: ids("checklist"),
+      getSpanningChecklistOverviewAction: collection,
+      getChecklistUsageAction: ids("checklist"),
+      addStampsToSpanningChecklistAction: ({ id }) => [id("checklist.spanning"), [id("stamp.second")]],
+      createSpanningChecklistAction: ({ id }) => [id("collection"), TYPED],
+    },
+  },
+  {
+    file: "conditions",
+    entries: {
+      getStampConditionsAction: collection,
+      createStampConditionAction: ({ id }) => [id("collection"), form({ name: TYPED, abbreviation: "ty" })],
+      updateStampConditionAction: ({ id }) => [id("stamp_condition"), form({ name: TYPED, abbreviation: "ty" })],
+      deleteStampConditionAction: ids("stamp_condition.unused"),
+      reorderStampConditionsAction: ({ id }) => [
+        id("collection"),
+        [id("stamp_condition.unused"), id("stamp_condition.second"), id("stamp_condition")],
+      ],
+      saveConditionExpectationsAction: ({ id }) => [
+        id("collection"),
+        [
+          {
+            id: id("stamp_condition"),
+            expectations: { postmark: "none", onPiece: "no", perfin: "any", gum: "present", hinge: "none" },
+            fromNames: false,
+          },
+        ],
+      ],
+    },
+  },
+  {
+    file: "duplicate-catalog",
+    entries: {
+      checkCatalogDuplicatesAction: ({ id }) => [
+        id("collection"),
+        [{ catalogVendorId: id("catalog_vendor"), number: "10" }],
+        { contextAreaId: id("collection_area"), contextIssueId: id("issue"), stampId: id("stamp.loose") },
+      ],
+      listCollectionCatalogDuplicatesAction: collection,
+      updateDuplicateCatalogModeAction: ({ id }) => [id("collection"), "block"],
+    },
+  },
+  {
+    file: "faults",
+    entries: {
+      listFaultsAction: collection,
+      createFaultAction: ({ id }) => [id("collection"), form({ name: TYPED })],
+      updateFaultAction: ({ id }) => [id("fault"), form({ name: TYPED })],
+      deleteFaultAction: ids("fault.unused"),
+      reorderFaultsAction: ({ id }) => [id("collection"), [id("fault.unused"), id("fault")]],
+    },
+  },
+  {
+    file: "format-factors",
+    entries: {
+      getFormatFactorsAction: collection,
+      getFormatFactorsForScopeAction: ({ id }) => [id("collection"), { kind: "issue", id: id("issue") }],
+      createFormatFactorAction: ({ id }) => [
+        id("collection"),
+        form({ formatId: id("stamp_format"), factor: "2", conditionId: id("stamp_condition"), collectionAreaId: id("collection_area") }),
+      ],
+      updateFormatFactorAction: ({ id }) => [
+        id("stamp_format_factor"),
+        form({ formatId: id("stamp_format"), factor: "2", conditionId: id("stamp_condition"), issueId: id("issue") }),
+      ],
+      deleteFormatFactorAction: ids("stamp_format_factor"),
+    },
+  },
+  { file: "format-pricing", entries: { getStampFormatPricingAction: ids("collection", "stamp") } },
+  {
+    file: "issue-catalog-numbers",
+    entries: {
+      getIssueCatalogNumberGridAction: ids("issue", "checklist"),
+      setIssueStampCatalogNumberAction: ({ id }) => [
+        { issueId: id("issue"), stampId: id("stamp"), catalogVendorId: id("catalog_vendor.second"), number: "77" },
+      ],
+    },
+  },
+  {
+    file: "issues",
+    entries: {
+      getChecklistPriceDetailsAction: ids("collection", "checklist"),
+      getChecklistMarketValueAction: ids("collection", "checklist"),
+      getChecklistEstimatedValueAction: ids("collection", "checklist"),
+      getIssueRangeSuggestionsAction: ids("collection", "issue"),
+      applyIssueRangeSuggestionAction: ({ id }) => [id("collection"), id("issue"), id("catalog_vendor"), "10", "12"],
+      createIssueAction: ({ id }) => [id("collection"), id("collection_area"), form({ name: TYPED, year: "1960" })],
+      updateIssueAction: ({ id }) => [
+        id("collection"),
+        id("issue"),
+        form({ name: TYPED, year: "1950", [`issueCatalogFirst_${id("catalog_vendor")}`]: "10" }),
+      ],
+      deleteIssueAction: ids("collection", "issue.empty"),
+      previewIssueDeletionAction: ids("collection", "issue"),
+      addStampToIssueAction: ({ id }) => [
+        id("collection"),
+        id("issue"),
+        form({
+          name: TYPED,
+          checklistIds: JSON.stringify([id("checklist")]),
+          subtypeId: id("stamp_subtype"),
+          colorId: id("stamp_color"),
+          [`catalogNumber_${id("catalog_vendor")}`]: "15",
+        }),
+      ],
+      removeStampFromIssueAction: ids("collection", "issue", "stamp.second"),
+      reorderIssueStampsAction: ({ id }) => [id("collection"), id("issue"), [id("stamp.second"), id("stamp")]],
+      listIssueReferencedVendorsAction: ids("collection", "issue"),
+      moveIssueToAreaAction: ({ id }) => [id("collection"), id("issue"), form({ targetAreaId: id("collection_area.child") })],
+      moveStampNodeAction: ({ id }) => [id("collection"), id("issue"), id("stamp.second"), form({ targetIssueId: id("issue.second") })],
+      reparentStampNodeAction: ({ id }) => [
+        id("collection"),
+        id("issue"),
+        id("stamp.second"),
+        form({ parentStampId: id("stamp"), umbrellaPrices: "keep" }),
+      ],
+      addStampRangeToIssueAction: ({ id }) => [
+        id("collection"),
+        id("issue"),
+        form({
+          checklistId: id("checklist"),
+          sizePresetId: id("stamp_size_preset"),
+          [`issueCatalogNumbers_${id("catalog_vendor")}`]: "20-21",
+          [`autoCreateVendor_${id("catalog_vendor")}`]: "true",
+        }),
+      ],
+      addVariantRangeAction: ({ id }) => [
+        id("collection"),
+        id("issue"),
+        id("stamp"),
+        form({ catalogVendorId: id("catalog_vendor"), variantNumbers: "x-y", subtypeId: id("stamp_subtype"), variantMode: "list" }),
+      ],
+      getVariantTreeAction: ids("collection", "issue", "stamp", "catalog_vendor"),
+      addVariantTreeAction: ({ id }) => [
+        id("collection"),
+        id("issue"),
+        id("stamp"),
+        { catalogVendorId: id("catalog_vendor"), text: "10x\n10y", kinds: {}, umbrellaPrices: "keep" },
+      ],
+      previewIssueMergeAction: ids("collection", "issue.second", "issue"),
+      mergeIssuesAction: ({ id }) => [id("collection"), id("issue.second"), form({ targetIssueId: id("issue") })],
+    },
+  },
+  {
+    file: "price-observations",
+    entries: {
+      getStampPriceObservationsAction: ids("stamp"),
+      getAuctionHouseTermsAction: ids("collection", "contact"),
+      createPriceObservationAction: ({ id }) => [id("stamp"), observation(id)],
+      updatePriceObservationAction: ({ id }) => [id("price_observation"), { ...observation(id), stampId: id("stamp.second") }],
+      deletePriceObservationAction: ids("price_observation"),
+    },
+  },
+  {
+    file: "stamp-attributes",
+    entries: {
+      getStampAttributeListsAction: collection,
+      getStampAttributeValuesAction: ids("stamp"),
+      createStampAttributeAction: ({ id }) => [id("collection"), "color", form({ name: TYPED })],
+      updateStampAttributeAction: ({ id }) => ["color", id("stamp_color"), form({ name: TYPED })],
+      setStampAttributeColnectValueAction: ({ id }) => ["watermark", id("stamp_watermark"), TYPED],
+      deleteStampAttributeAction: ({ id }) => ["color", id("stamp_color.unused")],
+      reorderStampAttributesAction: ({ id }) => [id("collection"), "color", [id("stamp_color.unused"), id("stamp_color")]],
+    },
+  },
+  {
+    file: "stamp-formats",
+    entries: {
+      getStampFormatsAction: collection,
+      createStampFormatAction: ({ id }) => [id("collection"), form({ name: TYPED, abbreviation: "ty" })],
+      updateStampFormatAction: ({ id }) => [id("stamp_format"), form({ name: TYPED, abbreviation: "ty" })],
+      deleteStampFormatAction: ids("stamp_format.unused"),
+      reorderStampFormatsAction: ({ id }) => [id("collection"), [id("stamp_format.unused"), id("stamp_format")]],
+    },
+  },
+  {
+    file: "stamp-issue-formats",
+    entries: {
+      getStampIssueFormatsAction: collection,
+      createStampIssueFormatAction: ({ id }) => [id("collection"), form({ name: TYPED, abbreviation: "ty" })],
+      updateStampIssueFormatAction: ({ id }) => [id("stamp_issue_format"), form({ name: TYPED, abbreviation: "ty" })],
+      deleteStampIssueFormatAction: ids("stamp_issue_format.unused"),
+      reorderStampIssueFormatsAction: ({ id }) => [
+        id("collection"),
+        [id("stamp_issue_format.unused"), id("stamp_issue_format")],
+      ],
+      setStampIssueFormatColnectValueAction: ({ id }) => [id("stamp_issue_format"), TYPED],
+    },
+  },
+  {
+    file: "stamp-size-presets",
+    entries: {
+      getStampSizePresetsAction: collection,
+      createStampSizePresetAction: ({ id }) => [id("collection"), form({ name: TYPED, widthMm: "20", heightMm: "25" })],
+      updateStampSizePresetAction: ({ id }) => [id("stamp_size_preset"), form({ name: TYPED, widthMm: "20", heightMm: "25" })],
+      deleteStampSizePresetAction: ids("stamp_size_preset"),
+      reorderStampSizePresetsAction: ({ id }) => [
+        id("collection"),
+        [id("stamp_size_preset.second"), id("stamp_size_preset")],
+      ],
+      saveStampSizePresetFromFieldsAction: ({ id }) => [id("collection"), "21", "26"],
+      previewStampSizeApplyAction: ({ id }) => [
+        { kind: "preset", presetId: id("stamp_size_preset.second") },
+        { kind: "stamps", stampIds: [id("stamp.second")] },
+      ],
+      applyStampSizeAction: ({ id }) => [
+        { kind: "typed", collectionId: id("collection"), widthText: "21", heightText: "26" },
+        { kind: "issue", issueId: id("issue") },
+        true,
+      ],
+    },
+  },
+  {
+    file: "stamps",
+    entries: {
+      getQuickCatalogPriceContextAction: ids("stamp", "stamp_condition", "certificate_status", "stamp_format"),
+      quickSetCatalogPricesAction: ({ id }) => [
+        id("stamp"),
+        id("stamp_condition"),
+        id("certificate_status"),
+        [{ catalogNameId: id("catalog_name"), amount: "25" }],
+      ],
+      getBulkQuickCatalogPriceContextAction: ({ id }) => [[price(id)]],
+      quickSetCatalogPricesBulkAction: ({ id }) => [
+        [{ ...price(id), entries: [{ catalogNameId: id("catalog_name"), amount: "25" }] }],
+      ],
+      createStampAction: ({ id }) => [id("collection"), form({ name: TYPED })],
+      createVariantAction: ({ id }) => [id("stamp"), form({ name: TYPED })],
+      updateStampAction: ({ id }) => [id("stamp"), form({ name: TYPED })],
+      updateStampWithCatalogAction: ({ id }) => [
+        id("stamp.second"),
+        form({
+          name: TYPED,
+          checklistIssueId: id("issue"),
+          checklistIds: JSON.stringify([id("checklist.second")]),
+          checklistsIncludeSpecialised: "true",
+          subtypeId: id("stamp_subtype"),
+          colorId: id("stamp_color"),
+          [`catalogNumber_${id("catalog_vendor")}`]: "11",
+          [`catalogPrice_${id("catalog_edition")}_${id("stamp_condition")}`]: "31",
+          [`catalogCurrency_${id("catalog_edition")}`]: "EUR",
+        }),
+      ],
+      getStampTranslationsAction: ids("stamp"),
+      listStampPhotosAction: ids("stamp"),
+      promoteCopyPhotoAction: ({ id }) => [id("photo"), "front", null],
+      deleteStampAction: ({ id }) => [id("stamp.unused"), "cascade"],
+      getStampChildCountAction: ids("stamp"),
+      setVariantsColnectAsParentAction: ({ id }) => [id("stamp"), true],
+      setStampColnectAsParentAction: ({ id }) => [id("stamp.variant"), true],
+      getStampSubtypeAssignmentAction: ids("stamp.variant"),
+      upsertStampCatalogNumberAction: ({ id }) => [id("stamp"), id("catalog_vendor.second"), form({ number: "88" })],
+      deleteStampCatalogNumberAction: ids("stamp", "catalog_vendor"),
+      getStampMainTypeOptionAction: ids("stamp"),
+      getStampCatalogPricesAction: ids("stamp"),
+      getStampPriceDetailsAction: ids("stamp"),
+      getStampMarketValueAction: ids("stamp"),
+      getStampEstimatedValueAction: ids("stamp"),
+      getStampPurchaseCostsAction: ids("stamp"),
+      getStampSelectionSubtreesAction: ({ id }) => [id("collection"), [id("stamp")]],
+      getStampEditContextAction: ids("stamp"),
+    },
+  },
+  {
+    file: "subtypes",
+    entries: {
+      getStampSubtypesAction: collection,
+      createStampSubtypeAction: ({ id }) => [id("collection"), form({ name: TYPED, actsAsVariant: "true" })],
+      updateStampSubtypeAction: ({ id }) => [id("stamp_subtype"), form({ name: TYPED })],
+      setSubtypeActsAsVariantAction: ({ id }) => [id("stamp_subtype.unused"), true],
+      setDefaultSubtypeAction: ids("stamp_subtype.unused"),
+      deleteStampSubtypeAction: ids("stamp_subtype.unused"),
+      reorderStampSubtypesAction: ({ id }) => [id("collection"), [id("stamp_subtype.unused"), id("stamp_subtype")]],
+    },
+  },
+  {
+    file: "tags",
+    entries: {
+      getTagsAction: collection,
+      listTagsAction: collection,
+      getTagUsageAction: ids("tag"),
+      createTagAction: ({ id }) => [id("collection"), form({ name: TYPED })],
+      updateTagAction: ({ id }) => [id("tag"), form({ name: TYPED })],
+      deleteTagAction: ids("tag"),
+      getStampTagsAction: ids("stamp"),
+    },
+  },
+  {
+    file: "translations",
+    entries: {
+      saveEntityTranslationAction: ({ id }) => [
+        id("collection"),
+        { entityType: "issue", entityId: id("issue"), entityField: "name", language: "pl", value: TYPED },
+      ],
+      suggestTranslationsAction: ({ id }) => [id("collection"), [{ id: id("issue"), kind: "issue", text: TYPED, languages: ["pl"] }]],
+    },
+  },
+  {
+    file: "variant-prices",
+    entries: {
+      getVariantPriceGridAction: ({ id }) => [{ kind: "issue", issueId: id("issue"), checklistId: id("checklist") }],
+      setVariantCatalogPriceAction: ({ id }) => [
+        { ...price(id), catalogEditionId: id("catalog_edition"), formatId: id("stamp_format"), amount: 5 },
+      ],
+      listUnpricedVariantTreesAction: collection,
+    },
+  },
+];

@@ -1,5 +1,5 @@
 // What an entry of the isolation lists looks like (#3461). Pure: the unit suite reads the lists to
-// say that every route, operation, page and shared link is in one.
+// say that every route, action, operation, page and shared link is in one.
 
 /**
  * What a call is made of. **Every id a call carries is asked for here**, which is what lets one
@@ -28,6 +28,17 @@ export interface CallNotes {
   readonly refusesOwn?: string;
   /** Why the call with the caller's own ids neither writes a row nor answers with one's text. */
   readonly saysNothing?: string;
+}
+
+export interface ActionEntry extends CallNotes {
+  readonly args: (ask: Ask) => readonly unknown[];
+}
+
+/** The actions of one file of `src/app/actions`, by name; and those open on purpose, with the reason. */
+export interface ActionList {
+  readonly file: string;
+  readonly entries: Readonly<Record<string, ActionEntry | ActionEntry["args"]>>;
+  readonly open?: Readonly<Record<string, string>>;
 }
 
 export interface RouteCall extends CallNotes {

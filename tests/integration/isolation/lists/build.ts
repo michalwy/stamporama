@@ -1,6 +1,16 @@
 // Small words the lists are written in (#3461). Pure, like the lists.
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import type { Ask } from "./types";
+
+/** Arguments that are ids and nothing else: `ids("collection", "sale")`. */
+export const ids =
+  (...rows: readonly string[]) =>
+  ({ id }: Ask): readonly unknown[] =>
+    rows.map((row) => id(row));
+
+/** The collection's id alone, which is what most settings lists are asked with. */
+export const collection = ids("collection");
 
 /** A form as a dialog sends one. */
 export function form(fields: Readonly<Record<string, string | Blob | readonly string[]>>): FormData {
