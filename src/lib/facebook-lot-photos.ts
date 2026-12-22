@@ -559,12 +559,9 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
       ).map((run) => run.offerId)
     );
     return together(
-      rows.flatMap((row) =>
-        // Every row has its collection (a trigger writes it); the column is only nullable until a later release.
-        row.collectionId && !onTheirWay.has(row.offerId)
-          ? [{ collectionId: row.collectionId, asked: false, jobs: 1, since: row.queuedAt }]
-          : []
-      )
+      rows
+        .filter((row) => !onTheirWay.has(row.offerId))
+        .map((row) => ({ collectionId: row.collectionId, asked: false, jobs: 1, since: row.queuedAt }))
     );
   },
   take: (tx, collectionId) => takeNextFacebookLotPhoto(tx, collectionId),
@@ -575,7 +572,7 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
       where: { status: "running", collectionId },
       select: { offerId: true, collectionId: true },
     });
-    return rows.flatMap((row) => (row.collectionId ? [{ job: row.offerId, collectionId: row.collectionId }] : []));
+    return rows.map((row) => ({ job: row.offerId, collectionId: row.collectionId }));
   },
   /** In its old place. Drawing one replaces it whole, so doing it again is always safe. */
   async putBack(tx, offerId) {

@@ -729,7 +729,7 @@ model OfferSpecificationShareToken {
   lastUsedAt  DateTime?
   // The offer's collection (#3468), written by a trigger and by nothing else: the link is found by its
   // hash, before anybody knows which collection to act for, and this is what says it.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
 
@@ -789,7 +789,7 @@ model OfferPhotoGeneration {
   finishedAt DateTime?
   /** The offer's collection (#3468), written by a trigger and by nothing else: the worker finds the next
    * run across every collection, and this says which one to do it for. */
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
 
@@ -941,9 +941,9 @@ model OfferSet {
   // buyer sees as "the second lot" and what the photo plan (#309) renders as image groups, so the
   // order is canonical and persisted rather than incidental creation order. New sets append.
   sortOrder Int @default(0)
-  // The offer's collection (#3468), written by a trigger and by nothing else, for the policy that keeps
-  // the row to one collection (ADR-0095).
-  collectionId String?
+  // The offer's collection (#3468), written by a trigger and by nothing else, which the policy that keeps
+  // the row to one collection compares (#3549, ADR-0095).
+  collectionId String @default(dbgenerated())
 
   offer     Offer          @relation(fields: [offerId], references: [id], onDelete: Cascade)
   items     OfferSetItem[]
@@ -969,7 +969,7 @@ model OfferSetItem {
   // reset action clears the whole set back to null. A copy added to a hand-ordered set appends.
   sortOrder  Int?
   // The offer's collection (#3468), as on `OfferSet`.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   offerSet OfferSet @relation(fields: [offerSetId], references: [id], onDelete: Cascade)
   item     Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)

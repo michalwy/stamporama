@@ -6,29 +6,32 @@ import { Client } from "pg";
 import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
 import { rolledBack } from "./isolation/policies";
 
-// Twenty-two child tables have the collection of their parent in a column of their own (ADR-0095). Eleven,
-// because a policy that looks it up through the parent makes a long list slow (decision 1): eight since
-// `20261222091000_collection_of_stamp_and_issue_rows` (#3464) and three of a copy's since
-// `20261222111000_collection_of_copy_rows` (#3466). Since the migration of #3521 (`POLICIES`) their
-// policies compare that column and nothing else, and a row with an empty one would be lost from sight.
-// Four of an offer's since `20261222131000_collection_of_offer_rows` (#3468): two because the row is found
-// before anybody knows which collection to act for, and says it (decisions 3 and 5), and the sets and
-// their copies for the lists again. Three of a sale's since `20261222141000_collection_of_sale_rows`
-// (#3469): its link for the first reason, its lines and their copies for the second. Three more since
-// `20261222161000_collection_of_lot_and_trade_link_rows` (#3470): the link of a trade for the first, followed
-// lots and their lines for the second. And the photo of a Facebook lot for the first, a queue again, since
-// `20261222181000_collection_of_lot_photo_rows` (#3472). So the column has to be right in every row: those that were there,
-// those the previous release writes without knowing of it, and those written as the role the policies bind.
+// Twenty-two child tables have the collection of their parent in a column of their own (ADR-0095), for one
+// of two reasons. A policy that looks it up through the parent makes a long list slow (decision 1), or the
+// row is found before anybody knows which collection to act for, and says it (decisions 3 and 5).
+//
+// - Of a stamp and an issue eight, since `20261222091000_collection_of_stamp_and_issue_rows` (#3464), and of
+//   a copy three, since `20261222111000_collection_of_copy_rows` (#3466): all for the first reason.
+// - Of an offer four, since `20261222131000_collection_of_offer_rows` (#3468): the queue of its photos and the
+//   link to its specification for the second, its sets and their copies for the first. And the photo of a
+//   Facebook lot, a queue again, since `20261222181000_collection_of_lot_photo_rows` (#3472).
+// - Of a sale three, since `20261222141000_collection_of_sale_rows` (#3469): its link for the second, its lines
+//   and their copies for the first.
+// - Of a trade its link, and followed lots with their lines, since
+//   `20261222161000_collection_of_lot_and_trade_link_rows` (#3470).
+//
+// Their policies compare that column and nothing else since the migrations in `TURNS` (#3521, #3549), so a
+// row with an empty one would be lost from sight. The column has to be right in every row: those that were
+// there, those the previous release writes without knowing of it, and those written as the role the policies
+// bind.
 //
 // `prisma migrate deploy` runs a migration on a fresh database, where there is nothing to fill. So the
 // test makes a database of its own as it was before the first of them, with two collections in it, and
-// then runs the migrations' own bytes. Before the last of them it empties the column of one collection's
-// rows, which nothing in the app can do. The suite's database is never touched.
+// then runs the migrations' own bytes. Before each that turns the policies it empties the column of one
+// collection's rows, which nothing in the app can do. The suite's database is never touched.
 
 const MIGRATIONS = path.join(process.cwd(), "prisma", "migrations");
 const FIRST = "20261222091000_collection_of_stamp_and_issue_rows";
-const POLICIES = "20261222125000_child_rows_kept_by_their_own_collection";
-const LAST = "20261222181000_collection_of_lot_photo_rows";
 const migrationSql = (name: string) => readFileSync(path.join(MIGRATIONS, name, "migration.sql"), "utf8");
 
 type Parent = "stamp" | "issue" | "item" | "offer" | "offer_set" | "sale" | "sale_line" | "trade" | "auction_sale" | "auction_lot";
@@ -59,10 +62,16 @@ const TABLES: readonly (readonly [table: string, parent: Parent, insert: (parent
   ["auction_lot_line", "auction_lot", (p, c) => `(id, "auctionLotId", "stampId") values ('new', '${p}', '${c}-stamp2')`],
 ];
 
-/** The tables whose policies compare the column; an offer's five, a sale's three, a trade's link, and followed
- *  lots and their lines go through the parent. */
-const THROUGH_THE_PARENT: readonly Parent[] = ["offer", "offer_set", "sale", "sale_line", "trade", "auction_sale", "auction_lot"];
-const BY_THE_COLUMN = TABLES.filter(([, parent]) => !THROUGH_THE_PARENT.includes(parent));
+/** The migrations that turned the policies to the column, and the parents of the tables each did it for. */
+const TURNS: readonly (readonly [migration: string, parents: readonly Parent[]])[] = [
+  ["20261222125000_child_rows_kept_by_their_own_collection", ["stamp", "issue", "item"]],
+  [
+    "20261223010000_offer_sale_and_auction_rows_kept_by_their_own_collection",
+    ["offer", "offer_set", "sale", "sale_line", "trade", "auction_sale", "auction_lot"],
+  ],
+];
+const LAST = TURNS.at(-1)![0];
+const TABLE_NAMES = TABLES.map(([table]) => table);
 
 /** A collection with a row in each of the tables, written with the columns there were before. */
 const collection = (c: string) => `
@@ -105,13 +114,14 @@ const collection = (c: string) => `
   insert into auction_lot (id, "auctionSaleId", "auctionLotNo", "endsAt") values ('${c}-auction_lot', '${c}-auction_sale', 1, now()), ('${c}-auction_lot2', '${c}-auction_sale2', 2, now());
   insert into auction_lot_line (id, "auctionLotId", "stampId") values ('${c}-line', '${c}-auction_lot', '${c}-stamp');`;
 
-describe("the collection of a child row (#3464, #3466, #3468, #3469, #3470, #3472, #3521)", () => {
+describe("the collection of a child row (#3464, #3466, #3468, #3469, #3470, #3472, #3521, #3549)", () => {
   const name = `child_rows_${process.pid}_${Date.now()}`;
   let server: Client;
   let client: Client;
   let role: RestrictedRole;
   let asBefore: Record<string, unknown[]>;
-  let onceFilled: Awaited<ReturnType<typeof collections>>;
+  /** Whose each row was once the column was there, before its policy turned to it. */
+  const onceFilled: Awaited<ReturnType<typeof collections>> = {};
   /** How many rows of each table had an empty column when the policies turned to it. */
   const emptied: Record<string, number> = {};
 
@@ -153,14 +163,19 @@ describe("the collection of a child row (#3464, #3466, #3468, #3469, #3470, #347
     for (const migration of migrations.filter((dir) => dir < FIRST)) await client.query(migrationSql(migration));
     for (const c of ["own", "other"]) await client.query(collection(c));
     asBefore = await rows();
-    for (const migration of migrations.filter((dir) => dir >= FIRST && dir < POLICIES)) await client.query(migrationSql(migration));
-    onceFilled = await collections(BY_THE_COLUMN);
-    await client.query("set session_replication_role = replica");
-    for (const [table] of BY_THE_COLUMN) {
-      emptied[table] = (await client.query(`update "${table}" set "collectionId" = null where "collectionId" = 'own'`)).rowCount ?? 0;
+    for (const migration of migrations.filter((dir) => dir >= FIRST)) {
+      const turn = TURNS.find(([name]) => name === migration);
+      if (turn) {
+        const turned = TABLES.filter(([, parent]) => turn[1].includes(parent));
+        Object.assign(onceFilled, await collections(turned));
+        await client.query("set session_replication_role = replica");
+        for (const [table] of turned) {
+          emptied[table] = (await client.query(`update "${table}" set "collectionId" = null where "collectionId" = 'own'`)).rowCount ?? 0;
+        }
+        await client.query("reset session_replication_role");
+      }
+      await client.query(migrationSql(migration));
     }
-    await client.query("reset session_replication_role");
-    for (const migration of migrations.filter((dir) => dir >= POLICIES)) await client.query(migrationSql(migration));
     role = await createRestrictedRole(client, url.toString());
   });
   after(async () => {
@@ -172,15 +187,16 @@ describe("the collection of a child row (#3464, #3466, #3468, #3469, #3470, #347
 
   it("writes the parent's collection into every row there is, and changes nothing else", async () => {
     assert.deepEqual(await rows(), asBefore);
+    assert.deepEqual(Object.keys(onceFilled).sort(), [...TABLE_NAMES].sort());
     assertEachItsParents(onceFilled);
   });
 
   it("fills what is empty before a policy relies on it, and lets no row be empty from then on", async () => {
-    for (const [table] of BY_THE_COLUMN) assert.ok(emptied[table] > 0, `${table} had an empty row`);
+    for (const table of TABLE_NAMES) assert.ok(emptied[table] > 0, `${table} had an empty row`);
     assertEachItsParents(await collections());
     const { rows: nullable } = await client.query(
       `select table_name from information_schema.columns where column_name = 'collectionId' and is_nullable = 'YES' and table_name = any($1)`,
-      [BY_THE_COLUMN.map(([table]) => table)]
+      [TABLE_NAMES]
     );
     assert.deepEqual(nullable, []);
   });
@@ -200,9 +216,9 @@ describe("the collection of a child row (#3464, #3466, #3468, #3469, #3470, #347
     });
     const { rows: policies } = await client.query(
       `select tablename, qual, with_check from pg_policies where policyname = 'collection_scope' and tablename = any($1)`,
-      [BY_THE_COLUMN.map(([table]) => table)]
+      [TABLE_NAMES]
     );
-    assert.equal(policies.length, BY_THE_COLUMN.length);
+    assert.equal(policies.length, TABLE_NAMES.length);
     for (const { tablename, qual, with_check } of policies) {
       assert.equal(qual, `("collectionId" = current_setting('stamporama.collection_id'::text, true))`, tablename);
       assert.equal(with_check, qual, tablename);

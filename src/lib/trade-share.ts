@@ -328,7 +328,7 @@ export async function verifyTradeShareToken(
     where: { tokenHash: hash },
     select: { id: true, tokenHash: true, showValues: true, expiresAt: true, tradeId: true, collectionId: true },
   });
-  if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
+  if (!row || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
   const { collectionId, tradeId } = row;
 
   const answer = await unlessClosed(() => collectionDb(collectionId).$transaction(async (tx) => {
