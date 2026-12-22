@@ -155,7 +155,7 @@ export function SellCopiesDialog({
 
   async function addTo(saleId: string, setPrice: string, newSale: boolean): Promise<string | null> {
     const { addSaleCopySetAction } = await import("@/app/actions/sales");
-    const result = await addSaleCopySetAction(saleId, { itemIds, price: setPrice });
+    const result = await addSaleCopySetAction(collectionId, saleId, { itemIds, price: setPrice });
     invalidateSales(collectionId);
     if (result.status !== "success") return result.message;
     onSold();

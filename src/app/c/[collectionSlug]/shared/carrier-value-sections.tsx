@@ -434,7 +434,7 @@ function PieceValuationFields({
               if (!isFranking(next)) return;
               void save(async () => {
                 const { setCopyFrankingAction } = await import("@/app/actions/items");
-                return setCopyFrankingAction(itemId, next);
+                return setCopyFrankingAction(collectionId, itemId, next);
               });
             }}
             style={SELECT}
@@ -458,7 +458,7 @@ function PieceValuationFields({
             const method = isValuationMethod(next) ? next : null;
             void save(async () => {
               const { setCopyValuationMethodAction } = await import("@/app/actions/items");
-              return setCopyValuationMethodAction(itemId, method);
+              return setCopyValuationMethodAction(collectionId, itemId, method);
             });
           }}
           style={SELECT}

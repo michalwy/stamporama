@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { changeServiceSupplies } from "./service-supplies";
 import { canExpressInBase, computeSupplyBatchCost, purchaseCostsOf } from "./purchase-allocation";
 import { settleSupplies } from "./supply-settlement";
@@ -147,40 +148,40 @@ function quantityOf(input: SaleSupplyLineInput): number {
   return input.quantity;
 }
 
-/** The sale a line is written onto, proved to be the caller's; returns its collection. */
-async function assertSale(ownerId: string, saleId: string): Promise<string> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
-    select: { collectionId: true, status: true, collection: { select: { ownerId: true } } },
+/** The sale a line is written onto, proved to be the caller's. */
+async function assertSale(ownerId: string, collectionId: string, saleId: string): Promise<void> {
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
+    select: { status: true, collection: { select: { ownerId: true } } },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
   // A cancelled sale's supplies went back to stock (#2500); it takes none again.
   if (isSaleCancelled(sale.status)) throw new Error("This sale is cancelled and cannot be changed.");
-  return sale.collectionId;
 }
 
 /** The line this call is about, proved to be the caller's. */
 async function assertLine(
   ownerId: string,
+  collectionId: string,
   lineId: string
-): Promise<{ collectionId: string; supplyId: string }> {
-  const line = await prisma.saleSupplyLine.findUnique({
-    where: { id: lineId },
+): Promise<{ supplyId: string }> {
+  const line = await collectionDb(collectionId).saleSupplyLine.findUnique({
+    where: { id: lineId, sale: { collectionId } },
     select: {
       supplyId: true,
-      sale: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
+      sale: { select: { collection: { select: { ownerId: true } } } },
     },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
     throw new Error("Supply line not found or access denied.");
   }
-  return { collectionId: line.sale.collectionId, supplyId: line.supplyId };
+  return { supplyId: line.supplyId };
 }
 
 async function assertSupplyInCollection(collectionId: string, supplyId: string): Promise<void> {
-  const supply = await prisma.packingSupply.findFirst({
+  const supply = await collectionDb(collectionId).packingSupply.findFirst({
     where: { id: supplyId, collectionId },
     select: { id: true },
   });
@@ -217,13 +218,14 @@ async function assertCovered(tx: DbTransaction, lineId: string, shortBefore: num
  * them (#2229). Returns its id. */
 export async function createSaleSupplyLine(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   input: SaleSupplyLineInput
 ): Promise<string> {
-  const collectionId = await assertSale(ownerId, saleId);
+  await assertSale(ownerId, collectionId, saleId);
   await assertSupplyInCollection(collectionId, input.supplyId);
   const quantity = quantityOf(input);
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const created = await tx.saleSupplyLine.create({
       data: { saleId, supplyId: input.supplyId, quantity },
       select: { id: true },
@@ -239,13 +241,14 @@ export async function createSaleSupplyLine(
  * unit and takes the new one's. */
 export async function updateSaleSupplyLine(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   input: SaleSupplyLineInput
 ): Promise<void> {
-  const { collectionId, supplyId: before } = await assertLine(ownerId, lineId);
+  const { supplyId: before } = await assertLine(ownerId, collectionId, lineId);
   await assertSupplyInCollection(collectionId, input.supplyId);
   const quantity = quantityOf(input);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const shortBefore = before === input.supplyId ? (await shortOf(tx, lineId)).short : 0;
     if (before !== input.supplyId) await tx.saleSupplyUse.deleteMany({ where: { lineId } });
     await tx.saleSupplyLine.update({
@@ -259,9 +262,13 @@ export async function updateSaleSupplyLine(
 
 /** Remove a line: its units go back to the batches they came from, at the costs they were taken at,
  * and cover any other sale still short of them. */
-export async function deleteSaleSupplyLine(ownerId: string, lineId: string): Promise<void> {
-  const { supplyId } = await assertLine(ownerId, lineId);
-  await prisma.$transaction(async (tx) => {
+export async function deleteSaleSupplyLine(
+  ownerId: string,
+  collectionId: string,
+  lineId: string
+): Promise<void> {
+  const { supplyId } = await assertLine(ownerId, collectionId, lineId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.saleSupplyLine.delete({ where: { id: lineId } });
     await settleSupplies(tx, [supplyId]);
   });

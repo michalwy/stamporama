@@ -63,7 +63,7 @@ export default async function CopyDetailPage({ params }: CopyDetailPageProps) {
   const [areas, locations, sale, families, locationMoves, photosReducedAt, certificate] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     getLocations(session.user.id, collection.id),
-    getItemSaleRecord(session.user.id, itemId),
+    getItemSaleRecord(session.user.id, collection.id, itemId),
     // The families whose other copies the copy's page lists (#2090, #2282): the umbrella and its
     // variants, for each stamp the copy is of.
     loadStampFamilies(collection.id, otherCopiesStamps),

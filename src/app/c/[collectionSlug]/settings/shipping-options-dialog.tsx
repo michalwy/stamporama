@@ -120,7 +120,7 @@ export function ShippingOptionsDialog({
   const [serviceId, setServiceId] = useState("");
 
   async function reload() {
-    const rows = await getShippingOptionsAction(platformId);
+    const rows = await getShippingOptionsAction(collectionId, platformId);
     setOptions(rows);
     onCountChange?.(rows.length);
     return rows;
@@ -128,7 +128,7 @@ export function ShippingOptionsDialog({
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getShippingOptionsAction(platformId), getCarriersAction(collectionId)])
+    Promise.all([getShippingOptionsAction(collectionId, platformId), getCarriersAction(collectionId)])
       .then(([rows, carrierRows]) => {
         if (cancelled) return;
         setOptions(rows);
@@ -187,7 +187,7 @@ export function ShippingOptionsDialog({
 
   function confirmDelete(id: string) {
     startTransition(async () => {
-      const result = await deleteShippingOptionAction(id);
+      const result = await deleteShippingOptionAction(collectionId, id);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -263,7 +263,7 @@ export function ShippingOptionsDialog({
                       <IconButton
                         label="Save"
                         disabled={isPending}
-                        onClick={() => submit((fd) => updateShippingOptionAction(o.id, fd))}
+                        onClick={() => submit((fd) => updateShippingOptionAction(collectionId, o.id, fd))}
                       >
                         <Icon name="check" size="sm" />
                       </IconButton>

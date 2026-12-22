@@ -108,7 +108,7 @@ describe("A summary of a group's lots (#2326)", () => {
     const contactId = (await prisma.contact.create({ data: { collectionId, name: "Jan Kowalski" } })).id;
     const { proposalId } = await createProposal(userId, collectionId, contactId);
     const lots = [await offer(directId, "10.00", "4.00"), await offer(directId, "20.00", "4.00"), await offer(directId, "30.00", null)];
-    await addProposalLots(userId, proposalId, lots);
+    await addProposalLots(userId, collectionId, proposalId, lots);
 
     const preparing = await getLotGroupSummary(userId, collectionId, { kind: "proposal", id: proposalId });
     assert.equal(preparing.baseCurrency, "EUR");
@@ -137,8 +137,8 @@ describe("A summary of a group's lots (#2326)", () => {
     }
 
     // Sent, then sold: two lots taken — one haggled down — and the third withdrawn, so left out.
-    await moveProposal(userId, proposalId, "send");
-    await convertProposalToSale(userId, proposalId, {
+    await moveProposal(userId, collectionId, proposalId, "send");
+    await convertProposalToSale(userId, collectionId, proposalId, {
       lots: [
         { offerId: lots[0]!, price: "10.00" },
         { offerId: lots[1]!, price: "15.00" },

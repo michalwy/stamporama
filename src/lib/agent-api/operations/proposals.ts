@@ -167,7 +167,7 @@ async function refusingDomainGuards<T>(run: () => Promise<T>): Promise<T> {
  *  language it cannot be read in refused with the reason. Nothing is saved on the contact. */
 async function loadProposalMessage(context: OperationContext, proposalId: string, language?: string) {
   try {
-    return await readProposalMessage(context.ownerId, proposalId, context.collectionId, language);
+    return await readProposalMessage(context.ownerId, context.collectionId, proposalId, language);
   } catch (error) {
     if (error instanceof ProposalMessageLanguageError) throw invalidRequest(error.message);
     throw error;
@@ -177,7 +177,7 @@ async function loadProposalMessage(context: OperationContext, proposalId: string
 /** The proposal in `get_proposal`'s shape, read fresh — every write answers with what it left. */
 async function loadProposal(context: OperationContext, proposalId: string, language?: string): Promise<AgentProposal> {
   const [screen, header, message] = await Promise.all([
-    getProposalScreen(context.ownerId, proposalId),
+    getProposalScreen(context.ownerId, context.collectionId, proposalId),
     loadCollectionHeader(context),
     loadProposalMessage(context, proposalId, language),
   ]);
@@ -217,7 +217,7 @@ function lotNumbered(lots: readonly ProposalLotFacts[], lotNo: number, proposalN
 }
 
 async function proposalLots(context: OperationContext, proposalId: string): Promise<readonly ProposalLotFacts[]> {
-  const screen = await getProposalScreen(context.ownerId, proposalId);
+  const screen = await getProposalScreen(context.ownerId, context.collectionId, proposalId);
   return screen?.lots ?? [];
 }
 
@@ -388,7 +388,7 @@ export async function readProposalSaleOptions(
   params: ParsedParams
 ): Promise<AgentProposalSaleOptions> {
   const proposal = await resolveProposal(context, requiredString(params, "proposal"));
-  return proposalSaleOptions(await getProposalSaleOptions(context.ownerId, proposal.id));
+  return proposalSaleOptions(await getProposalSaleOptions(context.ownerId, context.collectionId, proposal.id));
 }
 
 export const getProposalSaleOptionsOperation: Operation = {
@@ -441,7 +441,7 @@ export const createProposalOperation: Operation = {
 export async function startProposalFromPost(context: OperationContext, params: ParsedParams): Promise<AgentProposal> {
   const post = await resolveFacebookPost(context, requiredString(params, "post"));
   const contactId = await resolveContactParam(context, requiredString(params, "contact"), "contact");
-  const { proposalId } = await refusingDomainGuards(() => createProposalFromPost(context.ownerId, post.id, contactId));
+  const { proposalId } = await refusingDomainGuards(() => createProposalFromPost(context.ownerId, context.collectionId, post.id, contactId));
   return loadProposal(context, proposalId);
 }
 
@@ -493,7 +493,7 @@ export async function addLots(context: OperationContext, params: ParsedParams): 
     }
     offerIds.push(offer.id);
   }
-  await refusingDomainGuards(() => addProposalLots(context.ownerId, proposal.id, offerIds));
+  await refusingDomainGuards(() => addProposalLots(context.ownerId, context.collectionId, proposal.id, offerIds));
   return loadProposal(context, proposal.id);
 }
 
@@ -545,7 +545,7 @@ export async function makeLots(context: OperationContext, params: ParsedParams):
     );
   }
   const packing = requiredString(params, "packing") as ProposalLotPacking;
-  const result = await refusingDomainGuards(() => makeProposalLots(context.ownerId, proposal.id, copyIds, packing));
+  const result = await refusingDomainGuards(() => makeProposalLots(context.ownerId, context.collectionId, proposal.id, copyIds, packing));
   return { made: result.lots, unpriced: result.unpriced, proposal: await loadProposal(context, proposal.id) };
 }
 
@@ -596,7 +596,7 @@ const LOT_PARAMETER: ParameterSpec = {
 export async function removeLot(context: OperationContext, params: ParsedParams): Promise<AgentProposal> {
   const proposal = await resolveProposal(context, requiredString(params, "proposal"));
   const lot = lotNumbered(await proposalLots(context, proposal.id), parseLotNo(requiredString(params, "lot"), "lot"), proposal.proposalNo);
-  await refusingDomainGuards(() => removeProposalLot(context.ownerId, proposal.id, lot.offerId));
+  await refusingDomainGuards(() => removeProposalLot(context.ownerId, context.collectionId, proposal.id, lot.offerId));
   return loadProposal(context, proposal.id);
 }
 
@@ -705,7 +705,7 @@ export async function convertToSale(context: OperationContext, params: ParsedPar
   }
 
   const result = await refusingDomainGuards(() =>
-    convertProposalToSaleThroughApi(context.ownerId, proposal.id, { lots: sold, target })
+    convertProposalToSaleThroughApi(context.ownerId, context.collectionId, proposal.id, { lots: sold, target })
   );
   const [proposalAfter, sale] = await Promise.all([
     loadProposal(context, proposal.id),
@@ -751,7 +751,7 @@ export const convertProposalToSaleOperation: Operation = {
 
 export async function previewProposalDelete(context: OperationContext, params: ParsedParams): Promise<AgentProposalDeletion> {
   const proposal = await resolveProposal(context, requiredString(params, "proposal"));
-  return proposalDeletionRecord(proposal.id, await readProposalDeletion(context.ownerId, proposal.id));
+  return proposalDeletionRecord(proposal.id, await readProposalDeletion(context.ownerId, context.collectionId, proposal.id));
 }
 
 export const previewProposalDeleteOperation: Operation = {
@@ -786,8 +786,8 @@ export interface AgentProposalDeleted {
 export async function deleteProposalFromParams(context: OperationContext, params: ParsedParams): Promise<AgentProposalDeleted> {
   const proposal = await resolveProposal(context, requiredString(params, "proposal"));
   // Read for the names the answer carries; the refusal and the counts are the write's own.
-  const before = await readProposalDeletion(context.ownerId, proposal.id);
-  const done = await refusingDomainGuards(() => deleteProposal(context.ownerId, proposal.id));
+  const before = await readProposalDeletion(context.ownerId, context.collectionId, proposal.id);
+  const done = await refusingDomainGuards(() => deleteProposal(context.ownerId, context.collectionId, proposal.id));
   return {
     deleted: {
       id: proposal.id,

@@ -237,7 +237,7 @@ describe("a Facebook post made into a proposal through the agent API (#2608)", (
     );
     assert.ok(byLot.every((row, i) => row.facebookPostId === postId && row.facebookLotNo === i + 1));
 
-    const screen = await getProposalScreen(userId, proposal.id);
+    const screen = await getProposalScreen(userId, collectionId, proposal.id);
     assert.equal(screen?.status, "sold");
     const postAfter = await ok<AgentFacebookPost>(token, "GET", `/facebook-posts/${postNo}`);
     assert.equal(postAfter.lots.filter((lot) => lot.state === "ready").length, 10);

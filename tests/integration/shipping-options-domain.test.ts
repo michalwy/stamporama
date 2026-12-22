@@ -89,12 +89,12 @@ describe("shipping options list", () => {
       serviceId: null,
     });
 
-    const options = await getShippingOptions(userId, platformId);
+    const options = await getShippingOptions(userId, collectionId, platformId);
     assert.deepEqual(
       options.map((o) => `${o.name} ${o.price} ${o.currency}`),
       ["Courier 25.00 PLN", "Registered letter 12.00 PLN"]
     );
-    const others = await getShippingOptions(userId, otherPlatformId);
+    const others = await getShippingOptions(userId, collectionId, otherPlatformId);
     assert.deepEqual(others.map((m) => m.name), ["Priority"]);
   });
 
@@ -145,20 +145,20 @@ describe("shipping options list", () => {
   });
 
   it("edits and deletes an unused option", async () => {
-    const [courier] = await getShippingOptions(userId, platformId);
-    await updateShippingOption(userId, courier.id, {
+    const [courier] = await getShippingOptions(userId, collectionId, platformId);
+    await updateShippingOption(userId, collectionId, courier.id, {
       name: "Courier (DPD)",
       price: "27.50",
       currency: "PLN",
       serviceId: null,
     });
-    const renamed = (await getShippingOptions(userId, platformId)).find((m) => m.id === courier.id);
+    const renamed = (await getShippingOptions(userId, collectionId, platformId)).find((m) => m.id === courier.id);
     assert.equal(renamed?.name, "Courier (DPD)");
     assert.equal(renamed?.price, "27.50");
 
-    await deleteShippingOption(userId, courier.id);
+    await deleteShippingOption(userId, collectionId, courier.id);
     assert.equal(
-      (await getShippingOptions(userId, platformId)).some((m) => m.id === courier.id),
+      (await getShippingOptions(userId, collectionId, platformId)).some((m) => m.id === courier.id),
       false
     );
   });
@@ -194,7 +194,7 @@ describe("a sale's shipping option", () => {
       currency: "PLN",
       serviceId: null,
     });
-    optionId = (await getShippingOptions(userId, platformId))[0].id;
+    optionId = (await getShippingOptions(userId, collectionId, platformId))[0].id;
   });
 
   after(async () => {
@@ -224,7 +224,7 @@ describe("a sale's shipping option", () => {
 
   it("stores the link and the name together at creation", async () => {
     saleId = await newSale();
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.shippingOptionId, optionId);
     assert.equal(detail?.shippingOptionName, "Registered letter");
     assert.equal(detail?.shippingCost, "12.00");
@@ -232,55 +232,55 @@ describe("a sale's shipping option", () => {
   });
 
   it("takes the name from the option, never from the caller", async () => {
-    await updateSaleShipping(userId, saleId, {
+    await updateSaleShipping(userId, collectionId, saleId, {
       optionId,
       optionName: "Something else entirely",
       cost: "12.00",
       currency: "PLN",
     });
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.shippingOptionName, "Registered letter");
   });
 
   it("keeps the snapshot when the option is renamed", async () => {
-    await updateShippingOption(userId, optionId, {
+    await updateShippingOption(userId, collectionId, optionId, {
       name: "Registered letter (priority)",
       price: "14.00",
       currency: "PLN",
       serviceId: null,
     });
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.shippingOptionName, "Registered letter");
     assert.equal(detail?.shippingCost, "12.00");
   });
 
   it("refuses to delete an option a sale points at", async () => {
     await assert.rejects(
-      () => deleteShippingOption(userId, optionId),
+      () => deleteShippingOption(userId, collectionId, optionId),
       (e: unknown) => e instanceof ShippingOptionInUseError && e.saleCount === 1
     );
   });
 
   it("records a one-off option with no row", async () => {
-    await updateSaleShipping(userId, saleId, {
+    await updateSaleShipping(userId, collectionId, saleId, {
       optionId: null,
       optionName: "  Hand-delivered  ",
       cost: "0.00",
       currency: "PLN",
     });
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.shippingOptionId, null);
     assert.equal(detail?.shippingOptionName, "Hand-delivered");
   });
 
   it("clears the cost but keeps the option when the amount is blanked", async () => {
-    await updateSaleShipping(userId, saleId, {
+    await updateSaleShipping(userId, collectionId, saleId, {
       optionId,
       optionName: null,
       cost: null,
       currency: "PLN",
     });
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.shippingOptionId, optionId);
     assert.equal(detail?.shippingCost, null);
     assert.equal(detail?.shippingCurrency, null);
@@ -293,10 +293,10 @@ describe("a sale's shipping option", () => {
       currency: "PLN",
       serviceId: null,
     });
-    const elsewhere = (await getShippingOptions(userId, otherPlatformId))[0];
+    const elsewhere = (await getShippingOptions(userId, collectionId, otherPlatformId))[0];
     await assert.rejects(
       () =>
-        updateSaleShipping(userId, saleId, {
+        updateSaleShipping(userId, collectionId, saleId, {
           optionId: elsewhere.id,
           optionName: null,
           cost: "3.00",
@@ -307,7 +307,7 @@ describe("a sale's shipping option", () => {
   });
 
   it("drops the option when the sale moves to another platform", async () => {
-    await updateSaleHeader(userId, saleId, {
+    await updateSaleHeader(userId, collectionId, saleId, {
       platformId: otherPlatformId,
       buyerId: null,
       externalRef: null,
@@ -318,7 +318,7 @@ describe("a sale's shipping option", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.shippingOptionId, null);
     // The name stays: it is a snapshot of how the parcel actually went, and moving the sale to
     // another marketplace does not make that untrue. It reads "(priority)" because the option was
@@ -354,8 +354,8 @@ describe("carrier services and the options linked to them", () => {
   });
 
   it("keeps a carrier's services with what each costs the collector, by name", async () => {
-    await createCarrierService(userId, carrierId, { name: "List polecony", cost: "9.50", currency: "PLN" });
-    await createCarrierService(userId, carrierId, { name: "Paczka", cost: "16.00", currency: "PLN" });
+    await createCarrierService(userId, collectionId, carrierId, { name: "List polecony", cost: "9.50", currency: "PLN" });
+    await createCarrierService(userId, collectionId, carrierId, { name: "Paczka", cost: "16.00", currency: "PLN" });
     const [carrier] = await getCarriers(userId, collectionId);
     assert.deepEqual(
       carrier.services.map((s) => `${s.name} ${s.cost} ${s.currency}`),
@@ -365,7 +365,7 @@ describe("carrier services and the options linked to them", () => {
 
   it("rejects a duplicate service name within one carrier", async () => {
     await assert.rejects(() =>
-      createCarrierService(userId, carrierId, { name: "Paczka", cost: "20.00", currency: "PLN" })
+      createCarrierService(userId, collectionId, carrierId, { name: "Paczka", cost: "20.00", currency: "PLN" })
     );
   });
 
@@ -378,16 +378,16 @@ describe("carrier services and the options linked to them", () => {
       currency: "PLN",
       serviceId: letter.id,
     });
-    const [option] = await getShippingOptions(userId, platformId);
+    const [option] = await getShippingOptions(userId, collectionId, platformId);
     assert.equal(option.price, "12.00");
     assert.equal(option.service?.cost, "9.50");
     assert.equal(option.service?.name, "List polecony");
   });
 
   it("refuses to delete a service an option is linked to", async () => {
-    const [option] = await getShippingOptions(userId, platformId);
+    const [option] = await getShippingOptions(userId, collectionId, platformId);
     await assert.rejects(
-      () => deleteCarrierService(userId, option.service!.id),
+      () => deleteCarrierService(userId, collectionId, option.service!.id),
       (e: unknown) => e instanceof CarrierServiceInUseError && e.optionCount === 1
     );
   });

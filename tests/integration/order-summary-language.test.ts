@@ -153,8 +153,8 @@ describe("the order summary in the buyer's language (#2604)", () => {
     });
     const plain = await createItem(userId, collectionId, { stampId: plainStampId, conditionId, forSale: true, deliveryState: "delivered" });
     const saleId = await saleTo(null);
-    await addSaleCopySet(userId, saleId, { itemIds: [translated.id, plain.id], price: "10.00" });
-    const copies = await listSaleCopies(userId, saleId);
+    await addSaleCopySet(userId, collectionId, saleId, { itemIds: [translated.id, plain.id], price: "10.00" });
+    const copies = await listSaleCopies(userId, collectionId, saleId);
 
     const names = (list: typeof copies) =>
       Object.fromEntries(

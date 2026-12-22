@@ -143,7 +143,7 @@ describe("selling copies on no offer (#2021)", () => {
   let lineId: string;
 
   it("adds the picked copies as one set with the typed price, naming no offer", async () => {
-    lineId = await addSaleCopySet(userId, saleId, { itemIds: [ids.a, ids.b], price: "12.50" });
+    lineId = await addSaleCopySet(userId, collectionId, saleId, { itemIds: [ids.a, ids.b], price: "12.50" });
 
     const row = await prisma.saleLine.findUniqueOrThrow({
       where: { id: lineId },
@@ -154,7 +154,7 @@ describe("selling copies on no offer (#2021)", () => {
     assert.equal(Number(row.price), 12.5);
     assert.deepEqual(row.items.map((i) => i.itemId).sort(), [ids.a, ids.b].sort());
 
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.ok(detail);
     assert.equal(detail.lines.length, 1);
     const [line] = detail.lines;
@@ -179,23 +179,23 @@ describe("selling copies on no offer (#2021)", () => {
   });
 
   it("takes several such sets on one sale, each a set of its own", async () => {
-    const second = await addSaleCopySet(userId, saleId, { itemIds: [ids.c], price: "3.00" });
-    const detail = await getSaleDetail(userId, saleId);
+    const second = await addSaleCopySet(userId, collectionId, saleId, { itemIds: [ids.c], price: "3.00" });
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.lines.length, 2);
     assert.equal(detail?.grossProceeds, "15.50");
-    await removeSaleLine(userId, second);
+    await removeSaleLine(userId, collectionId, second);
   });
 
   it("has no other set to choose", async () => {
-    assert.equal(await listSaleLineSetOptions(userId, lineId), null);
-    await assert.rejects(() => swapSaleLineSet(userId, lineId, "any"), blocked("no-offer"));
+    assert.equal(await listSaleLineSetOptions(userId, collectionId, lineId), null);
+    await assert.rejects(() => swapSaleLineSet(userId, collectionId, lineId, "any"), blocked("no-offer"));
   });
 
   it("refuses copies that are not in stock, and an empty pick", async () => {
-    await assert.rejects(() => addSaleCopySet(userId, saleId, { itemIds: [], price: "1.00" }), blocked("empty"));
+    await assert.rejects(() => addSaleCopySet(userId, collectionId, saleId, { itemIds: [], price: "1.00" }), blocked("empty"));
     for (const itemId of [ids.a, ids.disposed, ids.inTransit, foreignItemId]) {
       await assert.rejects(
-        () => addSaleCopySet(userId, saleId, { itemIds: [ids.c, itemId], price: "1.00" }),
+        () => addSaleCopySet(userId, collectionId, saleId, { itemIds: [ids.c, itemId], price: "1.00" }),
         blocked("not-in-stock")
       );
     }
@@ -206,15 +206,15 @@ describe("selling copies on no offer (#2021)", () => {
     const sent = await newSale();
     await prisma.sale.update({ where: { id: sent }, data: { status: "sent" } });
     await assert.rejects(
-      () => addSaleCopySet(userId, sent, { itemIds: [ids.c], price: "1.00" }),
+      () => addSaleCopySet(userId, collectionId, sent, { itemIds: [ids.c], price: "1.00" }),
       blocked("sale-sent")
     );
-    const added = await addSaleCopySet(userId, sent, { itemIds: [ids.c], price: "1.00" }, { toSentSale: true });
-    await removeSaleLine(userId, added);
+    const added = await addSaleCopySet(userId, collectionId, sent, { itemIds: [ids.c], price: "1.00" }, { toSentSale: true });
+    await removeSaleLine(userId, collectionId, added);
   });
 
   it("puts the copies back in stock when the set is removed, and the offer stops being flagged", async () => {
-    await removeSaleLine(userId, lineId);
+    await removeSaleLine(userId, collectionId, lineId);
     const stock = await stockIds();
     assert.ok(stock.has(ids.a) && stock.has(ids.b));
     const offer = await getOfferDetail(userId, collectionId, offerId);

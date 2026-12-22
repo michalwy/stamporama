@@ -187,11 +187,11 @@ describe("opening value: profit and loss, never spend (#1324)", () => {
     const { purchaseId, itemIds } = await closedLot("opening_balance", 40, 2);
     const saleId = await sell(itemIds[0], "50.00");
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.profit.cost, "20.00");
     assert.equal(detail.profit.profit, "30.00");
 
-    const record = (await getItemSaleRecord(userId, itemIds[0]))!;
+    const record = (await getItemSaleRecord(userId, collectionId, itemIds[0]))!;
     assert.deepEqual(record.profit.cost, { state: "known", amount: "20.00" });
     assert.equal(record.profit.profit, "30.00");
 
@@ -205,12 +205,12 @@ describe("opening value: profit and loss, never spend (#1324)", () => {
     const { itemIds } = await closedLot("opening_balance", null, 1);
     const saleId = await sell(itemIds[0], "50.00");
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.profit.profit, null);
     assert.equal(detail.profit.leftOut.noOpeningValue, 1);
     assert.equal(detail.profit.leftOut.noCost, 0);
 
-    const record = (await getItemSaleRecord(userId, itemIds[0]))!;
+    const record = (await getItemSaleRecord(userId, collectionId, itemIds[0]))!;
     assert.deepEqual(record.profit.cost, { state: "none", reason: "no_opening_value" });
     assert.equal(record.profit.profit, null);
 

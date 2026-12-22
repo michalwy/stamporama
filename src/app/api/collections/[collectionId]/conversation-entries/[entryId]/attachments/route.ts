@@ -42,6 +42,7 @@ export async function POST(
   try {
     const attachments = await addConversationAttachments(
       session.user.id,
+      collectionId,
       entryId,
       await Promise.all(files.map(async (file) => ({ name: file.name, bytes: Buffer.from(await file.arrayBuffer()) })))
     );

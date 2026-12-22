@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { loadVariantChains } from "../checklist-variant-rollup";
 
 /** What the lookup reads off a copy on the sheet. */
@@ -42,7 +42,7 @@ export async function packingLookAlikes(
     if (c.locationRef) refs.add(c.locationRef);
     refsByLocation.set(c.locationId, refs);
   }
-  const neighbours = await prisma.item.findMany({
+  const neighbours = await collectionDb(collectionId).item.findMany({
     where: {
       collectionId,
       id: { notIn: [...onSheet] },

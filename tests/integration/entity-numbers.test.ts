@@ -192,7 +192,7 @@ describe("entity short numbers + quick jump (#431/#432)", () => {
     assert.ok((await newPurchase()).no > doomedPurchase.no);
 
     const doomedSale = await newSale();
-    await deleteSale(userId, doomedSale.id);
+    await deleteSale(userId, collectionId, doomedSale.id);
     assert.ok((await newSale()).no > doomedSale.no);
 
     const doomedLot = await newLot();

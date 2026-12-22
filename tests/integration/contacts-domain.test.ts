@@ -233,7 +233,7 @@ describe("a contact's Facebook profiles (#2042)", () => {
       name: "Marek Lis",
       facebookProfileUrls: ["https://www.facebook.com/marek.lis"],
     });
-    const added = await updateContact(userId, contact.id, {
+    const added = await updateContact(userId, collectionId, contact.id, {
       name: "Marek Lis",
       facebookProfileUrls: ["https://www.facebook.com/marek.lis", "https://www.facebook.com/marek.lis.2"],
     });
@@ -241,9 +241,9 @@ describe("a contact's Facebook profiles (#2042)", () => {
       "https://www.facebook.com/marek.lis",
       "https://www.facebook.com/marek.lis.2",
     ]);
-    const untouched = await updateContact(userId, contact.id, { name: "Marek Lis", notes: "bids late" });
+    const untouched = await updateContact(userId, collectionId, contact.id, { name: "Marek Lis", notes: "bids late" });
     assert.equal(untouched.facebookProfileUrls.length, 2, "an update that does not mention them keeps them");
-    const removed = await updateContact(userId, contact.id, {
+    const removed = await updateContact(userId, collectionId, contact.id, {
       name: "Marek Lis",
       facebookProfileUrls: ["https://www.facebook.com/marek.lis.2"],
     });
@@ -266,7 +266,7 @@ describe("a contact's Facebook profiles (#2042)", () => {
 
     const other = await createContact(userId, collectionId, { name: "Jan Kot" });
     await assert.rejects(
-      updateContact(userId, other.id, {
+      updateContact(userId, collectionId, other.id, {
         name: "Jan Kot (renamed)",
         facebookProfileUrls: ["https://www.facebook.com/ewa.nowak"],
       }),

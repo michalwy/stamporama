@@ -99,11 +99,11 @@ describe("contact page — trades (#1710)", () => {
   });
 
   it("opens no contact page for a platform — a marketplace is no contact (#1955)", async () => {
-    assert.equal(await getContactPage(userId, platformId, "all", TODAY), null);
+    assert.equal(await getContactPage(userId, collectionId, platformId, "all", TODAY), null);
   });
 
   it("shows a role-less partner's trades, valued in the collector's own valuation", async () => {
-    const page = (await getContactPage(userId, partnerId, "year", TODAY))!;
+    const page = (await getContactPage(userId, collectionId, partnerId, "year", TODAY))!;
     const t = page.trades!;
     assert.equal(t.count, 2);
     assert.equal(t.openCount, 1);
@@ -120,7 +120,7 @@ describe("contact page — trades (#1710)", () => {
   });
 
   it("counts a line with no value as missing rather than as zero", async () => {
-    const t = (await getContactPage(userId, partnerId, "all", TODAY))!.trades!;
+    const t = (await getContactPage(userId, collectionId, partnerId, "all", TODAY))!.trades!;
     assert.equal(t.count, 3);
     assert.equal(t.openCount, 2);
     assert.deepEqual(t.given, { total: "15.00", missingLines: 0 });
@@ -129,7 +129,7 @@ describe("contact page — trades (#1710)", () => {
   });
 
   it("shows no trades section for a contact that is no partner, with nothing recorded", async () => {
-    const page = (await getContactPage(userId, plainId, "all", TODAY))!;
+    const page = (await getContactPage(userId, collectionId, plainId, "all", TODAY))!;
     assert.equal(page.trades, null);
   });
 });

@@ -123,7 +123,7 @@ describe("changed-since-listed flag (#542)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId, offerSetId, price: "5.00", itemIds: items.map((i) => i.itemId) },
     ]);
     return saleId;
@@ -196,7 +196,7 @@ describe("changed-since-listed flag (#542)", () => {
     await markOfferListingSynced(userId, collectionId, offerId); // the collector updated the listing
     assert.equal(await flag(offerId), null);
 
-    await deleteSale(userId, saleId);
+    await deleteSale(userId, collectionId, saleId);
     assert.notEqual(await flag(offerId), null);
   });
 
@@ -211,7 +211,7 @@ describe("changed-since-listed flag (#542)", () => {
       where: { saleId },
       select: { id: true },
     });
-    await removeSaleLine(userId, line.id);
+    await removeSaleLine(userId, collectionId, line.id);
     assert.notEqual(await flag(offerId), null);
   });
 

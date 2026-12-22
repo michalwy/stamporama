@@ -292,14 +292,14 @@ describe("a piece valued by its method (#2359)", () => {
   });
 
   it("follows the franking", async () => {
-    await setPieceValuation(userId, carrierId, { franking: "not_posted" });
+    await setPieceValuation(userId, collectionId, carrierId, { franking: "not_posted" });
     assert.equal((await valueOf(carrierId)).amount, "79.00");
-    await setPieceValuation(userId, carrierId, { franking: "philatelic_posted" });
+    await setPieceValuation(userId, collectionId, carrierId, { franking: "philatelic_posted" });
     // The most expensive used price (Mi 200's 10) + 15 % — below the sum of used, which stands (#2397).
     const philatelic = await valueOf(carrierId);
     assert.equal(philatelic.piece?.floor?.ruleAmount, 11.5);
     assert.equal(philatelic.amount, "79.00");
-    await setPieceValuation(userId, carrierId, { franking: "rate_correct" });
+    await setPieceValuation(userId, collectionId, carrierId, { franking: "rate_correct" });
   });
 
   it("keeps each converted price's original beside it, and names the collection currency (#2388)", async () => {
@@ -312,7 +312,7 @@ describe("a piece valued by its method (#2359)", () => {
       ].map(([toCurrency, rate]) => ({ collectionId, fromCurrency: "EUR", toCurrency, rate, fetchedAt: new Date() })),
     });
     try {
-      await setPieceValuation(userId, carrierId, { franking: "philatelic_posted" });
+      await setPieceValuation(userId, collectionId, carrierId, { franking: "philatelic_posted" });
       const v = await valueOf(carrierId);
       assert.equal(v.piece?.currency, "PLN");
       const [term] = v.piece?.terms ?? [];
@@ -322,14 +322,14 @@ describe("a piece valued by its method (#2359)", () => {
       // Mi 201 has no price at all, so nothing to keep.
       assert.equal(v.piece?.components.find((c) => c.stampId === mi201)?.originals, undefined);
     } finally {
-      await setPieceValuation(userId, carrierId, { franking: "rate_correct" });
+      await setPieceValuation(userId, collectionId, carrierId, { franking: "rate_correct" });
       await prisma.exchangeRate.deleteMany({ where: { collectionId } });
       await prisma.collection.update({ where: { id: collectionId }, data: { baseCurrency: "EUR" } });
     }
   });
 
   it("values a philatelic cover at the sum of used, in the Valuation window and in identification (#2397)", async () => {
-    await setPieceValuation(userId, carrierId, { franking: "philatelic_posted" });
+    await setPieceValuation(userId, collectionId, carrierId, { franking: "philatelic_posted" });
     try {
       const window = await getCarrierValuation(userId, collectionId, carrierId);
       assert.equal(window.value?.amount, "79.00");
@@ -349,7 +349,7 @@ describe("a piece valued by its method (#2359)", () => {
       assert.deepEqual(preview?.piece?.floor, { amount: 14, ruleAmount: 11.5, applied: true });
       assert.equal(preview?.piece?.partial, false);
     } finally {
-      await setPieceValuation(userId, carrierId, { franking: "rate_correct" });
+      await setPieceValuation(userId, collectionId, carrierId, { franking: "rate_correct" });
     }
   });
 
@@ -375,14 +375,14 @@ describe("a piece valued by its method (#2359)", () => {
     assert.equal(notPosted?.amount, "14.00");
 
     // A correction reads the copy's own franking.
-    await setPieceValuation(userId, carrierId, { franking: "not_posted" });
+    await setPieceValuation(userId, collectionId, carrierId, { franking: "not_posted" });
     const corrected = await previewPieceValue(userId, collectionId, {
       ...input,
       franking: null,
       itemId: carrierId,
     });
     assert.equal(corrected?.piece?.franking, "not_posted");
-    await setPieceValuation(userId, carrierId, { franking: "rate_correct" });
+    await setPieceValuation(userId, collectionId, carrierId, { franking: "rate_correct" });
 
     // One stamp once on no format is not a piece; nothing is previewed.
     assert.equal(
@@ -526,7 +526,7 @@ describe("a piece valued by its method (#2359)", () => {
     const inherited = { method: "fischer", areaId, areaName: "Poland" };
     assert.deepEqual(fischer.piece?.inherited, inherited);
 
-    await setPieceValuation(userId, carrierId, { method: "fischer_fp_fw_fm" });
+    await setPieceValuation(userId, collectionId, carrierId, { method: "fischer_fp_fw_fm" });
     const own = await valueOf(carrierId);
     // The highest FM, 30, is below the sum of used (#2397).
     assert.equal(own.piece?.floor?.ruleAmount, 30);
@@ -535,7 +535,7 @@ describe("a piece valued by its method (#2359)", () => {
     // What *As inherited* names stays the area's while the copy has its own (#2369).
     assert.deepEqual(own.piece?.inherited, inherited);
 
-    await setPieceValuation(userId, carrierId, { method: null });
+    await setPieceValuation(userId, collectionId, carrierId, { method: null });
     await setAreaValuationMethod(userId, collectionId, areaId, null);
     const fromCollection = await valueOf(carrierId);
     assert.deepEqual(fromCollection.piece?.inherited, {
@@ -568,10 +568,10 @@ describe("a piece valued by its method (#2359)", () => {
     assert.equal(asInherited?.amount, "30.00");
     assert.deepEqual(asInherited?.piece?.methodSource, { kind: "collection" });
 
-    await setPieceValuation(userId, carrierId, { method: "sum_of_used" });
+    await setPieceValuation(userId, collectionId, carrierId, { method: "sum_of_used" });
     const corrected = await previewPieceValue(userId, collectionId, { ...input, itemId: carrierId });
     assert.equal(corrected?.piece?.method, "sum_of_used");
-    await setPieceValuation(userId, carrierId, { method: null });
+    await setPieceValuation(userId, collectionId, carrierId, { method: null });
   });
 
   it("values a line in a cover format as a piece of its one stamp (#2375)", async () => {

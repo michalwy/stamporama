@@ -111,7 +111,7 @@ describe("duplicate offer (list on another platform)", () => {
       transactionUrl: null,
       soldAt: new Date(), currency: "EUR", buyerHandling: null, buyerPaidTotal: null, commission: null,
     });
-    await addSaleLines(userId, saleId, [{ offerId: other, offerSetId: otherSet, price: "9.00", itemIds: [a] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId: other, offerSetId: otherSet, price: "9.00", itemIds: [a] }]);
 
     const { id, skippedCopies } = await duplicateOffer(userId, collectionId, source, {
       platformId: allegroId, url: null, price: "12.00", currency: "PLN", listingDate: null,

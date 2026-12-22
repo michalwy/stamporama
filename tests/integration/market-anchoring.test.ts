@@ -196,7 +196,7 @@ describe("markets and anchoring (#1634)", () => {
     const platform = await updatePlatform(userId, collectionId, platformId, { name: "Philasearch.com", platformCurrency: "EUR", market: "de" });
     assert.equal(platform.market, "DE");
     const viaPlatform = await createPriceObservation(userId, collectionId, polishStampId, raw({ auctionHouseId: null }));
-    await updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "AT" });
+    await updateContact(userId, collectionId, houseId, { name: "Köhler", auctionHouse: true, market: "AT" });
     const viaHouse = await createPriceObservation(userId, collectionId, polishStampId, raw());
 
     const { observations } = await getStampPriceObservations(userId, collectionId, polishStampId);
@@ -206,7 +206,7 @@ describe("markets and anchoring (#1634)", () => {
   });
 
   it("leaves a foreign result out of Polish material, says why, and still lists it", async () => {
-    await updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
+    await updateContact(userId, collectionId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
     await createPriceObservation(userId, collectionId, polishStampId, raw({ price: "400" }));
     await closedLot(polishStampId, "20.00");
 
@@ -235,7 +235,7 @@ describe("markets and anchoring (#1634)", () => {
       parentId: europeId,
       anchorMarkets: ["de", "AT"],
     });
-    await updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
+    await updateContact(userId, collectionId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
     await createPriceObservation(userId, collectionId, danzigStampId, raw({ price: "40" }));
     // A lot from a seller with no market counts as the home market — PL — which Danzig does not
     // anchor on.
@@ -262,7 +262,7 @@ describe("markets and anchoring (#1634)", () => {
     assert.deepEqual(value.lots.map((lot) => lot.market), ["CH"]);
 
     // The seller names a market of its own: it wins over the platform's, and the lot stops counting.
-    await updateContact(userId, sellerId, { name: "Allegro seller", seller: true, market: "PL" });
+    await updateContact(userId, collectionId, sellerId, { name: "Allegro seller", seller: true, market: "PL" });
     assert.deepEqual(await getStampMarketValue(userId, collectionId, polishStampId), []);
     const evidence = await getStampMarketEvidenceByStamp(userId, collectionId, polishStampId);
     assert.equal(evidence.hints.length, 1);
@@ -279,7 +279,7 @@ describe("markets and anchoring (#1634)", () => {
   });
 
   it("anchors an area naming nothing on the collection's home market, which can be changed", async () => {
-    await updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
+    await updateContact(userId, collectionId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
     await createPriceObservation(userId, collectionId, polishStampId, raw());
     assert.deepEqual(await getStampMarketValue(userId, collectionId, polishStampId), []);
 
@@ -290,7 +290,7 @@ describe("markets and anchoring (#1634)", () => {
   });
 
   it("teaches the realization ratio only from results its own stamp counts", async () => {
-    await updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
+    await updateContact(userId, collectionId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
     await createPriceObservation(userId, collectionId, polishStampId, raw({ price: "40" }));
     assert.equal((await loadRealizationRatios(collectionId)).observationCount, 0);
 
@@ -300,7 +300,7 @@ describe("markets and anchoring (#1634)", () => {
 
   it("refuses a market that is not a two-letter country code", async () => {
     await assert.rejects(() =>
-      updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "Deutschland" })
+      updateContact(userId, collectionId, houseId, { name: "Köhler", auctionHouse: true, market: "Deutschland" })
     );
     await assert.rejects(() =>
       updateCollectionArea(userId, collectionId, polandId, { name: "Poland", parentId: europeId, anchorMarkets: ["POL"] })
@@ -308,7 +308,7 @@ describe("markets and anchoring (#1634)", () => {
   });
 
   it("states in `recommend_bid` the results it used with their market, and how many it left out", async () => {
-    await updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
+    await updateContact(userId, collectionId, houseId, { name: "Köhler", auctionHouse: true, market: "DE" });
     await createPriceObservation(userId, collectionId, polishStampId, raw({ price: "400" }));
     await closedLot(polishStampId, "20.00");
 

@@ -2092,9 +2092,9 @@ export async function getAuctionSellerDefaults(
  * Never fails a create: a lot that was added is added, and a forgotten preference is not a reason
  * to refuse it.
  */
-async function rememberSellerPlatform(sellerId: string, platformId: string): Promise<void> {
+async function rememberSellerPlatform(collectionId: string, sellerId: string, platformId: string): Promise<void> {
   try {
-    await rememberSellerAuctionPlatformTx(prisma, sellerId, platformId);
+    await rememberSellerAuctionPlatformTx(prisma, collectionId, sellerId, platformId);
   } catch {
     // ignore
   }
@@ -2115,7 +2115,7 @@ export async function createAuctionSale(
     data: await newAuctionSaleData(ownerId, collectionId, input),
     select: { id: true },
   });
-  await rememberSellerPlatform(input.sellerId, input.platformId);
+  await rememberSellerPlatform(collectionId, input.sellerId, input.platformId);
   return sale.id;
 }
 
@@ -2390,7 +2390,7 @@ export async function createAuctionLot(
   );
   // Adding a lot is what "last used" means — it happens far more often than starting a sale, and
   // it is the moment the collector confirmed this seller is reached through this platform.
-  await rememberSellerPlatform(parties.sellerId, parties.platformId);
+  await rememberSellerPlatform(collectionId, parties.sellerId, parties.platformId);
   forgetRealizationRatios();
   return lot.id;
 }
@@ -4087,7 +4087,7 @@ export async function addAuctionLotThroughApi(
     await markAuctionLotWrittenByApi(tx, lot.id, { kind: "created" }, now);
     return { lotId: lot.id, saleId };
   });
-  await rememberSellerPlatform(sellerId, platform.id);
+  await rememberSellerPlatform(collectionId, sellerId, platform.id);
   forgetRealizationRatios();
   return { outcome: "created", ...written, saleCreated: !joined };
 }

@@ -55,8 +55,8 @@ describe("A sent proposal is fixed (#2307); New offer makes a lot (#2304)", () =
   async function sentProposal(): Promise<{ proposalId: string; lot: string }> {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
     const lot = await offer(directId, "5.00");
-    await addProposalLots(userId, proposalId, [lot]);
-    await moveProposal(userId, proposalId, "send");
+    await addProposalLots(userId, collectionId, proposalId, [lot]);
+    await moveProposal(userId, collectionId, proposalId, "send");
     return { proposalId, lot };
   }
 
@@ -94,9 +94,9 @@ describe("A sent proposal is fixed (#2307); New offer makes a lot (#2304)", () =
 
   it("takes no lots and no lot changes once sent, and says why", async () => {
     const { proposalId, lot } = await sentProposal();
-    await assert.rejects(addProposalLots(userId, proposalId, [await offer(directId, "1.00")]), /has been sent.*Reopen/);
-    await assert.rejects(makeProposalLots(userId, proposalId, [await copy()], "each"), /has been sent/);
-    await assert.rejects(removeProposalLot(userId, proposalId, lot), /has been sent/);
+    await assert.rejects(addProposalLots(userId, collectionId, proposalId, [await offer(directId, "1.00")]), /has been sent.*Reopen/);
+    await assert.rejects(makeProposalLots(userId, collectionId, proposalId, [await copy()], "each"), /has been sent/);
+    await assert.rejects(removeProposalLot(userId, collectionId, proposalId, lot), /has been sent/);
     await assert.rejects(
       createProposalLot(userId, collectionId, proposalId, input(directId, "2.00"), { seedItemIds: [await copy()] }),
       /has been sent/
@@ -122,22 +122,22 @@ describe("A sent proposal is fixed (#2307); New offer makes a lot (#2304)", () =
 
   it("reopens to Preparing, keeping the time it was sent, changes and is sent again", async () => {
     const { proposalId, lot } = await sentProposal();
-    const sentOn = (await getProposalScreen(userId, proposalId))!.sentOn;
-    await assert.rejects(moveProposal(userId, (await createProposal(userId, collectionId, buyerId)).proposalId, "reopen"), /already being prepared/);
+    const sentOn = (await getProposalScreen(userId, collectionId, proposalId))!.sentOn;
+    await assert.rejects(moveProposal(userId, collectionId, (await createProposal(userId, collectionId, buyerId)).proposalId, "reopen"), /already being prepared/);
 
-    await moveProposal(userId, proposalId, "reopen");
-    const reopened = (await getProposalScreen(userId, proposalId))!;
+    await moveProposal(userId, collectionId, proposalId, "reopen");
+    const reopened = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.equal(reopened.status, "preparing");
     // The buyer has seen an earlier version: the screen says so from this.
     assert.equal(reopened.sentOn, sentOn);
     assert.ok((await getProposalLotsPrepare(userId, collectionId, proposalId))[lot]);
     await patchOffer(userId, collectionId, lot, { price: "7.00" });
-    await addProposalLots(userId, proposalId, [await offer(directId, "3.00")]);
+    await addProposalLots(userId, collectionId, proposalId, [await offer(directId, "3.00")]);
 
     await prisma.proposal.update({ where: { id: proposalId }, data: { sentAt: new Date("2026-01-02T00:00:00Z") } });
     // Sending again — Mark sent — marks it Sent with the new time.
-    await moveProposal(userId, proposalId, "send");
-    const again = (await getProposalScreen(userId, proposalId))!;
+    await moveProposal(userId, collectionId, proposalId, "send");
+    const again = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.equal(again.status, "sent");
     assert.notEqual(again.sentOn, "2026-01-02");
     await assert.rejects(patchOffer(userId, collectionId, lot, { price: "8.00" }), /which has been sent/);
@@ -145,21 +145,21 @@ describe("A sent proposal is fixed (#2307); New offer makes a lot (#2304)", () =
 
   it("still sells and declines a sent proposal without reopening it", async () => {
     const sold = await sentProposal();
-    await convertProposalToSale(userId, sold.proposalId, {
+    await convertProposalToSale(userId, collectionId, sold.proposalId, {
       lots: [{ offerId: sold.lot, price: "5.00" }],
       target: { newSale: true },
     });
-    assert.equal((await getProposalScreen(userId, sold.proposalId))!.status, "sold");
+    assert.equal((await getProposalScreen(userId, collectionId, sold.proposalId))!.status, "sold");
 
     const declined = await sentProposal();
-    await moveProposal(userId, declined.proposalId, "decline");
-    assert.equal((await getProposalScreen(userId, declined.proposalId))!.status, "declined");
-    await assert.rejects(moveProposal(userId, declined.proposalId, "reopen"), /declined/);
+    await moveProposal(userId, collectionId, declined.proposalId, "decline");
+    assert.equal((await getProposalScreen(userId, collectionId, declined.proposalId))!.status, "declined");
+    await assert.rejects(moveProposal(userId, collectionId, declined.proposalId, "reopen"), /declined/);
   });
 
   it("makes New offer's offer on Direct the next lot of the proposal chosen", async () => {
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, buyerId);
-    await addProposalLots(userId, proposalId, [await offer(directId, "1.00")]);
+    await addProposalLots(userId, collectionId, proposalId, [await offer(directId, "1.00")]);
     const copies = [await copy(), await copy()];
     const made = await createProposalLot(userId, collectionId, proposalId, input(directId, "12.00"), {
       seedItemIds: copies,
@@ -194,7 +194,7 @@ describe("A sent proposal is fixed (#2307); New offer makes a lot (#2304)", () =
     const listed = await listPreparingProposals(userId, collectionId);
     assert.ok(listed.some((p) => p.proposalId === preparing.proposalId));
     assert.ok(!listed.some((p) => p.proposalId === sentId));
-    await moveProposal(userId, sentId, "reopen");
+    await moveProposal(userId, collectionId, sentId, "reopen");
     assert.ok((await listPreparingProposals(userId, collectionId)).some((p) => p.proposalId === sentId));
   });
 });

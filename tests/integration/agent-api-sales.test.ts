@@ -313,7 +313,7 @@ describe("the sale operations (#1949)", () => {
       assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offer.id } })).state, "sold");
 
       // What the sale screen reads is what the agent was told.
-      const detail = await getSaleDetail(userId, first.id);
+      const detail = await getSaleDetail(userId, collectionId, first.id);
       assert.equal(detail?.grossProceeds, "27.50");
       assert.equal(detail?.apiReview?.created, true);
 
@@ -517,7 +517,7 @@ describe("the sale operations (#1949)", () => {
       );
       assert.equal((await refused(readOnlyToken, "POST", `/sales/${source.id}/lines/move`, { lines: [first], to: "new" })).status, 403);
       // Every refusal left the lines where they were.
-      assert.equal((await getSaleDetail(userId, source.id))!.lines.length, 2);
+      assert.equal((await getSaleDetail(userId, collectionId, source.id))!.lines.length, 2);
     });
   });
 
@@ -609,7 +609,7 @@ describe("the sale operations (#1949)", () => {
       assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offer.id } })).state, "active", "no offer is touched");
 
       // What the sale screen reads is what the agent was told.
-      const detail = await getSaleDetail(userId, sale.id);
+      const detail = await getSaleDetail(userId, collectionId, sale.id);
       assert.equal(detail?.grossProceeds, "27.50");
       assert.equal(detail?.lines.filter((line) => line.offerId === null).length, 2);
     });
@@ -653,7 +653,7 @@ describe("the sale operations (#1949)", () => {
         (await refused(token, "POST", "/copies/sale", { copies: [fresh], price: "5", sale: sale.id })).message,
         /already been sent/
       );
-      assert.equal((await getSaleDetail(userId, sale.id))!.lines.length, 1, "no refusal wrote anything");
+      assert.equal((await getSaleDetail(userId, collectionId, sale.id))!.lines.length, 1, "no refusal wrote anything");
       const corrected = await ok<AgentSale>(token, "POST", "/copies/sale", { copies: [fresh], price: "5", sale: sale.id, to_sent_sale: true });
       assert.equal(corrected.lines.length, 2);
 
@@ -690,7 +690,7 @@ describe("the sale operations (#1949)", () => {
       const written = await ok<AgentSale>(token, "PATCH", `/sales/${sale.id}/note`, { note });
       assert.equal(written.note, note);
       assert.deepEqual(written.toReview?.actions, ["set the note"]);
-      assert.equal((await getSaleDetail(userId, sale.id))!.note, note, "the screen reads what was written");
+      assert.equal((await getSaleDetail(userId, collectionId, sale.id))!.note, note, "the screen reads what was written");
       const rows = await ok<ListResponse<AgentSaleRow>>(token, "GET", "/sales?buyer=Ewa%20Notuj%C4%85ca");
       assert.equal(rows.items.find((row) => row.id === sale.id)?.note, note);
 
@@ -708,7 +708,7 @@ describe("the sale operations (#1949)", () => {
       assert.equal((await refused(token, "PATCH", `/sales/${sale.id}/note`, { note: "   " })).status, 400);
       assert.equal((await refused(token, "PATCH", "/sales/no-such-sale/note", { note: "x" })).status, 404);
       assert.equal((await refused(readOnlyToken, "PATCH", `/sales/${sale.id}/note`, { note: "x" })).status, 403);
-      assert.equal((await getSaleDetail(userId, sale.id))!.note, null, "no refusal wrote anything");
+      assert.equal((await getSaleDetail(userId, collectionId, sale.id))!.note, null, "no refusal wrote anything");
     });
   });
 });

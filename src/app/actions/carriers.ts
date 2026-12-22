@@ -80,6 +80,7 @@ export async function createCarrierAction(
 }
 
 export async function updateCarrierAction(
+  collectionId: string,
   carrierId: string,
   formData: FormData
 ): Promise<CarrierActionState> {
@@ -87,7 +88,7 @@ export async function updateCarrierAction(
   const parsed = parseFields(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateCarrier(session.user.id, carrierId, parsed);
+    await updateCarrier(session.user.id, collectionId, carrierId, parsed);
     return { status: "success" };
   } catch (e) {
     if (isDuplicateName(e)) return { status: "error", message: DUPLICATE_MESSAGE };
@@ -95,10 +96,13 @@ export async function updateCarrierAction(
   }
 }
 
-export async function deleteCarrierAction(carrierId: string): Promise<CarrierActionState> {
+export async function deleteCarrierAction(
+  collectionId: string,
+  carrierId: string
+): Promise<CarrierActionState> {
   const session = await getSession();
   try {
-    await deleteCarrier(session.user.id, carrierId);
+    await deleteCarrier(session.user.id, collectionId, carrierId);
     return { status: "success" };
   } catch (e) {
     if (e instanceof CarrierInUseError) {
@@ -175,6 +179,7 @@ function parseSupplies(raw: FormDataEntryValue | null): SupplyQuantity[] | undef
 const DUPLICATE_SERVICE_MESSAGE = "This carrier already has a service with that name.";
 
 export async function createCarrierServiceAction(
+  collectionId: string,
   carrierId: string,
   formData: FormData
 ): Promise<CarrierActionState> {
@@ -182,7 +187,7 @@ export async function createCarrierServiceAction(
   const parsed = parseServiceFields(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await createCarrierService(session.user.id, carrierId, parsed);
+    await createCarrierService(session.user.id, collectionId, carrierId, parsed);
     return { status: "success" };
   } catch (e) {
     if (isDuplicateName(e)) return { status: "error", message: DUPLICATE_SERVICE_MESSAGE };
@@ -192,6 +197,7 @@ export async function createCarrierServiceAction(
 }
 
 export async function updateCarrierServiceAction(
+  collectionId: string,
   serviceId: string,
   formData: FormData
 ): Promise<CarrierActionState> {
@@ -199,7 +205,7 @@ export async function updateCarrierServiceAction(
   const parsed = parseServiceFields(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateCarrierService(session.user.id, serviceId, parsed);
+    await updateCarrierService(session.user.id, collectionId, serviceId, parsed);
     return { status: "success" };
   } catch (e) {
     if (isDuplicateName(e)) return { status: "error", message: DUPLICATE_SERVICE_MESSAGE };
@@ -208,10 +214,13 @@ export async function updateCarrierServiceAction(
   }
 }
 
-export async function deleteCarrierServiceAction(serviceId: string): Promise<CarrierActionState> {
+export async function deleteCarrierServiceAction(
+  collectionId: string,
+  serviceId: string
+): Promise<CarrierActionState> {
   const session = await getSession();
   try {
-    await deleteCarrierService(session.user.id, serviceId);
+    await deleteCarrierService(session.user.id, collectionId, serviceId);
     return { status: "success" };
   } catch (e) {
     if (e instanceof CarrierServiceInUseError) {

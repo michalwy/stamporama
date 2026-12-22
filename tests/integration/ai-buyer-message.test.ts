@@ -69,6 +69,7 @@ describe("Translating a buyer's message and drafting a reply (#3269)", () => {
     const base = { channel: "email" as const, url: "https://mail.example.com/thread/abc", saleId: null };
     [, , sellerEntryId, buyerEntryId] = await createConversationEntries(
       userId,
+      collectionId,
       contactId,
       [
         { ...base, occurredAt: at(0), direction: "from_buyer", summary: "Asks for the Fi 100", quote: "Haben Sie noch Fi 100?" },

@@ -13,10 +13,12 @@ interface ContactPageProps {
 }
 
 export async function generateMetadata({ params }: ContactPageProps): Promise<Metadata> {
-  const { contactId } = await params;
+  const { collectionSlug, contactId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const contact = await getContactListItem(session.user.id, contactId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const contact = await getContactListItem(session.user.id, collection.id, contactId);
   return contact ? { title: contact.name } : {};
 }
 
@@ -31,8 +33,8 @@ export default async function ContactPage({ params }: ContactPageProps) {
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const contact = await getContactListItem(session.user.id, contactId);
-  if (!contact || contact.collectionId !== collection.id) notFound();
+  const contact = await getContactListItem(session.user.id, collection.id, contactId);
+  if (!contact) notFound();
 
   return (
     <Screen height="column">

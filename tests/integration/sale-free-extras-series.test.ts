@@ -143,7 +143,7 @@ describe("free extras keep complete series whole (#2422)", () => {
   const stampOf = (itemId: string) => Object.keys(copies).find((name) => copies[name].includes(itemId));
 
   it("sends each complete set whole, and only the copies above the sets as loose ones", async () => {
-    const result = await listFreeExtraCandidates(userId, saleId);
+    const result = await listFreeExtraCandidates(userId, collectionId, saleId);
     assert.deepEqual(
       result.series.map((s) => [s.title, s.value, s.copies.map((c) => stampOf(c.item.id))]),
       [
@@ -158,11 +158,11 @@ describe("free extras keep complete series whole (#2422)", () => {
   });
 
   it("refuses a copy that would break a set, and takes the one above the sets", async () => {
-    await assert.rejects(addSaleFreeExtras(userId, saleId, [copies.A[0]]), blocked("breaks-set"));
-    await assert.rejects(addSaleFreeExtras(userId, saleId, [copies.B[0], copies.B[1]]), blocked("breaks-set"));
+    await assert.rejects(addSaleFreeExtras(userId, collectionId, saleId, [copies.A[0]]), blocked("breaks-set"));
+    await assert.rejects(addSaleFreeExtras(userId, collectionId, saleId, [copies.B[0], copies.B[1]]), blocked("breaks-set"));
     // Any one B is above the sets — whichever copy the dialog was shown.
-    await addSaleFreeExtras(userId, saleId, [copies.B[0]]);
-    const after = await listFreeExtraCandidates(userId, saleId);
+    await addSaleFreeExtras(userId, collectionId, saleId, [copies.B[0]]);
+    const after = await listFreeExtraCandidates(userId, collectionId, saleId);
     assert.equal(after.series.length, 2);
     assert.deepEqual(
       after.candidates.map((c) => stampOf(c.item.id)),
@@ -171,13 +171,14 @@ describe("free extras keep complete series whole (#2422)", () => {
   });
 
   it("gives a whole series away as its copies", async () => {
-    const [set] = (await listFreeExtraCandidates(userId, saleId)).series;
+    const [set] = (await listFreeExtraCandidates(userId, collectionId, saleId)).series;
     await addSaleFreeExtras(
       userId,
+      collectionId,
       saleId,
       set.copies.map((c) => c.item.id)
     );
-    const after = await listFreeExtraCandidates(userId, saleId);
+    const after = await listFreeExtraCandidates(userId, collectionId, saleId);
     assert.equal(after.series.length, 1);
     assert.deepEqual(
       after.candidates.map((c) => stampOf(c.item.id)),

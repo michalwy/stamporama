@@ -17,7 +17,7 @@ export async function GET(
 
   const { collectionId, proposalId } = await params;
   try {
-    return NextResponse.json(await readProposalShareState(session.user.id, proposalId, collectionId));
+    return NextResponse.json(await readProposalShareState(session.user.id, collectionId, proposalId));
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

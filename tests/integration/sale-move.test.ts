@@ -58,7 +58,7 @@ describe("moving sold sets to another sale (#2204)", () => {
   /** A set on no offer, priced, on `saleId`; answers its line id and copy. */
   async function looseSet(saleId: string, price: string): Promise<{ lineId: string; itemId: string }> {
     const itemId = await newCopy();
-    await addSaleCopySet(userId, saleId, { itemIds: [itemId], price });
+    await addSaleCopySet(userId, collectionId, saleId, { itemIds: [itemId], price });
     const line = await prisma.saleLine.findFirstOrThrow({ where: { saleId, items: { some: { itemId } } } });
     return { lineId: line.id, itemId };
   }
@@ -116,13 +116,13 @@ describe("moving sold sets to another sale (#2204)", () => {
     const euro = await newSale();
     await prisma.sale.update({ where: { id: euro }, data: { currency: "EUR" } });
 
-    const ids = (await listSaleMoveTargets(userId, here)).map((c) => c.id);
+    const ids = (await listSaleMoveTargets(userId, collectionId, here)).map((c) => c.id);
     assert.ok(ids.includes(open));
     for (const id of [here, elsewhere, someoneElse, sent, euro]) assert.ok(!ids.includes(id));
 
     // A sale with no buyer has no other sale of theirs.
-    assert.deepEqual(await listSaleMoveTargets(userId, await newSale({ buyerId: null })), []);
-    await assert.rejects(() => listSaleMoveTargets(otherUserId, here), /not found/);
+    assert.deepEqual(await listSaleMoveTargets(userId, collectionId, await newSale({ buyerId: null })), []);
+    await assert.rejects(() => listSaleMoveTargets(otherUserId, collectionId, here), /not found/);
   });
 
   it("moves ticked sets to a new sale as they are, and leaves the sale's own amounts behind", async () => {
@@ -138,7 +138,7 @@ describe("moving sold sets to another sale (#2204)", () => {
         shippingCurrency: "PLN",
       },
     });
-    await createSaleSupplyLine(userId, source, { supplyId, quantity: 1 });
+    await createSaleSupplyLine(userId, collectionId, source, { supplyId, quantity: 1 });
     await prisma.conversationEntry.create({
       data: {
         collectionId,
@@ -165,16 +165,16 @@ describe("moving sold sets to another sale (#2204)", () => {
     await setOfferState(userId, collectionId, offerId, "ready");
     await setOfferState(userId, collectionId, offerId, "active");
     const offerSet = await prisma.offerSet.findFirstOrThrow({ where: { offerId } });
-    await addSaleLines(userId, source, [{ offerId, offerSetId: offerSet.id, price: "25.00", itemIds: [offered] }]);
-    await setSaleLineItemPacked(userId, offered, true);
+    await addSaleLines(userId, collectionId, source, [{ offerId, offerSetId: offerSet.id, price: "25.00", itemIds: [offered] }]);
+    await setSaleLineItemPacked(userId, collectionId, offered, true);
     const offeredLine = await prisma.saleLine.findFirstOrThrow({ where: { saleId: source, offerId } });
     const loose = await looseSet(source, "15.00");
     const staying = await looseSet(source, "20.00");
 
-    const before = (await getSaleDetail(userId, source))!;
+    const before = (await getSaleDetail(userId, collectionId, source))!;
     assert.equal(before.buyerHandling, "10.00", "70 paid on 60 of sets");
 
-    const moved = await moveSaleLines(userId, {
+    const moved = await moveSaleLines(userId, collectionId, {
       sourceSaleId: source,
       lineIds: [offeredLine.id, loose.lineId],
       target: { newSale: true },
@@ -182,7 +182,7 @@ describe("moving sold sets to another sale (#2204)", () => {
     assert.equal(moved.created, true);
     assert.equal(moved.sourceSaleId, source);
 
-    const target = (await getSaleDetail(userId, moved.targetSaleId))!;
+    const target = (await getSaleDetail(userId, collectionId, moved.targetSaleId))!;
     assert.deepEqual(target.lines.map((l) => l.id).sort(), [offeredLine.id, loose.lineId].sort());
     assert.deepEqual(target.lines.map((l) => l.price).sort(), ["15.00", "25.00"], "prices kept");
     // The same buyer, platform, currency, order number and date; status Ordered; none of the parcel.
@@ -204,7 +204,7 @@ describe("moving sold sets to another sale (#2204)", () => {
     assert.equal(packed.saleLineId, offeredLine.id);
 
     // The source keeps its amounts, supplies and conversation; handling re-settles off the total paid.
-    const after = (await getSaleDetail(userId, source))!;
+    const after = (await getSaleDetail(userId, collectionId, source))!;
     assert.deepEqual(after.lines.map((l) => l.id), [staying.lineId]);
     assert.equal(after.buyerPaidTotal, "70.00");
     assert.equal(after.buyerHandling, "50.00", "70 paid on the 20 left");
@@ -215,19 +215,19 @@ describe("moving sold sets to another sale (#2204)", () => {
 
     // Nothing returns to stock and no offer changes.
     assert.deepEqual(
-      [...(await soldItemIds([offered, loose.itemId, staying.itemId]))].sort(),
+      [...(await soldItemIds(collectionId, [offered, loose.itemId, staying.itemId]))].sort(),
       [offered, loose.itemId, staying.itemId].sort()
     );
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).state, "sold");
 
     // And back again, into the open source.
-    const back = await moveSaleLines(userId, {
+    const back = await moveSaleLines(userId, collectionId, {
       sourceSaleId: moved.targetSaleId,
       lineIds: [loose.lineId],
       target: { saleId: source },
     });
     assert.equal(back.created, false);
-    assert.equal((await getSaleDetail(userId, source))!.lines.length, 2);
+    assert.equal((await getSaleDetail(userId, collectionId, source))!.lines.length, 2);
   });
 
   it("refuses a sent sale, every set, nothing, a sale that is not the buyer's open one, and another collector", async () => {
@@ -235,7 +235,7 @@ describe("moving sold sets to another sale (#2204)", () => {
     const a = await looseSet(source, "5.00");
     const b = await looseSet(source, "6.00");
     const move = (lineIds: string[], target: { saleId: string } | { newSale: true }, owner = userId) =>
-      moveSaleLines(owner, { sourceSaleId: source, lineIds, target });
+      moveSaleLines(owner, collectionId, { sourceSaleId: source, lineIds, target });
 
     await assert.rejects(() => move([a.lineId, b.lineId], { newSale: true }), blocked);
     await assert.rejects(() => move([], { newSale: true }), blocked);

@@ -128,6 +128,7 @@ describe("cancelling a sale (#2500)", () => {
     const saleId = await sale(buyer);
     await addSaleLines(
       userId,
+      collectionId,
       saleId,
       offers.map((o) => ({ offerId: o.offerId, offerSetId: o.setId, price: "5.00", itemIds: [o.itemId] }))
     );
@@ -139,13 +140,13 @@ describe("cancelling a sale (#2500)", () => {
 
   it("keeps an Ordered sale as Cancelled, two offers back to active, one withdrawn, every copy free", async () => {
     const { saleId, offers } = await saleOf(3);
-    await createSaleSupplyLine(userId, saleId, { supplyId: envelopeId, quantity: 2 });
+    await createSaleSupplyLine(userId, collectionId, saleId, { supplyId: envelopeId, quantity: 2 });
     const stockBefore = await envelopeOnHand();
     for (const o of offers) {
       assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: o.offerId } })).state, "sold");
     }
 
-    const result = await cancelSale(userId, saleId, {
+    const result = await cancelSale(userId, collectionId, saleId, {
       reason: "Not paid",
       offerOutcomes: { [offers[2].offerId]: "withdrawn" },
     });
@@ -179,7 +180,7 @@ describe("cancelling a sale (#2500)", () => {
     assert.equal(await envelopeOnHand(), stockBefore + 2);
 
     // The record keeps what the buyer had bought, as the sale named it, with each offer's outcome.
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.status, "cancelled");
     assert.equal(detail.cancelReason, "Not paid");
     assert.equal(detail.lines.length, 0);
@@ -196,11 +197,11 @@ describe("cancelling a sale (#2500)", () => {
 
     // A copy back on an active offer sells again.
     const again = await sale();
-    await addSaleLines(userId, again, [
+    await addSaleLines(userId, collectionId, again, [
       { offerId: offers[0].offerId, offerSetId: offers[0].setId, price: "5.00", itemIds: [offers[0].itemId] },
     ]);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offers[0].offerId } })).state, "sold");
-    await deleteSale(userId, again);
+    await deleteSale(userId, collectionId, again);
   });
 
   it("counts nowhere, and is on the Sales list as Cancelled", async () => {
@@ -209,7 +210,7 @@ describe("cancelling a sale (#2500)", () => {
     assert.ok(profitBefore.some((r) => r.id === saleId));
     const overviewBefore = await getOverviewValue(userId, collectionId);
 
-    await cancelSale(userId, saleId, { reason: null, offerOutcomes: {} });
+    await cancelSale(userId, collectionId, saleId, { reason: null, offerOutcomes: {} });
 
     const profitAfter = await listSaleProfitRows(collectionId, "EUR");
     assert.ok(!profitAfter.some((r) => r.id === saleId), "no profit row for a cancelled sale");
@@ -234,9 +235,9 @@ describe("cancelling a sale (#2500)", () => {
     const { saleId } = await saleOf(2, buyer);
     assert.equal(await countBuyerCancelledSales(userId, collectionId, buyer), 0);
 
-    await cancelSale(userId, saleId, { reason: "Not paid", offerOutcomes: {} });
+    await cancelSale(userId, collectionId, saleId, { reason: "Not paid", offerOutcomes: {} });
 
-    const page = (await getContactPage(userId, buyer, "all", TODAY))!;
+    const page = (await getContactPage(userId, collectionId, buyer, "all", TODAY))!;
     assert.equal(page.sales!.cancelledCount, 1);
     assert.equal(page.sales!.count, 1);
     assert.deepEqual(page.sales!.rows.map((r) => r.id), [kept.saleId]);
@@ -248,39 +249,40 @@ describe("cancelling a sale (#2500)", () => {
 
   it("refuses a sale already sent, and a second cancel", async () => {
     const { saleId } = await saleOf(1);
-    await setSaleStatus(userId, saleId, "sent");
-    await assert.rejects(cancelSale(userId, saleId, { reason: null, offerOutcomes: {} }), SaleActionBlockedError);
+    await setSaleStatus(userId, collectionId, saleId, "sent");
+    await assert.rejects(cancelSale(userId, collectionId, saleId, { reason: null, offerOutcomes: {} }), SaleActionBlockedError);
 
     const other = await saleOf(1);
-    await cancelSale(userId, other.saleId, { reason: null, offerOutcomes: {} });
+    await cancelSale(userId, collectionId, other.saleId, { reason: null, offerOutcomes: {} });
     await assert.rejects(
-      cancelSale(userId, other.saleId, { reason: null, offerOutcomes: {} }),
+      cancelSale(userId, collectionId, other.saleId, { reason: null, offerOutcomes: {} }),
       /already cancelled/
     );
   });
 
   it("is never reopened, and takes no more sets — but its note can still be written", async () => {
     const { saleId } = await saleOf(1);
-    await cancelSale(userId, saleId, { reason: null, offerOutcomes: {} });
-    await assert.rejects(setSaleStatus(userId, saleId, "ordered"), /cancelled/);
+    await cancelSale(userId, collectionId, saleId, { reason: null, offerOutcomes: {} });
+    await assert.rejects(setSaleStatus(userId, collectionId, saleId, "ordered"), /cancelled/);
     const fresh = await activeOffer();
     await assert.rejects(
       addSaleLines(
         userId,
+        collectionId,
         saleId,
         [{ offerId: fresh.offerId, offerSetId: fresh.setId, price: "5.00", itemIds: [fresh.itemId] }],
         { toSentSale: true }
       ),
       /cancelled/
     );
-    await assert.rejects(createSaleSupplyLine(userId, saleId, { supplyId: envelopeId, quantity: 1 }), /cancelled/);
-    await updateSaleNote(userId, saleId, "Buyer stopped answering.");
-    assert.equal((await getSaleDetail(userId, saleId))!.note, "Buyer stopped answering.");
+    await assert.rejects(createSaleSupplyLine(userId, collectionId, saleId, { supplyId: envelopeId, quantity: 1 }), /cancelled/);
+    await updateSaleNote(userId, collectionId, saleId, "Buyer stopped answering.");
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.note, "Buyer stopped answering.");
   });
 
   it("is not another collector's to cancel", async () => {
     const { saleId } = await saleOf(1);
-    await assert.rejects(cancelSale(otherUserId, saleId, { reason: null, offerOutcomes: {} }), /not found/);
+    await assert.rejects(cancelSale(otherUserId, collectionId, saleId, { reason: null, offerOutcomes: {} }), /not found/);
     assert.equal((await prisma.sale.findUniqueOrThrow({ where: { id: saleId } })).status, "ordered");
   });
 
@@ -302,20 +304,20 @@ describe("cancelling a sale (#2500)", () => {
     await prisma.$transaction((tx) =>
       markSaleWrittenByApi(tx, saleId, { kind: "changed", actions: ["added offer #1 at 5.00 EUR"] })
     );
-    await cancelSale(userId, saleId, { reason: "Not paid", offerOutcomes: {} });
+    await cancelSale(userId, collectionId, saleId, { reason: "Not paid", offerOutcomes: {} });
     const row = await prisma.sale.findUniqueOrThrow({ where: { id: saleId } });
     assert.equal(row.status, "cancelled");
     assert.equal(row.apiReviewAt, null);
     assert.equal(row.apiReviewCreated, false);
     assert.deepEqual(row.apiReviewActions, []);
-    assert.equal((await getSaleDetail(userId, saleId))!.apiReview, null);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.apiReview, null);
   });
 
   it("through the agent API, can be confirmed once cancelled — and stays cancelled", async () => {
     const { saleId } = await saleOf(1);
     await cancelSaleThroughApi(userId, collectionId, saleId, { reason: "Not paid", offerOutcomes: {} });
-    assert.ok((await getSaleDetail(userId, saleId))!.apiReview);
-    assert.equal(await confirmSaleReview(userId, saleId), true);
+    assert.ok((await getSaleDetail(userId, collectionId, saleId))!.apiReview);
+    assert.equal(await confirmSaleReview(userId, collectionId, saleId), true);
     const row = await prisma.sale.findUniqueOrThrow({ where: { id: saleId } });
     assert.equal(row.apiReviewAt, null);
     assert.equal(row.status, "cancelled");
@@ -325,13 +327,13 @@ describe("cancelling a sale (#2500)", () => {
 
   it("leaves Delete sale deleting without a trace — an open sale, and a cancelled one", async () => {
     const open = await saleOf(1);
-    await deleteSale(userId, open.saleId);
+    await deleteSale(userId, collectionId, open.saleId);
     assert.equal(await prisma.sale.count({ where: { id: open.saleId } }), 0);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: open.offers[0].offerId } })).state, "active");
 
     const cancelled = await saleOf(1);
-    await cancelSale(userId, cancelled.saleId, { reason: null, offerOutcomes: {} });
-    await deleteSale(userId, cancelled.saleId);
+    await cancelSale(userId, collectionId, cancelled.saleId, { reason: null, offerOutcomes: {} });
+    await deleteSale(userId, collectionId, cancelled.saleId);
     assert.equal(await prisma.sale.count({ where: { id: cancelled.saleId } }), 0);
     assert.equal(await prisma.saleCancelledLine.count({ where: { saleId: cancelled.saleId } }), 0);
   });

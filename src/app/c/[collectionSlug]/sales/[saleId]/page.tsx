@@ -25,10 +25,12 @@ interface SaleDetailPageProps {
 }
 
 export async function generateMetadata({ params }: SaleDetailPageProps): Promise<Metadata> {
-  const { saleId } = await params;
+  const { collectionSlug, saleId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const sale = await getSaleDetail(session.user.id, saleId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const sale = await getSaleDetail(session.user.id, collection.id, saleId);
   if (!sale) return {};
   return { title: `Sale ${formatEntityNo(sale.saleNo)} — ${sale.platformName}` };
 }
@@ -42,22 +44,22 @@ export default async function SaleDetailPage({ params }: SaleDetailPageProps) {
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const sale = await getSaleDetail(session.user.id, saleId);
-  if (!sale || sale.collectionId !== collection.id) notFound();
+  const sale = await getSaleDetail(session.user.id, collection.id, saleId);
+  if (!sale) notFound();
 
   // Supporting data for the sold-unit copy rows (packing view). Copies themselves stream in per
   // unit via client queries, so the page only preloads the small, shared lookups.
   const [areas, locations, issueIds, carriers, packingSupplies, buyerMessage, attachments] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     getLocations(session.user.id, collection.id),
-    getSaleIssueIds(saleId),
+    getSaleIssueIds(collection.id, saleId),
     // Short list, and the shipment dialog needs it the moment the header renders (#491).
     getCarriers(session.user.id, collection.id),
     // What the parcel's supply lines can name (#1898) — a short dictionary, with what is on hand
     // (#2229).
     listPackingSuppliesOnHand(session.user.id, collection.id),
     // Rendered on every load (#1815), so it is the sale as it stands after any edit's refresh.
-    readSaleBuyerMessage(session.user.id, saleId),
+    readSaleBuyerMessage(session.user.id, collection.id, saleId),
     // The sale's own files (#2198) — shipment photos, receipts; a handful.
     listSaleAttachments(session.user.id, collection.id, saleId),
   ]);

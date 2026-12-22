@@ -70,7 +70,7 @@ export function PhoneProposalMoves({
     setError(undefined);
     startTransition(async () => {
       const { moveProposalAction } = await import("@/app/actions/proposals");
-      const result = await moveProposalAction(proposal.proposalId, which);
+      const result = await moveProposalAction(collectionId, proposal.proposalId, which);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -269,7 +269,7 @@ function PhoneProposalConvertForm({
     setError(undefined);
     startTransition(async () => {
       const { convertProposalToSaleAction } = await import("@/app/actions/proposals");
-      const result = await convertProposalToSaleAction(proposal.proposalId, {
+      const result = await convertProposalToSaleAction(collectionId, proposal.proposalId, {
         lots: tickedLots.map((lot) => ({ offerId: lot.offerId, price: ticked[lot.offerId]! })),
         target: target === NEW_SALE ? { newSale: true } : { saleId: target },
       });

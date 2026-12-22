@@ -196,7 +196,7 @@ export async function revokeOfferSpecificationShareToken(
 ): Promise<void> {
   await assertOfferOwner(ownerId, collectionId, offerId);
   await collectionDb(collectionId).$transaction(async (tx) => {
-    await recordShareLinkWithdrawn(tx, { kind: "offer_specification", subjectId: offerId });
+    await recordShareLinkWithdrawn(tx, { collectionId, kind: "offer_specification", subjectId: offerId });
     await tx.offerSpecificationShareToken.deleteMany({ where: { offerId } });
   });
 }
@@ -328,6 +328,6 @@ export async function canServeOfferSpecificationPhoto(
   if (!photo?.itemId) return false;
   // A back is the thumbnail only where the copy has no front.
   if (photo.role === "back" && photo.item && photo.item.photos.length > 0) return false;
-  const sold = await soldItemIds([photo.itemId]);
+  const sold = await soldItemIds(access.collectionId, [photo.itemId]);
   return !sold.has(photo.itemId);
 }

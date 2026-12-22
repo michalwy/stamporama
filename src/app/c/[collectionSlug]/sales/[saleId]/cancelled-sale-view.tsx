@@ -165,7 +165,7 @@ export function CancelledSaleView({ collectionId, sale, attachments }: Cancelled
                   run(
                     async () => {
                       const { confirmSaleReviewAction } = await import("@/app/actions/sales");
-                      return confirmSaleReviewAction(sale.id);
+                      return confirmSaleReviewAction(collectionId, sale.id);
                     },
                     () => toast({ message: `Sale s${sale.saleNo} confirmed` })
                   )
@@ -217,7 +217,7 @@ export function CancelledSaleView({ collectionId, sale, attachments }: Cancelled
         run={run}
         save={async (note) => {
           const { updateSaleNoteAction } = await import("@/app/actions/sales");
-          return updateSaleNoteAction(sale.id, note);
+          return updateSaleNoteAction(collectionId, sale.id, note);
         }}
       />
 

@@ -158,7 +158,7 @@ describe("The message to a buyer (#1815)", () => {
   it("writes a sale off Facebook from its platform's template", async () => {
     const a = await offer("Austria 1850", "15.00", delcampeId);
     const id = await sale(delcampeId, [a]);
-    const message = await readSaleBuyerMessage(userId, id);
+    const message = await readSaleBuyerMessage(userId, collectionId, id);
     assert.deepEqual(message, {
       text: `Sale ${saleNo} for Jan Kowalski: 15 €\nLetter — 2.50 €`,
       source: "Delcampe",
@@ -167,15 +167,15 @@ describe("The message to a buyer (#1815)", () => {
 
   it("has no message where the platform has no template, and none for another user", async () => {
     const a = await offer("Poland 1860", "5.00", silentId);
-    assert.equal(await readSaleBuyerMessage(userId, await sale(silentId, [a])), null);
+    assert.equal(await readSaleBuyerMessage(userId, collectionId, await sale(silentId, [a])), null);
     const b = await offer("Austria 1850", "15.00", delcampeId);
-    assert.equal(await readSaleBuyerMessage("someone-else", await sale(delcampeId, [b])), null);
+    assert.equal(await readSaleBuyerMessage("someone-else", collectionId, await sale(delcampeId, [b])), null);
   });
 
   it("takes the group's own template when every offer is from that group, with the shipping in the total", async () => {
     const a = await offer("Mercury", "20.00", facebookId, ownGroupId);
     const b = await offer("Eagle", "10.50", facebookId, ownGroupId);
-    const before = await readSaleBuyerMessage(userId, await sale(facebookId, [a, b]));
+    const before = await readSaleBuyerMessage(userId, collectionId, await sale(facebookId, [a, b]));
     assert.deepEqual(before, {
       text: `Own group: #${a.offerNo} Mercury\n#${b.offerNo} Eagle\n\nTotal 30.50 zł`,
       source: "own",
@@ -183,6 +183,7 @@ describe("The message to a buyer (#1815)", () => {
     // An option chosen, and the postage worked out from the total the buyer paid (#205).
     const chosen = await readSaleBuyerMessage(
       userId,
+      collectionId,
       await sale(facebookId, [a, b], { shippingOptionName: "Registered letter", buyerPaidTotal: "42.50" })
     );
     assert.equal(
@@ -196,10 +197,11 @@ describe("The message to a buyer (#1815)", () => {
     const following = await offer("Eagle", "10.00", facebookId, followingGroupId);
     const followed = await readSaleBuyerMessage(
       userId,
+      collectionId,
       await sale(facebookId, [following], { shippingOptionName: "Registered letter", buyerHandling: "12.00" })
     );
     assert.deepEqual(followed, { text: `Facebook: #${following.offerNo} Eagle\nTotal 22 zł`, source: "Facebook" });
-    const across = await readSaleBuyerMessage(userId, await sale(facebookId, [own, following]));
+    const across = await readSaleBuyerMessage(userId, collectionId, await sale(facebookId, [own, following]));
     assert.equal(across?.source, "Facebook");
     assert.equal(across?.text, `Facebook: #${own.offerNo} Mercury\n#${following.offerNo} Eagle\nTotal 30 zł`);
   });
@@ -209,7 +211,7 @@ describe("The message to a buyer (#1815)", () => {
     const id = await sale(facebookId, [following]);
     await updateFacebookDefaults(userId, collectionId, { ...FACEBOOK_BLANK_SETTINGS });
     try {
-      assert.equal(await readSaleBuyerMessage(userId, id), null);
+      assert.equal(await readSaleBuyerMessage(userId, collectionId, id), null);
     } finally {
       await updateFacebookDefaults(userId, collectionId, {
         ...FACEBOOK_BLANK_SETTINGS,

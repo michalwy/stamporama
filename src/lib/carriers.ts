@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import type { SupplyQuantity } from "./service-supplies";
 
 // Carriers (#491) and their rate lists (#1909, ADR-0069) — who actually moves the parcel, where its
@@ -45,7 +45,7 @@ export interface CarrierServiceSupplyData {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -54,29 +54,35 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function assertCarrierOwner(ownerId: string, carrierId: string): Promise<{ collectionId: string }> {
-  const carrier = await prisma.carrier.findUnique({
-    where: { id: carrierId },
-    select: { collectionId: true },
+async function assertCarrierOwner(
+  ownerId: string,
+  collectionId: string,
+  carrierId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const carrier = await collectionDb(collectionId).carrier.findUnique({
+    where: { id: carrierId, collectionId },
+    select: { id: true },
   });
   if (!carrier) throw new Error("Carrier not found.");
-  await assertCollectionOwner(ownerId, carrier.collectionId);
-  return { collectionId: carrier.collectionId };
 }
 
-async function assertServiceOwner(ownerId: string, serviceId: string): Promise<{ collectionId: string }> {
-  const service = await prisma.carrierService.findUnique({
-    where: { id: serviceId },
-    select: { collectionId: true },
+async function assertServiceOwner(
+  ownerId: string,
+  collectionId: string,
+  serviceId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const service = await collectionDb(collectionId).carrierService.findUnique({
+    where: { id: serviceId, collectionId },
+    select: { id: true },
   });
   if (!service) throw new Error("Carrier service not found.");
-  await assertCollectionOwner(ownerId, service.collectionId);
-  return { collectionId: service.collectionId };
 }
 
 export async function getCarriers(ownerId: string, collectionId: string): Promise<CarrierData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.carrier.findMany({
+  const rows = await collectionDb(collectionId).carrier.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: {
@@ -126,7 +132,7 @@ export async function createCarrier(
   input: CarrierInput
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.carrier.create({
+  await collectionDb(collectionId).carrier.create({
     data: {
       collectionId,
       name: input.name,
@@ -137,12 +143,13 @@ export async function createCarrier(
 
 export async function updateCarrier(
   ownerId: string,
+  collectionId: string,
   carrierId: string,
   input: CarrierInput
 ): Promise<void> {
-  await assertCarrierOwner(ownerId, carrierId);
-  await prisma.carrier.update({
-    where: { id: carrierId },
+  await assertCarrierOwner(ownerId, collectionId, carrierId);
+  await collectionDb(collectionId).carrier.update({
+    where: { id: carrierId, collectionId },
     data: { name: input.name, trackingUrlTemplate: input.trackingUrlTemplate },
   });
 }
@@ -159,14 +166,18 @@ export class CarrierInUseError extends Error {
   }
 }
 
-export async function deleteCarrier(ownerId: string, carrierId: string): Promise<void> {
-  await assertCarrierOwner(ownerId, carrierId);
-  const [serviceCount, saleCount] = await Promise.all([
-    prisma.carrierService.count({ where: { carrierId } }),
-    prisma.sale.count({ where: { carrierId } }),
-  ]);
-  if (serviceCount > 0 || saleCount > 0) throw new CarrierInUseError(serviceCount, saleCount);
-  await prisma.carrier.delete({ where: { id: carrierId } });
+export async function deleteCarrier(
+  ownerId: string,
+  collectionId: string,
+  carrierId: string
+): Promise<void> {
+  await assertCarrierOwner(ownerId, collectionId, carrierId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const serviceCount = await tx.carrierService.count({ where: { carrierId } });
+    const saleCount = await tx.sale.count({ where: { carrierId } });
+    if (serviceCount > 0 || saleCount > 0) throw new CarrierInUseError(serviceCount, saleCount);
+    await tx.carrier.delete({ where: { id: carrierId, collectionId } });
+  });
 }
 
 /** Resolve a carrier a sale claims carried its parcel: it must exist in the sale's own collection,
@@ -175,7 +186,7 @@ export async function assertCarrierInCollection(
   collectionId: string,
   carrierId: string
 ): Promise<void> {
-  const carrier = await prisma.carrier.findFirst({
+  const carrier = await collectionDb(collectionId).carrier.findFirst({
     where: { id: carrierId, collectionId },
     select: { id: true },
   });
@@ -221,7 +232,7 @@ async function resolveSupplies(
     ids.add(s.supplyId);
   }
   if (ids.size > 0) {
-    const found = await prisma.packingSupply.count({ where: { id: { in: [...ids] }, collectionId } });
+    const found = await collectionDb(collectionId).packingSupply.count({ where: { id: { in: [...ids] }, collectionId } });
     if (found !== ids.size) {
       throw new CarrierServiceSuppliesError("Packing supply not found in this collection.");
     }
@@ -231,12 +242,13 @@ async function resolveSupplies(
 
 export async function createCarrierService(
   ownerId: string,
+  collectionId: string,
   carrierId: string,
   input: CarrierServiceInput
 ): Promise<void> {
-  const { collectionId } = await assertCarrierOwner(ownerId, carrierId);
+  await assertCarrierOwner(ownerId, collectionId, carrierId);
   const supplies = await resolveSupplies(collectionId, input.supplies ?? []);
-  await prisma.carrierService.create({
+  await collectionDb(collectionId).carrierService.create({
     data: {
       collectionId,
       carrierId,
@@ -250,14 +262,15 @@ export async function createCarrierService(
 
 export async function updateCarrierService(
   ownerId: string,
+  collectionId: string,
   serviceId: string,
   input: CarrierServiceInput
 ): Promise<void> {
-  const { collectionId } = await assertServiceOwner(ownerId, serviceId);
+  await assertServiceOwner(ownerId, collectionId, serviceId);
   const supplies = input.supplies && (await resolveSupplies(collectionId, input.supplies));
   // The list is replaced whole. Sales already recorded keep their lines and their postage: both are
   // defaults, read only when a sale's option is chosen or changed.
-  await prisma.carrierService.update({
+  await collectionDb(collectionId).carrierService.update({
     where: { id: serviceId },
     data: {
       name: input.name,
@@ -280,14 +293,18 @@ export class CarrierServiceInUseError extends Error {
   }
 }
 
-export async function deleteCarrierService(ownerId: string, serviceId: string): Promise<void> {
-  await assertServiceOwner(ownerId, serviceId);
-  const [optionCount, saleCount] = await Promise.all([
-    prisma.shippingOption.count({ where: { serviceId } }),
-    prisma.sale.count({ where: { sentAsServiceId: serviceId } }),
-  ]);
-  if (optionCount > 0 || saleCount > 0) throw new CarrierServiceInUseError(optionCount, saleCount);
-  await prisma.carrierService.delete({ where: { id: serviceId } });
+export async function deleteCarrierService(
+  ownerId: string,
+  collectionId: string,
+  serviceId: string
+): Promise<void> {
+  await assertServiceOwner(ownerId, collectionId, serviceId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const optionCount = await tx.shippingOption.count({ where: { serviceId } });
+    const saleCount = await tx.sale.count({ where: { sentAsServiceId: serviceId } });
+    if (optionCount > 0 || saleCount > 0) throw new CarrierServiceInUseError(optionCount, saleCount);
+    await tx.carrierService.delete({ where: { id: serviceId, collectionId } });
+  });
 }
 
 /** Resolve a service a platform option claims to be sent by: it must exist in the option's own
@@ -296,7 +313,7 @@ export async function assertCarrierServiceInCollection(
   collectionId: string,
   serviceId: string
 ): Promise<void> {
-  const service = await prisma.carrierService.findFirst({
+  const service = await collectionDb(collectionId).carrierService.findFirst({
     where: { id: serviceId, collectionId },
     select: { id: true },
   });

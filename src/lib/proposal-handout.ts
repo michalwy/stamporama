@@ -1,7 +1,7 @@
 import "server-only";
 import { VisitorError } from "./visitor-error";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb, credentialDb } from "./db-handles";
 import { buyerMaterialLanguage, isLanguageCode, languageLabel, normalizeLanguage } from "./languages";
 import { getCollectionLanguageChoices, setContactLanguage } from "./contacts";
 import { offerTitlesInLanguage } from "./offers/listing-texts";
@@ -73,9 +73,9 @@ const LOT_ORDER = [{ proposalLotNo: "asc" as const }, { offerNo: "asc" as const 
 
 /** The proposal with its lots in lot order and what every hand-out reads of them; null where it is
  *  gone. Unchecked — the callers have resolved the owner. */
-async function readProposalHead(proposalId: string) {
-  const row = await prisma.proposal.findUnique({
-    where: { id: proposalId },
+async function readProposalHead(collectionId: string, proposalId: string) {
+  const row = await collectionDb(collectionId).proposal.findUnique({
+    where: { id: proposalId, collectionId },
     select: {
       id: true,
       proposalNo: true,
@@ -101,8 +101,8 @@ async function readProposalHead(proposalId: string) {
     },
   });
   if (!row) return null;
-  const direct = await prisma.platform.findFirst({
-    where: { collectionId: row.collectionId, platformModule: DIRECT_PLATFORM_MODULE },
+  const direct = await collectionDb(collectionId).platform.findFirst({
+    where: { collectionId, platformModule: DIRECT_PLATFORM_MODULE },
     select: {
       name: true,
       titleLanguage: true,
@@ -178,14 +178,13 @@ async function withBuyerTitles(head: ProposalHead): Promise<ProposalHead> {
   };
 }
 
-/** The proposal is the caller's — and in `collectionId`, where one is named — or this throws. */
-async function assertProposalOwner(ownerId: string, proposalId: string, collectionId?: string): Promise<{ collectionId: string }> {
-  const row = await prisma.proposal.findFirst({
-    where: { id: proposalId, collection: { ownerId }, ...(collectionId ? { collectionId } : {}) },
-    select: { collectionId: true },
+/** The proposal is the caller's, and in the collection, or this throws. */
+async function assertProposalOwner(ownerId: string, collectionId: string, proposalId: string): Promise<void> {
+  const row = await collectionDb(collectionId).proposal.findFirst({
+    where: { id: proposalId, collectionId, collection: { ownerId } },
+    select: { id: true },
   });
   if (!row) throw new Error("Proposal not found or access denied.");
-  return row;
 }
 
 // ── The photos ──────────────────────────────────────────────────────────────────────────────────
@@ -203,17 +202,17 @@ export interface ProposalLotPhotos {
  *  with `only`, those lots' alone: what the screen refreshes one lot by (#2313). */
 export async function readProposalPhotos(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
-  collectionId?: string,
   only?: readonly string[]
 ): Promise<ProposalLotPhotos[]> {
-  await assertProposalOwner(ownerId, proposalId, collectionId);
-  const head = await readProposalHead(proposalId);
+  await assertProposalOwner(ownerId, collectionId, proposalId);
+  const head = await readProposalHead(collectionId, proposalId);
   if (!head) return [];
   const lots = only ? head.lots.filter((lot) => only.includes(lot.offerId)) : head.lots;
   const plans = await readOfferUploadPlans(
     ownerId,
-    head.collectionId,
+    collectionId,
     lots.map((lot) => lot.offerId)
   );
   return lots.map((lot) => {
@@ -240,18 +239,18 @@ export async function readProposalPhotos(
  */
 export async function buildProposalPhotoArchive(
   ownerId: string,
-  proposalId: string,
-  collectionId?: string
+  collectionId: string,
+  proposalId: string
 ): Promise<{ fileName: string; bytes: Buffer }> {
   try {
-    await assertProposalOwner(ownerId, proposalId, collectionId);
+    await assertProposalOwner(ownerId, collectionId, proposalId);
   } catch {
     throw new OfferPhotoGenerationError("Proposal not found.");
   }
-  const head = await readProposalHead(proposalId);
+  const head = await readProposalHead(collectionId, proposalId);
   if (!head) throw new OfferPhotoGenerationError("Proposal not found.");
   const offered = head.lots.filter((lot) => lot.state !== "withdrawn");
-  const sets = await Promise.all(offered.map((lot) => readOfferUploadSet(ownerId, head.collectionId, lot.offerId)));
+  const sets = await Promise.all(offered.map((lot) => readOfferUploadSet(ownerId, collectionId, lot.offerId)));
   const entries: ZipEntry[] = [];
   sets.forEach((set, index) => {
     if ("reason" in set) return;
@@ -316,14 +315,14 @@ export class ProposalMessageLanguageError extends Error {
  */
 export async function readProposalMessage(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
-  collectionId?: string,
   language?: string
 ): Promise<ProposalMessage> {
-  await assertProposalOwner(ownerId, proposalId, collectionId);
-  const own = await readProposalHead(proposalId);
+  await assertProposalOwner(ownerId, collectionId, proposalId);
+  const own = await readProposalHead(collectionId, proposalId);
   if (!own) throw new Error("Proposal not found.");
-  const languages = await getCollectionLanguageChoices(ownerId, own.collectionId, [own.language]);
+  const languages = await getCollectionLanguageChoices(ownerId, collectionId, [own.language]);
   let head = own;
   if (language !== undefined) {
     const code = normalizeLanguage(language);
@@ -352,19 +351,19 @@ export async function readProposalMessage(
  */
 export async function setProposalLanguage(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
-  language: string,
-  collectionId?: string
+  language: string
 ): Promise<string> {
-  await assertProposalOwner(ownerId, proposalId, collectionId);
-  const head = await readProposalHead(proposalId);
+  await assertProposalOwner(ownerId, collectionId, proposalId);
+  const head = await readProposalHead(collectionId, proposalId);
   if (!head) throw new Error("Proposal not found.");
   const code = normalizeLanguage(language);
-  const choices = await getCollectionLanguageChoices(ownerId, head.collectionId, [head.contactLanguage]);
+  const choices = await getCollectionLanguageChoices(ownerId, collectionId, [head.contactLanguage]);
   if (!code || !choices.includes(code)) {
     throw new Error("That language is not one this collection uses. Add it to a platform or an album first.");
   }
-  return (await setContactLanguage(ownerId, head.contactId, code)) ?? code;
+  return (await setContactLanguage(ownerId, collectionId, head.contactId, code)) ?? code;
 }
 
 // ── The document ────────────────────────────────────────────────────────────────────────────────
@@ -447,15 +446,15 @@ async function buildDocument(ownerId: string, head: ProposalHead): Promise<Propo
  *  that is gone. */
 export async function readProposalDocument(
   ownerId: string,
-  proposalId: string,
-  collectionId?: string
+  collectionId: string,
+  proposalId: string
 ): Promise<ProposalDocument | null> {
   try {
-    await assertProposalOwner(ownerId, proposalId, collectionId);
+    await assertProposalOwner(ownerId, collectionId, proposalId);
   } catch {
     return null;
   }
-  const head = await readProposalHead(proposalId);
+  const head = await readProposalHead(collectionId, proposalId);
   return head ? buildDocument(ownerId, await withBuyerTitles(head)) : null;
 }
 
@@ -479,16 +478,16 @@ export interface ProposalShareState {
 
 export async function readProposalShareState(
   ownerId: string,
-  proposalId: string,
-  collectionId?: string
+  collectionId: string,
+  proposalId: string
 ): Promise<ProposalShareState> {
-  await assertProposalOwner(ownerId, proposalId, collectionId);
+  await assertProposalOwner(ownerId, collectionId, proposalId);
   const [row, head] = await Promise.all([
-    prisma.proposalShareToken.findUnique({
+    collectionDb(collectionId).proposalShareToken.findUnique({
       where: { proposalId },
       select: { tokenSealed: true, createdAt: true, lastUsedAt: true },
     }),
-    readProposalHead(proposalId),
+    readProposalHead(collectionId, proposalId),
   ]);
   return {
     standing: proposalDocumentStanding(head?.status ?? null),
@@ -509,9 +508,13 @@ export async function readProposalShareState(
  * upsert on the unique `proposalId`, so there is never a window with two live links. A closed
  * proposal gets none — there is nothing to show the buyer but a notice.
  */
-export async function createProposalShareToken(ownerId: string, proposalId: string): Promise<{ token: string }> {
-  const { collectionId } = await assertProposalOwner(ownerId, proposalId);
-  const head = await readProposalHead(proposalId);
+export async function createProposalShareToken(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string
+): Promise<{ token: string }> {
+  await assertProposalOwner(ownerId, collectionId, proposalId);
+  const head = await readProposalHead(collectionId, proposalId);
   if (!head || proposalDocumentStanding(head.status) !== "shown") {
     throw new Error("This proposal is closed — a buyer opening a link would see only that.");
   }
@@ -519,7 +522,7 @@ export async function createProposalShareToken(ownerId: string, proposalId: stri
   const tokenHash = sha256(rawToken);
   const tokenSealed = sealShareToken(rawToken);
   const language = head.language;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     // The history (#2557) in the same transaction: the previous link ends as replaced.
     await recordShareLinkMinted(tx, { collectionId, kind: "proposal", subjectId: proposalId, tokenHash });
     await tx.proposalShareToken.upsert({
@@ -540,10 +543,14 @@ export async function createProposalShareToken(ownerId: string, proposalId: stri
 
 /** Withdraw the link. The row is deleted rather than flagged: a revoked credential kept around is a
  *  credential someone can un-revoke. */
-export async function revokeProposalShareToken(ownerId: string, proposalId: string): Promise<void> {
-  await assertProposalOwner(ownerId, proposalId);
-  await prisma.$transaction(async (tx) => {
-    await recordShareLinkWithdrawn(tx, { kind: "proposal", subjectId: proposalId });
+export async function revokeProposalShareToken(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string
+): Promise<void> {
+  await assertProposalOwner(ownerId, collectionId, proposalId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await recordShareLinkWithdrawn(tx, { collectionId, kind: "proposal", subjectId: proposalId });
     await tx.proposalShareToken.deleteMany({ where: { proposalId } });
   });
 }
@@ -574,29 +581,29 @@ export async function verifyProposalShareToken(
   const token = rawToken.trim();
   if (!isProposalShareTokenShape(token)) return null;
   const hash = sha256(token);
-  const row = await prisma.proposalShareToken.findUnique({
+  // The link's own row, found by its hash, says which collection to act for from here on.
+  const row = await credentialDb(hash).proposalShareToken.findUnique({
     where: { tokenHash: hash },
-    select: {
-      id: true,
-      tokenHash: true,
-      proposalId: true,
-      language: true,
-      collectionId: true,
-      collection: { select: { ownerId: true } },
-    },
+    select: { id: true, tokenHash: true, proposalId: true, language: true, collectionId: true },
   });
   if (!row || !hashesEqual(row.tokenHash, hash)) return null;
+  const { collectionId, proposalId } = row;
+  const collection = await collectionDb(collectionId).collection.findUnique({
+    where: { id: collectionId },
+    select: { ownerId: true },
+  });
+  if (!collection) return null;
 
   let language = row.language;
   if (options.touch ?? true) {
-    const head = row.proposalId ? await readProposalHead(row.proposalId) : null;
+    const head = proposalId ? await readProposalHead(collectionId, proposalId) : null;
     if (head) language = head.language;
-    await prisma.proposalShareToken.update({
-      where: { id: row.id },
+    await collectionDb(collectionId).proposalShareToken.updateMany({
+      where: { id: row.id, tokenHash: hash },
       data: { lastUsedAt: options.now ?? new Date(), language },
     });
   }
-  return { proposalId: row.proposalId, ownerId: row.collection.ownerId, collectionId: row.collectionId, language };
+  return { proposalId, ownerId: collection.ownerId, collectionId, language };
 }
 
 /** What the buyer's page shows: the document while the proposal is open, else only a notice — that it
@@ -607,8 +614,8 @@ export type SharedProposalDocument =
   | { standing: "gone"; language: string | null };
 
 export async function readSharedProposalDocument(access: ProposalShareAccess): Promise<SharedProposalDocument> {
-  const head = access.proposalId ? await readProposalHead(access.proposalId) : null;
-  if (!head || head.collectionId !== access.collectionId) {
+  const head = access.proposalId ? await readProposalHead(access.collectionId, access.proposalId) : null;
+  if (!head) {
     return { standing: "gone", language: access.language };
   }
   const document = await buildDocument(access.ownerId, await withBuyerTitles(head));
@@ -626,19 +633,20 @@ export async function readSharedProposalDocument(access: ProposalShareAccess): P
  * held back from a lot's upload is served if asked for: a picture of the same stamps the page shows.
  */
 export async function canServeProposalSharePhoto(access: ProposalShareAccess, photoId: string): Promise<boolean> {
-  if (!access.proposalId) return false;
-  const proposal = await prisma.proposal.findFirst({
-    where: { id: access.proposalId, collectionId: access.collectionId },
+  const { collectionId, proposalId } = access;
+  if (!proposalId) return false;
+  const proposal = await collectionDb(collectionId).proposal.findFirst({
+    where: { id: proposalId, collectionId },
     select: { status: true },
   });
   if (!proposal || proposalDocumentStanding(proposalStatusOf(proposal.status)) !== "shown") {
     return false;
   }
-  const photo = await prisma.photo.findFirst({
+  const photo = await collectionDb(collectionId).photo.findFirst({
     where: {
       id: photoId,
       offerPhotoEntry: {
-        offer: { proposalId: access.proposalId, collectionId: access.collectionId, state: { not: "withdrawn" } },
+        offer: { proposalId, collectionId, state: { not: "withdrawn" } },
       },
     },
     select: { id: true },
@@ -665,11 +673,11 @@ export async function saveProposalBuyerPick(
   picked: boolean,
   now: Date = new Date()
 ): Promise<{ picked: number[] }> {
-  if (!access.proposalId) throw new VisitorError(OFFER_CLOSED);
-  const proposalId = access.proposalId;
-  return prisma.$transaction(async (tx) => {
+  const { collectionId, proposalId } = access;
+  if (!proposalId) throw new VisitorError(OFFER_CLOSED);
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const proposal = await tx.proposal.findFirst({
-      where: { id: proposalId, collectionId: access.collectionId },
+      where: { id: proposalId, collectionId },
       select: { status: true },
     });
     if (!proposal) throw new VisitorError(OFFER_CLOSED);

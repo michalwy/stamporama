@@ -24,10 +24,12 @@ const TEXT: React.CSSProperties = {
  * dialog opens; a Sold proposal is refused with the reason and offers nothing but Close.
  */
 export function DeleteProposalDialog({
+  collectionId,
   proposalId,
   onDeleted,
   onClose,
 }: {
+  collectionId: string;
   proposalId: string;
   /** Called once the proposal is gone, with what went. */
   onDeleted: (deleted: { proposalNo: number; deletedLots: number }) => void;
@@ -43,7 +45,7 @@ export function DeleteProposalDialog({
   useEffect(() => {
     let live = true;
     import("@/app/actions/proposals")
-      .then(({ readProposalDeletionAction }) => readProposalDeletionAction(proposalId))
+      .then(({ readProposalDeletionAction }) => readProposalDeletionAction(collectionId, proposalId))
       .then(
         (result) => {
           if (!live) return;
@@ -57,7 +59,7 @@ export function DeleteProposalDialog({
     return () => {
       live = false;
     };
-  }, [proposalId]);
+  }, [collectionId, proposalId]);
 
   function close() {
     if (!isPending) onClose();
@@ -67,7 +69,7 @@ export function DeleteProposalDialog({
     setError(undefined);
     startTransition(async () => {
       const { deleteProposalAction } = await import("@/app/actions/proposals");
-      const result = await deleteProposalAction(proposalId);
+      const result = await deleteProposalAction(collectionId, proposalId);
       if (result.status === "error") {
         setError(result.message);
         return;

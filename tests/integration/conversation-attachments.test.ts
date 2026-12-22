@@ -147,9 +147,9 @@ describe("files on conversation log entries (#2150)", () => {
 
   describe("in the domain", () => {
     it("keeps a picture with its thumbnail and a PDF as it came, shown on the entry", async () => {
-      const [entryId] = await createConversationEntries(userId, annaId, [entry("Paid by BLIK")], "collector");
+      const [entryId] = await createConversationEntries(userId, collectionId, annaId, [entry("Paid by BLIK")], "collector");
       const png = await picture(200);
-      const [image, pdf] = await addConversationAttachments(userId, entryId, [
+      const [image, pdf] = await addConversationAttachments(userId, collectionId, entryId, [
         { name: "blik.png", bytes: png },
         { name: "C:\\scans\\certificate", bytes: PDF },
       ]);
@@ -176,9 +176,9 @@ describe("files on conversation log entries (#2150)", () => {
     });
 
     it("refuses a file that is neither a picture nor a PDF, whatever its name, and stores nothing", async () => {
-      const [entryId] = await createConversationEntries(userId, annaId, [entry("Sent a zip")], "collector");
+      const [entryId] = await createConversationEntries(userId, collectionId, annaId, [entry("Sent a zip")], "collector");
       await assert.rejects(
-        addConversationAttachments(userId, entryId, [
+        addConversationAttachments(userId, collectionId, entryId, [
           { name: "ok.pdf", bytes: PDF },
           { name: "scan.pdf", bytes: Buffer.from("PK\u0003\u0004 not a pdf") },
         ]),
@@ -186,43 +186,44 @@ describe("files on conversation log entries (#2150)", () => {
       );
       assert.equal(await prisma.conversationAttachment.count({ where: { entryId } }), 0, "all or none");
       await assert.rejects(
-        addConversationAttachments(userId, entryId, [{ name: "broken.png", bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]) }]),
+        addConversationAttachments(userId, collectionId, entryId, [{ name: "broken.png", bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]) }]),
         (err: unknown) => err instanceof ConversationAttachmentError && /could not be read as a picture/.test(err.message)
       );
     });
 
     it("keeps at most the files an entry holds", async () => {
-      const [entryId] = await createConversationEntries(userId, annaId, [entry("Many scans")], "collector");
+      const [entryId] = await createConversationEntries(userId, collectionId, annaId, [entry("Many scans")], "collector");
       await addConversationAttachments(
         userId,
+        collectionId,
         entryId,
         Array.from({ length: MAX_ATTACHMENTS_PER_ENTRY }, (_, i) => ({ name: `scan-${i}.pdf`, bytes: PDF }))
       );
       await assert.rejects(
-        addConversationAttachments(userId, entryId, [{ name: "one-more.pdf", bytes: PDF }]),
+        addConversationAttachments(userId, collectionId, entryId, [{ name: "one-more.pdf", bytes: PDF }]),
         (err: unknown) => err instanceof ConversationAttachmentError && /Remove some first/.test(err.message)
       );
     });
 
     it("deletes the bytes when a file is removed, when its entry is deleted, and when the contact is", async () => {
-      const [first, second] = await createConversationEntries(userId, annaId, [entry("One"), entry("Two")], "collector");
-      const [removed] = await addConversationAttachments(userId, first, [{ name: "a.png", bytes: await picture(10) }]);
+      const [first, second] = await createConversationEntries(userId, collectionId, annaId, [entry("One"), entry("Two")], "collector");
+      const [removed] = await addConversationAttachments(userId, collectionId, first, [{ name: "a.png", bytes: await picture(10) }]);
       const removedRow = await prisma.conversationAttachment.findUniqueOrThrow({ where: { id: removed.id } });
-      await removeConversationAttachment(userId, removed.id);
+      await removeConversationAttachment(userId, collectionId, removed.id);
       assert.equal(await exists(removedRow.storageBackend, removedRow.storageKey, removedRow.contentType), false);
       assert.equal(await exists(removedRow.storageBackend, removedRow.thumbKey!, "image/webp"), false);
 
-      await addConversationAttachments(userId, first, [{ name: "b.pdf", bytes: PDF }]);
+      await addConversationAttachments(userId, collectionId, first, [{ name: "b.pdf", bytes: PDF }]);
       const withEntry = await prisma.conversationAttachment.findFirstOrThrow({ where: { entryId: first } });
-      await deleteConversationEntry(userId, first);
+      await deleteConversationEntry(userId, collectionId, first);
       assert.equal(await prisma.conversationAttachment.count({ where: { entryId: first } }), 0);
       assert.equal(await exists(withEntry.storageBackend, withEntry.storageKey, withEntry.contentType), false);
 
       const piotrId = (await prisma.contact.create({ data: { collectionId, name: "Piotr", buyer: true } })).id;
-      const [piotrEntry] = await createConversationEntries(userId, piotrId, [entry("Hello")], "collector");
-      await addConversationAttachments(userId, piotrEntry, [{ name: "c.pdf", bytes: PDF }]);
+      const [piotrEntry] = await createConversationEntries(userId, collectionId, piotrId, [entry("Hello")], "collector");
+      await addConversationAttachments(userId, collectionId, piotrEntry, [{ name: "c.pdf", bytes: PDF }]);
       const withContact = await prisma.conversationAttachment.findFirstOrThrow({ where: { entryId: piotrEntry } });
-      await deleteContact(userId, piotrId);
+      await deleteContact(userId, collectionId, piotrId);
       assert.equal(await prisma.conversationAttachment.count({ where: { entryId: piotrEntry } }), 0);
       assert.equal(await exists(withContact.storageBackend, withContact.storageKey, withContact.contentType), false);
 
@@ -230,10 +231,10 @@ describe("files on conversation log entries (#2150)", () => {
     });
 
     it("refuses another owner's entry and attachment", async () => {
-      const [entryId] = await createConversationEntries(userId, annaId, [entry("Mine")], "collector");
-      const [attachment] = await addConversationAttachments(userId, entryId, [{ name: "a.pdf", bytes: PDF }]);
-      await assert.rejects(addConversationAttachments("someone-else", entryId, [{ name: "b.pdf", bytes: PDF }]), ConversationAttachmentError);
-      await assert.rejects(removeConversationAttachment("someone-else", attachment.id), ConversationAttachmentError);
+      const [entryId] = await createConversationEntries(userId, collectionId, annaId, [entry("Mine")], "collector");
+      const [attachment] = await addConversationAttachments(userId, collectionId, entryId, [{ name: "a.pdf", bytes: PDF }]);
+      await assert.rejects(addConversationAttachments("someone-else", collectionId, entryId, [{ name: "b.pdf", bytes: PDF }]), ConversationAttachmentError);
+      await assert.rejects(removeConversationAttachment("someone-else", collectionId, attachment.id), ConversationAttachmentError);
     });
   });
 
@@ -323,8 +324,8 @@ describe("files on conversation log entries (#2150)", () => {
         data: { slug: `col-conversation-files-other-${ts}`, name: "Other", baseCurrency: "PLN", ownerId: userId },
       });
       const otherToken = (await createAssistantToken(userId, otherCollection.id, { label: "other", scope: "read", kind: "agent" })).token;
-      const [entryId] = await createConversationEntries(userId, annaId, [entry("Scoped")], "collector");
-      const [attachment] = await addConversationAttachments(userId, entryId, [{ name: "a.pdf", bytes: PDF }]);
+      const [entryId] = await createConversationEntries(userId, collectionId, annaId, [entry("Scoped")], "collector");
+      const [attachment] = await addConversationAttachments(userId, collectionId, entryId, [{ name: "a.pdf", bytes: PDF }]);
       const url = `/api/collections/${collectionId}/conversation-attachments/${attachment.id}`;
       assert.equal((await fetchFile(otherToken, url)).status, 401);
       assert.equal((await fetchFile(token, url)).status, 200);

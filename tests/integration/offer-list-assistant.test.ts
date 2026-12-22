@@ -135,7 +135,7 @@ describe("the offers list's Assistant facts (#1969)", () => {
       await goLive(id, code);
     }
     await setOfferInActiveBidding(userId, collectionId, bidder, true);
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: seller, offerSetId: sellerLast, price: "10.00", itemIds: [lastCopy] },
       { offerId: seller, offerSetId: sellerGone, price: "10.00", itemIds: [goneCopy] },
     ]);

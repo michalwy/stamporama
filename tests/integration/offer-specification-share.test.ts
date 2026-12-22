@@ -116,7 +116,7 @@ describe("an offer's specification share link (#1760)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId, offerSetId: soldSet, price: "10.00", itemIds: [soldHere] },
       { offerId: elsewhere, offerSetId: elsewhereSet, price: "10.00", itemIds: [soldElsewhere] },
     ]);

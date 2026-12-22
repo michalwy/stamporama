@@ -145,27 +145,27 @@ describe("the conversation log (#2149)", () => {
     it("records entries on a buyer and names only a sale of theirs", async () => {
       const annaSale = await createSale(userId, collectionId, header(annaId));
       const piotrSale = await createSale(userId, collectionId, header(piotrId));
-      const [id] = await createConversationEntries(userId, annaId, [entry("Wants both sets", { saleId: annaSale })], "collector");
+      const [id] = await createConversationEntries(userId, collectionId, annaId, [entry("Wants both sets", { saleId: annaSale })], "collector");
       const view = await readConversationLog(userId, collectionId, annaId, annaSale);
       assert.deepEqual(view?.entries.map((e) => e.id), [id]);
       assert.equal(view?.entries[0].author, "collector");
       assert.ok(view?.sales.some((sale) => sale.id === annaSale));
 
       await assert.rejects(
-        createConversationEntries(userId, annaId, [entry("Wrong sale", { saleId: piotrSale })], "collector"),
+        createConversationEntries(userId, collectionId, annaId, [entry("Wrong sale", { saleId: piotrSale })], "collector"),
         ConversationEntryError
       );
-      await assert.rejects(updateConversationEntry(userId, id, { saleId: piotrSale }), ConversationEntryError);
+      await assert.rejects(updateConversationEntry(userId, collectionId, id, { saleId: piotrSale }), ConversationEntryError);
       await assert.rejects(
-        createConversationEntries(userId, annaId, [entry("   ")], "collector"),
+        createConversationEntries(userId, collectionId, annaId, [entry("   ")], "collector"),
         ConversationEntryError
       );
     });
 
     it("leaves an entry with its person when the sale's buyer changes, the sale merges into another buyer's, or is deleted", async () => {
       const sale = await createSale(userId, collectionId, header(annaId));
-      const [changed] = await createConversationEntries(userId, annaId, [entry("Before the buyer changed", { saleId: sale })], "collector");
-      await updateSaleHeader(userId, sale, header(piotrId));
+      const [changed] = await createConversationEntries(userId, collectionId, annaId, [entry("Before the buyer changed", { saleId: sale })], "collector");
+      await updateSaleHeader(userId, collectionId, sale, header(piotrId));
       const afterChange = await prisma.conversationEntry.findUniqueOrThrow({ where: { id: changed } });
       assert.equal(afterChange.contactId, annaId);
       assert.equal(afterChange.saleId, null);
@@ -174,37 +174,38 @@ describe("the conversation log (#2149)", () => {
       const remaining = await createSale(userId, collectionId, header(annaId));
       const sameBuyer = await createSale(userId, collectionId, header(annaId));
       const otherBuyer = await createSale(userId, collectionId, header(piotrId));
-      const [moves] = await createConversationEntries(userId, annaId, [entry("Same buyer", { saleId: sameBuyer })], "collector");
-      const [stays] = await createConversationEntries(userId, piotrId, [entry("Other buyer", { saleId: otherBuyer })], "collector");
+      const [moves] = await createConversationEntries(userId, collectionId, annaId, [entry("Same buyer", { saleId: sameBuyer })], "collector");
+      const [stays] = await createConversationEntries(userId, collectionId, piotrId, [entry("Other buyer", { saleId: otherBuyer })], "collector");
       const choices = { buyer: "remaining", commission: "remaining", postage: "remaining" } as const;
-      await mergeSales(userId, { remainingSaleId: remaining, otherSaleId: sameBuyer, choices });
-      await mergeSales(userId, { remainingSaleId: remaining, otherSaleId: otherBuyer, choices });
+      await mergeSales(userId, collectionId, { remainingSaleId: remaining, otherSaleId: sameBuyer, choices });
+      await mergeSales(userId, collectionId, { remainingSaleId: remaining, otherSaleId: otherBuyer, choices });
       assert.equal((await prisma.conversationEntry.findUniqueOrThrow({ where: { id: moves } })).saleId, remaining);
       const kept = await prisma.conversationEntry.findUniqueOrThrow({ where: { id: stays } });
       assert.equal(kept.saleId, null);
       assert.equal(kept.contactId, piotrId);
 
       const deleted = await createSale(userId, collectionId, header(annaId));
-      const [orphan] = await createConversationEntries(userId, annaId, [entry("On a deleted sale", { saleId: deleted })], "collector");
+      const [orphan] = await createConversationEntries(userId, collectionId, annaId, [entry("On a deleted sale", { saleId: deleted })], "collector");
       await prisma.sale.delete({ where: { id: deleted } });
       assert.equal((await prisma.conversationEntry.findUniqueOrThrow({ where: { id: orphan } })).saleId, null);
     });
 
     it("moves a merged contact's log and deletes a deleted contact's", async () => {
       const twin = (await prisma.contact.create({ data: { collectionId, name: `Anna twin ${ts}`, buyer: true } })).id;
-      const [moved] = await createConversationEntries(userId, twin, [entry("From the second account")], "collector");
-      await mergeContacts(userId, { remainingContactId: annaId, otherContactId: twin });
+      const [moved] = await createConversationEntries(userId, collectionId, twin, [entry("From the second account")], "collector");
+      await mergeContacts(userId, collectionId, { remainingContactId: annaId, otherContactId: twin });
       assert.equal((await prisma.conversationEntry.findUniqueOrThrow({ where: { id: moved } })).contactId, annaId);
 
       const gone = (await prisma.contact.create({ data: { collectionId, name: `Gone ${ts}`, buyer: true } })).id;
-      const [lost] = await createConversationEntries(userId, gone, [entry("Never bought")], "collector");
-      await deleteContact(userId, gone);
+      const [lost] = await createConversationEntries(userId, collectionId, gone, [entry("Never bought")], "collector");
+      await deleteContact(userId, collectionId, gone);
       assert.equal(await prisma.conversationEntry.count({ where: { id: lost } }), 0);
     });
 
     it("searches by words in the summary and the quote, every word ignoring case", async () => {
       await createConversationEntries(
         userId,
+        collectionId,
         piotrId,
         [{ ...entry("Address for the parcel"), quote: "ul. Długa 5, Kraków" }],
         "collector"

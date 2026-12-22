@@ -166,7 +166,7 @@ export function SellOfferFlowDialog({
    *  why the sets could not be added, or null once they are. */
   async function addLinesTo(saleId: string): Promise<string | null> {
     const { addSaleLinesAction } = await import("@/app/actions/sales");
-    const result = await addSaleLinesAction(saleId, lines, { toSentSale: showSent });
+    const result = await addSaleLinesAction(collectionId, saleId, lines, { toSentSale: showSent });
     invalidateSales(collectionId);
     if (result.status !== "success") {
       invalidateOffers(collectionId);

@@ -202,7 +202,7 @@ describe("the Pending offer state (#1778)", () => {
       commission: null,
     });
     const setId = (await prisma.offerSet.findFirstOrThrow({ where: { offerId: elsewhere } })).id;
-    await addSaleLines(userId, saleId, [{ offerId: elsewhere, offerSetId: setId, price: "12.50", itemIds: [itemId] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId: elsewhere, offerSetId: setId, price: "12.50", itemIds: [itemId] }]);
     assert.equal((await read(elsewhere)).state, "sold");
 
     const flagged = await listOffersPaginated(userId, collectionId, { needsAction: true });

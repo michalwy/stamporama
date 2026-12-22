@@ -170,7 +170,7 @@ describe("the proposal operations (#2303)", () => {
     const notDirect = await refused(token, "POST", `${p}/lots`, { offers: [`#${direct.offerNo}`, String(elsewhere.offerNo)] });
     assert.equal(notDirect.status, 400);
     assert.match(notDirect.message, new RegExp(`Offer #${elsewhere.offerNo} is not on the Direct platform`));
-    assert.equal((await getProposalScreen(userId, proposal.id))!.lots.length, 0, "nothing is half added");
+    assert.equal((await getProposalScreen(userId, collectionId, proposal.id))!.lots.length, 0, "nothing is half added");
     let read = await ok<AgentProposal>(token, "POST", `${p}/lots`, { offers: [`#${direct.offerNo}`] });
     assert.deepEqual(read.lots.map((lot) => [lot.lotNo, lot.offerNo, lot.price]), [[1, direct.offerNo, "20.00"]]);
 
@@ -243,7 +243,7 @@ describe("the proposal operations (#2303)", () => {
     const p = `/proposals/${proposal.proposalNo}`;
     const first = await offer(directId, "5.00");
     await ok<AgentProposal>(token, "POST", `${p}/lots`, { offers: [first.id] });
-    await moveProposal(userId, proposal.id, "send");
+    await moveProposal(userId, collectionId, proposal.id, "send");
 
     const extra = await offer(directId, "6.00");
     for (const [method, path, body] of [
@@ -261,7 +261,7 @@ describe("the proposal operations (#2303)", () => {
     assert.equal(unchanged.lots.length, 1);
     assert.equal(unchanged.lots[0]!.price, "5.00");
 
-    await moveProposal(userId, proposal.id, "reopen");
+    await moveProposal(userId, collectionId, proposal.id, "reopen");
     const priced = await ok<AgentProposal>(token, "PATCH", `${p}/lots/1/price`, { price: "9.00" });
     assert.equal(priced.lots[0]!.price, "9.00");
   });
@@ -277,7 +277,7 @@ describe("the proposal operations (#2303)", () => {
     const read = await ok<AgentProposal>(token, "GET", `/proposals/p${proposal.proposalNo}`);
     assert.match(read.message ?? "", /^Dzień dobry Jan Kowalski!/);
     assert.equal(read.status, "preparing");
-    assert.equal((await getProposalScreen(userId, proposal.id))!.status, "preparing");
+    assert.equal((await getProposalScreen(userId, collectionId, proposal.id))!.status, "preparing");
   });
 
   it("reads the contact's language, and the message in it or in another one asked for, saving nothing (#2609)", async () => {
@@ -323,7 +323,7 @@ describe("the proposal operations (#2303)", () => {
     // Asking saved nothing: the contact still reads German, and the proposal is still being prepared.
     assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: hans.id } })).language, "de");
     assert.equal((await ok<AgentProposal>(readOnlyToken, "GET", p)).language, "de");
-    assert.equal((await getProposalScreen(userId, proposal.id))!.status, "preparing");
+    assert.equal((await getProposalScreen(userId, collectionId, proposal.id))!.status, "preparing");
     await prisma.platform.update({ where: { id: colnectId }, data: { titleLanguage: null } });
   });
 
@@ -342,7 +342,7 @@ describe("the proposal operations (#2303)", () => {
     );
 
     // The buyer ticks 2, 5 and 7 on the proposal's link.
-    const { token: shareToken } = await createProposalShareToken(userId, proposal.id);
+    const { token: shareToken } = await createProposalShareToken(userId, collectionId, proposal.id);
     const access = (await verifyProposalShareToken(shareToken))!;
     const at = new Date("2026-11-21T10:00:00Z");
     for (const lotNo of [2, 5, 7]) await saveProposalBuyerPick(access, lotNo, true, at);

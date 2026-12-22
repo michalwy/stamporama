@@ -16,7 +16,7 @@ export async function GET(
 
   const { collectionId, proposalId } = await params;
   try {
-    const screen = await getProposalScreen(session.user.id, proposalId);
+    const screen = await getProposalScreen(session.user.id, collectionId, proposalId);
     if (!screen || screen.collectionId !== collectionId) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

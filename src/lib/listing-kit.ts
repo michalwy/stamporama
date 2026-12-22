@@ -321,7 +321,7 @@ export async function getOfferListingKit(
   // auction holds (#215): that copy has not sold, it is still sellable here, and understating the
   // quantity over a bid that may come to nothing would be this app deciding a conflict rather than
   // reporting it.
-  const soldCopies = await soldItemIds(offer.sets.flatMap((s) => s.items.map((li) => li.itemId)));
+  const soldCopies = await soldItemIds(collectionId, offer.sets.flatMap((s) => s.items.map((li) => li.itemId)));
   const liveSets = offer.sets.filter((set) => !set.items.some((li) => soldCopies.has(li.itemId)));
 
   const sets = liveSets.map((set) => {

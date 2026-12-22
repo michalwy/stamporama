@@ -40,7 +40,7 @@ export async function generateMetadata({ params, searchParams }: OrderSummaryPag
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) return {};
   const [sale, language] = await Promise.all([
-    getSaleDetail(session.user.id, saleId),
+    getSaleDetail(session.user.id, collection.id, saleId),
     readOrderSummaryLanguage(session.user.id, collection.id, saleId, askedLanguage((await searchParams).language)),
   ]);
   if (!sale) return {};
@@ -85,10 +85,10 @@ export default async function OrderSummaryPage({ params, searchParams }: OrderSu
   if (!collection) notFound();
 
   const [sale, sheetLanguage] = await Promise.all([
-    getSaleDetail(session.user.id, saleId),
+    getSaleDetail(session.user.id, collection.id, saleId),
     readOrderSummaryLanguage(session.user.id, collection.id, saleId, asked),
   ]);
-  if (!sale || !sheetLanguage || sale.collectionId !== collection.id) notFound();
+  if (!sale || !sheetLanguage) notFound();
   const { language, translateTo } = sheetLanguage;
   const labels = orderSummaryLabels(language);
   /** A set's heading — the free extras named in the sheet's language, every other set as the sale does. */
@@ -119,8 +119,8 @@ export default async function OrderSummaryPage({ params, searchParams }: OrderSu
       getCollectionAreas(session.user.id, collection.id),
       loadIssuePrefixMap(collection.id),
       getLocations(session.user.id, collection.id),
-      listSaleCopies(session.user.id, saleId),
-      saleCopySetOrder(session.user.id, saleId),
+      listSaleCopies(session.user.id, collection.id, saleId),
+      saleCopySetOrder(session.user.id, collection.id, saleId),
     ]);
     const named = await copiesInLanguage(collection.id, copies, translateTo);
     const positions = orderSummarySetOrder(sale.lines);

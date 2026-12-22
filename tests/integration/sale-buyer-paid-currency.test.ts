@@ -94,14 +94,14 @@ describe("total paid by the buyer in another currency (#2888)", () => {
 
   it("takes a payment in the base currency as the net, exactly, and derives handling through the rate", async () => {
     const saleId = await sale("11.80");
-    await updateSaleBuyerPaidTotal(userId, saleId, "52.00", "PLN");
+    await updateSaleBuyerPaidTotal(userId, collectionId, saleId, "52.00", "PLN");
 
     const stored = await columns(saleId);
     assert.equal(stored.buyerPaidCurrency, "PLN");
     // The base needs no rate of its own.
     assert.equal(stored.buyerPaidFxRateToBase, null);
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.buyerPaidTotal, "52.00");
     assert.equal(detail.buyerPaidCurrency, "PLN");
     assert.equal(detail.buyerPaidBase, "52.00");
@@ -118,9 +118,9 @@ describe("total paid by the buyer in another currency (#2888)", () => {
 
   it("carries a payment short of the offer prices at the frozen rate as the exchange difference", async () => {
     const saleId = await sale("11.80", { commission: "1.00" });
-    await updateSaleBuyerPaidTotal(userId, saleId, "46.00", "PLN");
+    await updateSaleBuyerPaidTotal(userId, collectionId, saleId, "46.00", "PLN");
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     // 46 PLN / 4 = 11.50 EUR: 0.30 short, shown as it is rather than as an error.
     assert.equal(detail.buyerHandling, "-0.30");
     assert.equal(detail.totalBelowGross, false);
@@ -131,13 +131,13 @@ describe("total paid by the buyer in another currency (#2888)", () => {
 
   it("freezes the rate of a third currency and converts through it", async () => {
     const saleId = await sale("11.80");
-    await updateSaleBuyerPaidTotal(userId, saleId, "16.00", "USD");
+    await updateSaleBuyerPaidTotal(userId, collectionId, saleId, "16.00", "USD");
 
     const stored = await columns(saleId);
     assert.equal(stored.buyerPaidCurrency, "USD");
     assert.equal(Number(stored.buyerPaidFxRateToBase), 3.2);
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.buyerPaidBase, "51.20");
     assert.equal(detail.netProceeds, "51.20");
     // 51.20 PLN / 4 = 12.80 EUR, less 11.80.
@@ -146,40 +146,40 @@ describe("total paid by the buyer in another currency (#2888)", () => {
 
   it("stores the sale's own currency as none, reading exactly as before", async () => {
     const saleId = await sale("11.80");
-    await updateSaleBuyerPaidTotal(userId, saleId, "52.00", "PLN");
-    await updateSaleBuyerPaidTotal(userId, saleId, "13.77", "EUR");
+    await updateSaleBuyerPaidTotal(userId, collectionId, saleId, "52.00", "PLN");
+    await updateSaleBuyerPaidTotal(userId, collectionId, saleId, "13.77", "EUR");
 
     const stored = await columns(saleId);
     assert.equal(stored.buyerPaidCurrency, null);
     assert.equal(stored.buyerPaidFxRateToBase, null);
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.buyerPaidCurrency, "EUR");
     assert.equal(detail.buyerHandlingApprox, false);
     assert.equal(detail.buyerHandling, "1.97");
     assert.equal(detail.netProceeds, "55.08");
 
     // The in-place amount write without a currency is the sale's currency too.
-    await updateSaleBuyerPaidTotal(userId, saleId, "52.00", "PLN");
-    await updateSaleAmount(userId, saleId, "buyerPaidTotal", "14.00");
+    await updateSaleBuyerPaidTotal(userId, collectionId, saleId, "52.00", "PLN");
+    await updateSaleAmount(userId, collectionId, saleId, "buyerPaidTotal", "14.00");
     assert.equal((await columns(saleId)).buyerPaidCurrency, null);
   });
 
   it("clears the currency with the total when handling becomes the anchor", async () => {
     const saleId = await sale("11.80");
-    await updateSaleBuyerPaidTotal(userId, saleId, "52.00", "PLN");
-    await updateSaleAmount(userId, saleId, "buyerHandling", "2.00");
+    await updateSaleBuyerPaidTotal(userId, collectionId, saleId, "52.00", "PLN");
+    await updateSaleAmount(userId, collectionId, saleId, "buyerHandling", "2.00");
 
     const stored = await columns(saleId);
     assert.equal(stored.buyerPaidTotal, null);
     assert.equal(stored.buyerPaidCurrency, null);
     assert.equal(Number(stored.buyerHandling), 2);
-    assert.equal((await getSaleDetail(userId, saleId))!.buyerPaidCurrency, null);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.buyerPaidCurrency, null);
   });
 
   it("records the currency from the sale header form", async () => {
     const saleId = await sale("11.80");
-    await updateSaleHeader(userId, saleId, {
+    await updateSaleHeader(userId, collectionId, saleId, {
       platformId,
       buyerId: null,
       externalRef: null,
@@ -192,6 +192,6 @@ describe("total paid by the buyer in another currency (#2888)", () => {
       commission: null,
     });
     assert.equal((await columns(saleId)).buyerPaidCurrency, "PLN");
-    assert.equal((await getSaleDetail(userId, saleId))!.netProceeds, "52.00");
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.netProceeds, "52.00");
   });
 });

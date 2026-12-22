@@ -248,7 +248,7 @@ export async function editCarrier(context: OperationContext, params: ParsedParam
     nothingToChange(["name", "tracking_url", "clear"]);
   }
   if (name !== null && name !== current.name) await assertCarrierNameFree(context, name, current.id);
-  await updateCarrier(context.ownerId, current.id, {
+  await updateCarrier(context.ownerId, context.collectionId, current.id, {
     name: name ?? current.name,
     trackingUrlTemplate: clearTracking
       ? null
@@ -366,7 +366,7 @@ export async function addCarrierService(
     optionalString(params, "currency") ?? (await loadCollectionHeader(context)).baseCurrency;
   const supplies = await resolveServiceSupplies(context, stringList(params, "supplies"));
   await assertServiceNameFree(owner.id, name);
-  await createCarrierService(context.ownerId, owner.id, { name, cost, currency, supplies });
+  await createCarrierService(context.ownerId, context.collectionId, owner.id, { name, cost, currency, supplies });
   return carrierById(context, owner.id);
 }
 
@@ -425,7 +425,7 @@ export async function editCarrierService(
       ? await resolveServiceSupplies(context, stringList(params, "supplies"))
       : undefined;
   if (name !== null && name !== current.name) await assertServiceNameFree(current.carrierId, name, current.id);
-  await updateCarrierService(context.ownerId, current.id, {
+  await updateCarrierService(context.ownerId, context.collectionId, current.id, {
     name: name ?? current.name,
     cost: costRaw !== null ? parseMoney(costRaw, "cost") : current.cost.toFixed(2),
     currency: currency ?? current.currency,
@@ -493,7 +493,7 @@ async function optionById(context: OperationContext, optionId: string): Promise<
     where: { id: optionId, collectionId: context.collectionId },
     select: { platformId: true, platform: { select: { name: true } } },
   });
-  const options = await getShippingOptions(context.ownerId, row.platformId);
+  const options = await getShippingOptions(context.ownerId, context.collectionId, row.platformId);
   const found = options.find((o) => o.id === optionId);
   if (!found) throw new Error(`Shipping option ${optionId} vanished after its write.`);
   return optionProjection(found, row.platform.name);
@@ -540,7 +540,7 @@ export async function listOptions(
         );
   const all: AgentShippingOption[] = [];
   for (const platform of [...platforms].sort((a, b) => a.name.localeCompare(b.name))) {
-    all.push(...projectOptions(await getShippingOptions(context.ownerId, platform.id), platform.name));
+    all.push(...projectOptions(await getShippingOptions(context.ownerId, context.collectionId, platform.id), platform.name));
   }
   return listResponse(all.slice(window.offset, window.offset + window.limit), all.length, window);
 }
@@ -667,7 +667,7 @@ export async function editOption(
       ? await resolveService(context, serviceValue)
       : current.serviceId;
   if (name !== null && name !== current.name) await assertOptionNameFree(current.platformId, name, current.id);
-  await updateShippingOption(context.ownerId, current.id, {
+  await updateShippingOption(context.ownerId, context.collectionId, current.id, {
     name: name ?? current.name,
     price: priceRaw !== null ? parseMoney(priceRaw, "price") : current.price.toFixed(2),
     currency: currency ?? current.currency,

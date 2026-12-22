@@ -138,7 +138,7 @@ describe("a sale's Sent as", () => {
     const carriers = await getCarriers(userId, collectionId);
     postId = carriers.find((c) => c.name === "Poczta Polska")!.id;
     courierId = carriers.find((c) => c.name === "InPost")!.id;
-    await createCarrierService(userId, postId, {
+    await createCarrierService(userId, collectionId, postId, {
       name: "Registered letter",
       cost: "9.50",
       currency: "PLN",
@@ -147,7 +147,7 @@ describe("a sale's Sent as", () => {
         { supplyId: cardId, quantity: 2 },
       ],
     });
-    await createCarrierService(userId, postId, {
+    await createCarrierService(userId, collectionId, postId, {
       name: "Parcel",
       cost: "16.00",
       currency: "PLN",
@@ -156,13 +156,13 @@ describe("a sale's Sent as", () => {
         { supplyId: cardId, quantity: 2 },
       ],
     });
-    await createCarrierService(userId, courierId, { name: "Locker", cost: "13.00", currency: "PLN" });
+    await createCarrierService(userId, collectionId, courierId, { name: "Locker", cost: "13.00", currency: "PLN" });
     const services = (await getCarriers(userId, collectionId)).flatMap((c) => c.services);
     letterServiceId = services.find((s) => s.name === "Registered letter")!.id;
     parcelServiceId = services.find((s) => s.name === "Parcel")!.id;
     courierServiceId = services.find((s) => s.name === "Locker")!.id;
     const elsewhere = (await getCarriers(userId, otherCollectionId))[0].id;
-    await createCarrierService(userId, elsewhere, { name: "Theirs", cost: "1.00", currency: "PLN" });
+    await createCarrierService(userId, otherCollectionId, elsewhere, { name: "Theirs", cost: "1.00", currency: "PLN" });
     foreignServiceId = (await getCarriers(userId, otherCollectionId))[0].services[0].id;
 
     await createShippingOption(userId, collectionId, platformId, {
@@ -177,7 +177,7 @@ describe("a sale's Sent as", () => {
       currency: "PLN",
       serviceId: null,
     });
-    const options = await getShippingOptions(userId, platformId);
+    const options = await getShippingOptions(userId, collectionId, platformId);
     letterOptionId = options.find((o) => o.name === "Letter")!.id;
     pickUpOptionId = options.find((o) => o.name === "Pick-up")!.id;
   });
@@ -191,7 +191,7 @@ describe("a sale's Sent as", () => {
   it("reads a sale that never said as sent by its option's service, and keeps it quiet", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, shipping(letterOptionId)));
     assert.equal((await stored(saleId)).sentAsServiceId, null);
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.sentAsServiceId, null);
     assert.deepEqual(detail.sentAs, {
       serviceId: letterServiceId,
@@ -205,16 +205,16 @@ describe("a sale's Sent as", () => {
   it("moves the supplies and the default carrier to another carrier's service, and leaves the buyer's option alone", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, shipping(letterOptionId)));
     const card = (await linesOf(saleId)).find((l) => l.supply === "card")!;
-    await updateSaleSupplyLine(userId, card.id, { supplyId: cardId, quantity: 3 });
+    await updateSaleSupplyLine(userId, collectionId, card.id, { supplyId: cardId, quantity: 3 });
 
-    await updateSaleShipping(userId, saleId, shipping(letterOptionId, { cost: "13.00", sentAsServiceId: courierServiceId }));
+    await updateSaleShipping(userId, collectionId, saleId, shipping(letterOptionId, { cost: "13.00", sentAsServiceId: courierServiceId }));
     const row = await stored(saleId);
     assert.equal(row.shippingOptionId, letterOptionId);
     assert.equal(row.shippingOptionName, "Letter");
     assert.equal(row.sentAsServiceId, courierServiceId);
     // The letter's envelope was its default and goes; the three cards were the collector's and stay.
     assert.deepEqual(shape(await linesOf(saleId)), ["card×3"]);
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.sentAsDiffers, true);
     assert.equal(detail.sentAs?.serviceName, "Locker");
     assert.equal(detail.carrierId, courierId);
@@ -230,10 +230,10 @@ describe("a sale's Sent as", () => {
     assert.equal((await stored(saleId)).sentAsServiceId, parcelServiceId);
     assert.deepEqual(shape(await linesOf(saleId)), ["bubble×1", "card×2"]);
 
-    await updateSaleShipping(userId, saleId, shipping(letterOptionId, { sentAsServiceId: letterServiceId }));
+    await updateSaleShipping(userId, collectionId, saleId, shipping(letterOptionId, { sentAsServiceId: letterServiceId }));
     assert.equal((await stored(saleId)).sentAsServiceId, null);
     assert.deepEqual(shape(await linesOf(saleId)), ["card×2", "envelope×1"]);
-    assert.equal((await getSaleDetail(userId, saleId))!.sentAsDiffers, false);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.sentAsDiffers, false);
   });
 
   it("keeps Sent as when a write leaves it out, and a new option then swaps nothing", async () => {
@@ -242,17 +242,17 @@ describe("a sale's Sent as", () => {
       collectionId,
       header(platformId, shipping(letterOptionId, { sentAsServiceId: parcelServiceId }))
     );
-    await updateSaleShipping(userId, saleId, shipping(pickUpOptionId));
+    await updateSaleShipping(userId, collectionId, saleId, shipping(pickUpOptionId));
     assert.equal((await stored(saleId)).sentAsServiceId, parcelServiceId);
     assert.deepEqual(shape(await linesOf(saleId)), ["bubble×1", "card×2"]);
   });
 
   it("names any service on a one-off option, and none keeps typed postage only", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, shipping(null, { cost: "7.00" })));
-    assert.equal((await getSaleDetail(userId, saleId))!.sentAs, null);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.sentAs, null);
     assert.deepEqual(await linesOf(saleId), []);
-    await updateSaleShipping(userId, saleId, shipping(null, { cost: "16.00", sentAsServiceId: parcelServiceId }));
-    const detail = (await getSaleDetail(userId, saleId))!;
+    await updateSaleShipping(userId, collectionId, saleId, shipping(null, { cost: "16.00", sentAsServiceId: parcelServiceId }));
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.sentAs?.serviceName, "Parcel");
     assert.equal(detail.sentAsDiffers, true);
     assert.deepEqual(shape(await linesOf(saleId)), ["bubble×1", "card×2"]);
@@ -260,13 +260,13 @@ describe("a sale's Sent as", () => {
 
   it("moves a recorded carrier that was the old service's, and keeps one chosen by hand", async () => {
     const followed = await createSale(userId, collectionId, header(platformId, shipping(letterOptionId)));
-    await updateSaleShipment(userId, followed, { carrierId: postId, trackingCode: "RR123" });
-    await updateSaleShipping(userId, followed, shipping(letterOptionId, { sentAsServiceId: courierServiceId }));
+    await updateSaleShipment(userId, collectionId, followed, { carrierId: postId, trackingCode: "RR123" });
+    await updateSaleShipping(userId, collectionId, followed, shipping(letterOptionId, { sentAsServiceId: courierServiceId }));
     assert.equal((await stored(followed)).carrierId, courierId);
 
     const chosen = await createSale(userId, collectionId, header(platformId, shipping(letterOptionId)));
-    await updateSaleShipment(userId, chosen, { carrierId: courierId, trackingCode: "X1" });
-    await updateSaleShipping(userId, chosen, shipping(letterOptionId, { sentAsServiceId: parcelServiceId }));
+    await updateSaleShipment(userId, collectionId, chosen, { carrierId: courierId, trackingCode: "X1" });
+    await updateSaleShipping(userId, collectionId, chosen, shipping(letterOptionId, { sentAsServiceId: parcelServiceId }));
     assert.equal((await stored(chosen)).carrierId, courierId);
   });
 
@@ -274,6 +274,7 @@ describe("a sale's Sent as", () => {
     const saleId = await createSale(userId, collectionId, header(platformId, shipping(letterOptionId)));
     await updateSaleHeader(
       userId,
+      collectionId,
       saleId,
       header(platformId, shipping(letterOptionId, { sentAsServiceId: parcelServiceId }))
     );
@@ -283,7 +284,7 @@ describe("a sale's Sent as", () => {
 
   it("keeps how the parcel went when a change of platform drops the option", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, shipping(letterOptionId)));
-    await updateSaleHeader(userId, saleId, header(otherPlatformId, null));
+    await updateSaleHeader(userId, collectionId, saleId, header(otherPlatformId, null));
     const row = await stored(saleId);
     assert.equal(row.shippingOptionId, null);
     assert.equal(row.sentAsServiceId, letterServiceId);
@@ -293,14 +294,14 @@ describe("a sale's Sent as", () => {
   it("refuses a service of another collection", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, shipping(letterOptionId)));
     await assert.rejects(
-      updateSaleShipping(userId, saleId, shipping(letterOptionId, { sentAsServiceId: foreignServiceId })),
+      updateSaleShipping(userId, collectionId, saleId, shipping(letterOptionId, { sentAsServiceId: foreignServiceId })),
       /Carrier service not found/
     );
   });
 
   it("refuses to delete a service a sale was sent as", async () => {
     await assert.rejects(
-      deleteCarrierService(userId, courierServiceId),
+      deleteCarrierService(userId, collectionId, courierServiceId),
       (e: unknown) => e instanceof CarrierServiceInUseError && e.optionCount === 0 && e.saleCount > 0
     );
   });

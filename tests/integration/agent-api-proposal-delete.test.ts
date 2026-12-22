@@ -91,7 +91,7 @@ describe("deleting a proposal through the agent API (#2642)", () => {
       lots.push({ offerId, itemId });
     }
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, await contact());
-    await addProposalLots(userId, proposalId, lots.map((l) => l.offerId));
+    await addProposalLots(userId, collectionId, proposalId, lots.map((l) => l.offerId));
     return { proposalId, proposalNo, lots };
   }
 
@@ -192,8 +192,8 @@ describe("deleting a proposal through the agent API (#2642)", () => {
 
   it("says a sent proposal's live link stops working", async () => {
     const { proposalId } = await proposalOf(1);
-    await moveProposal(userId, proposalId, "send");
-    await createProposalShareToken(userId, proposalId);
+    await moveProposal(userId, collectionId, proposalId, "send");
+    await createProposalShareToken(userId, collectionId, proposalId);
     const preview = await ok<AgentProposalDeletion>(token, "GET", `/proposals/${proposalId}/deletion`);
     assert.equal(preview.linkStopsWorking, true);
     assert.ok(preview.confirmation.some((line) => /live link stops working/.test(line)));
@@ -221,7 +221,7 @@ describe("deleting a proposal through the agent API (#2642)", () => {
   it("leaves a post's lots in place when deleting a proposal made from the post", async () => {
     const lots = [await facebookLot(), await facebookLot(), await facebookLot()];
     const { postId, postNo } = await createFacebookPost(userId, collectionId, lots, "Test post");
-    const { proposalNo } = await createProposalFromPost(userId, postId, await contact());
+    const { proposalNo } = await createProposalFromPost(userId, collectionId, postId, await contact());
     const before = await prisma.offer.findMany({
       where: { id: { in: lots } },
       orderBy: { facebookLotNo: "asc" },

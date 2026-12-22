@@ -122,7 +122,8 @@ describe("every policy works for a role it binds", () => {
   // is the line's; a stamp on a copy, one it may be and a platform it is kept off are the copy's; a stamp
   // noted and a supply bought are the purchase's, what was taken of a batch for a parcel is the batch's and
   // for the collector's own use is that use's; whatever is said of a scan tile is the tile's; a copy in a
-  // set is the set's, a variant chosen for a listing and a picture on an offer are the offer's. That the
+  // set is the set's, a variant chosen for a listing and a picture on an offer are the offer's; a copy sold
+  // is the sale line's, and a supply that goes with a parcel the sale's or the carrier's service's. That the
   // other end is the same collection's is checked where the link is written, not here. What a link has to
   // say besides its two ends comes last.
   const links: readonly (readonly [string, string, string, string, string, Readonly<Record<string, string>>?])[] = [
@@ -156,6 +157,9 @@ describe("every policy works for a role it binds", () => {
     ["offer_photo_entry", "offerId", "offer", "photoId", "photo", { id: "gen_random_uuid()", sortOrder: "7" }],
     ["offer_photo_attachment", "offerId", "offer", "photoId", "photo", { id: "gen_random_uuid()", sortOrder: "7", source: "'upload'" }],
     ["offer_photo_attachment_tile", "attachmentId", "offer_photo_attachment", "photoId", "photo", { id: "gen_random_uuid()", sortOrder: "7", source: "'upload'" }],
+    ["sale_line_item", "saleLineId", "sale_line", "itemId", "item"],
+    ["sale_supply_line", "saleId", "sale", "supplyId", "packing_supply", { id: "gen_random_uuid()", quantity: "1" }],
+    ["carrier_service_supply", "serviceId", "carrier_service", "supplyId", "packing_supply", { id: "gen_random_uuid()", quantity: "1" }],
   ];
   for (const [table, parent, parentTable, end, endTable, more = {}] of links) {
     it(`holds for a link across two collections in ${table}`, async () => {

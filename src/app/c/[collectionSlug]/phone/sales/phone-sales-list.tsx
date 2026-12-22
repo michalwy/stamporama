@@ -124,7 +124,7 @@ export function PhoneSalesList({ collectionId, groups, carriers, attachmentsBySa
   }
 
   function setStatus(sale: SaleToDo, next: SaleStatus) {
-    run(sale, () => setSaleStatusAction(sale.id, next), () => moved(sale, next));
+    run(sale, () => setSaleStatusAction(collectionId, sale.id, next), () => moved(sale, next));
   }
 
   return (
@@ -166,7 +166,7 @@ export function PhoneSalesList({ collectionId, groups, carriers, attachmentsBySa
                 onMarkPackedAndMove={(next) =>
                   run(
                     sale,
-                    () => markSaleCopiesPackedAction(sale.id),
+                    () => markSaleCopiesPackedAction(collectionId, sale.id),
                     // Two runs, as at the desk: the copies were packed whatever the move then does,
                     // and the move may still ask for the tracking number.
                     () => {
@@ -185,9 +185,9 @@ export function PhoneSalesList({ collectionId, groups, carriers, attachmentsBySa
                     sale,
                     // One run, as at the desk: a refused save leaves the status alone.
                     async () => {
-                      const saved = await updateSaleShipmentAction(sale.id, carrierId, trackingCode);
+                      const saved = await updateSaleShipmentAction(collectionId, sale.id, carrierId, trackingCode);
                       if (saved.status !== "success") return saved;
-                      return setSaleStatusAction(sale.id, "sent");
+                      return setSaleStatusAction(collectionId, sale.id, "sent");
                     },
                     () => moved(sale, "sent")
                   )

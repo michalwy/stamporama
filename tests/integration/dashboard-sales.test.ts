@@ -82,7 +82,7 @@ describe("the Dashboard's Sales section (#1809)", () => {
     over: Partial<SaleHeaderInput> = {}
   ): Promise<string> {
     const id = await createSale(userId, collectionId, header(over));
-    if (status !== "ordered") await setSaleStatus(userId, id, status);
+    if (status !== "ordered") await setSaleStatus(userId, collectionId, id, status);
     // The event that moved it into `status` is when it entered it; pin it so the order is the test's.
     const entered = await prisma.saleStatusEvent.findFirstOrThrow({ where: { saleId: id, status } });
     await prisma.saleStatusEvent.update({ where: { id: entered.id }, data: { changedAt: since } });
@@ -159,7 +159,7 @@ describe("the Dashboard's Sales section (#1809)", () => {
   });
 
   it("drops a sale from its group once it is moved on", async () => {
-    await setSaleStatus(userId, paid, "packed");
+    await setSaleStatus(userId, collectionId, paid, "packed");
     assert.equal((await group("sales-to-pack")).count, 0);
     const toSend = (await group("sales-to-send")).items.map((i) => i.key);
     // Entered `packed` just now, so it queues behind the one packed on the 6th.

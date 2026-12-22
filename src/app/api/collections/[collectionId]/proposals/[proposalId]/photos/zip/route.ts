@@ -18,7 +18,7 @@ export async function GET(
   const { collectionId, proposalId } = await params;
   let archive;
   try {
-    archive = await buildProposalPhotoArchive(session.user.id, proposalId, collectionId);
+    archive = await buildProposalPhotoArchive(session.user.id, collectionId, proposalId);
   } catch (err) {
     if (err instanceof OfferPhotoGenerationError) {
       return NextResponse.json({ error: err.message }, { status: 404 });

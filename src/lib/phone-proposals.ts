@@ -52,13 +52,13 @@ export async function getPhoneProposal(
 ): Promise<PhoneProposal | null> {
   const proposalId = await findProposalId(ownerId, collectionId, proposalNo);
   if (!proposalId) return null;
-  const screen = await getProposalScreen(ownerId, proposalId);
+  const screen = await getProposalScreen(ownerId, collectionId, proposalId);
   if (!screen) return null;
   const open = isProposalOpen(screen.status);
   const [photos, message, share] = await Promise.all([
-    readProposalPhotos(ownerId, proposalId, collectionId),
-    open ? readProposalMessage(ownerId, proposalId, collectionId) : null,
-    open ? readProposalShareState(ownerId, proposalId, collectionId) : null,
+    readProposalPhotos(ownerId, collectionId, proposalId),
+    open ? readProposalMessage(ownerId, collectionId, proposalId) : null,
+    open ? readProposalShareState(ownerId, collectionId, proposalId) : null,
   ]);
   const imagesOf = new Map(photos.map((lot) => [lot.offerId, lot.images]));
   const address = share?.link?.address;

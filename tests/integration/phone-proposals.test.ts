@@ -97,7 +97,7 @@ describe("a proposal on the phone (#2625)", () => {
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, buyerId);
     const a = await lot("Austria", "25.00");
     const b = await lot("Belgium", "10.00");
-    await addProposalLots(userId, proposalId, [a.offerId, b.offerId]);
+    await addProposalLots(userId, collectionId, proposalId, [a.offerId, b.offerId]);
     const photoId = (
       await prisma.photo.create({
         data: {
@@ -124,13 +124,13 @@ describe("a proposal on the phone (#2625)", () => {
       ]
     );
     assert.equal(phone.total, "35.00");
-    assert.equal(phone.message?.text, (await readProposalMessage(userId, proposalId)).text);
+    assert.equal(phone.message?.text, (await readProposalMessage(userId, collectionId, proposalId)).text);
     assert.equal(phone.message?.language, "pl");
     assert.equal(phone.link, null);
 
     // The link the share menu hands over is the desk's own link — its address readable only where the
     // install has a key to open it with, which the suite's environment may not set.
-    const { token } = await createProposalShareToken(userId, proposalId);
+    const { token } = await createProposalShareToken(userId, collectionId, proposalId);
     const withLink = (await getPhoneProposal(userId, collectionId, proposalNo))!;
     assert.deepEqual(withLink.link, secretKeyConfigured() ? { token } : { unreadable: "unconfigured" });
   });
@@ -138,12 +138,12 @@ describe("a proposal on the phone (#2625)", () => {
   it("shows the buyer's picks on the list and the screen, timed from their last change (#2628)", async () => {
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, buyerId);
     for (const name of ["One", "Two", "Three", "Four"]) {
-      await addProposalLots(userId, proposalId, [(await lot(name, "5.00")).offerId]);
+      await addProposalLots(userId, collectionId, proposalId, [(await lot(name, "5.00")).offerId]);
     }
     const unpicked = (await getPhoneProposal(userId, collectionId, proposalNo))!;
     assert.equal(unpicked.buyerPicks, null);
 
-    const access = (await verifyProposalShareToken((await createProposalShareToken(userId, proposalId)).token))!;
+    const access = (await verifyProposalShareToken((await createProposalShareToken(userId, collectionId, proposalId)).token))!;
     await saveProposalBuyerPick(access, 1, true, new Date("2026-11-21T09:00:00Z"));
     const last = new Date("2026-11-21T09:05:00Z");
     await saveProposalBuyerPick(access, 4, true, last);
@@ -163,8 +163,8 @@ describe("a proposal on the phone (#2625)", () => {
 
   it("reads the message in the language chosen, saved on the contact", async () => {
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, buyerId);
-    await addProposalLots(userId, proposalId, [(await lot("Czechia", "5.00")).offerId]);
-    await setProposalLanguage(userId, proposalId, "pl");
+    await addProposalLots(userId, collectionId, proposalId, [(await lot("Czechia", "5.00")).offerId]);
+    await setProposalLanguage(userId, collectionId, proposalId, "pl");
     const phone = (await getPhoneProposal(userId, collectionId, proposalNo))!;
     assert.equal(phone.message?.language, "pl");
     assert.ok(phone.message?.languages.includes("pl"));
@@ -173,8 +173,8 @@ describe("a proposal on the phone (#2625)", () => {
 
   it("has nothing to send once the proposal is closed", async () => {
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, buyerId);
-    await addProposalLots(userId, proposalId, [(await lot("Denmark", "7.00")).offerId]);
-    await moveProposal(userId, proposalId, "decline");
+    await addProposalLots(userId, collectionId, proposalId, [(await lot("Denmark", "7.00")).offerId]);
+    await moveProposal(userId, collectionId, proposalId, "decline");
     const phone = (await getPhoneProposal(userId, collectionId, proposalNo))!;
     assert.equal(phone.status, "declined");
     assert.equal(phone.message, null);

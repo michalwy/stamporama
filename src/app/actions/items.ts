@@ -319,13 +319,14 @@ export async function previewPieceValueAction(
 
 /** A piece's franking changed in its Valuation window (#2353); the value follows on the re-read. */
 export async function setCopyFrankingAction(
+  collectionId: string,
   itemId: string,
   franking: Franking
 ): Promise<{ error?: string }> {
   if (!isFranking(franking)) return { error: "Choose how the piece was franked." };
   const session = await getSession();
   try {
-    await setPieceValuation(session.user.id, itemId, { franking });
+    await setPieceValuation(session.user.id, collectionId, itemId, { franking });
     return {};
   } catch (e) {
     return { error: e instanceof Error ? e.message : "The franking could not be saved." };
@@ -335,13 +336,14 @@ export async function setCopyFrankingAction(
 /** A piece's own method set, or taken off with null, in its Valuation window (#2369); the value
  *  follows on the re-read. */
 export async function setCopyValuationMethodAction(
+  collectionId: string,
   itemId: string,
   method: ValuationMethod | null
 ): Promise<{ error?: string }> {
   if (method !== null && !isValuationMethod(method)) return { error: "Choose a valuation method." };
   const session = await getSession();
   try {
-    await setPieceValuation(session.user.id, itemId, { method });
+    await setPieceValuation(session.user.id, collectionId, itemId, { method });
     return {};
   } catch (e) {
     return { error: e instanceof Error ? e.message : "The valuation method could not be saved." };

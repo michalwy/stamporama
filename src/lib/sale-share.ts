@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb, credentialDb } from "./db-handles";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import {
@@ -46,17 +46,16 @@ function hashesEqual(a: string, b: string): boolean {
   return timingSafeEqual(ba, bb);
 }
 
-/** The sale is the caller's, or this throws. The sales module's own check, asked the same way from
- *  every entry point here rather than folded into each query. */
-async function assertSaleOwner(ownerId: string, saleId: string): Promise<{ collectionId: string }> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
+/** The sale is the caller's, and in the collection, or this throws. The sales module's own check,
+ *  asked the same way from every entry point here rather than folded into each query. */
+async function assertSaleOwner(ownerId: string, collectionId: string, saleId: string): Promise<void> {
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
+    select: { collection: { select: { ownerId: true } } },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
-  return { collectionId: sale.collectionId };
 }
 
 // ── The seller's side ───────────────────────────────────────────────────────────────────────────
@@ -104,10 +103,11 @@ const LINK_SELECT = {
 /** The link on a sale, or null when it has none. */
 export async function readSaleShareLink(
   ownerId: string,
+  collectionId: string,
   saleId: string
 ): Promise<SaleShareLinkData | null> {
-  await assertSaleOwner(ownerId, saleId);
-  const row = await prisma.saleShareToken.findUnique({
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  const row = await collectionDb(collectionId).saleShareToken.findUnique({
     where: { saleId },
     select: LINK_SELECT,
   });
@@ -146,14 +146,15 @@ function toLinkData(row: {
  */
 export async function createSaleShareToken(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   options: SaleShareOptions
 ): Promise<{ token: string; record: SaleShareLinkData }> {
-  const { collectionId } = await assertSaleOwner(ownerId, saleId);
+  await assertSaleOwner(ownerId, collectionId, saleId);
   const rawToken = SALE_SHARE_TOKEN_PREFIX + randomBytes(32).toString("base64url");
   const tokenHash = hashToken(rawToken);
   const tokenSealed = sealShareToken(rawToken);
-  const row = await prisma.$transaction(async (tx) => {
+  const row = await collectionDb(collectionId).$transaction(async (tx) => {
     // The history (#2557) in the same transaction: the previous link ends as replaced.
     await recordShareLinkMinted(tx, { collectionId, kind: "sale", subjectId: saleId, tokenHash });
     return tx.saleShareToken.upsert({
@@ -196,16 +197,17 @@ export async function createSaleShareToken(
  */
 export async function setSaleShareOptions(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   options: SaleShareOptions
 ): Promise<SaleShareLinkData> {
-  await assertSaleOwner(ownerId, saleId);
-  const existing = await prisma.saleShareToken.findUnique({
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  const existing = await collectionDb(collectionId).saleShareToken.findUnique({
     where: { saleId },
     select: { id: true },
   });
   if (!existing) throw new Error("This sale has no buyer link.");
-  const row = await prisma.saleShareToken.update({
+  const row = await collectionDb(collectionId).saleShareToken.update({
     where: { saleId },
     // The language is saved with the expiry and leaves the address alone, which is why it is here
     // and not behind a new link: the buyer reads whichever language they switch to anyway, so a
@@ -234,16 +236,17 @@ export async function setSaleShareOptions(
  */
 export async function setSaleShareChoiceLocked(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   locked: boolean
 ): Promise<SaleShareLinkData> {
-  await assertSaleOwner(ownerId, saleId);
-  const existing = await prisma.saleShareToken.findUnique({
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  const existing = await collectionDb(collectionId).saleShareToken.findUnique({
     where: { saleId },
     select: { choiceLockedAt: true },
   });
   if (!existing) throw new Error("This sale has no buyer link.");
-  const row = await prisma.saleShareToken.update({
+  const row = await collectionDb(collectionId).saleShareToken.update({
     where: { saleId },
     data: locked
       ? { choiceLockedAt: existing.choiceLockedAt ?? new Date() }
@@ -255,10 +258,14 @@ export async function setSaleShareChoiceLocked(
 
 /** Withdraw the link. The row is deleted rather than flagged: a revoked credential kept around is a
  *  credential someone can un-revoke, and there is nothing here worth an audit trail. */
-export async function revokeSaleShareToken(ownerId: string, saleId: string): Promise<void> {
-  await assertSaleOwner(ownerId, saleId);
-  await prisma.$transaction(async (tx) => {
-    await recordShareLinkWithdrawn(tx, { kind: "sale", subjectId: saleId });
+export async function revokeSaleShareToken(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<void> {
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await recordShareLinkWithdrawn(tx, { collectionId, kind: "sale", subjectId: saleId });
     await tx.saleShareToken.deleteMany({ where: { saleId } });
   });
 }
@@ -315,7 +322,8 @@ export async function verifySaleShareToken(
   const token = rawToken.trim();
   if (!isSaleShareTokenShape(token)) return { ok: false, reason: "unknown" };
   const hash = hashToken(token);
-  const row = await prisma.saleShareToken.findUnique({
+  // The link's own row, found by its hash, says which collection to act for from here on.
+  const row = await credentialDb(hash).saleShareToken.findUnique({
     where: { tokenHash: hash },
     select: {
       id: true,
@@ -324,33 +332,37 @@ export async function verifySaleShareToken(
       language: true,
       choiceLockedAt: true,
       choiceConfirmedAt: true,
-      sale: {
-        select: {
-          id: true,
-          status: true,
-          collectionId: true,
-          collection: { select: { ownerId: true } },
-        },
-      },
+      saleId: true,
+      collectionId: true,
     },
   });
-  if (!row || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
+  if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
+  const { collectionId, saleId } = row;
+
+  const sale = await collectionDb(collectionId).$transaction(async (tx) => {
+    const found = await tx.sale.findUnique({
+      where: { id: saleId, collectionId },
+      select: { status: true, collection: { select: { ownerId: true } } },
+    });
+    if (found && touch) {
+      await tx.saleShareToken.updateMany({ where: { id: row.id, tokenHash: hash }, data: { lastUsedAt: now } });
+    }
+    return found;
+  });
+  if (!sale) return { ok: false, reason: "unknown" };
 
   // A passed expiry is not a refusal (#2886, the owner, 2026-12-08): the page still opens, with the
   // choice locked as if the seller had locked it, and the choice route refuses a pick through
   // `isSaleChoiceOpen`.
   const expired = isSaleShareExpired(row.expiresAt, now);
 
-  if (touch) {
-    await prisma.saleShareToken.update({ where: { id: row.id }, data: { lastUsedAt: now } });
-  }
   return {
     ok: true,
     access: {
-      saleId: row.sale.id,
-      ownerId: row.sale.collection.ownerId,
-      collectionId: row.sale.collectionId,
-      status: row.sale.status as SaleStatus,
+      saleId,
+      ownerId: sale.collection.ownerId,
+      collectionId,
+      status: sale.status as SaleStatus,
       choiceLocked: row.choiceLockedAt !== null,
       // Only with the lock: a confirmation the seller has since unlocked is not standing (they are
       // cleared together, so this is belt and braces).

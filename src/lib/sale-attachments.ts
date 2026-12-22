@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getActiveStorage } from "./storage";
 import { attachmentExtension, attachmentKind } from "./conversation-attachment-rules";
 import {
@@ -76,13 +76,14 @@ function toData(row: Row): SaleAttachmentData {
  */
 export async function addSaleAttachments(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   inputs: readonly ConversationAttachmentInput[]
 ): Promise<SaleAttachmentData[]> {
   if (inputs.length === 0) return [];
-  const sale = await prisma.sale.findFirst({
-    where: { id: saleId, collection: { ownerId } },
-    select: { collectionId: true },
+  const sale = await collectionDb(collectionId).sale.findFirst({
+    where: { id: saleId, collectionId, collection: { ownerId } },
+    select: { id: true },
   });
   if (!sale) throw new SaleAttachmentError("That sale is not in this collection any more.");
   const prepared = [];
@@ -100,7 +101,7 @@ export async function addSaleAttachments(
   try {
     const rows: Prisma.SaleAttachmentUncheckedCreateInput[] = [];
     for (const file of prepared) {
-      const prefix = `${sale.collectionId}/sale/${randomUUID()}`;
+      const prefix = `${collectionId}/sale/${randomUUID()}`;
       const storageKey = `${prefix}/original.${attachmentExtension(file.contentType)}`;
       await storage.put(storageKey, file.bytes, file.contentType, "delivery");
       written.push(storageKey);
@@ -111,7 +112,7 @@ export async function addSaleAttachments(
         written.push(thumbKey);
       }
       rows.push({
-        collectionId: sale.collectionId,
+        collectionId,
         saleId,
         fileName: file.fileName,
         contentType: file.contentType,
@@ -123,9 +124,11 @@ export async function addSaleAttachments(
         heightPx: file.heightPx,
       });
     }
-    const created = await prisma.$transaction(
-      rows.map((data) => prisma.saleAttachment.create({ data, select: SELECT }))
-    );
+    const created = await collectionDb(collectionId).$transaction(async (tx) => {
+      const added = [];
+      for (const data of rows) added.push(await tx.saleAttachment.create({ data, select: SELECT }));
+      return added;
+    });
     return created.map(toData);
   } catch (err) {
     await Promise.all(written.map((key) => storage.delete(key).catch(() => undefined)));
@@ -139,7 +142,7 @@ export async function listSaleAttachments(
   collectionId: string,
   saleId: string
 ): Promise<SaleAttachmentData[] | null> {
-  const sale = await prisma.sale.findFirst({
+  const sale = await collectionDb(collectionId).sale.findFirst({
     where: { id: saleId, collectionId, collection: { ownerId } },
     select: { attachments: { select: SELECT, orderBy: ORDER } },
   });
@@ -154,7 +157,7 @@ export async function listAttachmentsOfSales(
 ): Promise<Record<string, SaleAttachmentData[]>> {
   const bySale: Record<string, SaleAttachmentData[]> = {};
   if (saleIds.length === 0) return bySale;
-  const rows = await prisma.saleAttachment.findMany({
+  const rows = await collectionDb(collectionId).saleAttachment.findMany({
     where: { saleId: { in: [...saleIds] }, collectionId, collection: { ownerId } },
     select: { ...SELECT, saleId: true },
     orderBy: ORDER,
@@ -166,18 +169,28 @@ export async function listAttachmentsOfSales(
 const REF_SELECT = { storageBackend: true, storageKey: true, thumbKey: true } as const;
 
 /** The bytes of every file the rows matching `where` hold — read before a sale's rows go. */
-export async function saleAttachmentRefs(where: Prisma.SaleAttachmentWhereInput): Promise<ConversationAttachmentRef[]> {
-  return prisma.saleAttachment.findMany({ where, select: REF_SELECT });
+export async function saleAttachmentRefs(
+  collectionId: string,
+  where: Prisma.SaleAttachmentWhereInput
+): Promise<ConversationAttachmentRef[]> {
+  return collectionDb(collectionId).saleAttachment.findMany({
+    where: { AND: [{ collectionId }, where] },
+    select: REF_SELECT,
+  });
 }
 
 /** Remove one file from its sale and delete it. Answers the sale it was on. */
-export async function removeSaleAttachment(ownerId: string, attachmentId: string): Promise<{ saleId: string }> {
-  const row = await prisma.saleAttachment.findFirst({
-    where: { id: attachmentId, collection: { ownerId } },
+export async function removeSaleAttachment(
+  ownerId: string,
+  collectionId: string,
+  attachmentId: string
+): Promise<{ saleId: string }> {
+  const row = await collectionDb(collectionId).saleAttachment.findFirst({
+    where: { id: attachmentId, collectionId, collection: { ownerId } },
     select: { saleId: true, ...REF_SELECT },
   });
   if (!row) throw new SaleAttachmentError("That file is not in this collection any more.");
-  await prisma.saleAttachment.delete({ where: { id: attachmentId } });
+  await collectionDb(collectionId).saleAttachment.delete({ where: { id: attachmentId, collectionId } });
   await deleteConversationAttachmentBytes([row]);
   return { saleId: row.saleId };
 }
@@ -189,7 +202,7 @@ export async function getSaleAttachmentForServing(
   collectionId: string,
   attachmentId: string
 ): Promise<{ fileName: string; contentType: string; storageBackend: string; storageKey: string; thumbKey: string | null } | null> {
-  return prisma.saleAttachment.findFirst({
+  return collectionDb(collectionId).saleAttachment.findFirst({
     where: { id: attachmentId, collectionId, collection: { ownerId } },
     select: { fileName: true, contentType: true, ...REF_SELECT },
   });

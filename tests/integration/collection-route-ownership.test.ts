@@ -156,6 +156,7 @@ describe("collection ownership and token scope on collection API routes (#2742, 
       const contactId = (await prisma.contact.create({ data: { collectionId, name: "Anna", buyer: true } })).id;
       const [entryId] = await createConversationEntries(
         ownerId,
+        collectionId,
         contactId,
         [
           {
@@ -170,7 +171,7 @@ describe("collection ownership and token scope on collection API routes (#2742, 
         ],
         "collector"
       );
-      const [file] = await addConversationAttachments(ownerId, entryId, [{ name: "a.pdf", bytes: PDF }]);
+      const [file] = await addConversationAttachments(ownerId, collectionId, entryId, [{ name: "a.pdf", bytes: PDF }]);
       assert.ok(await getConversationAttachmentForServing(ownerId, collectionId, file.id));
       assert.equal(await getConversationAttachmentForServing(otherId, collectionId, file.id), null);
       assert.equal(await getConversationAttachmentForServing(otherId, otherCollectionId, file.id), null);
@@ -183,7 +184,7 @@ describe("collection ownership and token scope on collection API routes (#2742, 
           data: { collectionId, saleNo: 1, platformId, soldAt: new Date("2026-11-30"), currency: "PLN" },
         })
       ).id;
-      const [file] = await addSaleAttachments(ownerId, saleId, [{ name: "receipt.pdf", bytes: PDF }]);
+      const [file] = await addSaleAttachments(ownerId, collectionId, saleId, [{ name: "receipt.pdf", bytes: PDF }]);
       assert.ok(await getSaleAttachmentForServing(ownerId, collectionId, file.id));
       assert.equal(await getSaleAttachmentForServing(otherId, collectionId, file.id), null);
       assert.equal(await getSaleAttachmentForServing(otherId, otherCollectionId, file.id), null);

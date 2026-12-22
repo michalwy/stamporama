@@ -1,11 +1,11 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
 import type { ContactRoles } from "../contacts";
 
 // **The one place outside the address book's own screens where a `Contact` is written** (#3309,
 // ADR-0092). Every order import — Allegro, Colnect, Delcampe, Facebook, auctions, proposals — used to
 // create or touch its buyer's contact itself. They now call the functions here, each in the `*Tx`
-// idiom: it takes the transaction its caller is in, or `prisma` itself when the caller is in none.
+// idiom: it takes the transaction its caller is in, or the collection's handle when the caller is in none.
 //
 // **The matching rules are kept as they were, not unified** (how buyers are matched is the owner's
 // decision, #3309). There are two, and `findOrCreateContactTx` takes either:
@@ -19,7 +19,7 @@ import type { ContactRoles } from "../contacts";
 //   `facebook-sales.ts`). It passes in whom it found; a found contact takes the buyer role and, when it
 //   has no profile yet, the link.
 //
-// Pure of other modules on purpose: only the database client and a type from `contacts.ts`, so the
+// Pure of other modules on purpose: only a type of the database client's and one from `contacts.ts`, so the
 // marketplaces may import it without closing a cycle.
 
 /** Where a contact came from: found, or created by this call. */
@@ -59,7 +59,7 @@ export interface FindOrCreateContactInput {
  * caller's transaction.
  */
 export async function findOrCreateContactTx(
-  db: DbTransaction | typeof prisma,
+  db: DbTransaction,
   collectionId: string,
   input: FindOrCreateContactInput
 ): Promise<ContactFoundOrCreated | null> {
@@ -102,7 +102,7 @@ export async function findOrCreateContactTx(
 
 /** What a found contact gains: the role where `roleOnFound` asks, and a profile link where it has none. */
 async function found(
-  db: DbTransaction | typeof prisma,
+  db: DbTransaction,
   collectionId: string,
   contactId: string,
   input: FindOrCreateContactInput
@@ -114,7 +114,7 @@ async function found(
       ? { facebookProfiles: { create: { collectionId, url: input.facebookProfileUrl } } }
       : {};
   if (Object.keys(role).length > 0 || Object.keys(profile).length > 0) {
-    await db.contact.update({ where: { id: contactId }, data: { ...role, ...profile } });
+    await db.contact.update({ where: { id: contactId, collectionId }, data: { ...role, ...profile } });
   }
   return { contactId, created: false };
 }
@@ -126,7 +126,7 @@ async function found(
  * in this collection is left alone.
  */
 export async function fillContactBlanksTx(
-  db: DbTransaction | typeof prisma,
+  db: DbTransaction,
   collectionId: string,
   contactId: string,
   details: { email?: string | null; fullName?: string | null }
@@ -140,7 +140,7 @@ export async function fillContactBlanksTx(
   if (details.email && !contact.email) data.email = details.email;
   if (details.fullName && !contact.fullName) data.fullName = details.fullName;
   if (Object.keys(data).length === 0) return;
-  await db.contact.update({ where: { id: contact.id }, data });
+  await db.contact.update({ where: { id: contact.id, collectionId }, data });
 }
 
 /**
@@ -150,7 +150,7 @@ export async function fillContactBlanksTx(
  * change, so a different one is a misreading rather than news.
  */
 export async function fillContactColnectUserIdTx(
-  db: DbTransaction | typeof prisma,
+  db: DbTransaction,
   collectionId: string,
   contactId: string,
   colnectUserId: string
@@ -162,8 +162,12 @@ export async function fillContactColnectUserIdTx(
 }
 
 /** Whoever a proposal is sold to is a buyer from now on, as a Facebook buyer becomes one. */
-export async function markContactBuyerTx(db: DbTransaction | typeof prisma, contactId: string): Promise<void> {
-  await db.contact.update({ where: { id: contactId }, data: { buyer: true } });
+export async function markContactBuyerTx(
+  db: DbTransaction,
+  collectionId: string,
+  contactId: string
+): Promise<void> {
+  await db.contact.update({ where: { id: contactId, collectionId }, data: { buyer: true } });
 }
 
 /**
@@ -171,13 +175,15 @@ export async function markContactBuyerTx(db: DbTransaction | typeof prisma, cont
  * says this, so the common repeat costs nothing.
  */
 export async function rememberSellerAuctionPlatformTx(
-  db: DbTransaction | typeof prisma,
+  db: DbTransaction,
+  collectionId: string,
   sellerId: string,
   platformId: string
 ): Promise<void> {
   await db.contact.updateMany({
     where: {
       id: sellerId,
+      collectionId,
       // The null branch is not redundant: `<> 'x'` is NULL — not true — for a NULL column, so a
       // seller who has never been tracked would never match the inequality alone.
       OR: [{ defaultAuctionPlatformId: null }, { defaultAuctionPlatformId: { not: platformId } }],

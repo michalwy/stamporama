@@ -150,14 +150,14 @@ describe("Add sold offers from offers on other platforms (#2343)", () => {
     const own = await activeOffer(shopId, "EUR");
     const other = await activeOffer(otherId, "PLN");
     // Listed in PLN, sold in the sale's EUR at a price typed for it.
-    await addSaleLines(userId, saleId, [...(await drafts(own, "10.00")), ...(await drafts(other, "7.00"))]);
+    await addSaleLines(userId, collectionId, saleId, [...(await drafts(own, "10.00")), ...(await drafts(other, "7.00"))]);
 
     const row = await offerRow(other);
     assert.equal(row.state, "sold");
     assert.ok(row.listingToCloseAt, "its listing on Marketplace is still up");
     assert.equal((await offerRow(own)).listingToCloseAt, null, "sold on its own platform, its listing ended there");
 
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     const byOffer = new Map(detail!.lines.map((l) => [l.offerId, l]));
     assert.equal(byOffer.get(other)?.fromPlatformName, "Marketplace");
     assert.equal(byOffer.get(other)?.price, "7.00");
@@ -167,7 +167,7 @@ describe("Add sold offers from offers on other platforms (#2343)", () => {
   it("puts the listing to close under Needs action, on the offer and in the bell, until it is marked closed", async () => {
     const saleId = await sale();
     const other = await activeOffer(otherId, "PLN");
-    await addSaleLines(userId, saleId, await drafts(other, "7.00"));
+    await addSaleLines(userId, collectionId, saleId, await drafts(other, "7.00"));
 
     const needsAction = async () =>
       (await listOffersPaginated(userId, collectionId, { needsAction: true, pageSize: 500 })).items.find(
@@ -192,7 +192,7 @@ describe("Add sold offers from offers on other platforms (#2343)", () => {
   it("takes one set of a quantity offer: one set fewer, its listing out of step, nothing to close", async () => {
     const saleId = await sale();
     const other = await activeOffer(otherId, "PLN", 2);
-    await addSaleLines(userId, saleId, await drafts(other, "5.00"));
+    await addSaleLines(userId, collectionId, saleId, await drafts(other, "5.00"));
 
     const row = await offerRow(other);
     assert.equal(row.state, "active");
@@ -205,7 +205,7 @@ describe("Add sold offers from offers on other platforms (#2343)", () => {
     const other = await activeOffer(otherId, "PLN");
     const lines = await drafts(other, "7.00");
     await prisma.offer.update({ where: { id: other }, data: { inActiveBidding: true } });
-    await assert.rejects(addSaleLines(userId, saleId, lines), /active bidding/);
+    await assert.rejects(addSaleLines(userId, collectionId, saleId, lines), /active bidding/);
   });
 
   it("still refuses an offer on the sale's own platform in another currency", async () => {
@@ -213,15 +213,15 @@ describe("Add sold offers from offers on other platforms (#2343)", () => {
     // Left on an old currency after the platform's changed (#197) — the one way an offer gets there.
     const stale = await activeOffer(shopId, "EUR");
     await prisma.offer.update({ where: { id: stale }, data: { currency: "PLN" } });
-    await assert.rejects(addSaleLines(userId, saleId, await drafts(stale, "7.00")), /Re-list it/);
+    await assert.rejects(addSaleLines(userId, collectionId, saleId, await drafts(stale, "7.00")), /Re-list it/);
   });
 
   it("taking the set back off the sale opens the offer again, with nothing left to close", async () => {
     const saleId = await sale();
     const other = await activeOffer(otherId, "PLN");
-    await addSaleLines(userId, saleId, await drafts(other, "7.00"));
-    const line = (await getSaleDetail(userId, saleId))!.lines.find((l) => l.offerId === other)!;
-    await removeSaleLine(userId, line.id);
+    await addSaleLines(userId, collectionId, saleId, await drafts(other, "7.00"));
+    const line = (await getSaleDetail(userId, collectionId, saleId))!.lines.find((l) => l.offerId === other)!;
+    await removeSaleLine(userId, collectionId, line.id);
 
     const row = await offerRow(other);
     assert.equal(row.state, "active");
@@ -241,7 +241,7 @@ describe("Add sold offers from offers on other platforms (#2343)", () => {
     const directId = (await getDirectPlatform(collectionId)).id;
     const saleId = await sale();
     const direct = await activeOffer(directId, "EUR");
-    await addSaleLines(userId, saleId, await drafts(direct, "3.00"));
+    await addSaleLines(userId, collectionId, saleId, await drafts(direct, "3.00"));
     const row = await offerRow(direct);
     assert.equal(row.state, "sold");
     assert.equal(row.listingToCloseAt, null);

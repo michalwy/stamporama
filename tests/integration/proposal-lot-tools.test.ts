@@ -60,7 +60,7 @@ describe("A proposal's lots are worked on as a post's are (#2313)", () => {
     const lots: string[] = [];
     for (const name of names) {
       const offerId = await lot(name);
-      await addProposalLots(userId, proposalId, [offerId]);
+      await addProposalLots(userId, collectionId, proposalId, [offerId]);
       lots.push(offerId);
     }
     return { group: { kind: "proposal", id: proposalId }, proposalId, lots };
@@ -140,7 +140,7 @@ describe("A proposal's lots are worked on as a post's are (#2313)", () => {
   it("puts the lots in a new order, the lot numbers following, and refuses a stale one", async () => {
     const { group, proposalId, lots } = await proposal("Ceres", "Vesta", "Pallas");
     await reorderLotGroup(userId, collectionId, group, [lots[2], lots[0], lots[1]]);
-    const screen = (await getProposalScreen(userId, proposalId))!;
+    const screen = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.deepEqual(
       screen.lots.map((l) => [l.offerId, l.lotNo]),
       [
@@ -155,7 +155,7 @@ describe("A proposal's lots are worked on as a post's are (#2313)", () => {
   it("refuses every tool once the proposal is sent, and a stranger's proposal", async () => {
     const { group, proposalId, lots } = await proposal("Io", "Europa");
     await assert.rejects(getLotGroupPhotoSettings("someone-else", collectionId, group), /Proposal not found/);
-    await moveProposal(userId, proposalId, "send");
+    await moveProposal(userId, collectionId, proposalId, "send");
     await assert.rejects(getLotGroupPhotoSettings(userId, collectionId, group), /has been sent/);
     await assert.rejects(updateLotGroupPhotoSettings(userId, collectionId, group, { photoSides: "both" }), /has been sent/);
     await assert.rejects(regenerateLotGroupTexts(userId, collectionId, group, lots, []), /has been sent/);
@@ -163,14 +163,14 @@ describe("A proposal's lots are worked on as a post's are (#2313)", () => {
     await assert.rejects(changeLotGroupTitleWords(userId, collectionId, group, "RARE", "start", "add"), /has been sent/);
     await assert.rejects(reorderLotGroup(userId, collectionId, group, [lots[1], lots[0]]), /has been sent/);
 
-    const screen = (await getProposalScreen(userId, proposalId))!;
+    const screen = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.equal(screen.lotTexts, null, "a sent proposal's texts are not worked on");
     assert.equal(screen.lotTitles, null);
   });
 
   it("shows each lot's texts, titles and sales on the screen while it is being prepared", async () => {
     const { proposalId, lots } = await proposal("Titan", "Rhea");
-    const screen = (await getProposalScreen(userId, proposalId))!;
+    const screen = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.deepEqual(Object.keys(screen.lotTexts ?? {}).sort(), [...lots].sort());
     assert.deepEqual(screen.lotTitles?.handWritten, lots, "both were named by hand");
     assert.deepEqual(screen.sales, {});

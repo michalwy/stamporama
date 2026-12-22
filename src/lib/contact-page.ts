@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getContactListItem, type ContactListItem } from "./contacts";
 import { resolveBuyerHandling } from "./sales/sale-core";
 import { SALE_CANCELLED } from "./sale-status";
@@ -211,26 +211,26 @@ function isoDate(d: Date): string {
 /** The contact's page over one period, or null when the contact is not found or not the caller's. */
 export async function getContactPage(
   ownerId: string,
+  collectionId: string,
   contactId: string,
   period: ContactPeriod,
   today: string
 ): Promise<ContactPage | null> {
-  const contact = await getContactListItem(ownerId, contactId);
+  const contact = await getContactListItem(ownerId, collectionId, contactId);
   if (!contact) return null;
-  const { baseCurrency } = await prisma.collection.findUniqueOrThrow({
-    where: { id: contact.collectionId },
+  const { baseCurrency } = await collectionDb(collectionId).collection.findUniqueOrThrow({
+    where: { id: collectionId },
     select: { baseCurrency: true },
   });
   const range = contactPeriodRange(period, today);
   const bounds = dateRangeBounds(range);
   const dateWhere = bounds.gte || bounds.lt ? bounds : undefined;
 
-  const { collectionId } = contact;
   const [purchaseCount, saleCount, auctionSaleCount, tradeCount, proposals] = await Promise.all([
-    prisma.purchase.count({ where: purchaseWhere(contact) }),
-    prisma.sale.count({ where: { collectionId, buyerId: contact.id } }),
-    prisma.auctionSale.count({ where: { collectionId, sellerId: contact.id } }),
-    prisma.trade.count({ where: { collectionId, partnerId: contact.id } }),
+    collectionDb(collectionId).purchase.count({ where: purchaseWhere(contact) }),
+    collectionDb(collectionId).sale.count({ where: { collectionId, buyerId: contact.id } }),
+    collectionDb(collectionId).auctionSale.count({ where: { collectionId, sellerId: contact.id } }),
+    collectionDb(collectionId).trade.count({ where: { collectionId, partnerId: contact.id } }),
     listContactProposals(collectionId, contact.id),
   ]);
 
@@ -245,7 +245,7 @@ export async function getContactPage(
         : null,
     sales:
       contact.buyer || saleCount > 0
-        ? await readSales({ collectionId, buyerId: contact.id }, baseCurrency, dateWhere)
+        ? await readSales(collectionId, { collectionId, buyerId: contact.id }, baseCurrency, dateWhere)
         : null,
     // The Seller role alone does not bring it: most sellers are never bid with, and the purchases
     // section already answers for them. An auction house is, so it shows before anything is tracked.
@@ -306,7 +306,7 @@ async function readPurchases(
   baseCurrency: string,
   dateWhere: { gte?: Date; lt?: Date } | undefined
 ): Promise<ContactPurchases> {
-  const purchases = await prisma.purchase.findMany({
+  const purchases = await collectionDb(contact.collectionId).purchase.findMany({
     where: { ...purchaseWhere(contact), ...(dateWhere ? { purchasedAt: dateWhere } : {}) },
     orderBy: [{ purchasedAt: "desc" }, { createdAt: "desc" }],
     select: {
@@ -324,7 +324,7 @@ async function readPurchases(
     },
   });
 
-  const copies = await prisma.item.findMany({
+  const copies = await collectionDb(contact.collectionId).item.findMany({
     where: {
       collectionId: contact.collectionId,
       lot: { purchaseId: { in: purchases.map((p) => p.id) } },
@@ -401,6 +401,7 @@ async function readPurchases(
 /** The sales one `where` names over the period — the contact's as buyer, or, on a platform's own
  *  page (#1960), those made through it. */
 export async function readSales(
+  collectionId: string,
   where: Prisma.SaleWhereInput,
   baseCurrency: string,
   dateWhere: { gte?: Date; lt?: Date } | undefined
@@ -408,7 +409,7 @@ export async function readSales(
   // A cancelled sale counts nowhere (#2500) — not in the count, the revenue or the rows; it has a
   // figure of its own.
   const [sales, cancelledCount] = await Promise.all([
-    prisma.sale.findMany({
+    collectionDb(collectionId).sale.findMany({
       where: { ...where, status: { not: SALE_CANCELLED }, ...(dateWhere ? { soldAt: dateWhere } : {}) },
       orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }],
       select: {
@@ -426,7 +427,7 @@ export async function readSales(
         lines: { select: { price: true, _count: { select: { items: true } } } },
       },
     }),
-    prisma.sale.count({ where: { ...where, status: SALE_CANCELLED } }),
+    collectionDb(collectionId).sale.count({ where: { ...where, status: SALE_CANCELLED } }),
   ]);
 
   const rows: ContactSaleRow[] = sales.map((s) => {
@@ -491,7 +492,7 @@ async function readAuctions(
   baseCurrency: string,
   dateWhere: { gte?: Date; lt?: Date } | undefined
 ): Promise<ContactAuctions> {
-  const sales = await prisma.auctionSale.findMany({
+  const sales = await collectionDb(contact.collectionId).auctionSale.findMany({
     where: {
       collectionId: contact.collectionId,
       sellerId: contact.id,
@@ -607,7 +608,7 @@ async function readTrades(
   contact: ContactListItem,
   dateWhere: { gte?: Date; lt?: Date } | undefined
 ): Promise<ContactTrades> {
-  const trades = await prisma.trade.findMany({
+  const trades = await collectionDb(contact.collectionId).trade.findMany({
     where: {
       collectionId: contact.collectionId,
       partnerId: contact.id,

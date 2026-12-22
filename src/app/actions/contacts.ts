@@ -137,6 +137,7 @@ export async function createContactAction(
 
 /** Update a contact's details and roles from the edit dialog (#131). */
 export async function updateContactAction(
+  collectionId: string,
   contactId: string,
   formData: FormData
 ): Promise<ContactActionState> {
@@ -146,6 +147,7 @@ export async function updateContactAction(
   try {
     const contact = await updateContact(
       session.user.id,
+      collectionId,
       contactId,
       parseContactFields(formData, name)
     );
@@ -161,11 +163,12 @@ export async function updateContactAction(
 /** Delete a contact (#131). Blocked when the contact is still referenced by purchases;
  * the {@link ContactInUseError} message names how many. */
 export async function deleteContactAction(
+  collectionId: string,
   contactId: string
 ): Promise<ContactDeleteState> {
   const session = await getSession();
   try {
-    await deleteContact(session.user.id, contactId);
+    await deleteContact(session.user.id, collectionId, contactId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof ContactInUseError) {
@@ -179,6 +182,7 @@ export async function deleteContactAction(
 
 /** The two contacts the merge dialog compares, each with what moves when it is merged away. */
 export async function getContactMergePairAction(
+  collectionId: string,
   contactId: string,
   otherContactId: string
 ): Promise<
@@ -187,7 +191,7 @@ export async function getContactMergePairAction(
 > {
   const session = await getSession();
   try {
-    const pair = await getContactMergePair(session.user.id, contactId, otherContactId);
+    const pair = await getContactMergePair(session.user.id, collectionId, contactId, otherContactId);
     return { status: "success", ...pair };
   } catch (err) {
     if (err instanceof ContactMergeError) return { status: "error", message: err.message };
@@ -197,12 +201,13 @@ export async function getContactMergePairAction(
 
 /** Merge `otherContactId` into `remainingContactId`, which is the one left. */
 export async function mergeContactsAction(
+  collectionId: string,
   remainingContactId: string,
   otherContactId: string
 ): Promise<ContactMergeState> {
   const session = await getSession();
   try {
-    await mergeContacts(session.user.id, { remainingContactId, otherContactId });
+    await mergeContacts(session.user.id, collectionId, { remainingContactId, otherContactId });
     return { status: "success" };
   } catch (err) {
     if (err instanceof ContactMergeError) return { status: "error", message: err.message };

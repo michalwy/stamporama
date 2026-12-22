@@ -267,7 +267,7 @@ describe("A copy listed elsewhere and its twin listed nowhere (#2339)", () => {
     const contactId = (await prisma.contact.create({ data: { collectionId, name: "Anna Nowak" } })).id;
     const { proposalId } = await createProposal(userId, collectionId, contactId);
     const lot = await offer(directId, [listed]);
-    await addProposalLots(userId, proposalId, [lot]);
+    await addProposalLots(userId, collectionId, proposalId, [lot]);
 
     const [entry] = await readProposalLotsListedElsewhere(userId, collectionId, proposalId, [lot]);
     assert.equal(entry!.offerId, lot);
@@ -284,7 +284,7 @@ describe("A copy listed elsewhere and its twin listed nowhere (#2339)", () => {
     assert.deepEqual(sets.flatMap((set) => set.items.map((i) => i.itemId)), [twin]);
     assert.deepEqual(await readProposalLotsListedElsewhere(userId, collectionId, proposalId, [lot]), []);
 
-    await convertProposalToSale(userId, proposalId, { lots: [{ offerId: lot, price: "5.00" }], target: { newSale: true } });
+    await convertProposalToSale(userId, collectionId, proposalId, { lots: [{ offerId: lot, price: "5.00" }], target: { newSale: true } });
     const soldListed = await prisma.saleLineItem.count({ where: { itemId: listed } });
     const soldTwin = await prisma.saleLineItem.count({ where: { itemId: twin } });
     assert.deepEqual([soldListed, soldTwin], [0, 1], "the twin went out; the Facebook offer's copy did not");

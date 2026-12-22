@@ -151,7 +151,7 @@ describe("free extras filtered by area, year, condition, certificate and format 
 
   const stampOf = (itemId: string) => Object.keys(copies).find((name) => copies[name].includes(itemId));
   const read = async (filters: Partial<FreeExtraFilters>) => {
-    const result = await listFreeExtraCandidates(userId, saleId, false, { ...NO_FREE_EXTRA_FILTERS, ...filters });
+    const result = await listFreeExtraCandidates(userId, collectionId, saleId, false, { ...NO_FREE_EXTRA_FILTERS, ...filters });
     return {
       series: result.series.map((s) => s.copies.map((c) => stampOf(c.item.id)).join("")),
       loose: result.candidates.map((c) => stampOf(c.item.id)),

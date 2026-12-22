@@ -80,6 +80,7 @@ describe("An offer's earlier offers (#2521)", () => {
     const [sellable] = await listSellableOffers(userId, collectionId, { offerId });
     await addSaleLines(
       userId,
+      collectionId,
       saleId,
       sellable!.sets.map((s) => ({ offerId, offerSetId: s.offerSetId, price, itemIds: s.itemIds }))
     );

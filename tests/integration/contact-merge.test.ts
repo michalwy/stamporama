@@ -122,7 +122,7 @@ describe("merging two contacts (#2043)", () => {
       facebookProfileUrls: ["https://www.facebook.com/jan.two"],
     });
 
-    const pair = await getContactMergePair(userId, jan.id, second.id);
+    const pair = await getContactMergePair(userId, collectionId, jan.id, second.id);
     assert.deepEqual(
       [
         pair.other.purchaseCount,
@@ -134,7 +134,7 @@ describe("merging two contacts (#2043)", () => {
       [1, 1, 1, 1, 1]
     );
 
-    await mergeContacts(userId, { remainingContactId: jan.id, otherContactId: second.id });
+    await mergeContacts(userId, collectionId, { remainingContactId: jan.id, otherContactId: second.id });
 
     assert.equal(await prisma.contact.findUnique({ where: { id: second.id } }), null);
     assert.equal(await prisma.purchase.count({ where: { contactId: jan.id } }), 2);
@@ -143,7 +143,7 @@ describe("merging two contacts (#2043)", () => {
     assert.equal(await prisma.auctionSale.count({ where: { sellerId: jan.id } }), 2);
     assert.equal(await prisma.priceObservation.count({ where: { auctionHouseId: jan.id } }), 2);
 
-    const merged = (await getContactListItem(userId, jan.id))!;
+    const merged = (await getContactListItem(userId, collectionId, jan.id))!;
     assert.equal(merged.name, "Jan");
     // Its own email stays; the phone and full name it lacked come from the other.
     assert.equal(merged.email, "jan@example.com");
@@ -168,7 +168,7 @@ describe("merging two contacts (#2043)", () => {
       facebookProfileUrls: ["https://www.facebook.com/ola.two"],
     });
     // The other way round: the contact whose page it is may be the one that goes.
-    await mergeContacts(userId, { remainingContactId: two.id, otherContactId: one.id });
+    await mergeContacts(userId, collectionId, { remainingContactId: two.id, otherContactId: one.id });
     for (const url of ["https://www.facebook.com/ola.one", "https://www.facebook.com/ola.two"]) {
       const found = await lookupFacebookBuyer(collectionId, { profileUrl: url, name: "" });
       assert.equal(found.contact?.id, two.id, url);
@@ -179,13 +179,13 @@ describe("merging two contacts (#2043)", () => {
     const kept = await createContact(userId, collectionId, { name: "Colnect kept" });
     const gone = await createContact(userId, collectionId, { name: "Colnect gone" });
     await prisma.contact.update({ where: { id: gone.id }, data: { colnectUserId: "4711" } });
-    await mergeContacts(userId, { remainingContactId: kept.id, otherContactId: gone.id });
+    await mergeContacts(userId, collectionId, { remainingContactId: kept.id, otherContactId: gone.id });
     const merged = await prisma.contact.findUniqueOrThrow({ where: { id: kept.id } });
     assert.equal(merged.colnectUserId, "4711");
 
     const third = await createContact(userId, collectionId, { name: "Colnect third" });
     await prisma.contact.update({ where: { id: third.id }, data: { colnectUserId: "999" } });
-    await mergeContacts(userId, { remainingContactId: kept.id, otherContactId: third.id });
+    await mergeContacts(userId, collectionId, { remainingContactId: kept.id, otherContactId: third.id });
     const again = await prisma.contact.findUniqueOrThrow({ where: { id: kept.id } });
     assert.equal(again.colnectUserId, "4711");
   });
@@ -193,7 +193,7 @@ describe("merging two contacts (#2043)", () => {
   it("refuses to merge a contact with itself", async () => {
     const solo = await createContact(userId, collectionId, { name: "Solo" });
     await assert.rejects(
-      () => mergeContacts(userId, { remainingContactId: solo.id, otherContactId: solo.id }),
+      () => mergeContacts(userId, collectionId, { remainingContactId: solo.id, otherContactId: solo.id }),
       ContactMergeError
     );
   });
@@ -205,10 +205,10 @@ describe("merging two contacts (#2043)", () => {
     });
     const theirs = await prisma.contact.create({ data: { collectionId: otherCollection.id, name: "Theirs" } });
     await assert.rejects(
-      () => mergeContacts(userId, { remainingContactId: mine.id, otherContactId: theirs.id }),
+      () => mergeContacts(userId, collectionId, { remainingContactId: mine.id, otherContactId: theirs.id }),
       ContactMergeError
     );
-    await assert.rejects(() => mergeContacts(strangerId, { remainingContactId: mine.id, otherContactId: theirs.id }));
+    await assert.rejects(() => mergeContacts(strangerId, collectionId, { remainingContactId: mine.id, otherContactId: theirs.id }));
     assert.ok(await prisma.contact.findUnique({ where: { id: theirs.id } }));
     await prisma.collection.delete({ where: { id: otherCollection.id } });
   });

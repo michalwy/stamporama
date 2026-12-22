@@ -170,7 +170,7 @@ export function SaleFormDialog({
   useEffect(() => {
     if (!platformId) return;
     let cancelled = false;
-    getShippingOptionsAction(platformId)
+    getShippingOptionsAction(collectionId, platformId)
       .then((rows) => {
         if (!cancelled) setLoadedOptions({ platformId, rows });
       })
@@ -178,7 +178,7 @@ export function SaleFormDialog({
     return () => {
       cancelled = true;
     };
-  }, [platformId]);
+  }, [collectionId, platformId]);
 
   useEffect(() => {
     let cancelled = false;

@@ -75,7 +75,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     const made = await createProposal(userId, collectionId, buyerId);
     const offerIds: string[] = [];
     for (const [name, price] of lots) offerIds.push(await lot(name, price));
-    if (offerIds.length) await addProposalLots(userId, made.proposalId, offerIds);
+    if (offerIds.length) await addProposalLots(userId, collectionId, made.proposalId, offerIds);
     return { ...made, offerIds };
   }
 
@@ -97,7 +97,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
   }
 
   async function lotNos(proposalId: string): Promise<[string, number][]> {
-    return (await getProposalScreen(userId, proposalId))!.lots.map((l) => [l.offerId, l.lotNo]);
+    return (await getProposalScreen(userId, collectionId, proposalId))!.lots.map((l) => [l.offerId, l.lotNo]);
   }
 
   async function status(proposalId: string): Promise<string> {
@@ -140,20 +140,20 @@ describe("what a proposal's buyer is sent (#2288)", () => {
       [c, 3],
     ]);
 
-    await removeProposalLot(userId, proposalId, a);
+    await removeProposalLot(userId, collectionId, proposalId, a);
     assert.deepEqual(await lotNos(proposalId), [
       [b, 1],
       [c, 2],
     ]);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: a } })).proposalLotNo, null);
 
-    await moveProposal(userId, proposalId, "send");
+    await moveProposal(userId, collectionId, proposalId, "send");
     // A sent proposal is fixed (#2307); reopened, the buyer still holds the numbers they were sent.
-    await assert.rejects(removeProposalLot(userId, proposalId, b), /has been sent/);
-    await moveProposal(userId, proposalId, "reopen");
-    await removeProposalLot(userId, proposalId, b);
+    await assert.rejects(removeProposalLot(userId, collectionId, proposalId, b), /has been sent/);
+    await moveProposal(userId, collectionId, proposalId, "reopen");
+    await removeProposalLot(userId, collectionId, proposalId, b);
     const d = await lot("D");
-    await addProposalLots(userId, proposalId, [d]);
+    await addProposalLots(userId, collectionId, proposalId, [d]);
     // The buyer holds *2*: it still means C, and D comes after it.
     assert.deepEqual(await lotNos(proposalId), [
       [c, 2],
@@ -163,7 +163,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
 
   it("writes the message from the Direct platform's template, the withdrawn lots left out — and nothing without one", async () => {
     const { proposalId, offerIds } = await proposalWith(["Austria", "25.00"], ["Gone", "9.00"], ["Untitled", "0"]);
-    const none = await readProposalMessage(userId, proposalId);
+    const none = await readProposalMessage(userId, collectionId, proposalId);
     assert.deepEqual([none.text, none.unknownPlaceholders, none.language], [null, [], "pl"]);
 
     const direct = await prisma.platform.findUniqueOrThrow({ where: { id: directId } });
@@ -173,10 +173,10 @@ describe("what a proposal's buyer is sent (#2288)", () => {
       proposalMessageTemplates: { pl: "  Hi {buyer}\n{lots}\nTotal {total} {oops}  " },
     });
     await setOfferState(userId, collectionId, offerIds[1], "withdrawn");
-    const message = await readProposalMessage(userId, proposalId);
+    const message = await readProposalMessage(userId, collectionId, proposalId);
     assert.equal(message.text, "Hi Jan Kowalski\n1. Austria — 25 zł\n3. Untitled\nTotal 25 zł {oops}");
     assert.deepEqual(message.unknownPlaceholders, ["{oops}"]);
-    await assert.rejects(readProposalMessage(otherUserId, proposalId), /not found/);
+    await assert.rejects(readProposalMessage(otherUserId, collectionId, proposalId), /not found/);
 
     // Saving the form without the field leaves the templates as they are.
     await updatePlatform(userId, collectionId, directId, { name: direct.name, platformCurrency: "PLN" });
@@ -193,14 +193,14 @@ describe("what a proposal's buyer is sent (#2288)", () => {
 
   it("leaves a proposal being prepared as it is when anything for the buyer is made — only Mark sent sends it (#2329)", async () => {
     const { proposalId } = await proposalWith(["A", "10.00"]);
-    await readProposalMessage(userId, proposalId);
-    await readProposalPhotos(userId, proposalId);
-    await readProposalDocument(userId, proposalId, collectionId);
-    await createProposalShareToken(userId, proposalId);
+    await readProposalMessage(userId, collectionId, proposalId);
+    await readProposalPhotos(userId, collectionId, proposalId);
+    await readProposalDocument(userId, collectionId, proposalId);
+    await createProposalShareToken(userId, collectionId, proposalId);
     assert.equal(await status(proposalId), "preparing");
     assert.equal((await prisma.proposal.findUniqueOrThrow({ where: { id: proposalId } })).sentAt, null);
 
-    await moveProposal(userId, proposalId, "send");
+    await moveProposal(userId, collectionId, proposalId, "send");
     assert.equal(await status(proposalId), "sent");
   });
 
@@ -210,7 +210,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     await generated(offerIds[1]);
     await setOfferState(userId, collectionId, offerIds[1], "withdrawn");
 
-    const document = (await readProposalDocument(userId, proposalId, collectionId))!;
+    const document = (await readProposalDocument(userId, collectionId, proposalId))!;
     assert.equal(document.proposalNo, proposalNo);
     assert.equal(document.language, "pl");
     assert.equal(document.standing, "shown");
@@ -228,13 +228,13 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     // Nothing of the collection's ids leaves for the buyer.
     assert.doesNotMatch(JSON.stringify(document), new RegExp(offerIds.join("|")));
 
-    assert.equal(await readProposalDocument(otherUserId, proposalId), null);
+    assert.equal(await readProposalDocument(otherUserId, collectionId, proposalId), null);
   });
 
   it("names the lots' photos by their lot numbers, and refuses an archive with none", async () => {
     const { proposalId, offerIds } = await proposalWith(["A"], ["B"]);
     const photo = await generated(offerIds[1]);
-    const photos = await readProposalPhotos(userId, proposalId);
+    const photos = await readProposalPhotos(userId, collectionId, proposalId);
     assert.deepEqual(
       photos.map((l) => [l.lotNo, l.images.map((i) => i.photoId)]),
       [
@@ -245,18 +245,18 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     assert.match(photos[1].images[0].fileName, /^lot-02-/);
 
     const bare = await proposalWith(["C"]);
-    await assert.rejects(buildProposalPhotoArchive(userId, bare.proposalId), /generate them first/);
-    await assert.rejects(buildProposalPhotoArchive(otherUserId, proposalId), /not found/);
+    await assert.rejects(buildProposalPhotoArchive(userId, collectionId, bare.proposalId), /generate them first/);
+    await assert.rejects(buildProposalPhotoArchive(otherUserId, collectionId, proposalId), /not found/);
   });
 
   it("gives a link that opens the document, records the visit, follows the prices and closes with the proposal", async () => {
     const { proposalId, offerIds } = await proposalWith(["A", "10.00"]);
-    const { token } = await createProposalShareToken(userId, proposalId);
+    const { token } = await createProposalShareToken(userId, collectionId, proposalId);
     assert.match(token, /^stmpd_/);
 
     const access = (await verifyProposalShareToken(token))!;
     assert.equal(access.proposalId, proposalId);
-    const state = await readProposalShareState(userId, proposalId);
+    const state = await readProposalShareState(userId, collectionId, proposalId);
     assert.ok(state.link?.lastUsedAt);
     assert.equal(state.standing, "shown");
 
@@ -265,34 +265,34 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     assert.equal(shared.standing, "shown");
     assert.equal(shared.standing === "shown" && shared.document.total, "12 zł");
 
-    await moveProposal(userId, proposalId, "decline");
-    assert.deepEqual(await readSharedProposalDocument(access), { standing: "closed", proposalNo: (await getProposalScreen(userId, proposalId))!.proposalNo, language: "pl" });
-    await assert.rejects(createProposalShareToken(userId, proposalId), /closed/);
+    await moveProposal(userId, collectionId, proposalId, "decline");
+    assert.deepEqual(await readSharedProposalDocument(access), { standing: "closed", proposalNo: (await getProposalScreen(userId, collectionId, proposalId))!.proposalNo, language: "pl" });
+    await assert.rejects(createProposalShareToken(userId, collectionId, proposalId), /closed/);
   });
 
   it("ends the old address on a new link, every address on a withdrawal, and says no longer available once the proposal is gone", async () => {
     const { proposalId } = await proposalWith(["A"]);
-    const first = await createProposalShareToken(userId, proposalId);
-    const second = await createProposalShareToken(userId, proposalId);
+    const first = await createProposalShareToken(userId, collectionId, proposalId);
+    const second = await createProposalShareToken(userId, collectionId, proposalId);
     assert.equal(await verifyProposalShareToken(first.token), null);
     assert.ok(await verifyProposalShareToken(second.token));
-    await revokeProposalShareToken(userId, proposalId);
+    await revokeProposalShareToken(userId, collectionId, proposalId);
     assert.equal(await verifyProposalShareToken(second.token), null);
 
-    const third = await createProposalShareToken(userId, proposalId);
+    const third = await createProposalShareToken(userId, collectionId, proposalId);
     await prisma.proposal.delete({ where: { id: proposalId } });
     const access = (await verifyProposalShareToken(third.token))!;
     assert.equal(access.proposalId, null);
     assert.deepEqual(await readSharedProposalDocument(access), { standing: "gone", language: "pl" });
 
-    await assert.rejects(createProposalShareToken(otherUserId, (await proposalWith(["B"])).proposalId));
+    await assert.rejects(createProposalShareToken(otherUserId, collectionId, (await proposalWith(["B"])).proposalId));
     assert.equal(await verifyProposalShareToken("stmpf_whatever"), null);
   });
 
   it("serves the proposal's lots' generated images and nothing else", async () => {
     const { proposalId, offerIds } = await proposalWith(["A"], ["B"]);
     const other = await proposalWith(["C"]);
-    const { token } = await createProposalShareToken(userId, proposalId);
+    const { token } = await createProposalShareToken(userId, collectionId, proposalId);
     const access = (await verifyProposalShareToken(token, { touch: false }))!;
 
     const lotImage = await generated(offerIds[0]);
@@ -312,7 +312,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     assert.equal(await canServeProposalSharePhoto(access, copyScan), false);
 
     // Nothing once the page shows only that the offer is closed.
-    await moveProposal(userId, proposalId, "decline");
+    await moveProposal(userId, collectionId, proposalId, "decline");
     assert.equal(await canServeProposalSharePhoto(access, lotImage), false);
   });
 
@@ -340,10 +340,10 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     const stored = (await prisma.offer.findUniqueOrThrow({ where: { id: generatedLot } })).name;
     assert.equal(stored, "Used");
     const handLot = await lot("Mein Titel", "5.00");
-    await addProposalLots(userId, made.proposalId, [generatedLot, handLot]);
+    await addProposalLots(userId, collectionId, made.proposalId, [generatedLot, handLot]);
 
     // German, and no German template: no message, and nothing filled in from Polish.
-    const german = await readProposalMessage(userId, made.proposalId);
+    const german = await readProposalMessage(userId, collectionId, made.proposalId);
     assert.equal(german.language, "de");
     assert.equal(german.text, null);
     assert.deepEqual(german.languages, ["pl", "de"]);
@@ -355,20 +355,20 @@ describe("what a proposal's buyer is sent (#2288)", () => {
       proposalMessageTemplates: { pl: "Dzień dobry {buyer}\n{lots}", de: "Guten Tag {buyer}\n{lots}" },
     });
     assert.equal(
-      (await readProposalMessage(userId, made.proposalId)).text,
+      (await readProposalMessage(userId, collectionId, made.proposalId)).text,
       "Guten Tag Hans Müller\n1. Gestempelt — 10 zł\n2. Mein Titel — 5 zł"
     );
-    const document = (await readProposalDocument(userId, made.proposalId, collectionId))!;
+    const document = (await readProposalDocument(userId, collectionId, made.proposalId))!;
     assert.equal(document.language, "de");
     assert.deepEqual(document.lots.map((l) => l.title), ["Gestempelt", "Mein Titel"]);
     // The lot's own title is not touched.
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: generatedLot } })).name, "Used");
 
     // The buyer's link follows the language: switching to Polish saves Polish on the contact.
-    const { token } = await createProposalShareToken(userId, made.proposalId);
+    const { token } = await createProposalShareToken(userId, collectionId, made.proposalId);
     const access = (await verifyProposalShareToken(token, { touch: false }))!;
-    await assert.rejects(setProposalLanguage(userId, made.proposalId, "fr"), /not one this collection uses/);
-    await setProposalLanguage(userId, made.proposalId, "pl");
+    await assert.rejects(setProposalLanguage(userId, collectionId, made.proposalId, "fr"), /not one this collection uses/);
+    await setProposalLanguage(userId, collectionId, made.proposalId, "pl");
     assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: hans } })).language, "pl");
     const shared = await readSharedProposalDocument(access);
     assert.equal(shared.standing, "shown");
@@ -376,11 +376,11 @@ describe("what a proposal's buyer is sent (#2288)", () => {
       assert.equal(shared.document.language, "pl");
       assert.deepEqual(shared.document.lots.map((l) => l.title), ["Used", "Mein Titel"]);
     }
-    assert.match((await readProposalMessage(userId, made.proposalId)).text ?? "", /^Dzień dobry Hans Müller/);
+    assert.match((await readProposalMessage(userId, collectionId, made.proposalId)).text ?? "", /^Dzień dobry Hans Müller/);
 
     // The next proposal for them opens in Polish.
     const next = await createProposal(userId, collectionId, hans);
-    assert.equal((await readProposalMessage(userId, next.proposalId)).language, "pl");
-    await assert.rejects(setProposalLanguage(otherUserId, made.proposalId, "de"), /not found/);
+    assert.equal((await readProposalMessage(userId, collectionId, next.proposalId)).language, "pl");
+    await assert.rejects(setProposalLanguage(otherUserId, collectionId, made.proposalId, "de"), /not found/);
   });
 });

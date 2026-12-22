@@ -739,7 +739,7 @@ export function SoldUnitsView({
   function onTogglePacked(itemId: string, packed: boolean) {
     startPacked(async () => {
       const { setSaleLineItemPackedAction } = await import("@/app/actions/sales");
-      const result = await setSaleLineItemPackedAction(itemId, packed);
+      const result = await setSaleLineItemPackedAction(collectionId, itemId, packed);
       if (result.status === "success") {
         invalidateAll(collectionId);
         router.refresh();
@@ -750,7 +750,7 @@ export function SoldUnitsView({
   function onToggleMissing(itemId: string, missing: boolean) {
     startPacked(async () => {
       const { setSaleLineItemMissingAction } = await import("@/app/actions/sales");
-      const result = await setSaleLineItemMissingAction(itemId, missing);
+      const result = await setSaleLineItemMissingAction(collectionId, itemId, missing);
       if (result.status === "success") {
         invalidateAll(collectionId);
         router.refresh();

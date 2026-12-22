@@ -84,7 +84,7 @@ describe("the to-review marker on sales (#1948)", () => {
 
   it("a sale recorded in the app carries no marker", async () => {
     const saleId = await newSale();
-    assert.equal((await getSaleDetail(userId, saleId))!.apiReview, null);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.apiReview, null);
     const listed = (await listSalesPaginated(userId, collectionId)).items.find((s) => s.id === saleId);
     assert.equal(listed?.apiReview, null);
   });
@@ -93,7 +93,7 @@ describe("the to-review marker on sales (#1948)", () => {
     const saleId = await newSale();
     await mark(saleId, "created", [added(2680, "15")]);
 
-    const detail = (await getSaleDetail(userId, saleId))!.apiReview;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!.apiReview;
     assert.equal(detail?.created, true);
     assert.deepEqual(detail?.actions, ["added offer #2680 at 15 PLN"]);
     const listed = (await listSalesPaginated(userId, collectionId)).items.find((s) => s.id === saleId);
@@ -104,7 +104,7 @@ describe("the to-review marker on sales (#1948)", () => {
     const saleId = await newSale();
     await mark(saleId, "created", [added(1, "10")]);
     await mark(saleId, "changed", [added(2, "12.50")]);
-    const review = (await getSaleDetail(userId, saleId))!.apiReview;
+    const review = (await getSaleDetail(userId, collectionId, saleId))!.apiReview;
     assert.equal(review?.created, true);
     assert.deepEqual(review?.actions, ["added offer #1 at 10 PLN", "added offer #2 at 12.50 PLN"]);
   });
@@ -133,10 +133,10 @@ describe("the to-review marker on sales (#1948)", () => {
   it("editing the sale by hand leaves the marker standing", async () => {
     const saleId = await newSale();
     await mark(saleId, "created", [added(5, "20")]);
-    await updateSaleTransactionUrl(userId, saleId, "https://example.com/t/5");
-    await updateSaleAmount(userId, saleId, "commission", "1.00");
-    await setSaleStatus(userId, saleId, "paid");
-    const review = (await getSaleDetail(userId, saleId))!.apiReview;
+    await updateSaleTransactionUrl(userId, collectionId, saleId, "https://example.com/t/5");
+    await updateSaleAmount(userId, collectionId, saleId, "commission", "1.00");
+    await setSaleStatus(userId, collectionId, saleId, "paid");
+    const review = (await getSaleDetail(userId, collectionId, saleId))!.apiReview;
     assert.deepEqual(review?.actions, ["added offer #5 at 20 PLN"]);
   });
 
@@ -144,21 +144,21 @@ describe("the to-review marker on sales (#1948)", () => {
     const saleId = await newSale();
     await mark(saleId, "created", [added(9, "3")]);
 
-    assert.equal(await confirmSaleReview(userId, saleId), true);
-    assert.equal((await getSaleDetail(userId, saleId))!.apiReview, null);
+    assert.equal(await confirmSaleReview(userId, collectionId, saleId), true);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.apiReview, null);
     const filtered = (await listSalesPaginated(userId, collectionId, { toReview: true })).items;
     assert.ok(!filtered.some((s) => s.id === saleId));
     assert.ok(!(await reviewGroup())?.items.some((i) => i.key === saleId));
 
-    assert.equal(await confirmSaleReview(userId, saleId), false);
+    assert.equal(await confirmSaleReview(userId, collectionId, saleId), false);
   });
 
   it("a write after a confirm starts afresh rather than resurrecting the confirmed one", async () => {
     const saleId = await newSale();
     await mark(saleId, "created", [added(11, "4")]);
-    await confirmSaleReview(userId, saleId);
+    await confirmSaleReview(userId, collectionId, saleId);
     await mark(saleId, "changed", [added(12, "6")]);
-    const review = (await getSaleDetail(userId, saleId))!.apiReview;
+    const review = (await getSaleDetail(userId, collectionId, saleId))!.apiReview;
     assert.equal(review?.created, false);
     assert.deepEqual(review?.actions, ["added offer #12 at 6 PLN"]);
   });
@@ -166,7 +166,7 @@ describe("the to-review marker on sales (#1948)", () => {
   it("nobody but the owner can confirm", async () => {
     const saleId = await newSale();
     await mark(saleId, "created", []);
-    await assert.rejects(() => confirmSaleReview(otherUserId, saleId));
-    assert.notEqual((await getSaleDetail(userId, saleId))!.apiReview, null);
+    await assert.rejects(() => confirmSaleReview(otherUserId, collectionId, saleId));
+    assert.notEqual((await getSaleDetail(userId, collectionId, saleId))!.apiReview, null);
   });
 });

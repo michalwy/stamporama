@@ -81,7 +81,7 @@ export async function setOrderSummaryLanguage(
   if (!code || !choices.includes(code)) {
     throw new Error("That language is not one this collection uses. Add it to a platform or an album first.");
   }
-  return (await setContactLanguage(ownerId, sale.buyer.id, code)) ?? code;
+  return (await setContactLanguage(ownerId, collectionId, sale.buyer.id, code)) ?? code;
 }
 
 /** The fields of a sold copy the order summary prints by name — a sale's copies satisfy it. */

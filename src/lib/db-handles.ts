@@ -155,7 +155,9 @@ export function personDb(userId: string): PersonDb {
 }
 
 /** The policies called `credential`. The other links and the tokens still wait. */
-export type CredentialDb = WayThrough<"offerSpecificationShareToken">;
+export type CredentialDb = WayThrough<
+  "offerSpecificationShareToken" | "proposalShareToken" | "saleShareToken" | "shareLink"
+>;
 
 /** Reads the one row whose stored hash is `hash`. Knowing the secret is the permission; the row says
  *  which collection to act for from there. */

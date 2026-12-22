@@ -132,7 +132,7 @@ describe("deleting a Facebook post with its offers (#2060)", () => {
       commission: null,
     });
     const set = await prisma.offerSet.findFirstOrThrow({ where: { offerId }, select: { id: true } });
-    await addSaleLines(userId, saleId, [{ offerId, offerSetId: set.id, price: "12.00", itemIds: [itemId] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId, offerSetId: set.id, price: "12.00", itemIds: [itemId] }]);
   }
 
   it("deletes a post not yet up with all its offers, keeps the copies, and never gives its number again", async () => {

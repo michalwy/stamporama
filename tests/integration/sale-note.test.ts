@@ -53,33 +53,33 @@ describe("a sale's note (#2379)", () => {
   });
 
   it("starts with none", async () => {
-    assert.equal((await getSaleDetail(userId, saleId))!.note, null);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.note, null);
   });
 
   it("is written, read back by the screen and the list, edited and cleared", async () => {
-    await updateSaleNote(userId, saleId, "  Promised a free stockcard.\n\nShip after the 20th.  ");
+    await updateSaleNote(userId, collectionId, saleId, "  Promised a free stockcard.\n\nShip after the 20th.  ");
     const note = "Promised a free stockcard.\n\nShip after the 20th.";
-    assert.equal((await getSaleDetail(userId, saleId))!.note, note);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.note, note);
     const row = (await listSalesPaginated(userId, collectionId)).items.find((item) => item.id === saleId);
     assert.equal(row?.note, note);
 
-    await updateSaleNote(userId, saleId, "Ship after the 20th.");
-    assert.equal((await getSaleDetail(userId, saleId))!.note, "Ship after the 20th.");
+    await updateSaleNote(userId, collectionId, saleId, "Ship after the 20th.");
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.note, "Ship after the 20th.");
 
-    await updateSaleNote(userId, saleId, " \n ");
+    await updateSaleNote(userId, collectionId, saleId, " \n ");
     assert.equal((await prisma.sale.findUniqueOrThrow({ where: { id: saleId } })).note, null, "blank is none");
-    await updateSaleNote(userId, saleId, "Again.");
-    await updateSaleNote(userId, saleId, null);
-    assert.equal((await getSaleDetail(userId, saleId))!.note, null);
+    await updateSaleNote(userId, collectionId, saleId, "Again.");
+    await updateSaleNote(userId, collectionId, saleId, null);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.note, null);
   });
 
   it("does not leave the sale marked to review — the screen's write is the collector's own", async () => {
-    await updateSaleNote(userId, saleId, "Mine.");
-    assert.equal((await getSaleDetail(userId, saleId))!.apiReview, null);
+    await updateSaleNote(userId, collectionId, saleId, "Mine.");
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.apiReview, null);
   });
 
   it("is refused to another collector", async () => {
-    await assert.rejects(() => updateSaleNote(otherUserId, saleId, "Not mine."));
-    assert.equal((await getSaleDetail(userId, saleId))!.note, "Mine.");
+    await assert.rejects(() => updateSaleNote(otherUserId, collectionId, saleId, "Not mine."));
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.note, "Mine.");
   });
 });

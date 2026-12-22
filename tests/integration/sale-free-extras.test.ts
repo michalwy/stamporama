@@ -183,10 +183,10 @@ describe("free extras on a sale (#2408)", () => {
       },
       { seedItemIds: [ids.onProposal], seedPerCopy: true }
     );
-    await addProposalLots(userId, proposalId, [lot]);
+    await addProposalLots(userId, collectionId, proposalId, [lot]);
 
     saleId = await newSale();
-    await addSaleCopySet(userId, saleId, { itemIds: [ids.paid], price: "20.00" });
+    await addSaleCopySet(userId, collectionId, saleId, { itemIds: [ids.paid], price: "20.00" });
   });
 
   after(async () => {
@@ -198,7 +198,7 @@ describe("free extras on a sale (#2408)", () => {
   });
 
   it("ranks the copies that may be given away, cheapest first and unlisted before listed", async () => {
-    const result = await listFreeExtraCandidates(userId, saleId);
+    const result = await listFreeExtraCandidates(userId, collectionId, saleId);
     assert.equal(result.currency, "EUR");
     assert.equal(result.orderValue, "20.00");
     assert.deepEqual(
@@ -217,9 +217,9 @@ describe("free extras on a sale (#2408)", () => {
   });
 
   it("adds the ticked copies as free extras: one line named Free extras, at price 0, the order unchanged", async () => {
-    const lineId = await addSaleFreeExtras(userId, saleId, [ids.unlisted, ids.forTrade]);
+    const lineId = await addSaleFreeExtras(userId, collectionId, saleId, [ids.unlisted, ids.forTrade]);
 
-    const sale = (await getSaleDetail(userId, saleId))!;
+    const sale = (await getSaleDetail(userId, collectionId, saleId))!;
     const free = sale.lines.filter((l) => l.freeExtra);
     assert.deepEqual(
       free.map((l) => [l.id, l.price, l.copyCount, l.offerSetId, l.name.title]),
@@ -230,34 +230,34 @@ describe("free extras on a sale (#2408)", () => {
     assert.equal(sale.profit.cost, "6.00");
     assert.equal(sale.profit.profit, "14.00");
 
-    const copies = await listSaleCopies(userId, saleId);
+    const copies = await listSaleCopies(userId, collectionId, saleId);
     assert.deepEqual(
       copies.filter((c) => c.freeExtra).map((c) => c.id).sort(),
       [ids.unlisted, ids.forTrade].sort()
     );
 
     // Gone from the holdings, so no longer proposed; the order is still the paid line alone.
-    const again = await listFreeExtraCandidates(userId, saleId);
+    const again = await listFreeExtraCandidates(userId, collectionId, saleId);
     assert.deepEqual(again.candidates.map((c) => c.item.id), [ids.listed, ids.dear]);
     assert.equal(again.orderValue, "20.00");
   });
 
   it("refuses a copy the sale could not propose", async () => {
     for (const id of [ids.keeper, ids.onTrade, ids.onProposal, ids.paid]) {
-      await assert.rejects(addSaleFreeExtras(userId, saleId, [id]), blocked("not-in-stock"));
+      await assert.rejects(addSaleFreeExtras(userId, collectionId, saleId, [id]), blocked("not-in-stock"));
     }
   });
 
   it("does not take a price on a free extra", async () => {
-    const line = (await getSaleDetail(userId, saleId))!.lines.find((l) => l.freeExtra)!;
-    await assert.rejects(updateSaleLinePrice(userId, line.id, "1.00"), blocked("free-extra"));
+    const line = (await getSaleDetail(userId, collectionId, saleId))!.lines.find((l) => l.freeExtra)!;
+    await assert.rejects(updateSaleLinePrice(userId, collectionId, line.id, "1.00"), blocked("free-extra"));
   });
 
   it("converts the values into the sale's currency at its frozen rate", async () => {
     const pln = await newSale();
     // 1 PLN = 0.25 EUR, so a copy worth 1.00 EUR is 4.00 PLN.
     await prisma.sale.update({ where: { id: pln }, data: { currency: "PLN", fxRateToBase: "0.25" } });
-    const result = await listFreeExtraCandidates(userId, pln);
+    const result = await listFreeExtraCandidates(userId, collectionId, pln);
     assert.equal(result.currency, "PLN");
     const listed = result.candidates.find((c) => c.item.id === ids.listed)!;
     assert.equal(listed.value, "4.00");
@@ -266,7 +266,7 @@ describe("free extras on a sale (#2408)", () => {
 
   // #2409: the platform's free-extras settings travel with the candidates, in the sale's currency.
   it("sends no platform defaults where the platform states none", async () => {
-    const result = await listFreeExtraCandidates(userId, saleId);
+    const result = await listFreeExtraCandidates(userId, collectionId, saleId);
     assert.equal(result.platformDefaults, null);
   });
 
@@ -294,7 +294,7 @@ describe("free extras on a sale (#2408)", () => {
       );
     }
     // The refused writes left the settings as they were.
-    const result = await listFreeExtraCandidates(userId, saleId);
+    const result = await listFreeExtraCandidates(userId, collectionId, saleId);
     assert.deepEqual(result.platformDefaults, {
       platformName: "Fair",
       minimumOrder: "15.00",
@@ -316,7 +316,7 @@ describe("free extras on a sale (#2408)", () => {
       ],
     });
     try {
-      const result = await listFreeExtraCandidates(userId, pln);
+      const result = await listFreeExtraCandidates(userId, collectionId, pln);
       assert.deepEqual(result.platformDefaults, {
         platformName: "Fair",
         minimumOrder: "60.00",
@@ -335,7 +335,7 @@ describe("free extras on a sale (#2408)", () => {
       platformCurrency: null,
       freeExtrasMaximumBudget: "2.00",
     });
-    const result = await listFreeExtraCandidates(userId, saleId);
+    const result = await listFreeExtraCandidates(userId, collectionId, saleId);
     assert.deepEqual(result.platformDefaults, {
       platformName: "Fair",
       minimumOrder: null,
@@ -364,15 +364,15 @@ describe("free extras on a sale (#2408)", () => {
       { freeExtrasMaximumBudget: "abc" },
     ]) {
       await assert.rejects(
-        updateContact(userId, created.id, { name: created.name, buyer: true, ...bad }),
+        updateContact(userId, collectionId, created.id, { name: created.name, buyer: true, ...bad }),
         ContactFieldError
       );
     }
-    const kept = await getContactListItem(userId, created.id);
+    const kept = await getContactListItem(userId, collectionId, created.id);
     assert.equal(kept?.freeExtrasBudgetPercent, "12.5");
 
     // Cleared by leaving the fields empty.
-    const cleared = await updateContact(userId, created.id, { name: created.name, buyer: true });
+    const cleared = await updateContact(userId, collectionId, created.id, { name: created.name, buyer: true });
     assert.equal(cleared.freeExtrasMinimumOrder, null);
     assert.equal(cleared.freeExtrasBudgetPercent, null);
   });
@@ -380,9 +380,9 @@ describe("free extras on a sale (#2408)", () => {
   it("sends the buyer's terms with the candidates, and none for a buyer who states none", async () => {
     const plain = await createContact(userId, collectionId, { name: `Plain ${ts}`, buyer: true });
     const toPlain = await newSale(plain.id);
-    assert.equal((await listFreeExtraCandidates(userId, toPlain)).contactTerms, null);
+    assert.equal((await listFreeExtraCandidates(userId, collectionId, toPlain)).contactTerms, null);
     // A sale with no buyer has none either.
-    assert.equal((await listFreeExtraCandidates(userId, saleId)).contactTerms, null);
+    assert.equal((await listFreeExtraCandidates(userId, collectionId, saleId)).contactTerms, null);
 
     const regular = await createContact(userId, collectionId, {
       name: `Generous ${ts}`,
@@ -391,7 +391,7 @@ describe("free extras on a sale (#2408)", () => {
       freeExtrasMaximumBudget: "3.00",
     });
     const toRegular = await newSale(regular.id);
-    const result = await listFreeExtraCandidates(userId, toRegular);
+    const result = await listFreeExtraCandidates(userId, collectionId, toRegular);
     assert.deepEqual(result.contactTerms, {
       contactName: regular.name,
       minimumOrder: null,
@@ -420,7 +420,7 @@ describe("free extras on a sale (#2408)", () => {
       ],
     });
     try {
-      const result = await listFreeExtraCandidates(userId, pln);
+      const result = await listFreeExtraCandidates(userId, collectionId, pln);
       assert.deepEqual(result.contactTerms, {
         contactName: regular.name,
         minimumOrder: "20.00",
@@ -436,13 +436,13 @@ describe("free extras on a sale (#2408)", () => {
   it("grows the sale's one free-extras line on a later addition (#2420)", async () => {
     const sale = await newSale();
     const [a, b, c] = [await make("0.40", { forSale: true }), await make("0.40", { forSale: true }), await make("0.40", { forSale: true })];
-    const first = await addSaleFreeExtras(userId, sale, [a]);
-    await setSaleLineItemPacked(userId, a, true);
-    const second = await addSaleFreeExtras(userId, sale, [b, c]);
+    const first = await addSaleFreeExtras(userId, collectionId, sale, [a]);
+    await setSaleLineItemPacked(userId, collectionId, a, true);
+    const second = await addSaleFreeExtras(userId, collectionId, sale, [b, c]);
     assert.equal(second, first);
-    const lines = (await getSaleDetail(userId, sale))!.lines;
+    const lines = (await getSaleDetail(userId, collectionId, sale))!.lines;
     assert.deepEqual(lines.map((l) => [l.freeExtra, l.copyCount]), [[true, 3]]);
-    const copies = await listSaleCopies(userId, sale);
+    const copies = await listSaleCopies(userId, collectionId, sale);
     assert.deepEqual(
       copies.map((c) => [c.id, c.saleLineId, c.packed, c.onNoOffer]).sort(),
       [
@@ -456,16 +456,16 @@ describe("free extras on a sale (#2408)", () => {
   it("takes one copy off a line on no offer, and the line with its last copy (#2420)", async () => {
     const sale = await newSale();
     const [a, b] = [await make("0.40", { forSale: true }), await make("0.40", { forSale: true })];
-    const lineId = await addSaleFreeExtras(userId, sale, [a, b]);
-    assert.deepEqual(await removeSaleLineCopy(userId, a), { lineRemoved: false });
-    let lines = (await getSaleDetail(userId, sale))!.lines;
+    const lineId = await addSaleFreeExtras(userId, collectionId, sale, [a, b]);
+    assert.deepEqual(await removeSaleLineCopy(userId, collectionId, a), { lineRemoved: false });
+    let lines = (await getSaleDetail(userId, collectionId, sale))!.lines;
     assert.deepEqual(lines.map((l) => [l.id, l.copyCount]), [[lineId, 1]]);
     // Back in stock, so the sale may propose it again.
-    const candidates = await listFreeExtraCandidates(userId, sale);
+    const candidates = await listFreeExtraCandidates(userId, collectionId, sale);
     assert.ok(candidates.candidates.some((c) => c.item.id === a));
 
-    assert.deepEqual(await removeSaleLineCopy(userId, b), { lineRemoved: true });
-    lines = (await getSaleDetail(userId, sale))!.lines;
+    assert.deepEqual(await removeSaleLineCopy(userId, collectionId, b), { lineRemoved: true });
+    lines = (await getSaleDetail(userId, collectionId, sale))!.lines;
     assert.deepEqual(lines, []);
   });
 
@@ -482,7 +482,7 @@ describe("free extras on a sale (#2408)", () => {
     await prisma.saleLine.create({
       data: { saleId: sale, offerId, offerSetId, price: "2.00", items: { create: [{ itemId: id }] } },
     });
-    await assert.rejects(removeSaleLineCopy(userId, id), blocked("on-offer"));
+    await assert.rejects(removeSaleLineCopy(userId, collectionId, id), blocked("on-offer"));
   });
 
   it("keeps one free-extras line when a merge or a move brings a second (#2420)", async () => {
@@ -490,25 +490,25 @@ describe("free extras on a sale (#2408)", () => {
     const [a, b, c] = [await make("0.40", { forSale: true }), await make("0.40", { forSale: true }), await make("0.40", { forSale: true })];
     const remaining = await newSale(buyer.id);
     const other = await newSale(buyer.id);
-    const kept = await addSaleFreeExtras(userId, remaining, [a]);
-    await addSaleFreeExtras(userId, other, [b]);
-    await setSaleLineItemPacked(userId, b, true);
-    await mergeSales(userId, {
+    const kept = await addSaleFreeExtras(userId, collectionId, remaining, [a]);
+    await addSaleFreeExtras(userId, collectionId, other, [b]);
+    await setSaleLineItemPacked(userId, collectionId, b, true);
+    await mergeSales(userId, collectionId, {
       remainingSaleId: remaining,
       otherSaleId: other,
       choices: { buyer: "remaining", commission: "remaining", postage: "remaining" },
     });
-    let lines = (await getSaleDetail(userId, remaining))!.lines;
+    let lines = (await getSaleDetail(userId, collectionId, remaining))!.lines;
     assert.deepEqual(lines.map((l) => [l.id, l.copyCount]), [[kept, 2]]);
     const packed = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: b } });
     assert.deepEqual([packed.saleLineId, packed.packed], [kept, true]);
 
     const third = await newSale(buyer.id);
-    const moving = await addSaleFreeExtras(userId, third, [c]);
+    const moving = await addSaleFreeExtras(userId, collectionId, third, [c]);
     // A paid set stays behind: a move never takes every set of a sale.
-    await addSaleCopySet(userId, third, { itemIds: [await make("0.40", { forSale: true })], price: "1.00" });
-    await moveSaleLines(userId, { sourceSaleId: third, lineIds: [moving], target: { saleId: remaining } });
-    lines = (await getSaleDetail(userId, remaining))!.lines;
+    await addSaleCopySet(userId, collectionId, third, { itemIds: [await make("0.40", { forSale: true })], price: "1.00" });
+    await moveSaleLines(userId, collectionId, { sourceSaleId: third, lineIds: [moving], target: { saleId: remaining } });
+    lines = (await getSaleDetail(userId, collectionId, remaining))!.lines;
     assert.deepEqual(lines.map((l) => [l.id, l.copyCount]), [[kept, 3]]);
   });
 });

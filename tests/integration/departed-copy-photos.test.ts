@@ -125,7 +125,7 @@ describe("reducing the photos of a copy that has left (#2547)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [{ offerId, offerSetId: setId, price: "5.00", itemIds: [itemId] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId, offerSetId: setId, price: "5.00", itemIds: [itemId] }]);
     return saleId;
   }
 
@@ -213,7 +213,7 @@ describe("reducing the photos of a copy that has left (#2547)", () => {
     await setCollectionDepartedCopyPhotoTtl(userId, collectionId, null);
     const { itemId, photoId } = await copyWithPhoto();
     const saleId = await sell(itemId, 30);
-    await cancelSale(userId, saleId, { reason: "Not paid", offerOutcomes: {} });
+    await cancelSale(userId, collectionId, saleId, { reason: "Not paid", offerOutcomes: {} });
 
     // Long after the period would have ended had the sale stood: the copy is held again.
     const result = await reduceDepartedCopyPhotos(new Date(Date.now() + 200 * DAY_MS), { itemId });

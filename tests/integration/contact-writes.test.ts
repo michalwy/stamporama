@@ -192,12 +192,12 @@ describe("contact writes (#3309)", () => {
   it("marks a buyer, and remembers a seller's auction platform", async () => {
     const contact = await findOrCreateContactTx(prisma, collectionId, { name: "proposal_buyer" });
     assert.ok(contact);
-    await markContactBuyerTx(prisma, contact.contactId);
+    await markContactBuyerTx(prisma, collectionId, contact.contactId);
     assert.equal((await read(contact.contactId)).buyer, true);
 
     const platform = await prisma.platform.create({ data: { collectionId, name: "Auction site" } });
-    await rememberSellerAuctionPlatformTx(prisma, contact.contactId, platform.id);
-    await rememberSellerAuctionPlatformTx(prisma, contact.contactId, platform.id);
+    await rememberSellerAuctionPlatformTx(prisma, collectionId, contact.contactId, platform.id);
+    await rememberSellerAuctionPlatformTx(prisma, collectionId, contact.contactId, platform.id);
     assert.equal((await read(contact.contactId)).defaultAuctionPlatformId, platform.id);
   });
 });

@@ -84,7 +84,7 @@ describe("a sale's copies in their sets' order (#2512)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [{ offerId, offerSetId: setId, price: "5.00", itemIds }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId, offerSetId: setId, price: "5.00", itemIds }]);
     return { saleId, setId };
   }
 
@@ -92,8 +92,8 @@ describe("a sale's copies in their sets' order (#2512)", () => {
     const [c, a, b] = [await copyOf("3"), await copyOf("1"), await copyOf("2")];
     const { saleId } = await soldSet([c, a, b]);
     const sorted = sortCopiesInSetOrder(
-      await listSaleCopies(userId, saleId),
-      await saleCopySetOrder(userId, saleId)
+      await listSaleCopies(userId, collectionId, saleId),
+      await saleCopySetOrder(userId, collectionId, saleId)
     );
     assert.deepEqual(
       sorted.map((x) => x.id),
@@ -112,8 +112,8 @@ describe("a sale's copies in their sets' order (#2512)", () => {
       await prisma.offerSetItem.update({ where: { offerSetId_itemId: { offerSetId: setId, itemId } }, data: { sortOrder } });
     }
     const sorted = sortCopiesInSetOrder(
-      await listSaleCopies(userId, saleId),
-      await saleCopySetOrder(userId, saleId)
+      await listSaleCopies(userId, collectionId, saleId),
+      await saleCopySetOrder(userId, collectionId, saleId)
     );
     assert.deepEqual(
       sorted.map((x) => x.id),
@@ -123,6 +123,6 @@ describe("a sale's copies in their sets' order (#2512)", () => {
 
   it("refuses another owner's sale", async () => {
     const { saleId } = await soldSet([await copyOf("9")]);
-    await assert.rejects(saleCopySetOrder(otherUserId, saleId), /not found or access denied/);
+    await assert.rejects(saleCopySetOrder(otherUserId, collectionId, saleId), /not found or access denied/);
   });
 });

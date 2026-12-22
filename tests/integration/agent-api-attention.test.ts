@@ -206,7 +206,7 @@ describe("the attention reads (#2982)", () => {
           select: { itemId: true },
         })
       ).map((row) => row.itemId);
-      await addSaleLines(userId, saleId, [
+      await addSaleLines(userId, collectionId, saleId, [
         {
           offerId,
           offerSetId: setIds[0],
@@ -225,7 +225,7 @@ describe("the attention reads (#2982)", () => {
     const confirmed = await saleWithPendingLine();
     confirmedSaleId = confirmed.saleId;
     shareToken = (
-      await createSaleShareToken(userId, confirmedSaleId, {
+      await createSaleShareToken(userId, collectionId, confirmedSaleId, {
         expiresAt: null,
         language: "de",
       })
@@ -237,8 +237,8 @@ describe("the attention reads (#2982)", () => {
 
     const locked = await saleWithPendingLine();
     lockedSaleId = locked.saleId;
-    await createSaleShareToken(userId, lockedSaleId, { expiresAt: null });
-    await setSaleShareChoiceLocked(userId, lockedSaleId, true);
+    await createSaleShareToken(userId, collectionId, lockedSaleId, { expiresAt: null });
+    await setSaleShareChoiceLocked(userId, collectionId, lockedSaleId, true);
 
     token = (
       await createAssistantToken(userId, collectionId, {

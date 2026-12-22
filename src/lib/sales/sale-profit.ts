@@ -3,7 +3,7 @@
 // only, over the money helpers of `sale-core.ts`.
 
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import {
   computeCopySaleProfit,
   sumProfitFigures,
@@ -102,7 +102,7 @@ export async function realizedProceedsByGroup(
   const itemIds = [...groupOf.keys()];
   if (itemIds.length === 0) return result;
 
-  const sales = await prisma.sale.findMany({
+  const sales = await collectionDb(collectionId).sale.findMany({
     where: { collectionId, lines: { some: { items: { some: { itemId: { in: itemIds } } } } } },
     select: {
       ...SALE_AMOUNTS_SELECT,
@@ -201,7 +201,7 @@ export async function listSaleProfitRows(
   page?: { skip: number; take: number }
 ): Promise<SaleProfitRow[]> {
   const bounds = dateRangeBounds(range);
-  const sales = await prisma.sale.findMany({
+  const sales = await collectionDb(collectionId).sale.findMany({
     // A cancelled sale counts nowhere (#2500): it is no row here, so in no profit figure either.
     where: {
       collectionId,
@@ -278,10 +278,11 @@ export interface ItemSaleRecord {
  */
 export async function getItemSaleRecord(
   ownerId: string,
+  collectionId: string,
   itemId: string
 ): Promise<ItemSaleRecord | null> {
-  const row = await prisma.saleLineItem.findUnique({
-    where: { itemId },
+  const row = await collectionDb(collectionId).saleLineItem.findUnique({
+    where: { itemId, item: { collectionId } },
     select: {
       packed: true,
       saleLine: {
@@ -299,7 +300,6 @@ export async function getItemSaleRecord(
               soldAt: true,
               status: true,
               ...SALE_AMOUNTS_SELECT,
-              collectionId: true,
               collection: { select: { ownerId: true, baseCurrency: true } },
               platform: { select: { name: true } },
               buyer: { select: { name: true } },
@@ -324,7 +324,7 @@ export async function getItemSaleRecord(
   // its copies' cost states, because the question here is what this one piece fetched.
   const weights =
     line.items.length > 1 && !resolved.rateMissing
-      ? await valuateItemsByIds(sale.collectionId, line.items.map((i) => i.itemId))
+      ? await valuateItemsByIds(collectionId, line.items.map((i) => i.itemId))
       : new Map<string, { baseAmount: number | null }>();
   const [profitLine] = toProfitLines(
     {

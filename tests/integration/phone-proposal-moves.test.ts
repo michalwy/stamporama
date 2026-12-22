@@ -66,8 +66,8 @@ describe("closing a proposal from the phone (#2627)", () => {
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, contactId);
     const lots: string[] = [];
     for (let i = 0; i < count; i++) lots.push(await offer(`${10 + i}.00`));
-    await addProposalLots(userId, proposalId, lots);
-    await moveProposal(userId, proposalId, "send");
+    await addProposalLots(userId, collectionId, proposalId, lots);
+    await moveProposal(userId, collectionId, proposalId, "send");
     return { contactId, proposalId, proposalNo, lots };
   }
 
@@ -105,11 +105,11 @@ describe("closing a proposal from the phone (#2627)", () => {
     const phone = (await getPhoneProposal(userId, collectionId, proposalNo))!;
     assert.deepEqual(phoneProposalMoves(phone.status, phone.lots), { convert: true, reopen: true, decline: true });
 
-    const options = await getProposalSaleOptions(userId, proposalId);
+    const options = await getProposalSaleOptions(userId, collectionId, proposalId);
     const took = options.lots.filter((lot) => lot.lotNo === 2 || lot.lotNo === 5);
     assert.equal(proposalConversionWithdrawn(options.lots, new Set(took.map((lot) => lot.offerId))), 4);
 
-    const { saleId, saleNo, created } = await convertProposalToSale(userId, proposalId, {
+    const { saleId, saleNo, created } = await convertProposalToSale(userId, collectionId, proposalId, {
       lots: took.map((lot) => ({ offerId: lot.offerId, price: lot.price! })),
       target: { newSale: true },
     });
@@ -142,14 +142,14 @@ describe("closing a proposal from the phone (#2627)", () => {
     });
     const earlier = await offer("8.00", "active");
     const [sellable] = await listSellableOffers(userId, collectionId, { offerId: earlier });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: earlier, offerSetId: sellable!.sets[0]!.offerSetId, price: "8.00", itemIds: sellable!.sets[0]!.itemIds },
     ]);
 
-    const options = await getProposalSaleOptions(userId, proposalId);
+    const options = await getProposalSaleOptions(userId, collectionId, proposalId);
     assert.ok(options.sales.some((s) => s.saleId === saleId));
     const took = options.lots.filter((lot) => lot.lotNo === 2 || lot.lotNo === 5);
-    const result = await convertProposalToSale(userId, proposalId, {
+    const result = await convertProposalToSale(userId, collectionId, proposalId, {
       lots: took.map((lot) => ({ offerId: lot.offerId, price: lot.price! })),
       target: { saleId },
     });
@@ -162,13 +162,13 @@ describe("closing a proposal from the phone (#2627)", () => {
   it("starts the ticks from the buyer's picks", async () => {
     const { proposalId, lots } = await sentProposal("Ewa Lis", 3);
     await prisma.offer.update({ where: { id: lots[1]! }, data: { proposalPickedAt: new Date() } });
-    const options = await getProposalSaleOptions(userId, proposalId);
+    const options = await getProposalSaleOptions(userId, collectionId, proposalId);
     assert.deepEqual(proposalBuyerPickTicks(options.lots), { [lots[1]!]: "11.00" });
   });
 
   it("reopens a Sent proposal to Preparing, and then offers no Reopen", async () => {
     const { proposalId, proposalNo, lots } = await sentProposal("Marek Wójcik", 2);
-    await moveProposal(userId, proposalId, "reopen");
+    await moveProposal(userId, collectionId, proposalId, "reopen");
     const phone = (await getPhoneProposal(userId, collectionId, proposalNo))!;
     assert.equal(phone.status, "preparing");
     assert.deepEqual(phoneProposalMoves(phone.status, phone.lots), { convert: true, reopen: false, decline: true });
@@ -177,7 +177,7 @@ describe("closing a proposal from the phone (#2627)", () => {
 
   it("declines: the proposal closed and its open lots withdrawn, nothing left to do", async () => {
     const { proposalId, proposalNo, lots } = await sentProposal("Olga Kaczmarek", 3);
-    await moveProposal(userId, proposalId, "decline");
+    await moveProposal(userId, collectionId, proposalId, "decline");
     const phone = (await getPhoneProposal(userId, collectionId, proposalNo))!;
     assert.equal(phone.status, "declined");
     assert.deepEqual(await states(lots), ["withdrawn", "withdrawn", "withdrawn"]);

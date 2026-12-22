@@ -130,8 +130,8 @@ export async function sellPhonePostLots(
   const soldLotNos = plan.sold.map((lot) => lot.lotNo);
 
   if (input.saleId) {
-    await addSaleLines(ownerId, input.saleId, plan.lines);
-    const headline = await readSaleHeadline(ownerId, input.saleId);
+    await addSaleLines(ownerId, collectionId, input.saleId, plan.lines);
+    const headline = await readSaleHeadline(ownerId, collectionId, input.saleId);
     return {
       ok: true,
       saleId: input.saleId,
@@ -179,7 +179,7 @@ export async function sellPhonePostLots(
     plan.lines,
     offerCurrency ? { offerCurrency } : {}
   );
-  const headline = await readSaleHeadline(ownerId, saleId);
+  const headline = await readSaleHeadline(ownerId, collectionId, saleId);
   return { ok: true, saleId, saleNo: headline.saleNo, buyerName: headline.buyerName, created: true, soldLotNos, skipped };
 }
 
