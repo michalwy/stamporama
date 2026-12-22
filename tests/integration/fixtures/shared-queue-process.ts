@@ -6,7 +6,8 @@ import { offerPhotoQueue } from "../../../src/lib/offer-photo-worker";
 import { scanUploadQueue } from "../../../src/lib/scan-upload-worker";
 import { startBackgroundJobs, stopBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
-import { setClaimTimes, sharedQueue, type Lane, type Places, type SharedQueueSpec } from "../../../src/lib/platform/shared-queue";
+import { setClaimTimes, sharedQueue, type SharedQueueSpec } from "../../../src/lib/platform/shared-queue";
+import type { Lane, Places } from "../../../src/lib/platform/turns";
 import { reachProviderAt } from "./ai-provider";
 import { ownLeases } from "./own-leases";
 

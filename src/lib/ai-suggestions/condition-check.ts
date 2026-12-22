@@ -14,6 +14,7 @@ import {
   type TileSideName,
 } from "../condition-traits";
 import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
+import { together } from "../platform/turns";
 import { openAiAccess } from "./access";
 import {
   CONDITION_READ_EDGE,
@@ -304,11 +305,19 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
   lane: { any: CONCURRENCY },
   async waiting(only) {
     const rows = await prisma.scanTileConditionRead.groupBy({
-      by: ["collectionId"],
+      by: ["collectionId", "notBefore"],
       where: { ...due(new Date()), ...only },
+      _count: { _all: true },
       _min: { queuedAt: true },
     });
-    return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.queuedAt!, asked: false }));
+    return together(
+      rows.map(({ collectionId, notBefore, _count, _min }) => ({
+        collectionId,
+        asked: false,
+        jobs: _count._all,
+        since: notBefore ?? _min.queuedAt!,
+      }))
+    );
   },
   take: takeNext,
   idOf: ({ tileId }) => tileId,

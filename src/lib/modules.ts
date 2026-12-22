@@ -361,8 +361,9 @@ export const MODULES: readonly ModuleDefinition[] = [
   {
     name: "admin",
     holds:
-      "the administrator's panel, registration, feedback reports, demo data",
-    patterns: ["admin*", "registration*", "feedback*"],
+      "the administrator's panel, registration, feedback reports, demo data, " +
+      "the list of the background queues",
+    patterns: ["admin*", "registration*", "feedback*", "queue-workers"],
   },
   {
     name: "ai",

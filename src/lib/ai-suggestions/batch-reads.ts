@@ -4,7 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "../db";
 import { kickQueue } from "../platform/jobs";
 import type { Narrowing } from "../platform/shared-queue";
-import type { Waiting } from "../platform/turns";
+import { together, type Waiting } from "../platform/turns";
 import type { OperationContext } from "../agent-api/types";
 import { monthSpendMicroUsd, openAiAccess, recordAiUsage } from "./access";
 import { cancelAiBatch, submitAiBatch, type AiBatchHandler, type AiBatchPurpose } from "./batches";
@@ -563,14 +563,26 @@ const due = (now: Date): Prisma.AiBatchReadWhereInput => ({
   OR: [{ notBefore: null }, { notBefore: { lte: now } }],
 });
 
-/** The collections with reads that need something done, and since when. */
+/** The collections with reads that need something done, and since when: they were asked for then, held back
+ * until then, or their answers were collected then. What is done is one round for all of them. */
 export async function dueCollections(only: Narrowing = {}, now = new Date()): Promise<Waiting[]> {
   const rows = await prisma.aiBatchRead.groupBy({
-    by: ["collectionId"],
+    by: ["collectionId", "batchId", "notBefore"],
     where: { ...due(now), ...only },
     _min: { createdAt: true },
   });
-  return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.createdAt!, asked: false }));
+  const ids = rows.flatMap(({ batchId }) => batchId ?? []);
+  const batches = ids.length
+    ? await prisma.aiBatch.findMany({ where: { id: { in: ids } }, select: { id: true, collectedAt: true } })
+    : [];
+  const collectedAt = new Map(batches.map((batch) => [batch.id, batch.collectedAt]));
+  const reads = rows.map(({ collectionId, batchId, notBefore, _min }) => ({
+    collectionId,
+    asked: false,
+    jobs: 1,
+    since: notBefore ?? (batchId ? collectedAt.get(batchId) : null) ?? _min.createdAt!,
+  }));
+  return together(reads).map((row) => ({ ...row, jobs: 1 }));
 }
 
 /** Is there a round to do in this collection? */

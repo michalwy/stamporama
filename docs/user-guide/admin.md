@@ -93,7 +93,11 @@ row per job:
 - **Last run** and its **duration**, marked *failed* when it failed;
 - **Runs 24 h**, **Average** and **Longest** — the runs of the last 24 hours;
 - **Failures** in the last 24 hours and the **last error**;
-- **Queued** — how many jobs wait, for a job that works through a queue.
+- **Queued** — how many jobs wait, for a job that works through a queue;
+- **Can start** — how many of those another [worker](../../README.md#several-copies-and-updates-nobody-notices)
+  would begin at once, and for how long the first of them has been waiting for one. The others are not due
+  yet or wait for their turn, and another worker would not help them;
+- **In hand** — how many are being done now.
 
 Above the table, **Event loop** says how long the server was at most unable to answer anyone in the
 last five-minute sample, and the longest such pause in the last 24 hours. A long pause while a job

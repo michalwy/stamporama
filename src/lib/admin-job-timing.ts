@@ -9,63 +9,50 @@ import {
   type JobTimingSummary,
 } from "./platform/job-runs";
 import type { QueueWorker } from "./platform/jobs";
-import { offerPhotoWorker } from "./offer-photo-worker";
-import { mailWorker } from "./mail/worker";
-import { scanUploadWorker } from "./scan-upload-worker";
-import { aiSuggestionWorker } from "./ai-suggestions/worker";
-import { aiConditionWorker } from "./ai-suggestions/condition-check";
-import { aiBatchWorker } from "./ai-suggestions/batch-worker";
-import { catalogueFillWorker } from "./ai-suggestions/catalogue-fill";
-import { photoReadWorker } from "./ai-suggestions/photo-identify";
+import type { QueueLoad } from "./platform/turns";
+import { QUEUE_WORKERS } from "./queue-workers";
 
 // Background job timing for the instance's administrators (#3315): the administrator's panel
 // shows it, and the admin MCP tools (#3316) answer with the same figures. Every read asserts the
 // acting account is an administrator, as everything in `admin.ts` does.
 
-/**
- * The queue workers of `instrumentation-node.ts`, for their queue depth. A worker is listed here
- * whether or not it has run, so an idle queue still shows with its depth.
- */
-const QUEUE_WORKERS: readonly QueueWorker[] = [
-  offerPhotoWorker,
-  mailWorker,
-  scanUploadWorker,
-  aiSuggestionWorker,
-  aiConditionWorker,
-  photoReadWorker,
-  catalogueFillWorker,
-  aiBatchWorker,
-];
-
 export interface AdminJobTiming extends JobTimingFigures {
   /** Jobs waiting in its queue now, for a queue worker; null for any other job or when unknown. */
   queueDepth: number | null;
+  /** Of those, what another worker could start now, and what is in hand (#3540); null likewise. */
+  load: QueueLoad | null;
 }
 
 export interface AdminJobTimingSummary extends Omit<JobTimingSummary, "jobs"> {
   jobs: AdminJobTiming[];
 }
 
-async function depthOf(worker: QueueWorker): Promise<number | null> {
+/** What a queue says about itself; a job that is not a queue says nothing. */
+type QueueSays = Pick<AdminJobTiming, "queueDepth" | "load">;
+const NOTHING: QueueSays = { queueDepth: null, load: null };
+
+async function askQueue(worker: QueueWorker): Promise<QueueSays> {
   try {
-    return await worker.queueDepth();
+    const [queueDepth, load] = await Promise.all([worker.queueDepth(), worker.load()]);
+    return { queueDepth, load };
   } catch (err) {
-    console.error(`[jobs] reading the queue depth of ${worker.id} failed`, err);
-    return null;
+    console.error(`[jobs] counting the queue of ${worker.id} failed`, err);
+    return NOTHING;
   }
 }
 
-/** Every job's figures, queue workers with their depth, sorted by job id; and the event loop. */
+/** Every job's figures, queues with what they hold, sorted by job id; and the event loop. A queue is
+ * listed whether or not it has run, so an idle one shows too. */
 export async function getJobTimingSummary(actingUserId: string, now: Date = new Date()): Promise<AdminJobTimingSummary> {
   await assertAdmin(actingUserId);
-  const [summary, depths] = await Promise.all([
+  const [summary, queues] = await Promise.all([
     readJobTimingSummary(now),
-    Promise.all(QUEUE_WORKERS.map(async (worker) => [worker.id, await depthOf(worker)] as const)),
+    Promise.all(QUEUE_WORKERS.map(async (worker) => [worker.id, await askQueue(worker)] as const)),
   ]);
-  const depthById = new Map(depths);
+  const says = new Map(queues);
   const jobs: AdminJobTiming[] = summary.jobs.map((figures) => ({
     ...figures,
-    queueDepth: depthById.get(figures.job) ?? null,
+    ...(says.get(figures.job) ?? NOTHING),
   }));
   const listed = new Set(jobs.map((job) => job.job));
   for (const worker of QUEUE_WORKERS) {
@@ -75,7 +62,7 @@ export async function getJobTimingSummary(actingUserId: string, now: Date = new 
       kind: "queue",
       lastRun: null,
       window: { runs: 0, averageMs: null, longestMs: null, failures: 0, lastFailure: null },
-      queueDepth: depthById.get(worker.id) ?? null,
+      ...(says.get(worker.id) ?? NOTHING),
     });
   }
   jobs.sort((a, b) => a.job.localeCompare(b.job));

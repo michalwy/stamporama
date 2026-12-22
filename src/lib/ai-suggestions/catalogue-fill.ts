@@ -456,9 +456,15 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
     const rows = await prisma.aiCatalogueFillRun.groupBy({
       by: ["collectionId"],
       where: { ...waitingToBePrepared, ...only },
+      _count: { _all: true },
       _min: { createdAt: true },
     });
-    return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.createdAt!, asked: false }));
+    return rows.map(({ collectionId, _count, _min }) => ({
+      collectionId,
+      asked: false,
+      jobs: _count._all,
+      since: _min.createdAt!,
+    }));
   },
   take: takeNext,
   idOf: ({ id }) => id,

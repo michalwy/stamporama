@@ -119,7 +119,8 @@ What that means:
 - With `STAMPORAMA_BACKGROUND_JOBS=off` a process never takes part.
 - **A process that does nothing else** is a command of the same image, `node build/worker.mjs` (#3459). It
   runs the same job list (`startBackgroundWork` in `src/instrumentation-node.ts`) without a web server,
-  answers the two health addresses on a port of its own (`STAMPORAMA_WORKER_PORT`), and is ready before it
+  answers the two health addresses on a port of its own (`STAMPORAMA_WORKER_PORT`), says there at `/metrics`
+  how much waits that another worker could start (#3540), and is ready before it
   works, so the next one can start before the last one stops. There may be any number of them. `src/worker.ts` is the
   command; `scripts/build-worker.ts` bundles it as the last step of `pnpm build`.
   `docker-compose.worker.yml` runs it beside an `app` that is `off`. By default there is one container,
@@ -1015,7 +1016,7 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `STAMPORAMA_OIDC_API_AUDIENCE` | no | One more audience accepted on the provider's access tokens |
 | `ADMIN_EMAILS` | no | Comma-separated email addresses of the instance's administrators — who may open `/admin` and use the admin MCP tools; trimmed, case-insensitive. Unset: nobody (#2729) |
 | `STAMPORAMA_BACKGROUND_JOBS` | no | `off` keeps a process out of the background work, which another one then has to do (#3314, #3450). Unset or `on`: it does it when it holds the lease. `node build/worker.mjs` always does |
-| `STAMPORAMA_WORKER_PORT` | no | The port the worker answers its health addresses on (#3459; default `3001`) |
+| `STAMPORAMA_WORKER_PORT` | no | The port the worker answers its health addresses and `/metrics` on (#3459, #3540; default `3001`) |
 | `STAMPORAMA_DATABASE_POOL_SIZE` | no | How many database connections one process may have open at once (#3459; default `10`). A process that takes part in the background work has one more, which it listens on |
 | `POSTGRES_PASSWORD` | yes (db) | Password for the `stamporama` database user |
 | `TAG` | prod only | Image tag to pull (default: `latest`) |

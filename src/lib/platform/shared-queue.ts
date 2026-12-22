@@ -5,7 +5,7 @@ import { claimKeeper, type ClaimKeeper, type HeldClaim } from "./claim-keeper";
 import { queueWorker, type JobOutcome, type QueueWorker } from "./jobs";
 import { LEASE_TIMES, now, type LeaseTimes } from "./lease-keeper";
 import { processId } from "./process-id";
-import { inTurn, type Hands, type Waiting } from "./turns";
+import { inTurn, loadOf, most, type Hands, type Lane, type Places, type Waiting } from "./turns";
 
 // A queue that every working process takes jobs from (#3534; ADR-0097 decisions 1 to 5 and 8).
 //
@@ -27,17 +27,6 @@ import { inTurn, type Hands, type Waiting } from "./turns";
 // anyway. What a job writes at its end is therefore conditional on its row still being the one that was
 // claimed, here as everywhere.
 
-/** How many jobs at a time; `asked` are more, only for what somebody asked for and looks on. */
-export interface Places {
-  any: number;
-  asked?: number;
-}
-
-export interface Lane extends Places {
-  /** Whose jobs share it: a collection's, unless it says the installation's. */
-  of?: "installation";
-}
-
 /** Which jobs a queue looks at: a test's own, in a database it shares with other tests. */
 export interface Narrowing {
   collectionId?: { in: string[] };
@@ -57,7 +46,8 @@ export interface RunningJob {
 
 /** The jobs of one table, by the queries that say what is waiting and move a job on. */
 export interface JobsOf<T> {
-  /** The collections with a job that could start now. */
+  /** The jobs that could start now, by collection. Not what is not due yet, and not what waits for
+   * something else: an autoscaler counts these (`load`). */
   waiting(only: Narrowing): Promise<Waiting[]>;
   /**
    * Take the collection's next job: mark it as running, on condition that it still waits, and answer
@@ -156,11 +146,10 @@ function rowIsLocked(err: unknown): boolean {
 
 export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): QueueWorker<Claimed<T>> {
   const lane: Lane = spec.lane ?? { any: Infinity };
-  const most = (places: Places, asked: boolean) => places.any + (asked ? (places.asked ?? 0) : 0);
   const ofQueue = `job/${spec.id}/`;
   const ofCollection = (collectionId: string) => `${ofQueue}${collectionId}/`;
   const ofLane = (collectionId: string) => (lane.of === "installation" ? ofQueue : ofCollection(collectionId));
-  const looksAt = (name: string) => !only.collectionId || only.collectionId.in.includes(collectionOf(name));
+  const looksIn = (collectionId: string) => !only.collectionId || only.collectionId.in.includes(collectionId);
   const acting = (collectionId: string): Transactions => spec.acting?.(collectionId) ?? prisma;
   const collectionOf = (name: string) => name.split("/")[2];
   const jobOf = (name: string) => name.slice(ofCollection(collectionOf(name)).length);
@@ -266,7 +255,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       WHERE starts_with("name", ${ofQueue}) AND "endsAt" <= now() AND "holder" <> ${RETURNED}
         AND "holder" <> ALL(${claims().holders()})`;
     for (const { name, holder, term } of ended) {
-      if (!looksAt(name)) continue;
+      if (!looksIn(collectionOf(name))) continue;
       const job = jobOf(name);
       const what = await acting(collectionOf(name)).$transaction(async (tx) => {
         // Conditional on the claim that was read, so of several processes one does it, and none to a job
@@ -333,6 +322,11 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       claim.drop();
     },
     queueDepth: () => spec.queueDepth(),
+    async load() {
+      const waiting = await spec.waiting(only);
+      const holding = await hands(waiting);
+      return loadOf(waiting, holding.filter((row) => looksIn(row.collectionId)), lane);
+    },
     async onPoll() {
       await putBackEnded();
       await spec.onPoll?.();

@@ -17,6 +17,7 @@ import { settleReadyAfterPhotos } from "./offers/lifecycle";
 import { groupPosts } from "./platform-module-registry";
 import type { JobOutcome } from "./platform/jobs";
 import { sharedQueue, type SharedQueueSpec } from "./platform/shared-queue";
+import { together } from "./platform/turns";
 
 /**
  * Making the listing photos of offers (#311; ADR-0018): the queue is `offer_photo_generation`, and every
@@ -89,12 +90,7 @@ export const offerPhotoQueue: SharedQueueSpec<OfferPhotoJob> = {
     const lots = await lotPhotos();
     const drawn = (await lots.running(only)).map(({ job }) => job);
     const [offers, behind] = await Promise.all([collectionsWithOfferPhotosToMake(only, drawn), lots.waiting(only)]);
-    const first = new Map(offers.map((row) => [row.collectionId, row]));
-    for (const row of behind) {
-      const other = first.get(row.collectionId);
-      if (!other || row.since < other.since) first.set(row.collectionId, row);
-    }
-    return [...first.values()];
+    return together([...offers, ...behind]);
   },
   async take(tx, collectionId, taking) {
     const offer = await takeNextOfferPhotoRun(tx, collectionId);

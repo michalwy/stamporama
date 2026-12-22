@@ -10,6 +10,7 @@ import { bundleWorker } from "../../scripts/worker/bundle";
 import { GET as live } from "../../src/app/api/health/live/route";
 import { GET as ready } from "../../src/app/api/health/ready/route";
 import { prisma } from "../../src/lib/db";
+import { QUEUE_WORKERS } from "../../src/lib/queue-workers";
 import { Outside } from "../fixtures/outside/server";
 import { until, wait } from "./fixtures/background-workers";
 
@@ -66,6 +67,8 @@ class WorkerCommand {
 
   /** What it answers, as status, body and whether it may be kept. */
   ask = async (address: string) => answered(await fetch(`http://127.0.0.1:${this.port}${address}`));
+
+  metrics = async (): Promise<string> => (await fetch(`http://127.0.0.1:${this.port}/metrics`)).text();
 
   async started(): Promise<this> {
     await until(`the worker answers; it said:\n${this.log}`, async () => {
@@ -134,6 +137,19 @@ describe("the worker's command (#3459)", () => {
     await queue("second");
     await wait(1_000);
     assert.equal(outside.mail.length, 1);
+
+    // What the queues hold is the installation's, so either says it (#3540): one message in hand, and the
+    // other not counted, for a third worker would not send it sooner. Every queue there is has its line.
+    const counted = await old.metrics();
+    assert.equal(await next.metrics(), counted);
+    assert.deepEqual(
+      counted.match(/^stamporama_queue_waiting_jobs\{.*$/gm),
+      QUEUE_WORKERS.map(({ id }) => `stamporama_queue_waiting_jobs{queue="${id}"} 0`)
+    );
+    assert.deepEqual(
+      counted.match(/^stamporama_queue_jobs_in_hand\{.*$/gm),
+      QUEUE_WORKERS.map(({ id }) => `stamporama_queue_jobs_in_hand{queue="${id}"} ${id === "mail-worker" ? 1 : 0}`)
+    );
 
     // As the app itself answers, so one check fits both.
     assert.deepEqual(await next.ask("/api/health/live"), await answered(live()));

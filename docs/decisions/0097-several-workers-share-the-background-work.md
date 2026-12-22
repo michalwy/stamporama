@@ -206,6 +206,13 @@ the installation's and not its own. The advice that goes with them: add a worker
 waited longer than somebody should, take one away when nothing has waited for a while, and never go below
 one, because the scheduled passes need somebody to take them.
 
+*As built (#3540): the three are `stamporama_queue_waiting_jobs`, `stamporama_queue_oldest_waiting_seconds` and
+`stamporama_queue_jobs_in_hand`, each with the queue's id. A job that is tried again counts from when it was
+due. One that had to wait for its lane counts from when it was queued, because nothing records when the place
+came free, so the age jumps for the moment before it is taken: act on an age that lasts. A dead process's jobs
+are in hand until they are back in their queue. Where a figure cannot be read there is no answer at all, for a
+missing queue would look like an empty one. The worker reads them at most every five seconds.*
+
 The history of these figures is another matter and stays with #3509, which writes them down every five
 minutes. It reads them from the same function. An autoscaler does not read the history: it is five minutes
 old.

@@ -30,6 +30,8 @@ import {
   startBackgroundJobs,
   stopBackgroundJobs,
   type BackgroundJob,
+  type BootJob,
+  type PeriodicJob,
 } from "@/lib/platform/jobs";
 import { isReady } from "@/lib/platform/health";
 import { backgroundWorkLease } from "@/lib/platform/leases";
@@ -51,23 +53,15 @@ import { purgeFinishedScanSheets } from "@/lib/scan-sheets";
 import { reduceDepartedCopyPhotos } from "@/lib/departed-copy-photos";
 import { describeDepartedCopyPhotoTtl } from "@/lib/departed-copy-photo-rules";
 import { instanceDepartedCopyPhotoTtlMs } from "@/lib/departed-copy-photo-retention";
-import { offerPhotoWorker } from "@/lib/offer-photo-worker";
 import { sweepShareLinkVisits } from "@/lib/share-link-visits";
 import { purgeClosedFeedbackPictures } from "@/lib/feedback";
 import { CLOSED_FEEDBACK_PICTURE_DAYS } from "@/lib/feedback-attachment-rules";
 import { describeMailConfig, readMailConfig } from "@/lib/mail/config";
-import { mailWorker } from "@/lib/mail/worker";
-import { scanUploadWorker } from "@/lib/scan-upload-worker";
-import { aiSuggestionWorker } from "@/lib/ai-suggestions/worker";
-import { aiConditionWorker } from "@/lib/ai-suggestions/condition-check";
-import { aiBatchWorker } from "@/lib/ai-suggestions/batch-worker";
-import { catalogueFillWorker } from "@/lib/ai-suggestions/catalogue-fill";
-import { photoReadWorker } from "@/lib/ai-suggestions/photo-identify";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
 import { deleteExpiredAllegroFlows } from "@/lib/allegro-pending-flows";
 import { pollAllAllegroEvents, syncAllAllegroCollections } from "@/lib/allegro-sync";
 import { describeDelcampeRefresh, refreshDelcampeCategoriesIfStale } from "@/lib/delcampe-category-catalog";
-import { delcampeCategoryWorker } from "@/lib/delcampe-category-worker";
+import { QUEUE_WORKERS } from "@/lib/queue-workers";
 import { EVENT_POLL_INTERVAL_MS, SYNC_INTERVAL_MS } from "@/lib/allegro-sync-rules";
 import { valueSnapshotSweep } from "@/lib/value-snapshot-sweep";
 import { auctionReminderSweep } from "@/lib/auction-reminder-sweep";
@@ -86,7 +80,8 @@ const DAILY_MS = 24 * 60 * 60 * 1000;
 // line says exactly that rather than one line per collection that would go stale.
 const PER_COLLECTION = "collections may set their own period in Settings";
 
-const BACKGROUND_JOBS: readonly BackgroundJob[] = [
+/** Everything but the queues, which are a list of their own: whatever counts them goes through that one. */
+const PASSES: readonly (BootJob | PeriodicJob)[] = [
   // ── Once, when a process begins to work ──
   //
   // Beside the requests, not before them: the server answers while these run, and another process
@@ -397,8 +392,6 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
       console.log(`[delcampe-categories] ${describeDelcampeRefresh(tick)}`);
     },
   }),
-  // The same walk when *Read it now* asks for it (#3453). One runs at a time, whoever begins it.
-  delcampeCategoryWorker,
 
   // The daily value snapshots (#652) and the morning auction reminder (#1373).
   valueSnapshotSweep,
@@ -437,27 +430,9 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
       }
     },
   }),
-
-  // ── Queue workers ──
-
-  // Offer photo generation (#311), then the Facebook lot photos behind it (#1861): Generate only
-  // enqueues, and this renders. One at a time.
-  offerPhotoWorker,
-  // Mail to the collector (#1372): sends what features queue and brings failures back round.
-  mailWorker,
-  // Card scan preparation (#1567): finalizing an upload only queues the scan, and this prepares it.
-  scanUploadWorker,
-  // AI suggestions for card-scan tiles (#3181): a cut only queues the tiles, and this reads them.
-  aiSuggestionWorker,
-  // The condition mark check (#3425): what is seen on a tile, read after its cut and kept.
-  aiConditionWorker,
-  // AI work a press starts (#3452), so that no request does it in its own process: a photo taken on the
-  // phone read, a catalogue fill prepared and sent, and what goes through the provider's Batch API sent,
-  // looked for when its sending was cut off, and collected.
-  photoReadWorker,
-  catalogueFillWorker,
-  aiBatchWorker,
 ];
+
+const BACKGROUND_JOBS: readonly BackgroundJob[] = [...PASSES, ...QUEUE_WORKERS];
 
 /**
  * Start this process's background work: what a process that works does as it starts, whether it serves

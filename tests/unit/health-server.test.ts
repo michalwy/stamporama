@@ -4,12 +4,13 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { healthServer } from "../../src/lib/platform/health-server";
 
-// The health addresses of a process that serves nothing else (#3459). That they answer as the app's do
-// is seen side by side in `tests/integration/worker.test.ts`.
+// The addresses of a process that serves nothing else (#3459, #3540). That the two for its health answer
+// as the app's do is seen side by side in `tests/integration/worker.test.ts`.
 
-describe("the worker's health addresses", () => {
+describe("the worker's addresses", () => {
   let ready: () => Promise<boolean> = async () => true;
-  const server = healthServer(() => ready());
+  let metrics: () => Promise<string> = async () => "";
+  const server = healthServer(() => ready(), () => metrics());
   let base: string;
 
   before(async () => {
@@ -36,6 +37,15 @@ describe("the worker's health addresses", () => {
     assert.deepEqual(await ask("/api/health/ready"), [503, '{"status":"unavailable"}']);
     ready = () => Promise.reject(new Error("away"));
     assert.deepEqual(await ask("/api/health/ready"), [503, '{"status":"unavailable"}']);
+  });
+
+  it("says what the queues hold, or that it cannot, and never a part of it", async () => {
+    metrics = async () => 'a{queue="b"} 1\n';
+    const response = await fetch(`${base}/metrics`);
+    assert.deepEqual([response.status, await response.text()], [200, 'a{queue="b"} 1\n']);
+    assert.match(response.headers.get("content-type")!, /^text\/plain; version=0\.0\.4/);
+    metrics = () => Promise.reject(new Error("away"));
+    assert.deepEqual(await ask("/metrics"), [503, '{"status":"unavailable"}']);
   });
 
   it("answers a HEAD without a body, and nothing else at all", async () => {
