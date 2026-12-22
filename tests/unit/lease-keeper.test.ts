@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { keepLease, LEASE_TIMES, type LeaseKeeper, type LeaseStore } from "../../src/lib/platform/lease-keeper";
+import {
+  keepLease,
+  LEASE_TIMES,
+  takeLease,
+  type LeaseKeeper,
+  type LeaseStore,
+} from "../../src/lib/platform/lease-keeper";
 import { deferred, FakeLeaseTable, pass, settle } from "./fake-lease";
 
 // Holding the lease on background work (#3450; ADR-0094 decision 6): one holder at a time, a holder
@@ -26,7 +32,7 @@ function process_(store: LeaseStore, ended: () => Promise<void> = async () => {}
 }
 
 beforeEach(() => {
-  mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
   mock.method(console, "log", () => {});
   mock.method(console, "warn", () => {});
   mock.method(console, "error", () => {});
@@ -206,5 +212,52 @@ describe("keepLease (#3450)", () => {
     await Promise.all([a.keeper.stop(), b.keeper.stop()]);
     assert.deepEqual([a.keeper.held(), b.keeper.held()], [false, false]);
     assert.equal(table.heldBy(), "a", "it ends by itself");
+  });
+});
+
+describe("takeLease (#3453)", () => {
+  it("answers null when the lease is another's, and holds it until it is released when it is free", async () => {
+    const table = new FakeLeaseTable();
+    const mine = await takeLease(table.store("me"));
+    assert.ok(mine);
+    assert.equal(await takeLease(table.store("other")), null);
+    await pass(5 * LEASE_TIMES.lastsMs);
+    assert.equal(mine.held(), true);
+    assert.equal(table.heldBy(), "me", "renewed all along");
+    await mine.release();
+    assert.equal(mine.held(), false);
+    assert.equal(table.heldBy(), null);
+    const { renew } = table.asked;
+    await pass(LEASE_TIMES.lastsMs);
+    assert.equal(table.asked.renew, renew, "and asked for no more");
+  });
+
+  it("is not held any more once another has it, and leaves it alone", async () => {
+    const table = new FakeLeaseTable();
+    const mine = await takeLease(table.store("me"));
+    table.row = { holder: "other", term: 2, endsAt: Date.now() + LEASE_TIMES.lastsMs };
+    await pass(LEASE_TIMES.renewEveryMs);
+    assert.equal(mine!.held(), false);
+    await mine!.release();
+    assert.equal(table.heldBy(), "other");
+  });
+
+  it("outlives a renewal that fails, and not a database that stays away", async () => {
+    const table = new FakeLeaseTable();
+    let away = false;
+    const mine = await takeLease(
+      table.store("me", async () => {
+        if (away) throw new Error("no database");
+      })
+    );
+    away = true;
+    await pass(LEASE_TIMES.renewEveryMs);
+    away = false;
+    await pass(LEASE_TIMES.renewEveryMs);
+    assert.equal(mine!.held(), true);
+    away = true;
+    await pass(LEASE_TIMES.lastsMs - LEASE_TIMES.stopBeforeEndMs);
+    assert.equal(mine!.held(), false);
+    await mine!.release();
   });
 });

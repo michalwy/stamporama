@@ -14,6 +14,8 @@
 // **It asks again only when nothing it began is still going**, because whoever gains the lease puts
 // `running` jobs back in their queues, and its own must not be among them.
 //
+// `takeLease`, at the end, is the small sibling: a lease for one piece of work and no longer (#3453).
+//
 // Pure on purpose, no imports, like `jobs.ts`: the store is a parameter.
 
 /** The lease itself, wherever it is kept. Each question may fail or never be answered. */
@@ -200,6 +202,55 @@ export function keepLease({
         await store.giveBack(mine);
       } catch (err) {
         console.error("[jobs] giving the lease on background work back failed; it ends by itself", err);
+      }
+    },
+  };
+}
+
+/** A lease held for one piece of work. */
+export interface HeldLease {
+  /** Is it still held, with time to spare? For the work to ask before each step that nobody else may
+   * be taking at the same time. */
+  held(): boolean;
+  /** Renew it no more and give it back. Never rejects. */
+  release(): Promise<void>;
+}
+
+/**
+ * Take a lease for one piece of work and keep it renewed until it is released; null when it is somebody
+ * else's (#3453). For work that must not be done twice at once, whoever begins it. Once lost it is not
+ * asked for again: the work ends without its result, and whoever has the lease now does it afresh.
+ */
+export async function takeLease(store: LeaseStore, times: LeaseTimes = LEASE_TIMES): Promise<HeldLease | null> {
+  let grantedAt = now();
+  const answer = await answeredWithin(times.lastsMs, store.take());
+  if (!("term" in answer)) return null;
+  const { term } = answer;
+  let over = false;
+  let asking = false;
+  const timer = setInterval(async () => {
+    if (over || asking) return;
+    asking = true;
+    const asked = now();
+    try {
+      if (await answeredWithin(times.lastsMs, store.renew(term))) grantedAt = asked;
+      else over = true;
+    } catch {
+      // The next tick asks again, and `held` counts the time whatever the database says.
+    } finally {
+      asking = false;
+    }
+  }, times.renewEveryMs);
+  (timer as { unref?: () => void }).unref?.();
+  return {
+    held: () => !over && msSince(grantedAt) < times.lastsMs - times.stopBeforeEndMs,
+    async release() {
+      over = true;
+      clearInterval(timer);
+      try {
+        await answeredWithin(times.stopBeforeEndMs, store.giveBack(term));
+      } catch {
+        // Not given back, it ends by itself.
       }
     },
   };

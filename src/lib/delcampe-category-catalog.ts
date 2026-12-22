@@ -1,12 +1,14 @@
 import "server-only";
 import { prisma } from "./db";
 import {
-  type DelcampeCatalogChanges,
   type DelcampeCategoryRow,
+  type DelcampePassReport,
   delcampeCategoryRow,
+  describeDelcampeCatalogChanges,
   diffDelcampeCategories,
   parseDelcampeCategoryPage,
 } from "./delcampe-category-catalog-rules";
+import { beginDelcampePass, type DelcampePass, DelcampePassCutOffError } from "./delcampe-category-pass";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { DELCAMPE_CATEGORY_SEED, DELCAMPE_CATEGORY_SEED_READ_AT } from "./delcampe-category-seed";
 
@@ -56,21 +58,13 @@ const RATE_LIMIT_GIVE_UP = 3;
  *  cannot turn a nightly refresh into an unbounded crawl of somebody else's site. */
 const MAX_PAGES = 600;
 
+/** How long replacing the stored list may take: several statements of a thousand rows. */
+const WRITE_WITHIN_MS = 60_000;
+
 const USER_AGENT = "Stamporama/1.0 (self-hosted stamp collection manager; category list refresh)";
 
-export interface DelcampeCatalogRefresh {
-  /** Rows read. Not necessarily rows stored — see {@link complete}. */
-  read: number;
+export interface DelcampeCatalogRefresh extends DelcampePassReport {
   pagesRead: number;
-  /** How the stored catalogue changed, in counts. What the log line and the settings panel report:
-   *  "the nightly read ran, and here is how much moved". */
-  changes: DelcampeCatalogChanges;
-  /** Whether the walk finished. Only a complete pass may delete: a pass cut short by a refusal has
-   *  no opinion about the categories it never reached, and treating it as one would empty the picker
-   *  of everything below the page it stopped at. */
-  complete: boolean;
-  /** Why it stopped short, in words, for the panel that offers **Refresh now**. */
-  message: string | null;
 }
 
 /** One page, or null where the walk should stop. */
@@ -95,8 +89,10 @@ function sleep(ms: number): Promise<void> {
  *
  * Sequential on purpose. Parallelism here would be this app deciding it may take as much of somebody
  * else's site at once as its connection allows, for data that changes a few times a year.
+ *
+ * `goOn` is asked before every request, and throws to end the walk there.
  */
-export async function crawlDelcampeCategories(): Promise<{
+export async function crawlDelcampeCategories(goOn: () => void = () => {}): Promise<{
   rows: DelcampeCategoryRow[];
   pagesRead: number;
   complete: boolean;
@@ -125,6 +121,7 @@ export async function crawlDelcampeCategories(): Promise<{
 
     if (!first) await sleep(REQUEST_SPACING_MS);
     first = false;
+    goOn();
 
     let page: Awaited<ReturnType<typeof fetchPage>>;
     try {
@@ -183,33 +180,26 @@ export async function crawlDelcampeCategories(): Promise<{
  * read. A category Delcampe retired therefore stops arriving and stops being offered — while an offer
  * already prepared keeps the name it was given, that being a display snapshot on the offer rather
  * than a lookup (ADR-0025 §3).
+ *
+ * One pass at a time, for the whole installation (#3453): null, and nothing read, while another runs.
+ * `begun` is a pass the caller has already begun. One that is cut off (its process stood still, or
+ * lost the database for longer than its lease lasts) throws and leaves the list as it was.
  */
-export async function refreshDelcampeCategories(): Promise<DelcampeCatalogRefresh> {
-  // One pass at a time, for the whole process. Two are easy to start — the daily timer firing while
-  // somebody is watching **Read it now**, or a second click on it — and two walks of the same site at
-  // once is exactly the traffic the pacing exists to avoid. The second caller waits for the first
-  // rather than being refused: it asked for the list to be current, and when the first finishes it is.
-  const running = inFlight();
-  if (running) return running;
-  const pass = runRefresh().finally(() => rememberPass(null));
-  rememberPass(pass);
-  return pass;
+export async function refreshDelcampeCategories(begun?: DelcampePass): Promise<DelcampeCatalogRefresh | null> {
+  const pass = begun ?? (await beginDelcampePass());
+  if (!pass) return null;
+  try {
+    return await runRefresh(pass);
+  } finally {
+    await pass.release();
+  }
 }
 
-const globalPass = globalThis as unknown as {
-  __stamporamaDelcampeRefresh?: Promise<DelcampeCatalogRefresh> | null;
-};
-
-function inFlight(): Promise<DelcampeCatalogRefresh> | null {
-  return globalPass.__stamporamaDelcampeRefresh ?? null;
-}
-
-function rememberPass(next: Promise<DelcampeCatalogRefresh> | null): void {
-  globalPass.__stamporamaDelcampeRefresh = next;
-}
-
-async function runRefresh(): Promise<DelcampeCatalogRefresh> {
-  const { rows, pagesRead, complete, message } = await crawlDelcampeCategories();
+async function runRefresh(pass: DelcampePass): Promise<DelcampeCatalogRefresh> {
+  const goOn = () => {
+    if (!pass.held()) throw new DelcampePassCutOffError();
+  };
+  const { rows, pagesRead, complete, message } = await crawlDelcampeCategories(goOn);
   const refreshedAt = new Date();
 
   // Read before writing, so the counts describe what this pass *did* rather than what it found. It
@@ -217,22 +207,28 @@ async function runRefresh(): Promise<DelcampeCatalogRefresh> {
   const previous = await prisma.delcampeCategory.findMany({
     select: { id: true, name: true, path: true },
   });
-  const changes = diffDelcampeCategories(previous, rows, complete);
+  const report = { read: rows.length, changes: diffDelcampeCategories(previous, rows, complete), complete, message };
+  goOn();
 
   if (complete && rows.length > 0) {
     // A complete pass **is** the whole list, so it is written as one: empty the table and insert,
     // inside a single transaction. Under Postgres's MVCC a reader mid-refresh sees yesterday's rows
     // right up to the commit and today's after it, never an empty picker — which a delete outside a
     // transaction, or seven thousand upserts, would both expose. It is also the difference between
-    // one statement per thousand rows and one per row.
-    await prisma.$transaction([
-      prisma.delcampeCategory.deleteMany({}),
-      ...chunk(rows, 1_000).map((batch) =>
-        prisma.delcampeCategory.createMany({
-          data: batch.map((row) => ({ id: row.id, name: row.name, path: row.path, refreshedAt })),
-        })
-      ),
-    ]);
+    // one statement per thousand rows and one per row. The pass ends in the same transaction, first,
+    // so one that was cut off at the last moment replaces nothing.
+    await prisma.$transaction(
+      async (tx) => {
+        await pass.finish(tx, report);
+        await tx.delcampeCategory.deleteMany({});
+        for (const batch of chunk(rows, 1_000)) {
+          await tx.delcampeCategory.createMany({
+            data: batch.map((row) => ({ id: row.id, name: row.name, path: row.path, refreshedAt })),
+          });
+        }
+      },
+      { timeout: WRITE_WITHIN_MS }
+    );
   } else {
     // A pass cut short has no opinion about what it never reached, so it only refreshes what it read
     // and deletes nothing. Upserts here rather than an insert, the rows being a subset that overlaps
@@ -244,10 +240,11 @@ async function runRefresh(): Promise<DelcampeCatalogRefresh> {
         update: { name: row.name, path: row.path, refreshedAt },
       });
     }
+    await pass.finish(prisma, report);
   }
 
   remember(null);
-  return { read: rows.length, pagesRead, changes, complete, message };
+  return { ...report, pagesRead };
 }
 
 function chunk<T>(rows: readonly T[], size: number): T[][] {
@@ -381,14 +378,15 @@ export async function refreshDelcampeCategoriesIfStale(): Promise<DelcampeCatalo
       reason: `last read ${hours}h ago, refreshes after ${STALE_AFTER_MS / 3_600_000}h`,
     };
   }
-  return { status: "ran", ...(await refreshDelcampeCategories()) };
+  const result = await refreshDelcampeCategories();
+  return result ? { status: "ran", ...result } : { status: "skipped", reason: "another read is running" };
 }
 
-/** One line's worth of what a pass changed. Kept beside the tick rather than in the caller, so the
- *  scheduled log, the command and the settings panel all say it the same way. */
-export function describeDelcampeCatalogChanges(changes: DelcampeCatalogChanges): string {
+/** A pass in one line, for the log. */
+export function describeDelcampeRefresh(result: DelcampeCatalogRefresh): string {
   return (
-    `${changes.added} added, ${changes.removed} removed, ` +
-    `${changes.changed} changed, ${changes.unchanged} unchanged`
+    `read ${result.read} categor(ies) from ${result.pagesRead} page(s): ` +
+    describeDelcampeCatalogChanges(result.changes) +
+    (result.complete ? "" : ` — stopped short, nothing deleted: ${result.message ?? "unknown reason"}`)
   );
 }

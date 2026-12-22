@@ -1,0 +1,31 @@
+import "server-only";
+import { describeDelcampeRefresh, refreshDelcampeCategories } from "./delcampe-category-catalog";
+import {
+  beginDelcampePass,
+  type DelcampePass,
+  DELCAMPE_CATEGORY_WORKER,
+  delcampePassAskedFor,
+} from "./delcampe-category-pass";
+import { queueWorker } from "./platform/jobs";
+
+/**
+ * Makes the pass that *Read it now* asks for (#3453; ADR-0094 decision 8): minutes of walking somebody
+ * else's site, which a request should neither wait for nor take with it when it is cut off.
+ *
+ * A queue of one: the lease's row says that a pass was asked for (`delcampe-category-pass.ts`).
+ */
+export const delcampeCategoryWorker = queueWorker<DelcampePass>({
+  id: DELCAMPE_CATEGORY_WORKER,
+  tag: "delcampe-categories",
+  pollEveryMs: 15_000,
+  // Nothing to put back. A pass left by a killed process is not begun again by itself: a server that
+  // restarts every few minutes must not walk Delcampe every few minutes. The card says it was cut off.
+  async requeueStalled() {},
+  giveBack: (pass) => pass.askAgain(),
+  claim: () => beginDelcampePass({ onlyIfAsked: true }),
+  async run(pass) {
+    const result = await refreshDelcampeCategories(pass);
+    if (result) console.log(`[delcampe-categories] asked for: ${describeDelcampeRefresh(result)}`);
+  },
+  queueDepth: async () => ((await delcampePassAskedFor()) ? 1 : 0),
+});

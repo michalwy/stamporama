@@ -106,6 +106,9 @@ Refreshing is a walk of somebody else's site, and is treated as such:
   read and try again tomorrow.
 - **Only a complete pass may delete.** A pass cut short has no opinion about the categories it never
   reached.
+- **One pass at a time, for the whole installation** (#3453; ADR-0094 decisions 6 and 8): the daily one,
+  the one *Read it now* asks for and the command's take the lease `delcampe-categories`. The button
+  asks and answers at once, and the background work makes the pass.
 - **Every tick says something in the log**, which is a deliberate departure from the quiet sweeps
   beside it. Those fire hourly over the collection's own data and stay silent when nothing moved;
   this fires daily against somebody else's site, where "the nightly read is not running at all" and

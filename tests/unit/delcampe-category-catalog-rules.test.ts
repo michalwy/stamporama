@@ -6,6 +6,7 @@ import {
   decodeEntities,
   delcampeCategoryAncestorIds,
   delcampeCategoryRow,
+  delcampePassWords,
   expandableDelcampeCategoryIds,
   filterDelcampeCategoryTree,
   parseDelcampeCategoryPage,
@@ -280,5 +281,32 @@ describe("diffDelcampeCategories", () => {
       changed: 0,
       unchanged: 1,
     });
+  });
+});
+
+describe("delcampePassWords (#3453)", () => {
+  const changes = { added: 3, removed: 1, changed: 0, unchanged: 7000 };
+
+  it("says that a read is on its way or running, and nothing where none was ever made", () => {
+    assert.equal(delcampePassWords({ state: "none" }), null);
+    assert.match(delcampePassWords({ state: "asked" })!, /about to start/);
+    assert.match(delcampePassWords({ state: "running" })!, /^Reading Delcampe's list now/);
+    assert.match(delcampePassWords({ state: "cut-off" })!, /The list is as it was/);
+  });
+
+  it("says what the last one brought", () => {
+    assert.equal(
+      delcampePassWords({ state: "done", report: { read: 7003, changes, complete: true, message: null } }),
+      "The last read brought 7003 categories: 3 added, 1 removed, 0 changed, 7000 unchanged."
+    );
+  });
+
+  it("says why it stopped short, and that nothing was deleted", () => {
+    const stopped = { read: 12, changes: { ...changes, removed: 0 }, complete: false, message: "Delcampe asked us to slow down." };
+    assert.equal(
+      delcampePassWords({ state: "done", report: stopped }),
+      "The last read brought 12 categories, then stopped: 3 added, 0 removed, 0 changed, 7000 unchanged, " +
+        "and nothing deleted. Delcampe asked us to slow down."
+    );
   });
 });

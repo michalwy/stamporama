@@ -52,6 +52,7 @@ function categories(
     platformName: platformId ? "Delcampe" : null,
     lessons: Array.from({ length: lessons }, (_, i) => ({ id: `l${i}` }) as PlatformCategoryLessonRow),
     catalog,
+    pass: { state: "none" },
   };
 }
 

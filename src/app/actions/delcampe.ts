@@ -17,14 +17,13 @@ import {
   setDelcampeOfferCategory,
   setOfferDelcampeListingProfile,
 } from "@/lib/delcampe-offer-listing";
-import type { DelcampeCategoryRow } from "@/lib/delcampe-category-catalog-rules";
+import type { DelcampeCategoryRow, DelcampePassState } from "@/lib/delcampe-category-catalog-rules";
 import {
   type DelcampeCatalogStatus,
   delcampeCategoryCatalogStatus,
-  describeDelcampeCatalogChanges,
   readDelcampeCategories,
-  refreshDelcampeCategories,
 } from "@/lib/delcampe-category-catalog";
+import { askForDelcampePass, delcampePassState } from "@/lib/delcampe-category-pass";
 import {
   deletePlatformCategoryLesson,
   updatePlatformCategoryLesson,
@@ -145,38 +144,30 @@ export async function readDelcampeCategoriesAction(): Promise<
   }
 }
 
-/** Read Delcampe's published category list again, now. The daily pass does this on its own; the
- *  button exists for the instance that has just been set up and for the one whose last pass was
- *  refused. */
-export async function refreshDelcampeCategoriesAction(): Promise<
-  { status: "success"; read: number; changed: string; complete: boolean; message: string | null }
-  | { status: "error"; message: string }
-> {
+export type DelcampeCatalogActionState =
+  | { status: "success"; catalog: DelcampeCatalogStatus; pass: DelcampePassState }
+  | { status: "error"; message: string };
+
+/** Ask for Delcampe's published category list to be read again, now, and answer at once: it takes
+ *  minutes, and the background work does it (#3453). The daily pass does this on its own; the button
+ *  exists for the instance that has just been set up and for the one whose last pass was refused. */
+export async function askForDelcampeCategoriesAction(): Promise<DelcampeCatalogActionState> {
   await getSession();
   try {
-    const result = await refreshDelcampeCategories();
-    return {
-      status: "success",
-      read: result.read,
-      // The same sentence the nightly log line carries, so the panel and the logs cannot come to
-      // describe one pass in two different ways.
-      changed: describeDelcampeCatalogChanges(result.changes),
-      complete: result.complete,
-      message: result.message,
-    };
+    await askForDelcampePass();
   } catch (err) {
-    return failure(err, "Delcampe's category list could not be read.");
+    return failure(err, "Delcampe's category list could not be asked for.");
   }
+  return delcampeCategoryCatalogStatusAction();
 }
 
-/** How current the catalogue is. Read by the settings panel so it can say whether the picker is
- *  working from something a day old or from nothing at all. */
-export async function delcampeCategoryCatalogStatusAction(): Promise<
-  ({ status: "success" } & DelcampeCatalogStatus) | { status: "error"; message: string }
-> {
+/** How current the catalogue is, whether it is being read, and what the last read brought. Read by the
+ *  settings panel while a read is on its way. */
+export async function delcampeCategoryCatalogStatusAction(): Promise<DelcampeCatalogActionState> {
   await getSession();
   try {
-    return { status: "success", ...(await delcampeCategoryCatalogStatus()) };
+    const [catalog, pass] = await Promise.all([delcampeCategoryCatalogStatus(), delcampePassState()]);
+    return { status: "success", catalog, pass };
   } catch (err) {
     return failure(err, "The category list's state could not be read.");
   }

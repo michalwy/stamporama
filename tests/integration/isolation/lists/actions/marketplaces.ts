@@ -187,8 +187,8 @@ export const marketplaceActions: readonly ActionList[] = [
     },
     open: {
       readDelcampeCategoriesAction: "the marketplace's own category catalogue, one for the installation",
-      refreshDelcampeCategoriesAction: "reads the marketplace's own category catalogue again, one for the installation",
-      delcampeCategoryCatalogStatusAction: "how old the marketplace's category catalogue is, one for the installation",
+      askForDelcampeCategoriesAction: "asks for the marketplace's own category catalogue to be read again, one for the installation",
+      delcampeCategoryCatalogStatusAction: "how old the marketplace's category catalogue is and whether it is being read, one for the installation",
     },
   },
 ];

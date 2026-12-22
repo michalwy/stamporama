@@ -60,10 +60,8 @@ import { aiSuggestionWorker } from "@/lib/ai-suggestions/worker";
 import { aiConditionWorker } from "@/lib/ai-suggestions/condition-check";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
 import { pollAllAllegroEvents, syncAllAllegroCollections } from "@/lib/allegro-sync";
-import {
-  describeDelcampeCatalogChanges,
-  refreshDelcampeCategoriesIfStale,
-} from "@/lib/delcampe-category-catalog";
+import { describeDelcampeRefresh, refreshDelcampeCategoriesIfStale } from "@/lib/delcampe-category-catalog";
+import { delcampeCategoryWorker } from "@/lib/delcampe-category-worker";
 import { EVENT_POLL_INTERVAL_MS, SYNC_INTERVAL_MS } from "@/lib/allegro-sync-rules";
 import { valueSnapshotSweep } from "@/lib/value-snapshot-sweep";
 import { auctionReminderSweep } from "@/lib/auction-reminder-sweep";
@@ -386,13 +384,11 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
         console.log(`[delcampe-categories] skipped — ${tick.reason}`);
         return;
       }
-      console.log(
-        `[delcampe-categories] read ${tick.read} categor(ies) from ${tick.pagesRead} page(s): ` +
-          describeDelcampeCatalogChanges(tick.changes) +
-          (tick.complete ? "" : ` — stopped short, nothing deleted: ${tick.message ?? "unknown reason"}`)
-      );
+      console.log(`[delcampe-categories] ${describeDelcampeRefresh(tick)}`);
     },
   }),
+  // The same walk when *Read it now* asks for it (#3453). One runs at a time, whoever begins it.
+  delcampeCategoryWorker,
 
   // The daily value snapshots (#652) and the morning auction reminder (#1373).
   valueSnapshotSweep,

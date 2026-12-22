@@ -1,11 +1,8 @@
 import "dotenv/config";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  crawlDelcampeCategories,
-  describeDelcampeCatalogChanges,
-  refreshDelcampeCategories,
-} from "../src/lib/delcampe-category-catalog";
+import { crawlDelcampeCategories, refreshDelcampeCategories } from "../src/lib/delcampe-category-catalog";
+import { describeDelcampeCatalogChanges } from "../src/lib/delcampe-category-catalog-rules";
 
 // Read Delcampe's published category list and store it (#609; ADR-0035 §4).
 //
@@ -19,7 +16,8 @@ import {
 // It walks Delcampe's own public list — there is no API for this; the REST one is behind the paid API
 // Pass (ADR-0034) — sequentially and spaced, and treats a rate-limit refusal as an instruction to
 // stop rather than as an error to retry through. A pass that stops early keeps what it read and
-// leaves the previous snapshot standing, so this is safe to run again at any time.
+// leaves the previous snapshot standing, so this is safe to run again at any time. While the app is
+// reading the list itself, the command reads nothing and says so (#3453).
 
 /** Where the checked-in snapshot lives, and the one thing that must agree with
  *  `src/lib/delcampe-category-seed.ts`: `[id, path]` pairs, the name being the path's last segment. */
@@ -64,6 +62,10 @@ async function main(): Promise<void> {
 
 async function storeRefresh(): Promise<boolean> {
   const result = await refreshDelcampeCategories();
+  if (!result) {
+    console.log("[delcampe-categories] another read is running, so this one read nothing");
+    return false;
+  }
   console.log(
     `[delcampe-categories] ${result.read} categories from ${result.pagesRead} page(s): ` +
       describeDelcampeCatalogChanges(result.changes) +
