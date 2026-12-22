@@ -301,6 +301,7 @@ export function rowsOf(world: World): Record<string, Row> {
     "scan_tile.parked": { ...tile(4, 3), state: "parked" },
     "scan_tile.back": { batchNo: 1, position: 5, ...back(0), purchaseId: id("purchase") },
     "scan_tile.paired": { ...tile(6, 1), ...back(1) },
+    picture_job: { kind: "photo", status: "done", input: { json: {} }, result: { json: { id: mark } }, uploadId: null },
     scan_upload: { ...upload(), status: "failed" },
     "scan_upload.open": { ...upload(), status: "uploading" },
     "scan_upload.received": { ...upload(), status: "uploading", receivedChunks: 1, receivedBytes: 1000 },

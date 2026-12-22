@@ -12,4 +12,5 @@ runsAsTheRestrictedRole("photos", [
   "photo-scale.test.ts",
   "photo-source.test.ts",
   "photo-turn.test.ts",
+  "picture-jobs.test.ts",
 ]);

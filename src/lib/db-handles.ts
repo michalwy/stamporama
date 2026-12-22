@@ -332,6 +332,7 @@ type BackgroundWork = Reads<
   | "facebookLotPhoto"
   | "mailMessage"
   | "offerPhotoGeneration"
+  | "pictureJob"
   | "scanTileConditionRead"
   | "scanTileSuggestion"
   | "scanUpload"

@@ -22,6 +22,7 @@ import { prisma } from "./owner-db";
 import { mailQueue } from "../../src/lib/mail/worker";
 import { offerPhotoQueue } from "../../src/lib/offer-photo-worker";
 import { createOffer } from "../../src/lib/offers/create";
+import { pictureJobQueue } from "../../src/lib/picture-job-worker";
 import { sharedQueue, type SharedQueueSpec } from "../../src/lib/platform/shared-queue";
 import { createPurchase } from "../../src/lib/purchases";
 import { scanUploadQueue } from "../../src/lib/scan-upload-worker";
@@ -186,6 +187,24 @@ describe("what another worker could start (#3540)", () => {
     assert.deepEqual(await load(batchRoundQueue), [1, 5, 0]);
     await take(batchRoundQueue, one, 1);
     assert.deepEqual(await load(batchRoundQueue), [0, null, 1]);
+  });
+
+  it("work on pictures: what waits, within the collection's lane", async () => {
+    const job = (collectionId: string, data: object) => ({ collectionId, kind: "photo", input: {}, ...data });
+    await prisma.pictureJob.createMany({
+      data: [
+        job(one, { createdAt: minutesAgo(3) }),
+        job(one, { createdAt: minutesAgo(2) }),
+        job(one, { createdAt: minutesAgo(1) }),
+        job(one, { createdAt: minutesAgo(30), status: "running", startedAt: minutesAgo(29) }),
+        job(one, { createdAt: minutesAgo(30), status: "done" }),
+        job(two, { createdAt: minutesAgo(1) }),
+      ],
+    });
+    const { any } = pictureJobQueue.lane!;
+    assert.deepEqual(await load(pictureJobQueue), [any + 1, 3, 0]);
+    await take(pictureJobQueue, one, any);
+    assert.deepEqual(await load(pictureJobQueue), [1, 1, any]);
   });
 
   it("card scans: one of a collection, and not a back whose front is on its way", async () => {

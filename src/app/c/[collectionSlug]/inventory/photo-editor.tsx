@@ -18,6 +18,7 @@ import { THUMB_OBJECT_FIT } from "./photo-thumb";
 import { turnBy, type QuarterTurn } from "@/lib/tile-turn";
 import { PHOTO_SOURCE_MAX_LENGTH } from "@/lib/photo-source";
 import { derivePhotoChangeSet } from "./photo-change-set";
+import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import {
   PhotoScalePicker,
@@ -270,71 +271,18 @@ export function PhotoEditor({
   }, []);
 
   // --- Upload a file; patches the matching entry's progress/status as it goes ---
-  // Uses XMLHttpRequest (not fetch) because only XHR exposes upload progress events in the
-  // browser, which drive both the per-card bar and the aggregate bar.
   const uploadFile = useCallback(
     (file: File, localId: string) => {
-      const form = new FormData();
-      form.append("file", file);
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", `/api/collections/${collectionId}/photos/uploads`);
-
-      xhr.upload.addEventListener("progress", (ev) => {
-        if (!ev.lengthComputable) return;
-        const fraction = ev.total > 0 ? ev.loaded / ev.total : 0;
+      const patch = (change: Partial<Entry>) =>
+        setEntries((es) => es.map((e) => (e.localId === localId ? { ...e, ...change } : e)));
+      stagePhoto(collectionId, file, (progress) =>
         setEntries((es) =>
-          es.map((e) =>
-            e.localId === localId && e.status === "uploading"
-              ? { ...e, progress: Math.min(fraction, 1) }
-              : e
-          )
-        );
-      });
-
-      const fail = (message: string) => {
-        setEntries((es) =>
-          es.map((e) =>
-            e.localId === localId
-              ? { ...e, status: "error", errorMsg: message }
-              : e
-          )
-        );
-      };
-
-      xhr.addEventListener("load", () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          let staged: { id?: string } = {};
-          try {
-            staged = JSON.parse(xhr.responseText) as { id?: string };
-          } catch {
-            /* fall through to the missing-id error below */
-          }
-          if (!staged.id) {
-            fail("Upload failed.");
-            return;
-          }
-          setEntries((es) =>
-            es.map((e) =>
-              e.localId === localId
-                ? { ...e, uploadId: staged.id, status: "done", progress: 1 }
-                : e
-            )
-          );
-        } else {
-          let body: { error?: string } = {};
-          try {
-            body = JSON.parse(xhr.responseText) as { error?: string };
-          } catch {
-            /* keep the default message */
-          }
-          fail(body.error || "Upload failed.");
-        }
-      });
-
-      xhr.addEventListener("error", () => fail("Upload failed."));
-      xhr.addEventListener("abort", () => fail("Upload cancelled."));
-
-      xhr.send(form);
+          es.map((e) => (e.localId === localId && e.status === "uploading" ? { ...e, progress } : e))
+        )
+      ).then(
+        (staged) => patch({ uploadId: staged.id, status: "done", progress: 1 }),
+        (err: Error) => patch({ status: "error", errorMsg: err.message })
+      );
     },
     [collectionId]
   );

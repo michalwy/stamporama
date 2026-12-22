@@ -9,6 +9,7 @@ import { mailWorker } from "./mail/worker";
 import { offerPhotoWorker } from "./offer-photo-worker";
 import type { QueueWorker } from "./platform/jobs";
 import { onceEvery, queueMetricsText, type QueueFigures } from "./platform/metrics";
+import { pictureJobWorker } from "./picture-job-worker";
 import { scanUploadWorker } from "./scan-upload-worker";
 
 /**
@@ -22,6 +23,9 @@ export const QUEUE_WORKERS: readonly QueueWorker[] = [
   offerPhotoWorker,
   // Mail to the collector (#1372): sends what features queue and brings failures back round.
   mailWorker,
+  // Work on pictures that somebody waits for (#3577): an uploaded photo made into its two sizes, a card
+  // scan cut. The request asks for it and does none of it itself.
+  pictureJobWorker,
   // Card scan preparation (#1567): finalizing an upload only queues the scan, and this prepares it.
   scanUploadWorker,
   // AI suggestions for card-scan tiles (#3181): a cut only queues the tiles, and this reads them.

@@ -173,7 +173,39 @@ model PhotoUpload {
 
   /** A photo waiting to be read by the AI is staged here too (#3452), until the read ends. */
   aiPhotoRead AiPhotoRead?
+  /** So is a photo as it was uploaded, until it is made into its two sizes (#3577). */
+  pictureJob  PictureJob?
 
   @@index([createdAt])
   @@map("photo_upload")
+}
+
+// Work on a picture that a request asked for and the background work does (#3577; ADR-0099): an uploaded
+// photo made into its two sizes, a cut proposed, taken or turned. The row is the queue, and what the page
+// asks about until it has ended; it is swept with the unsaved uploads.
+model PictureJob {
+  id           String    @id @default(cuid())
+  collectionId String
+  /** What is to be done; `picture-job-worker.ts` has the list. */
+  kind         String
+  /** queued | running | done | failed. */
+  status       String    @default("queued")
+  input        Json
+  /** The picture to work on, where the collection does not keep it already; empty once it is deleted. */
+  uploadId     String?   @unique
+  /** What the page is told when it is done. */
+  result       Json?
+  /** Why it failed, where the person can do something about it. */
+  message      String?
+  createdAt    DateTime  @default(now())
+  /** When a process began it; empty while it waits. */
+  startedAt    DateTime?
+  finishedAt   DateTime?
+
+  collection Collection   @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  upload     PhotoUpload? @relation(fields: [uploadId], references: [id], onDelete: SetNull)
+
+  @@index([collectionId, createdAt])
+  @@index([status])
+  @@map("picture_job")
 }

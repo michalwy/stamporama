@@ -32,6 +32,7 @@ import {
   type ViewportSize,
 } from "@/lib/scan-viewport";
 import { Icon } from "@/app/icons";
+import { settledPictureJob } from "../shared/picture-job";
 import { ScanToolButton, scanToolButtonStyle } from "../shared/scan-tool-button";
 import { useSheetRegion } from "../shared/use-sheet-region";
 import type { CutBox } from "@/lib/scan-sheets";
@@ -459,17 +460,21 @@ export function ScanCutEditor({
 
       setPicking(true);
       try {
-        const result = await pickBoxAction(collectionId, sheet.id, {
-          x: Math.round(p.x),
-          y: Math.round(p.y),
-        });
+        const point = { x: Math.round(p.x), y: Math.round(p.y) };
+        const result = await settledPictureJob(collectionId, pickBoxAction(collectionId, sheet.id, point));
         if (result.status === "error") {
           setPickNote(result.message);
           return;
         }
+        if (!result.result) {
+          setPickNote(
+            "Could not work out where this stamp ends. Draw the box by hand, or click further inside it."
+          );
+          return;
+        }
         // An ordinary box from here on, indistinguishable from a drawn or a proposed one — and
         // selected, because the next thing to do with a box the app found for you is look at it.
-        const created = newRegion(result.box);
+        const created = newRegion(result.result);
         setRegions((rs) => [...rs, created]);
         setSelected(new Set([created.id]));
       } finally {

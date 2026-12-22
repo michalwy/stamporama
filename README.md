@@ -225,8 +225,8 @@ pass; the next `migrate` makes the role and gives it its rights again.
 
 ### Background work in a container of its own
 
-One container serves the pages and does the work behind them: listing images, card scans, mail,
-marketplace reads, AI suggestions, nightly sweeps. **For most installations that is the right way**, and
+One container serves the pages and does the work behind them: listing images, uploaded photos, card
+scans, mail, marketplace reads, AI suggestions, nightly sweeps. **For most installations that is the right way**, and
 nothing needs to be set. A second container, `worker`, can take the work over. It is worth having when
 
 - pages get slow while a large card scan is prepared or many listing images are drawn, which a machine

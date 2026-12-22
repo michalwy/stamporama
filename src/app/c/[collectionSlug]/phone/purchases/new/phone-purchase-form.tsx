@@ -20,7 +20,7 @@ import { PHONE_PURCHASE_STAMP_LIMIT } from "@/lib/phone-purchase-rules";
 import { phoneGoalRowMark } from "@/lib/phone-goal-view";
 import { phoneSearchHit, phoneSearchMiss } from "@/lib/phone-search-view";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
-import { stagePurchasePhoto } from "@/app/c/[collectionSlug]/purchases/purchase-photo-upload";
+import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
 import { PhoneCameraButton } from "../phone-camera-button";
 
 /**
@@ -107,7 +107,7 @@ export function PhonePurchaseForm({
     setPhotoError(null);
     setUploading((n) => n + 1);
     try {
-      const staged = await stagePurchasePhoto(collectionId, file);
+      const staged = await stagePhoto(collectionId, file);
       setPhotos((all) => [...all, { uploadId: staged.id, previewUrl: URL.createObjectURL(file) }]);
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : "The photo could not be uploaded.");

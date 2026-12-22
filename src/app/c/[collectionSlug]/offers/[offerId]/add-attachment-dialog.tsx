@@ -15,6 +15,7 @@ import { formatBytes } from "@/lib/format-bytes";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { Icon } from "@/app/icons";
 import { ThumbPreview, THUMB_OBJECT_FIT } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
+import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { formControl } from "@/app/control-style";
 
@@ -155,15 +156,8 @@ export function AddAttachmentDialog({
     });
 
   async function uploadOne(file: File) {
-    const form = new FormData();
-    form.append("file", file);
-    const res = await fetch(`/api/collections/${collectionId}/photos/uploads`, {
-      method: "POST",
-      body: form,
-    });
-    const body = await res.json();
-    if (!res.ok) throw new Error(body?.error ?? "Failed to upload the image.");
-    setStaged((prev) => [...prev, { ...body, previewUrl: URL.createObjectURL(file) }]);
+    const photo = await stagePhoto(collectionId, file);
+    setStaged((prev) => [...prev, { ...photo, previewUrl: URL.createObjectURL(file) }]);
   }
 
   async function uploadFiles(files: FileList | File[]) {

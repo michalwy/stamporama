@@ -1,5 +1,6 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { Bucket } from "../fixtures/outside/bucket";
 import { Collector, Installation, until, wait, type Copy } from "./fixtures/installation";
@@ -108,6 +109,38 @@ describe("an installation of several copies (#3460)", () => {
     }
     assert.ok(bucket.written.some((name) => name.startsWith("staging/")), "the parts went by way of the bucket");
     await until("the parts are gone", () => ![...bucket.objects.keys()].some((name) => name.startsWith("staging/")));
+  });
+
+  it("has a large photo made, and a card cut, by a worker while the copy that was asked waits", async () => {
+    const made = () =>
+      installation.one<{ runs: number; failed: number }>(
+        `select count(*)::int as runs, (count(*) filter (where outcome <> 'ok'))::int as failed
+         from background_job_run where job = 'picture-job-worker'`
+      );
+    // More than the 10 MB Next lets through where the proxy runs, and more than one read of a socket.
+    const photo = await sharp(randomBytes(4200 * 3150 * 3), { raw: { width: 4200, height: 3150, channels: 3 } })
+      .jpeg({ quality: 95 })
+      .toBuffer();
+    assert.ok(photo.length > 11_000_000, `${photo.length} bytes`);
+    const staged = await collector.json<{ id: string; width: number }>(a, "/api/collections/c/photos/uploads", {
+      method: "POST",
+      headers: { "content-type": "image/jpeg" },
+      body: new Uint8Array(photo),
+    });
+    assert.equal(staged.width, 2500);
+    const { width } = await installation.one<{ width: number }>(`select original_width as width from photo_upload where id = $1`, [staged.id]);
+    assert.equal(width, 4200);
+    await until("the run is written down", async () => (await made()).runs === 1);
+
+    const { id } = await installation.one<{ id: string }>(`select id from scan_sheet order by "createdAt" limit 1`);
+    const cut = await collector.act<{ status: string; result: { created: number } }>(b, "/c/c/purchases", "commitCutAction", [
+      "c",
+      id,
+      [{ x: 100, y: 100, w: 300, h: 400 }, { x: 600, y: 100, w: 300, h: 400 }],
+    ]);
+    assert.deepEqual([cut.status, cut.result?.created], ["success", 2], JSON.stringify(cut));
+    await until("the run is written down", async () => (await made()).runs === 2);
+    assert.equal((await made()).failed, 0);
   });
 
   it("prepares somebody else's card scan in a second worker while the first has one in hand", async () => {

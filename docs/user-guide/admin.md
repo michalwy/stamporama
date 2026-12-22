@@ -109,7 +109,7 @@ feedback is on.
 ## Background jobs
 
 At the bottom of the panel is a table of the work the server does by itself — photo generation,
-mail, card scan preparation, AI suggestions, the hourly sweeps, the Allegro and Delcampe passes. One
+mail, card scan preparation, uploaded photos and cuts, AI suggestions, the hourly sweeps, the Allegro and Delcampe passes. One
 row per job:
 
 - **Last run** and its **duration**, marked *failed* when it failed;
