@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { accessPlace } from "../../src/lib/agent-api/access-place";
 import { assertOperationScope } from "../../src/lib/agent-api/scope";
 import { isApiError } from "../../src/lib/agent-api/errors";
 import {
@@ -113,6 +114,12 @@ describe("scope enforcement against an operation", () => {
     assert.match(error.message, /read_write/);
     assert.match(error.message, /set_offer_price/);
     assert.deepEqual([...(error.accepted ?? [])], [...ASSISTANT_TOKEN_SCOPES]);
+  });
+
+  it("names the place where a wider token is made: here, or the account at an external provider", () => {
+    assert.match(refusal("read", writing)!.message, /mint one in Settings → Assistant & API\.$/);
+    const place = accessPlace({ accountUrl: "https://account.example/me" });
+    assert.throws(() => assertOperationScope("read", writing, place), /mint one in the collector's account at https:\/\/account\.example\/me\.$/);
   });
 
   it("is the operation's own `writes` that decides, not its name", () => {

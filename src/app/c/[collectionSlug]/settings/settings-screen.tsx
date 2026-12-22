@@ -188,6 +188,8 @@ interface SettingsScreenProps {
   /** The account's collections, for a connected app's *Change access* (#2728). */
   accountCollections: { id: string; name: string }[];
   mcpUrl: string | null;
+  /** The person's account at the external provider (#3481), or null when there is none. */
+  accountUrl: string | null;
   /** Email (#1372): the instance's mail provider as a summary — never its key — and this
    * collection's undelivered mail. */
   mailSettings: MailSettings;
@@ -810,6 +812,7 @@ function SettingsEntryBody({
   connectedApps,
   accountCollections,
   mcpUrl,
+  accountUrl,
   mailSettings,
   aiSuggestions,
   auctionReminder,
@@ -1117,6 +1120,7 @@ function SettingsEntryBody({
           connectedApps={connectedApps}
           accountCollections={accountCollections}
           mcpUrl={mcpUrl}
+          accountUrl={accountUrl}
         />
       );
     case "ai-suggestions":

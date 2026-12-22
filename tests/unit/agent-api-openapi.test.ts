@@ -5,6 +5,7 @@ import {
   buildOpenApiDocument,
   validateOperations,
 } from "../../src/lib/agent-api/openapi";
+import { COLLECTION_HEADER } from "../../src/lib/agent-api/collection-header";
 import type { Operation } from "../../src/lib/agent-api/types";
 
 // **This is the file that answers #706's *Done when*.**
@@ -202,6 +203,34 @@ describe("agent API OpenAPI document", () => {
     assert.ok(arr(obj(properties.code).enum).includes("invalid_request"));
     assert.ok(arr(obj(properties.code).enum).includes("forbidden"));
     assert.equal(obj(properties.accepted).type, "array");
+  });
+});
+
+describe("agent API OpenAPI document with an external provider", () => {
+  const place = "the collector's account at https://account.example/me";
+  const operations = [FIND_UNLISTED, DRAFT_OFFER, ONE_ITEM];
+  const doc = buildOpenApiDocument(operations, { appVersion: "test", tokensFrom: place });
+
+  it("describes the header that names a collection, for every path", () => {
+    const paths = dig(doc, "paths");
+    assert.deepEqual(Object.keys(paths), Object.keys(dig(build(operations), "paths")));
+    for (const path of Object.values(paths)) {
+      assert.deepEqual(obj(path).parameters, [{ $ref: "#/components/parameters/Collection" }]);
+    }
+    const header = dig(doc, "components", "parameters", "Collection");
+    assert.deepEqual([header.name, header.in, header.required], [COLLECTION_HEADER, "header", false]);
+  });
+
+  it("describes the same operations, and says where a token comes from", () => {
+    for (const [path, item] of Object.entries(dig(build(operations), "paths"))) {
+      const described = { ...dig(doc, "paths", path) };
+      delete described.parameters;
+      assert.deepEqual(described, item);
+    }
+    const said = JSON.stringify(doc);
+    assert.ok(said.includes(place));
+    assert.doesNotMatch(said, /Settings → Assistant|stmpa_/);
+    assert.doesNotMatch(JSON.stringify(build(operations)), new RegExp(COLLECTION_HEADER));
   });
 });
 

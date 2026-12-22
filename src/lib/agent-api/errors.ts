@@ -33,6 +33,8 @@ export const API_ERROR_STATUS = {
   method_not_allowed: 405,
   /** A parameter was missing, malformed, or outside its declared vocabulary. */
   invalid_request: 400,
+  /** Whether the credential is good cannot be told at the moment. Nothing is wrong with the request. */
+  unavailable: 503,
   /** A defect on our side. Never carries an internal message — see `errorResponseBody`. */
   internal_error: 500,
 } as const;
@@ -177,6 +179,12 @@ export function methodNotAllowed(message: string, accepted: readonly string[]): 
 /** The credential is missing, malformed or revoked. */
 export function unauthorized(message: string): ApiError {
   return new ApiError("unauthorized", message);
+}
+
+/** What the credential is checked with cannot be had at the moment (#3481), so the same call is worth
+ *  repeating and a new credential is not. */
+export function unavailable(message: string): ApiError {
+  return new ApiError("unavailable", message);
 }
 
 /**

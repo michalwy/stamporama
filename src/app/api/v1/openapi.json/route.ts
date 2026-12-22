@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveAgentApiCaller } from "@/lib/route-auth";
+import { externalProvider } from "@/lib/auth-source";
+import { resolveAgentApiAccess } from "@/lib/route-auth";
+import { accessPlace } from "@/lib/agent-api/access-place";
 import { buildOpenApiDocument } from "@/lib/agent-api/openapi";
 import { OPERATIONS } from "@/lib/agent-api/registry";
-import { errorResponseBody, unauthorized } from "@/lib/agent-api/errors";
+import { apiErrorResponse, apiUnauthorized } from "@/lib/agent-api/http";
 import { getAppVersion } from "@/lib/version";
 
 // `GET /api/v1/openapi.json` (#706) — the agent API described, generated from the operation
@@ -15,22 +17,20 @@ import { getAppVersion } from "@/lib/version";
 // is the same bytes for every caller of a given build — so this is not about secrecy of content. It
 // is that this is a self-hosted single-user app whose instance is often reachable from the internet,
 // and publishing the list of things a valid token could do buys an unauthenticated reader something
-// and buys the collector nothing: the agent that needs the document already holds a token.
+// and buys the collector nothing: the agent that needs the document already holds a token. **Which
+// collection is meant is not asked** (#3481): the document is where a caller learns how to say it.
 
 export async function GET(request: NextRequest) {
   try {
-    const caller = await resolveAgentApiCaller(request);
-    if (!caller) {
-      throw unauthorized(
-        "Send an Assistant token as `Authorization: Bearer stmpa_…`. Mint one in Settings → Assistant & API."
-      );
-    }
+    if (!(await resolveAgentApiAccess(request))) throw apiUnauthorized();
+    const provider = externalProvider();
     return NextResponse.json(
-      buildOpenApiDocument(OPERATIONS, { appVersion: getAppVersion() })
+      buildOpenApiDocument(OPERATIONS, {
+        appVersion: getAppVersion(),
+        tokensFrom: provider ? accessPlace(provider) : undefined,
+      })
     );
   } catch (error) {
-    const { status, body } = errorResponseBody(error);
-    if (status === 500) console.error("[api/v1/openapi.json] unhandled", error);
-    return NextResponse.json(body, { status });
+    return apiErrorResponse(error, request, "api/v1/openapi.json");
   }
 }

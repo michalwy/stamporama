@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
+import { externalProvider } from "@/lib/auth-source";
 import { getCollectionBySlug, getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { getCollectionAreas } from "@/lib/areas";
 import { getCatalogSettingsTree } from "@/lib/catalog";
@@ -81,6 +82,7 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
   // The address an app is given to connect to this instance (#2715); null on an install that does
   // not know its own address, where the panel describes it in words instead.
   const baseUrl = appBaseUrl();
+  const provider = externalProvider();
 
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
@@ -246,10 +248,12 @@ export default async function SettingsPage({ params, searchParams }: SettingsPag
           delcampeListingProfiles={delcampeListingProfiles}
           delcampeLearnedCategories={delcampeLearnedCategories}
           facebookGroups={facebookGroups}
-          initialAssistantTokens={assistantTokens}
+          // An agent's token made before there was an external provider opens nothing now (#3481).
+          initialAssistantTokens={provider ? assistantTokens.filter(({ kind }) => kind === "extension") : assistantTokens}
           connectedApps={connectedApps}
           accountCollections={accountCollections.map(({ id, name }) => ({ id, name }))}
           mcpUrl={baseUrl ? mcpResourceUrl(baseUrl) : null}
+          accountUrl={provider?.accountUrl ?? null}
           mailSettings={mailSettings}
           aiSuggestions={aiSuggestions}
           auctionReminder={auctionReminder}

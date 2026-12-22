@@ -294,8 +294,8 @@ The other way is for an installation that belongs to a larger setup with a sign-
 person has one account for several applications. It then takes its people from one OpenID Connect
 provider, and has no passwords, no registration and no way to change a name or an address. **A provider
 alone is not enough for it**: signing in there lets nobody in here who does not own a collection yet, and
-a collection is created only with a grant the provider signs. This version answers no assistant and no API
-call in that mode; that part follows
+a collection is created only with a grant the provider signs, and an assistant or a script reaches one only
+with an access token it signs
 ([ADR-0096](docs/decisions/0096-accounts-from-an-external-identity-provider.md)).
 
 What the provider needs:
@@ -307,7 +307,12 @@ What the provider needs:
 - for new collections, a page of its own that decides who may have one and then sends the browser to
   `<your address>/collections/new?grant=…` with a signed grant for that person and that address, valid for
   ten minutes at most and good once. What the grant contains is in
-  [ADR-0096, decision 6](docs/decisions/0096-accounts-from-an-external-identity-provider.md#6-creating-a-collection-needs-a-grant).
+  [ADR-0096, decision 6](docs/decisions/0096-accounts-from-an-external-identity-provider.md#6-creating-a-collection-needs-a-grant);
+- for assistants and the API, access tokens it signs, each for one person, for `<your address>/api/mcp` or
+  `<your address>/api/v1`, living an hour at most and saying which collections it reaches and whether it may
+  write ([ADR-0096, decision 7](docs/decisions/0096-accounts-from-an-external-identity-provider.md#7-tokens-for-mcp-and-the-api)).
+  An app such as Claude finds the provider through this installation and signs in there, so the provider has
+  to be an authorization server such an app can use. The browser extension needs nothing of this.
 
 What goes into `.env`, beside a correct `BETTER_AUTH_URL`:
 
@@ -318,7 +323,7 @@ What goes into `.env`, beside a correct `BETTER_AUTH_URL`:
 | `STAMPORAMA_OIDC_CLIENT_ID`, `STAMPORAMA_OIDC_CLIENT_SECRET` | this app's credentials there; the second is a secret |
 | `STAMPORAMA_OIDC_ACCOUNT_URL` | where a person looks after their account; *Account* leads there |
 | `STAMPORAMA_OIDC_NEW_COLLECTION_URL` | optional: where *New collection* leads |
-| `STAMPORAMA_OIDC_API_AUDIENCE` | optional: one more audience accepted on access tokens |
+| `STAMPORAMA_OIDC_API_AUDIENCE` | optional: one more audience accepted on access tokens, for assistants and scripts that reach this installation at another address |
 
 With a wrong setting the app does not start, and the log names the setting. It never falls back to
 passwords. A provider that is away is no such mistake: people who are signed in notice nothing, and

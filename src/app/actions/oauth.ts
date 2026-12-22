@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { externalProvider } from "@/lib/auth-source";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headersBaseUrl } from "@/lib/oauth-http";
 import {
@@ -23,6 +24,10 @@ import { isAssistantTokenScope } from "@/lib/assistant-token-scope";
 // Server actions of the OAuth authorization server (#2715, ADR-0084): the collector's answer on the
 // consent screen, and — from Settings → Assistant & API — changing which collections a connected app
 // reaches (#2728) and disconnecting it.
+//
+// **With an external provider none of them does anything** (#3481; ADR-0096 decision 7): there is no
+// authorization server here, and an app is allowed in and disconnected in the person's account.
+const NOT_HERE = { status: "error", message: "Apps are connected and disconnected in your account, not here." } as const;
 
 export type OAuthDecisionState =
   /** Where the browser goes next: the app's own redirect URI, carrying a code or a refusal. */
@@ -58,6 +63,7 @@ export async function decideOAuthAuthorizationAction(
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
   if (!session) redirect(await signInPath());
+  if (externalProvider()) return NOT_HERE;
 
   const baseUrl = headersBaseUrl(requestHeaders);
   const client = await findOAuthClient(params.client_id ?? "");
@@ -96,6 +102,7 @@ export async function updateOAuthGrantAccessAction(
 ): Promise<OAuthGrantActionState> {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
+  if (externalProvider()) return NOT_HERE;
   try {
     await updateOAuthGrantAccess(session.user.id, grantId, access);
     return { status: "success" };
@@ -109,6 +116,7 @@ export async function updateOAuthGrantAccessAction(
 export async function revokeOAuthGrantAction(grantId: string): Promise<OAuthGrantActionState> {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
+  if (externalProvider()) return NOT_HERE;
   try {
     await revokeOAuthGrant(session.user.id, grantId);
     return { status: "success" };

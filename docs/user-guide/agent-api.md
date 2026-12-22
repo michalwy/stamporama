@@ -9,6 +9,9 @@ There are two ways to connect it: **signing in**, which is how an app such as Cl
 as a *connector* and which can cover **all your collections or a selection of them**, and a
 **token** you make yourself, for a client you configure by hand, which is for **one collection**.
 
+If you sign in to Stamporama with an account you have [somewhere else](authentication.md#when-you-sign-in-somewhere-else),
+both are done there: see [When you sign in somewhere else](#when-you-sign-in-somewhere-else).
+
 This is not the [Stamporama Assistant](assistant.md), which is a Chrome extension for marketplace
 pages. They are different things that happen to use the same kind of token, and the same screen
 makes both.
@@ -123,6 +126,22 @@ that is what it means — the instance needs updating.
 collection it is for, so there is nothing to get wrong and nothing an assistant could point at the
 wrong one; two tokens for two collections are simply two entries. A connector you signed in with
 reaches the collections you chose for it, and can never be pointed at one outside them.
+
+## When you sign in somewhere else
+
+This is for a Stamporama where you sign in [with an account you have elsewhere](authentication.md#when-you-sign-in-somewhere-else)
+and not with a password of its own. There, that account says what may reach your collections, and
+**Settings → Assistant & API** leads to it instead of listing connected apps. The
+[browser extension](assistant.md) is still connected in Stamporama.
+
+- **An app such as Claude** is given the same address, your instance's followed by `/api/mcp`. It sends you to
+  the sign-in of your account, and that is where you allow it, and later where you disconnect it.
+- **For a client you configure by hand**, get an access token in your account and send it as
+  `Authorization: Bearer …`. A token made in Stamporama's own Settings works for the extension only.
+- **What you take away in your account** stops here within an hour at most: a token lives that long, and
+  Stamporama does not ask your account about it at every call.
+
+What an assistant can do and what it cannot is the same in both.
 
 ## Checking that it worked
 
@@ -1286,3 +1305,16 @@ If what you have is a script rather than an MCP client, the same operations are 
 ordinary REST API at `/api/v1`, with the same token. `GET /api/v1/openapi.json` — which also needs
 the token — describes everything the instance offers, so most HTTP tooling can be pointed straight
 at it.
+
+A token made in Stamporama is for one collection, so a call does not say which. One from
+[an account elsewhere](#when-you-sign-in-somewhere-else) may reach several, and then every call names one, by
+the word after `/c/` in its address:
+
+```
+GET https://stamporama.example.com/api/v1/vocabulary
+Authorization: Bearer …
+Stamporama-Collection: polish-stamps
+```
+
+Without the header, or with a collection the token does not reach, the call is refused and the answer lists
+the ones that would do.

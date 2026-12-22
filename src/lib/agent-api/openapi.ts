@@ -13,6 +13,8 @@
 // No `server-only`, no Prisma, no `next/server` — see `types.ts` for why the whole layer is built
 // that way.
 
+import { LOCAL_ACCESS_PLACE } from "./access-place";
+import { COLLECTION_HEADER } from "./collection-header";
 import { API_ERROR_CODES } from "./errors";
 import { DEFAULT_LIST_LIMIT, LIST_PARAMETERS, listParameters, MAX_LIST_LIMIT } from "./list";
 import { parsePathTemplate } from "./path-template";
@@ -26,6 +28,7 @@ export const API_BASE_PATH = "/api/v1";
 export const API_VERSION = "1";
 
 const SECURITY_SCHEME = "assistantToken";
+const COLLECTION_PARAMETER = "Collection";
 
 /**
  * A JSON Schema for one parameter, as OpenAPI 3.1 wants it (JSON Schema 2020-12).
@@ -94,6 +97,7 @@ function errorResponses(): Record<string, unknown> {
     ["404", "No such operation, or the thing asked about is not in this collection."],
     ["405", "This path exists under a different method."],
     ["500", "The request failed inside Stamporama."],
+    ["503", "The token cannot be checked at the moment. Send the same call again after `Retry-After`."],
   ] as const) {
     responses[status] = {
       description,
@@ -199,20 +203,31 @@ export function validateOperations(operations: readonly Operation[]): void {
   }
 }
 
+/** A path's own share of the header that names a collection, for every method on it. */
+const NAMES_COLLECTION = { parameters: [{ $ref: `#/components/parameters/${COLLECTION_PARAMETER}` }] };
+
 /**
  * The document. Adding an entry to `operations` is the only edit needed for it to appear here —
  * which is the criterion this issue is built to satisfy.
  */
 export function buildOpenApiDocument(
   operations: readonly Operation[],
-  options: { readonly appVersion: string }
+  options: {
+    readonly appVersion: string;
+    /**
+     * Where tokens come from when that is an external provider (#3481, ADR-0096). Such a token may
+     * reach several collections, so the header that names one is described too.
+     */
+    readonly tokensFrom?: string;
+  }
 ): Record<string, unknown> {
   validateOperations(operations);
+  const { tokensFrom } = options;
 
   const paths: Record<string, Record<string, unknown>> = {};
   for (const operation of operations) {
     const key = `${API_BASE_PATH}${operation.path}`;
-    const entry = paths[key] ?? (paths[key] = {});
+    const entry = paths[key] ?? (paths[key] = tokensFrom ? { ...NAMES_COLLECTION } : {});
     entry[operation.method.toLowerCase()] = operationObject(operation);
   }
 
@@ -224,11 +239,13 @@ export function buildOpenApiDocument(
       description: [
         "A stable, task-shaped surface over one stamp collection, for an agentic client.",
         "",
-        `Authenticate with \`Authorization: Bearer stmpa_…\`. The token is pinned to exactly one collection, so no path here carries a collection id — every operation acts on the token's own collection.`,
+        tokensFrom
+          ? `Authenticate with \`Authorization: Bearer …\`, an access token for this API. It reaches one collection or several, and no path here carries a collection id: a call names the collection it acts on in the header \`${COLLECTION_HEADER}\`, which may be left out when the token reaches exactly one.`
+          : `Authenticate with \`Authorization: Bearer stmpa_…\`. The token is pinned to exactly one collection, so no path here carries a collection id — every operation acts on the token's own collection.`,
         "",
         `Lists return at most ${MAX_LIST_LIMIT} rows (${DEFAULT_LIST_LIMIT} by default) unless an operation's \`limit\` states a larger cap, and always state the full \`total\`, so a trimmed answer is visible as one.`,
         "",
-        "A token carries a scope. An operation marked `x-stamporama-writes` needs a `read_write` token; a `read` token is refused on one with `403 forbidden`, and the refusal names the scope that would have worked. Nothing here can widen a token — the collector mints one in Settings → Assistant & API.",
+        `A token carries a scope. An operation marked \`x-stamporama-writes\` needs a \`read_write\` token; a \`read\` token is refused on one with \`403 forbidden\`, and the refusal names the scope that would have worked. Nothing here can widen a token — the collector mints one in ${tokensFrom ?? LOCAL_ACCESS_PLACE}.`,
         "",
         "**A copy may be one of several candidate stamps.** When a piece cannot be identified exactly — the type is known and the colour is not, or a watermark that decides between two issues cannot be read — the collector records the stamps it might be. Every read returning such a copy carries `candidates` (a `label` such as *Mi 123aI or 123bI*, each stamp, and either the `sharedStampId` they have in common or `acrossTrees`) and `variantToSettle`. Report it as the label says — *123aI or 123bI* — and never as either one: the copy's own `stampId` is only where it is filed. It is valued and listed for sale at its cheapest candidate, satisfies no want and serves no trade requirement, and when the candidates share no stamp it counts towards no completeness. `set_copy_stamp` sets, narrows and settles a set.",
         "",
@@ -241,9 +258,25 @@ export function buildOpenApiDocument(
         [SECURITY_SCHEME]: {
           type: "http",
           scheme: "bearer",
-          description: "An Assistant token, minted in Settings → Assistant & API.",
+          description: tokensFrom
+            ? `An access token, from ${tokensFrom}.`
+            : `An Assistant token, minted in ${LOCAL_ACCESS_PLACE}.`,
         },
       },
+      ...(tokensFrom
+        ? {
+            parameters: {
+              [COLLECTION_PARAMETER]: {
+                name: COLLECTION_HEADER,
+                in: "header",
+                required: false,
+                description:
+                  "The collection the call acts on, by its address: the name after `/c/`. Required when the token reaches several; a call that leaves it out is then refused with the addresses that would have been accepted.",
+                schema: { type: "string" },
+              },
+            },
+          }
+        : {}),
       schemas: {
         Error: {
           type: "object",

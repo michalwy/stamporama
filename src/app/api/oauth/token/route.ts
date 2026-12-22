@@ -1,5 +1,6 @@
 import type { NextRequest, NextResponse } from "next/server";
 import {
+  authorizationServerOff,
   oauthError,
   oauthJson,
   oauthRateLimited,
@@ -15,6 +16,8 @@ import { exchangeAuthorizationCode, refreshOAuthTokens } from "@/lib/oauth-serve
 // redirect URI and its verifier, and a refresh token to the client it was issued to.
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const off = authorizationServerOff();
+  if (off) return off;
   const limited = await oauthRateLimited(request, "token");
   if (limited) return limited;
 

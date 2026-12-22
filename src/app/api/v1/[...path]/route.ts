@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertAgentApiScope, resolveAgentApiCaller } from "@/lib/route-auth";
-import { errorResponseBody, invalidRequest, methodNotAllowed, unauthorized, unknownOperation } from "@/lib/agent-api/errors";
+import { invalidRequest, methodNotAllowed, unknownOperation } from "@/lib/agent-api/errors";
+import { apiErrorResponse, apiUnauthorized } from "@/lib/agent-api/http";
 import { parseParameters } from "@/lib/agent-api/params";
 import { allowedMethods, matchPath, pickMethod } from "@/lib/agent-api/registry";
 import { listParameters } from "@/lib/agent-api/list";
@@ -44,13 +45,9 @@ async function handle(
 ): Promise<NextResponse> {
   try {
     const caller = await resolveAgentApiCaller(request);
-    if (!caller) {
-      // Before the lookup: whether a path exists is information, and an unauthenticated caller gets
-      // none of it.
-      throw unauthorized(
-        "Send an Assistant token as `Authorization: Bearer stmpa_…`. Mint one in Settings → Assistant & API."
-      );
-    }
+    // Before the lookup: whether a path exists is information, and an unauthenticated caller gets
+    // none of it.
+    if (!caller) throw apiUnauthorized();
 
     const { path } = await context.params;
     const match = matchPath(path);
@@ -92,9 +89,7 @@ async function handle(
     );
     return NextResponse.json(result);
   } catch (error) {
-    const { status, body } = errorResponseBody(error);
-    if (status === 500) console.error("[api/v1] unhandled", error);
-    return NextResponse.json(body, { status });
+    return apiErrorResponse(error, request, "api/v1");
   }
 }
 

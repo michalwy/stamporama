@@ -2,10 +2,8 @@
 
 ## Status
 
-Accepted (#3476), implemented in part: the issues of the milestone *Sign-in through an external
-identity provider* carry it out, and the last section says which builds what. Signing in is there
-(#3479), and so is creating a collection with a grant (#3480). Decision 7 is not: until it is, an
-installation in external mode refuses every call to `/api/mcp` and `/api/v1`.
+Accepted (#3476) and implemented by the issues of the milestone *Sign-in through an external identity
+provider*; the last section says which built what.
 
 A statement marked **(the owner, 2026-12-21)** is the owner's decision. Everything else is the chosen
 reading of #3476; an issue that builds it may refine it, with the reason in its pull request and this
@@ -199,6 +197,27 @@ checked without a call to it:
   not say which check failed.
 - A first arrival by token meets the rule of decision 4: without a collection there is no row and no
   answer but `401`.
+
+Building it (#3481) settled the rest:
+
+- **What does not say a token is bad is not answered as one.** While the provider's keys cannot be read, a
+  call is answered `503` with `Retry-After`: a client that is told `401` throws away a token that is good.
+- **A token that names no collection of its person's is refused** like any other that is not valid. One
+  that names some is good for those.
+- **The name and the address in a token are followed as at sign-in, with one difference.** An address that is
+  not reported as verified, or that an account of the installation's own holds, changes nothing, and the call
+  goes on. Refusing is for signing in, where a person is there to read why.
+- **The header takes a collection's address or its id**, and one that names a collection the token does not
+  reach is refused in local mode too, where a token has one: the call was meant for another. The refusal lists
+  what the token reaches, and does not tell somebody else's collection from one that does not exist.
+- **These tokens open these two surfaces and nothing else.** The links to photos and attached files in an answer
+  lead to the screens' routes, which take a session or the extension's token, so they open for the person and
+  not for the token. That is what a connected app has in local mode (ADR-0084).
+- **The metadata of both surfaces names the provider and lists no scopes**, because what can be asked for is the
+  provider's to say. It gives the installation's own address as the resource; an installation reached at another
+  one has it answered there.
+- **An agent's token from the time the installation kept its own accounts** is refused everywhere, the
+  screens' routes included, and Settings does not list it. It is not deleted (decision 10).
 
 **What stays the app's own in external mode:**
 
