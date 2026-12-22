@@ -115,7 +115,7 @@ describe("the to-review marker on auction lots and sales (#1626)", () => {
   it("is not cleared by editing the lot in the app", async () => {
     const lotId = await addLot("Edited after the API wrote it");
     await prisma.$transaction((tx) => markAuctionLotWrittenByApi(tx, lotId, { kind: "created" }));
-    await updateAuctionLot(userId, lotId, {
+    await updateAuctionLot(userId, collectionId, lotId, {
       auctionSaleId: saleId,
       lotNo: "7",
       url: null,
@@ -127,7 +127,7 @@ describe("the to-review marker on auction lots and sales (#1626)", () => {
       maxBid: null,
       notes: null,
     });
-    await setAuctionLotBid(userId, lotId, "12.00");
+    await setAuctionLotBid(userId, collectionId, lotId, "12.00");
     const row = await prisma.auctionLot.findUniqueOrThrow({
       where: { id: lotId },
       select: { apiReviewAt: true, title: true },
@@ -167,7 +167,7 @@ describe("the to-review marker on auction lots and sales (#1626)", () => {
       await markAuctionLotWrittenByApi(tx, a, { kind: "created" });
       await markAuctionLotWrittenByApi(tx, b, { kind: "changed", fields: ["currentBid"] });
     });
-    let detail = await getAuctionSaleDetail(userId, sale);
+    let detail = await getAuctionSaleDetail(userId, collectionId, sale);
     assert.equal(detail.lotsToReview, 2);
     assert.equal(detail.apiReview, null, "a lot written into a sale marks the lot, not the sale");
 
@@ -179,7 +179,7 @@ describe("the to-review marker on auction lots and sales (#1626)", () => {
     assert.deepEqual(listed?.apiReview?.fields, ["premium"]);
     assert.equal(listed?.lotsToReview, 0);
 
-    detail = await getAuctionSaleDetail(userId, sale);
+    detail = await getAuctionSaleDetail(userId, collectionId, sale);
     assert.equal(detail.lots.filter((l) => l.apiReview !== null).length, 2);
   });
 
@@ -195,7 +195,7 @@ describe("the to-review marker on auction lots and sales (#1626)", () => {
     // An unmarked lot in the batch is already confirmed, not an error.
     const cleared = await confirmAuctionLotReviews(userId, collectionId, [a, b, unmarked]);
     assert.equal(cleared, 2);
-    const detail = await getAuctionSaleDetail(userId, sale);
+    const detail = await getAuctionSaleDetail(userId, collectionId, sale);
     assert.deepEqual(
       detail.lots.filter((l) => l.apiReview !== null).map((l) => l.id),
       [c]
@@ -212,8 +212,8 @@ describe("the to-review marker on auction lots and sales (#1626)", () => {
       await markAuctionLotWrittenByApi(tx, a, { kind: "created" });
       await markAuctionLotWrittenByApi(tx, b, { kind: "changed", fields: ["ceiling"] });
     });
-    assert.equal(await confirmAuctionSaleReview(userId, sale), 2);
-    const detail = await getAuctionSaleDetail(userId, sale);
+    assert.equal(await confirmAuctionSaleReview(userId, collectionId, sale), 2);
+    const detail = await getAuctionSaleDetail(userId, collectionId, sale);
     assert.equal(detail.apiReview, null);
     assert.equal(detail.lotsToReview, 0);
     const row = await prisma.auctionLot.findUniqueOrThrow({
@@ -227,7 +227,7 @@ describe("the to-review marker on auction lots and sales (#1626)", () => {
     const lotId = await addLot("Not theirs");
     await prisma.$transaction((tx) => markAuctionLotWrittenByApi(tx, lotId, { kind: "created" }));
     await assert.rejects(confirmAuctionLotReviews(otherUserId, otherCollectionId, [lotId]));
-    await assert.rejects(confirmAuctionSaleReview(otherUserId, saleId));
+    await assert.rejects(confirmAuctionSaleReview(otherUserId, collectionId, saleId));
     const row = await prisma.auctionLot.findUniqueOrThrow({
       where: { id: lotId },
       select: { apiReviewAt: true },

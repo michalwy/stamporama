@@ -225,9 +225,9 @@ describe("a copy's value lowered for its faults (#1560)", () => {
       currency: "EUR",
       catalogVendorId: vendorId,
     });
-    await addTradeGiveLines(userId, trade.sections[0].id, [faultyId]);
+    await addTradeGiveLines(userId, collectionId, trade.sections[0].id, [faultyId]);
     try {
-      const balance = (await readTradeBalance(userId, trade.id))!;
+      const balance = (await readTradeBalance(userId, collectionId, trade.id))!;
       const [line] = balance.lines.filter((l) => l.side === "give");
       assert.equal(line.own, 27);
       assert.equal(line.ownFaultReductionPercent, 40);

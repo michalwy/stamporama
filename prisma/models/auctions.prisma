@@ -83,10 +83,9 @@ model AuctionLot {
   // is typed in, may repeat across sales and may be absent; this one is ours, per collection,
   // allocated once and never reused. It is what the quick-jump box takes after `lot` (#431).
   //
-  // There is no `@@unique([collectionId, auctionLotNo])`, because a lot carries no `collectionId` —
-  // it reaches its collection through its sale, and denormalizing that would be a second answer to
-  // "which collection is this lot in" for the sake of a safety net. The counter is the guarantee,
-  // as it is for every other number here; the index below is what makes the lookup cheap.
+  // There is no `@@unique([collectionId, auctionLotNo])`: a lot is its sale's collection's, and the
+  // `collectionId` below is there for the policy alone and may be empty until #3549. The counter is the
+  // guarantee, as it is for every other number here; the index below is what makes the lookup cheap.
   auctionLotNo   Int
   lotNo          String?
   url            String?
@@ -164,6 +163,9 @@ model AuctionLot {
   apiReviewAt      DateTime?
   apiReviewCreated Boolean   @default(false)
   apiReviewFields  String[]  @default([])
+  // The sale's collection (#3470), written by a trigger and by nothing else, for the policy that keeps
+  // the row to one collection (ADR-0095).
+  collectionId     String?
 
   auctionSale     AuctionSale      @relation(fields: [auctionSaleId], references: [id], onDelete: Cascade)
   purchaseLot     PurchaseLot?     @relation(fields: [purchaseLotId], references: [id], onDelete: SetNull)
@@ -203,6 +205,9 @@ model AuctionLotLine {
   certificateStatusId String?
   formatId     String?
   quantity     Int    @default(1)
+  // The lot's collection (#3470), written by a trigger and by nothing else, for the policy that keeps
+  // the row to one collection (ADR-0095).
+  collectionId String?
 
   auctionLot AuctionLot     @relation(fields: [auctionLotId], references: [id], onDelete: Cascade)
   stamp      Stamp          @relation(fields: [stampId], references: [id], onDelete: Restrict)

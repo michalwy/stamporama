@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { resolvePurchaseContact } from "./contacts";
 import { allocateEntityNumber } from "./platform/entity-numbers";
@@ -44,7 +44,7 @@ export { assertContentEditable, assertSectionOwner, assertTradeOwner };
 // All access is collection-owner-scoped and the checks live here, server-side.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -362,7 +362,7 @@ export async function countTrades(
   filters: TradeListFilters = {}
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.trade.count({ where: buildTradeListWhere(collectionId, filters) });
+  return collectionDb(collectionId).trade.count({ where: buildTradeListWhere(collectionId, filters) });
 }
 
 /**
@@ -384,7 +384,7 @@ export async function listTradesPaginated(
   const orderBy: Prisma.TradeOrderByWithRelationInput[] =
     sortBy === "tradeNo" ? [{ tradeNo: dir }] : [{ createdAt: dir }, { tradeNo: dir }];
 
-  const rows = await prisma.trade.findMany({
+  const rows = await collectionDb(collectionId).trade.findMany({
     where: buildTradeListWhere(collectionId, filters),
     orderBy,
     take: pageSize + 1,
@@ -452,9 +452,13 @@ export async function listTradesPaginated(
 }
 
 /** One trade with its sections. Returns `null` if not found / not owned. */
-export async function getTrade(ownerId: string, tradeId: string): Promise<TradeData | null> {
-  const row = await prisma.trade.findUnique({
-    where: { id: tradeId },
+export async function getTrade(
+  ownerId: string,
+  collectionId: string,
+  tradeId: string
+): Promise<TradeData | null> {
+  const row = await collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
     select: {
       id: true,
       collectionId: true,
@@ -532,7 +536,7 @@ async function resolveCatalogVendor(
 ): Promise<string | null> {
   const id = catalogVendorId?.trim();
   if (!id) return null;
-  const found = await prisma.catalogVendor.findFirst({
+  const found = await collectionDb(collectionId).catalogVendor.findFirst({
     where: { id, collectionId },
     select: { id: true },
   });
@@ -572,7 +576,7 @@ export async function createTrade(
 
   // In a transaction for the number's sake (#432): the counter bump, the trade and its first section
   // stand or fall together, or a failed create would burn a number or leave a sectionless trade.
-  const created = await prisma.$transaction(async (tx) =>
+  const created = await collectionDb(collectionId).$transaction(async (tx) =>
     tx.trade.create({
       data: {
         collectionId,
@@ -588,7 +592,7 @@ export async function createTrade(
     })
   );
 
-  return (await getTrade(ownerId, created.id))!;
+  return (await getTrade(ownerId, collectionId, created.id))!;
 }
 
 /**
@@ -600,10 +604,11 @@ export async function createTrade(
  */
 export async function updateTrade(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   data: TradeUpdateInput
 ): Promise<TradeData> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
+  await assertTradeOwner(ownerId, collectionId, tradeId);
 
   const currency = data.currency.trim();
   if (!currency) throw new Error("A trade currency is required.");
@@ -617,8 +622,8 @@ export async function updateTrade(
 
   const catalogVendorId = await resolveCatalogVendor(collectionId, data.catalogVendorId);
 
-  await prisma.trade.update({
-    where: { id: tradeId },
+  await collectionDb(collectionId).trade.update({
+    where: { id: tradeId, collectionId },
     data: {
       partnerId,
       currency,
@@ -628,7 +633,7 @@ export async function updateTrade(
     },
   });
 
-  return (await getTrade(ownerId, tradeId))!;
+  return (await getTrade(ownerId, collectionId, tradeId))!;
 }
 
 /**
@@ -668,10 +673,11 @@ export async function updateTrade(
  */
 export async function setTradeStatus(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   status: TradeStatus
 ): Promise<void> {
-  const { status: from } = await assertTradeOwner(ownerId, tradeId);
+  const { status: from } = await assertTradeOwner(ownerId, collectionId, tradeId);
   if (from === status) return;
   if (!canTransitionTrade(from, status)) {
     throw new Error(
@@ -682,7 +688,7 @@ export async function setTradeStatus(
   }
 
   if (status === "shared" || status === "agreed") {
-    const blockers = await readTradeGateBlockers(tradeId);
+    const blockers = await readTradeGateBlockers(collectionId, tradeId);
     if (blockers.length > 0) {
       const verb = status === "shared" ? "shared with your partner" : "agreed";
       throw new Error(
@@ -699,7 +705,7 @@ export async function setTradeStatus(
   // same reason. Re-run on every attempt rather than stamped once: a copy listed the day after a
   // failed attempt must not slip through on a check that passed then.
   if (status === "agreed") {
-    const refusal = await tradeListingRefusal(tradeId);
+    const refusal = await tradeListingRefusal(collectionId, tradeId);
     if (refusal) throw new Error(`This trade cannot be agreed yet. ${refusal}`);
   }
 
@@ -709,7 +715,7 @@ export async function setTradeStatus(
   // verdicts to decide what actually left and what actually arrived. Named line by line, by the same
   // labeller the valuation gate names its lines with, and re-run on every attempt like the rest.
   if (status === "closed") {
-    const refusal = await tradeClosingRefusal(tradeId);
+    const refusal = await tradeClosingRefusal(collectionId, tradeId);
     if (refusal) throw new Error(`This trade cannot be closed yet. ${refusal}`);
   }
 
@@ -718,8 +724,8 @@ export async function setTradeStatus(
   // `closedAt` (#2547) the same way: `closed` is terminal, so it is stamped once and never cleared.
   const now = new Date();
   const agreedAt = agreedAtOnTransition(status, now);
-  await prisma.trade.update({
-    where: { id: tradeId },
+  await collectionDb(collectionId).trade.update({
+    where: { id: tradeId, collectionId },
     data: {
       status,
       ...(agreedAt !== undefined ? { agreedAt } : {}),
@@ -730,13 +736,13 @@ export async function setTradeStatus(
   // After the write, so a trade that failed to move is never left carrying the new state's
   // snapshot. Each of the three is idempotent, and none of them is reached by a transition that
   // does not call for it.
-  if (status === "shared") await freezeTradeRates(tradeId);
-  if (status === "agreed") await freezeTradeValuations(tradeId);
-  if (isTradeContentEditable(status)) await releaseTradeValuations(tradeId);
+  if (status === "shared") await freezeTradeRates(collectionId, tradeId);
+  if (status === "agreed") await freezeTradeValuations(collectionId, tradeId);
+  if (isTradeContentEditable(status)) await releaseTradeValuations(collectionId, tradeId);
   // Closing is the moment the material becomes inventory (#644). Idempotent like the three above: a
   // trade that already has its purchase keeps the one it has, so nothing about reaching `closed`
   // twice can grow a second parcel.
-  if (status === "closed") await createTradePurchase(tradeId);
+  if (status === "closed") await createTradePurchase(collectionId, tradeId);
 }
 
 /**
@@ -748,12 +754,13 @@ export async function setTradeStatus(
  */
 export async function setTradeShipping(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   shipping: { sentAt?: Date | null; receivedAt?: Date | null }
 ): Promise<void> {
-  await assertTradeOwner(ownerId, tradeId);
-  await prisma.trade.update({
-    where: { id: tradeId },
+  await assertTradeOwner(ownerId, collectionId, tradeId);
+  await collectionDb(collectionId).trade.update({
+    where: { id: tradeId, collectionId },
     data: {
       ...(shipping.sentAt !== undefined ? { sentAt: shipping.sentAt } : {}),
       ...(shipping.receivedAt !== undefined ? { receivedAt: shipping.receivedAt } : {}),
@@ -769,9 +776,13 @@ export async function setTradeShipping(
  * `Restrict`, and rightly: the order's lot prices are the cost basis of the copies this trade sent,
  * so a trade deleted out from under it would leave figures nothing on the screen could explain. The
  * order is deleted first, or the record is kept. */
-export async function deleteTrade(ownerId: string, tradeId: string): Promise<void> {
-  await assertTradeOwner(ownerId, tradeId);
-  const purchase = await prisma.purchase.findUnique({
+export async function deleteTrade(
+  ownerId: string,
+  collectionId: string,
+  tradeId: string
+): Promise<void> {
+  await assertTradeOwner(ownerId, collectionId, tradeId);
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
     where: { tradeId },
     select: { purchaseNo: true },
   });
@@ -780,7 +791,7 @@ export async function deleteTrade(ownerId: string, tradeId: string): Promise<voi
       `Closing this trade created order #${purchase.purchaseNo}, which holds what came in and is priced from what went out. Delete that order first, or keep the record.`
     );
   }
-  await prisma.trade.delete({ where: { id: tradeId } });
+  await collectionDb(collectionId).trade.delete({ where: { id: tradeId, collectionId } });
 }
 
 // ── Sections ─────────────────────────────────────────────────────────────────────────────────────
@@ -821,7 +832,7 @@ async function sectionConditionData(
   if (data.defaultConditionId === undefined) return {};
   const id = data.defaultConditionId?.trim() ?? "";
   if (!id) return { defaultConditionId: null };
-  const condition = await prisma.stampCondition.findFirst({
+  const condition = await collectionDb(collectionId).stampCondition.findFirst({
     where: { id, collectionId, ...COPY_CONDITION_WHERE },
     select: { id: true },
   });
@@ -832,23 +843,24 @@ async function sectionConditionData(
 /** Add a section, appended after the existing ones. */
 export async function createTradeSection(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   data: TradeSectionInput
 ): Promise<TradeSectionData> {
-  const { collectionId, status } = await assertTradeOwner(ownerId, tradeId);
+  const { status } = await assertTradeOwner(ownerId, collectionId, tradeId);
   assertContentEditable(status);
 
   const name = data.name.trim();
   if (!name) throw new Error("A section name is required.");
   const condition = await sectionConditionData(collectionId, data);
 
-  const last = await prisma.tradeSection.findFirst({
+  const last = await collectionDb(collectionId).tradeSection.findFirst({
     where: { tradeId },
     orderBy: { position: "desc" },
     select: { position: true },
   });
 
-  const created = await prisma.tradeSection.create({
+  const created = await collectionDb(collectionId).tradeSection.create({
     data: {
       tradeId,
       name,
@@ -864,18 +876,18 @@ export async function createTradeSection(
 /** Rename a section and/or restate its balance rule. */
 export async function updateTradeSection(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   data: TradeSectionInput
 ): Promise<TradeSectionData> {
-  const { tradeId, status } = await assertSectionOwner(ownerId, sectionId);
+  const { status } = await assertSectionOwner(ownerId, collectionId, sectionId);
   assertContentEditable(status);
 
   const name = data.name.trim();
   if (!name) throw new Error("A section name is required.");
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
   const condition = await sectionConditionData(collectionId, data);
 
-  const updated = await prisma.tradeSection.update({
+  const updated = await collectionDb(collectionId).tradeSection.update({
     where: { id: sectionId },
     data: { name, ...sectionOverrideData(data), ...condition },
     select: SECTION_SELECT,
@@ -893,37 +905,39 @@ export async function updateTradeSection(
  */
 export async function renameTradeSection(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   name: string
 ): Promise<void> {
-  const { status } = await assertSectionOwner(ownerId, sectionId);
+  const { status } = await assertSectionOwner(ownerId, collectionId, sectionId);
   assertContentEditable(status);
   const trimmed = name.trim();
   if (!trimmed) throw new Error("A section name is required.");
-  await prisma.tradeSection.update({ where: { id: sectionId }, data: { name: trimmed } });
+  await collectionDb(collectionId).tradeSection.update({ where: { id: sectionId }, data: { name: trimmed } });
 }
 
 /** Hand-ordered sections, dragged rather than typed. Ids not belonging to the trade are ignored. */
 export async function reorderTradeSections(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   orderedIds: string[]
 ): Promise<void> {
-  const { status } = await assertTradeOwner(ownerId, tradeId);
+  const { status } = await assertTradeOwner(ownerId, collectionId, tradeId);
   assertContentEditable(status);
 
-  const own = await prisma.tradeSection.findMany({
+  const own = await collectionDb(collectionId).tradeSection.findMany({
     where: { tradeId },
     select: { id: true },
   });
   const ownIds = new Set(own.map((s) => s.id));
   const ordered = orderedIds.filter((id) => ownIds.has(id));
 
-  await prisma.$transaction(
-    ordered.map((id, index) =>
-      prisma.tradeSection.update({ where: { id }, data: { position: index } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [index, id] of ordered.entries()) {
+      await tx.tradeSection.update({ where: { id }, data: { position: index } });
+    }
+  });
 }
 
 /**
@@ -933,19 +947,23 @@ export async function reorderTradeSections(
  * reshuffle a trade both sides are reading must never do — and never the last one, because
  * `TradeLine.sectionId` is required and a sectionless trade is a trade nothing can be put into.
  */
-export async function deleteTradeSection(ownerId: string, sectionId: string): Promise<void> {
-  const { tradeId, status } = await assertSectionOwner(ownerId, sectionId);
+export async function deleteTradeSection(
+  ownerId: string,
+  collectionId: string,
+  sectionId: string
+): Promise<void> {
+  const { tradeId, status } = await assertSectionOwner(ownerId, collectionId, sectionId);
   assertContentEditable(status);
 
-  const lineCount = await prisma.tradeLine.count({ where: { sectionId } });
+  const lineCount = await collectionDb(collectionId).tradeLine.count({ where: { sectionId } });
   if (lineCount > 0) {
     throw new Error("Only an empty section can be deleted. Move or remove its lines first.");
   }
 
-  const sectionCount = await prisma.tradeSection.count({ where: { tradeId } });
+  const sectionCount = await collectionDb(collectionId).tradeSection.count({ where: { tradeId } });
   if (sectionCount <= 1) {
     throw new Error("A trade keeps at least one section. Rename this one instead.");
   }
 
-  await prisma.tradeSection.delete({ where: { id: sectionId } });
+  await collectionDb(collectionId).tradeSection.delete({ where: { id: sectionId } });
 }

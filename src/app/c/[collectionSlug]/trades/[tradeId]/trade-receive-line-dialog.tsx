@@ -191,8 +191,8 @@ export function TradeReceiveLineDialog({
     setError(undefined);
     startTransition(async () => {
       const result = line
-        ? await updateTradeReceiveLineAction(line.id, raw)
-        : await addTradeReceiveLineAction(sectionId, raw);
+        ? await updateTradeReceiveLineAction(collectionId, line.id, raw)
+        : await addTradeReceiveLineAction(collectionId, sectionId, raw);
       if (result.status === "success") {
         invalidateTrade(collectionId);
         onClose();

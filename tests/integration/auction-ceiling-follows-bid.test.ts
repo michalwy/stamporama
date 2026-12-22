@@ -90,7 +90,7 @@ describe("auction ceiling follows the bid (#1515)", () => {
   }
 
   async function row(lotId: string) {
-    const lot = (await getAuctionSaleDetail(userId, saleId)).lots.find((l) => l.id === lotId);
+    const lot = (await getAuctionSaleDetail(userId, collectionId, saleId)).lots.find((l) => l.id === lotId);
     assert.ok(lot);
     return lot;
   }
@@ -100,20 +100,20 @@ describe("auction ceiling follows the bid (#1515)", () => {
     assert.equal((await row(lotId)).ceiling, null);
 
     // 50 + 10% + 2 = 57 all-in is the ceiling, and nothing is stored for it.
-    await setAuctionLotMyBid(userId, lotId, "50.00");
+    await setAuctionLotMyBid(userId, collectionId, lotId, "50.00");
     let lot = await row(lotId);
     assert.equal(lot.maxBid, null);
     assert.equal(lot.ceilingSetApart, false);
     assert.equal(lot.ceiling, "57.00");
     assert.equal(lot.myBidOverCeiling, false);
 
-    await setAuctionLotMyBid(userId, lotId, "60.00");
+    await setAuctionLotMyBid(userId, collectionId, lotId, "60.00");
     lot = await row(lotId);
     assert.equal(lot.ceiling, "68.00");
     assert.equal(lot.ceilingSetApart, false);
 
     // Outbid, the price is past the ceiling too: one fact, so the row says both.
-    await setAuctionLotBid(userId, lotId, "61.00");
+    await setAuctionLotBid(userId, collectionId, lotId, "61.00");
     lot = await row(lotId);
     assert.equal(lot.standing, "outbid");
     assert.equal(lot.overCeiling, true);
@@ -121,18 +121,18 @@ describe("auction ceiling follows the bid (#1515)", () => {
 
   it("keeps a ceiling set apart where it is when the bid changes, until it is cleared", async () => {
     const lotId = await newLot({ myBid: "50.00" });
-    await setAuctionLotMaxBid(userId, lotId, "70.00");
+    await setAuctionLotMaxBid(userId, collectionId, lotId, "70.00");
     let lot = await row(lotId);
     assert.equal(lot.ceilingSetApart, true);
     assert.equal(lot.ceiling, "70.00");
 
     // 80 costs 90 all-in, past the 70 set apart: the ceiling holds and the bid goes amber.
-    await setAuctionLotMyBid(userId, lotId, "80.00");
+    await setAuctionLotMyBid(userId, collectionId, lotId, "80.00");
     lot = await row(lotId);
     assert.equal(lot.ceiling, "70.00");
     assert.equal(lot.myBidOverCeiling, true);
 
-    await setAuctionLotMaxBid(userId, lotId, null);
+    await setAuctionLotMaxBid(userId, collectionId, lotId, null);
     lot = await row(lotId);
     assert.equal(lot.ceilingSetApart, false);
     assert.equal(lot.ceiling, "90.00");
@@ -142,7 +142,7 @@ describe("auction ceiling follows the bid (#1515)", () => {
   it("writes the bid and clears a separate ceiling in one go for Bid this, and undoes both", async () => {
     const lotId = await newLot({ myBid: "40.00", maxBid: "120.00" });
 
-    await setAuctionLotMyBidAndCeiling(userId, lotId, { myBid: "63.63", maxBid: null });
+    await setAuctionLotMyBidAndCeiling(userId, collectionId, lotId, { myBid: "63.63", maxBid: null });
     let lot = await row(lotId);
     assert.equal(lot.myBid, "63.63");
     assert.equal(lot.ceilingSetApart, false);
@@ -150,7 +150,7 @@ describe("auction ceiling follows the bid (#1515)", () => {
     assert.equal(lot.ceiling, "71.99");
 
     // The undo puts back exactly what was there, the separate ceiling included.
-    await setAuctionLotMyBidAndCeiling(userId, lotId, { myBid: "40.00", maxBid: "120.00" });
+    await setAuctionLotMyBidAndCeiling(userId, collectionId, lotId, { myBid: "40.00", maxBid: "120.00" });
     lot = await row(lotId);
     assert.equal(lot.myBid, "40.00");
     assert.equal(lot.maxBid, "120.00");
@@ -170,7 +170,7 @@ describe("auction ceiling follows the bid (#1515)", () => {
     assert.equal(after.uncappedCount, before.uncappedCount);
 
     // Outbid, it is past both its bid and its ceiling, and drops out of both (#600).
-    await setAuctionLotBid(userId, lotId, "150.00");
+    await setAuctionLotBid(userId, collectionId, lotId, "150.00");
     const outbid = await auctionLotExposure(userId, collectionId, {});
     assert.equal(outbid.outpricedCount, after.outpricedCount + 1);
     assert.equal(committed(outbid).toFixed(2), committed(before).toFixed(2));

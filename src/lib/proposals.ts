@@ -1192,27 +1192,27 @@ export async function getProposalSaleOptions(
     .map((lot) => lot.id);
   // What each row shows of its lot (#2336): its stamps and photo, and the open lots' price tables —
   // the Catalogue and Cost the agreed price is read against.
-  const [sets, contents, prepared] = await Promise.all([
+  const [sets, contents, prepared, sales, salePlatform] = await Promise.all([
     setsToSell(collectionId, ids),
     readOfferPickerContents(collectionId, ids),
     readPrepareOffers(ownerId, collectionId, openIds, OPEN_OFFER_STATES),
+    collectionDb(collectionId).sale.findMany({
+      where: { collectionId, buyerId: proposal.contactId, status: { in: [...UNSENT_SALE_STATUSES] } },
+      orderBy: [{ soldAt: "desc" }, { saleNo: "desc" }],
+      select: {
+        id: true,
+        saleNo: true,
+        soldAt: true,
+        status: true,
+        currency: true,
+        platform: { select: { name: true } },
+        _count: { select: { lines: true } },
+      },
+    }),
+    newSalePlatform(collectionId, postId),
   ]);
   const prepareById = new Map(prepared.map((row) => [row.id, row]));
   const figures = totalLots(proposal.lots);
-  const sales = await collectionDb(collectionId).sale.findMany({
-    where: { collectionId, buyerId: proposal.contactId, status: { in: [...UNSENT_SALE_STATUSES] } },
-    orderBy: [{ soldAt: "desc" }, { saleNo: "desc" }],
-    select: {
-      id: true,
-      saleNo: true,
-      soldAt: true,
-      status: true,
-      currency: true,
-      platform: { select: { name: true } },
-      _count: { select: { lines: true } },
-    },
-  });
-  const salePlatform = await newSalePlatform(collectionId, postId);
   return {
     lots: proposal.lots.map((lot, i) => {
       const f = figures[i]!;

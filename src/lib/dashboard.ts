@@ -343,7 +343,7 @@ const tradeShippingGroups: DashboardProvider = ({ ownerId, collectionId }) =>
       const listed = sortByStageAge(stage, trades).slice(0, DASHBOARD_ROW_LIMIT);
       const items = await Promise.all(
         listed.map(async (trade) => {
-          const balance = await readTradeBalance(ownerId, trade.id);
+          const balance = await readTradeBalance(ownerId, collectionId, trade.id);
           return tradeShippingItem(
             stage,
             trade,

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { assertSectionOwner, assertTradeOwner, assertContentEditable } from "./trade-access";
 // The pool is the picker's eligibility, and "already promised" is read once, in the module that
@@ -77,7 +77,7 @@ async function giveCandidatePool(
 
   const [committed, blocks] = await Promise.all([
     committedItemIds(collectionId, tradeId),
-    prisma.tradeCopyBlock.findMany({ where: { tradeId }, select: { itemId: true } }),
+    collectionDb(collectionId).tradeCopyBlock.findMany({ where: { tradeId }, select: { itemId: true } }),
   ]);
   const eligible = await filterItemIds(ownerId, collectionId, {
     stampIds,
@@ -91,8 +91,8 @@ async function giveCandidatePool(
   });
   if (eligible.length === 0) return [];
 
-  const rows = await prisma.item.findMany({
-    where: { id: { in: eligible } },
+  const rows = await collectionDb(collectionId).item.findMany({
+    where: { id: { in: eligible }, collectionId },
     select: CANDIDATE_SELECT,
   });
   // Narrowed to the requirements' conditions above, so never a piece, which has none (#2383).
@@ -117,10 +117,11 @@ async function giveCandidatePool(
  */
 export async function resolveTradeGiveRequirements(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   requirements: readonly GiveRequirement[]
 ): Promise<GiveResolution[]> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
+  await assertTradeOwner(ownerId, collectionId, tradeId);
   if (requirements.length === 0) return [];
   await assertRequirementMembers(collectionId, requirements);
   const pool = await giveCandidatePool(ownerId, collectionId, tradeId, requirements);
@@ -137,8 +138,10 @@ async function assertRequirementMembers(
   const stampIds = [...new Set(requirements.map((r) => r.stampId))];
   const conditionIds = [...new Set(requirements.map((r) => r.conditionId))];
   const [stamps, conditions] = await Promise.all([
-    prisma.stamp.count({ where: { collectionId, id: { in: stampIds } } }),
-    prisma.stampCondition.count({ where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE } }),
+    collectionDb(collectionId).stamp.count({ where: { collectionId, id: { in: stampIds } } }),
+    collectionDb(collectionId).stampCondition.count({
+      where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE },
+    }),
   ]);
   if (stamps !== stampIds.length) throw new Error("Pick a stamp for this line.");
   if (conditions !== conditionIds.length) throw new Error("A condition is required.");
@@ -164,7 +167,7 @@ async function labelRequirements(
   collectionId: string,
   resolutions: readonly GiveResolution[]
 ): Promise<GiveRequirementOutcome[]> {
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(collectionId).stamp.findMany({
     where: { collectionId, id: { in: [...new Set(resolutions.map((r) => r.requirement.stampId))] } },
     select: { id: true, name: true, catalogNumbers: { select: { number: true } } },
   });
@@ -185,20 +188,20 @@ async function labelRequirements(
  */
 export async function addTradeGiveLinesForRequirements(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   requirements: readonly GiveRequirement[]
 ): Promise<GiveRequirementReport> {
-  const { tradeId, status } = await assertSectionOwner(ownerId, sectionId);
+  const { tradeId, status } = await assertSectionOwner(ownerId, collectionId, sectionId);
   assertContentEditable(status);
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
 
-  const resolutions = await resolveTradeGiveRequirements(ownerId, tradeId, requirements);
+  const resolutions = await resolveTradeGiveRequirements(ownerId, collectionId, tradeId, requirements);
   const itemIds = resolutions.flatMap((r) => r.itemIds);
   if (itemIds.length === 0) {
     return { added: 0, refused: [], outcomes: await labelRequirements(collectionId, resolutions) };
   }
 
-  const { added, refused } = await addTradeGiveLines(ownerId, sectionId, itemIds);
+  const { added, refused } = await addTradeGiveLines(ownerId, collectionId, sectionId, itemIds);
   const lost = new Set(refused.map((r) => r.itemId));
   const settled = resolutions.map((resolution) => {
     const kept = resolution.itemIds.filter((id) => !lost.has(id));
@@ -217,12 +220,13 @@ export async function addTradeGiveLinesForRequirements(
  *  promised in one act. */
 export async function addTradeGiveLinesFromRequirement(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   input: GiveRequirementInput
 ): Promise<GiveRequirementReport> {
-  const { tradeId } = await assertSectionOwner(ownerId, sectionId);
-  const requirements = await expandGiveRequirement(ownerId, tradeId, input);
-  return addTradeGiveLinesForRequirements(ownerId, sectionId, requirements);
+  const { tradeId } = await assertSectionOwner(ownerId, collectionId, sectionId);
+  const requirements = await expandGiveRequirement(ownerId, collectionId, tradeId, input);
+  return addTradeGiveLinesForRequirements(ownerId, collectionId, sectionId, requirements);
 }
 
 /** One requirement as the screen states it — a stamp **or a whole checklist**, the receive side's
@@ -238,10 +242,11 @@ export interface GiveRequirementInput extends Omit<GiveRequirement, "stampId"> {
  *  on both sides of the trade and is never stored as a line. */
 export async function expandGiveRequirement(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   input: GiveRequirementInput
 ): Promise<GiveRequirement[]> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
+  await assertTradeOwner(ownerId, collectionId, tradeId);
   const stampIds = await resolveTradeLineStamps(collectionId, input);
   return stampIds.map((stampId) => ({
     stampId,

@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertContentEditable, assertTradeOwner } from "./trade-access";
 import {
   COPY_VALUATION_SELECT,
@@ -307,8 +307,8 @@ async function fetchRates(
   return rows;
 }
 
-async function readFrozenRates(tradeId: string): Promise<TradeRateRead[]> {
-  const rows = await prisma.tradeFxRate.findMany({
+async function readFrozenRates(collectionId: string, tradeId: string): Promise<TradeRateRead[]> {
+  const rows = await collectionDb(collectionId).tradeFxRate.findMany({
     where: { tradeId },
     select: { fromCurrency: true, toCurrency: true, rate: true, fetchedAt: true },
     orderBy: [{ fromCurrency: "asc" }, { toCurrency: "asc" }],
@@ -386,10 +386,13 @@ function currenciesIn(figures: CatalogFigures, baseCurrency: string, tradeCurren
 }
 
 /** Catalog name ids → the names they read by, for the freeze and for the screen. */
-async function readCatalogNames(ids: Iterable<string | null>): Promise<Map<string, string>> {
+async function readCatalogNames(
+  collectionId: string,
+  ids: Iterable<string | null>
+): Promise<Map<string, string>> {
   const wanted = [...new Set([...ids].filter((id): id is string => !!id))];
   if (wanted.length === 0) return new Map();
-  const rows = await prisma.catalogName.findMany({
+  const rows = await collectionDb(collectionId).catalogName.findMany({
     where: { id: { in: wanted } },
     select: { id: true, name: true },
   });
@@ -398,6 +401,7 @@ async function readCatalogNames(ids: Iterable<string | null>): Promise<Map<strin
 
 /** The trade's lines with both figures resolved live, from the catalogs as they stand now. */
 async function valueLinesLive(
+  collectionId: string,
   rows: LineRow[],
   figures: CatalogFigures,
   agreedVendorId: string | null,
@@ -407,7 +411,7 @@ async function valueLinesLive(
   rates: TradeRates
 ): Promise<TradeLineValueRead[]> {
   const { own, agreed } = figures;
-  const names = await readCatalogNames([
+  const names = await readCatalogNames(collectionId, [
     ...[...own.values()].map((v) => v.catalogNameId),
     ...[...agreed.values()].map((v) => v.catalogNameId),
   ]);
@@ -510,9 +514,9 @@ function valueLinesFrozen(rows: LineRow[], label: (row: LineRow) => string): Tra
 }
 
 /** Everything one read needs about a trade, loaded once. */
-async function loadTradeForBalance(tradeId: string) {
-  return prisma.trade.findUnique({
-    where: { id: tradeId },
+async function loadTradeForBalance(collectionId: string, tradeId: string) {
+  return collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
     select: {
       id: true,
       collectionId: true,
@@ -542,6 +546,35 @@ async function loadTradeForBalance(tradeId: string) {
 }
 
 type TradeForBalance = NonNullable<Awaited<ReturnType<typeof loadTradeForBalance>>>;
+
+/** What a trade's lines are priced against and named by. The collection's own, whatever the trade. */
+interface LineTerms {
+  baseCurrency: string;
+  label: ReturnType<typeof makeTradeLineLabeller>;
+}
+
+async function loadLineTerms(collectionId: string): Promise<LineTerms> {
+  const [baseCurrency, areas, issuePrefixes] = await Promise.all([
+    getCollectionBaseCurrency(collectionId),
+    // Named the way every other stamp surface names them, so a refusal and the row it is about
+    // print the same catalogue number the same way.
+    readCollectionAreas(collectionId),
+    loadIssuePrefixMap(collectionId),
+  ]);
+  return { baseCurrency, label: makeTradeLineLabeller(areas, issuePrefixes) };
+}
+
+/** Everything `valueTrade` takes, read side by side, since neither half waits for the other. */
+async function loadForValuing(
+  collectionId: string,
+  tradeId: string
+): Promise<{ trade: TradeForBalance; terms: LineTerms } | null> {
+  const [trade, terms] = await Promise.all([
+    loadTradeForBalance(collectionId, tradeId),
+    loadLineTerms(collectionId),
+  ]);
+  return trade ? { trade, terms } : null;
+}
 
 function tradeRule(trade: TradeForBalance): TradeBalanceRule {
   return {
@@ -575,20 +608,16 @@ function section2override(section: TradeForBalance["sections"][number]) {
 
 /** The figures for one trade, in whichever regime its status puts it. Shared by the read, the gate
  *  and the freeze, so no two of them can come to disagree about what a line is worth. */
-async function valueTrade(trade: TradeForBalance): Promise<{
+async function valueTrade(
+  trade: TradeForBalance,
+  { baseCurrency, label }: LineTerms
+): Promise<{
   lines: TradeLineValueRead[];
   rates: TradeRates;
   baseCurrency: string;
   frozen: boolean;
 }> {
-  const [baseCurrency, areas, issuePrefixes] = await Promise.all([
-    getCollectionBaseCurrency(trade.collectionId),
-    // Named the way every other stamp surface names them, so a refusal and the row it is about
-    // print the same catalogue number the same way.
-    readCollectionAreas(trade.collectionId),
-    loadIssuePrefixMap(trade.collectionId),
-  ]);
-  const label = makeTradeLineLabeller(areas, issuePrefixes);
+  const { collectionId } = trade;
   const status = trade.status as TradeStatus;
   const editable = isTradeContentEditable(status);
   const hasSnapshot = trade.lines.some((l) => l.valuations.length > 0);
@@ -599,7 +628,7 @@ async function valueTrade(trade: TradeForBalance): Promise<{
   if (!editable && hasSnapshot) {
     return {
       lines: valueLinesFrozen(trade.lines, label),
-      rates: makeTradeRates(true, await readFrozenRates(trade.id)),
+      rates: makeTradeRates(true, await readFrozenRates(collectionId, trade.id)),
       baseCurrency,
       frozen: true,
     };
@@ -608,7 +637,7 @@ async function valueTrade(trade: TradeForBalance): Promise<{
   // The catalogues are read **once** and the rates derived from what they printed — which currencies
   // a trade needs is a question only the figures can answer, and valuing everything twice to ask it
   // would double the cost of the screen's heaviest read.
-  const figures = await computeCatalogFigures(trade.collectionId, trade.lines, trade.catalogVendorId);
+  const figures = await computeCatalogFigures(collectionId, trade.lines, trade.catalogVendorId);
 
   // From the first share the trade reads its own rates and never a live one; before it, the
   // collection's ordinary cache, exactly as every other valuation in the app.
@@ -617,7 +646,7 @@ async function valueTrade(trade: TradeForBalance): Promise<{
       ? makeTradeRates(
           false,
           await fetchRates(
-            trade.collectionId,
+            collectionId,
             ratePairsFor(
               currenciesIn(figures, baseCurrency, trade.currency),
               baseCurrency,
@@ -625,10 +654,11 @@ async function valueTrade(trade: TradeForBalance): Promise<{
             )
           )
         )
-      : makeTradeRates(true, await readFrozenRates(trade.id));
+      : makeTradeRates(true, await readFrozenRates(collectionId, trade.id));
 
   return {
     lines: await valueLinesLive(
+      collectionId,
       trade.lines,
       figures,
       trade.catalogVendorId,
@@ -653,13 +683,17 @@ async function valueTrade(trade: TradeForBalance): Promise<{
  */
 export async function readTradeBalance(
   ownerId: string,
+  collectionId: string,
   tradeId: string
 ): Promise<TradeBalanceRead | null> {
-  await assertTradeOwner(ownerId, tradeId);
-  const trade = await loadTradeForBalance(tradeId);
-  if (!trade) return null;
+  const [, loaded] = await Promise.all([
+    assertTradeOwner(ownerId, collectionId, tradeId),
+    loadForValuing(collectionId, tradeId),
+  ]);
+  if (!loaded) return null;
 
-  const { lines, rates, baseCurrency, frozen } = await valueTrade(trade);
+  const { trade } = loaded;
+  const { lines, rates, baseCurrency, frozen } = await valueTrade(trade, loaded.terms);
   const base = tradeRule(trade);
   const byLineSection = new Map<string, TradeLineValueRead[]>();
   for (const line of lines) {
@@ -696,7 +730,7 @@ export async function readTradeBalance(
 
   return {
     tradeId: trade.id,
-    collectionId: trade.collectionId,
+    collectionId,
     status,
     baseCurrency,
     tradeCurrency: trade.currency,
@@ -731,10 +765,14 @@ function sideTotals(lines: readonly TradeLineValueRead[], side: "give" | "receiv
  * must not slip through into `agreed` on the strength of a check that passed a week ago. Cheap
  * enough to mean it — the figures are computed for the screen on every read anyway.
  */
-export async function readTradeGateBlockers(tradeId: string): Promise<TradeGateBlocker[]> {
-  const trade = await loadTradeForBalance(tradeId);
-  if (!trade) return [];
-  const { lines } = await valueTrade(trade);
+export async function readTradeGateBlockers(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeGateBlocker[]> {
+  const loaded = await loadForValuing(collectionId, tradeId);
+  if (!loaded) return [];
+  const { trade } = loaded;
+  const { lines } = await valueTrade(trade, loaded.terms);
   return tradeGateBlockers(lines, valueBalancedSectionIds(trade), trade.catalogVendorId !== null);
 }
 
@@ -748,12 +786,12 @@ export async function readTradeGateBlockers(tradeId: string): Promise<TradeGateB
  * in) are fetched. A refresh is the deliberate act (`refreshTradeRates`), not a side effect of
  * adding a line.
  */
-export async function freezeTradeRates(tradeId: string): Promise<void> {
-  const trade = await loadTradeForBalance(tradeId);
+export async function freezeTradeRates(collectionId: string, tradeId: string): Promise<void> {
+  const trade = await loadTradeForBalance(collectionId, tradeId);
   if (!trade) return;
-  const baseCurrency = await getCollectionBaseCurrency(trade.collectionId);
+  const baseCurrency = await getCollectionBaseCurrency(collectionId);
   const figures = await computeCatalogFigures(
-    trade.collectionId,
+    collectionId,
     trade.lines,
     trade.catalogVendorId
   );
@@ -763,13 +801,13 @@ export async function freezeTradeRates(tradeId: string): Promise<void> {
     trade.currency
   );
   const existing = new Set(
-    (await readFrozenRates(tradeId)).map((r) => `${r.fromCurrency}>${r.toCurrency}`)
+    (await readFrozenRates(collectionId, tradeId)).map((r) => `${r.fromCurrency}>${r.toCurrency}`)
   );
   const missing = wanted.filter((p) => !existing.has(`${p.from}>${p.to}`));
   if (missing.length === 0) return;
-  const fetched = await fetchRates(trade.collectionId, missing);
+  const fetched = await fetchRates(collectionId, missing);
   if (fetched.length === 0) return;
-  await prisma.tradeFxRate.createMany({
+  await collectionDb(collectionId).tradeFxRate.createMany({
     data: fetched.map((r) => ({
       tradeId,
       fromCurrency: r.fromCurrency,
@@ -788,8 +826,12 @@ export async function freezeTradeRates(tradeId: string): Promise<void> {
  * `agreed` is where refreshing would silently restate a total the partner has a printout of, which
  * is refused **by name** rather than ignored.
  */
-export async function refreshTradeRates(ownerId: string, tradeId: string): Promise<void> {
-  const { status } = await assertTradeOwner(ownerId, tradeId);
+export async function refreshTradeRates(
+  ownerId: string,
+  collectionId: string,
+  tradeId: string
+): Promise<void> {
+  const { status } = await assertTradeOwner(ownerId, collectionId, tradeId);
   if (status !== "shared") {
     throw new Error(
       status === "preparing"
@@ -797,8 +839,8 @@ export async function refreshTradeRates(ownerId: string, tradeId: string): Promi
         : `A ${TRADE_STATUS_LABEL[status].toLowerCase()} trade's rates are frozen: both sides agreed under them.`
     );
   }
-  await prisma.tradeFxRate.deleteMany({ where: { tradeId } });
-  await freezeTradeRates(tradeId);
+  await collectionDb(collectionId).tradeFxRate.deleteMany({ where: { tradeId } });
+  await freezeTradeRates(collectionId, tradeId);
 }
 
 /**
@@ -809,10 +851,11 @@ export async function refreshTradeRates(ownerId: string, tradeId: string): Promi
  * editions, currencies and the rates they were converted through all go down together, because a
  * figure with no book and no rate behind it is a number nobody can check.
  */
-export async function freezeTradeValuations(tradeId: string): Promise<void> {
-  const trade = await loadTradeForBalance(tradeId);
-  if (!trade) return;
-  const { lines, rates, baseCurrency } = await valueTrade(trade);
+export async function freezeTradeValuations(collectionId: string, tradeId: string): Promise<void> {
+  const loaded = await loadForValuing(collectionId, tradeId);
+  if (!loaded) return;
+  const { trade, terms } = loaded;
+  const { lines, rates, baseCurrency } = await valueTrade(trade, terms);
   const rateOf = (from: string | null, to: string) =>
     from && from !== to
       ? (rates.rows.find((r) => r.fromCurrency === from && r.toCurrency === to)?.rate ?? null)
@@ -847,12 +890,10 @@ export async function freezeTradeValuations(tradeId: string): Promise<void> {
     })
   );
 
-  await prisma.$transaction([
-    prisma.tradeLineValuation.deleteMany({ where: { line: { tradeId } } }),
-    ...(data.length > 0
-      ? [prisma.tradeLineValuation.createMany({ data, skipDuplicates: true })]
-      : []),
-  ]);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.tradeLineValuation.deleteMany({ where: { line: { tradeId } } });
+    if (data.length > 0) await tx.tradeLineValuation.createMany({ data, skipDuplicates: true });
+  });
 }
 
 /**
@@ -862,8 +903,8 @@ export async function freezeTradeValuations(tradeId: string): Promise<void> {
  * every edit made after it, and a line added tomorrow would sit beside figures from last week
  * wearing the same label. Re-agreeing writes a fresh one.
  */
-export async function releaseTradeValuations(tradeId: string): Promise<void> {
-  await prisma.tradeLineValuation.deleteMany({ where: { line: { tradeId } } });
+export async function releaseTradeValuations(collectionId: string, tradeId: string): Promise<void> {
+  await collectionDb(collectionId).tradeLineValuation.deleteMany({ where: { line: { tradeId } } });
 }
 
 // ── Writing a line's own figure ──────────────────────────────────────────────────────────────────
@@ -889,17 +930,13 @@ export interface TradeLineValueInput {
  */
 export async function setTradeLineValue(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   input: TradeLineValueInput
 ): Promise<void> {
-  const line = await prisma.tradeLine.findUnique({
-    where: { id: lineId },
-    select: {
-      tradeId: true,
-      trade: {
-        select: { status: true, collectionId: true, collection: { select: { ownerId: true } } },
-      },
-    },
+  const line = await collectionDb(collectionId).tradeLine.findUnique({
+    where: { id: lineId, trade: { collectionId } },
+    select: { trade: { select: { status: true, collection: { select: { ownerId: true } } } } },
   });
   if (!line || line.trade.collection.ownerId !== ownerId) {
     throw new Error("Trade line not found or access denied.");
@@ -920,8 +957,8 @@ export async function setTradeLineValue(
   if (input.catalogVendorId !== undefined) {
     const id = input.catalogVendorId?.trim() || null;
     if (id) {
-      const found = await prisma.catalogVendor.findFirst({
-        where: { id, collectionId: line.trade.collectionId },
+      const found = await collectionDb(collectionId).catalogVendor.findFirst({
+        where: { id, collectionId },
         select: { id: true },
       });
       if (!found) throw new Error("That catalog publisher is not in this collection.");
@@ -931,7 +968,7 @@ export async function setTradeLineValue(
     }
   }
   if (Object.keys(data).length === 0) return;
-  await prisma.tradeLine.update({ where: { id: lineId }, data });
+  await collectionDb(collectionId).tradeLine.update({ where: { id: lineId }, data });
 }
 
 function round2(value: number): number {

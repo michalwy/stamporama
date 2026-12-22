@@ -476,7 +476,7 @@ describe("the checklist and trade operations (#712)", () => {
       // carries the address the partner opens the list at. A fixture with no link would pass the
       // projection test trivially, so one is minted here and the whole response is searched for it.
       const draft = await post<AgentTrade>(token, "/trades", { partner: "Anna Nováková" });
-      const { token: shareToken } = await createTradeShareToken(userId, draft.tradeId, {
+      const { token: shareToken } = await createTradeShareToken(userId, collectionId, draft.tradeId, {
         showValues: true,
         expiresAt: null,
       });

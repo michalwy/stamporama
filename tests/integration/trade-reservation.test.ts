@@ -138,14 +138,14 @@ async function tradePromising(itemIds: string[]): Promise<{ tradeId: string; sec
     ownValueWarnPct: 25,
   });
   const sectionId = trade.sections[0].id;
-  const { refused } = await addTradeGiveLines(f.userId, sectionId, itemIds);
+  const { refused } = await addTradeGiveLines(f.userId, f.collectionId, sectionId, itemIds);
   assert.deepEqual(refused, [], "the fixture's copies should all be promisable");
   return { tradeId: trade.id, sectionId };
 }
 
 async function agree(tradeId: string): Promise<void> {
-  await setTradeStatus(f.userId, tradeId, "shared");
-  await setTradeStatus(f.userId, tradeId, "agreed");
+  await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+  await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
 }
 
 /** An offer over `itemIds`, in `preparing` and priced so it can be advanced. */
@@ -218,7 +218,7 @@ describe("reserving committed copies (#639)", () => {
   it("lets a copy promised in a trade that is only being negotiated go live", async () => {
     const itemId = await copy();
     const { tradeId } = await tradePromising([itemId]);
-    await setTradeStatus(f.userId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
 
     const offerId = await offerOver([itemId]);
     await activate(offerId);
@@ -284,7 +284,7 @@ describe("reserving committed copies (#639)", () => {
     const offerId = await offerOver([itemId]);
     await assert.rejects(() => activate(offerId), /promised in an agreed trade/);
 
-    await setTradeStatus(f.userId, tradeId, "cancelled");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "cancelled");
     await setOfferState(f.userId, f.collectionId, offerId, "active");
     assert.equal(await stateOf(offerId), "active");
   });
@@ -303,7 +303,7 @@ describe("gating a trade on live listings (#639)", () => {
 
     const { tradeId } = await tradePromising([itemId]);
     // Sharing is showing someone what you have, not committing it — so it is not gated.
-    await setTradeStatus(f.userId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
     assert.equal(await statusOf(tradeId), "shared");
 
     const offerNo = (await prisma.offer.findUnique({
@@ -311,7 +311,7 @@ describe("gating a trade on live listings (#639)", () => {
       select: { offerNo: true },
     }))!.offerNo;
     await assert.rejects(
-      () => setTradeStatus(f.userId, tradeId, "agreed"),
+      () => setTradeStatus(f.userId, f.collectionId, tradeId, "agreed"),
       (err: Error) => {
         assert.match(err.message, /live on a marketplace/);
         assert.match(err.message, new RegExp(`#${offerNo} .* on Delcampe`));
@@ -338,8 +338,8 @@ describe("gating a trade on live listings (#639)", () => {
     await setOfferState(f.userId, f.collectionId, offerId, "ready");
     await setOfferState(f.userId, f.collectionId, offerId, "pending");
     const { tradeId } = await tradePromising([itemId]);
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await assert.rejects(() => setTradeStatus(f.userId, tradeId, "agreed"), /live on a marketplace/);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await assert.rejects(() => setTradeStatus(f.userId, f.collectionId, tradeId, "agreed"), /live on a marketplace/);
     assert.equal(await statusOf(tradeId), "shared");
   });
 
@@ -348,11 +348,11 @@ describe("gating a trade on live listings (#639)", () => {
     const offerId = await offerOver([itemId]);
     await activate(offerId);
     const { tradeId } = await tradePromising([itemId]);
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await assert.rejects(() => setTradeStatus(f.userId, tradeId, "agreed"), /live on a marketplace/);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await assert.rejects(() => setTradeStatus(f.userId, f.collectionId, tradeId, "agreed"), /live on a marketplace/);
 
     await setOfferState(f.userId, f.collectionId, offerId, "paused");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     assert.equal(await statusOf(tradeId), "agreed");
   });
 
@@ -362,7 +362,7 @@ describe("gating a trade on live listings (#639)", () => {
     await activate(offerId);
     const { tradeId } = await tradePromising([itemId]);
 
-    const reservation = await readTradeReservation(tradeId);
+    const reservation = await readTradeReservation(f.collectionId, tradeId);
     assert.equal(reservation.listed.length, 1);
     assert.equal(reservation.listed[0].offer.platformName, "Delcampe");
     assert.match(reservation.messages.listed ?? "", /live on a marketplace/);
@@ -380,7 +380,7 @@ describe("a promise resting on a copy that has left (#639)", () => {
     const { tradeId } = await tradePromising([itemId]);
     await disposeItem(f.userId, f.collectionId, itemId, { reason: "lost", note: null });
 
-    const reservation = await readTradeReservation(tradeId);
+    const reservation = await readTradeReservation(f.collectionId, tradeId);
     assert.deepEqual(
       reservation.departed.map((d) => d.reason),
       ["disposed"]
@@ -388,8 +388,8 @@ describe("a promise resting on a copy that has left (#639)", () => {
     assert.match(reservation.messages.departed[0], /no longer held/);
 
     // A warning and nothing more: the trade still moves. What resolves it is a withdrawal (#642).
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     assert.equal(await statusOf(tradeId), "agreed");
   });
 
@@ -417,7 +417,7 @@ describe("a promise resting on a copy that has left (#639)", () => {
     });
     await prisma.saleLineItem.create({ data: { saleLineId: line.id, itemId } });
 
-    const reservation = await readTradeReservation(tradeId);
+    const reservation = await readTradeReservation(f.collectionId, tradeId);
     assert.deepEqual(
       reservation.departed.map((d) => d.reason),
       ["sold"]
@@ -429,9 +429,9 @@ describe("a promise resting on a copy that has left (#639)", () => {
     const itemId = await copy();
     const { tradeId } = await tradePromising([itemId]);
     await disposeItem(f.userId, f.collectionId, itemId, { reason: "lost", note: null });
-    await setTradeStatus(f.userId, tradeId, "cancelled");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "cancelled");
 
-    const reservation = await readTradeReservation(tradeId);
+    const reservation = await readTradeReservation(f.collectionId, tradeId);
     assert.deepEqual(reservation.departed, []);
     assert.deepEqual(reservation.messages.departed, []);
   });

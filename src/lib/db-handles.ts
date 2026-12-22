@@ -79,6 +79,8 @@ function handleFor<Handle>(setting: Setting, value: string): Handle {
       {
         get(_target, operation) {
           if (typeof operation !== "string") return undefined;
+          // The model's columns by name, for comparing one with another in a `where`. Nothing is read.
+          if (operation === "fields") return (prisma as unknown as Delegates)[name]!.fields;
           return (...args: unknown[]) => run((tx) => (tx as unknown as Delegates)[name]![operation]!(...args));
         },
       }
@@ -156,7 +158,7 @@ export function personDb(userId: string): PersonDb {
 
 /** The policies called `credential`. The other links and the tokens still wait. */
 export type CredentialDb = WayThrough<
-  "offerSpecificationShareToken" | "proposalShareToken" | "saleShareToken" | "shareLink"
+  "offerSpecificationShareToken" | "proposalShareToken" | "saleShareToken" | "shareLink" | "tradeShareToken"
 >;
 
 /** Reads the one row whose stored hash is `hash`. Knowing the secret is the permission; the row says

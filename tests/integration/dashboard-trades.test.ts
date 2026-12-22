@@ -47,8 +47,8 @@ async function cleanup(userId: string) {
 
 async function agreedTrade(f: Fixtures): Promise<string> {
   const { id } = await createTrade(f.userId, f.collectionId, { partnerId: f.partnerId, currency: "EUR" });
-  await setTradeStatus(f.userId, id, "shared");
-  await setTradeStatus(f.userId, id, "agreed");
+  await setTradeStatus(f.userId, f.collectionId, id, "shared");
+  await setTradeStatus(f.userId, f.collectionId, id, "agreed");
   return id;
 }
 
@@ -67,22 +67,22 @@ describe("Trade.agreedAt (#1813)", () => {
     const id = await agreedTrade(f);
     assert.ok(await agreedAtOf(id));
 
-    await setTradeStatus(f.userId, id, "shared");
+    await setTradeStatus(f.userId, f.collectionId, id, "shared");
     assert.equal(await agreedAtOf(id), null);
 
-    await setTradeStatus(f.userId, id, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, id, "agreed");
     const agreedAt = await agreedAtOf(id);
     assert.ok(agreedAt);
 
-    await setTradeShipping(f.userId, id, { sentAt: new Date(), receivedAt: new Date() });
-    await setTradeStatus(f.userId, id, "closed");
+    await setTradeShipping(f.userId, f.collectionId, id, { sentAt: new Date(), receivedAt: new Date() });
+    await setTradeStatus(f.userId, f.collectionId, id, "closed");
     assert.deepEqual(await agreedAtOf(id), agreedAt);
   });
 
   it("is never stamped on a trade that was not agreed", async () => {
     const { id } = await createTrade(f.userId, f.collectionId, { partnerId: f.partnerId, currency: "EUR" });
-    await setTradeStatus(f.userId, id, "shared");
-    await setTradeStatus(f.userId, id, "cancelled");
+    await setTradeStatus(f.userId, f.collectionId, id, "shared");
+    await setTradeStatus(f.userId, f.collectionId, id, "cancelled");
     assert.equal(await agreedAtOf(id), null);
   });
 });
@@ -102,13 +102,13 @@ describe("the dashboard's Trades section (#1813)", () => {
     // The partner's parcel came first: the collector still owes theirs.
     ids.receivedFirst = await agreedTrade(f);
     await prisma.trade.update({ where: { id: ids.receivedFirst }, data: { agreedAt: new Date("2026-10-05") } });
-    await setTradeShipping(f.userId, ids.receivedFirst, { receivedAt: new Date("2026-10-06") });
+    await setTradeShipping(f.userId, f.collectionId, ids.receivedFirst, { receivedAt: new Date("2026-10-06") });
     // Waiting for the partner.
     ids.waiting = await agreedTrade(f);
-    await setTradeShipping(f.userId, ids.waiting, { sentAt: new Date("2026-10-03") });
+    await setTradeShipping(f.userId, f.collectionId, ids.waiting, { sentAt: new Date("2026-10-03") });
     // Both parcels accounted for: waits on closing, not the post.
     ids.settled = await agreedTrade(f);
-    await setTradeShipping(f.userId, ids.settled, { sentAt: new Date(), receivedAt: new Date() });
+    await setTradeShipping(f.userId, f.collectionId, ids.settled, { sentAt: new Date(), receivedAt: new Date() });
   });
   after(() => cleanup(f.userId));
 

@@ -363,7 +363,7 @@ export function AuctionSaleDetailPanel({
                 setActionError(undefined);
                 startTransition(async () => {
                   const { confirmAuctionSaleReviewAction } = await import("@/app/actions/auctions");
-                  const result = await confirmAuctionSaleReviewAction(saleId);
+                  const result = await confirmAuctionSaleReviewAction(collectionId, saleId);
                   if (result.status === "success") {
                     invalidateAll(collectionId);
                     toast({ message: `${sale.name} confirmed` });
@@ -682,31 +682,31 @@ export function AuctionSaleDetailPanel({
           onSetBid={(row, value) =>
             runLotAction(async () => {
               const { setAuctionLotBidAction } = await import("@/app/actions/auctions");
-              return setAuctionLotBidAction(row.id, value);
+              return setAuctionLotBidAction(collectionId, row.id, value);
             })
           }
           onSetMyBid={(row, value) =>
             runLotAction(async () => {
               const { setAuctionLotMyBidAction } = await import("@/app/actions/auctions");
-              return setAuctionLotMyBidAction(row.id, value);
+              return setAuctionLotMyBidAction(collectionId, row.id, value);
             })
           }
           onSetMaxBid={(row, value) =>
             runLotAction(async () => {
               const { setAuctionLotMaxBidAction } = await import("@/app/actions/auctions");
-              return setAuctionLotMaxBidAction(row.id, value);
+              return setAuctionLotMaxBidAction(collectionId, row.id, value);
             })
           }
           onSetBidAndCeiling={(row, myBid, maxBid) =>
             runLotAction(async () => {
               const { setAuctionLotMyBidAndCeilingAction } = await import("@/app/actions/auctions");
-              return setAuctionLotMyBidAndCeilingAction(row.id, myBid, maxBid);
+              return setAuctionLotMyBidAndCeilingAction(collectionId, row.id, myBid, maxBid);
             })
           }
           onMarkChecked={(row) =>
             runLotAction(async () => {
               const { touchAuctionLotCheckedAction } = await import("@/app/actions/auctions");
-              return touchAuctionLotCheckedAction(row.id);
+              return touchAuctionLotCheckedAction(collectionId, row.id);
             })
           }
         />
@@ -762,6 +762,7 @@ export function AuctionSaleDetailPanel({
 
       {dialog.kind === "settle" && (
         <AuctionSettleDialog
+          collectionId={collectionId}
           collectionSlug={collectionSlug}
           sale={sale}
           onClose={() => setDialog({ kind: "none" })}
@@ -794,7 +795,7 @@ export function AuctionSaleDetailPanel({
           onConfirm={() =>
             runLotAction(async () => {
               const { setAuctionSaleStatusAction } = await import("@/app/actions/auctions");
-              const result = await setAuctionSaleStatusAction(sale.id, "closed");
+              const result = await setAuctionSaleStatusAction(collectionId, sale.id, "closed");
               if (result.status === "success") setDialog({ kind: "none" });
               return result;
             })
@@ -816,7 +817,7 @@ export function AuctionSaleDetailPanel({
             setActionError(undefined);
             startTransition(async () => {
               const { deleteAuctionLotAction } = await import("@/app/actions/auctions");
-              const result = await deleteAuctionLotAction(dialog.lot.id);
+              const result = await deleteAuctionLotAction(collectionId, dialog.lot.id);
               if (result.status === "success") {
                 setDialog({ kind: "none" });
                 invalidateAll(collectionId);

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   describeCommittedCopies,
   describeDepartedCopies,
@@ -67,7 +67,7 @@ export async function findCommittedCopies(
   itemIds: readonly string[]
 ): Promise<CommittedCopy[]> {
   if (itemIds.length === 0) return [];
-  const rows = await prisma.tradeLine.findMany({
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: {
       side: "give",
       itemId: { in: [...itemIds] },
@@ -110,7 +110,7 @@ export async function findListedCopies(
   itemIds: readonly string[]
 ): Promise<ListedCopy[]> {
   if (itemIds.length === 0) return [];
-  const rows = await prisma.offerSetItem.findMany({
+  const rows = await collectionDb(collectionId).offerSetItem.findMany({
     where: {
       itemId: { in: [...itemIds] },
       offerSet: { offer: { collectionId, state: { in: [...LIVE_OFFER_STATES] } } },
@@ -169,7 +169,7 @@ export async function readOfferCommitments(
   collectionId: string,
   offerId: string
 ): Promise<CommittedCopy[]> {
-  const rows = await prisma.offerSetItem.findMany({
+  const rows = await collectionDb(collectionId).offerSetItem.findMany({
     where: { offerSet: { offerId } },
     select: { itemId: true },
   });
@@ -191,8 +191,8 @@ export async function offerCommitmentRefusal(
 /** Every copy this trade **still** promises — its give lines, in line order, minus the ones
  *  withdrawn (#642). A copy the collector has said they are not sending is not promised to anybody,
  *  so it neither blocks a listing nor earns a warning when it leaves. */
-async function tradeGiveItemIds(tradeId: string): Promise<string[]> {
-  const rows = await prisma.tradeLine.findMany({
+async function tradeGiveItemIds(collectionId: string, tradeId: string): Promise<string[]> {
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, side: "give", itemId: { not: null }, ...COMMITTING_LINE },
     select: { itemId: true },
     orderBy: { position: "asc" },
@@ -220,10 +220,16 @@ export interface TradeReservationRead {
   messages: { listed: string | null; departed: string[] };
 }
 
-export async function readTradeReservation(tradeId: string): Promise<TradeReservationRead> {
+export async function readTradeReservation(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeReservationRead> {
   const [trade, itemIds] = await Promise.all([
-    prisma.trade.findUnique({ where: { id: tradeId }, select: { collectionId: true, status: true } }),
-    tradeGiveItemIds(tradeId),
+    collectionDb(collectionId).trade.findUnique({
+      where: { id: tradeId, collectionId },
+      select: { status: true },
+    }),
+    tradeGiveItemIds(collectionId, tradeId),
   ]);
   if (!trade || itemIds.length === 0) {
     return { listed: [], departed: [], messages: { listed: null, departed: [] } };
@@ -236,8 +242,8 @@ export async function readTradeReservation(tradeId: string): Promise<TradeReserv
   }
 
   const [listed, departed] = await Promise.all([
-    findListedCopies(trade.collectionId, itemIds),
-    findDepartedCopies(itemIds),
+    findListedCopies(collectionId, itemIds),
+    findDepartedCopies(collectionId, itemIds),
   ]);
   return {
     listed,
@@ -250,13 +256,16 @@ export async function readTradeReservation(tradeId: string): Promise<TradeReserv
 }
 
 /** The trade-side refusal, or null. The mirror of {@link offerCommitmentRefusal}. */
-export async function tradeListingRefusal(tradeId: string): Promise<string | null> {
-  const trade = await prisma.trade.findUnique({
-    where: { id: tradeId },
-    select: { collectionId: true },
+export async function tradeListingRefusal(
+  collectionId: string,
+  tradeId: string
+): Promise<string | null> {
+  const trade = await collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
+    select: { id: true },
   });
   if (!trade) return null;
-  const listed = await findListedCopies(trade.collectionId, await tradeGiveItemIds(tradeId));
+  const listed = await findListedCopies(collectionId, await tradeGiveItemIds(collectionId, tradeId));
   return listed.length > 0 ? describeListedCopies(listed) : null;
 }
 
@@ -268,11 +277,15 @@ export async function tradeListingRefusal(tradeId: string): Promise<string | nul
  * that order: a disposal recorded alongside a sale is usually the same event written down twice, and
  * a departure into another exchange says where the piece actually went.
  */
-async function findDepartedCopies(itemIds: readonly string[]): Promise<DepartedCopy[]> {
+async function findDepartedCopies(
+  collectionId: string,
+  itemIds: readonly string[]
+): Promise<DepartedCopy[]> {
   if (itemIds.length === 0) return [];
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: {
       id: { in: [...itemIds] },
+      collectionId,
       OR: [{ disposedAt: { not: null } }, { saleLineItems: { some: {} } }, TRADED_AWAY],
     },
     select: {

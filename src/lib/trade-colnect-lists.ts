@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertSectionOwner } from "./trade-access";
 import { isTradeSide, type TradeSide } from "./trade-rules";
 
@@ -103,10 +103,11 @@ function normalizeUrl(raw: string): string {
 /** Every list on a section, in the order the collector put them. */
 export async function listTradeColnectLists(
   ownerId: string,
+  collectionId: string,
   sectionId: string
 ): Promise<TradeColnectListData[]> {
-  await assertSectionOwner(ownerId, sectionId);
-  const rows = await prisma.tradeColnectList.findMany({
+  await assertSectionOwner(ownerId, collectionId, sectionId);
+  const rows = await collectionDb(collectionId).tradeColnectList.findMany({
     where: { sectionId },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     select: LIST_SELECT,
@@ -125,21 +126,22 @@ export async function listTradeColnectLists(
  */
 export async function addTradeColnectList(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   input: TradeColnectListInput
 ): Promise<TradeColnectListData> {
-  await assertSectionOwner(ownerId, sectionId);
+  await assertSectionOwner(ownerId, collectionId, sectionId);
   const url = normalizeUrl(input.url);
   const label = (input.label ?? "").trim();
 
-  const existing = await prisma.tradeColnectList.findUnique({
+  const existing = await collectionDb(collectionId).tradeColnectList.findUnique({
     where: { sectionId_url: { sectionId, url } },
     select: LIST_SELECT,
   });
   if (existing) {
     // Keep the name it already carries where the caller offers none: an import proposing a blank
     // must not wipe a name the collector typed.
-    const updated = await prisma.tradeColnectList.update({
+    const updated = await collectionDb(collectionId).tradeColnectList.update({
       where: { id: existing.id },
       data: { label: label || existing.label, side: input.side },
       select: LIST_SELECT,
@@ -147,12 +149,12 @@ export async function addTradeColnectList(
     return toData(updated);
   }
 
-  const last = await prisma.tradeColnectList.findFirst({
+  const last = await collectionDb(collectionId).tradeColnectList.findFirst({
     where: { sectionId },
     orderBy: { position: "desc" },
     select: { position: true },
   });
-  const created = await prisma.tradeColnectList.create({
+  const created = await collectionDb(collectionId).tradeColnectList.create({
     data: {
       sectionId,
       url,
@@ -168,18 +170,19 @@ export async function addTradeColnectList(
 /** Restate a list — its address, its name or which side of the section it belongs to. */
 export async function updateTradeColnectList(
   ownerId: string,
+  collectionId: string,
   listId: string,
   input: TradeColnectListInput
 ): Promise<TradeColnectListData> {
-  const { sectionId } = await assertColnectListOwner(ownerId, listId);
+  const { sectionId } = await assertColnectListOwner(ownerId, collectionId, listId);
   const url = normalizeUrl(input.url);
-  const clash = await prisma.tradeColnectList.findUnique({
+  const clash = await collectionDb(collectionId).tradeColnectList.findUnique({
     where: { sectionId_url: { sectionId, url } },
     select: { id: true },
   });
   if (clash && clash.id !== listId) throw new Error("That list is already on this section.");
 
-  const updated = await prisma.tradeColnectList.update({
+  const updated = await collectionDb(collectionId).tradeColnectList.update({
     where: { id: listId },
     data: { url, label: (input.label ?? "").trim(), side: input.side },
     select: LIST_SELECT,
@@ -188,39 +191,45 @@ export async function updateTradeColnectList(
 }
 
 /** Take a list off the section. Nothing hangs off it, so nothing is guarded. */
-export async function deleteTradeColnectList(ownerId: string, listId: string): Promise<void> {
-  await assertColnectListOwner(ownerId, listId);
-  await prisma.tradeColnectList.delete({ where: { id: listId } });
+export async function deleteTradeColnectList(
+  ownerId: string,
+  collectionId: string,
+  listId: string
+): Promise<void> {
+  await assertColnectListOwner(ownerId, collectionId, listId);
+  await collectionDb(collectionId).tradeColnectList.delete({ where: { id: listId } });
 }
 
 /** Hand-ordered, dragged rather than typed — the sections' idiom. Ids not on the section are
  *  ignored. */
 export async function reorderTradeColnectLists(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   orderedIds: readonly string[]
 ): Promise<void> {
-  await assertSectionOwner(ownerId, sectionId);
-  const rows = await prisma.tradeColnectList.findMany({
+  await assertSectionOwner(ownerId, collectionId, sectionId);
+  const rows = await collectionDb(collectionId).tradeColnectList.findMany({
     where: { sectionId },
     select: { id: true },
   });
   const mine = new Set(rows.map((row) => row.id));
   const ordered = orderedIds.filter((id) => mine.has(id));
-  await prisma.$transaction(
-    ordered.map((id, index) =>
-      prisma.tradeColnectList.update({ where: { id }, data: { position: index } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [index, id] of ordered.entries()) {
+      await tx.tradeColnectList.update({ where: { id }, data: { position: index } });
+    }
+  });
 }
 
 /** Which section a list is on. The same shape the other guards return, for the same reason. */
 async function assertColnectListOwner(
   ownerId: string,
+  collectionId: string,
   listId: string
 ): Promise<{ sectionId: string }> {
-  const row = await prisma.tradeColnectList.findUnique({
-    where: { id: listId },
+  const row = await collectionDb(collectionId).tradeColnectList.findUnique({
+    where: { id: listId, section: { trade: { collectionId } } },
     select: {
       sectionId: true,
       section: { select: { trade: { select: { collection: { select: { ownerId: true } } } } } },

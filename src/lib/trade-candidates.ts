@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertTradeOwner, assertLineOwner } from "./trade-access";
 // The pool **is** the picker's eligibility, narrowed to one valuation key. Reading "already
 // promised" a second time here is the one way the two could come to disagree — and a pool that
@@ -99,7 +99,7 @@ export async function readTradeCandidatePool(
 
   const [committed, blocks] = await Promise.all([
     committedItemIds(collectionId, tradeId),
-    prisma.tradeCopyBlock.findMany({ where: { tradeId }, select: { itemId: true } }),
+    collectionDb(collectionId).tradeCopyBlock.findMany({ where: { tradeId }, select: { itemId: true } }),
   ]);
   const blocked = new Set(blocks.map((b) => b.itemId));
 
@@ -114,8 +114,8 @@ export async function readTradeCandidatePool(
   });
   if (eligible.length === 0) return { byKey: new Map(), blocked };
 
-  const rows = await prisma.item.findMany({
-    where: { id: { in: eligible } },
+  const rows = await collectionDb(collectionId).item.findMany({
+    where: { id: { in: eligible }, collectionId },
     // By copy number, which is how a collector reads a shelf of duplicates — and how the picker
     // that put the line there ordered them.
     orderBy: { itemNo: "asc" },
@@ -162,14 +162,15 @@ const NO_LINES: TradeCandidateRead = { lines: {} };
  */
 export async function readTradeCandidates(
   ownerId: string,
+  collectionId: string,
   tradeId: string
 ): Promise<TradeCandidateRead> {
-  const { collectionId, status } = await assertTradeOwner(ownerId, tradeId);
+  const { status } = await assertTradeOwner(ownerId, collectionId, tradeId);
   // Closed from `agreed` on. Nothing may be blocked or unblocked there, so a count would be a number
   // with no act behind it.
   if (!isTradeContentEditable(status)) return NO_LINES;
 
-  const lines = await prisma.tradeLine.findMany({
+  const lines = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, side: "give", itemId: { not: null } },
     select: { id: true, item: { select: CANDIDATE_KEY_SELECT } },
   });
@@ -230,14 +231,15 @@ export interface TradeLineCandidateRead {
  */
 export async function readTradeLineCandidates(
   ownerId: string,
+  collectionId: string,
   lineId: string
 ): Promise<TradeLineCandidateRead> {
-  const { tradeId, collectionId, status, side } = await assertLineOwner(ownerId, lineId);
+  const { tradeId, status, side } = await assertLineOwner(ownerId, collectionId, lineId);
   if (side !== "give") {
     // The partner's material is in nobody's inventory, so there is no set of copies to choose from.
     throw new Error("Only a copy you are giving has alternatives.");
   }
-  const line = await prisma.tradeLine.findUnique({
+  const line = await collectionDb(collectionId).tradeLine.findUnique({
     where: { id: lineId },
     select: {
       itemId: true,
@@ -302,32 +304,33 @@ export async function readTradeLineCandidates(
  */
 export async function setTradeCopyBlock(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   itemId: string,
   blocked: boolean
 ): Promise<void> {
-  const { collectionId, status } = await assertTradeOwner(ownerId, tradeId);
+  const { status } = await assertTradeOwner(ownerId, collectionId, tradeId);
   assertPoolOpen(status);
 
-  const item = await prisma.item.findFirst({
+  const item = await collectionDb(collectionId).item.findFirst({
     where: { id: itemId, collectionId },
     select: { id: true, itemNo: true },
   });
   if (!item) throw new Error("That copy is not in this collection.");
 
-  const promised = await prisma.tradeLine.findFirst({
+  const promised = await collectionDb(collectionId).tradeLine.findFirst({
     where: { tradeId, itemId },
     select: { id: true },
   });
   if (promised) throw new Error(describeBlockedPromise(copyLabel(item.itemNo)));
 
   if (blocked) {
-    await prisma.tradeCopyBlock.createMany({
+    await collectionDb(collectionId).tradeCopyBlock.createMany({
       data: [{ tradeId, itemId }],
       skipDuplicates: true,
     });
   } else {
-    await prisma.tradeCopyBlock.deleteMany({ where: { tradeId, itemId } });
+    await collectionDb(collectionId).tradeCopyBlock.deleteMany({ where: { tradeId, itemId } });
   }
 }
 
@@ -350,10 +353,11 @@ export async function setTradeCopyBlock(
  */
 export async function setTradeGiveLineItem(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   itemId: string
 ): Promise<void> {
-  const { tradeId, collectionId, status, side } = await assertLineOwner(ownerId, lineId);
+  const { tradeId, status, side } = await assertLineOwner(ownerId, collectionId, lineId);
   if (side !== "give") throw new Error("Only a copy you are giving has alternatives.");
   // Refused in the **swap's** own terms rather than the pool's: what the collector was doing is
   // changing what the line promises, and `agreed` is a step back away rather than a dead end.
@@ -361,7 +365,7 @@ export async function setTradeGiveLineItem(
     throw new Error(describeLockedSwap(TRADE_STATUS_LABEL[status], status === "agreed"));
   }
 
-  const line = await prisma.tradeLine.findUnique({
+  const line = await collectionDb(collectionId).tradeLine.findUnique({
     where: { id: lineId },
     select: { itemId: true, proposedItemId: true, item: { select: CANDIDATE_KEY_SELECT } },
   });
@@ -376,7 +380,7 @@ export async function setTradeGiveLineItem(
     throw new Error(describeLapsedCandidate(label, reason));
   }
 
-  await prisma.tradeLine.update({
+  await collectionDb(collectionId).tradeLine.update({
     where: { id: lineId },
     data: {
       itemId,
@@ -401,7 +405,7 @@ export async function explainLapsedCandidate(
   subject: TradeCandidateSubject,
   pool: TradeCandidatePool
 ): Promise<{ label: string; reason: TradeCandidateLapse }> {
-  const item = await prisma.item.findFirst({
+  const item = await collectionDb(collectionId).item.findFirst({
     where: { id: itemId, collectionId },
     select: {
       itemNo: true,

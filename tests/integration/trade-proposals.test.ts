@@ -182,20 +182,20 @@ async function shared(): Promise<{
   });
   const sectionId = created.sections[0].id;
   const promised = await copy();
-  const { refused } = await addTradeGiveLines(f.userId, sectionId, [promised]);
+  const { refused } = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [promised]);
   assert.deepEqual(refused, [], "the fixture's copy should be promisable");
   const alternatives = [await copy(), await copy()];
   const line = await prisma.tradeLine.findFirstOrThrow({
     where: { tradeId: created.id, side: "give" },
     select: { id: true },
   });
-  await setTradeStatus(f.userId, created.id, "shared");
+  await setTradeStatus(f.userId, f.collectionId, created.id, "shared");
   const access = await accessFor(created.id);
   return { tradeId: created.id, sectionId, lineId: line.id, promised, alternatives, access };
 }
 
 async function accessFor(tradeId: string): Promise<TradeShareAccess> {
-  const { token } = await createTradeShareToken(f.userId, tradeId, {
+  const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, {
     showValues: false,
     expiresAt: null,
   });
@@ -238,9 +238,9 @@ describe("the partner's pick of which copy they receive (#658)", () => {
     const { tradeId, sectionId } = await shared();
     // A copy of a different stamp: one line, no alternatives.
     const lone = await copy({ stampId: f.otherStampId });
-    await setTradeStatus(f.userId, tradeId, "preparing");
-    await addTradeGiveLines(f.userId, sectionId, [lone]);
-    await setTradeStatus(f.userId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "preparing");
+    await addTradeGiveLines(f.userId, f.collectionId, sectionId, [lone]);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
     const line = await prisma.tradeLine.findFirstOrThrow({
       where: { sectionId, itemId: lone },
       select: { id: true },
@@ -252,7 +252,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("never offers a copy the collector has held back", async () => {
     const { tradeId, lineId, alternatives } = await shared();
     // Blocking is `preparing`-or-`shared` work, and this trade is shared.
-    await setTradeCopyBlock(f.userId, tradeId, alternatives[0], true);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, alternatives[0], true);
     const choices = await readTradeShareChoices(await reAccess(tradeId));
     const ids = choices[lineId].options.map((o) => o.itemId);
     assert.equal(ids.includes(alternatives[0]), false, "a held-back copy is never shown");
@@ -339,10 +339,10 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("refuses the same copy on two lines of one trade, by name", async () => {
     const { tradeId, sectionId, alternatives } = await shared();
     // A second line for the same stamp and condition — "two of these" — sharing the pool.
-    await setTradeStatus(f.userId, tradeId, "preparing");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "preparing");
     const second = await copy();
-    await addTradeGiveLines(f.userId, sectionId, [second]);
-    await setTradeStatus(f.userId, tradeId, "shared");
+    await addTradeGiveLines(f.userId, f.collectionId, sectionId, [second]);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
     const lines = await prisma.tradeLine.findMany({
       where: { tradeId, side: "give" },
       orderBy: { position: "asc" },
@@ -358,13 +358,13 @@ describe("the partner's pick of which copy they receive (#658)", () => {
 
   it("takes a pick only while the exchange is shared", async () => {
     const { tradeId, lineId, alternatives } = await shared();
-    await setTradeStatus(f.userId, tradeId, "preparing");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "preparing");
     await assert.rejects(
       async () => saveTradeCopyProposal(await reAccess(tradeId), lineId, alternatives[0]),
       /still being put together/
     );
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     await assert.rejects(
       async () => saveTradeCopyProposal(await reAccess(tradeId), lineId, alternatives[0]),
       /agreed/
@@ -376,7 +376,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("reports the standing pick to the collector, named by copy number", async () => {
     const { tradeId, lineId, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    const read = await readTradeProposals(tradeId);
+    const read = await readTradeProposals(f.collectionId, tradeId);
     assert.equal(read.open, 1);
     assert.equal(read.lines[lineId].itemId, alternatives[0]);
     const item = await prisma.item.findUniqueOrThrow({
@@ -389,7 +389,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("grants a pick by swapping the effective copy, and clears the request with it", async () => {
     const { tradeId, lineId, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    await setTradeGiveLineItem(f.userId, lineId, alternatives[0]);
+    await setTradeGiveLineItem(f.userId, f.collectionId, lineId, alternatives[0]);
     const line = await prisma.tradeLine.findUniqueOrThrow({
       where: { id: lineId },
       select: { itemId: true, proposedItemId: true, proposedAt: true },
@@ -397,13 +397,13 @@ describe("the partner's pick of which copy they receive (#658)", () => {
     assert.equal(line.itemId, alternatives[0]);
     assert.equal(line.proposedItemId, null);
     assert.equal(line.proposedAt, null);
-    assert.equal((await readTradeProposals(tradeId)).open, 0);
+    assert.equal((await readTradeProposals(f.collectionId, tradeId)).open, 0);
   });
 
   it("dismisses a pick without touching the copy the line promises", async () => {
     const { lineId, promised, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    await dismissTradeCopyProposal(f.userId, lineId);
+    await dismissTradeCopyProposal(f.userId, f.collectionId, lineId);
     const line = await prisma.tradeLine.findUniqueOrThrow({
       where: { id: lineId },
       select: { itemId: true, proposedItemId: true },
@@ -415,9 +415,9 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("refuses to accept onto a locked list, with the step that would unfreeze it", async () => {
     const { tradeId, lineId, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     await assert.rejects(
-      () => setTradeGiveLineItem(f.userId, lineId, alternatives[0]),
+      () => setTradeGiveLineItem(f.userId, f.collectionId, lineId, alternatives[0]),
       /Step the trade back to shared/
     );
     const line = await prisma.tradeLine.findUniqueOrThrow({
@@ -430,8 +430,8 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("dismisses a pick even on a locked list — it clears advisory data and nothing else", async () => {
     const { tradeId, lineId, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    await setTradeStatus(f.userId, tradeId, "agreed");
-    await dismissTradeCopyProposal(f.userId, lineId);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
+    await dismissTradeCopyProposal(f.userId, f.collectionId, lineId);
     const line = await prisma.tradeLine.findUniqueOrThrow({
       where: { id: lineId },
       select: { proposedItemId: true },
@@ -448,7 +448,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
       data: { disposedAt: new Date() },
     });
     await assert.rejects(
-      () => setTradeGiveLineItem(f.userId, lineId, alternatives[0]),
+      () => setTradeGiveLineItem(f.userId, f.collectionId, lineId, alternatives[0]),
       /no longer held/
     );
     const line = await prisma.tradeLine.findUniqueOrThrow({
@@ -461,9 +461,9 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("refuses a copy the collector has since held back, by name", async () => {
     const { tradeId, lineId, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    await setTradeCopyBlock(f.userId, tradeId, alternatives[0], true);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, alternatives[0], true);
     await assert.rejects(
-      () => setTradeGiveLineItem(f.userId, lineId, alternatives[0]),
+      () => setTradeGiveLineItem(f.userId, f.collectionId, lineId, alternatives[0]),
       /held back/
     );
   });
@@ -471,7 +471,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("says plainly when there is nothing to dismiss", async () => {
     const { lineId } = await shared();
     await assert.rejects(
-      () => dismissTradeCopyProposal(f.userId, lineId),
+      () => dismissTradeCopyProposal(f.userId, f.collectionId, lineId),
       /no request on this line/
     );
   });
@@ -479,8 +479,8 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("is invisible to another collector — the line is asserted against its owner", async () => {
     const { lineId, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    await assert.rejects(() => dismissTradeCopyProposal("someone-else", lineId));
-    await assert.rejects(() => setTradeGiveLineItem("someone-else", lineId, alternatives[0]));
+    await assert.rejects(() => dismissTradeCopyProposal("someone-else", f.collectionId, lineId));
+    await assert.rejects(() => setTradeGiveLineItem("someone-else", f.collectionId, lineId, alternatives[0]));
   });
 
   // ── The one screen it is all answered on ──────────────────────────────────────────────────────
@@ -488,7 +488,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("puts the request on the list of copies, so the collector sees the one they are agreeing to", async () => {
     const { lineId, promised, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    const read = await readTradeLineCandidates(f.userId, lineId);
+    const read = await readTradeLineCandidates(f.userId, f.collectionId, lineId);
     assert.equal(read.promised?.id, promised);
     assert.equal(read.proposedItemId, alternatives[0]);
     assert.ok(
@@ -500,7 +500,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("swaps to a copy nobody asked for, leaving a standing request to be answered", async () => {
     const { lineId, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    await setTradeGiveLineItem(f.userId, lineId, alternatives[1]);
+    await setTradeGiveLineItem(f.userId, f.collectionId, lineId, alternatives[1]);
     const line = await prisma.tradeLine.findUniqueOrThrow({
       where: { id: lineId },
       select: { itemId: true, proposedItemId: true },
@@ -511,7 +511,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
 
   it("treats sending the copy already being sent as a no-op rather than a refusal", async () => {
     const { lineId, promised } = await shared();
-    await setTradeGiveLineItem(f.userId, lineId, promised);
+    await setTradeGiveLineItem(f.userId, f.collectionId, lineId, promised);
     const line = await prisma.tradeLine.findUniqueOrThrow({
       where: { id: lineId },
       select: { itemId: true },
@@ -521,8 +521,8 @@ describe("the partner's pick of which copy they receive (#658)", () => {
 
   it("releases the copy it swapped away — it is an alternative again", async () => {
     const { lineId, promised, alternatives } = await shared();
-    await setTradeGiveLineItem(f.userId, lineId, alternatives[0]);
-    const read = await readTradeLineCandidates(f.userId, lineId);
+    await setTradeGiveLineItem(f.userId, f.collectionId, lineId, alternatives[0]);
+    const read = await readTradeLineCandidates(f.userId, f.collectionId, lineId);
     assert.equal(read.promised?.id, alternatives[0]);
     assert.ok(read.candidates.some((c) => c.copy.id === promised));
   });
@@ -551,7 +551,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("refuses the scan of a candidate the collector has held back", async () => {
     const { tradeId, alternatives } = await shared();
     const photoId = await photoOn(alternatives[0]);
-    await setTradeCopyBlock(f.userId, tradeId, alternatives[0], true);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, alternatives[0], true);
     assert.equal(
       await canServeTradeShareCandidatePhoto(await reAccess(tradeId), photoId),
       false
@@ -563,7 +563,7 @@ describe("the partner's pick of which copy they receive (#658)", () => {
   it("closes the choice out with the trade, saying so where a request went unanswered", async () => {
     const { tradeId, lineId, alternatives, access } = await shared();
     await saveTradeCopyProposal(access, lineId, alternatives[0]);
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     const choices = await readTradeShareChoices(await reAccess(tradeId));
     assert.deepEqual(choices[lineId].options, []);
     assert.match(choices[lineId].unansweredNote ?? "", /asked for a different copy/);

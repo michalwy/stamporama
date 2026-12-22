@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { takeOffLocationTx } from "./location-moves";
 import { assertLineOwner } from "./trade-access";
 import { LABEL_STAMP_SELECT, loadTradeLineLabeller } from "./trade-line-label";
@@ -79,9 +79,10 @@ const REALISATION_SELECT = {
  * use for the closing gate or the dictionaries naming it costs.
  */
 export async function readTradeLineFulfillments(
+  collectionId: string,
   tradeId: string
 ): Promise<Map<string, TradeLineRealisation>> {
-  const rows = await prisma.tradeLine.findMany({
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     select: REALISATION_SELECT,
@@ -101,10 +102,13 @@ export async function readTradeLineFulfillments(
 
 /** The realisation of one trade. Two reads at most: the lines, and — only where something is still
  *  unanswered — the dictionaries the labeller names them from. */
-export async function readTradeRealisation(tradeId: string): Promise<TradeRealisationRead> {
-  const trade = await prisma.trade.findUnique({
-    where: { id: tradeId },
-    select: { collectionId: true, status: true },
+export async function readTradeRealisation(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeRealisationRead> {
+  const trade = await collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
+    select: { status: true },
   });
   if (!trade) {
     return {
@@ -118,7 +122,7 @@ export async function readTradeRealisation(tradeId: string): Promise<TradeRealis
   }
   const status: TradeStatus = isTradeStatus(trade.status) ? trade.status : "preparing";
 
-  const lines = [...(await readTradeLineFulfillments(tradeId)).values()];
+  const lines = [...(await readTradeLineFulfillments(collectionId, tradeId)).values()];
   const counts = countTradeRealisation(lines.map((l) => l.fulfillment));
   const recordable = canRecordTradeRealisation(status);
 
@@ -131,7 +135,7 @@ export async function readTradeRealisation(tradeId: string): Promise<TradeRealis
     // Only where the collector is actually near the end of it. A trade being composed has every line
     // pending by construction, and saying so on it would be a warning about the ordinary state of
     // things — the exact noise `describeStruckOff` avoids on the other side.
-    blocker: recordable ? await closingBlocker(trade.collectionId, tradeId) : null,
+    blocker: recordable ? await closingBlocker(collectionId, tradeId) : null,
   };
 }
 
@@ -149,10 +153,11 @@ export async function readTradeRealisation(tradeId: string): Promise<TradeRealis
  */
 export async function setTradeLineFulfillment(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   input: { fulfillment: unknown; note?: unknown }
 ): Promise<void> {
-  const { status, side, tradeId } = await assertLineOwner(ownerId, lineId);
+  const { status, side, tradeId } = await assertLineOwner(ownerId, collectionId, lineId);
   if (!canRecordTradeRealisation(status)) {
     throw new Error(tradeRealisationClosedMessage(status));
   }
@@ -160,7 +165,7 @@ export async function setTradeLineFulfillment(
   const parsed = parseTradeFulfillment(input.fulfillment, input.note);
   if (!parsed.ok) throw new Error(parsed.message);
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const line = await tx.tradeLine.update({
       where: { id: lineId },
       data: {
@@ -182,13 +187,16 @@ export async function setTradeLineFulfillment(
  * while the trade was `shared` and agreed since must not slip through on a check that passed before
  * it existed.
  */
-export async function tradeClosingRefusal(tradeId: string): Promise<string | null> {
-  const trade = await prisma.trade.findUnique({
-    where: { id: tradeId },
-    select: { collectionId: true },
+export async function tradeClosingRefusal(
+  collectionId: string,
+  tradeId: string
+): Promise<string | null> {
+  const trade = await collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
+    select: { id: true },
   });
   if (!trade) return null;
-  return closingBlocker(trade.collectionId, tradeId);
+  return closingBlocker(collectionId, tradeId);
 }
 
 /** The pending lines, named by catalogue number through #638's own labeller — so a line named here
@@ -200,7 +208,7 @@ async function closingBlocker(
   // Narrowed by the pure module's own list rather than by a spelling typed into a `where`: what
   // counts as unanswered is one judgement, and a second copy of it here would be a second copy to
   // keep in step.
-  const unanswered = await prisma.tradeLine.findMany({
+  const unanswered = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, fulfillment: { in: [...UNANSWERED_FULFILLMENTS] } },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     select: {

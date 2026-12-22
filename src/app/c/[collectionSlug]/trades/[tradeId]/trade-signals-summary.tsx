@@ -74,6 +74,7 @@ function noticeStyle(token: "error" | "warning" | "accent"): React.CSSProperties
 }
 
 export function TradeSignalsSummary({
+  collectionId,
   feedback,
   reservation,
   intake,
@@ -81,6 +82,7 @@ export function TradeSignalsSummary({
   isPending,
   onRun,
 }: {
+  collectionId: string;
   feedback: TradeFeedbackRead | undefined;
   reservation: TradeReservationRead | undefined;
   /** The intake read (#644) — only its substitutions are about a line, and only those are counted
@@ -113,7 +115,9 @@ export function TradeSignalsSummary({
 
   return (
     <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.5rem" }}>
-      {tradeNote && <TradeNote item={tradeNote} isPending={isPending} onRun={onRun} />}
+      {tradeNote && (
+        <TradeNote collectionId={collectionId} item={tradeNote} isPending={isPending} onRun={onRun} />
+      )}
 
       {summary && (
         <div style={noticeStyle(tone)}>
@@ -169,10 +173,12 @@ export function TradeSignalsSummary({
  * bargain a handled remark on a line makes.
  */
 function TradeNote({
+  collectionId,
   item,
   isPending,
   onRun,
 }: {
+  collectionId: string;
   item: TradeFeedbackItem;
   isPending: boolean;
   onRun: (
@@ -210,7 +216,7 @@ function TradeNote({
               type="button"
               style={{ ...LINK_BUTTON, cursor: isPending ? "default" : "pointer" }}
               disabled={isPending}
-              onClick={() => onRun(() => resolveTradeFeedbackAction(item.id, "accept"))}
+              onClick={() => onRun(() => resolveTradeFeedbackAction(collectionId, item.id, "accept"))}
             >
               <Icon name="check" size="sm" /> {labels.accept}
             </button>
@@ -223,7 +229,7 @@ function TradeNote({
               cursor: isPending ? "default" : "pointer",
             }}
             disabled={isPending}
-            onClick={() => onRun(() => resolveTradeFeedbackAction(item.id, "dismiss"))}
+            onClick={() => onRun(() => resolveTradeFeedbackAction(collectionId, item.id, "dismiss"))}
           >
             {labels.dismiss}
           </button>

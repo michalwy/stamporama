@@ -1,7 +1,7 @@
 import "server-only";
 import { lotCostInputs } from "./cost-basis";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { allocateEntityNumber } from "./platform/entity-numbers";
 import { LABEL_STAMP_SELECT, loadTradeLineLabeller } from "./trade-line-label";
 import {
@@ -62,13 +62,16 @@ const RECEIVE_SELECT = {
 type GiveRow = Prisma.TradeLineGetPayload<{ select: typeof GIVE_SELECT }>;
 type ReceiveRow = Prisma.TradeLineGetPayload<{ select: typeof RECEIVE_SELECT }>;
 
-async function readSides(tradeId: string): Promise<{ give: GiveRow[]; receive: ReceiveRow[] }> {
+async function readSides(
+  collectionId: string,
+  tradeId: string
+): Promise<{ give: GiveRow[]; receive: ReceiveRow[] }> {
   const [give, receive] = await Promise.all([
-    prisma.tradeLine.findMany({
+    collectionDb(collectionId).tradeLine.findMany({
       where: { tradeId, side: "give", itemId: { not: null } },
       select: GIVE_SELECT,
     }),
-    prisma.tradeLine.findMany({
+    collectionDb(collectionId).tradeLine.findMany({
       where: { tradeId, side: "receive" },
       orderBy: [{ position: "asc" }, { createdAt: "asc" }],
       select: RECEIVE_SELECT,
@@ -117,11 +120,13 @@ function money(amount: number): Prisma.Decimal {
  * on the orders list would be a record of something that did not happen. The give side still leaves
  * the collection: that is the line's doing, not the purchase's.
  */
-export async function createTradePurchase(tradeId: string): Promise<string | null> {
-  const trade = await prisma.trade.findUnique({
-    where: { id: tradeId },
+export async function createTradePurchase(
+  collectionId: string,
+  tradeId: string
+): Promise<string | null> {
+  const trade = await collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
     select: {
-      collectionId: true,
       partnerId: true,
       receivedAt: true,
       purchase: { select: { id: true } },
@@ -131,23 +136,23 @@ export async function createTradePurchase(tradeId: string): Promise<string | nul
   if (!trade) return null;
   if (trade.purchase) return trade.purchase.id;
 
-  const { give, receive } = await readSides(tradeId);
+  const { give, receive } = await readSides(collectionId, tradeId);
   const pool = poolOf(give);
   const shares = splitCarryOverPool(pool.total, incomingOf(receive));
   if (shares.length === 0) return null;
 
   // A lot the collector will meet on the orders screen, named the way the trade named it — the same
   // labeller a refusal names a line with, so the two are recognisably about the same thing.
-  const label = await loadTradeLineLabeller(trade.collectionId);
+  const label = await loadTradeLineLabeller(collectionId);
   const titleByLine = new Map(
     receive.map((line) => [line.id, label({ condition: line.condition, stamp: line.stamp, item: null })])
   );
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const purchase = await tx.purchase.create({
       data: {
-        collectionId: trade.collectionId,
-        purchaseNo: await allocateEntityNumber(tx, trade.collectionId, "purchase"),
+        collectionId,
+        purchaseNo: await allocateEntityNumber(tx, collectionId, "purchase"),
         // The partner is the supplier. There is no platform: an exchange goes through nobody.
         contactId: trade.partnerId,
         tradeId,
@@ -201,22 +206,25 @@ function startOfDay(date: Date): Date {
  * that has already been distributed to copies — which a source purchase being reopened for a
  * correction could otherwise do, silently.
  */
-export async function syncTradePurchasePool(purchaseId: string): Promise<void> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
+export async function syncTradePurchasePool(
+  collectionId: string,
+  purchaseId: string
+): Promise<void> {
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
     select: { tradeId: true, lots: { select: { id: true, tradeLineId: true, status: true } } },
   });
   if (!purchase?.tradeId) return;
   if (purchase.lots.some((lot) => lot.status === "closed")) return;
 
-  const { give, receive } = await readSides(purchase.tradeId);
+  const { give, receive } = await readSides(collectionId, purchase.tradeId);
   const shares = splitCarryOverPool(poolOf(give).total, incomingOf(receive));
   const priceByLine = new Map(shares.map((s) => [s.lineId, s.price]));
 
   for (const lot of purchase.lots) {
     const price = lot.tradeLineId != null ? priceByLine.get(lot.tradeLineId) : undefined;
     if (price === undefined) continue;
-    await prisma.purchaseLot.update({ where: { id: lot.id }, data: { price: money(price) } });
+    await collectionDb(collectionId).purchaseLot.update({ where: { id: lot.id }, data: { price: money(price) } });
   }
 }
 
@@ -226,27 +234,30 @@ export async function syncTradePurchasePool(purchaseId: string): Promise<void> {
  * Read by `closeLot`, which is otherwise none the wiser that a lot came from a trade. Null for every
  * ordinary purchase, so the gate costs one already-loaded column on the common path.
  */
-export async function tradeLotCarryOverBlocker(lotId: string): Promise<string | null> {
-  const lot = await prisma.purchaseLot.findUnique({
-    where: { id: lotId },
+export async function tradeLotCarryOverBlocker(
+  collectionId: string,
+  lotId: string
+): Promise<string | null> {
+  const lot = await collectionDb(collectionId).purchaseLot.findUnique({
+    where: { id: lotId, purchase: { collectionId } },
     select: { purchase: { select: { tradeId: true } } },
   });
   const tradeId = lot?.purchase?.tradeId;
   if (!tradeId) return null;
 
-  const give = await prisma.tradeLine.findMany({
+  const give = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, side: "give", itemId: { not: null } },
     select: GIVE_SELECT,
   });
-  return tradeLotPendingMessage(await blockingOrderLabels(poolOf(give)));
+  return tradeLotPendingMessage(await blockingOrderLabels(collectionId, poolOf(give)));
 }
 
 /** The orders a pending source copy is waiting on, named as the quick-jump box names them (#431) —
  *  distinct, because ten copies off one auction lot are one thing to go and close. */
-async function blockingOrderLabels(pool: CarryOverPool): Promise<string[]> {
+async function blockingOrderLabels(collectionId: string, pool: CarryOverPool): Promise<string[]> {
   if (isCarryOverSettled(pool)) return [];
-  const rows = await prisma.item.findMany({
-    where: { id: { in: pool.pendingItemIds } },
+  const rows = await collectionDb(collectionId).item.findMany({
+    where: { id: { in: pool.pendingItemIds }, collectionId },
     select: { lot: { select: { purchase: { select: { purchaseNo: true } } } } },
   });
   const numbers = [
@@ -318,8 +329,11 @@ export const NO_TRADE_INTAKE: TradeIntakeRead = {
  * is still waiting on order #12* — has to be **on the trade**, which is the screen the collector is
  * on when they wonder.
  */
-export async function readTradeIntake(tradeId: string): Promise<TradeIntakeRead> {
-  const purchase = await prisma.purchase.findUnique({
+export async function readTradeIntake(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeIntakeRead> {
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
     where: { tradeId },
     select: {
       id: true,
@@ -338,7 +352,7 @@ export async function readTradeIntake(tradeId: string): Promise<TradeIntakeRead>
   });
   if (!purchase) return NO_TRADE_INTAKE;
 
-  const give = await prisma.tradeLine.findMany({
+  const give = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, side: "give", itemId: { not: null } },
     select: GIVE_SELECT,
   });
@@ -346,7 +360,7 @@ export async function readTradeIntake(tradeId: string): Promise<TradeIntakeRead>
 
   const promisedByLine = new Map(
     (
-      await prisma.tradeLine.findMany({
+      await collectionDb(collectionId).tradeLine.findMany({
         where: { tradeId, side: "receive" },
         select: { id: true, stampId: true },
       })
@@ -384,9 +398,9 @@ export async function readTradeIntake(tradeId: string): Promise<TradeIntakeRead>
       unidentifiedTileCount: purchase.scanTiles.length,
     },
     lotByLine,
-    substitutions: await nameSubstitutions(tradeId, findSubstitutions(arrived)),
+    substitutions: await nameSubstitutions(collectionId, tradeId, findSubstitutions(arrived)),
     settled: isCarryOverSettled(pool),
-    pendingMessage: tradeLotPendingMessage(await blockingOrderLabels(pool)),
+    pendingMessage: tradeLotPendingMessage(await blockingOrderLabels(collectionId, pool)),
     unrecordedNote: tradeUnrecordedCostNote(pool),
   };
 }
@@ -399,13 +413,14 @@ export async function readTradeIntake(tradeId: string): Promise<TradeIntakeRead>
  * refusal are recognisably about the same stamp.
  */
 async function nameSubstitutions(
+  collectionId: string,
   tradeId: string,
   substitutions: readonly SubstitutedArrival[]
 ): Promise<TradeSubstitution[]> {
   if (substitutions.length === 0) return [];
-  const trade = await prisma.trade.findUnique({
-    where: { id: tradeId },
-    select: { collectionId: true },
+  const trade = await collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
+    select: { id: true },
   });
   if (!trade) return [];
 
@@ -413,8 +428,11 @@ async function nameSubstitutions(
     ...new Set(substitutions.flatMap((s) => [s.promisedStampId, s.arrivedStampId])),
   ];
   const [label, stamps] = await Promise.all([
-    loadTradeLineLabeller(trade.collectionId),
-    prisma.stamp.findMany({ where: { id: { in: stampIds } }, select: { id: true, ...LABEL_STAMP_SELECT } }),
+    loadTradeLineLabeller(collectionId),
+    collectionDb(collectionId).stamp.findMany({
+      where: { id: { in: stampIds }, collectionId },
+      select: { id: true, ...LABEL_STAMP_SELECT },
+    }),
   ]);
   const byId = new Map(stamps.map((stamp) => [stamp.id, stamp]));
   const name = (stampId: string): string =>

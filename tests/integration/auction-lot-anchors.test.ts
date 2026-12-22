@@ -457,12 +457,12 @@ describe("auction lot line anchors (#510)", () => {
 
     // The evidence read carries it only when some line was priced from results.
     assert.ok(lines.some(pricedFromResults));
-    const evidence = await getAuctionLotBidEvidence(userId, targetId);
+    const evidence = await getAuctionLotBidEvidence(userId, collectionId, targetId);
     assert.equal(evidence?.catalogueRecommendation?.fair?.allIn, catalogueSet.fair?.allIn);
     assert.equal(evidence?.recommendation.fair?.allIn, (2 * 30 + plain.anchor!).toFixed(2));
 
     const catalogueOnly = await lot({ saleId, status: "open", lines: [{ stampId: plainStampId }] });
-    const plainEvidence = await getAuctionLotBidEvidence(userId, catalogueOnly);
+    const plainEvidence = await getAuctionLotBidEvidence(userId, collectionId, catalogueOnly);
     assert.equal(plainEvidence?.catalogueRecommendation, null);
   });
 

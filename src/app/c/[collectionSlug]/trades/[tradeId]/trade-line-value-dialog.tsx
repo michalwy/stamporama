@@ -159,7 +159,7 @@ export function TradeLineValueDialog({
     e.preventDefault();
     setError(undefined);
     startTransition(async () => {
-      const result = await setTradeLineValueAction(line.lineId, {
+      const result = await setTradeLineValueAction(collectionId, line.lineId, {
         manualValue,
         // Only sent where the trade has an agreed catalogue at all — absent means "leave it alone",
         // which is what a trade with no second valuation should be told.

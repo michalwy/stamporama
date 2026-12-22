@@ -175,7 +175,7 @@ export async function updateAuctionSaleAction(
   const resolved: ResolvedSale = await resolveSale(collectionId, raw);
   if (!resolved.ok) return { status: "error", message: resolved.message };
   try {
-    await updateAuctionSale(session.user.id, saleId, resolved.input);
+    await updateAuctionSale(session.user.id, collectionId, saleId, resolved.input);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the auction sale.");
@@ -183,12 +183,13 @@ export async function updateAuctionSaleAction(
 }
 
 export async function setAuctionSaleStatusAction(
+  collectionId: string,
   saleId: string,
   status: AuctionSaleStatus
 ): Promise<AuctionActionState> {
   const session = await getSession();
   try {
-    await setAuctionSaleStatus(session.user.id, saleId, status);
+    await setAuctionSaleStatus(session.user.id, collectionId, saleId, status);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to change the sale's status.");
@@ -197,12 +198,13 @@ export async function setAuctionSaleStatusAction(
 
 /** Answer the question a sale asks once its lots are all closed (#1954) — `close` closes it too. */
 export async function answerAuctionSaleFinishAction(
+  collectionId: string,
   saleId: string,
   answer: AuctionSaleFinishAnswer
 ): Promise<AuctionActionState> {
   const session = await getSession();
   try {
-    await answerAuctionSaleFinish(session.user.id, saleId, answer);
+    await answerAuctionSaleFinish(session.user.id, collectionId, saleId, answer);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to record the answer.");
@@ -212,22 +214,26 @@ export async function answerAuctionSaleFinishAction(
 /** Settle a parcel into a purchase (#28). Returns the purchase's id so the dialog can send the
  * collector straight to the intake screen — that is where the work continues. */
 export async function settleAuctionSaleAction(
+  collectionId: string,
   saleId: string,
   input: AuctionSettlementInput
 ): Promise<CreateAuctionActionState> {
   const session = await getSession();
   try {
-    const { purchaseId } = await settleAuctionSale(session.user.id, saleId, input);
+    const { purchaseId } = await settleAuctionSale(session.user.id, collectionId, saleId, input);
     return { status: "success", id: purchaseId };
   } catch (e) {
     return fail(e, "Failed to settle this sale into a purchase.");
   }
 }
 
-export async function deleteAuctionSaleAction(saleId: string): Promise<AuctionActionState> {
+export async function deleteAuctionSaleAction(
+  collectionId: string,
+  saleId: string
+): Promise<AuctionActionState> {
   const session = await getSession();
   try {
-    await deleteAuctionSale(session.user.id, saleId);
+    await deleteAuctionSale(session.user.id, collectionId, saleId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to delete the auction sale.");
@@ -360,7 +366,7 @@ export async function updateAuctionLotAction(
   try {
     const resolved = await resolveLot(collectionId, session.user.id, raw);
     if (!resolved.ok) return { status: "error", message: resolved.message };
-    await updateAuctionLot(session.user.id, lotId, resolved.input);
+    await updateAuctionLot(session.user.id, collectionId, lotId, resolved.input);
     await applyTypedLotTags(session.user.id, collectionId, lotId, raw, "edit");
     return { status: "success" };
   } catch (e) {
@@ -417,6 +423,7 @@ export async function applyAuctionLotTagChangesAction(
 /** The inline bid refresh from the list. Blank clears both the bid and its timestamp — there is
  * then no observation to date. */
 export async function setAuctionLotBidAction(
+  collectionId: string,
   lotId: string,
   rawBid: string
 ): Promise<AuctionActionState> {
@@ -424,7 +431,7 @@ export async function setAuctionLotBidAction(
   const bid = parseAuctionAmount(rawBid, "Current bid");
   if (!bid.ok) return { status: "error", message: bid.message };
   try {
-    await setAuctionLotBid(session.user.id, lotId, bid.value);
+    await setAuctionLotBid(session.user.id, collectionId, lotId, bid.value);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to record the bid.");
@@ -434,6 +441,7 @@ export async function setAuctionLotBidAction(
 /** The inline "what I placed" edit from the list. Unlike the bid it does not stamp `checkedAt`:
  * that dates observations of the *auction's* price, and this is a commitment of the collector's. */
 export async function setAuctionLotMyBidAction(
+  collectionId: string,
   lotId: string,
   rawBid: string
 ): Promise<AuctionActionState> {
@@ -441,7 +449,7 @@ export async function setAuctionLotMyBidAction(
   const bid = parseAuctionAmount(rawBid, "My bid");
   if (!bid.ok) return { status: "error", message: bid.message };
   try {
-    await setAuctionLotMyBid(session.user.id, lotId, bid.value);
+    await setAuctionLotMyBid(session.user.id, collectionId, lotId, bid.value);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to record your bid.");
@@ -451,6 +459,7 @@ export async function setAuctionLotMyBidAction(
 /** *Bid this* and its undo (#1515): the bid and the separate ceiling in one write. A blank ceiling
  * is the ordinary case — it then follows the bid. */
 export async function setAuctionLotMyBidAndCeilingAction(
+  collectionId: string,
   lotId: string,
   rawBid: string,
   rawMax: string
@@ -461,7 +470,7 @@ export async function setAuctionLotMyBidAndCeilingAction(
   const max = parseAuctionAmount(rawMax, "My ceiling");
   if (!max.ok) return { status: "error", message: max.message };
   try {
-    await setAuctionLotMyBidAndCeiling(session.user.id, lotId, {
+    await setAuctionLotMyBidAndCeiling(session.user.id, collectionId, lotId, {
       myBid: bid.value,
       maxBid: max.value,
     });
@@ -474,6 +483,7 @@ export async function setAuctionLotMyBidAndCeilingAction(
 /** The ceiling set apart from the bid (#1515), from the list. Blank clears it, and the ceiling
  * follows the bid again. */
 export async function setAuctionLotMaxBidAction(
+  collectionId: string,
   lotId: string,
   rawMax: string
 ): Promise<AuctionActionState> {
@@ -481,7 +491,7 @@ export async function setAuctionLotMaxBidAction(
   const max = parseAuctionAmount(rawMax, "My ceiling");
   if (!max.ok) return { status: "error", message: max.message };
   try {
-    await setAuctionLotMaxBid(session.user.id, lotId, max.value);
+    await setAuctionLotMaxBid(session.user.id, collectionId, lotId, max.value);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to record your ceiling.");
@@ -489,10 +499,13 @@ export async function setAuctionLotMaxBidAction(
 }
 
 /** "Checked, unchanged": stamp `checkedAt` without retyping a figure that has not moved. */
-export async function touchAuctionLotCheckedAction(lotId: string): Promise<AuctionActionState> {
+export async function touchAuctionLotCheckedAction(
+  collectionId: string,
+  lotId: string
+): Promise<AuctionActionState> {
   const session = await getSession();
   try {
-    await touchAuctionLotChecked(session.user.id, lotId);
+    await touchAuctionLotChecked(session.user.id, collectionId, lotId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to record the check.");
@@ -518,11 +531,12 @@ export async function confirmAuctionLotReviewsAction(
 
 /** *Confirm* for a whole sale (#1626): its own marker and every one of its lots'. */
 export async function confirmAuctionSaleReviewAction(
+  collectionId: string,
   saleId: string
 ): Promise<{ status: "success"; confirmed: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    const confirmed = await confirmAuctionSaleReview(session.user.id, saleId);
+    const confirmed = await confirmAuctionSaleReview(session.user.id, collectionId, saleId);
     return { status: "success", confirmed };
   } catch (e) {
     return fail(e, "Failed to confirm the review.");
@@ -542,6 +556,7 @@ export async function confirmAuctionSaleReviewAction(
  * had to be answered at all.
  */
 export async function setAuctionLotStatusAction(
+  collectionId: string,
   lotId: string,
   status: "closed" | "cancelled" | "open",
   rawFinalPrice = "",
@@ -557,7 +572,7 @@ export async function setAuctionLotStatusAction(
     transition = { status };
   }
   try {
-    const { askToFinish } = await recordAuctionLotTransition(session.user.id, lotId, transition);
+    const { askToFinish } = await recordAuctionLotTransition(session.user.id, collectionId, lotId, transition);
     return { status: "success", askToFinish };
   } catch (e) {
     return fail(e, "Failed to record the lot.");
@@ -566,13 +581,14 @@ export async function setAuctionLotStatusAction(
 
 /** Mark a lot *not stamps* with what it is, restate that, or remove the mark (#1624). */
 export async function setAuctionLotNotStampsAction(
+  collectionId: string,
   lotId: string,
   notStamps: boolean,
   description = ""
 ): Promise<AuctionActionState> {
   const session = await getSession();
   try {
-    await setAuctionLotNotStamps(session.user.id, lotId, {
+    await setAuctionLotNotStamps(session.user.id, collectionId, lotId, {
       notStamps,
       description: description.trim() || null,
     });
@@ -582,10 +598,13 @@ export async function setAuctionLotNotStampsAction(
   }
 }
 
-export async function deleteAuctionLotAction(lotId: string): Promise<AuctionActionState> {
+export async function deleteAuctionLotAction(
+  collectionId: string,
+  lotId: string
+): Promise<AuctionActionState> {
   const session = await getSession();
   try {
-    await deleteAuctionLot(session.user.id, lotId);
+    await deleteAuctionLot(session.user.id, collectionId, lotId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to delete this lot.");
@@ -676,7 +695,7 @@ export async function createAuctionLotLineAction(
   try {
     let last = "";
     for (const input of resolved.inputs) {
-      last = await createAuctionLotLine(session.user.id, lotId, input);
+      last = await createAuctionLotLine(session.user.id, collectionId, lotId, input);
     }
     return { status: "success", id: last };
   } catch (e) {
@@ -696,17 +715,20 @@ export async function updateAuctionLotLineAction(
   // stripped above rather than silently multiplying the line it was applied to.
   const [input] = resolved.inputs;
   try {
-    await updateAuctionLotLine(session.user.id, lineId, input);
+    await updateAuctionLotLine(session.user.id, collectionId, lineId, input);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update this line.");
   }
 }
 
-export async function deleteAuctionLotLineAction(lineId: string): Promise<AuctionActionState> {
+export async function deleteAuctionLotLineAction(
+  collectionId: string,
+  lineId: string
+): Promise<AuctionActionState> {
   const session = await getSession();
   try {
-    await deleteAuctionLotLine(session.user.id, lineId);
+    await deleteAuctionLotLine(session.user.id, collectionId, lineId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to remove this line.");

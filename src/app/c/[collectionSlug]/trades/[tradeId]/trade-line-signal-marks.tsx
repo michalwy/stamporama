@@ -254,6 +254,7 @@ export function TradeLineSignalMarks({
  */
 export function tradeLineSignalActions({
   signals,
+  collectionId,
   collectionSlug,
   isPending,
   canRecordRealisation,
@@ -261,6 +262,7 @@ export function tradeLineSignalActions({
   onRun,
 }: {
   signals: TradeLineSignals;
+  collectionId: string;
   collectionSlug: string;
   isPending: boolean;
   /** The trade is `agreed`, which is the one status a verdict may be written in. A fact about the
@@ -311,14 +313,14 @@ export function tradeLineSignalActions({
         hint: feedback.rejected
           ? "The partner asked for this line to come off."
           : undefined,
-        onSelect: () => onRun(() => resolveTradeFeedbackAction(feedback.id, "accept")),
+        onSelect: () => onRun(() => resolveTradeFeedbackAction(collectionId, feedback.id, "accept")),
       },
       {
         key: "feedback-dismiss",
         label: labels.dismiss,
         icon: "reject",
         disabled: isPending,
-        onSelect: () => onRun(() => resolveTradeFeedbackAction(feedback.id, "dismiss")),
+        onSelect: () => onRun(() => resolveTradeFeedbackAction(collectionId, feedback.id, "dismiss")),
       }
     );
   }

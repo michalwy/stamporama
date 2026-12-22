@@ -595,7 +595,7 @@ export function AuctionLotRow({
   // second ago is the last observation — so the dialog is given the bid **as displayed**, not the
   // one the last fetch happened to carry. Refreshing a bid and closing the lot in the same breath is
   // exactly the sequence the prefill exists for.
-  const outcome = useLotOutcomeActions({ ...lot, currentBid }, onOutcomeRecorded);
+  const outcome = useLotOutcomeActions(collectionId, { ...lot, currentBid }, onOutcomeRecorded);
   const terminal = isTerminalLotStatus(lot.status);
   const urgency = closingUrgency({ status: lot.status, endsAt: new Date(lot.endsAt) }, now);
   // Past tense whenever the moment has passed — a lot still being watched an hour after its close
@@ -767,7 +767,7 @@ export function AuctionLotRow({
     { currency: lot.currency, myBid, ceiling },
     applyMaxBid
   );
-  const notStamps = useNotStampsAction(lot, onOutcomeRecorded);
+  const notStamps = useNotStampsAction(collectionId, lot, onOutcomeRecorded);
 
   /** Where the row's own click goes (#374): the parcel this lot settles in, with the lot named so
    * the sale screen can scroll to it and flash it. */

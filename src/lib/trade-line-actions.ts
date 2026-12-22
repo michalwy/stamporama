@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertTradeOwner } from "./trade-access";
 import { readTradeFeedback } from "./trade-feedback";
 import { readTradeLineFulfillments } from "./trade-realisation";
@@ -11,7 +11,7 @@ import {
   type TradeActionRead,
   type TradeActionSources,
 } from "./trade-line-signals";
-import { isTradeContentEditable, isTradeSide, isTradeStatus, type TradeStatus } from "./trade-rules";
+import { isTradeContentEditable, isTradeSide } from "./trade-rules";
 
 // **What is waiting for the collector on this trade** (#663) — the database half. The rule itself is
 // the pure `trade-line-signals.ts`, beside the marks the same facts are drawn as on the rows: the
@@ -55,8 +55,8 @@ export interface TradeActionInputs {
  * asking whether it is set is reading the record rather than re-deriving a rule, unlike every other
  * condition in this file.
  */
-async function readProposedLineIds(tradeId: string): Promise<string[]> {
-  const rows = await prisma.tradeLine.findMany({
+async function readProposedLineIds(collectionId: string, tradeId: string): Promise<string[]> {
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, proposedItemId: { not: null } },
     select: { id: true },
   });
@@ -66,8 +66,8 @@ async function readProposedLineIds(tradeId: string): Promise<string[]> {
 /** Every line of the trade, light — which column it is in, and the copy a give line promises. The
  *  reservation read knows a give line by that copy and by nothing else, so this is what turns two
  *  lists of copies into two lists of rows. */
-async function readActionLines(tradeId: string): Promise<TradeActionLine[]> {
-  const rows = await prisma.tradeLine.findMany({
+async function readActionLines(collectionId: string, tradeId: string): Promise<TradeActionLine[]> {
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     select: { id: true, sectionId: true, side: true, itemId: true },
@@ -91,29 +91,24 @@ async function readActionLines(tradeId: string): Promise<TradeActionLine[]> {
  */
 export async function readTradeActions(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   have: TradeActionInputs = {}
 ): Promise<TradeActionRead> {
-  await assertTradeOwner(ownerId, tradeId);
-  const trade = await prisma.trade.findUnique({
-    where: { id: tradeId },
-    select: { status: true },
-  });
-  if (!trade) return { lines: {}, counts: {}, total: 0 };
-  const status: TradeStatus = isTradeStatus(trade.status) ? trade.status : "preparing";
+  const { status } = await assertTradeOwner(ownerId, collectionId, tradeId);
 
   const [lines, feedback, reservation, realisation, proposedLineIds, blockers] = await Promise.all([
-    readActionLines(tradeId),
-    have.feedback ?? readTradeFeedback(ownerId, tradeId),
-    have.reservation ?? readTradeReservation(tradeId),
+    readActionLines(collectionId, tradeId),
+    have.feedback ?? readTradeFeedback(ownerId, collectionId, tradeId),
+    have.reservation ?? readTradeReservation(collectionId, tradeId),
     have.realisation ??
-      readTradeLineFulfillments(tradeId).then((byLine) => ({ lines: [...byLine.values()] })),
+      readTradeLineFulfillments(collectionId, tradeId).then((byLine) => ({ lines: [...byLine.values()] })),
     // The partner's copy requests (#658). One light read over the trade's own lines, and skipped
     // entirely once the list is locked — accepting a pick is a line write, so past the lock the
     // answer could no longer be acted on, which is the same reason the gate below is skipped there.
     have.proposedLineIds ??
-      (isTradeContentEditable(status) ? readProposedLineIds(tradeId) : Promise.resolve([])),
-    isTradeContentEditable(status) ? readTradeGateBlockers(tradeId) : Promise.resolve([]),
+      (isTradeContentEditable(status) ? readProposedLineIds(collectionId, tradeId) : Promise.resolve([])),
+    isTradeContentEditable(status) ? readTradeGateBlockers(collectionId, tradeId) : Promise.resolve([]),
   ]);
 
   return indexTradeLineActions(lines, {
@@ -132,8 +127,9 @@ export async function readTradeActions(
  *  so that "which lines are waiting" is asked in one place however it is used. */
 export async function readTradeActionLineIds(
   ownerId: string,
+  collectionId: string,
   tradeId: string
 ): Promise<Set<string>> {
-  const read = await readTradeActions(ownerId, tradeId);
+  const read = await readTradeActions(ownerId, collectionId, tradeId);
   return new Set(Object.keys(read.lines));
 }

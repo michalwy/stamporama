@@ -79,14 +79,14 @@ describe("the trade and offer copy pickers search on the server (#2963)", () => 
 
   describe("a trade's Add copies (listOfferableCopies)", () => {
     it("without a search reads up to the bound and says it cut the rest", async () => {
-      const { items, truncated } = await listOfferableCopies(userId, tradeId, { forTradeOnly: true });
+      const { items, truncated } = await listOfferableCopies(userId, collectionId, tradeId, { forTradeOnly: true });
       assert.equal(items.length, COPY_PICKER_BOUND);
       assert.equal(truncated, true);
       assert.ok(!items.some((i) => i.id === late), "the copy entered last is past the bound");
     });
 
     it("finds a copy past the bound by its catalogue number and by its stamp's name", async () => {
-      const byNumber = await listOfferableCopies(userId, tradeId, {
+      const byNumber = await listOfferableCopies(userId, collectionId, tradeId, {
         forTradeOnly: true,
         search: "1244",
         catalogNumber: "1244",
@@ -97,7 +97,7 @@ describe("the trade and offer copy pickers search on the server (#2963)", () => 
       );
       assert.equal(byNumber.truncated, false);
 
-      const byName = await listOfferableCopies(userId, tradeId, { forTradeOnly: true, search: "tête-bêche" });
+      const byName = await listOfferableCopies(userId, collectionId, tradeId, { forTradeOnly: true, search: "tête-bêche" });
       assert.deepEqual(
         byName.items.map((i) => i.id),
         [late]

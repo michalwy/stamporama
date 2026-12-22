@@ -85,10 +85,6 @@ export const WAITING_TABLES: readonly string[] = [
   "allegro_sync_state",
   "assistant_registration_code",
   "assistant_token",
-  "auction_lot",
-  "auction_lot_line",
-  "auction_lot_line_condition",
-  "auction_sale",
   "colnect_catalog_mapping",
   "colnect_condition_mapping",
   "colnect_list_decision",
@@ -112,15 +108,6 @@ export const WAITING_TABLES: readonly string[] = [
   "oauth_grant_collection",
   "scan_tile_condition_read",
   "scan_tile_suggestion",
-  "trade",
-  "trade_colnect_list",
-  "trade_copy_block",
-  "trade_feedback",
-  "trade_fx_rate",
-  "trade_line",
-  "trade_line_valuation",
-  "trade_section",
-  "trade_share_token",
 ];
 
 /**
@@ -133,14 +120,12 @@ export const WAITING_MODULES: readonly string[] = [
   "ai",
   "albums",
   "allegro",
-  "auctions",
   "colnect",
   "delcampe",
   "facebook",
   "phone",
   "scripts",
   "src/app",
-  "trades",
 ];
 
 /**

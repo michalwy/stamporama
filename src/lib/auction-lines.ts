@@ -1,7 +1,7 @@
 import "server-only";
 import type { CatalogPriceMark } from "./catalog-price-mark";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import {
   deriveCertifiedValue,
@@ -305,7 +305,7 @@ export async function baseToSaleRates(
 /** The collection's conditions in their own order — what an unknown condition ranges over and what
  * every label is drawn from. Read once per pass. */
 async function readCollectionConditions(collectionId: string): Promise<NamedCondition[]> {
-  return prisma.stampCondition.findMany({
+  return collectionDb(collectionId).stampCondition.findMany({
     where: { collectionId, ...COPY_CONDITION_WHERE },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: { id: true, name: true, abbreviation: true },
@@ -377,7 +377,7 @@ async function valueAcrossConditions(
       )
     ),
     certified
-      ? prisma.certificateStatus.findMany({
+      ? collectionDb(collectionId).certificateStatus.findMany({
           where: { collectionId },
           select: { id: true, name: true, abbreviation: true, pricePercent: true },
         })
@@ -446,29 +446,32 @@ export async function valuateAuctionLotLines(
 ): Promise<Map<string, AuctionLotComposition>> {
   if (lotIds.length === 0) return new Map();
 
-  const rows = await prisma.auctionLotLine.findMany({
-    where: { auctionLotId: { in: lotIds }, auctionLot: { auctionSale: { collectionId } } },
-    // Stable reading order: a composition is a list the collector built, and the order they built
-    // it in is the only one that means anything here.
-    orderBy: { id: "asc" },
-    select: LINE_SELECT,
-  });
-  if (rows.length === 0) return new Map();
-
-  const baseCurrency = await getCollectionBaseCurrency(collectionId);
-  const [conditions, rates, areas, issuePrefixes, factorOf, heldByStamp] = await Promise.all([
+  const [rows, baseCurrency, conditions, areas, issuePrefixes] = await Promise.all([
+    collectionDb(collectionId).auctionLotLine.findMany({
+      where: { auctionLotId: { in: lotIds }, auctionLot: { auctionSale: { collectionId } } },
+      // Stable reading order: a composition is a list the collector built, and the order they built
+      // it in is the only one that means anything here.
+      orderBy: { id: "asc" },
+      select: LINE_SELECT,
+    }),
+    // What does not wait for the lines is read beside them.
+    getCollectionBaseCurrency(collectionId),
     readCollectionConditions(collectionId),
-    baseToSaleRates(
-      collectionId,
-      baseCurrency,
-      rows.map((r) => r.auctionLot.auctionSale.currency)
-    ),
     // The area tree, once for the page: which vendor leads a line's numbers and how that vendor's
     // numbers are prefixed in that area. The resolution is the *pure* one the client uses
     // (`buildAreaVendorMaps`), so a number reads identically wherever it is printed.
     readCollectionAreas(collectionId),
     // …and the per-issue prefix overrides (#377), likewise once for the page.
     loadIssuePrefixMap(collectionId),
+  ]);
+  if (rows.length === 0) return new Map();
+
+  const [rates, factorOf, heldByStamp] = await Promise.all([
+    baseToSaleRates(
+      collectionId,
+      baseCurrency,
+      rows.map((r) => r.auctionLot.auctionSale.currency)
+    ),
     // The format multipliers (#2094), read only where a line is a multiple at all.
     rows.some((r) => r.formatId !== null)
       ? makeFormatFactorLookup(collectionId)
@@ -643,7 +646,7 @@ export async function valuateLineSpecs(
 
   const stampIds = [...new Set(specs.map((spec) => spec.stampId))];
   const [stamps, conditions, formats] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: stampIds }, collectionId },
       select: {
         id: true,
@@ -657,7 +660,7 @@ export async function valuateLineSpecs(
       },
     }),
     readCollectionConditions(collectionId),
-    prisma.stampFormat.findMany({
+    collectionDb(collectionId).stampFormat.findMany({
       where: { collectionId },
       select: { id: true, name: true, abbreviation: true },
     }),
@@ -761,8 +764,11 @@ export function emptyComposition(lotId: string, currency: string): AuctionLotCom
  * so the composition view's issue groups carry the same header (catalog chips, stamp count) the
  * purchase-order and offer views show. Mirrors `getOfferIssueIds`.
  */
-export async function getAuctionSaleIssueIds(saleId: string): Promise<string[]> {
-  const rows = await prisma.issueMember.findMany({
+export async function getAuctionSaleIssueIds(
+  collectionId: string,
+  saleId: string
+): Promise<string[]> {
+  const rows = await collectionDb(collectionId).issueMember.findMany({
     where: { stamp: { auctionLotLines: { some: { auctionLot: { auctionSaleId: saleId } } } } },
     select: { issueId: true },
     distinct: ["issueId"],

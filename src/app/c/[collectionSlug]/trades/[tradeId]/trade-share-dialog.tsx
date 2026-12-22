@@ -112,12 +112,12 @@ function TradeShareLanguageSelect({ collectionId, tradeId }: { collectionId: str
   const [isPending, startTransition] = useTransition();
   const { data } = useQuery({
     queryKey: tradeShareLanguageKey(collectionId, tradeId),
-    queryFn: () => getTradeShareLanguageAction(tradeId),
+    queryFn: () => getTradeShareLanguageAction(collectionId, tradeId),
   });
 
   function choose(next: string) {
     startTransition(async () => {
-      const result = await setTradeShareLanguageAction(tradeId, next);
+      const result = await setTradeShareLanguageAction(collectionId, tradeId, next);
       if (result.status === "error") {
         toast({ message: result.message, tone: "error" });
         return;
@@ -198,7 +198,7 @@ export function TradeShareDialog({
     const mint = !share || confirmRegenerate;
     startTransition(async () => {
       if (mint) {
-        const result = await createTradeShareLinkAction(tradeId, formData);
+        const result = await createTradeShareLinkAction(collectionId, tradeId, formData);
         if (result.status === "success") {
           setMinted(`${window.location.origin}/t/${result.token}`);
           setConfirmRegenerate(false);
@@ -207,7 +207,7 @@ export function TradeShareDialog({
         } else setError(result.message);
         return;
       }
-      const result = await setTradeShareOptionsAction(tradeId, formData);
+      const result = await setTradeShareOptionsAction(collectionId, tradeId, formData);
       if (result.status === "success") {
         onChanged();
         onClose();
@@ -226,7 +226,7 @@ export function TradeShareDialog({
   function revoke() {
     setError(undefined);
     startTransition(async () => {
-      const result = await revokeTradeShareLinkAction(tradeId);
+      const result = await revokeTradeShareLinkAction(collectionId, tradeId);
       if (result.status === "success") {
         onChanged();
         onClose();

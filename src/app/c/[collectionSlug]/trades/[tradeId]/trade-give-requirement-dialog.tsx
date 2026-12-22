@@ -177,7 +177,7 @@ export function TradeGiveRequirementDialog({
     };
     setError(undefined);
     startTransition(async () => {
-      const result = await addTradeGiveLinesByStampAction(sectionId, raw);
+      const result = await addTradeGiveLinesByStampAction(collectionId, sectionId, raw);
       if (result.status === "error") {
         setError(result.message);
         return;

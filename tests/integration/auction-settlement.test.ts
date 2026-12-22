@@ -78,13 +78,13 @@ describe("auction settlement (#28)", () => {
   // *below* your own maximum; being outbid puts the result above it. These two helpers set up each
   // shape and then close the lot, which is the only thing the collector actually records.
   async function closeWon(owner: string, lotId: string, finalPrice: string): Promise<void> {
-    await setAuctionLotMyBid(owner, lotId, (Number(finalPrice) + 10).toFixed(2));
-    await recordAuctionLotTransition(owner, lotId, { status: "closed", finalPrice, wonTie: null });
+    await setAuctionLotMyBid(owner, collectionId, lotId, (Number(finalPrice) + 10).toFixed(2));
+    await recordAuctionLotTransition(owner, collectionId, lotId, { status: "closed", finalPrice, wonTie: null });
   }
 
   async function closeLost(owner: string, lotId: string, finalPrice: string): Promise<void> {
-    await setAuctionLotMyBid(owner, lotId, (Number(finalPrice) - 10).toFixed(2));
-    await recordAuctionLotTransition(owner, lotId, { status: "closed", finalPrice, wonTie: null });
+    await setAuctionLotMyBid(owner, collectionId, lotId, (Number(finalPrice) - 10).toFixed(2));
+    await recordAuctionLotTransition(owner, collectionId, lotId, { status: "closed", finalPrice, wonTie: null });
   }
 
   before(async () => {
@@ -165,14 +165,14 @@ describe("auction settlement (#28)", () => {
 
     // Two stamps, one of them a pair with a certificate and a quantity of 3 — the axes that must
     // survive the transcription intact.
-    await createAuctionLotLine(userId, wonId, {
+    await createAuctionLotLine(userId, collectionId, wonId, {
       stampId: stampA,
       conditionId,
       certificateStatusId: attestId,
       formatId: pairFormatId,
       quantity: 3,
     });
-    await createAuctionLotLine(userId, wonId, {
+    await createAuctionLotLine(userId, collectionId, wonId, {
       stampId: stampB,
       conditionId,
       certificateStatusId: null,
@@ -185,7 +185,7 @@ describe("auction settlement (#28)", () => {
 
     // 100 hammer + 10% + 2 fixed. Shipping is deliberately absent from the line and lands on the
     // purchase, where ADR-0009 §3 distributes it.
-    const { purchaseId } = await settleAuctionSale(userId, saleId, {
+    const { purchaseId } = await settleAuctionSale(userId, collectionId, saleId, {
       purchasedAt: "2026-03-05",
       shippingCost: 15,
       lots: [{ lotId: wonId, price: 112 }],
@@ -243,7 +243,7 @@ describe("auction settlement (#28)", () => {
     assert.deepEqual(nos, [nos[0], nos[0] + 1, nos[0] + 2, nos[0] + 3]);
 
     // Both-way links, and the lost lot untouched — it is the price datapoint the parcel produced.
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.status, "settled");
     assert.equal(detail.purchaseId, purchaseId);
     const won = detail.lots.find((l) => l.id === wonId)!;
@@ -257,7 +257,7 @@ describe("auction settlement (#28)", () => {
   it("names an untitled lot after what it holds", async () => {
     const saleId = await newSale("Untitled-lot parcel");
     const lotId = await newLot(saleId, null);
-    await createAuctionLotLine(userId, lotId, {
+    await createAuctionLotLine(userId, collectionId, lotId, {
       stampId: stampA,
       conditionId,
       certificateStatusId: null,
@@ -266,7 +266,7 @@ describe("auction settlement (#28)", () => {
     });
     await closeWon(userId, lotId, "10.00");
 
-    const { purchaseId } = await settleAuctionSale(userId, saleId, {
+    const { purchaseId } = await settleAuctionSale(userId, collectionId, saleId, {
       purchasedAt: "2026-03-06",
       shippingCost: null,
       lots: [{ lotId, price: 13 }],
@@ -284,7 +284,7 @@ describe("auction settlement (#28)", () => {
     const lotId = await newLot(saleId, null);
     await closeWon(userId, lotId, "10.00");
 
-    const { purchaseId } = await settleAuctionSale(userId, saleId, {
+    const { purchaseId } = await settleAuctionSale(userId, collectionId, saleId, {
       purchasedAt: "2026-03-06",
       shippingCost: null,
       lots: [{ lotId, price: 13 }],
@@ -300,13 +300,13 @@ describe("auction settlement (#28)", () => {
     await closeWon(userId, takenId, "20.00");
     await closeWon(userId, heldBackId, "30.00");
 
-    await settleAuctionSale(userId, saleId, {
+    await settleAuctionSale(userId, collectionId, saleId, {
       purchasedAt: "2026-03-07",
       shippingCost: null,
       lots: [{ lotId: takenId, price: 24 }],
     });
 
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     const heldBack = detail.lots.find((l) => l.id === heldBackId)!;
     // Nothing about it is lost — it is still won, still priced, and simply not in this purchase.
     assert.equal(heldBack.outcome, "won");
@@ -315,7 +315,7 @@ describe("auction settlement (#28)", () => {
 
     await assert.rejects(
       () =>
-        settleAuctionSale(userId, saleId, {
+        settleAuctionSale(userId, collectionId, saleId, {
           purchasedAt: "2026-03-08",
           shippingCost: null,
           lots: [{ lotId: heldBackId, price: 33 }],
@@ -333,7 +333,7 @@ describe("auction settlement (#28)", () => {
 
     await assert.rejects(
       () =>
-        settleAuctionSale(userId, saleId, {
+        settleAuctionSale(userId, collectionId, saleId, {
           purchasedAt: "2026-03-09",
           shippingCost: null,
           lots: [{ lotId: wonId, price: 46 }],
@@ -348,7 +348,7 @@ describe("auction settlement (#28)", () => {
     const lostId = await newLot(saleId, "Lost");
     // Nothing was bid on it, so closing it records a lot that was only watched — not a win, and
     // therefore not something this parcel can be settled from.
-    await recordAuctionLotTransition(userId, lostId, {
+    await recordAuctionLotTransition(userId, collectionId, lostId, {
       status: "closed",
       finalPrice: null,
       wonTie: null,
@@ -356,7 +356,7 @@ describe("auction settlement (#28)", () => {
 
     await assert.rejects(
       () =>
-        settleAuctionSale(userId, saleId, {
+        settleAuctionSale(userId, collectionId, saleId, {
           purchasedAt: "2026-03-10",
           shippingCost: null,
           lots: [],
@@ -366,7 +366,7 @@ describe("auction settlement (#28)", () => {
 
     await assert.rejects(
       () =>
-        settleAuctionSale(userId, saleId, {
+        settleAuctionSale(userId, collectionId, saleId, {
           purchasedAt: "2026-03-10",
           shippingCost: null,
           lots: [{ lotId: lostId, price: 10 }],
@@ -379,7 +379,7 @@ describe("auction settlement (#28)", () => {
     const saleId = await newSale("Frozen");
     const lotId = await newLot(saleId, "Won");
     await closeWon(userId, lotId, "50.00");
-    await settleAuctionSale(userId, saleId, {
+    await settleAuctionSale(userId, collectionId, saleId, {
       purchasedAt: "2026-03-11",
       shippingCost: null,
       lots: [{ lotId, price: 57 }],
@@ -387,7 +387,7 @@ describe("auction settlement (#28)", () => {
 
     await assert.rejects(
       () =>
-        updateAuctionLot(userId, lotId, {
+        updateAuctionLot(userId, collectionId, lotId, {
           auctionSaleId: saleId,
           lotNo: "2",
           url: null,
@@ -407,7 +407,7 @@ describe("auction settlement (#28)", () => {
     const saleId = await newSale("Undone");
     const lotId = await newLot(saleId, "Won");
     await closeWon(userId, lotId, "60.00");
-    const { purchaseId } = await settleAuctionSale(userId, saleId, {
+    const { purchaseId } = await settleAuctionSale(userId, collectionId, saleId, {
       purchasedAt: "2026-03-12",
       shippingCost: null,
       lots: [{ lotId, price: 68 }],
@@ -417,7 +417,7 @@ describe("auction settlement (#28)", () => {
     // is the documented way to undo a settlement.
     await prisma.purchase.delete({ where: { id: purchaseId } });
 
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.purchaseId, null);
     assert.equal(detail.lots[0].settled, false);
     // The result itself is untouched: it is a datapoint in its own right (ADR-0021 §7).

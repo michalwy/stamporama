@@ -193,24 +193,37 @@ async function disposingAfterTheShelfIsRead<T>(
   itemId: string,
   act: () => Promise<T>
 ): Promise<T> {
-  const model = prisma.item as unknown as { findMany: (args?: unknown) => Promise<unknown> };
-  const original = model.findMany;
+  // The resolver reads through its collection's handle, whose every operation is a transaction of the
+  // client's: the first one that asks for copies is the shelf.
+  type Work = (tx: object) => Promise<unknown>;
+  const client = prisma as unknown as { $transaction: (work: Work, options?: unknown) => Promise<unknown> };
+  const original = client.$transaction;
   let fired = false;
-  model.findMany = async (args?: unknown) => {
-    const rows = await original.call(prisma.item, args);
-    if (!fired) {
+  client.$transaction = async (work, options) => {
+    let readsCopies = false;
+    const watched: Work = (tx) =>
+      work(
+        new Proxy(tx, {
+          get(target, name) {
+            if (name === "item") readsCopies = true;
+            return Reflect.get(target, name) as unknown;
+          },
+        })
+      );
+    const result = await original.call(prisma, watched, options);
+    if (readsCopies && !fired) {
       fired = true;
       await prisma.item.update({
         where: { id: itemId },
         data: { disposedAt: new Date(), disposalReason: "lost" },
       });
     }
-    return rows;
+    return result;
   };
   try {
     return await act();
   } finally {
-    model.findMany = original;
+    client.$transaction = original;
   }
 }
 
@@ -240,7 +253,7 @@ describe("resolveTradeGiveRequirements", () => {
     const marked = await copy({ forTrade: true });
     const alsoMarked = await copy({ forTrade: true });
 
-    const [resolution] = await resolveTradeGiveRequirements(f.userId, tradeId, [
+    const [resolution] = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [
       want({ quantity: 2 }),
     ]);
     assert.deepEqual(resolution?.itemIds, [marked.id, alsoMarked.id]);
@@ -255,7 +268,7 @@ describe("resolveTradeGiveRequirements", () => {
     const shown = await copy({ forTrade: true });
     await photograph(shown.id);
 
-    const [resolution] = await resolveTradeGiveRequirements(f.userId, tradeId, [
+    const [resolution] = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [
       want({ quantity: 4 }),
     ]);
     // The photographed plain single leads, then the other plain single, and the two copies that
@@ -269,15 +282,15 @@ describe("resolveTradeGiveRequirements", () => {
     const plain = await copy({ forTrade: true });
     const certified = await copy({ forTrade: true, certificateStatusId: f.certificateStatusId });
 
-    const [any] = await resolveTradeGiveRequirements(f.userId, tradeId, [want()]);
+    const [any] = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [want()]);
     assert.deepEqual(any?.itemIds, [plain.id]);
 
-    const [asked] = await resolveTradeGiveRequirements(f.userId, tradeId, [
+    const [asked] = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [
       want({ certificateStatusId: f.certificateStatusId }),
     ]);
     assert.deepEqual(asked?.itemIds, [certified.id]);
 
-    const [none] = await resolveTradeGiveRequirements(f.userId, tradeId, [
+    const [none] = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [
       want({ certificateStatusId: null }),
     ]);
     assert.deepEqual(none?.itemIds, [plain.id]);
@@ -286,9 +299,9 @@ describe("resolveTradeGiveRequirements", () => {
   it("never picks a copy that is sold, gone, still in the post, promised or held back", async () => {
     const { tradeId, sectionId } = await trade();
     const promised = await copy({ forTrade: true });
-    await addTradeGiveLines(f.userId, sectionId, [promised.id]);
+    await addTradeGiveLines(f.userId, f.collectionId, sectionId, [promised.id]);
     const held = await copy({ forTrade: true });
-    await setTradeCopyBlock(f.userId, tradeId, held.id, true);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, held.id, true);
     const posted = await copy({ forTrade: true, deliveryState: "in_transit" });
     const sold = await copy({ forTrade: true });
     await sell(sold.id);
@@ -299,7 +312,7 @@ describe("resolveTradeGiveRequirements", () => {
     });
     const free = await copy({ forTrade: true });
 
-    const [resolution] = await resolveTradeGiveRequirements(f.userId, tradeId, [
+    const [resolution] = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [
       want({ quantity: 6 }),
     ]);
     assert.deepEqual(resolution?.itemIds, [free.id]);
@@ -313,13 +326,13 @@ describe("resolveTradeGiveRequirements", () => {
     const first = await trade();
     const second = await trade();
     const only = await copy({ forTrade: true });
-    await addTradeGiveLines(f.userId, first.sectionId, [only.id]);
+    await addTradeGiveLines(f.userId, f.collectionId, first.sectionId, [only.id]);
 
-    const [taken] = await resolveTradeGiveRequirements(f.userId, second.tradeId, [want()]);
+    const [taken] = await resolveTradeGiveRequirements(f.userId, f.collectionId, second.tradeId, [want()]);
     assert.deepEqual(taken?.itemIds, []);
 
     await prisma.tradeLine.deleteMany({ where: { tradeId: first.tradeId } });
-    const [freed] = await resolveTradeGiveRequirements(f.userId, second.tradeId, [want()]);
+    const [freed] = await resolveTradeGiveRequirements(f.userId, f.collectionId, second.tradeId, [want()]);
     assert.deepEqual(freed?.itemIds, [only.id]);
   });
 
@@ -327,7 +340,7 @@ describe("resolveTradeGiveRequirements", () => {
     const { tradeId } = await trade();
     const one = await copy({ forTrade: true });
 
-    const resolutions = await resolveTradeGiveRequirements(f.userId, tradeId, [want(), want()]);
+    const resolutions = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [want(), want()]);
     assert.deepEqual(resolutions[0]?.itemIds, [one.id]);
     assert.deepEqual(resolutions[1]?.itemIds, []);
     assert.equal(resolutions[1]?.missing, 1);
@@ -340,8 +353,8 @@ describe("resolveTradeGiveRequirements", () => {
     await copy({ forTrade: true });
     const requirements = [want({ quantity: 2 }), want({ conditionId: f.otherConditionId })];
 
-    const first = await resolveTradeGiveRequirements(f.userId, tradeId, requirements);
-    const second = await resolveTradeGiveRequirements(f.userId, tradeId, requirements);
+    const first = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, requirements);
+    const second = await resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, requirements);
     assert.deepEqual(
       first.map((r) => r.itemIds),
       second.map((r) => r.itemIds)
@@ -351,11 +364,11 @@ describe("resolveTradeGiveRequirements", () => {
   it("refuses a stamp or a condition that is not this collection's", async () => {
     const { tradeId } = await trade();
     await assert.rejects(
-      () => resolveTradeGiveRequirements(f.userId, tradeId, [want({ stampId: "not-a-stamp" })]),
+      () => resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [want({ stampId: "not-a-stamp" })]),
       /stamp/i
     );
     await assert.rejects(
-      () => resolveTradeGiveRequirements(f.userId, tradeId, [want({ conditionId: "nope" })]),
+      () => resolveTradeGiveRequirements(f.userId, f.collectionId, tradeId, [want({ conditionId: "nope" })]),
       /condition/i
     );
   });
@@ -366,7 +379,7 @@ describe("addTradeGiveLinesForRequirements", () => {
     const { sectionId } = await trade();
     const only = await copy({ forTrade: true });
 
-    const report = await addTradeGiveLinesForRequirements(f.userId, sectionId, [
+    const report = await addTradeGiveLinesForRequirements(f.userId, f.collectionId, sectionId, [
       want({ quantity: 2 }),
       want({ conditionId: f.otherConditionId }),
     ]);
@@ -393,7 +406,7 @@ describe("addTradeGiveLinesForRequirements", () => {
     // written one of the copies has gone. Only reachable from outside by cutting in on the read —
     // both of the resolver's reads happen before the write, so the first one is the seam.
     const report = await disposingAfterTheShelfIsRead(second.id, () =>
-      addTradeGiveLinesForRequirements(f.userId, sectionId, [want({ quantity: 2 })])
+      addTradeGiveLinesForRequirements(f.userId, f.collectionId, sectionId, [want({ quantity: 2 })])
     );
 
     assert.equal(report.added, 1);
@@ -408,10 +421,10 @@ describe("addTradeGiveLinesForRequirements", () => {
   it("refuses to touch an agreed trade's list", async () => {
     const { tradeId, sectionId } = await trade();
     await copy({ forTrade: true });
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     await assert.rejects(
-      () => addTradeGiveLinesForRequirements(f.userId, sectionId, [want()]),
+      () => addTradeGiveLinesForRequirements(f.userId, f.collectionId, sectionId, [want()]),
       /cannot be changed/i
     );
   });
@@ -422,7 +435,7 @@ describe("a whole checklist", () => {
     const { sectionId } = await trade();
     const held = await copy({ forTrade: true });
 
-    const report = await addTradeGiveLinesFromRequirement(f.userId, sectionId, {
+    const report = await addTradeGiveLinesFromRequirement(f.userId, f.collectionId, sectionId, {
       checklistId: f.checklistId,
       conditionId: f.conditionId,
       quantity: 1,

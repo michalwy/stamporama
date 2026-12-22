@@ -143,9 +143,8 @@ import { stampIdFromRef } from "./stamp-refs";
  *
  * Scoped by collection as well as by owner, which is #710's rule and not belt-and-braces: a token is
  * pinned to one collection and a collector routinely owns several, so *the owner's trade* is the
- * wrong question. `assertTradeOwner` inside `trade-access.ts` asks the owner's — correctly, for a
- * screen that knows its collection from the URL — and throws a plain `Error`, which would reach an
- * agent as a bare `internal_error` saying nothing it could act on.
+ * wrong question. `assertTradeOwner` inside `trade-access.ts` asks the same and throws a plain
+ * `Error`, which would reach an agent as a bare `internal_error` saying nothing it could act on.
  */
 async function assertTrade(
   context: OperationContext,
@@ -315,7 +314,7 @@ export async function readTrade(
   const tradeId = requiredString(params, "tradeId");
   const { status } = await assertTrade(context, tradeId);
   const [row, header] = await Promise.all([
-    getTrade(context.ownerId, tradeId),
+    getTrade(context.ownerId, context.collectionId, tradeId),
     loadCollectionHeader(context),
   ]);
   if (!row) {
@@ -401,7 +400,7 @@ export async function readTradeLines(
 
   const window = parseListWindow(params);
   const [page, fulfillments, labelling, locations] = await Promise.all([
-    listTradeLinePage(context.ownerId, tradeId, {
+    listTradeLinePage(context.ownerId, context.collectionId, tradeId, {
       sectionId,
       side,
       // **Flat, and no grouping levels.** The screen nests by area › year › issue › grade because a
@@ -413,7 +412,7 @@ export async function readTradeLines(
     }),
     // What became of each line (#642). Read, never written: recording what actually moved happens
     // after the handshake, which is past this surface's boundary in both directions.
-    readTradeLineFulfillments(tradeId),
+    readTradeLineFulfillments(context.collectionId, tradeId),
     loadCatalogLabelling(context.collectionId),
     loadLocationPaths(context.collectionId),
   ]);
@@ -491,7 +490,7 @@ export async function readBalance(
 ): Promise<AgentTradeBalance> {
   const tradeId = requiredString(params, "tradeId");
   await assertTrade(context, tradeId);
-  const row = await readTradeBalance(context.ownerId, tradeId);
+  const row = await readTradeBalance(context.ownerId, context.collectionId, tradeId);
   if (!row) {
     throw notFound(
       `No trade with id "${tradeId}" is in this token's collection. Use \`list_trades\` to find the right id.`
@@ -662,7 +661,7 @@ export async function addGiveLines(
     );
   }
 
-  const { added, refused } = await addTradeGiveLines(context.ownerId, sectionId, copyIds);
+  const { added, refused } = await addTradeGiveLines(context.ownerId, context.collectionId, sectionId, copyIds);
   return {
     added,
     refused: refused.map((refusal) => ({ copyId: refusal.itemId, reason: refusal.reason })),
@@ -799,7 +798,7 @@ export async function serveRequirement(
     }
   }
 
-  const report = await addTradeGiveLinesFromRequirement(context.ownerId, sectionId, {
+  const report = await addTradeGiveLinesFromRequirement(context.ownerId, context.collectionId, sectionId, {
     ...(stampId !== null ? { stampId } : {}),
     ...(checklistId !== null ? { checklistId } : {}),
     conditionId,
@@ -899,7 +898,7 @@ export async function addReceiveLines(
     );
   }
 
-  const added = await addTradeReceiveLines(context.ownerId, sectionId, {
+  const added = await addTradeReceiveLines(context.ownerId, context.collectionId, sectionId, {
     stampId: stampId ?? "",
     ...(checklistId !== null ? { checklistId } : {}),
     conditionId,
@@ -1010,7 +1009,7 @@ export async function removeTradeLine(
     isTradeStatus(row.trade.status) ? row.trade.status : "preparing",
     "taking a line off"
   );
-  await deleteTradeLine(context.ownerId, lineId);
+  await deleteTradeLine(context.ownerId, context.collectionId, lineId);
   return { removed: 1 };
 }
 

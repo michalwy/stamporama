@@ -25,10 +25,12 @@ interface PageProps {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { tradeId } = await params;
+  const { collectionSlug, tradeId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const trade = await getTrade(session.user.id, tradeId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const trade = await getTrade(session.user.id, collection.id, tradeId);
   if (!trade) return {};
   return { title: `Parcel enclosure — trade #${trade.tradeNo} — ${trade.partnerName}` };
 }
@@ -54,8 +56,8 @@ export default async function TradeEnclosurePage({ params }: PageProps) {
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const trade = await getTrade(session.user.id, tradeId);
-  if (!trade || trade.collectionId !== collection.id) notFound();
+  const trade = await getTrade(session.user.id, collection.id, tradeId);
+  if (!trade) notFound();
 
   const showValues = trade.share?.showValues ?? false;
 
@@ -63,7 +65,10 @@ export default async function TradeEnclosurePage({ params }: PageProps) {
     getCollectionAreas(session.user.id, collection.id),
     loadIssuePrefixMap(collection.id),
     getLocations(session.user.id, collection.id),
-    readTradePackingList(session.user.id, tradeId, { withValues: showValues, voice: "partner" }),
+    readTradePackingList(session.user.id, collection.id, tradeId, {
+      withValues: showValues,
+      voice: "partner",
+    }),
   ]);
   if (!read) notFound();
 

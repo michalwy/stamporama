@@ -123,9 +123,11 @@ describe("every policy works for a role it binds", () => {
   // noted and a supply bought are the purchase's, what was taken of a batch for a parcel is the batch's and
   // for the collector's own use is that use's; whatever is said of a scan tile is the tile's; a copy in a
   // set is the set's, a variant chosen for a listing and a picture on an offer are the offer's; a copy sold
-  // is the sale line's, and a supply that goes with a parcel the sale's or the carrier's service's. That the
-  // other end is the same collection's is checked where the link is written, not here. What a link has to
-  // say besides its two ends comes last.
+  // is the sale line's, and a supply that goes with a parcel the sale's or the carrier's service's; the
+  // condition a section begins with, a stamp wanted and a copy kept out of a trade are the trade's; a stamp
+  // in a lot is the lot's, and a condition it may be in the line's. That the other end is the same
+  // collection's is checked where the link is written, not here. What a link has to say besides its two
+  // ends comes last.
   const links: readonly (readonly [string, string, string, string, string, Readonly<Record<string, string>>?])[] = [
     ["issue_tag", "tagId", "tag", "issueId", "issue"],
     ["stamp_tag", "tagId", "tag", "stampId", "stamp"],
@@ -160,6 +162,11 @@ describe("every policy works for a role it binds", () => {
     ["sale_line_item", "saleLineId", "sale_line", "itemId", "item"],
     ["sale_supply_line", "saleId", "sale", "supplyId", "packing_supply", { id: "gen_random_uuid()", quantity: "1" }],
     ["carrier_service_supply", "serviceId", "carrier_service", "supplyId", "packing_supply", { id: "gen_random_uuid()", quantity: "1" }],
+    ["trade_section", "tradeId", "trade", "defaultConditionId", "stamp_condition", { id: "gen_random_uuid()", name: "'7'" }],
+    ["trade_line", "tradeId", "trade", "stampId", "stamp", { id: "gen_random_uuid()", side: "'receive'", sectionId: "(select min(id) from trade_section)", conditionId: "(select min(id) from stamp_condition)" }],
+    ["trade_copy_block", "tradeId", "trade", "itemId", "item", { id: "gen_random_uuid()" }],
+    ["auction_lot_line", "auctionLotId", "auction_lot", "stampId", "stamp", { id: "gen_random_uuid()" }],
+    ["auction_lot_line_condition", "auctionLotLineId", "auction_lot_line", "conditionId", "stamp_condition"],
   ];
   for (const [table, parent, parentTable, end, endTable, more = {}] of links) {
     it(`holds for a link across two collections in ${table}`, async () => {

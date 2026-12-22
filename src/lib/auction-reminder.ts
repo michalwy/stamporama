@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { auctionLotScreenUrl } from "./app-url";
 import {
   composeReminderMessage,
@@ -39,7 +40,7 @@ export interface AuctionReminderSettings {
 }
 
 async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const found = await prisma.collection.findFirst({
+  const found = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -50,7 +51,7 @@ export async function getAuctionReminderSettings(
   ownerId: string,
   collectionId: string
 ): Promise<AuctionReminderSettings> {
-  const col = await prisma.collection.findFirst({
+  const col = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: {
       auctionReminderEnabled: true,
@@ -92,7 +93,7 @@ export async function setAuctionReminder(
   }
   await assertOwner(ownerId, collectionId);
 
-  const current = await prisma.collection.findUniqueOrThrow({
+  const current = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { auctionReminderEnabled: true, auctionReminderTimeZone: true },
   });
@@ -107,7 +108,7 @@ export async function setAuctionReminder(
     throw new Error("Choose your time zone before switching the reminder on.");
   }
 
-  await prisma.collection.update({
+  await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
     data: {
       auctionReminderEnabled: patch.enabled,
@@ -186,7 +187,7 @@ export async function runAuctionReminderFor(
   now: Date = new Date()
 ): Promise<ReminderOutcome> {
   if (!isMailConfigured()) return { status: "not-due" };
-  const col = await prisma.collection.findUniqueOrThrow({
+  const col = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: {
       slug: true,
@@ -208,7 +209,7 @@ export async function runAuctionReminderFor(
   );
   if (!day || !timeZone) return { status: "not-due" };
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const lastDay = dateColumnOfLocalDay(day);
     const claimed = await tx.collection.updateMany({
       where: {
@@ -250,7 +251,7 @@ export async function runAuctionReminders(
 ): Promise<{ sent: number; empty: number; failed: number }> {
   const result = { sent: 0, empty: 0, failed: 0 };
   if (!isMailConfigured()) return result;
-  const collections = await prisma.collection.findMany({
+  const collections = await instanceTaskDb("background_work").collection.findMany({
     where: { auctionReminderEnabled: true },
     select: { id: true },
   });

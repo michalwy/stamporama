@@ -146,7 +146,7 @@ describe("tags on auction lots (#1625)", () => {
       ["ask about the gum", "for the Danzig album"],
       "not in the dictionary's order"
     );
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.deepEqual(
       detail.lots.find((l) => l.id === lot.A)?.tags.map((t) => t.name),
       ["ask about the gum", "for the Danzig album"]

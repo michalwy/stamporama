@@ -311,7 +311,7 @@ describe("action items notification centre (#367)", () => {
 
     // Closing the lot is exactly what the group asks for, so it must empty it. Nothing was bid on
     // this one, so it closes carrying no price — a lot that was only ever watched.
-    await recordAuctionLotTransition(userId, ended, {
+    await recordAuctionLotTransition(userId, collectionId, ended, {
       status: "closed",
       finalPrice: null,
       wonTie: null,

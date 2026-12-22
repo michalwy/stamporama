@@ -6,7 +6,7 @@ import { Client } from "pg";
 import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
 import { rolledBack } from "./isolation/policies";
 
-// Eighteen child tables have the collection of their parent in a column of their own (ADR-0095). Eleven,
+// Twenty-one child tables have the collection of their parent in a column of their own (ADR-0095). Eleven,
 // because a policy that looks it up through the parent makes a long list slow (decision 1): eight since
 // `20261222091000_collection_of_stamp_and_issue_rows` (#3464) and three of a copy's since
 // `20261222111000_collection_of_copy_rows` (#3466). Since the migration of #3521 (`POLICIES`) their
@@ -14,7 +14,9 @@ import { rolledBack } from "./isolation/policies";
 // Four of an offer's since `20261222131000_collection_of_offer_rows` (#3468): two because the row is found
 // before anybody knows which collection to act for, and says it (decisions 3 and 5), and the sets and
 // their copies for the lists again. Three of a sale's since `20261222141000_collection_of_sale_rows`
-// (#3469): its link for the first reason, its lines and their copies for the second. So the column has to be right in every row: those that were there,
+// (#3469): its link for the first reason, its lines and their copies for the second. Three more since
+// `20261222161000_collection_of_lot_and_trade_link_rows` (#3470): the link of a trade for the first, followed
+// lots and their lines for the second. So the column has to be right in every row: those that were there,
 // those the previous release writes without knowing of it, and those written as the role the policies bind.
 //
 // `prisma migrate deploy` runs a migration on a fresh database, where there is nothing to fill. So the
@@ -25,11 +27,11 @@ import { rolledBack } from "./isolation/policies";
 const MIGRATIONS = path.join(process.cwd(), "prisma", "migrations");
 const FIRST = "20261222091000_collection_of_stamp_and_issue_rows";
 const POLICIES = "20261222125000_child_rows_kept_by_their_own_collection";
-const LAST = "20261222141000_collection_of_sale_rows";
+const LAST = "20261222161000_collection_of_lot_and_trade_link_rows";
 const migrationSql = (name: string) => readFileSync(path.join(MIGRATIONS, name, "migration.sql"), "utf8");
 
-type Parent = "stamp" | "issue" | "item" | "offer" | "offer_set" | "sale" | "sale_line";
-const keyOf = (parent: Parent) => `"${{ offer_set: "offerSet", sale_line: "saleLine" }[parent as string] ?? parent}Id"`;
+type Parent = "stamp" | "issue" | "item" | "offer" | "offer_set" | "sale" | "sale_line" | "trade" | "auction_sale" | "auction_lot";
+const keyOf = (parent: Parent) => `"${parent.replace(/_(.)/, (_, letter: string) => letter.toUpperCase())}Id"`;
 /** Each table, its parent, and a new row under `parent` for collection `c`, as the previous release writes it. */
 const TABLES: readonly (readonly [table: string, parent: Parent, insert: (parent: string, c: string) => string])[] = [
   ["stamp_translation", "stamp", (p) => `("stampId", language, name) values ('${p}', 'fr', 'Nouveau')`],
@@ -50,10 +52,14 @@ const TABLES: readonly (readonly [table: string, parent: Parent, insert: (parent
   ["sale_share_token", "sale", (p) => `(id, "saleId", "tokenHash") values ('new', '${p}', 'new')`],
   ["sale_line", "sale", (p) => `(id, "saleId", price) values ('new', '${p}', 5)`],
   ["sale_line_item", "sale_line", (p, c) => `("saleLineId", "itemId") values ('${p}', '${c}-item2')`],
+  ["trade_share_token", "trade", (p) => `(id, "tradeId", "tokenHash") values ('new', '${p}', 'new')`],
+  ["auction_lot", "auction_sale", (p) => `(id, "auctionSaleId", "auctionLotNo", "endsAt") values ('new', '${p}', 7, now())`],
+  ["auction_lot_line", "auction_lot", (p, c) => `(id, "auctionLotId", "stampId") values ('new', '${p}', '${c}-stamp2')`],
 ];
 
-/** The tables whose policies compare the column; an offer's four and a sale's three go through the parent. */
-const THROUGH_THE_PARENT: readonly Parent[] = ["offer", "offer_set", "sale", "sale_line"];
+/** The tables whose policies compare the column; an offer's four, a sale's three, a trade's link, and followed
+ *  lots and their lines go through the parent. */
+const THROUGH_THE_PARENT: readonly Parent[] = ["offer", "offer_set", "sale", "sale_line", "trade", "auction_sale", "auction_lot"];
 const BY_THE_COLUMN = TABLES.filter(([, parent]) => !THROUGH_THE_PARENT.includes(parent));
 
 /** A collection with a row in each of the tables, written with the columns there were before. */
@@ -88,9 +94,15 @@ const collection = (c: string) => `
   insert into sale (id, "collectionId", "saleNo", "platformId", "soldAt", currency) values ('${c}-sale', '${c}', 1, '${c}-platform', now(), 'EUR'), ('${c}-sale2', '${c}', 2, '${c}-platform', now(), 'EUR');
   insert into sale_share_token (id, "saleId", "tokenHash") values ('${c}-buyers', '${c}-sale', '${c}-buyers');
   insert into sale_line (id, "saleId", price) values ('${c}-sale_line', '${c}-sale', 5), ('${c}-sale_line2', '${c}-sale2', 5);
-  insert into sale_line_item ("saleLineId", "itemId") values ('${c}-sale_line', '${c}-item');`;
+  insert into sale_line_item ("saleLineId", "itemId") values ('${c}-sale_line', '${c}-item');
+  insert into contact (id, "collectionId", name) values ('${c}-partner', '${c}', 'Karel');
+  insert into trade (id, "collectionId", "tradeNo", "partnerId", currency) values ('${c}-trade', '${c}', 1, '${c}-partner', 'EUR'), ('${c}-trade2', '${c}', 2, '${c}-partner', 'EUR');
+  insert into trade_share_token (id, "tradeId", "tokenHash") values ('${c}-partners', '${c}-trade', '${c}-partners');
+  insert into auction_sale (id, "collectionId", "sellerId", "platformId", name, currency) values ('${c}-auction_sale', '${c}', '${c}-partner', '${c}-platform', 'Köhler 385', 'EUR'), ('${c}-auction_sale2', '${c}', '${c}-partner', '${c}-platform', 'Köhler 386', 'EUR');
+  insert into auction_lot (id, "auctionSaleId", "auctionLotNo", "endsAt") values ('${c}-auction_lot', '${c}-auction_sale', 1, now()), ('${c}-auction_lot2', '${c}-auction_sale2', 2, now());
+  insert into auction_lot_line (id, "auctionLotId", "stampId") values ('${c}-line', '${c}-auction_lot', '${c}-stamp');`;
 
-describe("the collection of a child row (#3464, #3466, #3468, #3469, #3521)", () => {
+describe("the collection of a child row (#3464, #3466, #3468, #3469, #3470, #3521)", () => {
   const name = `child_rows_${process.pid}_${Date.now()}`;
   let server: Client;
   let client: Client;

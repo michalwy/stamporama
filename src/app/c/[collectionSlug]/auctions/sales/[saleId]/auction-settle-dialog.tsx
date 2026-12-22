@@ -67,6 +67,7 @@ function toDateInput(iso: string): string {
 }
 
 interface AuctionSettleDialogProps {
+  collectionId: string;
   collectionSlug: string;
   sale: AuctionSaleDetailView;
   onClose: () => void;
@@ -74,6 +75,7 @@ interface AuctionSettleDialogProps {
 }
 
 export function AuctionSettleDialog({
+  collectionId,
   collectionSlug,
   sale,
   onClose,
@@ -129,7 +131,7 @@ export function AuctionSettleDialog({
     setError(undefined);
     startTransition(async () => {
       const { settleAuctionSaleAction } = await import("@/app/actions/auctions");
-      const result = await settleAuctionSaleAction(sale.id, {
+      const result = await settleAuctionSaleAction(collectionId, sale.id, {
         purchasedAt,
         shippingCost: shippingCost.trim() ? Number(shippingCost) : null,
         lots: chosen.map((lot) => ({ lotId: lot.id, price: Number(prices[lot.id]) || 0 })),

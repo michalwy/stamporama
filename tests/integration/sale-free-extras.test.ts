@@ -166,7 +166,7 @@ describe("free extras on a sale (#2408)", () => {
       await prisma.contact.create({ data: { collectionId, name: "Karel", exchangePartner: true } })
     ).id;
     const trade = await createTrade(userId, collectionId, { partnerId, currency: "EUR", catalogVendorId: vendorId });
-    await addTradeGiveLines(userId, trade.sections[0].id, [ids.onTrade]);
+    await addTradeGiveLines(userId, collectionId, trade.sections[0].id, [ids.onTrade]);
 
     const buyerId = (await prisma.contact.create({ data: { collectionId, name: "Ola" } })).id;
     const { proposalId } = await createProposal(userId, collectionId, buyerId);

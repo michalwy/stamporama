@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { normalizeLanguage } from "./languages";
 import { AREA_PATH_SEPARATOR } from "./area-path";
 import type { CollectionAreaData } from "./areas";
@@ -78,6 +78,7 @@ function byId<T>(rows: readonly T[], id: (row: T) => string, value: (row: T) => 
  * translation rows for exactly the ids given, once each.
  */
 export async function loadTradeShareNames(
+  collectionId: string,
   areas: readonly CollectionAreaData[],
   defaultLanguage: string | null,
   language: string | null,
@@ -90,11 +91,11 @@ export async function loadTradeShareNames(
   // The collection's own condition and certificate names, read whatever the language: a heading is
   // named by its id alone, and its rows may be past the page's cap.
   const [ownConditions, ownCertificates] = await Promise.all([
-    prisma.stampCondition.findMany({
+    collectionDb(collectionId).stampCondition.findMany({
       where: { id: { in: list(ids.conditionIds) } },
       select: { id: true, name: true, abbreviation: true },
     }),
-    prisma.certificateStatus.findMany({
+    collectionDb(collectionId).certificateStatus.findMany({
       where: { id: { in: list(ids.certificateStatusIds) } },
       select: { id: true, name: true, abbreviation: true },
     }),
@@ -116,23 +117,23 @@ export async function loadTradeShareNames(
   }
 
   const [stamps, issues, conditions, certificates, formats] = await Promise.all([
-    prisma.stampTranslation.findMany({
+    collectionDb(collectionId).stampTranslation.findMany({
       where: { language: effective, stampId: { in: list(ids.stampIds) } },
       select: { stampId: true, name: true },
     }),
-    prisma.issueTranslation.findMany({
+    collectionDb(collectionId).issueTranslation.findMany({
       where: { language: effective, issueId: { in: list(ids.issueIds) } },
       select: { issueId: true, name: true },
     }),
-    prisma.stampConditionTranslation.findMany({
+    collectionDb(collectionId).stampConditionTranslation.findMany({
       where: { language: effective, stampConditionId: { in: list(ids.conditionIds) } },
       select: { stampConditionId: true, name: true, abbreviation: true },
     }),
-    prisma.certificateStatusTranslation.findMany({
+    collectionDb(collectionId).certificateStatusTranslation.findMany({
       where: { language: effective, certificateStatusId: { in: list(ids.certificateStatusIds) } },
       select: { certificateStatusId: true, name: true, abbreviation: true },
     }),
-    prisma.stampFormatTranslation.findMany({
+    collectionDb(collectionId).stampFormatTranslation.findMany({
       where: { language: effective, stampFormatId: { in: list(ids.formatIds) } },
       select: { stampFormatId: true, name: true, abbreviation: true },
     }),

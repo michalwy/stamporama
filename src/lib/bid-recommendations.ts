@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { valuateLineSpecs, type AuctionLotComposition, type LineSpec } from "./auction-lines";
 import type { AuctionFees } from "./auction-lot";
 import {
@@ -56,7 +56,7 @@ import {
  * not reached. Read per screen rather than threaded through the lot reads: it is two integers, and
  * the alternative is every caller of a list remembering to fetch them. */
 export async function readBidBand(collectionId: string): Promise<BidBandPercents> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { bidFloorPercent: true, bidCeilingPercent: true },
   });
@@ -198,20 +198,20 @@ export interface AuctionLotBidEvidence {
  */
 export async function getAuctionLotBidEvidence(
   ownerId: string,
+  collectionId: string,
   lotId: string
 ): Promise<AuctionLotBidEvidence | null> {
-  const lot = await prisma.auctionLot.findFirst({
-    where: { id: lotId, auctionSale: { collection: { ownerId } } },
+  const lot = await collectionDb(collectionId).auctionLot.findFirst({
+    where: { id: lotId, auctionSale: { collectionId, collection: { ownerId } } },
     select: {
       id: true,
       auctionSale: {
-        select: { collectionId: true, premiumPercent: true, premiumFixed: true },
+        select: { premiumPercent: true, premiumFixed: true },
       },
     },
   });
   if (!lot) throw new Error("Auction lot not found");
 
-  const collectionId = lot.auctionSale.collectionId;
   const [band, anchors] = await Promise.all([
     readBidBand(collectionId),
     resolveAuctionLotAnchors(collectionId, [lotId]),

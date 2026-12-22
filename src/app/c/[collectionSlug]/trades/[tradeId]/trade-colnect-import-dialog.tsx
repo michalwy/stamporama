@@ -294,7 +294,7 @@ export function TradeColnectImportDialog({
   function submit() {
     setError(undefined);
     startTransition(async () => {
-      const result = await importColnectListAction(sectionId, side, ready);
+      const result = await importColnectListAction(collectionId, sectionId, side, ready);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -303,7 +303,7 @@ export function TradeColnectImportDialog({
       // imported into and under the side it went in on (#680), which is where it is drawn on the
       // collector's screen and on the partner's page alike.
       if (keepLink && preview?.listUrl) {
-        await addTradeColnectListAction(sectionId, {
+        await addTradeColnectListAction(collectionId, sectionId, {
           url: preview.listUrl,
           label: listName,
           side,

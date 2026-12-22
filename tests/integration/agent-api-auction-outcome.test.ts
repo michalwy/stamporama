@@ -69,7 +69,7 @@ describe("record_auction_lot_outcome (#1628)", () => {
     });
     const lotId = added.lot.lotId;
     await confirmAuctionLotReviews(userId, collectionId, [lotId]);
-    if (myBid !== null) await setAuctionLotMyBid(userId, lotId, myBid);
+    if (myBid !== null) await setAuctionLotMyBid(userId, collectionId, lotId, myBid);
     return lotId;
   };
   const detail = async (lotId: string) => {
@@ -139,7 +139,7 @@ describe("record_auction_lot_outcome (#1628)", () => {
     for (const c of CASES) {
       it(c.name, async () => {
         const inApp = await newLot(c.myBid);
-        await recordAuctionLotTransition(userId, inApp, {
+        await recordAuctionLotTransition(userId, collectionId, inApp, {
           status: "closed",
           finalPrice: c.finalPrice,
           wonTie: c.wonTie ?? null,
@@ -256,7 +256,7 @@ describe("record_auction_lot_outcome (#1628)", () => {
         ends_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
       });
       const lotId = added.lot.lotId;
-      await setAuctionLotMyBid(userId, lotId, "50.00");
+      await setAuctionLotMyBid(userId, collectionId, lotId, "50.00");
       await ok(`/auctions/lots/${lotId}/outcome`, { status: "closed", final_price: "40" });
       assert.equal(await prisma.purchase.count({ where: { collectionId } }), 0);
 
@@ -266,9 +266,9 @@ describe("record_auction_lot_outcome (#1628)", () => {
         select: { lots: { select: { id: true, status: true } } },
       });
       for (const other of sale.lots) {
-        if (other.status === "open") await recordAuctionLotTransition(userId, other.id, { status: "cancelled" });
+        if (other.status === "open") await recordAuctionLotTransition(userId, collectionId, other.id, { status: "cancelled" });
       }
-      await settleAuctionSale(userId, added.sale.saleId, {
+      await settleAuctionSale(userId, collectionId, added.sale.saleId, {
         purchasedAt: new Date().toISOString().slice(0, 10),
         shippingCost: null,
         lots: [{ lotId, price: 44 }],

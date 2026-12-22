@@ -783,7 +783,7 @@ export function AuctionLotCardsView({
     onDeleteLine: (line) =>
       runLine(async () => {
         const { deleteAuctionLotLineAction } = await import("@/app/actions/auctions");
-        return deleteAuctionLotLineAction(line.id);
+        return deleteAuctionLotLineAction(collectionId, line.id);
       }),
   };
 

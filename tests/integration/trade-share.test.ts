@@ -168,9 +168,9 @@ async function trade(): Promise<{ tradeId: string; sectionId: string; itemId: st
   });
   const sectionId = created.sections[0].id;
   const itemId = await copy();
-  const { refused } = await addTradeGiveLines(f.userId, sectionId, [itemId]);
+  const { refused } = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [itemId]);
   assert.deepEqual(refused, [], "the fixture's copy should be promisable");
-  await addTradeReceiveLines(f.userId, sectionId, {
+  await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
     stampId: f.otherStampId,
     conditionId: f.conditionId,
     certificateStatusId: null,
@@ -207,7 +207,7 @@ describe("the partner's share link (#640)", () => {
 
   it("resolves a raw token to the one trade it names, and to that trade's owner", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     const access = await accessFor(token);
     assert.equal(access.tradeId, tradeId);
     assert.equal(access.ownerId, f.userId);
@@ -216,7 +216,7 @@ describe("the partner's share link (#640)", () => {
 
   it("stores the hash it resolves by and a sealed copy — the token itself nowhere", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     const row = await prisma.tradeShareToken.findUnique({ where: { tradeId } });
     assert.ok(row);
     assert.notEqual(row.tokenHash, token);
@@ -230,8 +230,8 @@ describe("the partner's share link (#640)", () => {
 
   it("keeps one link per trade: regenerating replaces the row and kills the old address", async () => {
     const { tradeId } = await trade();
-    const first = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
-    const second = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const first = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
+    const second = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     assert.notEqual(first.token, second.token);
     assert.equal(await prisma.tradeShareToken.count({ where: { tradeId } }), 1);
 
@@ -241,15 +241,15 @@ describe("the partner's share link (#640)", () => {
 
   it("withdraws a link, after which its address is simply unknown", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
-    await revokeTradeShareToken(f.userId, tradeId);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
+    await revokeTradeShareToken(f.userId, f.collectionId, tradeId);
     assert.deepEqual(await verifyTradeShareToken(token), { ok: false, reason: "unknown" });
-    assert.equal(await readTradeShareLink(f.userId, tradeId), null);
+    assert.equal(await readTradeShareLink(f.userId, f.collectionId, tradeId), null);
   });
 
   it("refuses an expired link by reason, without touching the address", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, {
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, {
       showValues: false,
       expiresAt: new Date(Date.now() - 60_000),
     });
@@ -258,27 +258,27 @@ describe("the partner's share link (#640)", () => {
 
   it("refuses a cancelled exchange, and serves a closed one", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
-    await setTradeStatus(f.userId, tradeId, "cancelled");
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "cancelled");
     assert.deepEqual(await verifyTradeShareToken(token), { ok: false, reason: "cancelled" });
   });
 
   it("writes a read receipt for a visit, and not for every thumbnail on it", async () => {
     const { tradeId } = await trade();
-    const { token, record } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token, record } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     assert.equal(record.lastUsedAt, null, "a fresh link has never been opened");
 
     await verifyTradeShareToken(token, { touch: false });
-    assert.equal((await readTradeShareLink(f.userId, tradeId))?.lastUsedAt, null);
+    assert.equal((await readTradeShareLink(f.userId, f.collectionId, tradeId))?.lastUsedAt, null);
 
     await verifyTradeShareToken(token);
-    assert.notEqual((await readTradeShareLink(f.userId, tradeId))?.lastUsedAt, null);
+    assert.notEqual((await readTradeShareLink(f.userId, f.collectionId, tradeId))?.lastUsedAt, null);
   });
 
   it("changes what the page shows without changing the address", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
-    await setTradeShareOptions(f.userId, tradeId, { showValues: true, expiresAt: null });
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
+    await setTradeShareOptions(f.userId, f.collectionId, tradeId, { showValues: true, expiresAt: null });
     const verified = await verifyTradeShareToken(token);
     assert.equal(verified.ok, true, "the same link still works");
     assert.equal((verified as { ok: true; access: TradeShareAccess }).access.showValues, true);
@@ -287,21 +287,21 @@ describe("the partner's share link (#640)", () => {
   it("refuses to set options on a trade that has no link", async () => {
     const { tradeId } = await trade();
     await assert.rejects(
-      () => setTradeShareOptions(f.userId, tradeId, NO_EXPIRY),
+      () => setTradeShareOptions(f.userId, f.collectionId, tradeId, NO_EXPIRY),
       /no share link/
     );
   });
 
   it("is invisible to another collector — the token is minted for the owner alone", async () => {
     const { tradeId } = await trade();
-    await assert.rejects(() => createTradeShareToken("someone-else", tradeId, NO_EXPIRY));
+    await assert.rejects(() => createTradeShareToken("someone-else", f.collectionId, tradeId, NO_EXPIRY));
   });
 
   it("tells the trade screen a link is out there", async () => {
     const { tradeId } = await trade();
-    assert.equal((await getTrade(f.userId, tradeId))?.share, null);
-    await createTradeShareToken(f.userId, tradeId, { showValues: true, expiresAt: null });
-    const share = (await getTrade(f.userId, tradeId))?.share;
+    assert.equal((await getTrade(f.userId, f.collectionId, tradeId))?.share, null);
+    await createTradeShareToken(f.userId, f.collectionId, tradeId, { showValues: true, expiresAt: null });
+    const share = (await getTrade(f.userId, f.collectionId, tradeId))?.share;
     assert.equal(share?.showValues, true);
     assert.equal(share?.lastUsedAt, null);
   });
@@ -310,15 +310,15 @@ describe("the partner's share link (#640)", () => {
 
   it("hands the address back long after the dialog that minted it was closed", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
-    const link = await readTradeShareLink(f.userId, tradeId);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
+    const link = await readTradeShareLink(f.userId, f.collectionId, tradeId);
     assert.deepEqual(link?.address, { readable: true, token });
   });
 
   it("says the same address on the trade's own screen", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
-    assert.deepEqual((await getTrade(f.userId, tradeId))?.share?.address, {
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
+    assert.deepEqual((await getTrade(f.userId, f.collectionId, tradeId))?.share?.address, {
       readable: true,
       token,
     });
@@ -326,20 +326,20 @@ describe("the partner's share link (#640)", () => {
 
   it("shows the new address after regenerating, never the one it replaced", async () => {
     const { tradeId } = await trade();
-    const first = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
-    const second = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
-    const link = await readTradeShareLink(f.userId, tradeId);
+    const first = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
+    const second = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
+    const link = await readTradeShareLink(f.userId, f.collectionId, tradeId);
     assert.deepEqual(link?.address, { readable: true, token: second.token });
     assert.notEqual(second.token, first.token);
   });
 
   it("keeps a link minted before #681 serving, and says plainly why it cannot be shown", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     // What the migration leaves behind: the hash resolves, and the raw value is genuinely gone.
     await prisma.tradeShareToken.update({ where: { tradeId }, data: { tokenSealed: null } });
 
-    const link = await readTradeShareLink(f.userId, tradeId);
+    const link = await readTradeShareLink(f.userId, f.collectionId, tradeId);
     assert.deepEqual(link?.address, { readable: false, reason: "legacy" });
     assert.equal((await verifyTradeShareToken(token)).ok, true, "the partner's copy still works");
   });
@@ -348,7 +348,7 @@ describe("the partner's share link (#640)", () => {
     const { tradeId } = await trade();
     delete process.env[SECRET_KEY_ENV];
     try {
-      const { token, record } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+      const { token, record } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
       assert.deepEqual(record.address, { readable: false, reason: "unconfigured" });
       assert.equal((await verifyTradeShareToken(token)).ok, true, "and the link works");
     } finally {
@@ -361,14 +361,14 @@ describe("the partner's share link (#640)", () => {
   it("serves a photo hanging on this trade's own lines, on either side", async () => {
     const { tradeId, itemId } = await trade();
     const photoId = await photoOn(itemId);
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     assert.equal(await canServeTradeSharePhoto(await accessFor(token), photoId), true);
   });
 
   it("refuses a photo of a copy in the same collection that is not on this trade", async () => {
     const { tradeId } = await trade();
     const strangerId = await photoOn(await copy());
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     assert.equal(await canServeTradeSharePhoto(await accessFor(token), strangerId), false);
   });
 
@@ -376,13 +376,13 @@ describe("the partner's share link (#640)", () => {
     const mine = await trade();
     const theirs = await trade();
     const theirPhotoId = await photoOn(theirs.itemId);
-    const { token } = await createTradeShareToken(f.userId, mine.tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, mine.tradeId, NO_EXPIRY);
     assert.equal(await canServeTradeSharePhoto(await accessFor(token), theirPhotoId), false);
   });
 
   it("refuses a photo id that names nothing", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     assert.equal(await canServeTradeSharePhoto(await accessFor(token), "no-such-photo"), false);
   });
 
@@ -390,7 +390,7 @@ describe("the partner's share link (#640)", () => {
 
   it("renders both sides of every section, counting pieces apart from lines", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     const view = await readTradeShareView(await accessFor(token), []);
     assert.ok(view);
     assert.equal(view.sections.length, 1);
@@ -407,7 +407,7 @@ describe("the partner's share link (#640)", () => {
 
   it("heads the two sides by name rather than by the collector's give and receive", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     const view = await readTradeShareView(await accessFor(token), []);
     const headings = view!.sections[0].sides.map((s) => s.heading);
     assert.deepEqual(headings, [`From ${view!.collectorName}`, "From Karel"]);
@@ -415,7 +415,7 @@ describe("the partner's share link (#640)", () => {
 
   it("prints the catalogue number the collector's own screen prints", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     const view = await readTradeShareView(await accessFor(token), []);
     const give = view!.sections[0].sides.find((s) => s.side === "give")!;
     assert.equal(give.lines[0].primaryNumber, "Fi 640");
@@ -423,7 +423,7 @@ describe("the partner's share link (#640)", () => {
 
   it("carries no figure anywhere while the link hides values", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     const view = await readTradeShareView(await accessFor(token), []);
     assert.equal(view!.valuation, null);
     assert.equal(view!.totals.give.value, null);
@@ -434,7 +434,7 @@ describe("the partner's share link (#640)", () => {
 
   it("falls back to the collector's own valuation, per line, when no catalogue was agreed", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, {
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, {
       showValues: true,
       expiresAt: null,
     });
@@ -454,7 +454,7 @@ describe("the partner's share link (#640)", () => {
 
   it("groups exactly as the collector's own screen does, when the partner asks it to", async () => {
     const { tradeId } = await trade();
-    const { token } = await createTradeShareToken(f.userId, tradeId, NO_EXPIRY);
+    const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, NO_EXPIRY);
     const flat = await readTradeShareView(await accessFor(token), []);
     assert.deepEqual(flat!.sections[0].sides[0].lines[0].path, [], "flat is no headings at all");
 

@@ -116,7 +116,7 @@ describe("auction lot line holdings (#2543)", () => {
   });
 
   it("marks the lot whose line has copies at its own condition, and only that one", async () => {
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.lots.find((l) => l.id === heldLotId)!.holdsCopies, true);
     assert.equal(detail.lots.find((l) => l.id === otherLotId)!.holdsCopies, false);
   });

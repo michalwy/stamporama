@@ -231,7 +231,7 @@ describe("in-app feedback", () => {
     // Expired on purpose: its holder may be reporting exactly that, so it still counts.
     saleToken = (await createSaleShareToken(collectorId, collectionId, saleId, { expiresAt: past })).token;
     const trade = await createTrade(collectorId, collectionId, { partnerName: `Partner ${RUN}`, currency: "EUR" });
-    tradeToken = (await createTradeShareToken(collectorId, trade.id, { showValues: false, expiresAt: past })).token;
+    tradeToken = (await createTradeShareToken(collectorId, collectionId, trade.id, { showValues: false, expiresAt: past })).token;
     const offerId = await createOffer(collectorId, collectionId, {
       platformId,
       url: null,

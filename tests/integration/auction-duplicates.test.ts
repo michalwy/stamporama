@@ -51,7 +51,7 @@ describe("auction duplicate warning (#369)", () => {
       maxBid: null,
       notes: null,
     });
-    await createAuctionLotLine(userId, lotId, {
+    await createAuctionLotLine(userId, collectionId, lotId, {
       stampId,
       conditionId,
       certificateStatusId: null,

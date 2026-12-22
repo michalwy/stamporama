@@ -608,9 +608,10 @@ async function readTrades(
   contact: ContactListItem,
   dateWhere: { gte?: Date; lt?: Date } | undefined
 ): Promise<ContactTrades> {
-  const trades = await collectionDb(contact.collectionId).trade.findMany({
+  const { collectionId } = contact;
+  const trades = await collectionDb(collectionId).trade.findMany({
     where: {
-      collectionId: contact.collectionId,
+      collectionId,
       partnerId: contact.id,
       ...(dateWhere ? { createdAt: dateWhere } : {}),
     },
@@ -634,7 +635,8 @@ async function readTrades(
   for (const t of trades) {
     const pieces = (side: string) =>
       t.lines.filter((l) => l.side === side).reduce((sum, l) => sum + l.quantity, 0);
-    const balance = t.status === "cancelled" ? null : await readTradeBalance(ownerId, t.id);
+    const balance =
+      t.status === "cancelled" ? null : await readTradeBalance(ownerId, collectionId, t.id);
     const give = balance?.trade.give;
     const receive = balance?.trade.receive;
     if (give && receive) {

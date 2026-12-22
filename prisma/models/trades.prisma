@@ -428,6 +428,9 @@ model TradeShareToken {
   // When the partner last opened it. The one signal the collector has that the list was actually
   // read, and the reason the page bumps it on every serve.
   lastUsedAt DateTime?
+  // The trade's collection (#3470), written by a trigger and by nothing else: the link is found by its
+  // hash, before anybody knows which collection to act for, and this is what says it.
+  collectionId String?
 
   trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
 

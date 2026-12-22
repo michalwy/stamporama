@@ -87,7 +87,7 @@ describe("auction tracking (#351/#352)", () => {
       premiumPercent: null,
       premiumFixed: null,
     });
-    const sale = await getAuctionSaleDetail(userId, saleId);
+    const sale = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(sale.currency, "PLN");
     assert.equal(sale.shippingCost, "15.00");
     assert.equal(sale.premiumPercent, "10.00");
@@ -100,7 +100,7 @@ describe("auction tracking (#351/#352)", () => {
       where: { id: sellerId },
       data: { buyerPremiumPercent: "25.00" },
     });
-    const again = await getAuctionSaleDetail(userId, saleId);
+    const again = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(again.premiumPercent, "10.00");
     await prisma.contact.update({
       where: { id: sellerId },
@@ -128,7 +128,7 @@ describe("auction tracking (#351/#352)", () => {
       premiumPercent: null,
       premiumFixed: null,
     });
-    assert.equal((await getAuctionSaleDetail(userId, onPlatform)).currency, "PLN");
+    assert.equal((await getAuctionSaleDetail(userId, collectionId, onPlatform)).currency, "PLN");
 
     // The seller still wins when they have one: an aggregator carries houses trading in EUR, CHF
     // and GBP alike, so the platform can never overrule them.
@@ -143,7 +143,7 @@ describe("auction tracking (#351/#352)", () => {
       premiumPercent: null,
       premiumFixed: null,
     });
-    assert.equal((await getAuctionSaleDetail(userId, sellerWins)).currency, "PLN");
+    assert.equal((await getAuctionSaleDetail(userId, collectionId, sellerWins)).currency, "PLN");
 
     // Neither side says anything: the collection's base, rather than a hard-coded currency.
     await prisma.platform.update({ where: { id: platformId }, data: { platformCurrency: null } });
@@ -158,7 +158,7 @@ describe("auction tracking (#351/#352)", () => {
       premiumPercent: null,
       premiumFixed: null,
     });
-    assert.equal((await getAuctionSaleDetail(userId, neither)).currency, "EUR");
+    assert.equal((await getAuctionSaleDetail(userId, collectionId, neither)).currency, "EUR");
 
     // Housekeeping: these parcels are open sales for their pairs, and the matching tests that
     // follow expect the first sale to be the only one — and creating a sale also *remembers* the
@@ -209,7 +209,7 @@ describe("auction tracking (#351/#352)", () => {
     assert.ok(created.checkedAt, "recording a bid is an observation and must carry its time");
 
     // Editing something that is not the bid must not make a stale reading look current.
-    await updateAuctionLot(userId, lotId, {
+    await updateAuctionLot(userId, collectionId, lotId, {
       auctionSaleId: sale.id,
       lotNo: "12",
       url: null,
@@ -230,7 +230,7 @@ describe("auction tracking (#351/#352)", () => {
     // The inline refresh stamps even when the figure has not moved: "still at 40" is the
     // observation the staleness signal is asking for.
     await new Promise((r) => setTimeout(r, 5));
-    await touchAuctionLotChecked(userId, lotId);
+    await touchAuctionLotChecked(userId, collectionId, lotId);
     const touched = await prisma.auctionLot.findUniqueOrThrow({
       where: { id: lotId },
       select: { checkedAt: true },
@@ -238,7 +238,7 @@ describe("auction tracking (#351/#352)", () => {
     assert.ok(touched.checkedAt!.getTime() > created.checkedAt.getTime());
 
     // Clearing the bid clears the observation with it — there is then nothing to date.
-    await setAuctionLotBid(userId, lotId, null);
+    await setAuctionLotBid(userId, collectionId, lotId, null);
     const cleared = await prisma.auctionLot.findUniqueOrThrow({
       where: { id: lotId },
       select: { currentBid: true, checkedAt: true },
@@ -254,7 +254,7 @@ describe("auction tracking (#351/#352)", () => {
     });
     assert.equal(start.startingPrice?.toFixed(2), "20.00");
 
-    await setAuctionLotBid(userId, lotId, "55.00");
+    await setAuctionLotBid(userId, collectionId, lotId, "55.00");
   });
 
   it("costs a lot all-in with the premium, and the parcel with shipping once", async () => {
@@ -273,7 +273,7 @@ describe("auction tracking (#351/#352)", () => {
       notes: null,
     });
 
-    const detail = await getAuctionSaleDetail(userId, sale.id);
+    const detail = await getAuctionSaleDetail(userId, collectionId, sale.id);
     const second = detail.lots.find((l) => l.lotNo === "13");
     // 100 + 10% + 2 fixed — no shipping on the row, because the parcel ships once.
     assert.equal(second?.allIn, "112.00");
@@ -287,7 +287,7 @@ describe("auction tracking (#351/#352)", () => {
   it("derives where the collector stands, and how much room a ceiling leaves", async () => {
     const sale = await findOpenAuctionSale(userId, collectionId, sellerId, platformId);
     assert.ok(sale);
-    const detail = await getAuctionSaleDetail(userId, sale.id);
+    const detail = await getAuctionSaleDetail(userId, collectionId, sale.id);
     const lot = detail.lots.find((l) => l.lotNo === "12");
     assert.ok(lot);
     // Nothing placed yet: the question has no answer, which is not the same as "leading".
@@ -297,8 +297,8 @@ describe("auction tracking (#351/#352)", () => {
     // The ceiling is 80 all-in on a 10% + 2 seller, so the most that fits is (80 − 2) / 1.1.
     assert.equal(lot.bidRoom, "70.90");
 
-    await setAuctionLotMyBid(userId, lot.id, lot.bidRoom);
-    const after = (await getAuctionSaleDetail(userId, sale.id)).lots.find((l) => l.id === lot.id);
+    await setAuctionLotMyBid(userId, collectionId, lot.id, lot.bidRoom);
+    const after = (await getAuctionSaleDetail(userId, collectionId, sale.id)).lots.find((l) => l.id === lot.id);
     // 70.90 placed against a lot standing at 55 — still in front.
     assert.equal(after?.myBid, "70.90");
     assert.equal(after?.standing, "leading");
@@ -308,11 +308,11 @@ describe("auction tracking (#351/#352)", () => {
 
     // A bid past the room the ceiling leaves is the collector's own doing, and is flagged apart
     // from the price having run away from them.
-    await setAuctionLotMyBid(userId, lot.id, "80.00");
-    const over = (await getAuctionSaleDetail(userId, sale.id)).lots.find((l) => l.id === lot.id);
+    await setAuctionLotMyBid(userId, collectionId, lot.id, "80.00");
+    const over = (await getAuctionSaleDetail(userId, collectionId, sale.id)).lots.find((l) => l.id === lot.id);
     assert.equal(over?.myAllIn, "90.00");
     assert.equal(over?.myBidOverCeiling, true);
-    await setAuctionLotMyBid(userId, lot.id, "70.90");
+    await setAuctionLotMyBid(userId, collectionId, lot.id, "70.90");
 
     // Recording a bid is a commitment, not an observation: `checkedAt` must not move with it.
     const stamped = await prisma.auctionLot.findUniqueOrThrow({
@@ -320,7 +320,7 @@ describe("auction tracking (#351/#352)", () => {
       select: { checkedAt: true },
     });
     await new Promise((r) => setTimeout(r, 5));
-    await setAuctionLotMyBid(userId, lot.id, "72.00");
+    await setAuctionLotMyBid(userId, collectionId, lot.id, "72.00");
     const restamped = await prisma.auctionLot.findUniqueOrThrow({
       where: { id: lot.id },
       select: { checkedAt: true },
@@ -328,10 +328,10 @@ describe("auction tracking (#351/#352)", () => {
     assert.equal(restamped.checkedAt?.getTime(), stamped.checkedAt?.getTime());
 
     // The price passing the placed bid flips the standing, with nothing else touched.
-    await setAuctionLotBid(userId, lot.id, "90.00");
-    const outbid = (await getAuctionSaleDetail(userId, sale.id)).lots.find((l) => l.id === lot.id);
+    await setAuctionLotBid(userId, collectionId, lot.id, "90.00");
+    const outbid = (await getAuctionSaleDetail(userId, collectionId, sale.id)).lots.find((l) => l.id === lot.id);
     assert.equal(outbid?.standing, "outbid");
-    await setAuctionLotBid(userId, lot.id, "55.00");
+    await setAuctionLotBid(userId, collectionId, lot.id, "55.00");
   });
 
   it("lists lots flat across sales and facets the filters", async () => {
@@ -425,7 +425,7 @@ describe("auction tracking (#351/#352)", () => {
       });
     await lot("201");
     const wonLotId = await lot("202");
-    await recordAuctionLotTransition(userId, wonLotId, {
+    await recordAuctionLotTransition(userId, collectionId, wonLotId, {
       status: "closed",
       finalPrice: "30.00",
       wonTie: null,
@@ -507,7 +507,7 @@ describe("auction tracking (#351/#352)", () => {
       });
     const openLotId = await lot("101");
     const wonLotId = await lot("102");
-    await recordAuctionLotTransition(userId, wonLotId, {
+    await recordAuctionLotTransition(userId, collectionId, wonLotId, {
       status: "closed",
       finalPrice: "30.00",
       wonTie: null,
@@ -597,7 +597,7 @@ describe("auction tracking (#351/#352)", () => {
   it("refuses to delete a sale that still holds lots", async () => {
     const sale = await findOpenAuctionSale(userId, collectionId, sellerId, platformId);
     assert.ok(sale);
-    await assert.rejects(deleteAuctionSale(userId, sale.id), /still holds/);
+    await assert.rejects(deleteAuctionSale(userId, collectionId, sale.id), /still holds/);
   });
 
   // Amounts read in the collection's own currency (#498). The rate is seeded rather than fetched —
@@ -643,7 +643,7 @@ describe("auction tracking (#351/#352)", () => {
     const openLotId = await lot("1");
     const closedLotId = await lot("2");
     // Closing freezes the rate of the day, off the same snapshot: 100 PLN is 25 EUR at 4.
-    await recordAuctionLotTransition(userId, closedLotId, {
+    await recordAuctionLotTransition(userId, collectionId, closedLotId, {
       status: "closed",
       finalPrice: "100.00",
       wonTie: null,
@@ -665,7 +665,7 @@ describe("auction tracking (#351/#352)", () => {
     );
 
     // The parcel itself is a live figure, so it follows the market like the open lot does.
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.baseCurrency, "EUR");
     assert.equal(detail.baseRate, 0.2);
     assert.equal(detail.lots.find((l) => l.id === closedLotId)?.baseRate, 0.25);
@@ -683,11 +683,11 @@ describe("auction tracking (#351/#352)", () => {
       premiumPercent: null,
       premiumFixed: null,
     });
-    assert.equal((await getAuctionSaleDetail(userId, homeSaleId)).baseRate, null);
+    assert.equal((await getAuctionSaleDetail(userId, collectionId, homeSaleId)).baseRate, null);
 
-    await deleteAuctionSale(userId, homeSaleId);
+    await deleteAuctionSale(userId, collectionId, homeSaleId);
     await prisma.auctionLot.deleteMany({ where: { auctionSaleId: saleId } });
-    await deleteAuctionSale(userId, saleId);
+    await deleteAuctionSale(userId, collectionId, saleId);
     await prisma.exchangeRate.deleteMany({ where: { collectionId } });
   });
 
@@ -695,7 +695,7 @@ describe("auction tracking (#351/#352)", () => {
     const sale = await findOpenAuctionSale(userId, collectionId, sellerId, platformId);
     assert.ok(sale);
     await assert.rejects(listAuctionLots("someone-else", collectionId), /not found/i);
-    await assert.rejects(getAuctionSaleDetail("someone-else", sale.id), /not found/i);
+    await assert.rejects(getAuctionSaleDetail("someone-else", collectionId, sale.id), /not found/i);
   });
 
   // The losing half of the fork (#354). The sale is deliberately in the **base** currency, so the
@@ -741,7 +741,7 @@ describe("auction tracking (#351/#352)", () => {
     // against that figure — nothing here files a verdict (ADR-0021 §4).
 
     // Above the maximum: outbid.
-    await recordAuctionLotTransition(userId, lotId, {
+    await recordAuctionLotTransition(userId, collectionId, lotId, {
       status: "closed",
       finalPrice: "62.00",
       wonTie: null,
@@ -756,7 +756,7 @@ describe("auction tracking (#351/#352)", () => {
     assert.equal((await lotOutcomeOf(lotId)), "lost");
 
     // Withdrawn or ended without a sale: no datapoint, so a price recorded before is cleared.
-    await recordAuctionLotTransition(userId, lotId, { status: "cancelled" });
+    await recordAuctionLotTransition(userId, collectionId, lotId, { status: "cancelled" });
     const cancelled = await read();
     assert.equal(cancelled.status, "cancelled");
     assert.equal(cancelled.finalPrice, null);
@@ -766,7 +766,7 @@ describe("auction tracking (#351/#352)", () => {
     // figures, and with one of them missing there is nothing to derive. The old model filed this
     // as "lost with no figure"; there is no such state to file into any more.
     await assert.rejects(
-      recordAuctionLotTransition(userId, lotId, {
+      recordAuctionLotTransition(userId, collectionId, lotId, {
         status: "closed",
         finalPrice: null,
         wonTie: null,
@@ -776,8 +776,8 @@ describe("auction tracking (#351/#352)", () => {
 
     // Clearing the bid is the honest way out, and it says something true: a lot never bid on is one
     // that was only watched. It may then close carrying no price at all.
-    await setAuctionLotMyBid(userId, lotId, null);
-    await recordAuctionLotTransition(userId, lotId, {
+    await setAuctionLotMyBid(userId, collectionId, lotId, null);
+    await recordAuctionLotTransition(userId, collectionId, lotId, {
       status: "closed",
       finalPrice: null,
       wonTie: null,
@@ -786,15 +786,15 @@ describe("auction tracking (#351/#352)", () => {
     assert.equal(await lotOutcomeOf(lotId), "observed");
 
     // Reversible: a lot filed by mistake goes back in play carrying no result.
-    await recordAuctionLotTransition(userId, lotId, { status: "open" });
+    await recordAuctionLotTransition(userId, collectionId, lotId, { status: "open" });
     const reopened = await read();
     assert.equal(reopened.status, "open");
     assert.equal(reopened.finalPrice, null);
     assert.equal(await lotOutcomeOf(lotId), "pending");
 
     // Below the maximum: won, with no flag set anywhere — the money says so.
-    await setAuctionLotMyBid(userId, lotId, "60.00");
-    await recordAuctionLotTransition(userId, lotId, {
+    await setAuctionLotMyBid(userId, collectionId, lotId, "60.00");
+    await recordAuctionLotTransition(userId, collectionId, lotId, {
       status: "closed",
       finalPrice: "58.00",
       wonTie: null,
@@ -805,34 +805,34 @@ describe("auction tracking (#351/#352)", () => {
     assert.equal(await lotOutcomeOf(lotId), "won");
 
     // A won lot is payable, and is costed at what was paid rather than at the last bid observed.
-    const sale = await getAuctionSaleDetail(userId, saleId);
+    const sale = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(sale.summary.wonCount, 1);
     assert.equal(sale.summary.payableCount, 1);
     assert.equal(sale.summary.bidTotal, "58.00");
 
     // Exactly the maximum: the one case the figures cannot settle, since bid order decided it.
     await assert.rejects(
-      recordAuctionLotTransition(userId, lotId, {
+      recordAuctionLotTransition(userId, collectionId, lotId, {
         status: "closed",
         finalPrice: "60.00",
         wonTie: null,
       }),
       /bid that amount first/i
     );
-    await recordAuctionLotTransition(userId, lotId, {
+    await recordAuctionLotTransition(userId, collectionId, lotId, {
       status: "closed",
       finalPrice: "60.00",
       wonTie: true,
     });
     assert.equal(await lotOutcomeOf(lotId), "won");
-    await recordAuctionLotTransition(userId, lotId, {
+    await recordAuctionLotTransition(userId, collectionId, lotId, {
       status: "closed",
       finalPrice: "60.00",
       wonTie: false,
     });
     assert.equal(await lotOutcomeOf(lotId), "lost");
     // …and the answer is dropped as soon as the figures stop tying, where it would mean nothing.
-    await recordAuctionLotTransition(userId, lotId, {
+    await recordAuctionLotTransition(userId, collectionId, lotId, {
       status: "closed",
       finalPrice: "58.00",
       wonTie: true,
@@ -843,15 +843,15 @@ describe("auction tracking (#351/#352)", () => {
       null
     );
 
-    await recordAuctionLotTransition(userId, lotId, { status: "open" });
+    await recordAuctionLotTransition(userId, collectionId, lotId, { status: "open" });
 
     await assert.rejects(
-      recordAuctionLotTransition("someone-else", lotId, { status: "cancelled" }),
+      recordAuctionLotTransition("someone-else", collectionId, lotId, { status: "cancelled" }),
       /not found/i
     );
 
     await prisma.auctionLot.delete({ where: { id: lotId } });
-    await deleteAuctionSale(userId, saleId);
+    await deleteAuctionSale(userId, collectionId, saleId);
   });
 
   it("totals what the filtered watchlist can cost, per sale and in the base currency (#523)", async () => {
@@ -909,7 +909,7 @@ describe("auction tracking (#351/#352)", () => {
     // 100 placed is behind it, so the lot can only be won by raising the ceiling. It leaves both
     // totals — shipping is all that is left of them — while staying on the list and in
     // `payableCount`, and the note's own count says so.
-    await setAuctionLotBid(userId, placed, "500.00");
+    await setAuctionLotBid(userId, collectionId, placed, "500.00");
     const outpriced = await inSale();
     assert.equal(outpriced.committedTotal, "15.00");
     assert.equal(outpriced.ceilingTotal, "15.00");
@@ -917,14 +917,14 @@ describe("auction tracking (#351/#352)", () => {
     assert.equal(outpriced.payableCount, 2);
     assert.equal(outpriced.uncappedCount, 1);
     // Back within reach, and the lot is costed again exactly as before.
-    await setAuctionLotBid(userId, placed, "50.00");
+    await setAuctionLotBid(userId, collectionId, placed, "50.00");
     const back = await inSale();
     assert.equal(back.committedTotal, "136.00");
     assert.equal(back.ceilingTotal, "315.00");
     assert.equal(back.outpricedCount, 0);
 
     // A won lot is costed at what it fetched, in both figures.
-    await recordAuctionLotTransition(userId, placed, {
+    await recordAuctionLotTransition(userId, collectionId, placed, {
       status: "closed",
       finalPrice: "50.00",
       wonTie: null,
@@ -946,7 +946,7 @@ describe("auction tracking (#351/#352)", () => {
     assert.equal(won.uncappedCount, 1);
 
     // Lost money is nobody's exposure.
-    await recordAuctionLotTransition(userId, placed, {
+    await recordAuctionLotTransition(userId, collectionId, placed, {
       status: "closed",
       finalPrice: "900.00",
       wonTie: null,
@@ -959,6 +959,6 @@ describe("auction tracking (#351/#352)", () => {
     assert.equal(lost.ceilingTotal, "15.00");
 
     await prisma.auctionLot.deleteMany({ where: { auctionSaleId: saleId } });
-    await deleteAuctionSale(userId, saleId);
+    await deleteAuctionSale(userId, collectionId, saleId);
   });
 });

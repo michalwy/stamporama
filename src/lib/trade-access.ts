@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   isTradeSide,
   isTradeStatus,
@@ -24,32 +24,31 @@ import {
 // gate, and realisation reaching back into the lines would close the loop. So it came down here with
 // the other three, which is what this module is for.
 
-/** Resolve the owning collection of a trade, asserting ownership. */
+/** Where a trade of this collection stands, asserting that the collection is `ownerId`'s and the trade its. */
 export async function assertTradeOwner(
   ownerId: string,
+  collectionId: string,
   tradeId: string
-): Promise<{ collectionId: string; status: TradeStatus }> {
-  const trade = await prisma.trade.findUnique({
-    where: { id: tradeId },
-    select: { collectionId: true, status: true, collection: { select: { ownerId: true } } },
+): Promise<{ status: TradeStatus }> {
+  const trade = await collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
+    select: { status: true, collection: { select: { ownerId: true } } },
   });
   if (!trade || trade.collection.ownerId !== ownerId) {
     throw new Error("Trade not found or access denied.");
   }
-  return {
-    collectionId: trade.collectionId,
-    status: isTradeStatus(trade.status) ? trade.status : "preparing",
-  };
+  return { status: isTradeStatus(trade.status) ? trade.status : "preparing" };
 }
 
 /** Resolve the owning trade of a section, asserting ownership. Sections hang off a trade, and lines
  *  off a section, so this is the guard the line half asks. */
 export async function assertSectionOwner(
   ownerId: string,
+  collectionId: string,
   sectionId: string
 ): Promise<{ tradeId: string; status: TradeStatus }> {
-  const section = await prisma.tradeSection.findUnique({
-    where: { id: sectionId },
+  const section = await collectionDb(collectionId).tradeSection.findUnique({
+    where: { id: sectionId, trade: { collectionId } },
     select: {
       tradeId: true,
       trade: { select: { status: true, collection: { select: { ownerId: true } } } },
@@ -68,7 +67,6 @@ export async function assertSectionOwner(
  *  line sits in — the side, because half the rules about a line are worded per side. */
 export interface TradeLineOwner {
   tradeId: string;
-  collectionId: string;
   status: TradeStatus;
   side: TradeSide;
 }
@@ -76,15 +74,16 @@ export interface TradeLineOwner {
 /** Resolve a line's trade, asserting ownership — the per-line twin of {@link assertSectionOwner}. */
 export async function assertLineOwner(
   ownerId: string,
+  collectionId: string,
   lineId: string
 ): Promise<TradeLineOwner> {
-  const line = await prisma.tradeLine.findUnique({
-    where: { id: lineId },
+  const line = await collectionDb(collectionId).tradeLine.findUnique({
+    where: { id: lineId, trade: { collectionId } },
     select: {
       tradeId: true,
       side: true,
       trade: {
-        select: { collectionId: true, status: true, collection: { select: { ownerId: true } } },
+        select: { status: true, collection: { select: { ownerId: true } } },
       },
     },
   });
@@ -93,7 +92,6 @@ export async function assertLineOwner(
   }
   return {
     tradeId: line.tradeId,
-    collectionId: line.trade.collectionId,
     status: isTradeStatus(line.trade.status) ? line.trade.status : "preparing",
     side: isTradeSide(line.side) ? line.side : "give",
   };

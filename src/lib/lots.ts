@@ -1811,11 +1811,11 @@ export async function closeLot(
   // trigger changes and nothing else does: this lot stays open while any source copy is `pending`,
   // its copies report `pending` of their own accord meanwhile, and the refusal names the orders to
   // go and close. Null for every ordinary purchase, which is nearly all of them.
-  const carryOver = await tradeLotCarryOverBlocker(lotId);
+  const carryOver = await tradeLotCarryOverBlocker(collectionId, lotId);
   if (carryOver) return { ok: false, reason: "trade-cost-pending", itemIds: [], message: carryOver };
   // Past the gate every source basis is frozen, so this is the moment the provisional price written
   // at closing becomes the real one — read just before it is distributed, and never again after.
-  await syncTradePurchasePool(purchaseId);
+  await syncTradePurchasePool(collectionId, purchaseId);
 
   // Value the lot's copies from reference data (catalog prices, FX rates) — data the close
   // itself never mutates, so it stays outside the write transaction. Copies added or removed

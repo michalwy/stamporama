@@ -104,16 +104,16 @@ async function sharedTrade(): Promise<{ tradeId: string; token: string }> {
     conditionId: f.conditionId,
     forTrade: true,
   });
-  const { refused } = await addTradeGiveLines(f.userId, sectionId, [item.id]);
+  const { refused } = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [item.id]);
   assert.deepEqual(refused, []);
-  await addTradeReceiveLines(f.userId, sectionId, {
+  await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
     stampId: f.otherStampId,
     conditionId: f.conditionId,
     certificateStatusId: null,
     formatId: null,
     quantity: 1,
   });
-  const { token } = await createTradeShareToken(f.userId, created.id, { showValues: false, expiresAt: null });
+  const { token } = await createTradeShareToken(f.userId, f.collectionId, created.id, { showValues: false, expiresAt: null });
   return { tradeId: created.id, token };
 }
 
@@ -131,7 +131,7 @@ describe("a trade's shared page in the partner's language (#2606)", () => {
 
   it("is shared in the partner's language — Language: English on the contact", async () => {
     const { tradeId, token } = await sharedTrade();
-    const read = await readTradeShareLanguage(f.userId, tradeId);
+    const read = await readTradeShareLanguage(f.userId, f.collectionId, tradeId);
     assert.equal(read.language, "en");
     assert.ok(read.languages.includes("pl") && read.languages.includes("de") && read.languages.includes("en"));
 
@@ -145,7 +145,7 @@ describe("a trade's shared page in the partner's language (#2606)", () => {
 
   it("switches to German: the partner's page follows at the same address, and German is saved on the contact", async () => {
     const { tradeId, token } = await sharedTrade();
-    assert.equal(await setTradeShareLanguage(f.userId, tradeId, "de"), "de");
+    assert.equal(await setTradeShareLanguage(f.userId, f.collectionId, tradeId, "de"), "de");
     assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: f.partnerId } })).language, "de");
 
     const view = (await readTradeShareView(await accessFor(token), ["area", "condition"]))!;
@@ -164,7 +164,7 @@ describe("a trade's shared page in the partner's language (#2606)", () => {
     const labels = Object.values(give.headings).map((h) => h.label).sort();
     assert.deepEqual(labels, ["G", "Polen"]);
 
-    const read = await readTradeShareLanguage(f.userId, tradeId);
+    const read = await readTradeShareLanguage(f.userId, f.collectionId, tradeId);
     assert.equal(read.language, "de");
     await prisma.contact.update({ where: { id: f.partnerId }, data: { language: "en" } });
   });
@@ -172,7 +172,7 @@ describe("a trade's shared page in the partner's language (#2606)", () => {
   it("opens in the collection's language for a partner whose language is not known", async () => {
     const { tradeId, token } = await sharedTrade();
     await prisma.contact.update({ where: { id: f.partnerId }, data: { language: null } });
-    assert.equal((await readTradeShareLanguage(f.userId, tradeId)).language, "pl");
+    assert.equal((await readTradeShareLanguage(f.userId, f.collectionId, tradeId)).language, "pl");
     const view = (await readTradeShareView(await accessFor(token), []))!;
     assert.equal(view.statusLabel, "W przygotowaniu");
     assert.equal(view.sections[0].sides[0].lines[0].name, "Kopernik");
@@ -181,7 +181,7 @@ describe("a trade's shared page in the partner's language (#2606)", () => {
 
   it("refuses a language the collection does not use, and leaves the contact as it was", async () => {
     const { tradeId } = await sharedTrade();
-    await assert.rejects(() => setTradeShareLanguage(f.userId, tradeId, "ja"), /not one this collection uses/);
+    await assert.rejects(() => setTradeShareLanguage(f.userId, f.collectionId, tradeId, "ja"), /not one this collection uses/);
     assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: f.partnerId } })).language, "en");
   });
 });

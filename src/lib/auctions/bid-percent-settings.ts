@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { forgetRealizationRatios } from "../realization-ratio-cache";
 import { MAX_BID_PERCENT, MIN_BID_PERCENT, parseBidPercent } from "../bid-recommendation";
 
@@ -40,13 +40,13 @@ export async function setCollectionBidPercents(
   }
   if (Object.keys(data).length === 0) return;
 
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
   if (!col || col.ownerId !== ownerId) {
     throw new Error("Collection not found or access denied.");
   }
-  await prisma.collection.update({ where: { id: collectionId }, data });
+  await collectionDb(collectionId).collection.update({ where: { id: collectionId }, data });
   forgetRealizationRatios();
 }

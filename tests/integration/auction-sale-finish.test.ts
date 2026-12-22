@@ -52,13 +52,13 @@ describe("auction sale finish question (#1954)", () => {
       maxBid: null,
       notes: null,
     });
-    if (myBid) await setAuctionLotMyBid(userId, lotId, myBid);
+    if (myBid) await setAuctionLotMyBid(userId, collectionId, lotId, myBid);
     return lotId;
   }
 
   /** Close a lot at a price — won below the bid placed, lost above it. */
   const close = (lotId: string, finalPrice: string) =>
-    recordAuctionLotTransition(userId, lotId, { status: "closed", finalPrice, wonTie: null });
+    recordAuctionLotTransition(userId, collectionId, lotId, { status: "closed", finalPrice, wonTie: null });
 
   before(async () => {
     const ts = Date.now();
@@ -103,11 +103,11 @@ describe("auction sale finish question (#1954)", () => {
     const lost = await newLot(saleId, "80.00");
 
     assert.equal((await close(won, "100.00")).askToFinish, null, "a lot is still open");
-    assert.equal((await getAuctionSaleDetail(userId, saleId)).finish, null);
+    assert.equal((await getAuctionSaleDetail(userId, collectionId, saleId)).finish, null);
 
     const { askToFinish } = await close(lost, "100.00");
     assert.deepEqual(askToFinish, { saleId, saleName: "Köhler 385", finish: "settle", wonCount: 1 });
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.finish, "settle");
     assert.equal(detail.finishAsked, false);
   });
@@ -118,7 +118,7 @@ describe("auction sale finish question (#1954)", () => {
     const withdrawn = await newLot(saleId, null);
 
     await close(lost, "100.00");
-    const { askToFinish } = await recordAuctionLotTransition(userId, withdrawn, { status: "cancelled" });
+    const { askToFinish } = await recordAuctionLotTransition(userId, collectionId, withdrawn, { status: "cancelled" });
     assert.equal(askToFinish?.finish, "close");
     assert.equal(askToFinish?.wonCount, 0);
   });
@@ -128,17 +128,17 @@ describe("auction sale finish question (#1954)", () => {
     const lot = await newLot(saleId, "120.00");
     assert.equal((await close(lot, "100.00")).askToFinish?.finish, "settle");
 
-    await answerAuctionSaleFinish(userId, saleId, "later");
-    let detail = await getAuctionSaleDetail(userId, saleId);
+    await answerAuctionSaleFinish(userId, collectionId, saleId, "later");
+    let detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.status, "open");
     assert.equal(detail.finish, "settle", "still ready — its own button does the rest");
     assert.equal(detail.finishAsked, true);
 
-    const reopened = await recordAuctionLotTransition(userId, lot, { status: "open" });
+    const reopened = await recordAuctionLotTransition(userId, collectionId, lot, { status: "open" });
     assert.equal(reopened.askToFinish, null);
-    assert.equal((await getAuctionSaleDetail(userId, saleId)).finish, null);
+    assert.equal((await getAuctionSaleDetail(userId, collectionId, saleId)).finish, null);
     assert.equal((await close(lot, "100.00")).askToFinish, null, "not asked a second time");
-    detail = await getAuctionSaleDetail(userId, saleId);
+    detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.finish, "settle");
   });
 
@@ -147,8 +147,8 @@ describe("auction sale finish question (#1954)", () => {
     const lot = await newLot(saleId, "80.00");
     assert.equal((await close(lot, "100.00")).askToFinish?.finish, "close");
 
-    await answerAuctionSaleFinish(userId, saleId, "close");
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    await answerAuctionSaleFinish(userId, collectionId, saleId, "close");
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.status, "closed");
     assert.equal(detail.finish, null);
     assert.equal(detail.finishAsked, true);
@@ -163,7 +163,7 @@ describe("auction sale finish question (#1954)", () => {
       finalPrice: "100.00",
       wonTie: null,
     });
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.finish, "settle");
     assert.equal(detail.finishAsked, false, "asked when the collector next opens it");
   });
