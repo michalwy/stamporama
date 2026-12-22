@@ -7,6 +7,7 @@
 import "server-only";
 import { assertIssueFormatInCollection } from "../stamp-issue-formats";
 import { stampSizeProfileWrite } from "../catalog/stamp-size-profile";
+import { assertStampFormReferences } from "../catalog/collection-references";
 import { prisma, type DbTransaction } from "../db";
 import { deletePhotoStorageRefs, stampPhotoStorageRefs, type PhotoStorageRef } from "../photos";
 import { recomputeStampSortKeys } from "../catalog-sort-key-recompute";
@@ -182,6 +183,7 @@ export async function updateStampWithCatalog(
   const collectionId = await resolveStampCollection(stampId);
   await assertCollectionOwner(ownerId, collectionId);
   await assertIssueFormatInCollection(collectionId, data.issueFormatId);
+  await assertStampFormReferences(collectionId, data);
   // The parent this edit made an umbrella while it carried prices of its own, as the policy left
   // them (#1573) — told to a caller with no dialog to ask in, as `addVariantRangeToStamp` tells it.
   let umbrellas: UmbrellaWithOwnPrices[] = [];

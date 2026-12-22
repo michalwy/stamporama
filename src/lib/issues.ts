@@ -4,6 +4,7 @@ import { nameSearchClauses } from "./search-fold";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { assertIssueFormatInCollection } from "./stamp-issue-formats";
 import { stampSizeProfileWrite } from "./catalog/stamp-size-profile";
+import { assertCollectionReferences, assertStampFormReferences } from "./catalog/collection-references";
 import { prisma, type DbTransaction } from "./db";
 import { type TagSummary } from "./tags";
 import { type TagFilterMode } from "./tag-filter";
@@ -866,6 +867,13 @@ export async function createIssue(
   }
 
   if (data.autoCreateStamps) assertAutoCreateInput(data.autoCreateStamps, data.maxAutoCreateStamps);
+  await assertCollectionReferences(collectionId, {
+    catalogVendor: [
+      ...(data.catalogNumbers ?? []),
+      ...(data.catalogPrefixes ?? []),
+      ...(data.autoCreateStamps?.vendors ?? []),
+    ].map((v) => v.catalogVendorId),
+  });
   const size =
     data.autoCreateStamps && data.sizePresetId
       ? await getStampSizePresetPair(collectionId, data.sizePresetId)
@@ -950,6 +958,7 @@ export async function addStampRangeToIssue(
   if (issueCollection !== collectionId) throw new Error("Issue not found.");
   await assertCollectionOwner(ownerId, collectionId);
   assertAutoCreateInput(input, options.maxStamps);
+  await assertCollectionReferences(collectionId, { catalogVendor: input.vendors.map((v) => v.catalogVendorId) });
   const size = options.sizePresetId
     ? await getStampSizePresetPair(collectionId, options.sizePresetId)
     : null;
@@ -1013,6 +1022,7 @@ export async function addVariantRangeToStamp(
   assertAutoCreateInput(
     { count: input.numbers.length, vendors: [{ catalogVendorId: input.catalogVendorId, numbers: input.numbers }] }
   );
+  await assertCollectionReferences(collectionId, { catalogVendor: [input.catalogVendorId] });
 
   const parent = await prisma.stamp.findFirst({
     where: { id: parentStampId, collectionId },
@@ -1399,6 +1409,9 @@ export async function updateIssue(
   const { collectionId: issueCollection } = await resolveIssueArea(issueId);
   if (issueCollection !== collectionId) throw new Error("Issue not found.");
   await assertCollectionOwner(ownerId, collectionId);
+  await assertCollectionReferences(collectionId, {
+    catalogVendor: [...(data.catalogNumbers ?? []), ...(data.catalogPrefixes ?? [])].map((v) => v.catalogVendorId),
+  });
   await prisma.$transaction(async (tx) => {
     await tx.issue.update({
       where: { id: issueId },
@@ -1713,6 +1726,7 @@ export async function addStampToIssue(
   if (issueCollection !== collectionId) throw new Error("Issue not found.");
   await assertCollectionOwner(ownerId, collectionId);
   await assertIssueFormatInCollection(collectionId, data.issueFormatId);
+  await assertStampFormReferences(collectionId, data);
 
   if (data.parentStampId) {
     const parentMember = await prisma.issueMember.findUnique({

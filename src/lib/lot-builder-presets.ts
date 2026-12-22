@@ -39,6 +39,31 @@ async function resolvePresetCollection(presetId: string): Promise<string> {
   return preset.collectionId;
 }
 
+/**
+ * Refuse a recipe naming another collection's condition, format, platform or group. An id that names
+ * no row at all is let through: a condition or a platform deleted since is kept as it was saved, and
+ * said where the preset is loaded (#1688).
+ */
+async function assertRecipeCollection(
+  collectionId: string,
+  columns: ReturnType<typeof toColumns>
+): Promise<void> {
+  const elsewhere = (ids: readonly (string | null)[]) => ({
+    id: { in: ids.filter((id): id is string => !!id) },
+    collectionId: { not: collectionId },
+  });
+  const counts = await Promise.all([
+    prisma.stampCondition.count({ where: elsewhere(columns.conditionIds) }),
+    prisma.stampFormat.count({ where: elsewhere(columns.formatIds) }),
+    prisma.stampIssueFormat.count({ where: elsewhere(columns.issueFormatIds) }),
+    prisma.platform.count({ where: elsewhere([columns.platformId]) }),
+    prisma.facebookGroup.count({ where: elsewhere([columns.facebookGroupId]) }),
+  ]);
+  if (counts.some((count) => count > 0)) {
+    throw new Error("These criteria name something that is not in this collection.");
+  }
+}
+
 export interface LotBuilderPresetData {
   id: string;
   name: string;
@@ -194,8 +219,10 @@ export async function createLotBuilderPreset(
   recipe: LotRecipe
 ): Promise<LotBuilderPresetData> {
   await assertCollectionOwner(ownerId, collectionId);
+  const columns = toColumns(recipe);
+  await assertRecipeCollection(collectionId, columns);
   const row = await prisma.lotBuilderPreset.create({
-    data: { collectionId, name, ...toColumns(recipe) },
+    data: { collectionId, name, ...columns },
     select: SELECT,
   });
   return toData(row);
@@ -211,9 +238,11 @@ export async function updateLotBuilderPreset(
 ): Promise<LotBuilderPresetData> {
   const collectionId = await resolvePresetCollection(presetId);
   await assertCollectionOwner(ownerId, collectionId);
+  const columns = toColumns(recipe);
+  await assertRecipeCollection(collectionId, columns);
   const row = await prisma.lotBuilderPreset.update({
     where: { id: presetId },
-    data: { name, ...toColumns(recipe) },
+    data: { name, ...columns },
     select: SELECT,
   });
   return toData(row);

@@ -452,6 +452,34 @@ describe("offer photo attachments (#313)", () => {
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).plan.uploadCount, 4);
   });
 
+  it("keeps the order and the do-not-publish marks to the offer's own images", async () => {
+    const stored = () =>
+      prisma.offer.findUniqueOrThrow({
+        where: { id: offerId },
+        select: { photoPlanOrder: true, photoPlanUnpublished: true },
+      });
+    const { plan } = await getOfferPhotoPlanState(userId, offerId);
+    const tokens = plan.images.map((i) => i.token);
+
+    // A token naming none of its images is left out of the order, and the rest is stored as dragged.
+    await setOfferPhotoPlanOrder(userId, offerId, [tokens[1], "a:elsewhere", tokens[0], ...tokens.slice(2)]);
+    assert.deepEqual((await stored()).photoPlanOrder, [tokens[1], tokens[0], ...tokens.slice(2)]);
+    await setOfferPhotoPlanOrder(userId, offerId, tokens);
+
+    const before = await stored();
+    await assert.rejects(() => setOfferPhotoPublish(userId, offerId, "a:elsewhere", false), OfferPhotoAttachmentError);
+    assert.deepEqual(await stored(), before);
+
+    // One kept from an earlier composition is still the offer's: it stays, and can be taken off.
+    const earlier = "c:front:copy-sold-since";
+    await prisma.offer.update({ where: { id: offerId }, data: { photoPlanUnpublished: [earlier] } });
+    await setOfferPhotoPublish(userId, offerId, tokens[0], false);
+    assert.deepEqual((await stored()).photoPlanUnpublished, [earlier, tokens[0]]);
+    await setOfferPhotoPublish(userId, offerId, tokens[0], true);
+    await setOfferPhotoPublish(userId, offerId, earlier, true);
+    assert.deepEqual(await stored(), before);
+  });
+
   it("previews a planned collage with the image generated for it", async () => {
     const state = await getOfferPhotoPlanState(userId, offerId);
     for (const image of state.plan.images) {

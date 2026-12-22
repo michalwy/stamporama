@@ -1075,6 +1075,12 @@ export async function parkTiles(
 
 // ── The shortlist a parked tile carries (#607) ────────────────────────────────────────────────
 
+/** A shortlist's stamp, listed or ruled out, is one of the tile's own collection. */
+async function assertStampInCollection(collectionId: string, stampId: string): Promise<void> {
+  const stamp = await prisma.stamp.findFirst({ where: { id: stampId, collectionId }, select: { id: true } });
+  if (!stamp) throw new ScanValidationError("That stamp is not in this collection.");
+}
+
 /**
  * Add a stamp to a tile's shortlist — one of the things this piece **could be**.
  *
@@ -1102,11 +1108,7 @@ export async function addTileCandidate(
   stampId: string
 ): Promise<void> {
   const tiles = await loadSelectedTiles(ownerId, tileIds);
-  const stamp = await prisma.stamp.findFirst({
-    where: { id: stampId, collectionId: tiles[0].collectionId },
-    select: { id: true },
-  });
-  if (!stamp) throw new ScanValidationError("That stamp is not in this collection.");
+  await assertStampInCollection(tiles[0].collectionId, stampId);
   // Written to every ticked tile, because a shortlist built through a selection is a statement about
   // the run: five pieces narrowed to the same pair is one trip to the colour key, and it is read off
   // whichever of them the collector opens when they get back. The upsert is what makes a stamp
@@ -1132,6 +1134,7 @@ export async function removeTileCandidate(
   stampId: string
 ): Promise<void> {
   const tiles = await loadSelectedTiles(ownerId, tileIds);
+  await assertStampInCollection(tiles[0].collectionId, stampId);
   // Off all of them, the mirror of adding: ruling a possibility out is a conclusion about the run,
   // and a stamp left standing on one tile of five would be the shortlist disagreeing with itself.
   await prisma.scanTileCandidate.deleteMany({

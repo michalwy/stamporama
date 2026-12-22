@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
+import { assertCollectionReferences } from "./catalog/collection-references";
 import { resolveFormatFactor, type FormatFactorRow } from "./format-factor";
 
 // Storage and read paths for the format multipliers. The *resolution* rule is pure and lives in
@@ -143,12 +144,23 @@ function isUniqueViolation(err: unknown): boolean {
   );
 }
 
+/** The format and the anchors a multiplier names are this collection's. */
+async function assertFactorReferences(collectionId: string, input: FormatFactorInput): Promise<void> {
+  await assertCollectionReferences(collectionId, {
+    format: [input.formatId],
+    area: [input.collectionAreaId],
+    issue: [input.issueId],
+    condition: [input.conditionId],
+  });
+}
+
 export async function createFormatFactor(
   ownerId: string,
   collectionId: string,
   input: FormatFactorInput
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
+  await assertFactorReferences(collectionId, input);
   try {
     await prisma.stampFormatFactor.create({ data: { collectionId, ...input } });
   } catch (err) {
@@ -164,6 +176,7 @@ export async function updateFormatFactor(
 ): Promise<void> {
   const collectionId = await resolveFactorCollection(factorId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertFactorReferences(collectionId, input);
   try {
     await prisma.stampFormatFactor.update({ where: { id: factorId }, data: input });
   } catch (err) {
