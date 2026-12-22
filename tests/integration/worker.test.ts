@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { rm } from "node:fs/promises";
-import { createServer, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import { Client } from "pg";
@@ -12,6 +10,7 @@ import { bundleWorker } from "../../scripts/worker/bundle";
 import { GET as live } from "../../src/app/api/health/live/route";
 import { GET as ready } from "../../src/app/api/health/ready/route";
 import { prisma } from "../../src/lib/db";
+import { Outside } from "../fixtures/outside/server";
 import { until } from "./fixtures/background-workers";
 
 // The worker's own command (#3459; ADR-0094 decision 5): the file the image runs, bundled as the build
@@ -30,13 +29,7 @@ const command = path.join(root, "build", `${name}.mjs`);
 const server = new Client({ connectionString: process.env.DATABASE_URL });
 const db = new Client({ connectionString: databaseUrl.toString() });
 
-/** Stands in for the mail provider: it notes each message, and answers when the test says so. */
-const sending: { subject: string; answer: () => void }[] = [];
-const mail = createServer(async (request, response: ServerResponse) => {
-  let body = "";
-  for await (const chunk of request) body += chunk;
-  sending.push({ subject: JSON.parse(body).subject, answer: () => void response.end('{"id":"sent"}') });
-});
+const outside = new Outside();
 
 class WorkerCommand {
   static all: WorkerCommand[] = [];
@@ -44,9 +37,7 @@ class WorkerCommand {
   private readonly child: ChildProcess;
 
   constructor(env: Record<string, string> = {}) {
-    const mailPort = (mail.address() as AddressInfo).port;
-    const redirect = `const ask = fetch; globalThis.fetch = (url, init) => ask(url === "https://api.resend.com/emails" ? "http://127.0.0.1:${mailPort}" : url, init);`;
-    this.child = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(redirect)}`, command], {
+    this.child = spawn(process.execPath, [...outside.nodeArguments, command], {
       cwd: root,
       env: {
         PATH: process.env.PATH!,
@@ -60,6 +51,7 @@ class WorkerCommand {
         // Shared with the processes that serve, which must not do the work.
         STAMPORAMA_BACKGROUND_JOBS: "off",
         STAMPORAMA_WORKER_PORT: "0",
+        ...outside.env,
         ...env,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -103,8 +95,7 @@ const answered = async (response: Response) =>
 
 describe("the worker's command (#3459)", () => {
   before(async () => {
-    mail.listen(0, "127.0.0.1");
-    await Promise.all([server.connect(), bundleWorker(command), once(mail, "listening")]);
+    await Promise.all([server.connect(), bundleWorker(command), outside.open()]);
     await server.query(`create database ${name}`);
     await run("pnpm", ["exec", "prisma", "migrate", "deploy"], { env: { ...process.env, DATABASE_URL: databaseUrl.toString() } });
     await db.connect();
@@ -114,8 +105,7 @@ describe("the worker's command (#3459)", () => {
 
   after(async () => {
     await Promise.all(WorkerCommand.all.map((worker) => worker.end()));
-    mail.closeAllConnections();
-    mail.close();
+    outside.close();
     await db.end();
     await server.query(`drop database if exists ${name} with (force)`);
     await Promise.all([server.end(), prisma.$disconnect(), rm(command, { force: true })]);
@@ -131,9 +121,10 @@ describe("the worker's command (#3459)", () => {
     Object.fromEntries((await db.query("select subject, status from mail_message")).rows.map((r) => [r.subject, r.status]));
 
   it("does the work without a web server, and hands it to the next one as it stops", async () => {
+    outside.holdMail = true;
     await queue("first");
     const old = await new WorkerCommand().started();
-    await until("the old worker sends the first message", () => sending.length === 1);
+    await until("the old worker sends the first message", () => outside.mail.length === 1);
     assert.ok(old.hasTheWork());
 
     // The next one is started before the old one is stopped: ready, and without the work.
@@ -149,13 +140,13 @@ describe("the worker's command (#3459)", () => {
     // The message in hand is finished, no other is begun, and the lease is given back, not left to end.
     old.stop();
     await until("the old worker hears the stop", () => old.log.includes("stopping on SIGTERM"));
-    sending[0].answer();
+    outside.mail[0].answer();
     assert.equal(await old.exitCode(), 0);
     await until("the next worker has the work", () => next.hasTheWork(), 8_000);
-    await until("the next worker sends the second message", () => sending.length === 2);
-    assert.equal(sending[1].subject, "second");
+    await until("the next worker sends the second message", () => outside.mail.length === 2);
+    assert.equal(outside.mail[1].subject, "second");
     assert.equal((await statuses()).first, "sent");
-    sending[1].answer();
+    outside.mail[1].answer();
     await until("both are sent", async () => (await statuses()).second === "sent");
 
     next.stop();
@@ -164,7 +155,7 @@ describe("the worker's command (#3459)", () => {
     assert.deepEqual(rows, [{ free: true }]);
   });
 
-  it("is not ready on a database that lacks a migration it ships", async () => {
+  it("is not ready on a database that lacks a migration it ships, and leaves the work alone", async () => {
     const { rows: [last] } = await db.query(
       `delete from _prisma_migrations where migration_name = (select max(migration_name) from _prisma_migrations) returning migration_name, id, checksum, finished_at, applied_steps_count`
     );
@@ -173,17 +164,20 @@ describe("the worker's command (#3459)", () => {
     assert.deepEqual(await worker.ask("/api/health/ready"), [503, { status: "unavailable" }, "no-store"]);
     assert.equal((await worker.ask("/api/health/live"))[0], 200);
     assert.match(worker.log, new RegExp(`lacks 1 migration\\(s\\), ${last.migration_name} first`));
+    // Longer than it waits between two looks at the lease.
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    assert.equal(worker.hasTheWork(), false);
 
     await db.query(
       `insert into _prisma_migrations (id, checksum, finished_at, migration_name, applied_steps_count) values ($1, $2, $3, $4, $5)`,
       [last.id, last.checksum, last.finished_at, last.migration_name, last.applied_steps_count]
     );
     assert.equal((await worker.ask("/api/health/ready"))[0], 200);
+    await until("it has the work", worker.hasTheWork);
   });
 
   it("does not start where it cannot answer for itself", async () => {
-    const taken = (mail.address() as AddressInfo).port;
-    const worker = new WorkerCommand({ STAMPORAMA_WORKER_PORT: String(taken) });
+    const worker = new WorkerCommand({ STAMPORAMA_WORKER_PORT: String(outside.port) });
     assert.equal(await worker.exitCode(), 1);
     assert.match(worker.log, /could not start.*EADDRINUSE/s);
   });
