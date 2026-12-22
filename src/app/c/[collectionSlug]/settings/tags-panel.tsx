@@ -150,7 +150,7 @@ export function TagsPanel({
               context={current ? usageText(current) : undefined}
               isNew={!current}
               onSave={(fd) =>
-                current ? updateTagAction(current.id, fd) : createTagAction(collectionId, fd)
+                current ? updateTagAction(collectionId, current.id, fd) : createTagAction(collectionId, fd)
               }
               onSaved={() => {
                 if (!current) sel.expectCreated();
@@ -161,8 +161,8 @@ export function TagsPanel({
                 current
                   ? {
                       title: "Delete tag",
-                      message: <DeleteTagMessage tag={current} />,
-                      run: () => deleteTagAction(current.id),
+                      message: <DeleteTagMessage collectionId={collectionId} tag={current} />,
+                      run: () => deleteTagAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();
@@ -228,7 +228,7 @@ function TagFields({ tag, newColor }: { tag: TagData | null; newColor: TagColor 
  * sense that matters (nothing but join rows goes), and a confirmation that refused to state a number
  * would be worse than one stating a slightly old one.
  */
-function DeleteTagMessage({ tag }: { tag: TagData }) {
+function DeleteTagMessage({ collectionId, tag }: { collectionId: string; tag: TagData }) {
   const [usage, setUsage] = useState({
     issueCount: tag.issueCount,
     stampCount: tag.stampCount,
@@ -237,7 +237,7 @@ function DeleteTagMessage({ tag }: { tag: TagData }) {
   });
   useEffect(() => {
     let cancelled = false;
-    void getTagUsageAction(tag.id)
+    void getTagUsageAction(collectionId, tag.id)
       .then((fresh) => {
         if (!cancelled) setUsage(fresh);
       })
@@ -245,7 +245,7 @@ function DeleteTagMessage({ tag }: { tag: TagData }) {
     return () => {
       cancelled = true;
     };
-  }, [tag.id]);
+  }, [collectionId, tag.id]);
 
   const carried = describeUsage(usage);
   return (

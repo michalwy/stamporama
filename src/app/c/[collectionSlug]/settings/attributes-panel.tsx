@@ -102,7 +102,7 @@ export function AttributeDictionaryPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateStampAttributeAction(kind, current.id, fd)
+                  ? updateStampAttributeAction(collectionId, kind, current.id, fd)
                   : createStampAttributeAction(collectionId, kind, fd)
               }
               onSaved={() => {
@@ -120,7 +120,7 @@ export function AttributeDictionaryPanel({
                           undone.
                         </>
                       ),
-                      run: () => deleteStampAttributeAction(kind, current.id),
+                      run: () => deleteStampAttributeAction(collectionId, kind, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

@@ -395,8 +395,8 @@ export async function createItemAction(
     if (changeSet) {
       await applyPhotoChangeSet(session.user.id, item.id, changeSet);
     }
-    await applyTypedTags(session.user.id, item.id, formData, "add");
-    await applyChosenFaults(session.user.id, item.id, formData, "add");
+    await applyTypedTags(session.user.id, collectionId, item.id, formData, "add");
+    await applyChosenFaults(session.user.id, collectionId, item.id, formData, "add");
     return { status: "success", copy: { itemId: item.id, itemNo: item.itemNo } };
   } catch (e) {
     if (e instanceof ConditionRequiredError) return { status: "error", message: e.message };
@@ -412,13 +412,14 @@ export async function createItemAction(
  */
 async function applyTypedTags(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   formData: FormData,
   mode: "add" | "edit"
 ): Promise<void> {
   const entries = parseTagEntries(formData.get("copyTags"));
   if (!entries || (mode === "add" && entries.length === 0)) return;
-  await setItemTagEntries(ownerId, itemId, entries);
+  await setItemTagEntries(ownerId, collectionId, itemId, entries);
 }
 
 /**
@@ -428,13 +429,14 @@ async function applyTypedTags(
  */
 async function applyChosenFaults(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   formData: FormData,
   mode: "add" | "edit"
 ): Promise<void> {
   const entries = parseFaultEntries(formData.get("copyFaults"));
   if (!entries || (mode === "add" && entries.length === 0)) return;
-  await setItemFaultEntries(ownerId, itemId, entries);
+  await setItemFaultEntries(ownerId, collectionId, itemId, entries);
 }
 
 /** Create a copy and return it enriched, for the end-to-end quick-offer flow (#241). Same
@@ -453,8 +455,8 @@ export async function createItemForOfferAction(
     if (changeSet) {
       await applyPhotoChangeSet(session.user.id, created.id, changeSet);
     }
-    await applyTypedTags(session.user.id, created.id, formData, "add");
-    await applyChosenFaults(session.user.id, created.id, formData, "add");
+    await applyTypedTags(session.user.id, collectionId, created.id, formData, "add");
+    await applyChosenFaults(session.user.id, collectionId, created.id, formData, "add");
     const item = await getItemListItem(session.user.id, created.id);
     return { status: "success", item };
   } catch (e) {
@@ -474,6 +476,7 @@ export async function getItemListItemsAction(
 }
 
 export async function updateItemAction(
+  collectionId: string,
   itemId: string,
   formData: FormData
 ): Promise<ItemActionState> {
@@ -500,8 +503,8 @@ export async function updateItemAction(
     if (changeSet) {
       await applyPhotoChangeSet(session.user.id, itemId, changeSet);
     }
-    await applyTypedTags(session.user.id, itemId, formData, "edit");
-    await applyChosenFaults(session.user.id, itemId, formData, "edit");
+    await applyTypedTags(session.user.id, collectionId, itemId, formData, "edit");
+    await applyChosenFaults(session.user.id, collectionId, itemId, formData, "edit");
     // *Keep this one* (#3127), when the form showed its tick box — absent leaves the marker alone.
     if (formData.has("keepThisOneField")) {
       await setItemKeepThisOne(session.user.id, itemId, bool(formData, "keepThisOne"));

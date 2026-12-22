@@ -1954,7 +1954,7 @@ describe("identifying scan tiles into copies (#567)", () => {
     const [p301, p302, i301, i302] = stampIds;
     // Two checklists collected independently: the first keeps the perforated stamps, and the
     // imperforate one is set by hand to read 302B before 301B — the reverse of catalogue order.
-    await setChecklistStamps(userId, perforatedId, [p301, p302]);
+    await setChecklistStamps(userId, collectionId, perforatedId, [p301, p302]);
     const imperforateId = await checklistOn(issueId, "Imperforate", [i302, i301]);
 
     const run = await getRunChecklist(userId, collectionId, imperforateId);

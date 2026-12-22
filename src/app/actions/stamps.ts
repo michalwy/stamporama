@@ -391,6 +391,7 @@ export async function updateStampAction(
 }
 
 export async function updateStampWithCatalogAction(
+  collectionId: string,
   stampId: string,
   formData: FormData
 ): Promise<StampActionState> {
@@ -502,7 +503,7 @@ export async function updateStampWithCatalogAction(
     // The whole set of tags, when the dialog submitted one (#1192). The dialog submits nothing until
     // the stamp's stored tags have loaded, so a quick save cannot take them off.
     const tagEntries = parseTagEntries(formData.get("stampTags"));
-    if (tagEntries) await setStampTagEntries(session.user.id, stampId, tagEntries);
+    if (tagEntries) await setStampTagEntries(session.user.id, collectionId, stampId, tagEntries);
     return { status: "success" };
   } catch (e) {
     if (e instanceof UmbrellaPricesUnanswered) {

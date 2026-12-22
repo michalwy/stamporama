@@ -171,6 +171,10 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
 - `ENABLE`, never `FORCE`, which would bind the owner and with it every migration and the app of today.
 - `current_setting(…, true)`: without the `true` a session that has said nothing gets an error, not
   nothing.
+- **A link between two rows belongs to one of them**, the parent that is the module's own (#3463): a tag
+  on a copy to the tag, a fault on a copy to the fault, a stamp on a checklist to the checklist. The
+  policy asks that parent alone, so whoever writes the link checks that the other end is the same
+  collection's, as before.
 - A way through is a policy of its own, `FOR SELECT`, called what the table above calls it.
 - No policy, and no other statement of a migration, names a role: an installation chooses the names.
 - A view needs `security_invoker`, and no function is `SECURITY DEFINER`: both would read as the owner.
@@ -181,10 +185,14 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
 1. The migration gives each of the module's tables its policy, and they leave `WAITING_TABLES`.
 2. The module's code goes from `prisma` to the handles, statements written by hand included, and the
    module leaves `WAITING_MODULES`. A file that hands the client on whole for the installation's own
-   tables is named, with the reason, in `WHOLE_CLIENT_IN_MOVED_MODULES`.
-3. The module's code is run as the restricted role, triggers and hand-written statements included, in
-   the way of `tests/integration/database-handles.test.ts`. What it asks of a module that still waits
-   answers nothing there, so that part is tried when the other module has been moved.
+   tables is named, with the reason, in `WHOLE_CLIENT_IN_MOVED_MODULES`. A module moved in more than one
+   step leaves the list with the first, and the files that still wait are named in `WAITING_FILES`.
+3. The module's own integration tests are run as the restricted role as well, triggers and hand-written
+   statements included: name their files in a `runsAsTheRestrictedRole` of
+   `tests/integration/restricted-role-*.test.ts`. Each runs a second time, unchanged, with everything
+   that goes through a handle done as the role, and `prisma` as before, so the fixtures still set up
+   both collections. What the module asks of one that still waits is asked as the owner there, or
+   answers whole because the table has no policy yet.
 4. The largest lists are measured before and after, and the numbers go into the pull request.
 
 **What holds it:**
@@ -196,6 +204,9 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
   sentence says who reached what.
 - `tests/integration/database-handles.test.ts` runs the handles and the moved code on a database whose
   owner is no superuser and to which nobody else may connect.
+- `tests/integration/restricted-role-*.test.ts` runs the moved modules' own tests as the restricted role.
+  A test that passes in the ordinary run and fails in this one has found code that reads or writes a
+  guarded row without saying whom it acts for, or for another collection than the row's.
 - `tests/unit/table-isolation-lists.test.ts` holds the lists against the source and the migrations.
 - `tests/integration/app-role.test.ts` runs the step that makes the app's role, and every kind of role it
   refuses.

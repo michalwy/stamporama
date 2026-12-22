@@ -1,6 +1,7 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER, SERIES_FLAG_SELECT, stampCountsTowardsSeries } from "./issue-format-series";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { DEFAULT_CHECKLIST } from "./checklist-vocabulary";
 import {
   asChecklistKind,
@@ -38,7 +39,7 @@ import {
 // which all read `sortOrder`, follow the issue without knowing it.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -47,14 +48,20 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-/** Resolve a checklist to its collection, so every write can be authorized from the id alone. */
-async function resolveChecklistCollection(checklistId: string): Promise<string> {
-  const row = await prisma.checklist.findUnique({
-    where: { id: checklistId },
-    select: { collectionId: true },
+/** The issue a checklist of the caller's own collection is anchored to; any other checklist is not
+ *  found. Every write that takes a checklist's id starts here. */
+async function ownChecklist(
+  ownerId: string,
+  collectionId: string,
+  checklistId: string
+): Promise<{ issueId: string | null }> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const row = await collectionDb(collectionId).checklist.findFirst({
+    where: { id: checklistId, collectionId },
+    select: { issueId: true },
   });
   if (!row) throw new Error("Checklist not found.");
-  return row.collectionId;
+  return row;
 }
 
 /** What every surface that merely *names* a checklist needs. */
@@ -232,7 +239,7 @@ export async function getChecklistsForIssue(
   includeSpecialised: boolean
 ): Promise<ChecklistData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.checklist.findMany({
+  const rows = await collectionDb(collectionId).checklist.findMany({
     where: { collectionId, issueId, ...shownChecklistWhere(includeSpecialised) },
     orderBy: [...CHECKLIST_ORDER],
     select: CHECKLIST_SELECT,
@@ -254,7 +261,7 @@ export async function listChecklistsForIssues(
 ): Promise<Map<string, ChecklistData[]>> {
   const byIssue = new Map<string, ChecklistData[]>();
   if (issueIds.length === 0) return byIssue;
-  const rows = await prisma.checklist.findMany({
+  const rows = await collectionDb(collectionId).checklist.findMany({
     where: { collectionId, issueId: { in: issueIds }, ...shownChecklistWhere(includeSpecialised) },
     orderBy: [...CHECKLIST_ORDER],
     select: CHECKLIST_SELECT,
@@ -275,7 +282,7 @@ export async function getChecklist(
   checklistId: string
 ): Promise<ChecklistData | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.checklist.findFirst({
+  const row = await collectionDb(collectionId).checklist.findFirst({
     where: { id: checklistId, collectionId },
     select: CHECKLIST_SELECT,
   });
@@ -297,13 +304,21 @@ export async function getRunChecklist(
   checklistId: string
 ): Promise<RunChecklist | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.checklist.findFirst({
+  return collectionDb(collectionId).$transaction((tx) => runChecklistIn(tx, collectionId, checklistId));
+}
+
+async function runChecklistIn(
+  tx: DbTransaction,
+  collectionId: string,
+  checklistId: string
+): Promise<RunChecklist | null> {
+  const row = await tx.checklist.findFirst({
     where: { id: checklistId, collectionId },
     select: CHECKLIST_SELECT,
   });
   if (!row) return null;
   const data = toChecklistData(row);
-  const memberships = await prisma.issueMember.findMany({
+  const memberships = await tx.issueMember.findMany({
     where: {
       stampId: { in: data.stampIds },
       issue: { collectionId },
@@ -314,7 +329,7 @@ export async function getRunChecklist(
   const onOwnIssue = data.issueId
     ? new Set(
         (
-          await prisma.issueMember.findMany({
+          await tx.issueMember.findMany({
             where: { issueId: data.issueId, stampId: { in: data.stampIds } },
             select: { stampId: true },
           })
@@ -324,7 +339,7 @@ export async function getRunChecklist(
   const issueIds = new Set(
     memberships.filter((m) => !onOwnIssue.has(m.stampId)).map((m) => m.issueId)
   );
-  const issues = await prisma.issue.findMany({
+  const issues = await tx.issue.findMany({
     where: { collectionId, id: { in: [...issueIds, ...(data.issueId ? [data.issueId] : [])] } },
     select: { id: true, name: true, year: true, collectionAreaId: true, issueNo: true },
   });
@@ -361,12 +376,12 @@ export async function getOneStampRun(
   stampId: string
 ): Promise<RunChecklist | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: stampId, collectionId },
     select: { id: true, name: true },
   });
   if (!stamp) return null;
-  const memberships = await prisma.issueMember.findMany({
+  const memberships = await collectionDb(collectionId).issueMember.findMany({
     where: { stampId, issue: { collectionId } },
     select: {
       issue: { select: { id: true, name: true, year: true, collectionAreaId: true, issueNo: true } },
@@ -410,14 +425,15 @@ export async function listSpanningChecklists(
   includeSpecialised: boolean
 ): Promise<SpanningChecklistSummary[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.checklist.findMany({
+  const db = collectionDb(collectionId);
+  const rows = await db.checklist.findMany({
     where: { collectionId, issueId: null, ...shownChecklistWhere(includeSpecialised) },
     orderBy: [...CHECKLIST_ORDER],
     select: CHECKLIST_SELECT,
   });
   if (rows.length === 0) return [];
   const stampIds = [...new Set(rows.flatMap((r) => r.stamps.map((s) => s.stampId)))];
-  const memberships = await prisma.issueMember.findMany({
+  const memberships = await db.issueMember.findMany({
     where: { stampId: { in: stampIds }, issue: { collectionId } },
     select: { stampId: true, issueId: true },
   });
@@ -444,7 +460,7 @@ export async function listChecklistIdsByStamp(
 ): Promise<Map<string, string[]>> {
   const byStamp = new Map<string, string[]>();
   if (stampIds.length === 0) return byStamp;
-  const rows = await prisma.checklistStamp.findMany({
+  const rows = await collectionDb(collectionId).checklistStamp.findMany({
     where: {
       stampId: { in: stampIds },
       checklist: { collectionId, ...shownChecklistWhere(includeSpecialised) },
@@ -479,7 +495,7 @@ export async function createChecklist(
   input: ChecklistCreateInput
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.$transaction((tx) => createChecklistIn(tx, collectionId, input));
+  return collectionDb(collectionId).$transaction((tx) => createChecklistIn(tx, collectionId, input));
 }
 
 /** What a new checklist is made of: {@link createChecklist}'s input. */
@@ -535,15 +551,17 @@ export async function createChecklistIn(
  *  form did not carry are left as they are. */
 export async function renameChecklist(
   ownerId: string,
+  collectionId: string,
   checklistId: string,
   name: string,
   translations?: TranslationValueMap,
   /** Its type (#1617), when the form carried one; absent leaves it as it is. */
   kind?: ChecklistKind
 ): Promise<void> {
-  const collectionId = await resolveChecklistCollection(checklistId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction((tx) => renameChecklistIn(tx, checklistId, name, translations, kind));
+  await ownChecklist(ownerId, collectionId, checklistId);
+  await collectionDb(collectionId).$transaction((tx) =>
+    renameChecklistIn(tx, checklistId, name, translations, kind)
+  );
 }
 
 /** {@link renameChecklist} on the caller's transaction, the collection already authorized (#3106). */
@@ -568,18 +586,21 @@ export async function renameChecklistIn(
  *  run built on it stay as they are. */
 export async function setChecklistKind(
   ownerId: string,
+  collectionId: string,
   checklistId: string,
   kind: ChecklistKind
 ): Promise<void> {
-  const collectionId = await resolveChecklistCollection(checklistId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.checklist.update({ where: { id: checklistId }, data: { kind } });
+  await ownChecklist(ownerId, collectionId, checklistId);
+  await collectionDb(collectionId).checklist.update({ where: { id: checklistId }, data: { kind } });
 }
 
-export async function deleteChecklist(ownerId: string, checklistId: string): Promise<void> {
-  const collectionId = await resolveChecklistCollection(checklistId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.checklist.delete({ where: { id: checklistId } });
+export async function deleteChecklist(
+  ownerId: string,
+  collectionId: string,
+  checklistId: string
+): Promise<void> {
+  await ownChecklist(ownerId, collectionId, checklistId);
+  await collectionDb(collectionId).checklist.delete({ where: { id: checklistId } });
 }
 
 /**
@@ -603,20 +624,20 @@ export async function reorderChecklists(
   checklistIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.checklist.findMany({
-    where: { collectionId, issueId },
-    orderBy: [...CHECKLIST_ORDER],
-    select: { id: true },
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const rows = await tx.checklist.findMany({
+      where: { collectionId, issueId },
+      orderBy: [...CHECKLIST_ORDER],
+      select: { id: true },
+    });
+    const ordered = placeAmongThemselves(
+      rows.map((r) => r.id),
+      checklistIds
+    );
+    for (const [index, id] of ordered.entries()) {
+      await tx.checklist.update({ where: { id }, data: { sortOrder: index } });
+    }
   });
-  const ordered = placeAmongThemselves(
-    rows.map((r) => r.id),
-    checklistIds
-  );
-  await prisma.$transaction(
-    ordered.map((id, index) =>
-      prisma.checklist.update({ where: { id }, data: { sortOrder: index } })
-    )
-  );
 }
 
 /**
@@ -626,12 +647,14 @@ export async function reorderChecklists(
  */
 export async function setChecklistStamps(
   ownerId: string,
+  collectionId: string,
   checklistId: string,
   stampIds: string[]
 ): Promise<void> {
-  const collectionId = await resolveChecklistCollection(checklistId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction((tx) => setChecklistStampsIn(tx, collectionId, checklistId, stampIds));
+  await ownChecklist(ownerId, collectionId, checklistId);
+  await collectionDb(collectionId).$transaction((tx) =>
+    setChecklistStampsIn(tx, collectionId, checklistId, stampIds)
+  );
 }
 
 /** {@link setChecklistStamps} on the caller's transaction, the collection already authorized (#3106). */
@@ -695,27 +718,17 @@ export async function setChecklistStampsIn(
  */
 export async function addStampsToSpanningChecklist(
   ownerId: string,
+  collectionId: string,
   checklistId: string,
   stampIds: string[]
 ): Promise<number> {
-  const checklist = await prisma.checklist.findUnique({
-    where: { id: checklistId },
-    select: { collectionId: true, issueId: true },
-  });
-  if (!checklist) throw new Error("Checklist not found.");
-  await assertCollectionOwner(ownerId, checklist.collectionId);
+  const checklist = await ownChecklist(ownerId, collectionId, checklistId);
   if (checklist.issueId !== null) {
     throw new Error("Stamps are added to an issue's checklist from the issue itself.");
   }
-  const valid = new Set(
-    (
-      await prisma.stamp.findMany({
-        where: { id: { in: [...new Set(stampIds)] }, collectionId: checklist.collectionId },
-        select: { id: true },
-      })
-    ).map((s) => s.id)
+  return collectionDb(collectionId).$transaction((tx) =>
+    addStampsToChecklistIn(tx, collectionId, { id: checklistId, issueId: null }, stampIds)
   );
-  return appendChecklistStamps(checklistId, stampIds, valid);
 }
 
 /**
@@ -729,41 +742,23 @@ export async function addStampsToSpanningChecklist(
  */
 export async function addStampsToIssueChecklist(
   ownerId: string,
+  collectionId: string,
   checklistId: string,
   stampIds: string[]
 ): Promise<number> {
-  const checklist = await prisma.checklist.findUnique({
-    where: { id: checklistId },
-    select: { collectionId: true, issueId: true },
-  });
-  if (!checklist) throw new Error("Checklist not found.");
-  await assertCollectionOwner(ownerId, checklist.collectionId);
+  const checklist = await ownChecklist(ownerId, collectionId, checklistId);
   if (checklist.issueId === null) {
     throw new Error("A checklist spanning issues takes stamps with addStampsToSpanningChecklist.");
   }
-  const valid = new Set(
-    (
-      await prisma.issueMember.findMany({
-        where: { issueId: checklist.issueId, stampId: { in: [...new Set(stampIds)] } },
-        select: { stampId: true },
-      })
-    ).map((m) => m.stampId)
+  const { issueId } = checklist;
+  return collectionDb(collectionId).$transaction((tx) =>
+    addStampsToChecklistIn(tx, collectionId, { id: checklistId, issueId }, stampIds)
   );
-  return appendChecklistStamps(checklistId, stampIds, valid);
 }
 
 /** The additive half both adds share: `stampIds` in the order given, restricted to `valid`, appended
  *  after the checklist's last stamp; one already on it keeps its place. On an issue's checklist that
  *  follows the issue (#2208) the new ones then take their places in the issue's order. */
-async function appendChecklistStamps(
-  checklistId: string,
-  stampIds: string[],
-  valid: ReadonlySet<string>
-): Promise<number> {
-  if (stampIds.length === 0) return 0;
-  return prisma.$transaction((tx) => appendChecklistStampsIn(tx, checklistId, stampIds, valid));
-}
-
 async function appendChecklistStampsIn(
   tx: DbTransaction,
   checklistId: string,
@@ -825,11 +820,11 @@ export async function addStampsToChecklistIn(
  *  checklist it was built on, so there is nothing else to name. */
 export async function getChecklistUsage(
   ownerId: string,
+  collectionId: string,
   checklistId: string
 ): Promise<{ albums: { id: string; name: string }[] }> {
-  const collectionId = await resolveChecklistCollection(checklistId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const entries = await prisma.albumEntry.findMany({
+  await ownChecklist(ownerId, collectionId, checklistId);
+  const entries = await collectionDb(collectionId).albumEntry.findMany({
     where: { checklistId },
     select: { album: { select: { id: true, name: true } } },
     orderBy: { album: { name: "asc" } },
@@ -853,25 +848,14 @@ export async function getChecklistUsage(
  */
 export async function reorderChecklistStamps(
   ownerId: string,
+  collectionId: string,
   checklistId: string,
   stampIds: string[]
 ): Promise<void> {
-  const collectionId = await resolveChecklistCollection(checklistId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const members = await prisma.checklistStamp.findMany({
-    where: { checklistId },
-    select: { stampId: true, sortOrder: true },
-  });
-  const ordered = checklistOrderOf(members, stampIds);
-  await prisma.$transaction([
-    prisma.checklist.update({ where: { id: checklistId }, data: { ownOrder: true } }),
-    ...ordered.map((stampId, i) =>
-      prisma.checklistStamp.update({
-        where: { checklistId_stampId: { checklistId, stampId } },
-        data: { sortOrder: i },
-      })
-    ),
-  ]);
+  await ownChecklist(ownerId, collectionId, checklistId);
+  await collectionDb(collectionId).$transaction((tx) =>
+    reorderChecklistStampsIn(tx, checklistId, stampIds)
+  );
 }
 
 /** The stamps named first, in the order given, then the rest in the order they had. */
@@ -908,17 +892,16 @@ export async function reorderChecklistStampsIn(tx: DbTransaction, checklistId: s
  * order* in its editor, and the agent API's write for it. Its stamps are rewritten in the issue's
  * order at once. A checklist spanning issues has no issue to follow and is refused.
  */
-export async function followIssueOrder(ownerId: string, checklistId: string): Promise<void> {
-  const collectionId = await resolveChecklistCollection(checklistId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const { issueId } = await prisma.checklist.findUniqueOrThrow({
-    where: { id: checklistId },
-    select: { issueId: true },
-  });
+export async function followIssueOrder(
+  ownerId: string,
+  collectionId: string,
+  checklistId: string
+): Promise<void> {
+  const { issueId } = await ownChecklist(ownerId, collectionId, checklistId);
   if (issueId === null) {
     throw new Error("A checklist spanning issues has no issue order to follow.");
   }
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.checklist.update({ where: { id: checklistId }, data: { ownOrder: false } });
     await syncChecklistsToIssueOrder(tx, [issueId]);
   });
@@ -1003,7 +986,7 @@ export async function setStampChecklistsForIssue(
   includeSpecialised: boolean
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction((tx) =>
+  await collectionDb(collectionId).$transaction((tx) =>
     putStampOnChecklists(tx, collectionId, issueId, stampId, checklistIds, includeSpecialised)
   );
 }
@@ -1082,5 +1065,5 @@ export async function ensureDefaultChecklist(
   issueId: string
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  return ensureIssueChecklist(prisma, collectionId, issueId);
+  return collectionDb(collectionId).$transaction((tx) => ensureIssueChecklist(tx, collectionId, issueId));
 }

@@ -378,7 +378,7 @@ export function StampDetailPanel({
             startTransition(async () => {
               const { updateStampWithCatalogAction } = await import("@/app/actions/stamps");
               const result = await askUmbrella((answer) =>
-                updateStampWithCatalogAction(stamp.id, withUmbrellaAnswer(fd, answer))
+                updateStampWithCatalogAction(collectionId, stamp.id, withUmbrellaAnswer(fd, answer))
               );
               if (result.status === "success") onSaved();
               else if (result.status === "error") setError(result.message);

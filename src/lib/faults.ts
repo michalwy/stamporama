@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { findFaultByName, type FaultEntry } from "./fault-entry";
 import {
   syncEntityTranslations,
@@ -81,7 +82,7 @@ export class FaultInUseError extends Error {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -90,13 +91,14 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolveFaultCollection(faultId: string): Promise<string> {
-  const fault = await prisma.fault.findUnique({
-    where: { id: faultId },
-    select: { collectionId: true },
+/** Refuse a fault that is not one of the caller's own collection. */
+async function assertFault(ownerId: string, collectionId: string, faultId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const fault = await collectionDb(collectionId).fault.findFirst({
+    where: { id: faultId, collectionId },
+    select: { id: true },
   });
   if (!fault) throw new Error("Fault not found.");
-  return fault.collectionId;
 }
 
 /** Seeds the common faults into a freshly created collection, inside its creation transaction. */
@@ -109,7 +111,7 @@ export async function seedDefaultFaults(collectionId: string, tx: DbTransaction)
 /** The collection's fault dictionary with translations and use counts — Settings' own read. */
 export async function getFaults(ownerId: string, collectionId: string): Promise<FaultData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.fault.findMany({
+  const rows = await collectionDb(collectionId).fault.findMany({
     where: { collectionId },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: {
@@ -133,7 +135,7 @@ export async function getFaults(ownerId: string, collectionId: string): Promise<
  *  edit offer. */
 export async function listFaults(ownerId: string, collectionId: string): Promise<FaultSummary[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.fault.findMany({
+  return collectionDb(collectionId).fault.findMany({
     where: { collectionId },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: { id: true, name: true },
@@ -141,26 +143,27 @@ export async function listFaults(ownerId: string, collectionId: string): Promise
 }
 
 async function syncFaultTranslations(
+  tx: DbTransaction,
   faultId: string,
   values: TranslationValueMap | undefined
 ): Promise<void> {
   await syncEntityTranslations(values, {
     upsert: async (language, fields) => {
       const name = fields.name ?? null;
-      await prisma.faultTranslation.upsert({
+      await tx.faultTranslation.upsert({
         where: { faultId_language: { faultId, language } },
         create: { faultId, language, name },
         update: { name },
       });
     },
     remove: async (language) => {
-      await prisma.faultTranslation.deleteMany({ where: { faultId, language } });
+      await tx.faultTranslation.deleteMany({ where: { faultId, language } });
     },
   });
 }
 
-async function nextSortOrder(client: DbTransaction | typeof prisma, collectionId: string) {
-  const last = await client.fault.findFirst({
+async function nextSortOrder(tx: DbTransaction, collectionId: string) {
+  const last = await tx.fault.findFirst({
     where: { collectionId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
@@ -176,33 +179,37 @@ export async function createFault(
   await assertCollectionOwner(ownerId, collectionId);
   // Checked here so the collector reads *that name is taken* rather than *failed to create*, and
   // enforced by `fault_collectionId_name_key` so a concurrent write cannot slip past the check.
-  const clash = await prisma.fault.findFirst({
-    where: { collectionId, name: data.name },
-    select: { id: true },
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const clash = await tx.fault.findFirst({
+      where: { collectionId, name: data.name },
+      select: { id: true },
+    });
+    if (clash) throw new FaultNameTakenError();
+    const created = await tx.fault.create({
+      data: { collectionId, name: data.name, sortOrder: await nextSortOrder(tx, collectionId) },
+      select: { id: true },
+    });
+    await syncFaultTranslations(tx, created.id, data.translations);
   });
-  if (clash) throw new FaultNameTakenError();
-  const created = await prisma.fault.create({
-    data: { collectionId, name: data.name, sortOrder: await nextSortOrder(prisma, collectionId) },
-    select: { id: true },
-  });
-  await syncFaultTranslations(created.id, data.translations);
 }
 
 /** Renames a fault and rewrites its per-language names. */
 export async function updateFault(
   ownerId: string,
+  collectionId: string,
   faultId: string,
   data: { name: string; translations?: TranslationValueMap }
 ): Promise<void> {
-  const collectionId = await resolveFaultCollection(faultId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const clash = await prisma.fault.findFirst({
-    where: { collectionId, name: data.name, id: { not: faultId } },
-    select: { id: true },
+  await assertFault(ownerId, collectionId, faultId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const clash = await tx.fault.findFirst({
+      where: { collectionId, name: data.name, id: { not: faultId } },
+      select: { id: true },
+    });
+    if (clash) throw new FaultNameTakenError();
+    await tx.fault.update({ where: { id: faultId }, data: { name: data.name } });
+    await syncFaultTranslations(tx, faultId, data.translations);
   });
-  if (clash) throw new FaultNameTakenError();
-  await prisma.fault.update({ where: { id: faultId }, data: { name: data.name } });
-  await syncFaultTranslations(faultId, data.translations);
 }
 
 /**
@@ -210,10 +217,9 @@ export async function updateFault(
  * ({@link FaultInUseError}). The count and the delete run in one transaction, so a copy given the
  * fault between the two cannot be stripped of it.
  */
-export async function deleteFault(ownerId: string, faultId: string): Promise<void> {
-  const collectionId = await resolveFaultCollection(faultId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction(async (tx) => {
+export async function deleteFault(ownerId: string, collectionId: string, faultId: string): Promise<void> {
+  await assertFault(ownerId, collectionId, faultId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const copyCount = await tx.itemFault.count({ where: { faultId } });
     if (copyCount > 0) throw new FaultInUseError(copyCount);
     await tx.fault.delete({ where: { id: faultId } });
@@ -227,14 +233,16 @@ export async function reorderFaults(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.fault.findMany({ where: { collectionId }, select: { id: true } });
+  const existing = await collectionDb(collectionId).fault.findMany({ where: { collectionId }, select: { id: true } });
   const existingIds = new Set(existing.map((f) => f.id));
   if (orderedIds.length !== existingIds.size || !orderedIds.every((id) => existingIds.has(id))) {
     throw new Error("Reorder list does not match the collection's faults.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) => prisma.fault.update({ where: { id }, data: { sortOrder: i } }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.fault.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }
 
 /**
@@ -287,17 +295,15 @@ async function resolveFaultEntries(
  */
 export async function setItemFaultEntries(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   entries: readonly FaultEntry[]
 ): Promise<void> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
-  });
-  if (!item) throw new Error("Copy not found.");
-  if (item.collection.ownerId !== ownerId) throw new Error("Copy not found or access denied.");
-  await prisma.$transaction(async (tx) => {
-    const valid = await resolveFaultEntries(tx, item.collectionId, entries);
+  await assertCollectionOwner(ownerId, collectionId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const item = await tx.item.findFirst({ where: { id: itemId, collectionId }, select: { id: true } });
+    if (!item) throw new Error("Copy not found.");
+    const valid = await resolveFaultEntries(tx, collectionId, entries);
     await tx.itemFault.deleteMany({ where: { itemId, faultId: { notIn: valid } } });
     await tx.itemFault.createMany({
       data: valid.map((faultId) => ({ itemId, faultId })),
@@ -321,7 +327,7 @@ export async function giveNewCopiesFaults(
 ): Promise<void> {
   const wanted = perCopy.filter((c) => c.entries.length > 0);
   if (wanted.length === 0) return;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     for (const { itemId, entries } of wanted) {
       const faultIds = await resolveFaultEntries(tx, collectionId, entries);
       if (faultIds.length === 0) continue;
@@ -334,9 +340,15 @@ export async function giveNewCopiesFaults(
 }
 
 /** {@link setItemFaultEntries} for faults that already exist, named by id. */
-export async function setItemFaults(ownerId: string, itemId: string, faultIds: string[]): Promise<void> {
+export async function setItemFaults(
+  ownerId: string,
+  collectionId: string,
+  itemId: string,
+  faultIds: string[]
+): Promise<void> {
   await setItemFaultEntries(
     ownerId,
+    collectionId,
     itemId,
     faultIds.map((id) => ({ id, name: "" }))
   );

@@ -181,7 +181,7 @@ export function ChecklistsPanel({
     run(
       () =>
         current.kind === "rename"
-          ? renameChecklistAction(current.checklist.id, name, translations, kind)
+          ? renameChecklistAction(collectionId, current.checklist.id, name, translations, kind)
           : createChecklistAction(collectionId, null, name, translations, kind),
       () => setDialog({ kind: "none" })
     );
@@ -274,7 +274,7 @@ export function ChecklistsPanel({
                       onSelect: () => setDialog({ kind: "rename", checklist }),
                     },
                     checklistKindAction(checklist, (kind) =>
-                      run(() => setChecklistKindAction(checklist.id, kind), () => {})
+                      run(() => setChecklistKindAction(collectionId, checklist.id, kind), () => {})
                     ),
                     {
                       key: "delete",
@@ -317,10 +317,10 @@ export function ChecklistsPanel({
           error={error}
           onClose={close}
           onReorder={(stampIds) =>
-            run(() => reorderChecklistStampsAction(dialog.checklist.id, stampIds), () => {})
+            run(() => reorderChecklistStampsAction(collectionId, dialog.checklist.id, stampIds), () => {})
           }
           onRemove={(stampIds) =>
-            run(() => setChecklistStampsAction(dialog.checklist.id, stampIds), () => {})
+            run(() => setChecklistStampsAction(collectionId, dialog.checklist.id, stampIds), () => {})
           }
         />
       )}
@@ -356,14 +356,14 @@ export function ChecklistsPanel({
             <>
               Delete <strong>{dialog.checklist.name}</strong>? Its stamps stay in their issues —
               only the goal they were a set for goes, along with its completeness figures.
-              <ChecklistUsageNote checklistId={dialog.checklist.id} usage={dialog.checklist} />
+              <ChecklistUsageNote collectionId={collectionId} checklistId={dialog.checklist.id} usage={dialog.checklist} />
             </>
           }
           actionLabel="Delete"
           pendingLabel="Deleting…"
           onClose={close}
           onConfirm={() =>
-            run(() => deleteChecklistAction(dialog.checklist.id), () => setDialog({ kind: "none" }))
+            run(() => deleteChecklistAction(collectionId, dialog.checklist.id), () => setDialog({ kind: "none" }))
           }
           isPending={isPending}
           error={error}

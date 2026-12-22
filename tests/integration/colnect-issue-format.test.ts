@@ -195,20 +195,20 @@ describe("Colnect issue-format sync (#2443)", () => {
 
   it("refuses Colnect's Stamp and a word another issue format holds, and clears with a blank", async () => {
     await assert.rejects(
-      setStampIssueFormatColnectValue(s.userId, s.miniatureSheet, " stamp "),
+      setStampIssueFormatColnectValue(s.userId, s.collectionId, s.miniatureSheet, " stamp "),
       /ordinary stamp/
     );
     await assert.rejects(
-      setStampIssueFormatColnectValue(s.userId, s.miniatureSheet, "souvenir  sheet"),
+      setStampIssueFormatColnectValue(s.userId, s.collectionId, s.miniatureSheet, "souvenir  sheet"),
       /already mapped/
     );
-    await setStampIssueFormatColnectValue(s.userId, s.miniatureSheet, " Miniature Sheet ");
+    await setStampIssueFormatColnectValue(s.userId, s.collectionId, s.miniatureSheet, " Miniature Sheet ");
     const mapped = await prisma.stampIssueFormat.findUniqueOrThrow({
       where: { id: s.miniatureSheet },
       select: { colnectValue: true },
     });
     assert.equal(mapped.colnectValue, "Miniature Sheet");
-    await setStampIssueFormatColnectValue(s.userId, s.miniatureSheet, "");
+    await setStampIssueFormatColnectValue(s.userId, s.collectionId, s.miniatureSheet, "");
     const cleared = await prisma.stampIssueFormat.findUniqueOrThrow({
       where: { id: s.miniatureSheet },
       select: { colnectValue: true },

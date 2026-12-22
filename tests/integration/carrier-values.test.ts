@@ -256,7 +256,7 @@ describe("a piece valued by its method (#2359)", () => {
   });
 
   it("gives a format the kind On cover and moves nothing (#2375)", async () => {
-    await updateStampFormat(userId, coverId, { name: "Cover", abbreviation: "Cov", pieceKind: "on_cover" });
+    await updateStampFormat(userId, collectionId, coverId, { name: "Cover", abbreviation: "Cov", pieceKind: "on_cover" });
     const prices = await prisma.stampCatalogPrice.findMany({
       where: { stampId: { in: [mi200, mi210] }, formatId: coverId },
       select: { stampId: true, price: true },

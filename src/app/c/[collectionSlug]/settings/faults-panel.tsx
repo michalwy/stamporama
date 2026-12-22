@@ -104,7 +104,7 @@ export function FaultsPanel({
               title={current ? current.name : "New fault"}
               isNew={!current}
               onSave={(fd) =>
-                current ? updateFaultAction(current.id, fd) : createFaultAction(collectionId, fd)
+                current ? updateFaultAction(collectionId, current.id, fd) : createFaultAction(collectionId, fd)
               }
               onSaved={() => {
                 if (!current) sel.expectCreated();
@@ -127,7 +127,7 @@ export function FaultsPanel({
                         current.copyCount > 0
                           ? `On ${copiesLabel(current.copyCount)} — take it off them before deleting it.`
                           : undefined,
-                      run: () => deleteFaultAction(current.id),
+                      run: () => deleteFaultAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

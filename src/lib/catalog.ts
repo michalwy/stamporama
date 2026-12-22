@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { readLearnedCatalogueFactors } from "./realization-ratios";
 
@@ -7,7 +7,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -16,33 +16,32 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveVendorCollection(vendorId: string): Promise<string> {
-  const vendor = await prisma.catalogVendor.findUnique({
-    where: { id: vendorId },
-    select: { collectionId: true },
+/** Refuse a vendor that is not one of the caller's own collection. */
+async function assertVendor(ownerId: string, collectionId: string, vendorId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const vendor = await collectionDb(collectionId).catalogVendor.findFirst({
+    where: { id: vendorId, collectionId },
+    select: { id: true },
   });
   if (!vendor) throw new Error("Catalog vendor not found.");
-  return vendor.collectionId;
 }
 
-async function resolveNameCollection(nameId: string): Promise<string> {
-  const name = await prisma.catalogName.findUnique({
-    where: { id: nameId },
-    select: { vendor: { select: { collectionId: true } } },
+async function assertName(ownerId: string, collectionId: string, nameId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const name = await collectionDb(collectionId).catalogName.findFirst({
+    where: { id: nameId, vendor: { collectionId } },
+    select: { id: true },
   });
   if (!name) throw new Error("Catalog name not found.");
-  return name.vendor.collectionId;
 }
 
-async function resolveEditionCollection(editionId: string): Promise<string> {
-  const edition = await prisma.catalogEdition.findUnique({
-    where: { id: editionId },
-    select: {
-      catalogName: { select: { vendor: { select: { collectionId: true } } } },
-    },
+async function assertEdition(ownerId: string, collectionId: string, editionId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const edition = await collectionDb(collectionId).catalogEdition.findFirst({
+    where: { id: editionId, catalogName: { vendor: { collectionId } } },
+    select: { id: true },
   });
   if (!edition) throw new Error("Catalog edition not found.");
-  return edition.catalogName.vendor.collectionId;
 }
 
 export interface CatalogNameFlat {
@@ -88,7 +87,7 @@ export async function getCatalogNames(
   collectionId: string
 ): Promise<CatalogNameFlat[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const names = await prisma.catalogName.findMany({
+  const names = await collectionDb(collectionId).catalogName.findMany({
     where: { vendor: { collectionId } },
     orderBy: [{ vendor: { name: "asc" } }, { name: "asc" }],
     select: {
@@ -112,7 +111,7 @@ export async function getCatalogTree(
   collectionId: string
 ): Promise<CatalogVendorData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const vendors = await prisma.catalogVendor.findMany({
+  const vendors = await collectionDb(collectionId).catalogVendor.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: {
@@ -172,7 +171,7 @@ export async function createCatalogVendor(
   data: { name: string; abbreviation: string; manualFactor?: number | null }
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogVendor.create({
+  await collectionDb(collectionId).catalogVendor.create({
     data: { collectionId, name: data.name, abbreviation: data.abbreviation, manualFactor: data.manualFactor ?? null },
   });
   if (data.manualFactor != null) forgetRealizationRatios();
@@ -180,12 +179,12 @@ export async function createCatalogVendor(
 
 export async function updateCatalogVendor(
   ownerId: string,
+  collectionId: string,
   vendorId: string,
   data: { name: string; abbreviation: string; manualFactor?: number | null }
 ): Promise<void> {
-  const collectionId = await resolveVendorCollection(vendorId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogVendor.update({
+  await assertVendor(ownerId, collectionId, vendorId);
+  await collectionDb(collectionId).catalogVendor.update({
     where: { id: vendorId },
     data: {
       name: data.name,
@@ -200,21 +199,21 @@ export async function updateCatalogVendor(
 
 export async function deleteCatalogVendor(
   ownerId: string,
+  collectionId: string,
   vendorId: string
 ): Promise<void> {
-  const collectionId = await resolveVendorCollection(vendorId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogVendor.delete({ where: { id: vendorId } });
+  await assertVendor(ownerId, collectionId, vendorId);
+  await collectionDb(collectionId).catalogVendor.delete({ where: { id: vendorId } });
 }
 
 export async function createCatalogName(
   ownerId: string,
+  collectionId: string,
   vendorId: string,
   data: { name: string; currency: string; manualFactor?: number | null }
 ): Promise<void> {
-  const collectionId = await resolveVendorCollection(vendorId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogName.create({
+  await assertVendor(ownerId, collectionId, vendorId);
+  await collectionDb(collectionId).catalogName.create({
     data: { vendorId, name: data.name, currency: data.currency, manualFactor: data.manualFactor ?? null },
   });
   forgetRealizationRatios();
@@ -222,12 +221,12 @@ export async function createCatalogName(
 
 export async function updateCatalogName(
   ownerId: string,
+  collectionId: string,
   nameId: string,
   data: { name: string; currency: string; manualFactor?: number | null }
 ): Promise<void> {
-  const collectionId = await resolveNameCollection(nameId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogName.update({
+  await assertName(ownerId, collectionId, nameId);
+  await collectionDb(collectionId).catalogName.update({
     where: { id: nameId },
     data: {
       name: data.name,
@@ -241,38 +240,38 @@ export async function updateCatalogName(
 
 export async function deleteCatalogName(
   ownerId: string,
+  collectionId: string,
   nameId: string
 ): Promise<void> {
-  const collectionId = await resolveNameCollection(nameId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogName.delete({ where: { id: nameId } });
+  await assertName(ownerId, collectionId, nameId);
+  await collectionDb(collectionId).catalogName.delete({ where: { id: nameId } });
 }
 
 export async function createCatalogEdition(
   ownerId: string,
+  collectionId: string,
   catalogNameId: string,
   data: { year: number }
 ): Promise<void> {
-  const collectionId = await resolveNameCollection(catalogNameId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogEdition.create({ data: { catalogNameId, year: data.year } });
+  await assertName(ownerId, collectionId, catalogNameId);
+  await collectionDb(collectionId).catalogEdition.create({ data: { catalogNameId, year: data.year } });
 }
 
 export async function updateCatalogEdition(
   ownerId: string,
+  collectionId: string,
   editionId: string,
   data: { year: number }
 ): Promise<void> {
-  const collectionId = await resolveEditionCollection(editionId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogEdition.update({ where: { id: editionId }, data });
+  await assertEdition(ownerId, collectionId, editionId);
+  await collectionDb(collectionId).catalogEdition.update({ where: { id: editionId }, data });
 }
 
 export async function deleteCatalogEdition(
   ownerId: string,
+  collectionId: string,
   editionId: string
 ): Promise<void> {
-  const collectionId = await resolveEditionCollection(editionId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.catalogEdition.delete({ where: { id: editionId } });
+  await assertEdition(ownerId, collectionId, editionId);
+  await collectionDb(collectionId).catalogEdition.delete({ where: { id: editionId } });
 }

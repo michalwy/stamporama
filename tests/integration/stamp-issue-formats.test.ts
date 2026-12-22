@@ -94,8 +94,8 @@ describe("stamp issue formats (#2439)", () => {
     const sheet = await addStamp("Bl 1", bl);
     const plain = await addStamp("1");
 
-    assert.equal((await getStampAttributeValues(userId, sheet)).issueFormatId, bl);
-    assert.equal((await getStampAttributeValues(userId, plain)).issueFormatId, null);
+    assert.equal((await getStampAttributeValues(userId, collectionId, sheet)).issueFormatId, bl);
+    assert.equal((await getStampAttributeValues(userId, collectionId, plain)).issueFormatId, null);
 
     const { items } = await listStampsPaginated(userId, collectionId, { issueId });
     const byName = new Map(items.map((i) => [i.name, i]));
@@ -121,21 +121,21 @@ describe("stamp issue formats (#2439)", () => {
     const stampId = await addStamp("editable", ms);
 
     await updateStampWithCatalog(userId, stampId, { name: "editable", catalogNumbers: [] });
-    assert.equal((await getStampAttributeValues(userId, stampId)).issueFormatId, ms);
+    assert.equal((await getStampAttributeValues(userId, collectionId, stampId)).issueFormatId, ms);
 
     await updateStampWithCatalog(userId, stampId, {
       name: "editable",
       catalogNumbers: [],
       issueFormatId: tb,
     });
-    assert.equal((await getStampAttributeValues(userId, stampId)).issueFormatId, tb);
+    assert.equal((await getStampAttributeValues(userId, collectionId, stampId)).issueFormatId, tb);
 
     await updateStampWithCatalog(userId, stampId, {
       name: "editable",
       catalogNumbers: [],
       issueFormatId: null,
     });
-    assert.equal((await getStampAttributeValues(userId, stampId)).issueFormatId, null);
+    assert.equal((await getStampAttributeValues(userId, collectionId, stampId)).issueFormatId, null);
   });
 
   it("refuses another collection's issue format on add and on edit", async () => {
@@ -150,7 +150,7 @@ describe("stamp issue formats (#2439)", () => {
       }),
       /Issue format not found/
     );
-    assert.equal((await getStampAttributeValues(userId, stampId)).issueFormatId, null);
+    assert.equal((await getStampAttributeValues(userId, collectionId, stampId)).issueFormatId, null);
   });
 
   it("counts the stamps using each value, and refuses to delete one in use, saying how many", async () => {
@@ -161,7 +161,7 @@ describe("stamp issue formats (#2439)", () => {
     const row = (await getStampIssueFormats(userId, collectionId)).find((r) => r.id === coil);
     assert.equal(row?.stampCount, 2);
 
-    await assert.rejects(deleteStampIssueFormat(userId, coil), (err: unknown) => {
+    await assert.rejects(deleteStampIssueFormat(userId, collectionId, coil), (err: unknown) => {
       assert.ok(err instanceof IssueFormatInUseError);
       assert.equal(err.stampCount, 2);
       return true;
@@ -189,7 +189,7 @@ describe("stamp issue formats (#2439)", () => {
     assert.deepEqual(added.nameByLanguage, { de: "Kleinbogen" });
     assert.deepEqual(added.abbreviationByLanguage, {});
 
-    await updateStampIssueFormat(userId, added.id, {
+    await updateStampIssueFormat(userId, collectionId, added.id, {
       name: "Sheetlet of 10",
       abbreviation: "KB10",
       color: null,
@@ -203,7 +203,7 @@ describe("stamp issue formats (#2439)", () => {
     assert.equal(updated?.color, null);
     assert.deepEqual(updated?.abbreviationByLanguage, { de: "KB" });
 
-    await deleteStampIssueFormat(userId, added.id);
+    await deleteStampIssueFormat(userId, collectionId, added.id);
     assert.equal(await prisma.stampIssueFormat.findUnique({ where: { id: added.id } }), null);
   });
 

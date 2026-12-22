@@ -140,8 +140,8 @@ describe("get_issue: the issue's catalogue value across its checklists (#2661)",
     const b1 = await stamp(issueId, "b1", "120");
     const imperf = await createChecklist(userId, collectionId, { issueId, name: "Imperforate (A)" });
     const perf = await createChecklist(userId, collectionId, { issueId, name: "Perforated (B)" });
-    await setChecklistStamps(userId, imperf, [a1, a2]);
-    await setChecklistStamps(userId, perf, [b1]);
+    await setChecklistStamps(userId, collectionId, imperf, [a1, a2]);
+    await setChecklistStamps(userId, collectionId, perf, [b1]);
 
     const issue = await getIssue(context, issueId);
     assert.deepEqual(issue.catalogValue, {
@@ -166,8 +166,8 @@ describe("get_issue: the issue's catalogue value across its checklists (#2661)",
     const s3 = await stamp(issueId, "s3", "5");
     const basic = await createChecklist(userId, collectionId, { issueId, name: "Basic" });
     const plates = await createChecklist(userId, collectionId, { issueId, name: "Plates" });
-    await setChecklistStamps(userId, basic, [s1, s2]);
-    await setChecklistStamps(userId, plates, [s1, s3]);
+    await setChecklistStamps(userId, collectionId, basic, [s1, s2]);
+    await setChecklistStamps(userId, collectionId, plates, [s1, s3]);
 
     const issue = await getIssue(context, issueId);
     // 10 + 20 + 5, not 30 + 15.
@@ -190,8 +190,8 @@ describe("get_issue: the issue's catalogue value across its checklists (#2661)",
       name: "Shades",
       kind: "specialised",
     });
-    await setChecklistStamps(userId, basic, [s1]);
-    await setChecklistStamps(userId, shades, [s1, shade]);
+    await setChecklistStamps(userId, collectionId, basic, [s1]);
+    await setChecklistStamps(userId, collectionId, shades, [s1, shade]);
 
     assert.equal((await getIssue(context, issueId)).catalogValue?.amount, "10.00");
     const on = await getIssue(context, issueId, { include_specialised: "true" });
@@ -204,7 +204,7 @@ describe("get_issue: the issue's catalogue value across its checklists (#2661)",
     const x = await stamp(one, "x", "7.50");
     const y = await stamp(one, "y", "2.50");
     const set = await createChecklist(userId, collectionId, { issueId: one, name: "Set" });
-    await setChecklistStamps(userId, set, [x, y]);
+    await setChecklistStamps(userId, collectionId, set, [x, y]);
     const issue = await getIssue(context, one);
     assert.equal(issue.catalogValue?.amount, "10.00");
     assert.deepEqual(issue.catalogValue, { ...issue.checklists[0].catalogTotal });

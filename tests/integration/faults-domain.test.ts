@@ -88,7 +88,7 @@ describe("the fault dictionary (#1557)", () => {
     assert.deepEqual(added.nameByLanguage, { pl: "Zaokrąglony róg" });
     await assert.rejects(createFault(userId, collectionId, { name: "Crease" }), FaultNameTakenError);
     await assert.rejects(
-      updateFault(userId, added.id, { name: "Stain" }),
+      updateFault(userId, collectionId, added.id, { name: "Stain" }),
       FaultNameTakenError
     );
   });
@@ -96,14 +96,14 @@ describe("the fault dictionary (#1557)", () => {
   it("renames, reorders and deletes an unused fault", async () => {
     const before = await listFaults(userId, collectionId);
     const stain = before.find((f) => f.name === "Stain")!;
-    await updateFault(userId, stain.id, { name: "Foxing", translations: { pl: { name: "Plama" } } });
+    await updateFault(userId, collectionId, stain.id, { name: "Foxing", translations: { pl: { name: "Plama" } } });
     const reversed = [...before].reverse().map((f) => f.id);
     await reorderFaults(userId, collectionId, reversed);
     assert.deepEqual(
       (await listFaults(userId, collectionId)).map((f) => f.id),
       reversed
     );
-    await deleteFault(userId, stain.id);
+    await deleteFault(userId, collectionId, stain.id);
     assert.ok(!(await listFaults(userId, collectionId)).some((f) => f.id === stain.id));
   });
 });
@@ -154,7 +154,7 @@ describe("faults on copies (#1557)", () => {
 
   it("replaces a copy's set from the dialog, in the dictionary's order, creating a typed new one", async () => {
     const [copy] = await addCopies(1);
-    await setItemFaultEntries(userId, copy!, [
+    await setItemFaultEntries(userId, collectionId, copy!, [
       { id: tearId, name: "Tear" },
       { id: null, name: "thin" },
       { id: null, name: "Pinhole" },
@@ -165,15 +165,15 @@ describe("faults on copies (#1557)", () => {
     assert.equal(pinhole.sortOrder, DEFAULT_FAULTS.length);
     assert.equal(pinhole.copyCount, 1);
 
-    await setItemFaults(userId, copy!, [creaseId]);
+    await setItemFaults(userId, collectionId, copy!, [creaseId]);
     assert.deepEqual(await faultNamesOn(copy!), ["Crease"]);
-    await setItemFaults(userId, copy!, []);
+    await setItemFaults(userId, collectionId, copy!, []);
     assert.deepEqual(await faultNamesOn(copy!), []);
   });
 
   it("adds and removes named faults in bulk, leaving the others alone", async () => {
     const ids = await addCopies(3);
-    await setItemFaults(userId, ids[0]!, [creaseId]);
+    await setItemFaults(userId, collectionId, ids[0]!, [creaseId]);
     await bulkUpdateLotItems(userId, ids, { addFaultIds: [thinId, foreignFaultId] });
     assert.deepEqual(await faultNamesOn(ids[0]!), ["Thin", "Crease"]);
     assert.deepEqual(await faultNamesOn(ids[2]!), ["Thin"]);
@@ -184,9 +184,9 @@ describe("faults on copies (#1557)", () => {
 
   it("filters the Copies list by any of the chosen faults, and by no faults", async () => {
     const [a, b, ab, none] = await addCopies(4);
-    await setItemFaults(userId, a!, [thinId]);
-    await setItemFaults(userId, b!, [tearId]);
-    await setItemFaults(userId, ab!, [thinId, tearId]);
+    await setItemFaults(userId, collectionId, a!, [thinId]);
+    await setItemFaults(userId, collectionId, b!, [tearId]);
+    await setItemFaults(userId, collectionId, ab!, [thinId, tearId]);
     const scope = { ids: [a!, b!, ab!, none!] };
     const count = (faultIds: string[]) => countItems(userId, collectionId, { ...scope, faultIds });
     assert.equal(await count([]), 4);
@@ -201,14 +201,14 @@ describe("faults on copies (#1557)", () => {
     const ids = await addCopies(2);
     await bulkUpdateLotItems(userId, ids, { addFaultIds: [creaseId] });
     const inUse = (await getFaults(userId, collectionId)).find((f) => f.id === creaseId)!;
-    await assert.rejects(deleteFault(userId, creaseId), (err: unknown) => {
+    await assert.rejects(deleteFault(userId, collectionId, creaseId), (err: unknown) => {
       assert.ok(err instanceof FaultInUseError);
       assert.equal(err.copyCount, inUse.copyCount);
       return true;
     });
     assert.deepEqual(await faultNamesOn(ids[0]!), ["Crease"]);
     await prisma.itemFault.deleteMany({ where: { faultId: creaseId } });
-    await deleteFault(userId, creaseId);
+    await deleteFault(userId, collectionId, creaseId);
     assert.ok(!(await listFaults(userId, collectionId)).some((f) => f.id === creaseId));
   });
 
@@ -228,7 +228,7 @@ describe("faults on copies (#1557)", () => {
       },
     });
     const fault = (await listFaults(userId, other.id))[0]!;
-    await setItemFaults(userId, item.id, [fault.id]);
+    await setItemFaults(userId, other.id, item.id, [fault.id]);
     await prisma.collection.delete({ where: { id: other.id } });
     assert.equal(await prisma.fault.count({ where: { collectionId: other.id } }), 0);
   });

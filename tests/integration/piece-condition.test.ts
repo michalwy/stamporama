@@ -179,11 +179,11 @@ describe("a piece has no condition (#2383)", () => {
     const copy = await createItem(userId, collectionId, { stampId: mi1, conditionId, formatId: block.id });
     assert.equal(copy.conditionId, conditionId, "no kind yet: a loose stamp in that format");
 
-    await updateStampFormat(userId, block.id, { name: "Fragment", abbreviation: "fr", pieceKind: "on_piece" });
+    await updateStampFormat(userId, collectionId, block.id, { name: "Fragment", abbreviation: "fr", pieceKind: "on_piece" });
     assert.equal(await conditionOf(copy.id), null);
 
     await assert.rejects(
-      updateStampFormat(userId, block.id, { name: "Fragment", abbreviation: "fr", pieceKind: null }),
+      updateStampFormat(userId, collectionId, block.id, { name: "Fragment", abbreviation: "fr", pieceKind: null }),
       /Move them to another format first/
     );
     assert.equal(

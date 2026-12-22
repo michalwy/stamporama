@@ -165,20 +165,20 @@ describe("checklists spanning issues (#1416)", () => {
   });
 
   it("takes stamps from several issues, in the order given", async () => {
-    assert.equal(await addStampsToSpanningChecklist(userId, spanningId, [c, a]), 2);
+    assert.equal(await addStampsToSpanningChecklist(userId, collectionId, spanningId, [c, a]), 2);
     const checklist = await getChecklist(userId, collectionId, spanningId);
     assert.deepEqual(checklist?.stampIds, [c, a]);
   });
 
   it("appends what joins later and leaves what is already on it where it is", async () => {
-    assert.equal(await addStampsToSpanningChecklist(userId, spanningId, [a, b]), 1);
+    assert.equal(await addStampsToSpanningChecklist(userId, collectionId, spanningId, [a, b]), 1);
     const checklist = await getChecklist(userId, collectionId, spanningId);
     assert.deepEqual(checklist?.stampIds, [c, a, b]);
   });
 
   it("refuses an issue's own checklist", async () => {
     await assert.rejects(
-      addStampsToSpanningChecklist(userId, issueChecklistId, [c]),
+      addStampsToSpanningChecklist(userId, collectionId, issueChecklistId, [c]),
       /from the issue itself/
     );
     assert.equal(await prisma.checklistStamp.count({ where: { checklistId: issueChecklistId } }), 0);
@@ -223,7 +223,7 @@ describe("checklists spanning issues (#1416)", () => {
       null
     );
     await addAlbumEntry(userId, albumId, spanningId);
-    assert.deepEqual(await getChecklistUsage(userId, spanningId), {
+    assert.deepEqual(await getChecklistUsage(userId, collectionId, spanningId), {
       albums: [{ id: albumId, name: "Binder" }],
     });
     const [row] = await getSpanningChecklistOverview(userId, collectionId, false);

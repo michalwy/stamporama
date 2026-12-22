@@ -108,7 +108,7 @@ export async function editSubtype(context: OperationContext, params: ParsedParam
   const name = requiredString(params, "name");
   assertSubtypeNameFree(subtypes, name, subtypeId);
   // Translations are left as they are: `updateStampSubtype` rewrites only the languages it is handed.
-  await updateStampSubtype(context.ownerId, subtypeId, { name });
+  await updateStampSubtype(context.ownerId, context.collectionId, subtypeId, { name });
   return subtypeById(context, subtypeId);
 }
 

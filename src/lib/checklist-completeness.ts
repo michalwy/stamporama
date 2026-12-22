@@ -1,6 +1,7 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import { NOT_PIECE } from "./multi-stamp";
@@ -73,7 +74,9 @@ export async function getIssueCompleteness(
   includeSpecialised: boolean
 ): Promise<IssueCompleteness> {
   await assertCollectionOwner(ownerId, collectionId);
-  return completenessOf(collectionId, { issueId }, includeSpecialised);
+  return collectionDb(collectionId).$transaction((tx) =>
+    completenessOf(tx, collectionId, { issueId }, includeSpecialised)
+  );
 }
 
 /**
@@ -87,11 +90,13 @@ export async function getSpanningChecklistsCompleteness(
   includeSpecialised: boolean
 ): Promise<IssueCompleteness> {
   await assertCollectionOwner(ownerId, collectionId);
-  return completenessOf(collectionId, { issueId: null }, includeSpecialised);
+  return collectionDb(collectionId).$transaction((tx) =>
+    completenessOf(tx, collectionId, { issueId: null }, includeSpecialised)
+  );
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -101,36 +106,35 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
 }
 
 async function completenessOf(
+  tx: DbTransaction,
   collectionId: string,
   scope: { issueId: string | null },
   includeSpecialised: boolean
 ): Promise<IssueCompleteness> {
-  const [checklists, conditions, formats] = await Promise.all([
-    prisma.checklist.findMany({
-      where: { collectionId, issueId: scope.issueId, ...shownChecklistWhere(includeSpecialised) },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      select: { id: true, name: true, kind: true, stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } },
-    }),
-    prisma.stampCondition.findMany({
-      where: { collectionId, ...COPY_CONDITION_WHERE },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, abbreviation: true },
-    }),
-    prisma.stampFormat.findMany({
-      where: { collectionId },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, abbreviation: true },
-    }),
-  ]);
+  const checklists = await tx.checklist.findMany({
+    where: { collectionId, issueId: scope.issueId, ...shownChecklistWhere(includeSpecialised) },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    select: { id: true, name: true, kind: true, stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } },
+  });
+  const conditions = await tx.stampCondition.findMany({
+    where: { collectionId, ...COPY_CONDITION_WHERE },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, abbreviation: true },
+  });
+  const formats = await tx.stampFormat.findMany({
+    where: { collectionId },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, abbreviation: true },
+  });
 
   // One `groupBy` for the whole scope, however many checklists it carries — the overlap between a
   // basic set and its specialized counterpart is exactly the case that must not be counted twice.
   const stampIds = [...new Set(checklists.flatMap((c) => c.stamps.map((s) => s.stampId)))];
-  const rollup = await loadChecklistVariantRollup(collectionId, stampIds);
+  const rollup = await loadChecklistVariantRollup(collectionId, stampIds, tx);
   const rows =
     rollup.countingStampIds.length === 0
       ? []
-      : await prisma.item.groupBy({
+      : await tx.item.groupBy({
           by: ["stampId", "conditionId", "formatId", "inCollection", "forSale", "forTrade"],
           where: {
             collectionId,

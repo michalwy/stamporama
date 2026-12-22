@@ -94,8 +94,8 @@ describe("specialised checklists (#1617)", () => {
       name: "Shades",
       kind: "specialised",
     });
-    await setChecklistStamps(userId, basicId, [a, b]);
-    await setChecklistStamps(userId, shadesId, [a, c]);
+    await setChecklistStamps(userId, collectionId, basicId, [a, b]);
+    await setChecklistStamps(userId, collectionId, shadesId, [a, c]);
   });
 
   after(async () => {
@@ -236,8 +236,8 @@ describe("specialised checklists (#1617)", () => {
       [basicId, [a, b]],
       [shadesId, [a, c]],
     ] as const) {
-      await setChecklistStamps(userId, id, []);
-      await setChecklistStamps(userId, id, [...stamps]);
+      await setChecklistStamps(userId, collectionId, id, []);
+      await setChecklistStamps(userId, collectionId, id, [...stamps]);
     }
   });
 
@@ -287,7 +287,7 @@ describe("specialised checklists (#1617)", () => {
       name: "Every shade",
       kind: "specialised",
     });
-    await setChecklistStamps(userId, thematic, [c]);
+    await setChecklistStamps(userId, collectionId, thematic, [c]);
     assert.deepEqual(await listSpanningChecklists(userId, collectionId, false), []);
     assert.deepEqual(
       (await listSpanningChecklists(userId, collectionId, true)).map((s) => [s.id, s.kind]),
@@ -302,13 +302,13 @@ describe("specialised checklists (#1617)", () => {
   });
 
   it("changes a checklist's kind, and nothing else about it", async () => {
-    await setChecklistKind(userId, shadesId, "standard");
+    await setChecklistKind(userId, collectionId, shadesId, "standard");
     let shades = await getChecklist(userId, collectionId, shadesId);
     assert.equal(shades?.kind, "standard");
     assert.deepEqual(shades?.stampIds, [a, c]);
     // The name form carries the type too; leaving it out leaves it as it is.
-    await renameChecklist(userId, shadesId, "Shades", undefined, "specialised");
-    await renameChecklist(userId, shadesId, "Shades");
+    await renameChecklist(userId, collectionId, shadesId, "Shades", undefined, "specialised");
+    await renameChecklist(userId, collectionId, shadesId, "Shades");
     shades = await getChecklist(userId, collectionId, shadesId);
     assert.equal(shades?.kind, "specialised");
   });

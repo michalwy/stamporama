@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import {
   syncEntityTranslations,
   translationsByLanguage,
@@ -63,7 +64,7 @@ export function stampIssueFormatLabel(row: StampIssueFormatDisplayRow): StampIss
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -72,13 +73,18 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolveIssueFormatCollection(issueFormatId: string): Promise<string> {
-  const row = await prisma.stampIssueFormat.findUnique({
-    where: { id: issueFormatId },
-    select: { collectionId: true },
+/** Refuse an issue format that is not one of the caller's own collection. */
+async function assertIssueFormat(
+  ownerId: string,
+  collectionId: string,
+  issueFormatId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const row = await collectionDb(collectionId).stampIssueFormat.findFirst({
+    where: { id: issueFormatId, collectionId },
+    select: { id: true },
   });
   if (!row) throw new Error("Issue format not found.");
-  return row.collectionId;
 }
 
 /** An issue format a stamp of this collection can carry: this collection's. Null — an ordinary
@@ -88,7 +94,7 @@ export async function assertIssueFormatInCollection(
   issueFormatId: string | null | undefined
 ): Promise<void> {
   if (!issueFormatId) return;
-  const row = await prisma.stampIssueFormat.findFirst({
+  const row = await collectionDb(collectionId).stampIssueFormat.findFirst({
     where: { id: issueFormatId, collectionId },
     select: { id: true },
   });
@@ -118,7 +124,7 @@ export async function getStampIssueFormats(
   collectionId: string
 ): Promise<StampIssueFormatData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.stampIssueFormat.findMany({
+  const rows = await collectionDb(collectionId).stampIssueFormat.findMany({
     where: { collectionId },
     orderBy: { sortOrder: "asc" },
     select: {
@@ -150,20 +156,21 @@ export async function getStampIssueFormats(
 /** Per-language rows — the shared rules (blank clears a field, an all-blank language drops the row,
  *  an unlisted language is untouched) live in {@link syncEntityTranslations}. */
 async function syncIssueFormatTranslations(
+  tx: DbTransaction,
   stampIssueFormatId: string,
   values: TranslationValueMap | undefined
 ): Promise<void> {
   await syncEntityTranslations(values, {
     upsert: async (language, fields) => {
       const data = { name: fields.name ?? null, abbreviation: fields.abbreviation ?? null };
-      await prisma.stampIssueFormatTranslation.upsert({
+      await tx.stampIssueFormatTranslation.upsert({
         where: { stampIssueFormatId_language: { stampIssueFormatId, language } },
         create: { stampIssueFormatId, language, ...data },
         update: data,
       });
     },
     remove: async (language) => {
-      await prisma.stampIssueFormatTranslation.deleteMany({
+      await tx.stampIssueFormatTranslation.deleteMany({
         where: { stampIssueFormatId, language },
       });
     },
@@ -186,43 +193,47 @@ export async function createStampIssueFormat(
   data: StampIssueFormatInput
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  const last = await prisma.stampIssueFormat.findFirst({
-    where: { collectionId },
-    orderBy: { sortOrder: "desc" },
-    select: { sortOrder: true },
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const last = await tx.stampIssueFormat.findFirst({
+      where: { collectionId },
+      orderBy: { sortOrder: "desc" },
+      select: { sortOrder: true },
+    });
+    const created = await tx.stampIssueFormat.create({
+      data: {
+        collectionId,
+        name: data.name,
+        abbreviation: data.abbreviation,
+        color: data.color,
+        countsTowardsSeries: data.countsTowardsSeries,
+        sortOrder: last ? last.sortOrder + 1 : 0,
+      },
+      select: { id: true },
+    });
+    await syncIssueFormatTranslations(tx, created.id, data.translations);
+    return created.id;
   });
-  const created = await prisma.stampIssueFormat.create({
-    data: {
-      collectionId,
-      name: data.name,
-      abbreviation: data.abbreviation,
-      color: data.color,
-      countsTowardsSeries: data.countsTowardsSeries,
-      sortOrder: last ? last.sortOrder + 1 : 0,
-    },
-    select: { id: true },
-  });
-  await syncIssueFormatTranslations(created.id, data.translations);
-  return created.id;
 }
 
 export async function updateStampIssueFormat(
   ownerId: string,
+  collectionId: string,
   issueFormatId: string,
   data: StampIssueFormatInput
 ): Promise<void> {
-  const collectionId = await resolveIssueFormatCollection(issueFormatId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.stampIssueFormat.update({
-    where: { id: issueFormatId },
-    data: {
-      name: data.name,
-      abbreviation: data.abbreviation,
-      color: data.color,
-      countsTowardsSeries: data.countsTowardsSeries,
-    },
+  await assertIssueFormat(ownerId, collectionId, issueFormatId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.stampIssueFormat.update({
+      where: { id: issueFormatId },
+      data: {
+        name: data.name,
+        abbreviation: data.abbreviation,
+        color: data.color,
+        countsTowardsSeries: data.countsTowardsSeries,
+      },
+    });
+    await syncIssueFormatTranslations(tx, issueFormatId, data.translations);
   });
-  await syncIssueFormatTranslations(issueFormatId, data.translations);
 }
 
 export class IssueFormatInUseError extends Error {
@@ -234,12 +245,17 @@ export class IssueFormatInUseError extends Error {
 
 /** Deletes an unused issue format. One a stamp carries is refused with how many do — the FK is
  *  `onDelete: Restrict`; this surfaces it as a sentence first. */
-export async function deleteStampIssueFormat(ownerId: string, issueFormatId: string): Promise<void> {
-  const collectionId = await resolveIssueFormatCollection(issueFormatId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const stampCount = await prisma.stamp.count({ where: { issueFormatId } });
-  if (stampCount > 0) throw new IssueFormatInUseError(stampCount);
-  await prisma.stampIssueFormat.delete({ where: { id: issueFormatId } });
+export async function deleteStampIssueFormat(
+  ownerId: string,
+  collectionId: string,
+  issueFormatId: string
+): Promise<void> {
+  await assertIssueFormat(ownerId, collectionId, issueFormatId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const stampCount = await tx.stamp.count({ where: { issueFormatId } });
+    if (stampCount > 0) throw new IssueFormatInUseError(stampCount);
+    await tx.stampIssueFormat.delete({ where: { id: issueFormatId } });
+  });
 }
 
 /** Persists a new display order; `orderedIds` must be exactly the collection's issue formats. */
@@ -249,7 +265,7 @@ export async function reorderStampIssueFormats(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.stampIssueFormat.findMany({
+  const existing = await collectionDb(collectionId).stampIssueFormat.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -257,11 +273,11 @@ export async function reorderStampIssueFormats(
   if (orderedIds.length !== existingIds.size || !orderedIds.every((id) => existingIds.has(id))) {
     throw new Error("Reorder list does not match the collection's issue formats.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.stampIssueFormat.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.stampIssueFormat.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }
 
 /** A Colnect word the issue-format mapping refuses, in words the collector can act on. */
@@ -283,11 +299,11 @@ export class IssueFormatColnectValueError extends Error {
  */
 export async function setStampIssueFormatColnectValue(
   ownerId: string,
+  collectionId: string,
   issueFormatId: string,
   colnectValue: string
 ): Promise<void> {
-  const collectionId = await resolveIssueFormatCollection(issueFormatId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertIssueFormat(ownerId, collectionId, issueFormatId);
   const value = colnectValue.trim();
   if (value) {
     if (isColnectOrdinaryStamp(value)) {
@@ -296,7 +312,7 @@ export async function setStampIssueFormatColnectValue(
       );
     }
     const key = normalizeColnectAttribute(value);
-    const siblings = await prisma.stampIssueFormat.findMany({
+    const siblings = await collectionDb(collectionId).stampIssueFormat.findMany({
       where: { collectionId },
       select: { id: true, colnectValue: true },
     });
@@ -309,7 +325,7 @@ export async function setStampIssueFormatColnectValue(
       );
     }
   }
-  await prisma.stampIssueFormat.update({
+  await collectionDb(collectionId).stampIssueFormat.update({
     where: { id: issueFormatId },
     data: { colnectValue: value || null },
   });

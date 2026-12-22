@@ -58,6 +58,7 @@ export async function createStampSubtypeAction(
 }
 
 export async function updateStampSubtypeAction(
+  collectionId: string,
   subtypeId: string,
   formData: FormData
 ): Promise<SubtypeActionState> {
@@ -65,7 +66,7 @@ export async function updateStampSubtypeAction(
   const name = ((formData.get("name") as string | null) ?? "").trim();
   if (!name) return { status: "error", message: "Name is required." };
   try {
-    await updateStampSubtype(session.user.id, subtypeId, {
+    await updateStampSubtype(session.user.id, collectionId, subtypeId, {
       name,
       translations: parseTranslationValues(formData, SUBTYPE_TRANSLATION_FIELDS),
     });
@@ -76,12 +77,13 @@ export async function updateStampSubtypeAction(
 }
 
 export async function setSubtypeActsAsVariantAction(
+  collectionId: string,
   subtypeId: string,
   actsAsVariant: boolean
 ): Promise<SubtypeActionState> {
   const session = await getSession();
   try {
-    await setSubtypeActsAsVariant(session.user.id, subtypeId, actsAsVariant);
+    await setSubtypeActsAsVariant(session.user.id, collectionId, subtypeId, actsAsVariant);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update subtype. Please try again." };
@@ -89,11 +91,12 @@ export async function setSubtypeActsAsVariantAction(
 }
 
 export async function setDefaultSubtypeAction(
+  collectionId: string,
   subtypeId: string
 ): Promise<SubtypeActionState> {
   const session = await getSession();
   try {
-    await setDefaultSubtype(session.user.id, subtypeId);
+    await setDefaultSubtype(session.user.id, collectionId, subtypeId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to set default subtype. Please try again." };
@@ -101,11 +104,12 @@ export async function setDefaultSubtypeAction(
 }
 
 export async function deleteStampSubtypeAction(
+  collectionId: string,
   subtypeId: string
 ): Promise<SubtypeActionState> {
   const session = await getSession();
   try {
-    await deleteStampSubtype(session.user.id, subtypeId);
+    await deleteStampSubtype(session.user.id, collectionId, subtypeId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof SubtypeIsDefaultError) {

@@ -79,6 +79,7 @@ export async function createStampFormatAction(
 }
 
 export async function updateStampFormatAction(
+  collectionId: string,
   formatId: string,
   formData: FormData
 ): Promise<StampFormatActionState> {
@@ -87,7 +88,7 @@ export async function updateStampFormatAction(
   if (!name) return { status: "error", message: "Name is required." };
   if (!abbreviation) return { status: "error", message: "Abbreviation is required." };
   try {
-    await updateStampFormat(session.user.id, formatId, {
+    await updateStampFormat(session.user.id, collectionId, formatId, {
       name,
       abbreviation,
       pieceKind,
@@ -100,11 +101,12 @@ export async function updateStampFormatAction(
 }
 
 export async function deleteStampFormatAction(
+  collectionId: string,
   formatId: string
 ): Promise<StampFormatActionState> {
   const session = await getSession();
   try {
-    await deleteStampFormat(session.user.id, formatId);
+    await deleteStampFormat(session.user.id, collectionId, formatId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof FormatInUseError) {

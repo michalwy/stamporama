@@ -96,7 +96,7 @@ describe("updateStampSubtype and setSubtypeActsAsVariant", () => {
   });
 
   it("renames without touching sortOrder or actsAsVariant", async () => {
-    await updateStampSubtype(userId, subtypeId, { name: "Watermark variety" });
+    await updateStampSubtype(userId, collectionId, subtypeId, { name: "Watermark variety" });
     const s = await prisma.stampSubtype.findUniqueOrThrow({ where: { id: subtypeId } });
     assert.equal(s.name, "Watermark variety");
     assert.equal(s.actsAsVariant, true);
@@ -104,17 +104,17 @@ describe("updateStampSubtype and setSubtypeActsAsVariant", () => {
   });
 
   it("flips the actsAsVariant switch", async () => {
-    await setSubtypeActsAsVariant(userId, subtypeId, false);
+    await setSubtypeActsAsVariant(userId, collectionId, subtypeId, false);
     let s = await prisma.stampSubtype.findUniqueOrThrow({ where: { id: subtypeId } });
     assert.equal(s.actsAsVariant, false);
-    await setSubtypeActsAsVariant(userId, subtypeId, true);
+    await setSubtypeActsAsVariant(userId, collectionId, subtypeId, true);
     s = await prisma.stampSubtype.findUniqueOrThrow({ where: { id: subtypeId } });
     assert.equal(s.actsAsVariant, true);
   });
 
   it("throws when subtype does not belong to user", async () => {
     await assert.rejects(
-      () => updateStampSubtype("wrong-user", subtypeId, { name: "X" }),
+      () => updateStampSubtype("wrong-user", collectionId, subtypeId, { name: "X" }),
       /access denied/i
     );
   });
@@ -151,7 +151,7 @@ describe("stamp subtype translations (#338)", () => {
 
   it("rewrites one language and leaves the others alone", async () => {
     const [before] = await getStampSubtypes(userId, collectionId);
-    await updateStampSubtype(userId, before.id, {
+    await updateStampSubtype(userId, collectionId, before.id, {
       name: "Overprint",
       translations: { pl: { name: "Nadrukowany" } },
     });
@@ -161,7 +161,7 @@ describe("stamp subtype translations (#338)", () => {
 
   it("drops a language's row when its name is blanked", async () => {
     const [before] = await getStampSubtypes(userId, collectionId);
-    await updateStampSubtype(userId, before.id, {
+    await updateStampSubtype(userId, collectionId, before.id, {
       name: "Overprint",
       translations: { pl: { name: "  " } },
     });
@@ -177,7 +177,7 @@ describe("stamp subtype translations (#338)", () => {
 
   it("cascade-deletes translations with the subtype", async () => {
     const [s] = await getStampSubtypes(userId, collectionId);
-    await deleteStampSubtype(userId, s.id);
+    await deleteStampSubtype(userId, collectionId, s.id);
     assert.equal(
       await prisma.stampSubtypeTranslation.count({ where: { stampSubtypeId: s.id } }),
       0
@@ -208,7 +208,7 @@ describe("setDefaultSubtype", () => {
       data: { collectionId, name: "B", actsAsVariant: true, isDefault: false, sortOrder: 1 },
     });
 
-    await setDefaultSubtype(userId, b.id);
+    await setDefaultSubtype(userId, collectionId, b.id);
 
     const subtypes = await getStampSubtypes(userId, collectionId);
     const defaults = subtypes.filter((s) => s.isDefault);
@@ -237,7 +237,7 @@ describe("deleteStampSubtype", () => {
     const s = await prisma.stampSubtype.create({
       data: { collectionId, name: "Overprint", actsAsVariant: false, isDefault: false, sortOrder: 5 },
     });
-    await deleteStampSubtype(userId, s.id);
+    await deleteStampSubtype(userId, collectionId, s.id);
     assert.equal(await prisma.stampSubtype.findUnique({ where: { id: s.id } }), null);
   });
 
@@ -245,7 +245,7 @@ describe("deleteStampSubtype", () => {
     const s = await prisma.stampSubtype.create({
       data: { collectionId, name: "Default one", actsAsVariant: true, isDefault: true, sortOrder: 6 },
     });
-    await assert.rejects(() => deleteStampSubtype(userId, s.id), SubtypeIsDefaultError);
+    await assert.rejects(() => deleteStampSubtype(userId, collectionId, s.id), SubtypeIsDefaultError);
     await prisma.stampSubtype.update({ where: { id: s.id }, data: { isDefault: false } });
     await prisma.stampSubtype.delete({ where: { id: s.id } });
   });
@@ -258,7 +258,7 @@ describe("deleteStampSubtype", () => {
     const child = await prisma.stamp.create({
       data: { collectionId, parentId: parent.id, subtypeId: s.id, name: "Child" },
     });
-    await assert.rejects(() => deleteStampSubtype(userId, s.id), SubtypeInUseError);
+    await assert.rejects(() => deleteStampSubtype(userId, collectionId, s.id), SubtypeInUseError);
     // Cleanup FK before the collection teardown.
     await prisma.stamp.delete({ where: { id: child.id } });
     await prisma.stamp.delete({ where: { id: parent.id } });
@@ -269,7 +269,7 @@ describe("deleteStampSubtype", () => {
     const s = await prisma.stampSubtype.create({
       data: { collectionId, name: "Other user", actsAsVariant: true, isDefault: false, sortOrder: 8 },
     });
-    await assert.rejects(() => deleteStampSubtype("wrong-user", s.id), /access denied/i);
+    await assert.rejects(() => deleteStampSubtype("wrong-user", collectionId, s.id), /access denied/i);
     await prisma.stampSubtype.delete({ where: { id: s.id } });
   });
 });

@@ -91,12 +91,12 @@ describe("the tag dictionary (#152)", () => {
 
   it("renames and recolours in one write, and refuses a rename onto a taken name", async () => {
     const birds = (await getTags(userId, collectionId)).find((t) => t.name === "Birds")!;
-    await updateTag(userId, birds.id, { name: "Fauna", color: "green" });
+    await updateTag(userId, collectionId, birds.id, { name: "Fauna", color: "green" });
     const after = (await getTags(userId, collectionId)).find((t) => t.id === birds.id)!;
     assert.equal(after.name, "Fauna");
     assert.equal(after.color, "green");
     await assert.rejects(
-      () => updateTag(userId, birds.id, { name: "To check", color: null }),
+      () => updateTag(userId, collectionId, birds.id, { name: "To check", color: null }),
       TagNameTakenError
     );
   });
@@ -217,22 +217,22 @@ describe("tags on issues and stamps (#152)", () => {
   });
 
   it("puts tags on an issue and reads them back on its row, alphabetically", async () => {
-    await setIssueTags(userId, issueId, [checkId, birdsId]);
+    await setIssueTags(userId, collectionId, issueId, [checkId, birdsId]);
     const issue = await getIssueListItem(userId, collectionId, issueId);
     assert.deepEqual(issue!.tags.map((t) => t.name), ["Birds", "To check"]);
     assert.equal(issue!.tags.find((t) => t.name === "Birds")!.color, "green");
   });
 
   it("replaces the set rather than appending to it", async () => {
-    await setIssueTags(userId, issueId, [expertiseId]);
+    await setIssueTags(userId, collectionId, issueId, [expertiseId]);
     const issue = await getIssueListItem(userId, collectionId, issueId);
     assert.deepEqual(issue!.tags.map((t) => t.name), ["For expertising"]);
-    await setIssueTags(userId, issueId, []);
+    await setIssueTags(userId, collectionId, issueId, []);
     assert.deepEqual((await getIssueListItem(userId, collectionId, issueId))!.tags, []);
   });
 
   it("puts tags on a stamp and reads them back on its row and in its issue's tree", async () => {
-    await setStampTags(userId, parentStampId, [birdsId]);
+    await setStampTags(userId, collectionId, parentStampId, [birdsId]);
     const stamp = await getStampListItem(userId, parentStampId);
     assert.deepEqual(stamp.tags.map((t) => t.name), ["Birds"]);
     const members = await listIssueMembers(userId, collectionId, issueId);
@@ -241,9 +241,9 @@ describe("tags on issues and stamps (#152)", () => {
   });
 
   it("inherits nothing: an issue's tag is not on its stamps, a parent's is not on its variants", async () => {
-    await setIssueTags(userId, issueId, [checkId]);
-    await setStampTags(userId, parentStampId, [birdsId]);
-    await setStampTags(userId, variantStampId, []);
+    await setIssueTags(userId, collectionId, issueId, [checkId]);
+    await setStampTags(userId, collectionId, parentStampId, [birdsId]);
+    await setStampTags(userId, collectionId, variantStampId, []);
 
     // The issue's tag reaches neither of its stamps.
     assert.deepEqual((await getStampListItem(userId, parentStampId)).tags.map((t) => t.name), [
@@ -260,7 +260,7 @@ describe("tags on issues and stamps (#152)", () => {
     );
 
     // Nor the other way: a tag on a variant is not on its parent.
-    await setStampTags(userId, variantStampId, [expertiseId]);
+    await setStampTags(userId, collectionId, variantStampId, [expertiseId]);
     assert.deepEqual((await getStampListItem(userId, parentStampId)).tags.map((t) => t.name), [
       "Birds",
     ]);
@@ -268,19 +268,19 @@ describe("tags on issues and stamps (#152)", () => {
 
   it("drops an id that is not this collection's tag rather than storing it", async () => {
     const strangerId = `${checkId}-not-a-tag`;
-    await setStampTags(userId, parentStampId, [birdsId, strangerId]);
+    await setStampTags(userId, collectionId, parentStampId, [birdsId, strangerId]);
     assert.deepEqual((await getStampListItem(userId, parentStampId)).tags.map((t) => t.name), [
       "Birds",
     ]);
   });
 
   it("counts what a tag is on, and deleting it takes it off everything", async () => {
-    await setIssueTags(userId, issueId, [checkId]);
-    await setIssueTags(userId, otherIssueId, [checkId]);
-    await setStampTags(userId, parentStampId, [checkId, birdsId]);
-    await setStampTags(userId, variantStampId, [checkId]);
+    await setIssueTags(userId, collectionId, issueId, [checkId]);
+    await setIssueTags(userId, collectionId, otherIssueId, [checkId]);
+    await setStampTags(userId, collectionId, parentStampId, [checkId, birdsId]);
+    await setStampTags(userId, collectionId, variantStampId, [checkId]);
 
-    assert.deepEqual(await getTagUsage(userId, checkId), {
+    assert.deepEqual(await getTagUsage(userId, collectionId, checkId), {
       issueCount: 2,
       stampCount: 2,
       copyCount: 0,
@@ -291,7 +291,7 @@ describe("tags on issues and stamps (#152)", () => {
     assert.equal(listed.stampCount, 2);
 
     // Deleting is never refused — unlike every other dictionary here, whose FKs are `Restrict`.
-    await deleteTag(userId, checkId);
+    await deleteTag(userId, collectionId, checkId);
     assert.equal((await getTags(userId, collectionId)).find((t) => t.id === checkId), undefined);
     assert.equal(await prisma.issueTag.count({ where: { tagId: checkId } }), 0);
     assert.equal(await prisma.stampTag.count({ where: { tagId: checkId } }), 0);
@@ -304,9 +304,9 @@ describe("tags on issues and stamps (#152)", () => {
   });
 
   it("refuses to write another owner's issue or stamp", async () => {
-    await assert.rejects(() => setIssueTags("wrong-user", issueId, [birdsId]), /access denied/i);
+    await assert.rejects(() => setIssueTags("wrong-user", collectionId, issueId, [birdsId]), /access denied/i);
     await assert.rejects(
-      () => setStampTags("wrong-user", parentStampId, [birdsId]),
+      () => setStampTags("wrong-user", collectionId, parentStampId, [birdsId]),
       /access denied/i
     );
   });
@@ -397,35 +397,35 @@ describe("tags on copies (#1181)", () => {
 
   it("puts tags on one copy, and replaces the set on the next write", async () => {
     const [itemId] = await addCopies(1);
-    await setItemTags(userId, itemId, [checkId, swapId]);
+    await setItemTags(userId, collectionId, itemId, [checkId, swapId]);
     // Alphabetical, the dictionary's own order — so the chips on the row and in Settings agree.
     assert.deepEqual(await tagNamesOn(itemId), ["Swap box", "To check"]);
 
-    await setItemTags(userId, itemId, [expertiseId]);
+    await setItemTags(userId, collectionId, itemId, [expertiseId]);
     assert.deepEqual(await tagNamesOn(itemId), ["For expertising"]);
-    await setItemTags(userId, itemId, []);
+    await setItemTags(userId, collectionId, itemId, []);
     assert.deepEqual(await tagNamesOn(itemId), []);
   });
 
   it("inherits nothing from the stamp a copy is linked to, in either direction", async () => {
     const [itemId] = await addCopies(1);
-    await setStampTags(userId, stampId, [checkId]);
-    await setItemTags(userId, itemId, [swapId]);
+    await setStampTags(userId, collectionId, stampId, [checkId]);
+    await setItemTags(userId, collectionId, itemId, [swapId]);
 
     assert.deepEqual(await tagNamesOn(itemId), ["Swap box"]);
     assert.deepEqual(
       (await getStampListItem(userId, stampId)).tags.map((t) => t.name),
       ["To check"]
     );
-    await setStampTags(userId, stampId, []);
+    await setStampTags(userId, collectionId, stampId, []);
   });
 
   it("adds a tag across a selection without disturbing what each copy already carries", async () => {
     const ids = await addCopies(3);
     // A mixed starting point: one copy already carries the tag being added, another carries one
     // the pass never names. A replace would flatten both.
-    await setItemTags(userId, ids[0]!, [checkId]);
-    await setItemTags(userId, ids[1]!, [expertiseId]);
+    await setItemTags(userId, collectionId, ids[0]!, [checkId]);
+    await setItemTags(userId, collectionId, ids[1]!, [expertiseId]);
 
     await bulkUpdateLotItems(userId, ids, { addTagIds: [checkId] });
 
@@ -436,8 +436,8 @@ describe("tags on copies (#1181)", () => {
 
   it("removes a named tag and leaves every unnamed one where it is", async () => {
     const ids = await addCopies(2);
-    await setItemTags(userId, ids[0]!, [checkId, expertiseId]);
-    await setItemTags(userId, ids[1]!, [expertiseId]);
+    await setItemTags(userId, collectionId, ids[0]!, [checkId, expertiseId]);
+    await setItemTags(userId, collectionId, ids[1]!, [expertiseId]);
 
     await bulkUpdateLotItems(userId, ids, { removeTagIds: [checkId] });
 
@@ -448,9 +448,9 @@ describe("tags on copies (#1181)", () => {
 
   it("adds and removes in one pass, and reaches exactly the copies named", async () => {
     const ids = await addCopies(3);
-    await setItemTags(userId, ids[0]!, [checkId]);
-    await setItemTags(userId, ids[1]!, [checkId]);
-    await setItemTags(userId, ids[2]!, [checkId]);
+    await setItemTags(userId, collectionId, ids[0]!, [checkId]);
+    await setItemTags(userId, collectionId, ids[1]!, [checkId]);
+    await setItemTags(userId, collectionId, ids[2]!, [checkId]);
 
     // The third copy stands in for everything the collector could not see: it is not in the
     // selection, so the pass must not reach it.
@@ -474,7 +474,7 @@ describe("tags on copies (#1181)", () => {
 
   it("drops a tag id that is not this collection's rather than writing it", async () => {
     const ids = await addCopies(1);
-    await setItemTags(userId, ids[0]!, [swapId, foreignTagId]);
+    await setItemTags(userId, collectionId, ids[0]!, [swapId, foreignTagId]);
     assert.deepEqual(await tagNamesOn(ids[0]!), ["Swap box"]);
 
     await bulkUpdateLotItems(userId, ids, { addTagIds: [foreignTagId] });
@@ -483,7 +483,7 @@ describe("tags on copies (#1181)", () => {
 
   it("writes nothing when the pass names no tag at all", async () => {
     const ids = await addCopies(1);
-    await setItemTags(userId, ids[0]!, [checkId]);
+    await setItemTags(userId, collectionId, ids[0]!, [checkId]);
     const result = await bulkUpdateLotItems(userId, ids, { addTagIds: [], removeTagIds: [] });
     // No change at all is a no-op, exactly as a dialog with every section on *leave as is* is.
     assert.equal(result.count, 0);
@@ -497,7 +497,7 @@ describe("tags on copies (#1181)", () => {
     ).id;
     await bulkUpdateLotItems(userId, ids, { addTagIds: [doomed] });
 
-    assert.deepEqual(await getTagUsage(userId, doomed), {
+    assert.deepEqual(await getTagUsage(userId, collectionId, doomed), {
       issueCount: 0,
       stampCount: 0,
       copyCount: 2,
@@ -507,13 +507,13 @@ describe("tags on copies (#1181)", () => {
 
     // Never refused: the join rows cascade, which is what makes a delete *the* way to take a
     // label off everything carrying it.
-    await deleteTag(userId, doomed);
+    await deleteTag(userId, collectionId, doomed);
     assert.equal(await prisma.itemTag.count({ where: { tagId: doomed } }), 0);
     assert.equal(await prisma.item.count({ where: { id: { in: ids } } }), 2);
   });
 
   it("refuses to write another owner's copy", async () => {
     const [itemId] = await addCopies(1);
-    await assert.rejects(() => setItemTags("wrong-user", itemId, [checkId]), /access denied/i);
+    await assert.rejects(() => setItemTags("wrong-user", collectionId, itemId, [checkId]), /access denied/i);
   });
 });

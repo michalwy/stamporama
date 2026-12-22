@@ -491,7 +491,7 @@ export function StampsListPanel({
               const { updateStampWithCatalogAction } = await import("@/app/actions/stamps");
               const stamp = dialog.stamp;
               const result = await askUmbrella((answer) =>
-                updateStampWithCatalogAction(stamp.id, withUmbrellaAnswer(fd, answer))
+                updateStampWithCatalogAction(collectionId, stamp.id, withUmbrellaAnswer(fd, answer))
               );
               if (result.status === "success") {
                 handleSuccess();

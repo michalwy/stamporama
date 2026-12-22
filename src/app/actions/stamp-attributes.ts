@@ -44,10 +44,11 @@ export async function getStampAttributeListsAction(
 /** One stamp's stored attribute values, for seeding the stamp form (#736). Fetched by id like the
  * subtype assignment and the photos, so no caller's row shape has to carry them. */
 export async function getStampAttributeValuesAction(
+  collectionId: string,
   stampId: string
 ): Promise<StampAttributeValues> {
   const session = await getSession();
-  return getStampAttributeValues(session.user.id, stampId);
+  return getStampAttributeValues(session.user.id, collectionId, stampId);
 }
 
 export async function createStampAttributeAction(
@@ -73,6 +74,7 @@ export async function createStampAttributeAction(
 }
 
 export async function updateStampAttributeAction(
+  collectionId: string,
   kind: StampAttributeKind,
   attributeId: string,
   formData: FormData
@@ -81,7 +83,7 @@ export async function updateStampAttributeAction(
   const name = ((formData.get("name") as string | null) ?? "").trim();
   if (!name) return { status: "error", message: "Name is required." };
   try {
-    await updateStampAttribute(session.user.id, kind, attributeId, {
+    await updateStampAttribute(session.user.id, collectionId, kind, attributeId, {
       name,
       translations: parseTranslationValues(formData, STAMP_ATTRIBUTE_TRANSLATION_FIELDS),
     });
@@ -102,13 +104,14 @@ export async function updateStampAttributeAction(
  * it names something the collector typed rather than a failure they can only retry.
  */
 export async function setStampAttributeColnectValueAction(
+  collectionId: string,
   kind: StampAttributeKind,
   attributeId: string,
   colnectValue: string
 ): Promise<StampAttributeActionState> {
   const session = await getSession();
   try {
-    await setStampAttributeColnectValue(session.user.id, kind, attributeId, colnectValue);
+    await setStampAttributeColnectValue(session.user.id, collectionId, kind, attributeId, colnectValue);
     return { status: "success" };
   } catch (err) {
     return {
@@ -122,12 +125,13 @@ export async function setStampAttributeColnectValueAction(
 }
 
 export async function deleteStampAttributeAction(
+  collectionId: string,
   kind: StampAttributeKind,
   attributeId: string
 ): Promise<StampAttributeActionState> {
   const session = await getSession();
   try {
-    await deleteStampAttribute(session.user.id, kind, attributeId);
+    await deleteStampAttribute(session.user.id, collectionId, kind, attributeId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof StampAttributeInUseError) {

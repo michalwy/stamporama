@@ -526,7 +526,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
       ),
       editStampId
         ? import("@/app/actions/stamp-attributes").then((m) =>
-            m.getStampAttributeValuesAction(editStampId)
+            m.getStampAttributeValuesAction(collectionId, editStampId)
           )
         : Promise.resolve(null),
     ]).then(([lists, formats, values]) => {
@@ -554,12 +554,12 @@ export function StampFormDialog(props: StampFormDialogProps) {
     if (!editStampId) return;
     let cancelled = false;
     import("@/app/actions/tags")
-      .then((m) => m.getStampTagsAction(editStampId))
+      .then((m) => m.getStampTagsAction(collectionId, editStampId))
       .then((tags) => {
         if (!cancelled) setStampTags(tags);
       });
     return () => { cancelled = true; };
-  }, [editStampId]);
+  }, [collectionId, editStampId]);
 
   // Load the stamp's stored per-language names (#296), by id — the same way the subtype assignment
   // and the photos are, so no caller's row shape has to carry them. Add mode has nothing to load.

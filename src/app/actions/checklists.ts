@@ -220,6 +220,7 @@ export async function createChecklistAction(
 }
 
 export async function renameChecklistAction(
+  collectionId: string,
   checklistId: string,
   name: string,
   translations?: TranslationValueMap,
@@ -229,7 +230,7 @@ export async function renameChecklistAction(
   const session = await getSession();
   try {
     if (kind !== undefined && !isChecklistKind(kind)) throw new Error("Unknown checklist type.");
-    await renameChecklist(session.user.id, checklistId, name, translations, kind);
+    await renameChecklist(session.user.id, collectionId, checklistId, name, translations, kind);
     return { status: "success" };
   } catch (err) {
     return {
@@ -241,13 +242,14 @@ export async function renameChecklistAction(
 
 /** Make a checklist standard or specialised (#1617). */
 export async function setChecklistKindAction(
+  collectionId: string,
   checklistId: string,
   kind: ChecklistKind
 ): Promise<ChecklistActionState> {
   const session = await getSession();
   try {
     if (!isChecklistKind(kind)) throw new Error("Unknown checklist type.");
-    await setChecklistKind(session.user.id, checklistId, kind);
+    await setChecklistKind(session.user.id, collectionId, checklistId, kind);
     return { status: "success" };
   } catch (err) {
     return {
@@ -258,11 +260,12 @@ export async function setChecklistKindAction(
 }
 
 export async function deleteChecklistAction(
+  collectionId: string,
   checklistId: string
 ): Promise<ChecklistActionState> {
   const session = await getSession();
   try {
-    await deleteChecklist(session.user.id, checklistId);
+    await deleteChecklist(session.user.id, collectionId, checklistId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete checklist. Please try again." };
@@ -286,12 +289,13 @@ export async function reorderChecklistsAction(
 /** Replace a checklist's stamps with exactly this set — the editor submits the ticked boxes of the
  *  whole tree, so a diff computed server-side could not match what was on screen. */
 export async function setChecklistStampsAction(
+  collectionId: string,
   checklistId: string,
   stampIds: string[]
 ): Promise<ChecklistActionState> {
   const session = await getSession();
   try {
-    await setChecklistStamps(session.user.id, checklistId, stampIds);
+    await setChecklistStamps(session.user.id, collectionId, checklistId, stampIds);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to save the checklist. Please try again." };
@@ -301,12 +305,13 @@ export async function setChecklistStampsAction(
 /** Put a checklist's stamps in the order the set reads (#764) — the collection-wide answer an
  *  album page then prints as a row of boxes. Sent whole, like every other reorder here. */
 export async function reorderChecklistStampsAction(
+  collectionId: string,
   checklistId: string,
   stampIds: string[]
 ): Promise<ChecklistActionState> {
   const session = await getSession();
   try {
-    await reorderChecklistStamps(session.user.id, checklistId, stampIds);
+    await reorderChecklistStamps(session.user.id, collectionId, checklistId, stampIds);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to reorder the stamps. Please try again." };
@@ -315,10 +320,13 @@ export async function reorderChecklistStampsAction(
 
 /** Put an issue's checklist back to reading in the issue's stamp order (#2208) — *Follow the issue's
  *  order*, undoing the order of its own a drag gave it. */
-export async function followIssueOrderAction(checklistId: string): Promise<ChecklistActionState> {
+export async function followIssueOrderAction(
+  collectionId: string,
+  checklistId: string
+): Promise<ChecklistActionState> {
   const session = await getSession();
   try {
-    await followIssueOrder(session.user.id, checklistId);
+    await followIssueOrder(session.user.id, collectionId, checklistId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to put the checklist back in the issue's order." };
@@ -339,10 +347,11 @@ export async function getSpanningChecklistOverviewAction(
 
 /** What deleting a checklist would take with it — the confirmation names it (#1416). */
 export async function getChecklistUsageAction(
+  collectionId: string,
   checklistId: string
 ): Promise<{ albums: { id: string; name: string }[] }> {
   const session = await getSession();
-  return getChecklistUsage(session.user.id, checklistId);
+  return getChecklistUsage(session.user.id, collectionId, checklistId);
 }
 
 export type AddStampsToChecklistState =
@@ -351,12 +360,13 @@ export type AddStampsToChecklistState =
 
 /** The Issues list's ticked stamps (#808) put on a checklist spanning issues (#1416). */
 export async function addStampsToSpanningChecklistAction(
+  collectionId: string,
   checklistId: string,
   stampIds: string[]
 ): Promise<AddStampsToChecklistState> {
   const session = await getSession();
   try {
-    const added = await addStampsToSpanningChecklist(session.user.id, checklistId, stampIds);
+    const added = await addStampsToSpanningChecklist(session.user.id, collectionId, checklistId, stampIds);
     return { status: "success", added };
   } catch (err) {
     return {

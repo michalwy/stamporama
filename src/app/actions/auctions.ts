@@ -344,7 +344,7 @@ export async function createAuctionLotAction(
     const resolved = await resolveLot(collectionId, session.user.id, raw);
     if (!resolved.ok) return { status: "error", message: resolved.message };
     const id = await createAuctionLot(session.user.id, collectionId, resolved.input);
-    await applyTypedLotTags(session.user.id, id, raw, "add");
+    await applyTypedLotTags(session.user.id, collectionId, id, raw, "add");
     return { status: "success", id };
   } catch (e) {
     return fail(e, "Failed to add this lot. Please try again.");
@@ -361,7 +361,7 @@ export async function updateAuctionLotAction(
     const resolved = await resolveLot(collectionId, session.user.id, raw);
     if (!resolved.ok) return { status: "error", message: resolved.message };
     await updateAuctionLot(session.user.id, lotId, resolved.input);
-    await applyTypedLotTags(session.user.id, lotId, raw, "edit");
+    await applyTypedLotTags(session.user.id, collectionId, lotId, raw, "edit");
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update this lot.");
@@ -376,13 +376,14 @@ export async function updateAuctionLotAction(
  */
 async function applyTypedLotTags(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   raw: AuctionLotRaw,
   mode: "add" | "edit"
 ): Promise<void> {
   const entries = raw.tags === undefined ? undefined : tagEntriesFrom(raw.tags);
   if (!entries || (mode === "add" && entries.length === 0)) return;
-  await setAuctionLotTagEntries(ownerId, lotId, entries);
+  await setAuctionLotTagEntries(ownerId, collectionId, lotId, entries);
 }
 
 export type AuctionLotTagsActionState =

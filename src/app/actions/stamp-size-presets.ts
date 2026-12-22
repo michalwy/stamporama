@@ -134,6 +134,7 @@ export async function createStampSizePresetAction(
 }
 
 export async function updateStampSizePresetAction(
+  collectionId: string,
   presetId: string,
   formData: FormData
 ): Promise<StampSizePresetActionState> {
@@ -141,7 +142,7 @@ export async function updateStampSizePresetAction(
   const parsed = parseForm(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateStampSizePreset(session.user.id, presetId, parsed.value);
+    await updateStampSizePreset(session.user.id, collectionId, presetId, parsed.value);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the preset. Please try again.");
@@ -149,11 +150,12 @@ export async function updateStampSizePresetAction(
 }
 
 export async function deleteStampSizePresetAction(
+  collectionId: string,
   presetId: string
 ): Promise<StampSizePresetActionState> {
   const session = await getSession();
   try {
-    await deleteStampSizePreset(session.user.id, presetId);
+    await deleteStampSizePreset(session.user.id, collectionId, presetId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete the preset. Please try again." };
@@ -230,7 +232,7 @@ export type StampSizePresetApplyActionState =
  * `saveStampSizePresetFromFieldsAction`'s arrangement.
  */
 export type StampSizeApplySource =
-  | { kind: "preset"; presetId: string }
+  | { kind: "preset"; collectionId: string; presetId: string }
   | { kind: "typed"; collectionId: string; widthText: string; heightText: string };
 
 type ApplyOutcome =
@@ -245,7 +247,8 @@ async function runApply(
   options: { subject: StampSizePresetSubject; overwriteStated?: boolean; preview?: boolean }
 ): Promise<ApplyOutcome> {
   if (source.kind === "preset") {
-    return { ok: true, result: await applyStampSizePreset(ownerId, { presetId: source.presetId, ...options }) };
+    const { collectionId, presetId } = source;
+    return { ok: true, result: await applyStampSizePreset(ownerId, { collectionId, presetId, ...options }) };
   }
   const why = "both figures are needed to apply a size";
   const width = parseFigureText(source.widthText, "widthMm", why);

@@ -94,7 +94,7 @@ describe("typing tags into an edit dialog (#1192)", () => {
   });
 
   it("attaches the existing tag for a name typed in another casing, and creates nothing", async () => {
-    await setIssueTagEntries(userId, issueId, [{ id: null, name: "bIRDS", color: "blue" }]);
+    await setIssueTagEntries(userId, collectionId, issueId, [{ id: null, name: "bIRDS", color: "blue" }]);
     assert.deepEqual(await issueTagNames(), ["Birds"]);
     const dictionary = await listTags(userId, collectionId);
     assert.equal(dictionary.length, 1);
@@ -103,7 +103,7 @@ describe("typing tags into an edit dialog (#1192)", () => {
   });
 
   it("creates a name nobody has used, in the colour its chip showed, and attaches it", async () => {
-    await setIssueTagEntries(userId, issueId, [
+    await setIssueTagEntries(userId, collectionId, issueId, [
       { id: birdsId, name: "Birds", color: "red" },
       { id: null, name: "to-check", color: "teal" },
     ]);
@@ -113,7 +113,7 @@ describe("typing tags into an edit dialog (#1192)", () => {
   });
 
   it("gives a new tag the palette's free hue when the request carries no colour", async () => {
-    await setIssueTagEntries(userId, issueId, [{ id: null, name: "swap", color: null }]);
+    await setIssueTagEntries(userId, collectionId, issueId, [{ id: null, name: "swap", color: null }]);
     const swap = (await listTags(userId, collectionId)).find((t) => t.name === "swap");
     // red (Birds) and teal (to-check) are taken; orange is the first hue nobody uses.
     assert.equal(swap?.color, "orange");
@@ -122,7 +122,7 @@ describe("typing tags into an edit dialog (#1192)", () => {
   });
 
   it("creates one tag for a new name named twice in different casings", async () => {
-    await setIssueTagEntries(userId, issueId, [
+    await setIssueTagEntries(userId, collectionId, issueId, [
       { id: null, name: "Expertise", color: "violet" },
       { id: null, name: "expertise", color: "pink" },
     ]);
@@ -136,45 +136,45 @@ describe("typing tags into an edit dialog (#1192)", () => {
   it("resolves a chip whose tag was deleted meanwhile by its name, rather than dropping it", async () => {
     await createTag(userId, collectionId, { name: "Gone", color: null });
     const goneId = (await listTags(userId, collectionId)).find((t) => t.name === "Gone")!.id;
-    await deleteTag(userId, goneId);
-    await setIssueTagEntries(userId, issueId, [{ id: goneId, name: "Gone", color: "slate" }]);
+    await deleteTag(userId, collectionId, goneId);
+    await setIssueTagEntries(userId, collectionId, issueId, [{ id: goneId, name: "Gone", color: "slate" }]);
     assert.deepEqual(await issueTagNames(), ["Gone"]);
   });
 
   it("drops an id from another collection and creates nothing for it", async () => {
     const before = (await getTags(userId, collectionId)).length;
-    await setIssueTagEntries(userId, issueId, [{ id: foreignTagId, name: "", color: null }]);
+    await setIssueTagEntries(userId, collectionId, issueId, [{ id: foreignTagId, name: "", color: null }]);
     assert.deepEqual(await issueTagNames(), []);
     assert.equal((await getTags(userId, collectionId)).length, before);
   });
 
   it("writes a stamp's and a copy's tags the same way, each its own", async () => {
-    await setStampTagEntries(userId, stampId, [{ id: null, name: "Numerals", color: "indigo" }]);
-    await setItemTagEntries(userId, itemId, [
+    await setStampTagEntries(userId, collectionId, stampId, [{ id: null, name: "Numerals", color: "indigo" }]);
+    await setItemTagEntries(userId, collectionId, itemId, [
       { id: null, name: "numerals", color: "green" },
       { id: null, name: "Drawer-3", color: "amber" },
     ]);
     assert.deepEqual(
-      (await getStampTags(userId, stampId)).map((t) => t.name),
+      (await getStampTags(userId, collectionId, stampId)).map((t) => t.name),
       ["Numerals"]
     );
     const copyTags = await prisma.itemTag.findMany({ where: { itemId }, include: { tag: true } });
     assert.deepEqual(copyTags.map((r) => r.tag.name).sort(), ["Drawer-3", "Numerals"]);
     // Nothing inherited: the copy's tags did not reach its stamp.
-    assert.equal((await getStampTags(userId, stampId)).length, 1);
+    assert.equal((await getStampTags(userId, collectionId, stampId)).length, 1);
   });
 
   it("is a normal tag afterwards: counted in Settings and deletable there", async () => {
     const drawer = (await getTags(userId, collectionId)).find((t) => t.name === "Drawer-3")!;
     assert.equal(drawer.copyCount, 1);
-    await deleteTag(userId, drawer.id);
+    await deleteTag(userId, collectionId, drawer.id);
     assert.equal(await prisma.itemTag.count({ where: { itemId, tagId: drawer.id } }), 0);
   });
 
   it("creates no tag when the write is refused", async () => {
     const before = (await getTags(userId, collectionId)).length;
     await assert.rejects(
-      () => setIssueTagEntries("wrong-user", issueId, [{ id: null, name: "intruder", color: null }]),
+      () => setIssueTagEntries("wrong-user", collectionId, issueId, [{ id: null, name: "intruder", color: null }]),
       /access denied/i
     );
     assert.equal((await getTags(userId, collectionId)).length, before);

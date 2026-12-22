@@ -113,7 +113,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
               title="New catalog name"
               context={pane.vendor.name}
               isNew
-              onSave={(fd) => createCatalogNameAction(pane.vendor.id, fd)}
+              onSave={(fd) => createCatalogNameAction(collectionId, pane.vendor.id, fd)}
               onSaved={onSaved(true)}
               onCancelNew={sel.cancelAdding}
             >
@@ -125,7 +125,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
               title="New edition"
               context={`${pane.vendor.name} › ${pane.name.name}`}
               isNew
-              onSave={(fd) => createCatalogEditionAction(pane.name.id, fd)}
+              onSave={(fd) => createCatalogEditionAction(collectionId, pane.name.id, fd)}
               onSaved={onSaved(true)}
               onCancelNew={sel.cancelAdding}
             >
@@ -141,7 +141,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
                   Add catalog name
                 </AddChildButton>
               }
-              onSave={(fd) => updateCatalogVendorAction(catalogNodeId(pane.node), fd)}
+              onSave={(fd) => updateCatalogVendorAction(collectionId, catalogNodeId(pane.node), fd)}
               onSaved={onSaved(false)}
               remove={{
                 title: "Delete vendor",
@@ -151,7 +151,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
                     its catalog names and editions. This cannot be undone.
                   </>
                 ),
-                run: () => deleteCatalogVendorAction(catalogNodeId(pane.node)),
+                run: () => deleteCatalogVendorAction(collectionId, catalogNodeId(pane.node)),
                 onDone: onDeleted,
               }}
             >
@@ -172,7 +172,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
                   Add edition
                 </AddChildButton>
               }
-              onSave={(fd) => updateCatalogNameAction(catalogNodeId(pane.node), fd)}
+              onSave={(fd) => updateCatalogNameAction(collectionId, catalogNodeId(pane.node), fd)}
               onSaved={onSaved(false)}
               remove={{
                 title: "Delete catalog name",
@@ -182,7 +182,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
                     also be deleted. This cannot be undone.
                   </>
                 ),
-                run: () => deleteCatalogNameAction(catalogNodeId(pane.node)),
+                run: () => deleteCatalogNameAction(collectionId, catalogNodeId(pane.node)),
                 onDone: onDeleted,
               }}
             >
@@ -201,7 +201,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
               title={`Edition ${pane.node.edition.year}`}
               context={`${pane.node.vendor.name} › ${pane.node.name.name}`}
               isNew={false}
-              onSave={(fd) => updateCatalogEditionAction(catalogNodeId(pane.node), fd)}
+              onSave={(fd) => updateCatalogEditionAction(collectionId, catalogNodeId(pane.node), fd)}
               onSaved={onSaved(false)}
               remove={{
                 title: "Delete edition",
@@ -210,7 +210,7 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
                     Delete edition <strong>{pane.node.edition.year}</strong>? This cannot be undone.
                   </>
                 ),
-                run: () => deleteCatalogEditionAction(catalogNodeId(pane.node)),
+                run: () => deleteCatalogEditionAction(collectionId, catalogNodeId(pane.node)),
                 onDone: onDeleted,
               }}
             >

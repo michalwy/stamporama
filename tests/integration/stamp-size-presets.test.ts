@@ -252,7 +252,7 @@ describe("stamp size presets (#803)", () => {
     const one = await createStampSizePreset(userId, collectionId, { widthMm: 25, heightMm: 30 });
     const two = await createStampSizePreset(userId, collectionId, { widthMm: 21.5, heightMm: 25 });
 
-    await updateStampSizePreset(userId, one.id, { widthMm: 25, heightMm: 30, name: " Germania " });
+    await updateStampSizePreset(userId, collectionId, one.id, { widthMm: 25, heightMm: 30, name: " Germania " });
     await reorderStampSizePresets(userId, collectionId, [two.id, one.id]);
     assert.deepEqual(
       (await getStampSizePresets(userId, collectionId)).map((p) => [p.id, p.name]),
@@ -263,10 +263,10 @@ describe("stamp size presets (#803)", () => {
     );
 
     // A blank name is *no name*, not an empty label.
-    await updateStampSizePreset(userId, one.id, { widthMm: 25, heightMm: 30, name: "   " });
+    await updateStampSizePreset(userId, collectionId, one.id, { widthMm: 25, heightMm: 30, name: "   " });
     assert.equal((await getStampSizePresets(userId, collectionId))[1].name, null);
 
-    await deleteStampSizePreset(userId, two.id);
+    await deleteStampSizePreset(userId, collectionId, two.id);
     assert.deepEqual(
       (await getStampSizePresets(userId, collectionId)).map((p) => p.id),
       [one.id]
@@ -285,7 +285,7 @@ describe("stamp size presets (#803)", () => {
     });
     await createStampSizePreset(userId, collectionId, { widthMm: 21.5, heightMm: 25 });
 
-    await updateStampSizePreset(userId, one.id, { widthMm: 25, heightMm: 29.5, name: "Germania" });
+    await updateStampSizePreset(userId, collectionId, one.id, { widthMm: 25, heightMm: 29.5, name: "Germania" });
 
     assert.deepEqual(
       (await getStampSizePresets(userId, collectionId)).map((p) => [p.widthMm, p.heightMm]),
@@ -304,7 +304,7 @@ describe("stamp size presets (#803)", () => {
     await createStampSizePreset(userId, collectionId, { widthMm: 21.5, heightMm: 25 });
 
     await assert.rejects(
-      () => updateStampSizePreset(userId, one.id, { widthMm: 21.5, heightMm: 25 }),
+      () => updateStampSizePreset(userId, collectionId, one.id, { widthMm: 21.5, heightMm: 25 }),
       StampSizePresetPairTakenError
     );
     assert.deepEqual(
@@ -322,7 +322,7 @@ describe("stamp size presets (#803)", () => {
   it("refuses a correction to a figure it cannot accept", async () => {
     const one = await createStampSizePreset(userId, collectionId, { widthMm: 25, heightMm: 30 });
     await assert.rejects(
-      () => updateStampSizePreset(userId, one.id, { widthMm: 0, heightMm: 30 }),
+      () => updateStampSizePreset(userId, collectionId, one.id, { widthMm: 0, heightMm: 30 }),
       StampSizePresetFigureError
     );
     assert.deepEqual(
@@ -341,13 +341,14 @@ describe("stamp size presets (#803)", () => {
     const one = await createStampSizePreset(userId, collectionId, { widthMm: 25, heightMm: 30 });
     await assert.rejects(() => getStampSizePresets(otherUserId, collectionId), /access denied/);
     await assert.rejects(
-      () => updateStampSizePreset(otherUserId, one.id, { widthMm: 25, heightMm: 30, name: "x" }),
+      () => updateStampSizePreset(otherUserId, collectionId, one.id, { widthMm: 25, heightMm: 30, name: "x" }),
       /access denied/
     );
-    await assert.rejects(() => deleteStampSizePreset(otherUserId, one.id), /access denied/);
+    await assert.rejects(() => deleteStampSizePreset(otherUserId, collectionId, one.id), /access denied/);
     await assert.rejects(
       () =>
         applyStampSizePreset(otherUserId, {
+          collectionId,
           presetId: one.id,
           subject: { kind: "issue", issueId },
         }),
@@ -363,6 +364,7 @@ describe("stamp size presets (#803)", () => {
   it("writes the pair down the whole variant subtree, at any depth", async () => {
     const { id: presetId } = await preset();
     const result = await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "issue", issueId },
     });
@@ -392,7 +394,7 @@ describe("stamp size presets (#803)", () => {
 
   it("takes a distinct entry and everything under it, the same as a variant", async () => {
     const { id: presetId } = await preset();
-    await applyStampSizePreset(userId, { presetId, subject: { kind: "issue", issueId } });
+    await applyStampSizePreset(userId, { collectionId, presetId, subject: { kind: "issue", issueId } });
 
     // The assertions that separate the two readings of ADR-0048 §7 live in a test of their own,
     // deliberately: in the subtree test above they sit behind `assert.equal(result.total, 8)`, which
@@ -413,6 +415,7 @@ describe("stamp size presets (#803)", () => {
   it("reaches the same subtree from a checklist naming only the root", async () => {
     const { id: presetId } = await preset();
     const result = await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "checklist", checklistId },
     });
@@ -427,6 +430,7 @@ describe("stamp size presets (#803)", () => {
   it("expands an explicit stamp list the same way", async () => {
     const { id: presetId } = await preset();
     const result = await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "stamps", stampIds: [a, outsider] },
     });
@@ -457,11 +461,11 @@ describe("stamp size presets (#803)", () => {
       await prisma.stamp.update({ where: { id: a }, data: { widthMm: 22, heightMm: 26 } });
       const label = `overwrite ${overwriteStated}`;
 
-      const preview = await applyStampSizePreset(userId, { presetId, subject, preview: true });
+      const preview = await applyStampSizePreset(userId, { collectionId, presetId, subject, preview: true });
       assert.equal(preview.total, reach?.size, label);
       const { willWrite } = describeStampSizePresetApply(preview, overwriteStated);
 
-      const written = await applyStampSizePreset(userId, { presetId, subject, overwriteStated });
+      const written = await applyStampSizePreset(userId, { collectionId, presetId, subject, overwriteStated });
       assert.equal(written.written, willWrite, label);
       const sized = await prisma.stamp.findMany({
         where: { collectionId, widthMm: 25, heightMm: 30 },
@@ -481,6 +485,7 @@ describe("stamp size presets (#803)", () => {
     await prisma.stamp.update({ where: { id: a }, data: { widthMm: 22, heightMm: 26 } });
 
     const preview = await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "issue", issueId },
       preview: true,
@@ -507,6 +512,7 @@ describe("stamp size presets (#803)", () => {
     await prisma.stamp.update({ where: { id: a }, data: { widthMm: 22, heightMm: 26 } });
 
     const skipped = await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "issue", issueId },
     });
@@ -518,6 +524,7 @@ describe("stamp size presets (#803)", () => {
     assert.deepEqual(await sizeOf(ap), { widthMm: 25, heightMm: 30 });
 
     const overwritten = await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "issue", issueId },
       overwriteStated: true,
@@ -534,6 +541,7 @@ describe("stamp size presets (#803)", () => {
     await prisma.stamp.update({ where: { id: a }, data: { widthMm: 22, heightMm: null } });
 
     const skipped = await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "issue", issueId },
     });
@@ -546,6 +554,7 @@ describe("stamp size presets (#803)", () => {
     assert.deepEqual(await sizeOf(a), { widthMm: 22, heightMm: null });
 
     await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "issue", issueId },
       overwriteStated: true,
@@ -573,11 +582,11 @@ describe("stamp size presets (#803)", () => {
     ] as const) {
       for (const overwriteStated of [false, true]) {
         await mix();
-        const preview = await applyStampSizePreset(userId, { presetId, subject, preview: true });
+        const preview = await applyStampSizePreset(userId, { collectionId, presetId, subject, preview: true });
         const { willWrite } = describeStampSizePresetApply(preview, overwriteStated);
         const label = `${subject.kind}, overwrite ${overwriteStated}`;
 
-        const written = await applyStampSizePreset(userId, { presetId, subject, overwriteStated });
+        const written = await applyStampSizePreset(userId, { collectionId, presetId, subject, overwriteStated });
         assert.equal(written.written, willWrite, label);
         assert.equal(written.total, preview.total, label);
 
@@ -658,7 +667,7 @@ describe("stamp size presets (#803)", () => {
       heightMm: 29.96,
     });
     const subject = { kind: "issue" as const, issueId };
-    const byPreset = await applyStampSizePreset(userId, { presetId, subject, preview: true });
+    const byPreset = await applyStampSizePreset(userId, { collectionId, presetId, subject, preview: true });
     const byTyped = await applyStampSize(userId, {
       collectionId,
       widthMm: 25.04,
@@ -693,8 +702,8 @@ describe("stamp size presets (#803)", () => {
 
   it("leaves no reference behind: deleting the preset does not touch the stamps", async () => {
     const { id: presetId } = await preset();
-    await applyStampSizePreset(userId, { presetId, subject: { kind: "issue", issueId } });
-    await deleteStampSizePreset(userId, presetId);
+    await applyStampSizePreset(userId, { collectionId, presetId, subject: { kind: "issue", issueId } });
+    await deleteStampSizePreset(userId, collectionId, presetId);
     // ADR-0048 §1 as a fact about the schema rather than a claim in a comment: the pair was copied.
     assert.deepEqual(await sizeOf(apa), { widthMm: 25, heightMm: 30 });
   });
@@ -731,6 +740,7 @@ describe("stamp size presets (#803)", () => {
     await assert.rejects(
       () =>
         applyStampSizePreset(userId, {
+          collectionId,
           presetId,
           subject: { kind: "issue", issueId: strangerIssueId },
         }),
@@ -739,6 +749,7 @@ describe("stamp size presets (#803)", () => {
     await assert.rejects(
       () =>
         applyStampSizePreset(userId, {
+          collectionId,
           presetId,
           subject: { kind: "stamps", stampIds: [base, strangerStampId] },
         }),
@@ -760,6 +771,7 @@ describe("stamp size presets (#803)", () => {
       })
     ).id;
     const result = await applyStampSizePreset(userId, {
+      collectionId,
       presetId,
       subject: { kind: "checklist", checklistId: emptyChecklistId },
     });

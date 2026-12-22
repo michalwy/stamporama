@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { isTagColor, nextTagColor, type TagColor } from "./tag-colors";
 import { findTagByName, type TagEntry } from "./tag-entry";
 
@@ -62,7 +63,7 @@ export class TagNameTakenError extends Error {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -71,10 +72,14 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolveTagCollection(tagId: string): Promise<string> {
-  const tag = await prisma.tag.findUnique({ where: { id: tagId }, select: { collectionId: true } });
+/** Refuse a tag that is not one of the caller's own collection. */
+async function assertTag(ownerId: string, collectionId: string, tagId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const tag = await collectionDb(collectionId).tag.findFirst({
+    where: { id: tagId, collectionId },
+    select: { id: true },
+  });
   if (!tag) throw new Error("Tag not found.");
-  return tag.collectionId;
 }
 
 /**
@@ -95,7 +100,7 @@ function toSummary(row: { id: string; name: string; color: string | null }): Tag
 /** The collection's tag dictionary with what each tag carries — Settings' own read. */
 export async function getTags(ownerId: string, collectionId: string): Promise<TagData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.tag.findMany({
+  const rows = await collectionDb(collectionId).tag.findMany({
     where: { collectionId },
     select: {
       id: true,
@@ -116,7 +121,7 @@ export async function getTags(ownerId: string, collectionId: string): Promise<Ta
 /** The dictionary without the counts — what the pickers on the two detail screens offer. */
 export async function listTags(ownerId: string, collectionId: string): Promise<TagSummary[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.tag.findMany({
+  const rows = await collectionDb(collectionId).tag.findMany({
     where: { collectionId },
     select: { id: true, name: true, color: true },
   });
@@ -131,12 +136,12 @@ export async function createTag(
   await assertCollectionOwner(ownerId, collectionId);
   // Checked here so the collector reads *that name is taken* rather than *failed to create*, and
   // enforced by `tag_collectionId_name_key` so a concurrent write cannot slip past the check.
-  const clash = await prisma.tag.findFirst({
+  const clash = await collectionDb(collectionId).tag.findFirst({
     where: { collectionId, name: data.name },
     select: { id: true },
   });
   if (clash) throw new TagNameTakenError();
-  await prisma.tag.create({
+  await collectionDb(collectionId).tag.create({
     data: { collectionId, name: data.name, color: data.color ?? null },
   });
 }
@@ -145,17 +150,17 @@ export async function createTag(
  *  is meaningful without the other being submitted. */
 export async function updateTag(
   ownerId: string,
+  collectionId: string,
   tagId: string,
   data: { name: string; color: TagColor | null }
 ): Promise<void> {
-  const collectionId = await resolveTagCollection(tagId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const clash = await prisma.tag.findFirst({
+  await assertTag(ownerId, collectionId, tagId);
+  const clash = await collectionDb(collectionId).tag.findFirst({
     where: { collectionId, name: data.name, id: { not: tagId } },
     select: { id: true },
   });
   if (clash) throw new TagNameTakenError();
-  await prisma.tag.update({
+  await collectionDb(collectionId).tag.update({
     where: { id: tagId },
     data: { name: data.name, color: data.color ?? null },
   });
@@ -168,27 +173,25 @@ export async function updateTag(
  * is therefore **no in-use check and no refusal**: the confirmation states the count (see
  * {@link getTagUsage}) and the collector's *yes* is the whole guard.
  */
-export async function deleteTag(ownerId: string, tagId: string): Promise<void> {
-  const collectionId = await resolveTagCollection(tagId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.tag.delete({ where: { id: tagId } });
+export async function deleteTag(ownerId: string, collectionId: string, tagId: string): Promise<void> {
+  await assertTag(ownerId, collectionId, tagId);
+  await collectionDb(collectionId).tag.delete({ where: { id: tagId } });
 }
 
 /** What a tag is on, read at the moment the delete confirmation is opened rather than off the
  *  list's own copy: the counts are what the collector is being asked to agree to. */
 export async function getTagUsage(
   ownerId: string,
+  collectionId: string,
   tagId: string
 ): Promise<{ issueCount: number; stampCount: number; copyCount: number; lotCount: number }> {
-  const collectionId = await resolveTagCollection(tagId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const [issueCount, stampCount, copyCount, lotCount] = await Promise.all([
-    prisma.issueTag.count({ where: { tagId } }),
-    prisma.stampTag.count({ where: { tagId } }),
-    prisma.itemTag.count({ where: { tagId } }),
-    prisma.auctionLotTag.count({ where: { tagId } }),
-  ]);
-  return { issueCount, stampCount, copyCount, lotCount };
+  await assertTag(ownerId, collectionId, tagId);
+  return collectionDb(collectionId).$transaction(async (tx) => ({
+    issueCount: await tx.issueTag.count({ where: { tagId } }),
+    stampCount: await tx.stampTag.count({ where: { tagId } }),
+    copyCount: await tx.itemTag.count({ where: { tagId } }),
+    lotCount: await tx.auctionLotTag.count({ where: { tagId } }),
+  }));
 }
 
 /**
@@ -257,17 +260,15 @@ function idEntries(tagIds: string[]): TagEntry[] {
  */
 export async function setIssueTagEntries(
   ownerId: string,
+  collectionId: string,
   issueId: string,
   entries: readonly TagEntry[]
 ): Promise<void> {
-  const issue = await prisma.issue.findUnique({
-    where: { id: issueId },
-    select: { collectionId: true },
-  });
-  if (!issue) throw new Error("Issue not found.");
-  await assertCollectionOwner(ownerId, issue.collectionId);
-  await prisma.$transaction(async (tx) => {
-    const valid = await resolveTagEntries(tx, issue.collectionId, entries);
+  await assertCollectionOwner(ownerId, collectionId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const issue = await tx.issue.findFirst({ where: { id: issueId, collectionId }, select: { id: true } });
+    if (!issue) throw new Error("Issue not found.");
+    const valid = await resolveTagEntries(tx, collectionId, entries);
     await tx.issueTag.deleteMany({ where: { issueId, tagId: { notIn: valid } } });
     await tx.issueTag.createMany({
       data: valid.map((tagId) => ({ issueId, tagId })),
@@ -277,25 +278,28 @@ export async function setIssueTagEntries(
 }
 
 /** {@link setIssueTagEntries} for tags that already exist, named by id. */
-export async function setIssueTags(ownerId: string, issueId: string, tagIds: string[]): Promise<void> {
-  await setIssueTagEntries(ownerId, issueId, idEntries(tagIds));
+export async function setIssueTags(
+  ownerId: string,
+  collectionId: string,
+  issueId: string,
+  tagIds: string[]
+): Promise<void> {
+  await setIssueTagEntries(ownerId, collectionId, issueId, idEntries(tagIds));
 }
 
 /** Replace the set of tags on one stamp — {@link setIssueTagEntries}'s rules exactly, one level
  *  down. Nothing propagates to the stamp's parent, its variants or its issue. */
 export async function setStampTagEntries(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   entries: readonly TagEntry[]
 ): Promise<void> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
-    select: { collectionId: true },
-  });
-  if (!stamp) throw new Error("Stamp not found.");
-  await assertCollectionOwner(ownerId, stamp.collectionId);
-  await prisma.$transaction(async (tx) => {
-    const valid = await resolveTagEntries(tx, stamp.collectionId, entries);
+  await assertCollectionOwner(ownerId, collectionId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const stamp = await tx.stamp.findFirst({ where: { id: stampId, collectionId }, select: { id: true } });
+    if (!stamp) throw new Error("Stamp not found.");
+    const valid = await resolveTagEntries(tx, collectionId, entries);
     await tx.stampTag.deleteMany({ where: { stampId, tagId: { notIn: valid } } });
     await tx.stampTag.createMany({
       data: valid.map((tagId) => ({ stampId, tagId })),
@@ -305,8 +309,13 @@ export async function setStampTagEntries(
 }
 
 /** {@link setStampTagEntries} for tags that already exist, named by id. */
-export async function setStampTags(ownerId: string, stampId: string, tagIds: string[]): Promise<void> {
-  await setStampTagEntries(ownerId, stampId, idEntries(tagIds));
+export async function setStampTags(
+  ownerId: string,
+  collectionId: string,
+  stampId: string,
+  tagIds: string[]
+): Promise<void> {
+  await setStampTagEntries(ownerId, collectionId, stampId, idEntries(tagIds));
 }
 
 /**
@@ -319,17 +328,15 @@ export async function setStampTags(ownerId: string, stampId: string, tagIds: str
  */
 export async function setItemTagEntries(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   entries: readonly TagEntry[]
 ): Promise<void> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
-  });
-  if (!item) throw new Error("Copy not found.");
-  if (item.collection.ownerId !== ownerId) throw new Error("Copy not found or access denied.");
-  await prisma.$transaction(async (tx) => {
-    const valid = await resolveTagEntries(tx, item.collectionId, entries);
+  await assertCollectionOwner(ownerId, collectionId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const item = await tx.item.findFirst({ where: { id: itemId, collectionId }, select: { id: true } });
+    if (!item) throw new Error("Copy not found.");
+    const valid = await resolveTagEntries(tx, collectionId, entries);
     await tx.itemTag.deleteMany({ where: { itemId, tagId: { notIn: valid } } });
     await tx.itemTag.createMany({
       data: valid.map((tagId) => ({ itemId, tagId })),
@@ -353,7 +360,7 @@ export async function giveNewCopiesTags(
 ): Promise<void> {
   const wanted = perCopy.filter((c) => c.entries.length > 0);
   if (wanted.length === 0) return;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     for (const { itemId, entries } of wanted) {
       const tagIds = await resolveTagEntries(tx, collectionId, entries);
       if (tagIds.length === 0) continue;
@@ -366,8 +373,13 @@ export async function giveNewCopiesTags(
 }
 
 /** {@link setItemTagEntries} for tags that already exist, named by id. */
-export async function setItemTags(ownerId: string, itemId: string, tagIds: string[]): Promise<void> {
-  await setItemTagEntries(ownerId, itemId, idEntries(tagIds));
+export async function setItemTags(
+  ownerId: string,
+  collectionId: string,
+  itemId: string,
+  tagIds: string[]
+): Promise<void> {
+  await setItemTagEntries(ownerId, collectionId, itemId, idEntries(tagIds));
 }
 
 /**
@@ -381,17 +393,19 @@ export async function setItemTags(ownerId: string, itemId: string, tagIds: strin
  */
 export async function setAuctionLotTagEntries(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   entries: readonly TagEntry[]
 ): Promise<void> {
-  const lot = await prisma.auctionLot.findUnique({
-    where: { id: lotId },
-    select: { auctionSale: { select: { collectionId: true } } },
-  });
-  if (!lot) throw new Error("Lot not found.");
-  const { collectionId } = lot.auctionSale;
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction((tx) => replaceAuctionLotTagsTx(tx, collectionId, lotId, entries));
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const lot = await tx.auctionLot.findFirst({
+      where: { id: lotId, auctionSale: { collectionId } },
+      select: { id: true },
+    });
+    if (!lot) throw new Error("Lot not found.");
+    await replaceAuctionLotTagsTx(tx, collectionId, lotId, entries);
+  });
 }
 
 /**
@@ -414,8 +428,13 @@ export async function replaceAuctionLotTagsTx(
 }
 
 /** {@link setAuctionLotTagEntries} for tags that already exist, named by id. */
-export async function setAuctionLotTags(ownerId: string, lotId: string, tagIds: string[]): Promise<void> {
-  await setAuctionLotTagEntries(ownerId, lotId, idEntries(tagIds));
+export async function setAuctionLotTags(
+  ownerId: string,
+  collectionId: string,
+  lotId: string,
+  tagIds: string[]
+): Promise<void> {
+  await setAuctionLotTagEntries(ownerId, collectionId, lotId, idEntries(tagIds));
 }
 
 /**
@@ -437,7 +456,7 @@ export async function applyAuctionLotTagChanges(
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
   if (lotIds.length === 0 || !hasItemTagChanges(changes)) return 0;
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const lots = await tx.auctionLot.findMany({
       where: { id: { in: [...new Set(lotIds)] }, auctionSale: { collectionId } },
       select: { id: true },
@@ -466,13 +485,13 @@ export async function applyAuctionLotTagChanges(
 /** The tags on one stamp, for the stamp dialog to seed its field with. Fetched by id, the way that
  *  dialog loads a stamp's attributes, translations and photos, so none of its callers' row shapes
  *  has to carry them. */
-export async function getStampTags(ownerId: string, stampId: string): Promise<TagSummary[]> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
-    select: { collectionId: true, tags: TAG_SUMMARY_SELECT },
+export async function getStampTags(ownerId: string, collectionId: string, stampId: string): Promise<TagSummary[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
+    where: { id: stampId, collectionId },
+    select: { tags: TAG_SUMMARY_SELECT },
   });
   if (!stamp) throw new Error("Stamp not found.");
-  await assertCollectionOwner(ownerId, stamp.collectionId);
   return orderTagSummaries(stamp.tags);
 }
 
@@ -538,7 +557,7 @@ export async function applyItemTagChanges(
  *  than against the state before it. `collectionId` scopes every read here as it does everywhere
  *  else — a tag id from another collection is not a tag. */
 async function validTagIdsWith(
-  client: DbTransaction | typeof prisma,
+  client: DbTransaction,
   collectionId: string,
   tagIds: string[]
 ): Promise<string[]> {

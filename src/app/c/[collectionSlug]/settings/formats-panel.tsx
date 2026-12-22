@@ -100,7 +100,7 @@ export function FormatsPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateStampFormatAction(current.id, fd)
+                  ? updateStampFormatAction(collectionId, current.id, fd)
                   : createStampFormatAction(collectionId, fd)
               }
               onSaved={() => {
@@ -118,7 +118,7 @@ export function FormatsPanel({
                           are deleted with it. This cannot be undone.
                         </>
                       ),
-                      run: () => deleteStampFormatAction(current.id),
+                      run: () => deleteStampFormatAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

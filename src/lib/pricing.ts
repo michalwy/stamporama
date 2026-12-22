@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { getOrFetchRate } from "./exchange-rates";
 
 // Pure catalog-price helpers moved to `./catalog-price` (no Prisma / server-only)
@@ -287,7 +288,9 @@ export async function resolveDisplayConditionId(
  */
 export async function buildDescendantMap(
   collectionId: string,
-  ancestorIds: Set<string>
+  ancestorIds: Set<string>,
+  /** The caller's transaction, when the walk is one read of several. */
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<Map<string, Set<string>>> {
   const result = new Map<string, Set<string>>();
   if (ancestorIds.size === 0) return result;
@@ -295,7 +298,7 @@ export async function buildDescendantMap(
   // Walk each root's subtree, carrying the originating root id down every edge so a
   // single CTE resolves all ancestors at once. `collectionId` guards the tenancy
   // boundary; the parentId join keeps the walk inside it regardless.
-  const rows = await prisma.$queryRaw<Array<{ root: string; id: string }>>`
+  const rows = await db.$queryRaw<Array<{ root: string; id: string }>>`
     WITH RECURSIVE subtree AS (
       SELECT s."id" AS root, s."id" AS id
       FROM "stamp" s

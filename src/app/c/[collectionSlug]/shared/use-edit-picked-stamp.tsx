@@ -104,7 +104,7 @@ export function useEditPickedStamp({
                   "@/app/actions/stamps"
                 );
                 const r = await askUmbrella((answer) =>
-                  updateStampWithCatalogAction(id, withUmbrellaAnswer(fd, answer))
+                  updateStampWithCatalogAction(collectionId, id, withUmbrellaAnswer(fd, answer))
                 );
                 if (r.status === "error") {
                   setError(r.message);

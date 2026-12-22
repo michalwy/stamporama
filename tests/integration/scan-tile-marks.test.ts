@@ -652,7 +652,7 @@ describe("tile marks (#1550)", () => {
     const stain = (await prisma.fault.create({ data: { collectionId, name: "Stain", sortOrder: 9 } })).id;
     await setTileMarks(userId, [a.id], { addFaultIds: [stain, crease] });
     // Not refused: a mark is owed to nobody, unlike a copy's fault.
-    await deleteFault(userId, stain);
+    await deleteFault(userId, collectionId, stain);
     assert.deepEqual(await faultsOf(a.id), [crease]);
   });
 
@@ -792,7 +792,7 @@ describe("tile marks (#1550)", () => {
     const [a] = await tilesOf(purchaseId);
     const gone = (await prisma.tag.create({ data: { collectionId, name: "gone" } })).id;
     await setTileMarks(userId, [a.id], { addTagIds: [gone, toCheck] });
-    await deleteTag(userId, gone);
+    await deleteTag(userId, collectionId, gone);
     assert.deepEqual(await tagsOf(a.id), [toCheck]);
   });
 });

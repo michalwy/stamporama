@@ -438,14 +438,14 @@ export function ChecklistsDialog({
           setDraft(null);
           setPick({ kind: "checklist", id });
           // Whatever changed while the name was on its way follows it.
-          if (latest.kind !== sent.kind) void write(() => setChecklistKindAction(id, latest.kind));
+          if (latest.kind !== sent.kind) void write(() => setChecklistKindAction(collectionId, id, latest.kind));
           if (latest.translations !== sent.translations && latestTranslations) {
-            void write(() => renameChecklistAction(id, trimmed, latestTranslations));
+            void write(() => renameChecklistAction(collectionId, id, trimmed, latestTranslations));
           }
           if (latest.stampIds.length > 0) {
-            void write(() => setChecklistStampsAction(id, latest.stampIds));
+            void write(() => setChecklistStampsAction(collectionId, id, latest.stampIds));
             // An order dragged in before it had a name is its own, and is kept (#2208).
-            if (latest.ownOrder) void write(() => reorderChecklistStampsAction(id, latest.stampIds));
+            if (latest.ownOrder) void write(() => reorderChecklistStampsAction(collectionId, id, latest.stampIds));
           }
         }
       ).finally(() => setDraft((prev) => (prev?.creating ? { ...prev, creating: false } : prev)));
@@ -458,7 +458,7 @@ export function ChecklistsDialog({
     if (trimmed === subject.name) return;
     const id = subject.id;
     patchChecklist(id, { name: trimmed });
-    void write(() => renameChecklistAction(id, trimmed));
+    void write(() => renameChecklistAction(collectionId, id, trimmed));
   }
 
   function changeTranslations(values: TranslationValues) {
@@ -471,7 +471,7 @@ export function ChecklistsDialog({
     const name = subject.name;
     const map = translationMap(values);
     patchChecklist(id, { nameByLanguage: nameByLanguageOf(map) });
-    void write(() => renameChecklistAction(id, name, map));
+    void write(() => renameChecklistAction(collectionId, id, name, map));
   }
 
   function changeKind(kind: ChecklistKind) {
@@ -482,7 +482,7 @@ export function ChecklistsDialog({
     }
     const id = subject.id;
     patchChecklist(id, { kind });
-    void write(() => setChecklistKindAction(id, kind));
+    void write(() => setChecklistKindAction(collectionId, id, kind));
   }
 
   function changeStamps(stampIds: string[], how: "membership" | "order") {
@@ -498,8 +498,8 @@ export function ChecklistsDialog({
     patchChecklist(id, { stampIds, ...(how === "order" ? { followsIssueOrder: false } : {}) });
     void write(() =>
       how === "order"
-        ? reorderChecklistStampsAction(id, stampIds)
-        : setChecklistStampsAction(id, stampIds)
+        ? reorderChecklistStampsAction(collectionId, id, stampIds)
+        : setChecklistStampsAction(collectionId, id, stampIds)
     );
   }
 
@@ -513,7 +513,7 @@ export function ChecklistsDialog({
     }
     const id = subject.id;
     patchChecklist(id, { stampIds, followsIssueOrder: true });
-    void write(() => followIssueOrderAction(id));
+    void write(() => followIssueOrderAction(collectionId, id));
   }
 
   async function close() {
@@ -528,7 +528,7 @@ export function ChecklistsDialog({
   function confirmDelete(checklist: ChecklistData) {
     setDeletePending(true);
     void write(
-      () => deleteChecklistAction(checklist.id),
+      () => deleteChecklistAction(collectionId, checklist.id),
       () => {
         setDeleting(null);
         if (current?.id === checklist.id) setPick(null);
@@ -630,7 +630,7 @@ export function ChecklistsDialog({
                             },
                             checklistKindAction(checklist, (kind) => {
                               patchChecklist(checklist.id, { kind });
-                              void write(() => setChecklistKindAction(checklist.id, kind));
+                              void write(() => setChecklistKindAction(collectionId, checklist.id, kind));
                             }),
                             {
                               key: "delete",
@@ -762,7 +762,7 @@ export function ChecklistsDialog({
             <>
               Delete <strong>{deleting.name}</strong>? The stamps stay in the issue — only the goal
               they were a set for goes, along with its completeness figures.
-              <ChecklistUsageNote checklistId={deleting.id} />
+              <ChecklistUsageNote collectionId={collectionId} checklistId={deleting.id} />
             </>
           }
           actionLabel="Delete"
@@ -1104,7 +1104,7 @@ export function useChecklistEditActions(
 
   async function confirmDelete(id: string) {
     setDeletePending(true);
-    const result = await deleteChecklistAction(id);
+    const result = await deleteChecklistAction(collectionId, id);
     setDeletePending(false);
     if (result.status === "error") {
       setError(result.message);
@@ -1146,7 +1146,7 @@ export function useChecklistEditActions(
           <>
             Delete <strong>{checklist.name}</strong>? The stamps stay in the issue — only the goal
             they were a set for goes, along with its completeness figures.
-            <ChecklistUsageNote checklistId={checklist.id} />
+            <ChecklistUsageNote collectionId={collectionId} checklistId={checklist.id} />
           </>
         }
         actionLabel="Delete"

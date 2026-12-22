@@ -10,6 +10,7 @@ import {
   COMMANDS_WITHOUT_A_POLICY,
   FIRST_POLICIES,
   INSTALLATION_TABLES,
+  WAITING_FILES,
   WAITING_MODULES,
   WAITING_TABLES,
   WHOLE_CLIENT_IN_MOVED_MODULES,
@@ -135,7 +136,7 @@ function tablesOfMigrations(): Map<string, string> {
 
 describe("the lists of the isolation in the database (#3462)", () => {
   it("names each table and module once, in order, and gives every reason", () => {
-    for (const list of [WAITING_TABLES, WAITING_MODULES]) assert.deepEqual([...list], [...new Set(list)].sort());
+    for (const list of [WAITING_TABLES, WAITING_MODULES, WAITING_FILES]) assert.deepEqual([...list], [...new Set(list)].sort());
     const both = WAITING_TABLES.filter((table) => table in INSTALLATION_TABLES);
     assert.deepEqual(both, [], "a table waits for a policy or never gets one, not both");
     const reasons = [
@@ -167,6 +168,7 @@ describe("the lists of the isolation in the database (#3462)", () => {
     for (const [name, files] of usersOfPrisma()) {
       if (WAITING_MODULES.includes(name)) continue;
       for (const [file, uses] of files) {
+        if (WAITING_FILES.includes(file)) continue;
         const seen = file in WHOLE_CLIENT_IN_MOVED_MODULES ? uses.filter((use) => !isWhole(use)) : uses;
         if (seen.length > 0) problems.push(`${file} (${name}): ${seen.join(", ")}`);
       }
@@ -186,6 +188,11 @@ describe("the lists of the isolation in the database (#3462)", () => {
       WAITING_MODULES.filter((name) => !users.has(name)),
       [],
       "these no longer use prisma for a collection's tables: take them off WAITING_MODULES, which only gets shorter"
+    );
+    assert.deepEqual(
+      WAITING_FILES.filter((file) => WAITING_MODULES.includes(moduleOfSource(file)) || !users.get(moduleOfSource(file))?.has(file)),
+      [],
+      "these no longer use prisma for a collection's tables, or their module still waits: take them off WAITING_FILES, which only gets shorter"
     );
     assert.deepEqual(
       Object.keys(WHOLE_CLIENT_IN_MOVED_MODULES).filter(

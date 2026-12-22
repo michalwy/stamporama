@@ -94,7 +94,7 @@ export function ColnectSettingsBody({
         </div>
       ) : part === "attributes" ? (
         <div style={{ maxWidth: MAPPING_WIDTH }}>
-          <ColnectAttributesPanel lists={attributes} />
+          <ColnectAttributesPanel collectionId={collectionId} lists={attributes} />
         </div>
       ) : part === "lists" ? (
         <div style={{ maxWidth: MAPPING_WIDTH }}>

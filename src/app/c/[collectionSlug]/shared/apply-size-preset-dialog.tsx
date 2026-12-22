@@ -155,7 +155,7 @@ export function ApplySizePresetDialog({
     ? { widthMm: preset.widthMm, heightMm: preset.heightMm }
     : sizePairFromFields(fields.widthMm, fields.heightMm);
   const source: StampSizeApplySource | null = preset
-    ? { kind: "preset", presetId: preset.id }
+    ? { kind: "preset", collectionId, presetId: preset.id }
     : pair
       ? { kind: "typed", collectionId, widthText: fields.widthMm, heightText: fields.heightMm }
       : null;

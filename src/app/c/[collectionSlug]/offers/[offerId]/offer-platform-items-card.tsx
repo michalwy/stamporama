@@ -1578,7 +1578,7 @@ export function OfferPlatformItemsCard({
             startSavingStamp(async () => {
               const { updateStampWithCatalogAction } = await import("@/app/actions/stamps");
               const r = await askUmbrella((answer) =>
-                updateStampWithCatalogAction(stampId, withUmbrellaAnswer(fd, answer))
+                updateStampWithCatalogAction(collectionId, stampId, withUmbrellaAnswer(fd, answer))
               );
               if (r.status === "error") setStampError(r.message);
               // A cancelled question (#1573) answers `idle`: nothing saved, the dialog stays open.

@@ -309,17 +309,17 @@ describe("an album in its own language (#1308, #1311)", () => {
     assert.deepEqual(heading!.gaps, []);
 
     // The Rename dialog writes the languages it carries and leaves the others.
-    await renameChecklist(userId, handNamedChecklistId, "Imperforate", {
+    await renameChecklist(userId, collectionId, handNamedChecklistId, "Imperforate", {
       de: { name: "Ungezähnt" },
     });
     const [row] = await getChecklistsForIssue(userId, collectionId, issue1939, false);
     assert.deepEqual(row.nameByLanguage, { pl: "Nieząbkowane", de: "Ungezähnt" });
 
     // A blank clears the language back to the default, and the flag returns.
-    await renameChecklist(userId, handNamedChecklistId, "Imperforate", { pl: { name: "" } });
+    await renameChecklist(userId, collectionId, handNamedChecklistId, "Imperforate", { pl: { name: "" } });
     heading = headingWith(await liveSheets(), "Imperforate");
     assert.equal(heading!.gaps[0]?.entityType, "checklist");
-    await renameChecklist(userId, handNamedChecklistId, "Imperforate", {
+    await renameChecklist(userId, collectionId, handNamedChecklistId, "Imperforate", {
       pl: { name: "Nieząbkowane" },
     });
   });

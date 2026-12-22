@@ -460,7 +460,7 @@ export function StampVariantsCard({
             startTransition(async () => {
               const { updateStampWithCatalogAction } = await import("@/app/actions/stamps");
               const result = await askUmbrella((answer) =>
-                updateStampWithCatalogAction(dialog.child.id, withUmbrellaAnswer(fd, answer))
+                updateStampWithCatalogAction(collectionId, dialog.child.id, withUmbrellaAnswer(fd, answer))
               );
               if (result.status === "success") onSaved();
               else if (result.status === "error") setError(result.message);

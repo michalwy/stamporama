@@ -42,10 +42,11 @@ export async function listTagsAction(collectionId: string): Promise<TagSummary[]
 }
 
 export async function getTagUsageAction(
+  collectionId: string,
   tagId: string
 ): Promise<{ issueCount: number; stampCount: number; copyCount: number; lotCount: number }> {
   const session = await getSession();
-  return getTagUsage(session.user.id, tagId);
+  return getTagUsage(session.user.id, collectionId, tagId);
 }
 
 function parseFields(formData: FormData): { name: string; color: TagColor | null } {
@@ -79,6 +80,7 @@ export async function createTagAction(
 }
 
 export async function updateTagAction(
+  collectionId: string,
   tagId: string,
   formData: FormData
 ): Promise<TagActionState> {
@@ -86,7 +88,7 @@ export async function updateTagAction(
   const { name, color } = parseFields(formData);
   if (!name) return { status: "error", message: "Name is required." };
   try {
-    await updateTag(session.user.id, tagId, { name, color });
+    await updateTag(session.user.id, collectionId, tagId, { name, color });
     return { status: "success" };
   } catch (err) {
     if (err instanceof TagNameTakenError) {
@@ -96,10 +98,13 @@ export async function updateTagAction(
   }
 }
 
-export async function deleteTagAction(tagId: string): Promise<TagActionState> {
+export async function deleteTagAction(
+  collectionId: string,
+  tagId: string
+): Promise<TagActionState> {
   const session = await getSession();
   try {
-    await deleteTag(session.user.id, tagId);
+    await deleteTag(session.user.id, collectionId, tagId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete tag. Please try again." };
@@ -109,7 +114,10 @@ export async function deleteTagAction(tagId: string): Promise<TagActionState> {
 /** The tags on one stamp, for the stamp dialog's tag field (#1192). There is no write here: a
  *  thing's tags are saved by the save action of the dialog they are typed into, together with the
  *  rest of its fields. */
-export async function getStampTagsAction(stampId: string): Promise<TagSummary[]> {
+export async function getStampTagsAction(
+  collectionId: string,
+  stampId: string
+): Promise<TagSummary[]> {
   const session = await getSession();
-  return getStampTags(session.user.id, stampId);
+  return getStampTags(session.user.id, collectionId, stampId);
 }

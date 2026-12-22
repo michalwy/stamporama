@@ -90,7 +90,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
       paperId: thinPaper,
       printingId: photogravure,
     });
-    assert.deepEqual(await getStampAttributeValues(userId, stampId), {
+    assert.deepEqual(await getStampAttributeValues(userId, collectionId, stampId), {
       denomination: "10 gr",
       perforation: "11½:12",
       colorId: carmine,
@@ -107,7 +107,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
 
   it("adds a stamp that states none — the normal case", async () => {
     const stampId = await addStamp("plain", {});
-    assert.deepEqual(await getStampAttributeValues(userId, stampId), {
+    assert.deepEqual(await getStampAttributeValues(userId, collectionId, stampId), {
       denomination: null,
       perforation: null,
       colorId: null,
@@ -138,7 +138,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
       perforation: "",
       colorId: green,
     });
-    assert.deepEqual(await getStampAttributeValues(userId, stampId), {
+    assert.deepEqual(await getStampAttributeValues(userId, collectionId, stampId), {
       denomination: "1 zł",
       perforation: null,
       colorId: green,
@@ -153,7 +153,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
 
     // No attribute keys at all — a caller whose form does not manage them.
     await updateStampWithCatalog(userId, stampId, { name: "editable", catalogNumbers: [] });
-    const after = await getStampAttributeValues(userId, stampId);
+    const after = await getStampAttributeValues(userId, collectionId, stampId);
     assert.equal(after.denomination, "1 zł");
     assert.equal(after.colorId, green);
     assert.equal(after.paperId, thinPaper);
@@ -165,20 +165,20 @@ describe("stamp attributes on stamps (#736, #737)", () => {
   // different string would read as an edit the collector did not make.
   it("writes a size, reads it back as typed, and clears it", async () => {
     const stampId = await addStamp("sized", { widthMm: 21.5, heightMm: 25 });
-    const stored = await getStampAttributeValues(userId, stampId);
+    const stored = await getStampAttributeValues(userId, collectionId, stampId);
     assert.equal(stored.widthMm, "21.5");
     assert.equal(stored.heightMm, "25");
 
     // A caller that does not manage the size leaves it alone; null clears it.
     await updateStampWithCatalog(userId, stampId, { name: "sized", catalogNumbers: [] });
-    assert.equal((await getStampAttributeValues(userId, stampId)).widthMm, "21.5");
+    assert.equal((await getStampAttributeValues(userId, collectionId, stampId)).widthMm, "21.5");
     await updateStampWithCatalog(userId, stampId, {
       name: "sized",
       catalogNumbers: [],
       widthMm: null,
       heightMm: null,
     });
-    const cleared = await getStampAttributeValues(userId, stampId);
+    const cleared = await getStampAttributeValues(userId, collectionId, stampId);
     assert.equal(cleared.widthMm, null);
     assert.equal(cleared.heightMm, null);
     await prisma.stamp.delete({ where: { id: stampId } });
@@ -196,7 +196,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
 
   it("is owner-scoped when reading one stamp's values", async () => {
     const stampId = await addStamp("scoped", {});
-    await assert.rejects(() => getStampAttributeValues(otherUserId, stampId));
+    await assert.rejects(() => getStampAttributeValues(otherUserId, collectionId, stampId));
     await prisma.stamp.delete({ where: { id: stampId } });
   });
 

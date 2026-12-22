@@ -341,6 +341,7 @@ export const holdingsActions: readonly ActionList[] = [
       createItemForOfferAction: ({ id }) => [id("collection"), form({ ...copy(id), inCollection: "", forSale: "true" })],
       getItemListItemsAction: ({ id }) => [id("collection"), [id("item")]],
       updateItemAction: ({ id }) => [
+        id("collection"),
         id("item"),
         form({ ...copy(id), photoPromotions: JSON.stringify([{ photoId: id("photo"), role: "front", title: null }]) }),
       ],
