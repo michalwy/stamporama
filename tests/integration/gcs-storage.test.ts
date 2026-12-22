@@ -1,6 +1,10 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import { GcsStorage } from "../../src/lib/storage/gcs";
 import { Bucket } from "../fixtures/outside/bucket";
@@ -41,5 +45,40 @@ describe("cloud storage", () => {
     assert.deepEqual(await storage.usage("nobody"), { bytes: 0, objects: 0 });
     await storage.deletePrefix("c");
     assert.deepEqual([...bucket.objects.keys()], ["cc/photo/full.webp"]);
+  });
+
+  it("lets the browser keep a file (#3582)", async () => {
+    await storage.put("c/a", Buffer.from("a"), "image/webp");
+    await storage.put("c/b", Readable.from([Buffer.from("b")]), "image/webp");
+    await storage.move("c/a", "c/c");
+    for (const key of ["c/b", "c/c"]) assert.equal(bucket.objects.get(key)!.cache, "private, max-age=86400", key);
+  });
+
+  it("signs the same address for a while, and each works as long as is configured (#3582)", async (t) => {
+    // An address is signed here, without asking anybody, with a key made for the purpose.
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const credentials = path.join(mkdtempSync(path.join(tmpdir(), "signing-")), "key.json");
+    const private_key = privateKey.export({ type: "pkcs8", format: "pem" });
+    writeFileSync(credentials, JSON.stringify({ type: "service_account", client_email: "nobody@example.com", private_key }));
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = credentials;
+    const signing = new GcsStorage();
+    const address = async (at: string) => {
+      t.mock.timers.setTime(Date.parse(at));
+      const resolved = await signing.resolveUrl("c/photo/full.webp");
+      assert.ok(resolved.kind === "redirect");
+      return resolved.url;
+    };
+    try {
+      t.mock.timers.enable({ apis: ["Date"] });
+      const first = await address("2026-12-22T08:00:00.000Z");
+      assert.equal(await address("2026-12-22T11:59:59.999Z"), first);
+      const next = await address("2026-12-22T12:00:00.000Z");
+      assert.notEqual(next, first);
+      assert.equal(new URL(first).searchParams.get("X-Goog-Date"), "20261222T080000Z");
+      assert.equal(new URL(first).searchParams.get("X-Goog-Expires"), String(4 * 60 * 60 + 300));
+    } finally {
+      Object.assign(process.env, bucket.env);
+      rmSync(path.dirname(credentials), { recursive: true });
+    }
   });
 });

@@ -16,6 +16,7 @@ import {
   type CompletedPart,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { CACHE_CONTROL, leastSeconds, signedPeriod } from "./signed-address";
 import type {
   ResolveResult,
   Storage,
@@ -32,10 +33,6 @@ import type {
 //
 // Compatible stores agree on the old, plain part of the protocol only, so this uses nothing else: no
 // ACL, tag, policy or version call, no checksum header beyond `Content-MD5`, one delete per object.
-
-const DEFAULT_SIGNED_URL_TTL_SECONDS = 300;
-/** The longest the protocol lets a signed URL work. */
-const MAX_SIGNED_URL_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 /** A stream is sent in parts of this size, so this times {@link PARTS_AT_ONCE} is what one upload holds
  * in memory. At least 5 MB, and all parts but the last alike: some stores insist on both. */
@@ -69,8 +66,7 @@ function keyPrefix(): string {
 }
 
 function signedUrlTtlSeconds(): number {
-  const seconds = Math.floor(Number(setting("SIGNED_URL_TTL_SECONDS")));
-  return seconds > 0 ? Math.min(seconds, MAX_SIGNED_URL_TTL_SECONDS) : DEFAULT_SIGNED_URL_TTL_SECONDS;
+  return leastSeconds(setting("SIGNED_URL_TTL_SECONDS"));
 }
 
 function md5(bytes: Buffer): string {
@@ -154,7 +150,13 @@ export class S3Storage implements Storage {
 
   private async putWhole(key: string, bytes: Buffer, mime: string): Promise<void> {
     await this.client().send(
-      new PutObjectCommand({ ...this.at(key), Body: bytes, ContentType: mime, ContentMD5: md5(bytes) })
+      new PutObjectCommand({
+        ...this.at(key),
+        Body: bytes,
+        ContentType: mime,
+        CacheControl: CACHE_CONTROL,
+        ContentMD5: md5(bytes),
+      })
     );
   }
 
@@ -184,6 +186,7 @@ export class S3Storage implements Storage {
           ...this.at(key),
           Body: counted,
           ContentType: mime,
+          CacheControl: CACHE_CONTROL,
           ContentLength: known.sizeBytes,
           ContentMD5: Buffer.from(known.md5, "hex").toString("base64"),
         }),
@@ -206,7 +209,9 @@ export class S3Storage implements Storage {
   ): Promise<void> {
     const at = this.at(key);
     const client = this.client();
-    const { UploadId } = await client.send(new CreateMultipartUploadCommand({ ...at, ContentType: mime }));
+    const { UploadId } = await client.send(
+      new CreateMultipartUploadCommand({ ...at, ContentType: mime, CacheControl: CACHE_CONTROL })
+    );
     const parts: CompletedPart[] = [];
     const sending = new Set<Promise<void>>();
     const send = async (bytes: Buffer) => {
@@ -333,8 +338,10 @@ export class S3Storage implements Storage {
   }
 
   async resolveUrl(key: string): Promise<ResolveResult> {
+    const { from, seconds } = signedPeriod(signedUrlTtlSeconds());
     const url = await getSignedUrl(this.client(), new GetObjectCommand(this.at(key)), {
-      expiresIn: signedUrlTtlSeconds(),
+      signingDate: from,
+      expiresIn: seconds,
     });
     return { kind: "redirect", url };
   }

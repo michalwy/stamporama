@@ -15,7 +15,7 @@ const OBJECTS = `/storage/v1/b/${BUCKET}/o`;
  * share one bucket through the real client library.
  */
 export class Bucket {
-  readonly objects = new Map<string, { bytes: Buffer; type: string }>();
+  readonly objects = new Map<string, { bytes: Buffer; type: string; cache?: string }>();
   /** Every name that was ever stored, those deleted since among them. */
   readonly written: string[] = [];
   /** Until this ends, nobody gets the bytes of an object whose name begins with `prefix`. */
@@ -86,9 +86,9 @@ export class Bucket {
       return json(200, { access_token: "token", issued_token_type, token_type, expires_in: 3600 });
     }
     if (request.method === "POST" && url.pathname === `/upload${OBJECTS}`) {
-      const { name, type, bytes } = readUpload(request, body);
+      const { name, type, cache, bytes } = readUpload(request, body);
       const stored = name ?? url.searchParams.get("name")!;
-      this.objects.set(stored, { bytes, type });
+      this.objects.set(stored, { bytes, type, cache });
       this.written.push(stored);
       return json(200, about(stored));
     }
@@ -129,12 +129,12 @@ function checksum(bytes: Buffer): string {
 }
 
 /** The two parts of a `multipart/related` upload: what is said of the object, and its bytes. */
-function readUpload(request: IncomingMessage, body: Buffer): { name?: string; type: string; bytes: Buffer } {
+function readUpload(request: IncomingMessage, body: Buffer): { name?: string; type: string; cache?: string; bytes: Buffer } {
   const boundary = /boundary="?([^";]+)/.exec(request.headers["content-type"] ?? "")![1];
   const metadata = body.subarray(body.indexOf("{"), body.indexOf(`\r\n--${boundary}`));
   const second = body.indexOf(`--${boundary}`, body.indexOf(`--${boundary}`) + 1);
   const start = body.indexOf("\r\n\r\n", second) + 4;
   const end = body.lastIndexOf(`\r\n--${boundary}--`);
-  const { name, contentType } = JSON.parse(metadata.toString());
-  return { name, type: contentType ?? "application/octet-stream", bytes: body.subarray(start, end) };
+  const { name, contentType, cacheControl } = JSON.parse(metadata.toString());
+  return { name, type: contentType ?? "application/octet-stream", cache: cacheControl, bytes: body.subarray(start, end) };
 }
