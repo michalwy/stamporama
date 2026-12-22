@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { COUNTED_COPY_WHERE } from "./checklist-completeness";
 import { loadChecklistVariantRollup, rollUpStampIds } from "./checklist-variant-rollup";
@@ -33,7 +34,7 @@ export interface ChecklistGap {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -56,7 +57,18 @@ export async function getIssueChecklistGaps(
   includeSpecialised: boolean
 ): Promise<ChecklistGap[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const checklists = await prisma.checklist.findMany({
+  return collectionDb(collectionId).$transaction((tx) =>
+    checklistGapsIn(tx, collectionId, issueId, includeSpecialised)
+  );
+}
+
+async function checklistGapsIn(
+  tx: DbTransaction,
+  collectionId: string,
+  issueId: string,
+  includeSpecialised: boolean
+): Promise<ChecklistGap[]> {
+  const checklists = await tx.checklist.findMany({
     where: { collectionId, issueId, ...shownChecklistWhere(includeSpecialised) },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -72,11 +84,11 @@ export async function getIssueChecklistGaps(
   });
 
   const stampIds = [...new Set(checklists.flatMap((c) => c.stamps.map((s) => s.stampId)))];
-  const rollup = await loadChecklistVariantRollup(collectionId, stampIds);
+  const rollup = await loadChecklistVariantRollup(collectionId, stampIds, tx);
   const held =
     rollup.countingStampIds.length === 0
       ? []
-      : await prisma.item.findMany({
+      : await tx.item.findMany({
           where: {
             collectionId,
             stampId: { in: rollup.countingStampIds },

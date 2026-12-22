@@ -524,7 +524,7 @@ export function StampPickerBrowser({
   function handleEditStamp(stampId: string, fd: FormData) {
     startTransition(async () => {
       const result = await askUmbrella((answer) =>
-        updateStampWithCatalogAction(stampId, withUmbrellaAnswer(fd, answer))
+        updateStampWithCatalogAction(collectionId, stampId, withUmbrellaAnswer(fd, answer))
       );
       if (result.status === "success") afterEdit();
       else if (result.status === "error") setCreateError(result.message);

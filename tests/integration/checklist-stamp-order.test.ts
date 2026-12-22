@@ -132,20 +132,20 @@ describe("checklist stamp order (#764)", () => {
   });
 
   it("renumbers the whole list densely on a reorder", async () => {
-    await reorderChecklistStamps(userId, checklistId, [c, a, b]);
+    await reorderChecklistStamps(userId, collectionId, checklistId, [c, a, b]);
     assert.deepEqual(await order(), [c, a, b]);
     assert.deepEqual(await sortOrders(), [0, 1, 2]);
   });
 
   it("keeps a member the client left out, after the ones it named", async () => {
     // A stale list must be able to move what it names without dropping what it never saw.
-    await reorderChecklistStamps(userId, checklistId, [b]);
+    await reorderChecklistStamps(userId, collectionId, checklistId, [b]);
     assert.deepEqual(await order(), [b, c, a]);
     assert.deepEqual(await sortOrders(), [0, 1, 2]);
   });
 
   it("ignores an id that is not on the checklist", async () => {
-    await reorderChecklistStamps(userId, checklistId, [d, a, c, b]);
+    await reorderChecklistStamps(userId, collectionId, checklistId, [d, a, c, b]);
     // `d` is not a member, so the order it asked for is read off the three that are.
     assert.deepEqual(await order(), [a, c, b]);
   });
@@ -153,13 +153,13 @@ describe("checklist stamp order (#764)", () => {
   it("leaves the surviving stamps' places alone when the membership is replaced", async () => {
     // The picker hands over the ticked boxes of the whole tree, in tree order — which is not this
     // checklist's order, and must not become it.
-    await setChecklistStamps(userId, checklistId, [a, b, c, d]);
+    await setChecklistStamps(userId, collectionId, checklistId, [a, b, c, d]);
     assert.deepEqual(await order(), [a, c, b, d]);
     assert.deepEqual(await sortOrders(), [0, 1, 2, 3]);
   });
 
   it("closes the gap a removed stamp leaves", async () => {
-    await setChecklistStamps(userId, checklistId, [a, b, d]);
+    await setChecklistStamps(userId, collectionId, checklistId, [a, b, d]);
     assert.deepEqual(await order(), [a, b, d]);
     assert.deepEqual(await sortOrders(), [0, 1, 2]);
   });

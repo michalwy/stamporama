@@ -249,13 +249,13 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
     it("re-derives the tree count when the catalogue stops treating the children as variants", async () => {
       const copy = await copyOn("123");
       await setCopyStamp(userId, copy, [s["123aI"], s["123bI"]]);
-      await setSubtypeActsAsVariant(userId, variantSubtypeId, false);
+      await setSubtypeActsAsVariant(userId, collectionId, variantSubtypeId, false);
       try {
         const split = await shape(copy);
         assert.equal(split.trees, 2, "with no variant edges every candidate is its own tree");
         assert.notEqual(split.stampId, s["123"]);
       } finally {
-        await setSubtypeActsAsVariant(userId, variantSubtypeId, true);
+        await setSubtypeActsAsVariant(userId, collectionId, variantSubtypeId, true);
       }
       assert.deepEqual(await shape(copy), {
         stampId: s["123"],

@@ -53,6 +53,7 @@ export async function createCatalogVendorAction(
 }
 
 export async function updateCatalogVendorAction(
+  collectionId: string,
   vendorId: string,
   formData: FormData
 ): Promise<CatalogActionState> {
@@ -64,7 +65,7 @@ export async function updateCatalogVendorAction(
   const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
   if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
   try {
-    await updateCatalogVendor(session.user.id, vendorId, { name, abbreviation, manualFactor });
+    await updateCatalogVendor(session.user.id, collectionId, vendorId, { name, abbreviation, manualFactor });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update vendor. Please try again." };
@@ -72,11 +73,12 @@ export async function updateCatalogVendorAction(
 }
 
 export async function deleteCatalogVendorAction(
+  collectionId: string,
   vendorId: string
 ): Promise<CatalogActionState> {
   const session = await getSession();
   try {
-    await deleteCatalogVendor(session.user.id, vendorId);
+    await deleteCatalogVendor(session.user.id, collectionId, vendorId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete vendor. Please try again." };
@@ -84,6 +86,7 @@ export async function deleteCatalogVendorAction(
 }
 
 export async function createCatalogNameAction(
+  collectionId: string,
   vendorId: string,
   formData: FormData
 ): Promise<CatalogActionState> {
@@ -95,7 +98,7 @@ export async function createCatalogNameAction(
   const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
   if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
   try {
-    await createCatalogName(session.user.id, vendorId, { name, currency, manualFactor });
+    await createCatalogName(session.user.id, collectionId, vendorId, { name, currency, manualFactor });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create catalog name. Please try again." };
@@ -103,6 +106,7 @@ export async function createCatalogNameAction(
 }
 
 export async function updateCatalogNameAction(
+  collectionId: string,
   nameId: string,
   formData: FormData
 ): Promise<CatalogActionState> {
@@ -114,7 +118,7 @@ export async function updateCatalogNameAction(
   const manualFactor = parseCatalogueFactor((formData.get("manualFactor") as string | null) ?? "");
   if (manualFactor === "invalid") return { status: "error", message: MANUAL_FACTOR_ERROR };
   try {
-    await updateCatalogName(session.user.id, nameId, { name, currency, manualFactor });
+    await updateCatalogName(session.user.id, collectionId, nameId, { name, currency, manualFactor });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update catalog name. Please try again." };
@@ -122,11 +126,12 @@ export async function updateCatalogNameAction(
 }
 
 export async function deleteCatalogNameAction(
+  collectionId: string,
   nameId: string
 ): Promise<CatalogActionState> {
   const session = await getSession();
   try {
-    await deleteCatalogName(session.user.id, nameId);
+    await deleteCatalogName(session.user.id, collectionId, nameId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete catalog name. Please try again." };
@@ -134,6 +139,7 @@ export async function deleteCatalogNameAction(
 }
 
 export async function createCatalogEditionAction(
+  collectionId: string,
   catalogNameId: string,
   formData: FormData
 ): Promise<CatalogActionState> {
@@ -144,7 +150,7 @@ export async function createCatalogEditionAction(
     return { status: "error", message: "A valid year is required." };
   }
   try {
-    await createCatalogEdition(session.user.id, catalogNameId, { year });
+    await createCatalogEdition(session.user.id, collectionId, catalogNameId, { year });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create edition. Please try again." };
@@ -152,6 +158,7 @@ export async function createCatalogEditionAction(
 }
 
 export async function updateCatalogEditionAction(
+  collectionId: string,
   editionId: string,
   formData: FormData
 ): Promise<CatalogActionState> {
@@ -162,7 +169,7 @@ export async function updateCatalogEditionAction(
     return { status: "error", message: "A valid year is required." };
   }
   try {
-    await updateCatalogEdition(session.user.id, editionId, { year });
+    await updateCatalogEdition(session.user.id, collectionId, editionId, { year });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update edition. Please try again." };
@@ -170,11 +177,12 @@ export async function updateCatalogEditionAction(
 }
 
 export async function deleteCatalogEditionAction(
+  collectionId: string,
   editionId: string
 ): Promise<CatalogActionState> {
   const session = await getSession();
   try {
-    await deleteCatalogEdition(session.user.id, editionId);
+    await deleteCatalogEdition(session.user.id, collectionId, editionId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete edition. Please try again." };

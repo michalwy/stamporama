@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
 import { MAX_SIZE_MM, MIN_SIZE_MM, roundSizeMm } from "./stamp-size";
 
@@ -121,7 +121,7 @@ function normalizePair(input: StampSizePresetPair, ofPreset = true): StampSizePr
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -130,13 +130,19 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolvePresetCollection(presetId: string): Promise<string> {
-  const preset = await prisma.stampSizePreset.findUnique({
-    where: { id: presetId },
-    select: { collectionId: true },
+/** One preset of the caller's own collection; any other is not found. */
+async function ownPreset(
+  ownerId: string,
+  collectionId: string,
+  presetId: string
+): Promise<StampSizePresetData> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const preset = await collectionDb(collectionId).stampSizePreset.findFirst({
+    where: { id: presetId, collectionId },
+    select: PRESET_SELECT,
   });
   if (!preset) throw new Error("Stamp size preset not found.");
-  return preset.collectionId;
+  return presetData(preset);
 }
 
 const PRESET_SELECT = {
@@ -175,7 +181,7 @@ export async function getStampSizePresets(
   collectionId: string
 ): Promise<StampSizePresetData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.stampSizePreset.findMany({
+  const rows = await collectionDb(collectionId).stampSizePreset.findMany({
     where: { collectionId },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: PRESET_SELECT,
@@ -205,22 +211,24 @@ export async function createStampSizePreset(
 ): Promise<StampSizePresetData> {
   await assertCollectionOwner(ownerId, collectionId);
   const pair = normalizePair(input);
-  const last = await prisma.stampSizePreset.findFirst({
-    where: { collectionId },
-    orderBy: { sortOrder: "desc" },
-    select: { sortOrder: true },
-  });
   try {
-    const row = await prisma.stampSizePreset.create({
-      data: {
-        collectionId,
-        ...pair,
-        name: input.name?.trim() || null,
-        sortOrder: last ? last.sortOrder + 1 : 0,
-      },
-      select: PRESET_SELECT,
+    return await collectionDb(collectionId).$transaction(async (tx) => {
+      const last = await tx.stampSizePreset.findFirst({
+        where: { collectionId },
+        orderBy: { sortOrder: "desc" },
+        select: { sortOrder: true },
+      });
+      const row = await tx.stampSizePreset.create({
+        data: {
+          collectionId,
+          ...pair,
+          name: input.name?.trim() || null,
+          sortOrder: last ? last.sortOrder + 1 : 0,
+        },
+        select: PRESET_SELECT,
+      });
+      return presetData(row);
     });
-    return presetData(row);
   } catch (err) {
     rethrowPairClash(err, pair);
   }
@@ -256,14 +264,14 @@ export async function createStampSizePreset(
  */
 export async function updateStampSizePreset(
   ownerId: string,
+  collectionId: string,
   presetId: string,
   input: StampSizePresetInput
 ): Promise<void> {
-  const collectionId = await resolvePresetCollection(presetId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await ownPreset(ownerId, collectionId, presetId);
   const pair = normalizePair(input);
   try {
-    await prisma.stampSizePreset.update({
+    await collectionDb(collectionId).stampSizePreset.update({
       where: { id: presetId },
       data: { ...pair, name: input.name?.trim() || null },
     });
@@ -275,10 +283,13 @@ export async function updateStampSizePreset(
 /** Deletes a preset. **Nothing points at one** — applying copies the pair onto the stamp — so there
  *  is no in-use check to make and nothing to warn about: the stamps it sized keep the figures they
  *  hold, which is the whole of decision 1. */
-export async function deleteStampSizePreset(ownerId: string, presetId: string): Promise<void> {
-  const collectionId = await resolvePresetCollection(presetId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.stampSizePreset.delete({ where: { id: presetId } });
+export async function deleteStampSizePreset(
+  ownerId: string,
+  collectionId: string,
+  presetId: string
+): Promise<void> {
+  await ownPreset(ownerId, collectionId, presetId);
+  await collectionDb(collectionId).stampSizePreset.delete({ where: { id: presetId } });
 }
 
 /** Persists a new order. `orderedIds` must be exactly the collection's presets; `sortOrder` is
@@ -289,7 +300,7 @@ export async function reorderStampSizePresets(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.stampSizePreset.findMany({
+  const existing = await collectionDb(collectionId).stampSizePreset.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -297,11 +308,11 @@ export async function reorderStampSizePresets(
   if (orderedIds.length !== existingIds.size || !orderedIds.every((id) => existingIds.has(id))) {
     throw new Error("Reorder list does not match the collection's stamp size presets.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.stampSizePreset.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.stampSizePreset.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }
 
 /**
@@ -324,13 +335,11 @@ export async function getStampSizePresetPair(
   collectionId: string,
   presetId: string
 ): Promise<StampSizePresetPair> {
-  const preset = await prisma.stampSizePreset.findUnique({
-    where: { id: presetId },
-    select: { ...PRESET_SELECT, collectionId: true },
+  const preset = await collectionDb(collectionId).stampSizePreset.findFirst({
+    where: { id: presetId, collectionId },
+    select: PRESET_SELECT,
   });
-  if (!preset || preset.collectionId !== collectionId) {
-    throw new Error("Stamp size preset not found.");
-  }
+  if (!preset) throw new Error("Stamp size preset not found.");
   const { widthMm, heightMm } = presetData(preset);
   return { widthMm, heightMm };
 }
@@ -348,6 +357,7 @@ export type StampSizePresetSubject =
 
 /** What an apply does with its pair, whichever way the pair was named. */
 interface ApplyStampSizeOptions {
+  collectionId: string;
   subject: StampSizePresetSubject;
   /** Whether stamps that already state a figure are written over. **Defaults to false**, and the
    *  dialog's checkbox is unchecked (ADR-0048 §6). */
@@ -361,9 +371,7 @@ export interface ApplyStampSizePresetInput extends ApplyStampSizeOptions {
 }
 
 /** A width × height typed into the apply dialog rather than chosen as a preset (#1291). */
-export interface ApplyStampSizeInput extends ApplyStampSizeOptions, StampSizePresetPair {
-  collectionId: string;
-}
+export interface ApplyStampSizeInput extends ApplyStampSizeOptions, StampSizePresetPair {}
 
 /**
  * What the apply did, or would do. The counts are what the dialog states before anything is written
@@ -397,27 +405,26 @@ async function resolveSubjectRoots(
   collectionId: string,
   subject: StampSizePresetSubject
 ): Promise<string[]> {
+  const db = collectionDb(collectionId);
   if (subject.kind === "issue") {
-    const issue = await prisma.issue.findUnique({
-      where: { id: subject.issueId },
-      select: { collectionId: true },
+    const issue = await db.issue.findFirst({
+      where: { id: subject.issueId, collectionId },
+      select: { id: true },
     });
-    if (!issue || issue.collectionId !== collectionId) throw new Error("Issue not found.");
-    const members = await prisma.issueMember.findMany({
+    if (!issue) throw new Error("Issue not found.");
+    const members = await db.issueMember.findMany({
       where: { issueId: subject.issueId },
       select: { stampId: true },
     });
     return members.map((m) => m.stampId);
   }
   if (subject.kind === "checklist") {
-    const checklist = await prisma.checklist.findUnique({
-      where: { id: subject.checklistId },
-      select: { collectionId: true },
+    const checklist = await db.checklist.findFirst({
+      where: { id: subject.checklistId, collectionId },
+      select: { id: true },
     });
-    if (!checklist || checklist.collectionId !== collectionId) {
-      throw new Error("Checklist not found.");
-    }
-    const entries = await prisma.checklistStamp.findMany({
+    if (!checklist) throw new Error("Checklist not found.");
+    const entries = await db.checklistStamp.findMany({
       where: { checklistId: subject.checklistId },
       select: { stampId: true },
     });
@@ -425,7 +432,7 @@ async function resolveSubjectRoots(
   }
   const wanted = [...new Set(subject.stampIds)];
   if (wanted.length === 0) return [];
-  const found = await prisma.stamp.findMany({
+  const found = await db.stamp.findMany({
     where: { id: { in: wanted }, collectionId },
     select: { id: true },
   });
@@ -497,15 +504,8 @@ export async function applyStampSizePreset(
   ownerId: string,
   input: ApplyStampSizePresetInput
 ): Promise<StampSizePresetApplyResult> {
-  const collectionId = await resolvePresetCollection(input.presetId);
-  await assertCollectionOwner(ownerId, collectionId);
-
-  const preset = await prisma.stampSizePreset.findUniqueOrThrow({
-    where: { id: input.presetId },
-    select: PRESET_SELECT,
-  });
-  const { widthMm, heightMm } = presetData(preset);
-  return applyPairToSubject(collectionId, { widthMm, heightMm }, input);
+  const { widthMm, heightMm } = await ownPreset(ownerId, input.collectionId, input.presetId);
+  return applyPairToSubject(input.collectionId, { widthMm, heightMm }, input);
 }
 
 /**
@@ -549,7 +549,7 @@ async function applyPairToSubject(
   };
   if (stampIds.length === 0) return empty;
 
-  const rows = await prisma.stamp.findMany({
+  const rows = await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: stampIds }, collectionId },
     select: { id: true, widthMm: true, heightMm: true },
   });
@@ -581,7 +581,7 @@ async function applyPairToSubject(
 
   // Scoped by `collectionId` as well as by id: the ids came from this collection's own reads, and
   // repeating the tenancy bound on the write is what keeps that true of the write itself.
-  const { count } = await prisma.stamp.updateMany({
+  const { count } = await collectionDb(collectionId).stamp.updateMany({
     where: { id: { in: targets }, collectionId },
     // A preset's figure was measured with no scanner, so whatever profile an earlier measurement
     // recorded goes with the size it described (#1443).

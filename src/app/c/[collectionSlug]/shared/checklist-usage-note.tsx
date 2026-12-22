@@ -12,9 +12,11 @@ import { useQuery } from "@tanstack/react-query";
  * uses it: the sentence above it is then the whole story.
  */
 export function ChecklistUsageNote({
+  collectionId,
   checklistId,
   usage,
 }: {
+  collectionId: string;
   checklistId: string;
   usage?: { albums: readonly { id: string; name: string }[] };
 }) {
@@ -25,7 +27,7 @@ export function ChecklistUsageNote({
     gcTime: 0,
     queryFn: async () => {
       const { getChecklistUsageAction } = await import("@/app/actions/checklists");
-      return getChecklistUsageAction(checklistId);
+      return getChecklistUsageAction(collectionId, checklistId);
     },
   });
   const albums = (usage ?? data)?.albums ?? [];

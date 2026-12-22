@@ -125,7 +125,7 @@ export function StampSizePresetsPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateStampSizePresetAction(current.id, fd)
+                  ? updateStampSizePresetAction(collectionId, current.id, fd)
                   : createStampSizePresetAction(collectionId, fd)
               }
               onSaved={() => {
@@ -146,7 +146,7 @@ export function StampSizePresetsPanel({
                           removing it from this list, and nothing else.
                         </>
                       ),
-                      run: () => deleteStampSizePresetAction(current.id),
+                      run: () => deleteStampSizePresetAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

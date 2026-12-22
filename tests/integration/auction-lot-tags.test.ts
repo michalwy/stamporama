@@ -126,7 +126,7 @@ describe("tags on auction lots (#1625)", () => {
   });
 
   it("puts tags on one lot from its dialog, creating a typed name, and replaces the set on the next write", async () => {
-    await setAuctionLotTagEntries(userId, lot.A, [
+    await setAuctionLotTagEntries(userId, collectionId, lot.A, [
       { id: tag.agent, name: "agent-found", color: null },
       { id: null, name: "rare", color: "teal" },
     ]);
@@ -134,12 +134,12 @@ describe("tags on auction lots (#1625)", () => {
     // The typed name became a tag in the dictionary, born with the lot that carries it.
     assert.ok((await getTags(userId, collectionId)).some((t) => t.name === "rare"));
 
-    await setAuctionLotTags(userId, lot.A, [tag.danzig]);
+    await setAuctionLotTags(userId, collectionId, lot.A, [tag.danzig]);
     assert.deepEqual(await tagsOn(lot.A), ["for the Danzig album"], "the set was appended to");
   });
 
   it("carries a lot's tags on the rows of the lots list and of its sale's screen", async () => {
-    await setAuctionLotTags(userId, lot.A, [tag.gum, tag.danzig]);
+    await setAuctionLotTags(userId, collectionId, lot.A, [tag.gum, tag.danzig]);
     const listed = (await listAuctionLots(userId, collectionId)).items.find((l) => l.id === lot.A);
     assert.deepEqual(
       listed?.tags.map((t) => t.name),
@@ -155,9 +155,9 @@ describe("tags on auction lots (#1625)", () => {
   });
 
   it("adds a tag across ticked lots without disturbing what each already carries", async () => {
-    await setAuctionLotTags(userId, lot.A, [tag.danzig]);
-    await setAuctionLotTags(userId, lot.B, [tag.gum]);
-    await setAuctionLotTags(userId, lot.C, []);
+    await setAuctionLotTags(userId, collectionId, lot.A, [tag.danzig]);
+    await setAuctionLotTags(userId, collectionId, lot.B, [tag.gum]);
+    await setAuctionLotTags(userId, collectionId, lot.C, []);
     const reached = await applyAuctionLotTagChanges(userId, collectionId, [lot.A, lot.B], {
       addTagIds: [tag.agent],
     });
@@ -168,8 +168,8 @@ describe("tags on auction lots (#1625)", () => {
   });
 
   it("removes a named tag and adds another in one pass, leaving every unnamed one where it is", async () => {
-    await setAuctionLotTags(userId, lot.A, [tag.danzig, tag.agent]);
-    await setAuctionLotTags(userId, lot.B, [tag.gum]);
+    await setAuctionLotTags(userId, collectionId, lot.A, [tag.danzig, tag.agent]);
+    await setAuctionLotTags(userId, collectionId, lot.B, [tag.gum]);
     await applyAuctionLotTagChanges(userId, collectionId, [lot.A, lot.B], {
       addTagIds: [tag.gum],
       removeTagIds: [tag.agent],
@@ -187,22 +187,22 @@ describe("tags on auction lots (#1625)", () => {
     assert.equal(reached, 1, "a lot from another collection was counted");
     assert.deepEqual(await tagsOn(lot.C), ["for the Danzig album"]);
     assert.deepEqual(await tagsOn(otherLotId), []);
-    await assert.rejects(() => setAuctionLotTags(userId, otherLotId, [tag.danzig]));
+    await assert.rejects(() => setAuctionLotTags(userId, collectionId, otherLotId, [tag.danzig]));
     await assert.rejects(() =>
       applyAuctionLotTagChanges(otherUserId, collectionId, [lot.A], { addTagIds: [tag.danzig] })
     );
   });
 
   it("writes nothing when the pass names no tag at all", async () => {
-    await setAuctionLotTags(userId, lot.A, [tag.danzig]);
+    await setAuctionLotTags(userId, collectionId, lot.A, [tag.danzig]);
     assert.equal(await applyAuctionLotTagChanges(userId, collectionId, [lot.A], {}), 0);
     assert.deepEqual(await tagsOn(lot.A), ["for the Danzig album"]);
   });
 
   it("narrows the lots list by tag, any or all, and the facet counts with it", async () => {
-    await setAuctionLotTags(userId, lot.A, [tag.danzig, tag.agent]);
-    await setAuctionLotTags(userId, lot.B, [tag.agent]);
-    await setAuctionLotTags(userId, lot.C, []);
+    await setAuctionLotTags(userId, collectionId, lot.A, [tag.danzig, tag.agent]);
+    await setAuctionLotTags(userId, collectionId, lot.B, [tag.agent]);
+    await setAuctionLotTags(userId, collectionId, lot.C, []);
 
     assert.deepEqual(await listedIds({ tagIds: [tag.danzig, tag.agent] }), [lot.A, lot.B].sort());
     assert.deepEqual(await listedIds({ tagIds: [tag.danzig, tag.agent], tagMode: "all" }), [lot.A]);
@@ -223,15 +223,15 @@ describe("tags on auction lots (#1625)", () => {
   });
 
   it("counts lots in what a tag is on, and deleting the tag takes it off them", async () => {
-    await setAuctionLotTags(userId, lot.A, [tag.gum]);
-    await setAuctionLotTags(userId, lot.B, [tag.gum]);
-    const usage = await getTagUsage(userId, tag.gum);
+    await setAuctionLotTags(userId, collectionId, lot.A, [tag.gum]);
+    await setAuctionLotTags(userId, collectionId, lot.B, [tag.gum]);
+    const usage = await getTagUsage(userId, collectionId, tag.gum);
     assert.equal(usage.lotCount, 2);
     assert.equal(
       (await getTags(userId, collectionId)).find((t) => t.id === tag.gum)?.lotCount,
       2
     );
-    await deleteTag(userId, tag.gum);
+    await deleteTag(userId, collectionId, tag.gum);
     assert.deepEqual(await tagsOn(lot.A), []);
     assert.equal(await prisma.auctionLot.count({ where: { id: lot.A } }), 1, "the lot went with it");
   });
@@ -247,7 +247,7 @@ describe("tags on auction lots (#1625)", () => {
         },
       })
     ).id;
-    await setAuctionLotTags(userId, doomed, [tag.danzig]);
+    await setAuctionLotTags(userId, collectionId, doomed, [tag.danzig]);
     await prisma.auctionLot.delete({ where: { id: doomed } });
     assert.equal(await prisma.auctionLotTag.count({ where: { auctionLotId: doomed } }), 0);
     assert.equal(await prisma.tag.count({ where: { id: tag.danzig } }), 1, "the tag went with the lot");

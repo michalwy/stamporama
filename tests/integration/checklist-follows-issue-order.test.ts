@@ -110,22 +110,22 @@ describe("an issue's checklist follows the issue's stamp order (#2208)", () => {
     assert.equal(await follows(following), true);
     const spanning = await createChecklist(userId, collectionId, { issueId: null, name: "Thematic" });
     assert.equal(await follows(spanning), false);
-    await assert.rejects(followIssueOrder(userId, spanning), /no issue order to follow/);
+    await assert.rejects(followIssueOrder(userId, collectionId, spanning), /no issue order to follow/);
   });
 
   it("reads ticked stamps in the issue's order, not the order ticked", async () => {
-    await setChecklistStamps(userId, following, [c, b2, a]);
+    await setChecklistStamps(userId, collectionId, following, [c, b2, a]);
     assert.deepEqual(await order(following), [a, b2, c]);
   });
 
   it("puts a stamp ticked later at its place in the issue's order", async () => {
-    await setChecklistStamps(userId, following, [a, b2, c, b]);
+    await setChecklistStamps(userId, collectionId, following, [a, b2, c, b]);
     assert.deepEqual(await order(following), [a, b, b2, c]);
   });
 
   it("gives a checklist an order of its own when its stamps are set in an order", async () => {
-    await setChecklistStamps(userId, own, [a, b, c]);
-    await reorderChecklistStamps(userId, own, [c, a, b]);
+    await setChecklistStamps(userId, collectionId, own, [a, b, c]);
+    await reorderChecklistStamps(userId, collectionId, own, [c, a, b]);
     assert.equal(await follows(own), false);
     assert.deepEqual(await order(own), [c, a, b]);
   });
@@ -139,7 +139,7 @@ describe("an issue's checklist follows the issue's stamp order (#2208)", () => {
   });
 
   it("appends a stamp ticked on a checklist with its own order", async () => {
-    await setChecklistStamps(userId, own, [c, a, b, b1]);
+    await setChecklistStamps(userId, collectionId, own, [c, a, b, b1]);
     assert.deepEqual(await order(own), [c, a, b, b1]);
   });
 
@@ -147,8 +147,8 @@ describe("an issue's checklist follows the issue's stamp order (#2208)", () => {
     // The issue reads c, b, b2, b1, a.
     await setStampChecklistsForIssue(userId, collectionId, issueId, b1, [following], true);
     assert.deepEqual(await order(following), [c, b, b2, b1, a]);
-    await setChecklistStamps(userId, following, [c, b, a]);
-    assert.equal(await addStampsToIssueChecklist(userId, following, [b1]), 1);
+    await setChecklistStamps(userId, collectionId, following, [c, b, a]);
+    assert.equal(await addStampsToIssueChecklist(userId, collectionId, following, [b1]), 1);
     assert.deepEqual(await order(following), [c, b, b1, a]);
   });
 
@@ -160,7 +160,7 @@ describe("an issue's checklist follows the issue's stamp order (#2208)", () => {
 
   it("puts a checklist with its own order back to following the issue", async () => {
     // `b1` left it when its form put it on the following checklist alone.
-    await followIssueOrder(userId, own);
+    await followIssueOrder(userId, collectionId, own);
     assert.equal(await follows(own), true);
     assert.deepEqual(await order(own), [c, b, a]);
     const stored = await prisma.checklistStamp.findMany({

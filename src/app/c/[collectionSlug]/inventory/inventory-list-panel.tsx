@@ -2398,7 +2398,7 @@ export function InventoryListPanel({
                 const { updateItemAction } = await import("@/app/actions/items");
                 const itemId = dialog.item.id;
                 const itemNo = dialog.item.itemNo;
-                const result = await updateItemAction(itemId, fd);
+                const result = await updateItemAction(collectionId, itemId, fd);
                 if (result.status === "success") {
                   handleSuccess();
                   toast({
@@ -2439,7 +2439,7 @@ export function InventoryListPanel({
             startTransition(async () => {
               const { updateStampWithCatalogAction } = await import("@/app/actions/stamps");
               const result = await askUmbrella((answer) =>
-                updateStampWithCatalogAction(stampId, withUmbrellaAnswer(fd, answer))
+                updateStampWithCatalogAction(collectionId, stampId, withUmbrellaAnswer(fd, answer))
               );
               if (result.status === "success") handleSuccess();
               else if (result.status === "error") setActionError(result.message);

@@ -60,6 +60,7 @@ export async function createFaultAction(
 }
 
 export async function updateFaultAction(
+  collectionId: string,
   faultId: string,
   formData: FormData
 ): Promise<FaultActionState> {
@@ -67,7 +68,7 @@ export async function updateFaultAction(
   const name = nameOf(formData);
   if (!name) return { status: "error", message: "Name is required." };
   try {
-    await updateFault(session.user.id, faultId, {
+    await updateFault(session.user.id, collectionId, faultId, {
       name,
       translations: parseTranslationValues(formData, FAULT_TRANSLATION_FIELDS),
     });
@@ -80,10 +81,13 @@ export async function updateFaultAction(
   }
 }
 
-export async function deleteFaultAction(faultId: string): Promise<FaultActionState> {
+export async function deleteFaultAction(
+  collectionId: string,
+  faultId: string
+): Promise<FaultActionState> {
   const session = await getSession();
   try {
-    await deleteFault(session.user.id, faultId);
+    await deleteFault(session.user.id, collectionId, faultId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof FaultInUseError) {

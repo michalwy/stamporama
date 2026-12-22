@@ -70,7 +70,7 @@ export function SubtypesPanel({
   function makeDefault(id: string) {
     setDefaultError(null);
     startDefault(async () => {
-      const result = await setDefaultSubtypeAction(id);
+      const result = await setDefaultSubtypeAction(collectionId, id);
       if (result.status === "success") refresh();
       else if (result.status === "error") setDefaultError(result.message);
     });
@@ -124,14 +124,14 @@ export function SubtypesPanel({
               isNew={!current}
               onSave={async (fd) => {
                 if (!current) return createStampSubtypeAction(collectionId, fd);
-                const result = await updateStampSubtypeAction(current.id, fd);
+                const result = await updateStampSubtypeAction(collectionId, current.id, fd);
                 if (result.status !== "success") return result;
                 // The switch has an action of its own (it was a toggle on the row); the pane saves
                 // it with everything else, and only when it changed.
                 const actsAsVariant = fd.get("actsAsVariant") === "on";
                 return actsAsVariant === current.actsAsVariant
                   ? result
-                  : setSubtypeActsAsVariantAction(current.id, actsAsVariant);
+                  : setSubtypeActsAsVariantAction(collectionId, current.id, actsAsVariant);
               }}
               onSaved={() => {
                 if (!current) sel.expectCreated();
@@ -147,7 +147,7 @@ export function SubtypesPanel({
                           Delete subtype <strong>{current.name}</strong>? This cannot be undone.
                         </>
                       ),
-                      run: () => deleteStampSubtypeAction(current.id),
+                      run: () => deleteStampSubtypeAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

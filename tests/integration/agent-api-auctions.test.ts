@@ -296,7 +296,7 @@ describe("auction reads (#1036)", () => {
         prisma.tag.create({ data: { collectionId, name: "agent-found" } }),
         prisma.tag.create({ data: { collectionId, name: "ask about the gum" } }),
       ]);
-      await setAuctionLotTags(userId, lot.A, [second.id, first.id]);
+      await setAuctionLotTags(userId, collectionId, lot.A, [second.id, first.id]);
       try {
         const page = await get<ListResponse<AgentWatchlistLot>>(readToken, "/auctions/lots");
         const byId = new Map(page.items.map((row) => [row.lotId, row]));

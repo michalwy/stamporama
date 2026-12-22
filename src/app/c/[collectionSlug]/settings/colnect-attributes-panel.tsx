@@ -84,13 +84,24 @@ const INPUT_STYLE: React.CSSProperties = {
  */
 /** One row's Colnect word written through its own list's action: the issue formats keep theirs on
  * their own dictionary (#2443). */
-function writeColnectValue(kind: ColnectDictionaryKind, id: string, value: string) {
+function writeColnectValue(
+  collectionId: string,
+  kind: ColnectDictionaryKind,
+  id: string,
+  value: string
+) {
   return kind === ISSUE_FORMAT_FIELD
-    ? setStampIssueFormatColnectValueAction(id, value)
-    : setStampAttributeColnectValueAction(kind, id, value);
+    ? setStampIssueFormatColnectValueAction(collectionId, id, value)
+    : setStampAttributeColnectValueAction(collectionId, kind, id, value);
 }
 
-export function ColnectAttributesPanel({ lists }: { lists: ColnectAttributeLists }) {
+export function ColnectAttributesPanel({
+  collectionId,
+  lists,
+}: {
+  collectionId: string;
+  lists: ColnectAttributeLists;
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
@@ -101,7 +112,7 @@ export function ColnectAttributesPanel({ lists }: { lists: ColnectAttributeLists
     setError(undefined);
     setSaving(attributeId);
     startTransition(async () => {
-      const result = await writeColnectValue(kind, attributeId, value);
+      const result = await writeColnectValue(collectionId, kind, attributeId, value);
       setSaving(null);
       if (result.status === "error") setError(result.message);
       router.refresh();
@@ -118,7 +129,7 @@ export function ColnectAttributesPanel({ lists }: { lists: ColnectAttributeLists
       for (const row of rows) {
         const guess = guessColnectAttributeValue(rows, row);
         if (!guess) continue;
-        const result = await writeColnectValue(kind, row.id, guess);
+        const result = await writeColnectValue(collectionId, kind, row.id, guess);
         if (result.status === "error") {
           setError(result.message);
           break;

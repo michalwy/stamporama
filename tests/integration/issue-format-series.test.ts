@@ -48,7 +48,7 @@ describe("an issue format that does not count towards the series (#2470)", () =>
     createItem(userId, collectionId, { stampId, conditionId, inCollection: true, deliveryState: "delivered" });
 
   const setCounts = (countsTowardsSeries: boolean) =>
-    updateStampIssueFormat(userId, fdcFormat.id, {
+    updateStampIssueFormat(userId, collectionId, fdcFormat.id, {
       name: fdcFormat.name,
       abbreviation: fdcFormat.abbreviation,
       color: fdcFormat.color,

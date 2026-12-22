@@ -74,6 +74,7 @@ export async function createStampIssueFormatAction(
 }
 
 export async function updateStampIssueFormatAction(
+  collectionId: string,
   issueFormatId: string,
   formData: FormData
 ): Promise<StampIssueFormatActionState> {
@@ -82,7 +83,7 @@ export async function updateStampIssueFormatAction(
   const missing = missingField(fields);
   if (missing) return missing;
   try {
-    await updateStampIssueFormat(session.user.id, issueFormatId, fields);
+    await updateStampIssueFormat(session.user.id, collectionId, issueFormatId, fields);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update issue format. Please try again." };
@@ -90,11 +91,12 @@ export async function updateStampIssueFormatAction(
 }
 
 export async function deleteStampIssueFormatAction(
+  collectionId: string,
   issueFormatId: string
 ): Promise<StampIssueFormatActionState> {
   const session = await getSession();
   try {
-    await deleteStampIssueFormat(session.user.id, issueFormatId);
+    await deleteStampIssueFormat(session.user.id, collectionId, issueFormatId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof IssueFormatInUseError) {
@@ -127,12 +129,13 @@ export async function reorderStampIssueFormatsAction(
  * clash, or Colnect's "Stamp") is reported in its own words.
  */
 export async function setStampIssueFormatColnectValueAction(
+  collectionId: string,
   issueFormatId: string,
   colnectValue: string
 ): Promise<StampIssueFormatActionState> {
   const session = await getSession();
   try {
-    await setStampIssueFormatColnectValue(session.user.id, issueFormatId, colnectValue);
+    await setStampIssueFormatColnectValue(session.user.id, collectionId, issueFormatId, colnectValue);
     return { status: "success" };
   } catch (err) {
     return {

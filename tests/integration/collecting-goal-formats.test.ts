@@ -197,7 +197,7 @@ describe("collecting goals by format (#3173)", () => {
     await refused({ lines: [{ areaId: poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null, formatRows: [] }] }, GoalScopeError);
 
     // A format a goal collects is not deleted from under it.
-    await assert.rejects(() => deleteStampFormat(userId, hpair), FormatInUseError);
+    await assert.rejects(() => deleteStampFormat(userId, collectionId, hpair), FormatInUseError);
   });
 
   it("reads a position per stamp and row, each filled only by a copy in one of the row's formats", async () => {

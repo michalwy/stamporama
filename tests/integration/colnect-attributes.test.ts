@@ -287,15 +287,15 @@ describe("Colnect stamp-attribute sync", () => {
 
   it("refuses two values of one list mapped to the same Colnect word", async () => {
     await assert.rejects(
-      setStampAttributeColnectValue(s.userId, "color", s.greyRed, " carmine "),
+      setStampAttributeColnectValue(s.userId, s.collectionId, "color", s.greyRed, " carmine "),
       /already mapped/
     );
     // …and clears one with a blank, which is the same state as never having mapped it.
-    await setStampAttributeColnectValue(s.userId, "color", s.greyRed, "");
+    await setStampAttributeColnectValue(s.userId, s.collectionId, "color", s.greyRed, "");
     assert.equal(
       (await prisma.stampColor.findUniqueOrThrow({ where: { id: s.greyRed } })).colnectValue,
       null
     );
-    await setStampAttributeColnectValue(s.userId, "color", s.greyRed, "Grey Red");
+    await setStampAttributeColnectValue(s.userId, s.collectionId, "color", s.greyRed, "Grey Red");
   });
 });

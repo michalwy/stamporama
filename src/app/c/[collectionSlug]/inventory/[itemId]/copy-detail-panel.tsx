@@ -844,7 +844,7 @@ export function CopyDetailPanel({
             setActionError(undefined);
             startTransition(async () => {
               const { updateItemAction } = await import("@/app/actions/items");
-              const result = await updateItemAction(item.id, fd);
+              const result = await updateItemAction(collectionId, item.id, fd);
               if (result.status === "success") onSaved();
               else if (result.status === "error") setActionError(result.message);
             });

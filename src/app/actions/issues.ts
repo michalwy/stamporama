@@ -341,7 +341,7 @@ export async function createIssueAction(
     const tagEntries = parseTagEntries(formData.get("issueTags"));
     if (tagEntries && tagEntries.length > 0) {
       try {
-        await setIssueTagEntries(session.user.id, result.id, tagEntries);
+        await setIssueTagEntries(session.user.id, collectionId, result.id, tagEntries);
       } catch {
         return {
           status: "error",
@@ -378,7 +378,7 @@ export async function updateIssueAction(
     });
     // The whole set of tags, when the dialog submitted one (#1192) — absent leaves them alone.
     const tagEntries = parseTagEntries(formData.get("issueTags"));
-    if (tagEntries) await setIssueTagEntries(session.user.id, issueId, tagEntries);
+    if (tagEntries) await setIssueTagEntries(session.user.id, collectionId, issueId, tagEntries);
     // Still valid for postage (#2385): `true`, `false`, or blank to follow its area, already reduced
     // by the dialog to what the area does not say. Absent leaves it alone.
     if (formData.has("stillValidForPostage")) {
@@ -560,7 +560,7 @@ export async function addStampToIssueAction(
     // The tags typed into the dialog (#1192), created and attached once the stamp exists.
     const tagEntries = parseTagEntries(formData.get("stampTags"));
     if (tagEntries && tagEntries.length > 0) {
-      await setStampTagEntries(session.user.id, stampId, tagEntries);
+      await setStampTagEntries(session.user.id, collectionId, stampId, tagEntries);
     }
     // The user chose to widen the issue's declared range to cover this stamp
     // (checklist stamps only; see the add-stamp dialog). Recompute

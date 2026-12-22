@@ -147,7 +147,7 @@ export async function editIssueFormat(context: OperationContext, params: ParsedP
   );
   // The panel's write sets all four fields, so each one not sent is handed back as it is; the
   // translations are left alone — `updateStampIssueFormat` rewrites only the languages it is handed.
-  await updateStampIssueFormat(context.ownerId, issueFormatId, {
+  await updateStampIssueFormat(context.ownerId, context.collectionId, issueFormatId, {
     name: name ?? current.name,
     abbreviation: abbreviation ?? current.abbreviation,
     color: clear.has("color") ? null : color !== null ? colorParam(params) : isTagColor(current.color) ? current.color : null,

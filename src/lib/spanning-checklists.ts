@@ -1,6 +1,6 @@
 import "server-only";
 import { SERIES_FLAG_SELECT, stampCountsTowardsSeries } from "./issue-format-series";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getSpanningChecklistsCompleteness } from "./checklist-completeness";
 import { headlineCompleteness, type CompletenessRow } from "./checklist-completeness-rules";
 import { getSpanningChecklistTotals } from "./issues";
@@ -52,7 +52,7 @@ export async function getSpanningChecklistOverview(
     collectionId,
     includeSpecialised
   );
-  const rows = await prisma.checklist.findMany({
+  const rows = await collectionDb(collectionId).checklist.findMany({
     where: { collectionId, issueId: null, ...shownChecklistWhere(includeSpecialised) },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -82,7 +82,7 @@ export async function getSpanningChecklistOverview(
     ),
     allStampIds.length === 0
       ? Promise.resolve([])
-      : prisma.issueMember.findMany({
+      : collectionDb(collectionId).issueMember.findMany({
           where: { stampId: { in: allStampIds }, issue: { collectionId } },
           select: { stampId: true, issueId: true },
         }),

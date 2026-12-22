@@ -137,7 +137,7 @@ describe("updateCatalogVendor", () => {
   });
 
   it("updates name and abbreviation", async () => {
-    await updateCatalogVendor(userId, vendorId, { name: "Yvert & Tellier", abbreviation: "YT" });
+    await updateCatalogVendor(userId, collectionId, vendorId, { name: "Yvert & Tellier", abbreviation: "YT" });
     const v = await prisma.catalogVendor.findUniqueOrThrow({ where: { id: vendorId } });
     assert.equal(v.name, "Yvert & Tellier");
     assert.equal(v.abbreviation, "YT");
@@ -145,7 +145,7 @@ describe("updateCatalogVendor", () => {
 
   it("throws when collection is not owned by user", async () => {
     await assert.rejects(
-      () => updateCatalogVendor("wrong-user", vendorId, { name: "X", abbreviation: "X" }),
+      () => updateCatalogVendor("wrong-user", collectionId, vendorId, { name: "X", abbreviation: "X" }),
       /access denied/i
     );
   });
@@ -175,7 +175,7 @@ describe("deleteCatalogVendor", () => {
     });
     await prisma.catalogEdition.create({ data: { catalogNameId: cn.id, year: 2024 } });
 
-    await deleteCatalogVendor(userId, vendor.id);
+    await deleteCatalogVendor(userId, collectionId, vendor.id);
 
     const vendors = await prisma.catalogVendor.findMany({ where: { collectionId } });
     assert.equal(vendors.length, 0);
@@ -190,7 +190,7 @@ describe("deleteCatalogVendor", () => {
       data: { collectionId, name: "Scott", abbreviation: "Sc" },
     });
     await assert.rejects(
-      () => deleteCatalogVendor("wrong-user", vendor.id),
+      () => deleteCatalogVendor("wrong-user", collectionId, vendor.id),
       /access denied/i
     );
   });
@@ -217,7 +217,7 @@ describe("createCatalogName", () => {
   });
 
   it("creates a catalog name with name and currency", async () => {
-    await createCatalogName(userId, vendorId, { name: "Michel Deutschland", currency: "EUR" });
+    await createCatalogName(userId, collectionId, vendorId, { name: "Michel Deutschland", currency: "EUR" });
     const names = await prisma.catalogName.findMany({ where: { vendorId } });
     assert.equal(names.length, 1);
     assert.equal(names[0].name, "Michel Deutschland");
@@ -226,7 +226,7 @@ describe("createCatalogName", () => {
 
   it("throws when vendor does not belong to user", async () => {
     await assert.rejects(
-      () => createCatalogName("wrong-user", vendorId, { name: "X", currency: "USD" }),
+      () => createCatalogName("wrong-user", collectionId, vendorId, { name: "X", currency: "USD" }),
       /access denied/i
     );
   });
@@ -258,7 +258,7 @@ describe("deleteCatalogName", () => {
     });
     await prisma.catalogEdition.create({ data: { catalogNameId: cn.id, year: 2024 } });
 
-    await deleteCatalogName(userId, cn.id);
+    await deleteCatalogName(userId, collectionId, cn.id);
 
     const found = await prisma.catalogName.findUnique({ where: { id: cn.id } });
     assert.equal(found, null);
@@ -271,7 +271,7 @@ describe("deleteCatalogName", () => {
       data: { vendorId, name: "Michel Spezial", currency: "EUR" },
     });
     await assert.rejects(
-      () => deleteCatalogName("wrong-user", cn.id),
+      () => deleteCatalogName("wrong-user", collectionId, cn.id),
       /access denied/i
     );
   });
@@ -303,7 +303,7 @@ describe("updateCatalogName", () => {
   });
 
   it("updates name and currency", async () => {
-    await updateCatalogName(userId, nameId, { name: "Michel BRD", currency: "DEM" });
+    await updateCatalogName(userId, collectionId, nameId, { name: "Michel BRD", currency: "DEM" });
     const cn = await prisma.catalogName.findUniqueOrThrow({ where: { id: nameId } });
     assert.equal(cn.name, "Michel BRD");
     assert.equal(cn.currency, "DEM");
@@ -311,7 +311,7 @@ describe("updateCatalogName", () => {
 
   it("throws when name does not belong to user", async () => {
     await assert.rejects(
-      () => updateCatalogName("wrong-user", nameId, { name: "X", currency: "USD" }),
+      () => updateCatalogName("wrong-user", collectionId, nameId, { name: "X", currency: "USD" }),
       /access denied/i
     );
   });
@@ -341,28 +341,28 @@ describe("createCatalogEdition / updateCatalogEdition / deleteCatalogEdition", (
   });
 
   it("creates an edition", async () => {
-    await createCatalogEdition(userId, catalogNameId, { year: 2024 });
+    await createCatalogEdition(userId, collectionId, catalogNameId, { year: 2024 });
     const editions = await prisma.catalogEdition.findMany({ where: { catalogNameId } });
     assert.ok(editions.some((e) => e.year === 2024));
   });
 
   it("throws when name does not belong to user", async () => {
     await assert.rejects(
-      () => createCatalogEdition("wrong-user", catalogNameId, { year: 2025 }),
+      () => createCatalogEdition("wrong-user", collectionId, catalogNameId, { year: 2025 }),
       /access denied/i
     );
   });
 
   it("updates edition year", async () => {
     const ed = await prisma.catalogEdition.create({ data: { catalogNameId, year: 2020 } });
-    await updateCatalogEdition(userId, ed.id, { year: 2021 });
+    await updateCatalogEdition(userId, collectionId, ed.id, { year: 2021 });
     const updated = await prisma.catalogEdition.findUniqueOrThrow({ where: { id: ed.id } });
     assert.equal(updated.year, 2021);
   });
 
   it("deletes an edition", async () => {
     const ed = await prisma.catalogEdition.create({ data: { catalogNameId, year: 1999 } });
-    await deleteCatalogEdition(userId, ed.id);
+    await deleteCatalogEdition(userId, collectionId, ed.id);
     const found = await prisma.catalogEdition.findUnique({ where: { id: ed.id } });
     assert.equal(found, null);
   });
@@ -370,7 +370,7 @@ describe("createCatalogEdition / updateCatalogEdition / deleteCatalogEdition", (
   it("throws on delete when edition does not belong to user", async () => {
     const ed = await prisma.catalogEdition.create({ data: { catalogNameId, year: 1998 } });
     await assert.rejects(
-      () => deleteCatalogEdition("wrong-user", ed.id),
+      () => deleteCatalogEdition("wrong-user", collectionId, ed.id),
       /access denied/i
     );
   });

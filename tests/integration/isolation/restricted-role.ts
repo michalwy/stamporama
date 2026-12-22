@@ -57,6 +57,8 @@ export async function createRestrictedRole(owner: Client, databaseUrl: string): 
 export interface MigratedDatabase {
   /** A superuser's, for fixtures. */
   readonly client: Client;
+  /** The connection string of that superuser. */
+  readonly url: string;
   readonly role: RestrictedRole;
   drop(): Promise<void>;
 }
@@ -102,6 +104,7 @@ export async function createMigratedDatabase(name: string): Promise<MigratedData
   };
   return {
     client,
+    url: url.toString(),
     role,
     async drop() {
       await client.end();

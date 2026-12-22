@@ -101,8 +101,8 @@ describe("an issue's catalogue value across its checklists (#2659)", () => {
     const { issueId, ids } = await issueWith({ a1: "100", a2: "80", b1: "120" });
     const imperf = await createChecklist(userId, collectionId, { issueId, name: "Imperforate (A)" });
     const perf = await createChecklist(userId, collectionId, { issueId, name: "Perforated (B)" });
-    await setChecklistStamps(userId, imperf, [ids.a1, ids.a2]);
-    await setChecklistStamps(userId, perf, [ids.b1]);
+    await setChecklistStamps(userId, collectionId, imperf, [ids.a1, ids.a2]);
+    await setChecklistStamps(userId, collectionId, perf, [ids.b1]);
 
     const item = await getIssueListItem(userId, collectionId, issueId);
     assert.ok(item?.priceTotal);
@@ -127,8 +127,8 @@ describe("an issue's catalogue value across its checklists (#2659)", () => {
       name: "Shades",
       kind: "specialised",
     });
-    await setChecklistStamps(userId, basic, [ids.s1, ids.s2, ids.bare]);
-    await setChecklistStamps(userId, shades, [ids.s1, ids.shade]);
+    await setChecklistStamps(userId, collectionId, basic, [ids.s1, ids.s2, ids.bare]);
+    await setChecklistStamps(userId, collectionId, shades, [ids.s1, ids.shade]);
 
     const on = await getIssueListItem(userId, collectionId, issueId, { includeSpecialised: true });
     assert.ok(on?.priceTotal);
@@ -152,7 +152,7 @@ describe("an issue's catalogue value across its checklists (#2659)", () => {
   it("is the one checklist's total when there is one, and nothing when there is none", async () => {
     const one = await issueWith({ x: "7.50", y: "2.50" });
     const set = await createChecklist(userId, collectionId, { issueId: one.issueId, name: "Set" });
-    await setChecklistStamps(userId, set, [one.ids.x, one.ids.y]);
+    await setChecklistStamps(userId, collectionId, set, [one.ids.x, one.ids.y]);
     const item = await getIssueListItem(userId, collectionId, one.issueId);
     assert.deepEqual(item?.priceTotal, item?.checklists[0]?.priceTotal);
     assert.equal(item?.priceTotal?.amount, "10.00");

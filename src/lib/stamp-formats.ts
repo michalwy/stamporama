@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import {
   syncEntityTranslations,
   translationsByLanguage,
@@ -21,7 +22,7 @@ import { ConditionRequiredError, settleCopyConditionsTx } from "./item-condition
 
 /** A format a copy can be in: this collection's. */
 export async function assertCopyFormatInCollection(collectionId: string, formatId: string): Promise<void> {
-  const format = await prisma.stampFormat.findFirst({
+  const format = await collectionDb(collectionId).stampFormat.findFirst({
     where: { id: formatId, collectionId },
     select: { id: true },
   });
@@ -37,7 +38,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -46,13 +47,14 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveFormatCollection(formatId: string): Promise<string> {
-  const format = await prisma.stampFormat.findUnique({
-    where: { id: formatId },
-    select: { collectionId: true },
+/** Refuse a format that is not one of the caller's own collection. */
+async function assertFormat(ownerId: string, collectionId: string, formatId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const format = await collectionDb(collectionId).stampFormat.findFirst({
+    where: { id: formatId, collectionId },
+    select: { id: true },
   });
   if (!format) throw new Error("Stamp format not found.");
-  return format.collectionId;
 }
 
 export interface StampFormatData {
@@ -119,7 +121,7 @@ export async function getStampFormats(
   options: { forPrices?: boolean } = {}
 ): Promise<StampFormatData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.stampFormat.findMany({
+  const rows = await collectionDb(collectionId).stampFormat.findMany({
     where: { collectionId, ...(options.forPrices ? { pieceKind: null } : {}) },
     orderBy: { sortOrder: "asc" },
     select: {
@@ -147,20 +149,21 @@ export async function getStampFormats(
  * {@link syncEntityTranslations}. The two columns are upserted together, which is what makes each
  * fall back on its own. */
 async function syncFormatTranslations(
+  tx: DbTransaction,
   stampFormatId: string,
   values: TranslationValueMap | undefined
 ): Promise<void> {
   await syncEntityTranslations(values, {
     upsert: async (language, fields) => {
       const data = { name: fields.name ?? null, abbreviation: fields.abbreviation ?? null };
-      await prisma.stampFormatTranslation.upsert({
+      await tx.stampFormatTranslation.upsert({
         where: { stampFormatId_language: { stampFormatId, language } },
         create: { stampFormatId, language, ...data },
         update: data,
       });
     },
     remove: async (language) => {
-      await prisma.stampFormatTranslation.deleteMany({ where: { stampFormatId, language } });
+      await tx.stampFormatTranslation.deleteMany({ where: { stampFormatId, language } });
     },
   });
 }
@@ -176,26 +179,29 @@ export async function createStampFormat(
   }
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const last = await prisma.stampFormat.findFirst({
-    where: { collectionId },
-    orderBy: { sortOrder: "desc" },
-    select: { sortOrder: true },
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const last = await tx.stampFormat.findFirst({
+      where: { collectionId },
+      orderBy: { sortOrder: "desc" },
+      select: { sortOrder: true },
+    });
+    const created = await tx.stampFormat.create({
+      data: {
+        collectionId,
+        name: data.name,
+        abbreviation: data.abbreviation,
+        sortOrder: last ? last.sortOrder + 1 : 0,
+        pieceKind: data.pieceKind ?? null,
+      },
+      select: { id: true },
+    });
+    await syncFormatTranslations(tx, created.id, data.translations);
   });
-  const created = await prisma.stampFormat.create({
-    data: {
-      collectionId,
-      name: data.name,
-      abbreviation: data.abbreviation,
-      sortOrder: last ? last.sortOrder + 1 : 0,
-      pieceKind: data.pieceKind ?? null,
-    },
-    select: { id: true },
-  });
-  await syncFormatTranslations(created.id, data.translations);
 }
 
 export async function updateStampFormat(
   ownerId: string,
+  collectionId: string,
   formatId: string,
   data: {
     name: string;
@@ -205,9 +211,8 @@ export async function updateStampFormat(
     translations?: TranslationValueMap;
   }
 ): Promise<void> {
-  const collectionId = await resolveFormatCollection(formatId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction(async (tx) => {
+  await assertFormat(ownerId, collectionId, formatId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.stampFormat.update({
       where: { id: formatId },
       data: {
@@ -216,6 +221,7 @@ export async function updateStampFormat(
         ...(data.pieceKind !== undefined ? { pieceKind: data.pieceKind } : {}),
       },
     });
+    await syncFormatTranslations(tx, formatId, data.translations);
     if (data.pieceKind === undefined) return;
     // A kind makes every copy in the format a piece, whose condition goes; taking it away would leave
     // its one-stamp copies loose stamps with none, which is refused — they are moved to another
@@ -234,7 +240,6 @@ export async function updateStampFormat(
       );
     }
   });
-  await syncFormatTranslations(formatId, data.translations);
 }
 
 /**
@@ -247,18 +252,18 @@ export async function updateStampFormat(
  * cover" — which is a use of the format exactly as a copy's own is, and reached through a different
  * column only because a carrier says two things about format at once.
  */
-export async function isFormatInUse(formatId: string): Promise<boolean> {
-  const [prices, unsettled, items, components, goals] = await Promise.all([
-    prisma.stampCatalogPrice.count({ where: { formatId } }),
-    // An umbrella's unsettled prices (#2873) are catalogue prices too.
-    prisma.stampUnsettledPrice.count({ where: { formatId } }),
-    prisma.item.count({ where: { formatId } }),
-    prisma.itemStamp.count({ where: { formatId } }),
-    // A format a collecting goal collects (#3173): deleting it would leave a format row that no
-    // copy can fill, so the goal is edited first.
-    prisma.collectingGoalFormat.count({ where: { formatId } }),
-  ]);
-  return prices > 0 || unsettled > 0 || items > 0 || components > 0 || goals > 0;
+export async function isFormatInUse(collectionId: string, formatId: string): Promise<boolean> {
+  return collectionDb(collectionId).$transaction(
+    async (tx) =>
+      (await tx.stampCatalogPrice.count({ where: { formatId } })) > 0 ||
+      // An umbrella's unsettled prices (#2873) are catalogue prices too.
+      (await tx.stampUnsettledPrice.count({ where: { formatId } })) > 0 ||
+      (await tx.item.count({ where: { formatId } })) > 0 ||
+      (await tx.itemStamp.count({ where: { formatId } })) > 0 ||
+      // A format a collecting goal collects (#3173): deleting it would leave a format row that no
+      // copy can fill, so the goal is edited first.
+      (await tx.collectingGoalFormat.count({ where: { formatId } })) > 0
+  );
 }
 
 export class FormatInUseError extends Error {
@@ -270,14 +275,14 @@ export class FormatInUseError extends Error {
 
 export async function deleteStampFormat(
   ownerId: string,
+  collectionId: string,
   formatId: string
 ): Promise<void> {
-  const collectionId = await resolveFormatCollection(formatId);
-  await assertCollectionOwner(ownerId, collectionId);
-  if (await isFormatInUse(formatId)) {
+  await assertFormat(ownerId, collectionId, formatId);
+  if (await isFormatInUse(collectionId, formatId)) {
     throw new FormatInUseError();
   }
-  await prisma.stampFormat.delete({ where: { id: formatId } });
+  await collectionDb(collectionId).stampFormat.delete({ where: { id: formatId } });
 }
 
 /**
@@ -290,7 +295,7 @@ export async function reorderStampFormats(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.stampFormat.findMany({
+  const existing = await collectionDb(collectionId).stampFormat.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -301,9 +306,9 @@ export async function reorderStampFormats(
   ) {
     throw new Error("Reorder list does not match the collection's formats.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.stampFormat.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.stampFormat.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }

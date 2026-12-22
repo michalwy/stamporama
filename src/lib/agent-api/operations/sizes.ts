@@ -193,7 +193,7 @@ export async function editSizePreset(
   try {
     // `updateStampSizePreset` writes the pair and the name together, so each is restated: what was
     // sent, or what is there.
-    await updateStampSizePreset(context.ownerId, presetId, {
+    await updateStampSizePreset(context.ownerId, context.collectionId, presetId, {
       widthMm,
       heightMm,
       name: clearName ? null : (name ?? preset.name),
@@ -491,6 +491,7 @@ async function applyFromParams(
     });
     const preset = presets.find((p) => p.id === presetId)!;
     const result = await applyStampSizePreset(context.ownerId, {
+      collectionId: context.collectionId,
       presetId,
       subject,
       overwriteStated: overwrite,

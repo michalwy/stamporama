@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb, personDb } from "../db-handles";
 import { normalizeLanguage } from "../languages";
 
 // The collection's default language (#293): the language its own entity text is written in, which
@@ -19,14 +19,14 @@ export async function setCollectionDefaultLanguage(
 ): Promise<void> {
   const code = normalizeLanguage(language);
   if (!code) throw new Error("A default language is required.");
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
   if (!col || col.ownerId !== ownerId) {
     throw new Error("Collection not found or access denied.");
   }
-  await prisma.collection.update({
+  await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
     data: { defaultLanguage: code },
   });

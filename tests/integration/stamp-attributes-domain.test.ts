@@ -77,7 +77,7 @@ describe("stamp attribute dictionaries (#72)", () => {
       // A blank language is not stored; a filled one is.
       assert.deepEqual(rows[1].nameByLanguage, { pl: `${kind} dwa` });
 
-      await updateStampAttribute(userId, kind, secondId, {
+      await updateStampAttribute(userId, collectionId, kind, secondId, {
         name: `${kind} TWO`,
         translations: { pl: { name: "" }, de: { name: `${kind} zwei` } },
       });
@@ -124,7 +124,7 @@ describe("stamp attribute dictionaries (#72)", () => {
 
     for (const kind of STAMP_ATTRIBUTE_KINDS) {
       await assert.rejects(
-        () => deleteStampAttribute(userId, kind, lists[kind][0].id),
+        () => deleteStampAttribute(userId, collectionId, kind, lists[kind][0].id),
         (err: unknown) => err instanceof StampAttributeInUseError,
         `${kind} in use`
       );
@@ -135,7 +135,7 @@ describe("stamp attribute dictionaries (#72)", () => {
       data: { colorId: null, watermarkId: null, paperId: null, printingId: null },
     });
     for (const kind of STAMP_ATTRIBUTE_KINDS) {
-      await deleteStampAttribute(userId, kind, lists[kind][0].id);
+      await deleteStampAttribute(userId, collectionId, kind, lists[kind][0].id);
       const rows = await getStampAttributes(userId, collectionId, kind);
       assert.equal(rows.length, 1, kind);
     }
@@ -153,7 +153,7 @@ describe("stamp attribute dictionaries (#72)", () => {
       translations: { pl: { name: "Staloryt" } },
     });
     assert.equal(await prisma.stampPrintingTranslation.count({ where: { stampPrintingId: id } }), 1);
-    await deleteStampAttribute(userId, "printing", id);
+    await deleteStampAttribute(userId, collectionId, "printing", id);
     assert.equal(await prisma.stampPrintingTranslation.count({ where: { stampPrintingId: id } }), 0);
   });
 
@@ -161,8 +161,8 @@ describe("stamp attribute dictionaries (#72)", () => {
     const [row] = await getStampAttributes(userId, collectionId, "color");
     await assert.rejects(() => getStampAttributeLists(otherUserId, collectionId));
     await assert.rejects(() => createStampAttribute(otherUserId, collectionId, "color", { name: "x" }));
-    await assert.rejects(() => updateStampAttribute(otherUserId, "color", row.id, { name: "x" }));
-    await assert.rejects(() => deleteStampAttribute(otherUserId, "color", row.id));
+    await assert.rejects(() => updateStampAttribute(otherUserId, collectionId, "color", row.id, { name: "x" }));
+    await assert.rejects(() => deleteStampAttribute(otherUserId, collectionId, "color", row.id));
     await assert.rejects(() => reorderStampAttributes(otherUserId, collectionId, "color", [row.id]));
   });
 });

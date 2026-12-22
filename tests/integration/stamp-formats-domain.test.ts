@@ -90,7 +90,7 @@ describe("stamp format dictionary", () => {
     assert.ok(added);
     assert.equal(added.sortOrder, formats.length - 1, "a new format is appended");
 
-    await updateStampFormat(userId, added.id, { name: "Block of six", abbreviation: "B6" });
+    await updateStampFormat(userId, collectionId, added.id, { name: "Block of six", abbreviation: "B6" });
     formats = await getStampFormats(userId, collectionId);
     assert.equal(formats.find((f) => f.id === added.id)?.name, "Block of six");
 
@@ -99,7 +99,7 @@ describe("stamp format dictionary", () => {
     formats = await getStampFormats(userId, collectionId);
     assert.deepEqual(formats.map((f) => f.id), reversed);
 
-    await deleteStampFormat(userId, added.id);
+    await deleteStampFormat(userId, collectionId, added.id);
     formats = await getStampFormats(userId, collectionId);
     assert.equal(formats.some((f) => f.id === added.id), false);
   });
@@ -123,12 +123,12 @@ describe("stamp format dictionary", () => {
     });
 
     await assert.rejects(
-      () => deleteStampFormat(userId, format.id),
+      () => deleteStampFormat(userId, collectionId, format.id),
       (err: unknown) => err instanceof FormatInUseError
     );
 
     await prisma.item.delete({ where: { id: item.id } });
-    await deleteStampFormat(userId, format.id);
+    await deleteStampFormat(userId, collectionId, format.id);
     await prisma.stamp.delete({ where: { id: stamp.id } });
     await prisma.stampCondition.delete({ where: { id: condition.id } });
   });

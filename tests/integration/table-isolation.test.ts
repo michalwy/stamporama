@@ -115,6 +115,56 @@ describe("every policy works for a role it binds", () => {
     assert.deepEqual(problems, []);
   });
 
+  // A link between two rows belongs to one of them, and its policy asks about that one: a tag's links
+  // are the tag's collection's, whatever they point at. That the other end is the same collection's is
+  // checked where the link is written, not here.
+  for (const [table, parent, parentTable, end, endTable] of [
+    ["issue_tag", "tagId", "tag", "issueId", "issue"],
+    ["stamp_tag", "tagId", "tag", "stampId", "stamp"],
+    ["item_tag", "tagId", "tag", "itemId", "item"],
+    ["auction_lot_tag", "tagId", "tag", "auctionLotId", "auction_lot"],
+    ["item_fault", "faultId", "fault", "itemId", "item"],
+    ["checklist_stamp", "checklistId", "checklist", "stampId", "stamp"],
+  ] as const) {
+    it(`holds for a link across two collections in ${table}`, async () => {
+      const { client } = database;
+      const insert = `insert into "${table}" ("${parent}", "${end}") values ($1, $2)`;
+      const across = [own.id(parentTable), other.id(endTable)];
+      const back = [other.id(parentTable), own.id(endTable)];
+      await rolledBack(client, async () => {
+        const acting = async (world: typeof own, sql: string, params: unknown[] = []) => {
+          await client.query("savepoint acting");
+          await client.query("select set_config('stamporama.collection_id', $1, true)", [world.id("collection")]);
+          await client.query(`set local role ${role.name}`);
+          try {
+            return await client.query(sql, params);
+          } catch (error) {
+            await client.query("rollback to savepoint acting");
+            throw error;
+          } finally {
+            await client.query("reset role");
+          }
+        };
+        const refused = /row-level security policy/;
+        await assert.rejects(acting(own, insert, back), refused, "the other's row put on its own");
+        assert.equal((await acting(own, insert, across)).rowCount, 1);
+        assert.equal((await acting(other, insert, back)).rowCount, 1);
+
+        const seen = async (world: typeof own) =>
+          (await acting(world, `select "${parent}" as parent from "${table}" where "${end}" in ($1, $2)`, [across[1], back[1]])).rows.map((row) => row.parent as string);
+        const [ownSees, otherSees] = [await seen(own), await seen(other)];
+        assert.ok(ownSees.includes(across[0]!) && ownSees.every((id) => id.startsWith(own.mark)), ownSees.join(", "));
+        assert.ok(otherSees.includes(back[0]!) && otherSees.every((id) => id.startsWith(other.mark)), otherSees.join(", "));
+
+        const one = `where "${parent}" = $1 and "${end}" = $2`;
+        await assert.rejects(acting(own, `update "${table}" set "${parent}" = '${other.id(parentTable)}' ${one}`, across), refused, "handed to the other");
+        assert.equal((await acting(own, `update "${table}" set "${parent}" = '${own.id(parentTable)}' ${one}`, back)).rowCount, 0, "taken from the other");
+        assert.equal((await acting(own, `delete from "${table}" ${one}`, back)).rowCount, 0);
+        assert.equal((await acting(own, `delete from "${table}" ${one}`, across)).rowCount, 1);
+      });
+    });
+  }
+
   /** `sql` makes `made_up`, which gets a row for each collection and the role's rights. */
   const made = (sql: string, table = "made_up") =>
     rolledBack(database.client, async () => {

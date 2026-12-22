@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { normalizeLanguage } from "./languages";
 import { stampAttributeTranslationStore } from "./stamp-attributes";
 import {
@@ -32,13 +33,14 @@ interface EntityAccess {
 }
 
 async function loadEntity(
+  tx: DbTransaction,
   entityType: TranslatableEntity,
   entityId: string,
   language: string
 ): Promise<EntityAccess | null> {
   switch (entityType) {
     case "stamp": {
-      const row = await prisma.stamp.findUnique({
+      const row = await tx.stamp.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -48,7 +50,7 @@ async function loadEntity(
       return row && { collectionId: row.collectionId, current: { ...row.translations[0] } };
     }
     case "issue": {
-      const row = await prisma.issue.findUnique({
+      const row = await tx.issue.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -58,7 +60,7 @@ async function loadEntity(
       return row && { collectionId: row.collectionId, current: { ...row.translations[0] } };
     }
     case "checklist": {
-      const row = await prisma.checklist.findUnique({
+      const row = await tx.checklist.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -68,7 +70,7 @@ async function loadEntity(
       return row && { collectionId: row.collectionId, current: { ...row.translations[0] } };
     }
     case "condition": {
-      const row = await prisma.stampCondition.findUnique({
+      const row = await tx.stampCondition.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -78,7 +80,7 @@ async function loadEntity(
       return row && { collectionId: row.collectionId, current: { ...row.translations[0] } };
     }
     case "certificateStatus": {
-      const row = await prisma.certificateStatus.findUnique({
+      const row = await tx.certificateStatus.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -88,7 +90,7 @@ async function loadEntity(
       return row && { collectionId: row.collectionId, current: { ...row.translations[0] } };
     }
     case "area": {
-      const row = await prisma.collectionArea.findUnique({
+      const row = await tx.collectionArea.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -98,7 +100,7 @@ async function loadEntity(
       return row && { collectionId: row.collectionId, current: { ...row.translations[0] } };
     }
     case "subtype": {
-      const row = await prisma.stampSubtype.findUnique({
+      const row = await tx.stampSubtype.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -108,7 +110,7 @@ async function loadEntity(
       return row && { collectionId: row.collectionId, current: { ...row.translations[0] } };
     }
     case "format": {
-      const row = await prisma.stampFormat.findUnique({
+      const row = await tx.stampFormat.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -125,12 +127,12 @@ async function loadEntity(
     case "watermark":
     case "paper":
     case "printing": {
-      const row = await stampAttributeTranslationStore(entityType).find(entityId);
+      const row = await stampAttributeTranslationStore(entityType).find(tx, entityId);
       return row && { collectionId: row.collectionId, current: {} };
     }
     // Two columns, so the stored abbreviation is carried along when the name is written (#2442).
     case "issueFormat": {
-      const row = await prisma.stampIssueFormat.findUnique({
+      const row = await tx.stampIssueFormat.findUnique({
         where: { id: entityId },
         select: {
           collectionId: true,
@@ -141,7 +143,7 @@ async function loadEntity(
     }
     // One translatable column, so — like the attributes above — nothing to carry along.
     case "fault": {
-      const row = await prisma.fault.findUnique({
+      const row = await tx.fault.findUnique({
         where: { id: entityId },
         select: { collectionId: true },
       });
@@ -152,48 +154,48 @@ async function loadEntity(
 
 /** The entity's own upsert / delete pair, as {@link syncEntityTranslations} consumes them. Each
  * mirrors the one in the entity's domain module — same columns, same all-blank-deletes rule. */
-function handlers(entityType: TranslatableEntity, entityId: string) {
+function handlers(tx: DbTransaction, entityType: TranslatableEntity, entityId: string) {
   switch (entityType) {
     case "stamp":
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const name = fields.name ?? null;
-          await prisma.stampTranslation.upsert({
+          await tx.stampTranslation.upsert({
             where: { stampId_language: { stampId: entityId, language } },
             create: { stampId: entityId, language, name },
             update: { name },
           });
         },
         remove: async (language: string) => {
-          await prisma.stampTranslation.deleteMany({ where: { stampId: entityId, language } });
+          await tx.stampTranslation.deleteMany({ where: { stampId: entityId, language } });
         },
       };
     case "issue":
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const name = fields.name ?? null;
-          await prisma.issueTranslation.upsert({
+          await tx.issueTranslation.upsert({
             where: { issueId_language: { issueId: entityId, language } },
             create: { issueId: entityId, language, name },
             update: { name },
           });
         },
         remove: async (language: string) => {
-          await prisma.issueTranslation.deleteMany({ where: { issueId: entityId, language } });
+          await tx.issueTranslation.deleteMany({ where: { issueId: entityId, language } });
         },
       };
     case "checklist":
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const name = fields.name ?? null;
-          await prisma.checklistTranslation.upsert({
+          await tx.checklistTranslation.upsert({
             where: { checklistId_language: { checklistId: entityId, language } },
             create: { checklistId: entityId, language, name },
             update: { name },
           });
         },
         remove: async (language: string) => {
-          await prisma.checklistTranslation.deleteMany({
+          await tx.checklistTranslation.deleteMany({
             where: { checklistId: entityId, language },
           });
         },
@@ -202,14 +204,14 @@ function handlers(entityType: TranslatableEntity, entityId: string) {
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const data = { name: fields.name ?? null, abbreviation: fields.abbreviation ?? null };
-          await prisma.stampConditionTranslation.upsert({
+          await tx.stampConditionTranslation.upsert({
             where: { stampConditionId_language: { stampConditionId: entityId, language } },
             create: { stampConditionId: entityId, language, ...data },
             update: data,
           });
         },
         remove: async (language: string) => {
-          await prisma.stampConditionTranslation.deleteMany({
+          await tx.stampConditionTranslation.deleteMany({
             where: { stampConditionId: entityId, language },
           });
         },
@@ -218,14 +220,14 @@ function handlers(entityType: TranslatableEntity, entityId: string) {
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const data = { name: fields.name ?? null, abbreviation: fields.abbreviation ?? null };
-          await prisma.certificateStatusTranslation.upsert({
+          await tx.certificateStatusTranslation.upsert({
             where: { certificateStatusId_language: { certificateStatusId: entityId, language } },
             create: { certificateStatusId: entityId, language, ...data },
             update: data,
           });
         },
         remove: async (language: string) => {
-          await prisma.certificateStatusTranslation.deleteMany({
+          await tx.certificateStatusTranslation.deleteMany({
             where: { certificateStatusId: entityId, language },
           });
         },
@@ -234,14 +236,14 @@ function handlers(entityType: TranslatableEntity, entityId: string) {
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const titleName = fields.titleName ?? null;
-          await prisma.collectionAreaTranslation.upsert({
+          await tx.collectionAreaTranslation.upsert({
             where: { collectionAreaId_language: { collectionAreaId: entityId, language } },
             create: { collectionAreaId: entityId, language, titleName },
             update: { titleName },
           });
         },
         remove: async (language: string) => {
-          await prisma.collectionAreaTranslation.deleteMany({
+          await tx.collectionAreaTranslation.deleteMany({
             where: { collectionAreaId: entityId, language },
           });
         },
@@ -250,14 +252,14 @@ function handlers(entityType: TranslatableEntity, entityId: string) {
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const name = fields.name ?? null;
-          await prisma.stampSubtypeTranslation.upsert({
+          await tx.stampSubtypeTranslation.upsert({
             where: { stampSubtypeId_language: { stampSubtypeId: entityId, language } },
             create: { stampSubtypeId: entityId, language, name },
             update: { name },
           });
         },
         remove: async (language: string) => {
-          await prisma.stampSubtypeTranslation.deleteMany({
+          await tx.stampSubtypeTranslation.deleteMany({
             where: { stampSubtypeId: entityId, language },
           });
         },
@@ -266,14 +268,14 @@ function handlers(entityType: TranslatableEntity, entityId: string) {
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const data = { name: fields.name ?? null, abbreviation: fields.abbreviation ?? null };
-          await prisma.stampFormatTranslation.upsert({
+          await tx.stampFormatTranslation.upsert({
             where: { stampFormatId_language: { stampFormatId: entityId, language } },
             create: { stampFormatId: entityId, language, ...data },
             update: data,
           });
         },
         remove: async (language: string) => {
-          await prisma.stampFormatTranslation.deleteMany({
+          await tx.stampFormatTranslation.deleteMany({
             where: { stampFormatId: entityId, language },
           });
         },
@@ -285,10 +287,10 @@ function handlers(entityType: TranslatableEntity, entityId: string) {
       const store = stampAttributeTranslationStore(entityType);
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
-          await store.upsertTranslation(entityId, language, fields.name ?? null);
+          await store.upsertTranslation(tx, entityId, language, fields.name ?? null);
         },
         remove: async (language: string) => {
-          await store.removeTranslation(entityId, language);
+          await store.removeTranslation(tx, entityId, language);
         },
       };
     }
@@ -296,14 +298,14 @@ function handlers(entityType: TranslatableEntity, entityId: string) {
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const data = { name: fields.name ?? null, abbreviation: fields.abbreviation ?? null };
-          await prisma.stampIssueFormatTranslation.upsert({
+          await tx.stampIssueFormatTranslation.upsert({
             where: { stampIssueFormatId_language: { stampIssueFormatId: entityId, language } },
             create: { stampIssueFormatId: entityId, language, ...data },
             update: data,
           });
         },
         remove: async (language: string) => {
-          await prisma.stampIssueFormatTranslation.deleteMany({
+          await tx.stampIssueFormatTranslation.deleteMany({
             where: { stampIssueFormatId: entityId, language },
           });
         },
@@ -312,14 +314,14 @@ function handlers(entityType: TranslatableEntity, entityId: string) {
       return {
         upsert: async (language: string, fields: Record<string, string | null>) => {
           const name = fields.name ?? null;
-          await prisma.faultTranslation.upsert({
+          await tx.faultTranslation.upsert({
             where: { faultId_language: { faultId: entityId, language } },
             create: { faultId: entityId, language, name },
             update: { name },
           });
         },
         remove: async (language: string) => {
-          await prisma.faultTranslation.deleteMany({ where: { faultId: entityId, language } });
+          await tx.faultTranslation.deleteMany({ where: { faultId: entityId, language } });
         },
       };
   }
@@ -360,7 +362,7 @@ export async function saveEntityTranslation(
   if (!fields?.includes(write.entityField)) {
     throw new Error("Unknown translatable field.");
   }
-  const collection = await prisma.collection.findUnique({
+  const collection = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, defaultLanguage: true },
   });
@@ -370,16 +372,18 @@ export async function saveEntityTranslation(
   if (language === normalizeLanguage(collection.defaultLanguage)) {
     throw new Error("That is the collection's default language — edit the entity's own text.");
   }
-  const entity = await loadEntity(write.entityType, write.entityId, language);
-  if (!entity || entity.collectionId !== collectionId) {
-    throw new Error("Entity not found or access denied.");
-  }
-  // Every field of the language, so the all-blank-deletes rule sees the whole row: the target field
-  // as typed, its siblings as stored.
-  const values: TranslationValueMap = {
-    [language]: Object.fromEntries(
-      fields.map((f) => [f, f === write.entityField ? write.value : (entity.current[f] ?? null)])
-    ),
-  };
-  await syncEntityTranslations(values, handlers(write.entityType, write.entityId));
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const entity = await loadEntity(tx, write.entityType, write.entityId, language);
+    if (!entity || entity.collectionId !== collectionId) {
+      throw new Error("Entity not found or access denied.");
+    }
+    // Every field of the language, so the all-blank-deletes rule sees the whole row: the target
+    // field as typed, its siblings as stored.
+    const values: TranslationValueMap = {
+      [language]: Object.fromEntries(
+        fields.map((f) => [f, f === write.entityField ? write.value : (entity.current[f] ?? null)])
+      ),
+    };
+    await syncEntityTranslations(values, handlers(tx, write.entityType, write.entityId));
+  });
 }

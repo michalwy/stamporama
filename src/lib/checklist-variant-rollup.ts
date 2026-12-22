@@ -1,6 +1,7 @@
 import "server-only";
 import { SERIES_FLAG_SELECT, stampCountsTowardsSeries } from "./issue-format-series";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
 import { satisfiedMember, type VariantChain } from "./checklist-completeness-rules";
 import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
@@ -56,16 +57,17 @@ const EMPTY_ROLLUP: ChecklistVariantRollup = {
  */
 export async function loadChecklistVariantRollup(
   collectionId: string,
-  memberStampIds: readonly string[]
+  memberStampIds: readonly string[],
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<ChecklistVariantRollup> {
   const memberIds = new Set(memberStampIds);
   if (memberIds.size === 0) return EMPTY_ROLLUP;
 
-  const descendantsByMember = await buildDescendantMap(collectionId, memberIds);
+  const descendantsByMember = await buildDescendantMap(collectionId, memberIds, db);
   const ids = new Set(memberIds);
   for (const set of descendantsByMember.values()) for (const id of set) ids.add(id);
 
-  const rows = await prisma.stamp.findMany({
+  const rows = await db.stamp.findMany({
     where: { id: { in: [...ids] }, collectionId },
     select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT, ...SERIES_FLAG_SELECT },
   });
@@ -130,7 +132,7 @@ export async function loadVariantChains(
     [...chains.keys()].map((id) => [id, new Set([id])])
   );
   for (let depth = 0; depth < MAX_VARIANT_DEPTH && frontier.size > 0; depth += 1) {
-    const rows = await prisma.stamp.findMany({
+    const rows = await collectionDb(collectionId).stamp.findMany({
       where: { id: { in: [...frontier.keys()] }, collectionId },
       select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT, ...SERIES_FLAG_SELECT },
     });

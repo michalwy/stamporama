@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { refreshCandidateCopiesTx } from "./item-candidates";
 import {
   syncEntityTranslations,
@@ -14,7 +15,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -23,13 +24,14 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveSubtypeCollection(subtypeId: string): Promise<string> {
-  const subtype = await prisma.stampSubtype.findUnique({
-    where: { id: subtypeId },
-    select: { collectionId: true },
+/** Refuse a subtype that is not one of the caller's own collection. */
+async function assertSubtype(ownerId: string, collectionId: string, subtypeId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const subtype = await collectionDb(collectionId).stampSubtype.findFirst({
+    where: { id: subtypeId, collectionId },
+    select: { id: true },
   });
   if (!subtype) throw new Error("Stamp subtype not found.");
-  return subtype.collectionId;
 }
 
 export interface StampSubtypeData {
@@ -112,7 +114,7 @@ export async function seedDefaultSubtypes(
 export async function getDefaultSubtypeId(
   collectionId: string
 ): Promise<string | null> {
-  const def = await prisma.stampSubtype.findFirst({
+  const def = await collectionDb(collectionId).stampSubtype.findFirst({
     where: { collectionId, isDefault: true },
     select: { id: true },
   });
@@ -124,7 +126,7 @@ export async function getStampSubtypes(
   collectionId: string
 ): Promise<StampSubtypeData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.stampSubtype.findMany({
+  const rows = await collectionDb(collectionId).stampSubtype.findMany({
     where: { collectionId },
     orderBy: { sortOrder: "asc" },
     select: {
@@ -150,20 +152,21 @@ export async function getStampSubtypes(
  * all-blank language drops the row, unlisted languages are untouched — live in
  * {@link syncEntityTranslations}. */
 async function syncSubtypeTranslations(
+  tx: DbTransaction,
   stampSubtypeId: string,
   values: TranslationValueMap | undefined
 ): Promise<void> {
   await syncEntityTranslations(values, {
     upsert: async (language, fields) => {
       const name = fields.name ?? null;
-      await prisma.stampSubtypeTranslation.upsert({
+      await tx.stampSubtypeTranslation.upsert({
         where: { stampSubtypeId_language: { stampSubtypeId, language } },
         create: { stampSubtypeId, language, name },
         update: { name },
       });
     },
     remove: async (language) => {
-      await prisma.stampSubtypeTranslation.deleteMany({ where: { stampSubtypeId, language } });
+      await tx.stampSubtypeTranslation.deleteMany({ where: { stampSubtypeId, language } });
     },
   });
 }
@@ -174,52 +177,56 @@ export async function createStampSubtype(
   data: { name: string; actsAsVariant: boolean; translations?: TranslationValueMap }
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  const last = await prisma.stampSubtype.findFirst({
-    where: { collectionId },
-    orderBy: { sortOrder: "desc" },
-    select: { sortOrder: true },
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const last = await tx.stampSubtype.findFirst({
+      where: { collectionId },
+      orderBy: { sortOrder: "desc" },
+      select: { sortOrder: true },
+    });
+    const sortOrder = last ? last.sortOrder + 1 : 0;
+    // New subtypes are never the default; the collection already has one. The
+    // default is (re)assigned explicitly via setDefaultSubtype (radio semantics).
+    const created = await tx.stampSubtype.create({
+      data: {
+        collectionId,
+        name: data.name,
+        actsAsVariant: data.actsAsVariant,
+        isDefault: false,
+        sortOrder,
+      },
+      select: { id: true },
+    });
+    await syncSubtypeTranslations(tx, created.id, data.translations);
+    return created.id;
   });
-  const sortOrder = last ? last.sortOrder + 1 : 0;
-  // New subtypes are never the default; the collection already has one. The
-  // default is (re)assigned explicitly via setDefaultSubtype (radio semantics).
-  const created = await prisma.stampSubtype.create({
-    data: {
-      collectionId,
-      name: data.name,
-      actsAsVariant: data.actsAsVariant,
-      isDefault: false,
-      sortOrder,
-    },
-    select: { id: true },
-  });
-  await syncSubtypeTranslations(created.id, data.translations);
-  return created.id;
 }
 
 /** Renames a subtype, and rewrites its per-language names (#338). */
 export async function updateStampSubtype(
   ownerId: string,
+  collectionId: string,
   subtypeId: string,
   data: { name: string; translations?: TranslationValueMap }
 ): Promise<void> {
-  const collectionId = await resolveSubtypeCollection(subtypeId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.stampSubtype.update({
-    where: { id: subtypeId },
-    data: { name: data.name },
+  await assertSubtype(ownerId, collectionId, subtypeId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.stampSubtype.update({
+      where: { id: subtypeId },
+      data: { name: data.name },
+    });
+    await syncSubtypeTranslations(tx, subtypeId, data.translations);
   });
-  await syncSubtypeTranslations(subtypeId, data.translations);
 }
 
 /** Flips the behavioural `actsAsVariant` switch on a single subtype. */
 export async function setSubtypeActsAsVariant(
   ownerId: string,
+  collectionId: string,
   subtypeId: string,
   actsAsVariant: boolean
 ): Promise<void> {
-  const collectionId = await resolveSubtypeCollection(subtypeId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction(async (tx) => {
+  await assertSubtype(ownerId, collectionId, subtypeId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.stampSubtype.update({
       where: { id: subtypeId },
       data: { actsAsVariant },
@@ -237,11 +244,11 @@ export async function setSubtypeActsAsVariant(
  */
 export async function setDefaultSubtype(
   ownerId: string,
+  collectionId: string,
   subtypeId: string
 ): Promise<void> {
-  const collectionId = await resolveSubtypeCollection(subtypeId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction(async (tx) => {
+  await assertSubtype(ownerId, collectionId, subtypeId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.stampSubtype.updateMany({
       where: { collectionId, isDefault: true },
       data: { isDefault: false },
@@ -258,18 +265,18 @@ export async function setDefaultSubtype(
  * The database also enforces this via an onDelete: Restrict FK; this check
  * surfaces a friendly error before we hit that constraint.
  */
-export async function isSubtypeInUse(subtypeId: string): Promise<boolean> {
-  const count = await prisma.stamp.count({ where: { subtypeId } });
+export async function isSubtypeInUse(collectionId: string, subtypeId: string): Promise<boolean> {
+  const count = await collectionDb(collectionId).stamp.count({ where: { subtypeId } });
   return count > 0;
 }
 
 export async function deleteStampSubtype(
   ownerId: string,
+  collectionId: string,
   subtypeId: string
 ): Promise<void> {
-  const collectionId = await resolveSubtypeCollection(subtypeId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const subtype = await prisma.stampSubtype.findUnique({
+  await assertSubtype(ownerId, collectionId, subtypeId);
+  const subtype = await collectionDb(collectionId).stampSubtype.findUnique({
     where: { id: subtypeId },
     select: { isDefault: true },
   });
@@ -277,8 +284,8 @@ export async function deleteStampSubtype(
   // The default must always exist; promote another subtype to default first.
   // (This also covers the last-remaining subtype, which is necessarily the default.)
   if (subtype.isDefault) throw new SubtypeIsDefaultError();
-  if (await isSubtypeInUse(subtypeId)) throw new SubtypeInUseError();
-  await prisma.stampSubtype.delete({ where: { id: subtypeId } });
+  if (await isSubtypeInUse(collectionId, subtypeId)) throw new SubtypeInUseError();
+  await collectionDb(collectionId).stampSubtype.delete({ where: { id: subtypeId } });
 }
 
 export class SubtypeInUseError extends Error {
@@ -305,7 +312,7 @@ export async function reorderStampSubtypes(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.stampSubtype.findMany({
+  const existing = await collectionDb(collectionId).stampSubtype.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -316,9 +323,9 @@ export async function reorderStampSubtypes(
   ) {
     throw new Error("Reorder list does not match the collection's subtypes.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.stampSubtype.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.stampSubtype.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }

@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { asChecklistKind } from "./checklist-kind";
 import {
   addStampsToChecklistIn,
@@ -99,10 +100,13 @@ export async function runChecklistUpdates(
     readonly alongside?: (tx: DbTransaction, result: ChecklistUpdatesResult) => Promise<void>;
   }
 ): Promise<ChecklistUpdatesResult> {
-  const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
+  const owned = await personDb(ownerId).collection.findFirst({
+    where: { id: collectionId, ownerId },
+    select: { id: true },
+  });
   if (!owned) throw new Error("Collection not found or access denied.");
   try {
-    return await prisma.$transaction(
+    return await collectionDb(collectionId).$transaction(
       async (tx) => {
         const outcomes: ChecklistUpdateOutcome[] = [];
         const added = new Set<string>();

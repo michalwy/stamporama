@@ -1091,7 +1091,7 @@ export function IssuesListPanel({
                     "@/app/actions/stamps"
                   );
                   const result = await askUmbrella((answer) =>
-                    updateStampWithCatalogAction(stamp.stampId, withUmbrellaAnswer(fd, answer))
+                    updateStampWithCatalogAction(collectionId, stamp.stampId, withUmbrellaAnswer(fd, answer))
                   );
                   if (result.status === "success")
                     handleStampSuccess(issueId);

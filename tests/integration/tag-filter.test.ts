@@ -143,9 +143,9 @@ describe("filtering the lists by tag (#1182)", () => {
       ["none", []],
     ];
     for (const [key, tagIds] of assignments) {
-      await setIssueTags(userId, issues[key], tagIds);
-      await setStampTags(userId, stamps[key], tagIds);
-      await setItemTags(userId, copies[key], tagIds);
+      await setIssueTags(userId, collectionId, issues[key], tagIds);
+      await setStampTags(userId, collectionId, stamps[key], tagIds);
+      await setItemTags(userId, collectionId, copies[key], tagIds);
     }
   });
 
@@ -227,14 +227,14 @@ describe("filtering the lists by tag (#1182)", () => {
     // `none` carries nothing itself. Tag its **issue** and its **stamp**, and neither the stamp nor
     // the copy may appear under that tag — the rule #152 settled, and the one a filter is most
     // likely to break quietly by reading through a relation for convenience.
-    await setIssueTags(userId, issues.none, [unusedId]);
-    await setStampTags(userId, stamps.none, [unusedId]);
+    await setIssueTags(userId, collectionId, issues.none, [unusedId]);
+    await setStampTags(userId, collectionId, stamps.none, [unusedId]);
     const got = await rows({ tagIds: [unusedId] });
     assert.deepEqual(got.issues, ["none"]);
     assert.deepEqual(got.stamps, ["none"]);
     assert.deepEqual(got.copies, [], "a stamp's tag is not on the copies of it");
-    await setIssueTags(userId, issues.none, []);
-    await setStampTags(userId, stamps.none, []);
+    await setIssueTags(userId, collectionId, issues.none, []);
+    await setStampTags(userId, collectionId, stamps.none, []);
   });
 
   it("composes with the other filters rather than replacing them", async () => {

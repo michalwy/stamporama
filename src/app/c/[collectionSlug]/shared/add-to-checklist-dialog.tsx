@@ -97,7 +97,7 @@ export function AddToChecklistDialog({
     startTransition(async () => {
       setError(undefined);
       const { addStampsToSpanningChecklistAction } = await import("@/app/actions/checklists");
-      const result = await addStampsToSpanningChecklistAction(checklistId, stampIds);
+      const result = await addStampsToSpanningChecklistAction(collectionId, checklistId, stampIds);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -117,7 +117,7 @@ export function AddToChecklistDialog({
         setError(created.message);
         return;
       }
-      const result = await addStampsToSpanningChecklistAction(created.checklistId, stampIds);
+      const result = await addStampsToSpanningChecklistAction(collectionId, created.checklistId, stampIds);
       if (result.status === "error") {
         // The checklist exists now; say so rather than leaving it to be found empty.
         setNaming(false);

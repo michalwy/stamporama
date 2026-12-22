@@ -112,7 +112,7 @@ export function IssueFormatsPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateStampIssueFormatAction(current.id, fd)
+                  ? updateStampIssueFormatAction(collectionId, current.id, fd)
                   : createStampIssueFormatAction(collectionId, fd)
               }
               onSaved={() => {
@@ -130,7 +130,7 @@ export function IssueFormatsPanel({
                           undone.
                         </>
                       ),
-                      run: () => deleteStampIssueFormatAction(current.id),
+                      run: () => deleteStampIssueFormatAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

@@ -5,8 +5,8 @@
 // table there is (`tests/integration/table-isolation.test.ts`); these lists say what it may answer,
 // and `tests/unit/table-isolation-lists.test.ts` holds them against the source.
 //
-// **`WAITING_TABLES` and `WAITING_MODULES` only get shorter.** They are what was there before the
-// first policies. A table gets its policy, or its place and reason among the installation's own, in
+// **`WAITING_TABLES`, `WAITING_MODULES` and `WAITING_FILES` only get shorter.** They are what was there
+// before the first policies. A table gets its policy, or its place and reason among the installation's own, in
 // the migration that adds it, and is never put here; a module that has been moved never comes back.
 // How a module is moved: `docs/agents/platform-prisma.md`, *Acting for one collection*.
 //
@@ -88,22 +88,15 @@ export const WAITING_TABLES: readonly string[] = [
   "auction_lot",
   "auction_lot_line",
   "auction_lot_line_condition",
-  "auction_lot_tag",
   "auction_sale",
   "buyer_invitation_template",
   "carrier",
   "carrier_service",
   "carrier_service_supply",
-  "catalog_edition",
-  "catalog_name",
-  "catalog_vendor",
   "certificate_preset",
   "certificate_preset_step",
   "certificate_status",
   "certificate_status_translation",
-  "checklist",
-  "checklist_stamp",
-  "checklist_translation",
   "collage_template",
   "collecting_goal",
   "collecting_goal_cert_step",
@@ -140,8 +133,6 @@ export const WAITING_TABLES: readonly string[] = [
   "facebook_lot_photo",
   "facebook_post",
   "facebook_post_preview_token",
-  "fault",
-  "fault_translation",
   "feedback_attachment",
   "feedback_report",
   "hawid_strip",
@@ -149,16 +140,13 @@ export const WAITING_TABLES: readonly string[] = [
   "issue_catalog_number",
   "issue_catalog_prefix",
   "issue_member",
-  "issue_tag",
   "issue_translation",
   "item",
   "item_candidate",
-  "item_fault",
   "item_location_move",
   "item_platform_exclusion",
   "item_replacement",
   "item_stamp",
-  "item_tag",
   "item_variant_history",
   "location",
   "lot_builder_preset",
@@ -220,30 +208,13 @@ export const WAITING_TABLES: readonly string[] = [
   "stamp_catalog_number",
   "stamp_catalog_price",
   "stamp_collection_area",
-  "stamp_color",
-  "stamp_color_translation",
   "stamp_condition",
   "stamp_condition_translation",
-  "stamp_format",
   "stamp_format_factor",
-  "stamp_format_translation",
-  "stamp_issue_format",
-  "stamp_issue_format_translation",
-  "stamp_paper",
-  "stamp_paper_translation",
-  "stamp_printing",
-  "stamp_printing_translation",
-  "stamp_size_preset",
-  "stamp_subtype",
-  "stamp_subtype_translation",
-  "stamp_tag",
   "stamp_translation",
   "stamp_unsettled_price",
-  "stamp_watermark",
-  "stamp_watermark_translation",
   "supply_own_use",
   "supply_own_use_take",
-  "tag",
   "trade",
   "trade_colnect_list",
   "trade_copy_block",
@@ -267,7 +238,6 @@ export const WAITING_MODULES: readonly string[] = [
   "albums",
   "allegro",
   "auctions",
-  "catalog",
   "colnect",
   "contacts",
   "delcampe",
@@ -284,6 +254,32 @@ export const WAITING_MODULES: readonly string[] = [
   "src/app",
   "trades",
   "valuation",
+];
+
+/**
+ * What is left of a module whose tables get their policies in more than one step: the files in which
+ * `prisma` still reads or writes a collection's tables. The module is off `WAITING_MODULES`, so every
+ * other file of it, a new one included, is held as a moved module's is. **Only ever shorter**, and
+ * empty with the module's last step: the catalogue's areas, issues, stamps and prices are #3464.
+ */
+export const WAITING_FILES: readonly string[] = [
+  "src/lib/areas.ts",
+  "src/lib/catalog-import.ts",
+  "src/lib/catalog-sort-key-recompute.ts",
+  "src/lib/catalog/stamp-size-profile.ts",
+  "src/lib/catalogue-export.ts",
+  "src/lib/duplicate-catalog.ts",
+  "src/lib/issue-catalog-numbers.ts",
+  "src/lib/issue-prefix.ts",
+  "src/lib/issue-run-values.ts",
+  "src/lib/issues.ts",
+  "src/lib/pricing.ts",
+  "src/lib/stamp-family.ts",
+  "src/lib/stamp-holdings.ts",
+  "src/lib/stamp-measured-size.ts",
+  "src/lib/stamp-selection.ts",
+  "src/lib/stamps.ts",
+  "src/lib/variant-prices.ts",
 ];
 
 /**

@@ -410,6 +410,7 @@ export async function updateChecklistFromParams(
   // `renameChecklist` writes the name whatever it is handed, so an unchanged one is restated.
   await renameChecklist(
     context.ownerId,
+    context.collectionId,
     checklist.id,
     name ?? checklist.name,
     translations,
@@ -481,9 +482,9 @@ export async function addChecklistStampsFromParams(
   }
   const before = new Set(await checklistStampIds(checklist.id));
   if (checklist.issueId === null) {
-    await addStampsToSpanningChecklist(context.ownerId, checklist.id, stampIds);
+    await addStampsToSpanningChecklist(context.ownerId, context.collectionId, checklist.id, stampIds);
   } else {
-    await addStampsToIssueChecklist(context.ownerId, checklist.id, stampIds);
+    await addStampsToIssueChecklist(context.ownerId, context.collectionId, checklist.id, stampIds);
   }
   const named = await namedStamps(context, stampIds);
   return {
@@ -566,7 +567,7 @@ export async function removeChecklistStampsFromParams(
   const removing = new Set(stampIds.filter((id) => on.has(id)));
   if (removing.size > 0) {
     // The editor's own write: the set as it should be, the survivors keeping their order.
-    await setChecklistStamps(context.ownerId, checklist.id, current.filter((id) => !removing.has(id)));
+    await setChecklistStamps(context.ownerId, context.collectionId, checklist.id, current.filter((id) => !removing.has(id)));
   }
   const named = await namedStamps(context, stampIds);
   return {
@@ -611,7 +612,7 @@ export async function setChecklistOrderFromParams(
   const current = await checklistStampIds(checklist.id);
   const on = new Set(current);
   const placing = stampIds.filter((id) => on.has(id));
-  if (placing.length > 0) await reorderChecklistStamps(context.ownerId, checklist.id, placing);
+  if (placing.length > 0) await reorderChecklistStamps(context.ownerId, context.collectionId, checklist.id, placing);
   return {
     checklist: await describeChecklist(context, checklist.id),
     placed: placing.length,
@@ -650,7 +651,7 @@ export async function followIssueOrderFromParams(
       `"${checklist.name}" spans issues and has no issue whose order it could follow; its order is always its own. Use \`set_checklist_order\` to change it.`
     );
   }
-  await followIssueOrder(context.ownerId, checklist.id);
+  await followIssueOrder(context.ownerId, context.collectionId, checklist.id);
   return { checklist: await describeChecklist(context, checklist.id) };
 }
 
@@ -798,10 +799,10 @@ export async function deleteChecklistFromParams(
   params: ParsedParams
 ): Promise<{ deleted: { checklistId: string; name: string }; stampsKept: number }> {
   const checklist = await loadChecklist(context, requiredString(params, "checklist_id"));
-  const usage = await getChecklistUsage(context.ownerId, checklist.id);
+  const usage = await getChecklistUsage(context.ownerId, context.collectionId, checklist.id);
   if (usage.albums.length > 0) throw checklistInUse(checklist.name, usage.albums);
   const stampsKept = await prisma.checklistStamp.count({ where: { checklistId: checklist.id } });
-  await deleteChecklist(context.ownerId, checklist.id);
+  await deleteChecklist(context.ownerId, context.collectionId, checklist.id);
   return { deleted: { checklistId: checklist.id, name: checklist.name }, stampsKept };
 }
 
@@ -824,9 +825,9 @@ export async function checklistImportState(
  */
 export async function deleteImportedChecklist(context: OperationContext, checklistId: string): Promise<void> {
   const checklist = await loadChecklist(context, checklistId);
-  const usage = await getChecklistUsage(context.ownerId, checklist.id);
+  const usage = await getChecklistUsage(context.ownerId, context.collectionId, checklist.id);
   if (usage.albums.length > 0) throw checklistInUse(checklist.name, usage.albums);
-  await deleteChecklist(context.ownerId, checklist.id);
+  await deleteChecklist(context.ownerId, context.collectionId, checklist.id);
 }
 
 export const deleteChecklistOperation: Operation = {

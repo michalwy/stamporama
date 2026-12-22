@@ -2708,7 +2708,7 @@ function useCopyEditing(ctx: {
             run(
               async () => {
                 const { updateItemAction } = await import("@/app/actions/items");
-                const r = await updateItemAction(itemId, fd);
+                const r = await updateItemAction(collectionId, itemId, fd);
                 if (r.status === "error") setCopyError(r.message);
                 return { ...r, refresh: { itemIds: [itemId], orderChanged: restamped } };
               },
@@ -2748,7 +2748,7 @@ function useCopyEditing(ctx: {
               async () => {
                 const { updateStampWithCatalogAction } = await import("@/app/actions/stamps");
                 const r = await askUmbrella((answer) =>
-                  updateStampWithCatalogAction(stampId, withUmbrellaAnswer(fd, answer))
+                  updateStampWithCatalogAction(collectionId, stampId, withUmbrellaAnswer(fd, answer))
                 );
                 if (r.status === "error") setCopyError(r.message);
                 return { ...r, refresh: { stampIds: [stampId] } };

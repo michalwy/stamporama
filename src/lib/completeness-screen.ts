@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { readGoalCompleteness } from "./collecting-goal-reads";
 import { asChecklistKind, type ChecklistKind } from "./checklist-kind";
 import { CHECKLIST_STAMP_ORDER } from "./checklists";
@@ -72,7 +72,7 @@ export async function getCompletenessReport(
   const { summary, figures } = goalCompleteness(reading.positions);
 
   const checklists = figures.size
-    ? await prisma.checklist.findMany({
+    ? await collectionDb(collectionId).checklist.findMany({
         where: { collectionId, id: { in: [...figures.keys()] } },
         select: {
           id: true,
@@ -133,7 +133,7 @@ export async function getChecklistMissingStamps(
   );
   if (missingIds.size === 0) return [];
 
-  const checklist = await prisma.checklist.findFirst({
+  const checklist = await collectionDb(collectionId).checklist.findFirst({
     where: { id: checklistId, collectionId },
     select: {
       issueId: true,

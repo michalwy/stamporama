@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb } from "../db-handles";
 import { STAMP_ATTRIBUTE_KINDS, type StampAttributeInput } from "../stamp-attribute-kinds";
 
 // The rows a catalogue write points at — a catalogue's vendor, a condition, a colour — checked to be
@@ -26,56 +27,56 @@ type Reference = keyof CollectionReferences;
 
 /** What each is called when it is missing, and how many of some ids this collection has. */
 const REFERENCES: Readonly<
-  Record<Reference, { label: string; count: (collectionId: string, ids: string[]) => Promise<number> }>
+  Record<Reference, { label: string; count: (tx: DbTransaction, collectionId: string, ids: string[]) => Promise<number> }>
 > = {
   catalogVendor: {
     label: "Catalog vendor",
-    count: (collectionId, ids) => prisma.catalogVendor.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.catalogVendor.count({ where: { id: { in: ids }, collectionId } }),
   },
   catalogName: {
     label: "Catalog name",
-    count: (collectionId, ids) => prisma.catalogName.count({ where: { id: { in: ids }, vendor: { collectionId } } }),
+    count: (tx, collectionId, ids) => tx.catalogName.count({ where: { id: { in: ids }, vendor: { collectionId } } }),
   },
   catalogEdition: {
     label: "Catalog edition",
-    count: (collectionId, ids) =>
-      prisma.catalogEdition.count({ where: { id: { in: ids }, catalogName: { vendor: { collectionId } } } }),
+    count: (tx, collectionId, ids) =>
+      tx.catalogEdition.count({ where: { id: { in: ids }, catalogName: { vendor: { collectionId } } } }),
   },
   condition: {
     label: "Condition",
-    count: (collectionId, ids) => prisma.stampCondition.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.stampCondition.count({ where: { id: { in: ids }, collectionId } }),
   },
   certificateStatus: {
     label: "Certificate status",
-    count: (collectionId, ids) => prisma.certificateStatus.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.certificateStatus.count({ where: { id: { in: ids }, collectionId } }),
   },
   format: {
     label: "Format",
-    count: (collectionId, ids) => prisma.stampFormat.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.stampFormat.count({ where: { id: { in: ids }, collectionId } }),
   },
   area: {
     label: "Collection area",
-    count: (collectionId, ids) => prisma.collectionArea.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.collectionArea.count({ where: { id: { in: ids }, collectionId } }),
   },
   issue: {
     label: "Issue",
-    count: (collectionId, ids) => prisma.issue.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.issue.count({ where: { id: { in: ids }, collectionId } }),
   },
   color: {
     label: "Colour",
-    count: (collectionId, ids) => prisma.stampColor.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.stampColor.count({ where: { id: { in: ids }, collectionId } }),
   },
   watermark: {
     label: "Watermark",
-    count: (collectionId, ids) => prisma.stampWatermark.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.stampWatermark.count({ where: { id: { in: ids }, collectionId } }),
   },
   paper: {
     label: "Paper",
-    count: (collectionId, ids) => prisma.stampPaper.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.stampPaper.count({ where: { id: { in: ids }, collectionId } }),
   },
   printing: {
     label: "Printing method",
-    count: (collectionId, ids) => prisma.stampPrinting.count({ where: { id: { in: ids }, collectionId } }),
+    count: (tx, collectionId, ids) => tx.stampPrinting.count({ where: { id: { in: ids }, collectionId } }),
   },
 };
 
@@ -84,16 +85,18 @@ export async function assertCollectionReferences(
   collectionId: string,
   references: CollectionReferences
 ): Promise<void> {
-  await Promise.all(
-    (Object.keys(references) as Reference[]).map(async (reference) => {
-      const ids = [...new Set((references[reference] ?? []).filter((id): id is string => !!id))];
-      if (ids.length === 0) return;
-      const { label, count } = REFERENCES[reference];
-      if ((await count(collectionId, ids)) !== ids.length) {
+  const named = (Object.keys(references) as Reference[]).flatMap((reference) => {
+    const ids = [...new Set((references[reference] ?? []).filter((id): id is string => !!id))];
+    return ids.length === 0 ? [] : [{ ...REFERENCES[reference], ids }];
+  });
+  if (named.length === 0) return;
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const { label, count, ids } of named) {
+      if ((await count(tx, collectionId, ids)) !== ids.length) {
         throw new Error(`${label} not found in this collection.`);
       }
-    })
-  );
+    }
+  });
 }
 
 /** What a stamp's form names (#736): its catalogue numbers' vendors, its prices' edition, condition,
