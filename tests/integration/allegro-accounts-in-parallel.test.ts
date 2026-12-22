@@ -123,7 +123,9 @@ describe("Allegro accounts read side by side (#3539)", () => {
 
     const begun = readings(all(quick), QUIET_POLL);
     for (const [i, at] of begun.entries()) {
-      if (i > 0) assert.ok(at - begun[i - 1] > 900 && at - begun[i - 1] < 1_800, `${begun.map((b) => b - begun[0])}`);
+      // The first reading comes to its request later after it began than the ones after it do.
+      assert.ok(at - begun[0] >= i * 1_000 - 500, `${begun.map((b) => b - begun[0])}`);
+      if (i > 0) assert.ok(at - begun[i - 1] < 1_800, `${begun.map((b) => b - begun[0])}`);
     }
     assert.ok(all(slow).length >= 2 && all(slow).length <= 4, `${all(slow).length}`);
     assertOneAtATime(all(slow));
