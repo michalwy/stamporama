@@ -2,9 +2,10 @@
 
 ## Status
 
-Accepted (#3531) and implemented step by step, by the issues of the milestone *Several workers at once*:
-decisions 1 to 5 and 7 to 9 in #3533 to #3537, 6 and the end of the second lease in #3538 and, for Allegro,
-in #3539, and the figures for an autoscaler (decision 10) in #3540.
+Accepted (#3531) and implemented, by the issues of the milestone *Several workers at once*: decisions 1 to 5
+and 7 to 9 in #3533 to #3537, 6 and the end of the second lease in #3538 and, for Allegro, in #3539, the
+figures for an autoscaler (decision 10) in #3540, and the number of workers in the shipped compose file, with
+what each costs and brings, in #3541.
 
 The owner decided on 2026-12-22 that several workers of one installation work at the same time, and that
 this is done now: one person must not hold up another, an autoscaler has to be able to help by adding
@@ -273,6 +274,25 @@ killed or made to stand still in the middle of about one job in fifteen, three r
 once, no lane was exceeded, and nothing was left claimed. A job ran beside itself only where a worker had
 stood still past the end of its claim, and there the late result was refused. Giving a job up (decision 2)
 did not come up. That was a model, not the app: the issues bring the tests.
+
+What the app does was measured in #3541, with its image and the shipped compose files on a machine of 4 cores
+that also ran the database, one run each. Four people sent a card scan each (189 MB, 9921 × 14031 pixels) and
+asked for the images of eight offers each (four photos in one), first the one, then the other, then both at once:
+
+| | 1 worker | 2 workers | 3 workers |
+|---|---|---|---|
+| Four card scans | 17.8 s | 10.0 s | 10.2 s |
+| Images of 32 offers | 36.9 s | 29.1 s | 24.6 s |
+| Both at once | 40.9 s | 29.1 s | 30.5 s |
+| Memory of each, nothing to do | 220 MB | 220 MB | 220 MB |
+| Memory of each, at most | 800 MB | 740 MB | 730 MB |
+| Database connections, `app` included, at most | 16 | 22 | 28 |
+
+Memory goes with what one worker does and not with their number, so each needs the same room. One scan took
+420 MB, one offer's images after another 680 MB, and a few seconds after the last job each worker was back at
+about 200 MB. On one machine the second worker is worth having and the third is not, because preparing one
+picture already uses several cores. Work that waits for somebody else's answer, as AI reads do, needs none, and
+workers on another machine bring cores of their own.
 
 ## Alternatives considered
 

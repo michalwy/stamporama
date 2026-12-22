@@ -95,12 +95,17 @@ row per job:
   Allegro run once for each connected account;
 - **Failures** in the last 24 hours and the **last error**;
 - **Queued** — how many jobs wait, for a job that works through a queue;
-- **Can start** — how many of those another [worker](../../README.md#several-copies-and-updates-nobody-notices)
+- **Can start** — how many of those another [worker](../../README.md#more-than-one-worker)
   would begin at once, and for how long the first of them has been waiting for one. The others are not due
   yet or wait for their turn, and another worker would not help them;
 - **In hand** — how many are being done now.
 
-Above the table, **Event loop** says how long the server was at most unable to answer anyone in the
+Above the table, **At work** says how many processes share this work now: one for an installation in one
+container, and one for each worker where there are [several](../../README.md#more-than-one-worker). One
+that was killed counts for up to half a minute more. None means that nothing in the table is being done:
+start a worker, or take `STAMPORAMA_BACKGROUND_JOBS=off` away from `app`.
+
+**Event loop** says how long the server was at most unable to answer anyone in the
 last five-minute sample, and the longest such pause in the last 24 hours. A long pause while a job
 ran is that job slowing the app for everyone. If the installation runs several processes, each takes
 its own samples and the figures are of whichever was sampled last or was blocked longest.

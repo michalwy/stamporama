@@ -141,6 +141,8 @@ describe("job timing", () => {
     }
     const notAQueue = summary.jobs.find((job) => job.job === jobId("sweep"));
     assert.deepEqual([notAQueue?.queueDepth, notAQueue?.load], [null, null]);
+    // Other files start and stop processes on this database meanwhile.
+    assert.ok(Number.isInteger(summary.processes));
     const ids = summary.jobs.map((job) => job.job);
     assert.deepEqual(ids, [...ids].sort((a, b) => a.localeCompare(b)));
 

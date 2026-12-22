@@ -9,6 +9,7 @@ import {
   type JobTimingSummary,
 } from "./platform/job-runs";
 import type { QueueWorker } from "./platform/jobs";
+import { countProcessesAtWork } from "./platform/leases";
 import type { QueueLoad } from "./platform/turns";
 import { QUEUE_WORKERS } from "./queue-workers";
 
@@ -25,6 +26,8 @@ export interface AdminJobTiming extends JobTimingFigures {
 
 export interface AdminJobTimingSummary extends Omit<JobTimingSummary, "jobs"> {
   jobs: AdminJobTiming[];
+  /** How many processes share the background work now (#3541). */
+  processes: number;
 }
 
 /** What a queue says about itself; a job that is not a queue says nothing. */
@@ -41,12 +44,13 @@ async function askQueue(worker: QueueWorker): Promise<QueueSays> {
   }
 }
 
-/** Every job's figures, queues with what they hold, sorted by job id; and the event loop. A queue is
- * listed whether or not it has run, so an idle one shows too. */
+/** Every job's figures, queues with what they hold, sorted by job id; the event loop; and how many
+ * processes do the work. A queue is listed whether or not it has run, so an idle one shows too. */
 export async function getJobTimingSummary(actingUserId: string, now: Date = new Date()): Promise<AdminJobTimingSummary> {
   await assertAdmin(actingUserId);
-  const [summary, queues] = await Promise.all([
+  const [summary, processes, queues] = await Promise.all([
     readJobTimingSummary(now),
+    countProcessesAtWork(),
     Promise.all(QUEUE_WORKERS.map(async (worker) => [worker.id, await askQueue(worker)] as const)),
   ]);
   const says = new Map(queues);
@@ -66,7 +70,7 @@ export async function getJobTimingSummary(actingUserId: string, now: Date = new 
     });
   }
   jobs.sort((a, b) => a.job.localeCompare(b.job));
-  return { ...summary, jobs };
+  return { ...summary, jobs, processes };
 }
 
 /** The recorded runs for an administrator, newest first (#3316). */

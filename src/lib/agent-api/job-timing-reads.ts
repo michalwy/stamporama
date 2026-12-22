@@ -38,6 +38,7 @@ export function toJobTimingAnswer(summary: AdminJobTimingSummary) {
     at: summary.at.toISOString(),
     windowHours: Math.round(summary.windowMs / 3_600_000),
     retentionDays: JOB_TIMING_RETENTION_DAYS,
+    processesAtWork: summary.processes,
     jobs: summary.jobs.map((job) =>
       present({
         job: job.job,

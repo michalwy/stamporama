@@ -1294,7 +1294,8 @@ them:
 
 - `get_job_timing` — per job, its last run, the last 24 hours' runs, average and longest duration,
   failures with the last error, and for a queue how many jobs wait, how many of them another worker
-  could start now and how many are being done; and how long the event loop was blocked;
+  could start now and how many are being done; how many processes share the work; and how long the
+  event loop was blocked;
 - `list_job_runs` — the recorded runs, newest first, narrowed by job, time (`since`, `until`),
   outcome and a minimum duration, up to 500 at a time. Runs are kept for 30 days.
 

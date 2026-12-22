@@ -230,12 +230,13 @@ nothing needs to be set. A second container, `worker`, can take the work over. I
 - you run [several copies](#several-copies-and-updates-nobody-notices) of `app` and want the work apart
   from them.
 
-What it costs is memory. Measured with a card scan of 186 MB:
+What it costs is memory. Measured with card scans of 189 MB and four photos in a listing image:
 
-| | One container | `app` with a worker | `worker` |
+| At most | One container | `app` with a worker | `worker` |
 |---|---|---|---|
-| Nothing to do | 330 MB | 330 MB | 220 MB |
-| Preparing the scan, at most | 640 MB | 410 MB | 420 MB |
+| Nothing to do | 350 MB | 350 MB | 220 MB |
+| One card scan | 650 MB | 430 MB | 420 MB |
+| Four people's card scans and listing images at once | 1000 MB | 450 MB | 800 MB |
 
 To switch it on, add its file to `COMPOSE_FILE` in `.env` and start the stack again; the installer does
 not ask about it, and `update.sh` keeps it up to date from then on:
@@ -250,6 +251,61 @@ docker compose up -d
 
 Taking the file out of `COMPOSE_FILE` and running `docker compose up -d --remove-orphans` goes back to
 one container. No work is lost either way: what waits is in the database.
+
+### More than one worker
+
+Workers share the work: each takes what the others have not, so several people's work is done at the same
+time, and nobody waits behind somebody else's hundred offers. One worker keeps up with most installations;
+add another when work waits too long. Say how many in `.env` and start the stack again:
+
+```sh
+# in .env, with docker-compose.worker.yml in COMPOSE_FILE as above:
+#   STAMPORAMA_WORKERS=2
+docker compose up -d
+```
+
+That restarts `app` too, a few seconds without an answer. To change the number later without restarting
+anything, change it in `.env` and run `docker compose up -d --no-recreate worker`. `update.sh` keeps to it.
+Any number will do as long as one is left: what a worker had in hand, the others take over at once when it is
+stopped, and within a minute when it is killed. The [administrator's panel](docs/user-guide/admin.md#background-jobs)
+says under *Background jobs* how many processes are at work.
+
+What another worker brings depends on the machine. On one with 4 cores, which ran the database too, four
+people waited this long for
+
+| | 1 worker | 2 workers | 3 workers |
+|---|---|---|---|
+| a card scan each | 18 s | 10 s | 10 s |
+| the images of 8 offers each | 37 s | 29 s | 25 s |
+| both at once | 41 s | 29 s | 30 s |
+
+So on one small machine a second worker helps and a third hardly does: drawing pictures already uses several
+cores. What each of them costs is the last column of the table above, and up to 11
+[database connections](#several-copies-and-updates-nobody-notices).
+
+A few things stay one at a time by their nature, however many workers there are: the card scans of one
+collection, which are numbered in the order they came, the messages sent by mail, and each pass that comes
+round by the clock.
+
+**How many workers there should be** can be read from any one of them, by you or by an autoscaler: `/metrics`
+on its port (3001) answers, in the format of Prometheus and for the installation as a whole,
+
+| Figure, for each `queue` | What it says |
+|---|---|
+| `stamporama_queue_waiting_jobs` | How many jobs another worker could start now. Those that are not due yet, are paused, or wait for others of their collection are not counted: they would not start any sooner |
+| `stamporama_queue_oldest_waiting_seconds` | For how long the first of those has been able to start |
+| `stamporama_queue_jobs_in_hand` | How many jobs are being done, by all workers together |
+
+- **Add a worker** when the longest of these waits is more than people should have, 30 seconds say, and stays
+  so for a minute. A single high figure means little: a scan that was behind another counts its whole wait
+  in the moment before it is taken.
+- **Take one away** when nothing has waited for ten minutes or so, and keep one: the passes that come round
+  by the clock are in no queue.
+- All workers say the same, so take the highest answer, never the sum. The figures are read anew every five
+  seconds at most, however often you ask.
+
+They name nobody, and only workers have the address, `app` does not. There is no reason to let anyone outside
+reach a worker's port.
 
 ### Several copies, and updates nobody notices
 
@@ -286,32 +342,8 @@ Old and new copies work beside each other for as long as that takes, as long as 
 to the next**: each version is tested beside the release before it. When you skip releases, or a release's
 notes say so, stop the old copies first. Going back one release works too, on the database as it is.
 
-Processes that do background work share it, however many there are: each takes some, so several people's
-work is done at the same time and adding a worker helps. A few things stay one at a time by their nature:
-the card scans of one collection, which are numbered in the order they came, the messages sent by mail, and
-each pass that comes round by the clock. You can add and remove workers whenever you like, as long as one
-is left. What a process had in hand, the others take over at once when it is stopped, within a minute when
-it is killed.
-
-**How many workers there should be** can be read from any one of them, by you or by an autoscaler: `/metrics`
-on its port (3001) answers, in the format of Prometheus and for the installation as a whole,
-
-| Figure, for each `queue` | What it says |
-|---|---|
-| `stamporama_queue_waiting_jobs` | How many jobs another worker could start now. Those that are not due yet, are paused, or wait for others of their collection are not counted: they would not start any sooner |
-| `stamporama_queue_oldest_waiting_seconds` | For how long the first of those has been able to start |
-| `stamporama_queue_jobs_in_hand` | How many jobs are being done, by all workers together |
-
-- **Add a worker** when the longest of these waits is more than people should have, 30 seconds say, and stays
-  so for a minute. A single high figure means little: a scan that was behind another counts its whole wait
-  in the moment before it is taken.
-- **Take one away** when nothing has waited for ten minutes or so, and keep one: the passes that come round
-  by the clock are in no queue.
-- All workers say the same, so take the highest answer, never the sum. The figures are read anew every five
-  seconds at most, however often you ask.
-
-They name nobody, and only workers have the address, `app` does not. There is no reason to let anyone outside
-reach a worker's port.
+How the processes that do background work share it, and how many of them there should be, is
+[above](#more-than-one-worker); copies of `app` that do it as well share it in the same way.
 
 Everything else is yours to arrange: the proxy and its certificates, where the copies run, the database and
 its backups.
@@ -410,6 +442,8 @@ networks your `app` has, and `STAMPORAMA_BACKGROUND_JOBS: "off"` in `app`'s own 
     command: node build/worker.mjs
     env_file: [.env]
     stop_grace_period: 40s
+    deploy:
+      replicas: 1   # or more
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -418,7 +452,7 @@ networks your `app` has, and `STAMPORAMA_BACKGROUND_JOBS: "off"` in `app`'s own 
 ```
 
 It serves no pages, only the two addresses below and
-[`/metrics`](#several-copies-and-updates-nobody-notices), on port 3001 (`STAMPORAMA_WORKER_PORT`).
+[`/metrics`](#more-than-one-worker), on port 3001 (`STAMPORAMA_WORKER_PORT`).
 
 A proxy or a monitor can ask the same two addresses; neither needs signing in, and neither says more
 than its status:
