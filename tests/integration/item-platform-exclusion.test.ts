@@ -130,17 +130,17 @@ describe("per-platform copy exclusions", () => {
   });
 
   it("replaces the whole set from the copy form, and leaves it alone when unasked", async () => {
-    await updateItem(userId, kept, { excludedPlatformIds: [colnectId, delcampeId] });
+    await updateItem(userId, collectionId, kept, { excludedPlatformIds: [colnectId, delcampeId] });
     let row = await listItemsPaginated(userId, collectionId, { excludedPlatformId: delcampeId });
     assert.deepEqual(row.items.map((i) => i.id), [kept]);
 
     // An edit that says nothing about platforms must not clear them — most callers never ask.
-    await updateItem(userId, kept, { notes: "unrelated" });
+    await updateItem(userId, collectionId, kept, { notes: "unrelated" });
     row = await listItemsPaginated(userId, collectionId, { excludedPlatformId: delcampeId });
     assert.deepEqual(row.items.map((i) => i.id), [kept], "untouched by an unrelated edit");
 
     // An explicit list, including a shorter one, is the whole answer.
-    await updateItem(userId, kept, { excludedPlatformIds: [colnectId] });
+    await updateItem(userId, collectionId, kept, { excludedPlatformIds: [colnectId] });
     row = await listItemsPaginated(userId, collectionId, { excludedPlatformId: delcampeId });
     assert.deepEqual(row.items.map((i) => i.id), [], "unticked platforms are dropped");
   });

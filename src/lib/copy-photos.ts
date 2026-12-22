@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { heldCopiesWhere } from "./copy-counts";
 import { formatItemNo } from "./item-number";
 import { normalizeRole, sortPhotos } from "./photo-order";
@@ -7,7 +7,6 @@ import {
   assertCollectionOwner,
   measureFrameOf,
   PHOTO_FRAME_SELECT,
-  resolveStampCollection,
   type PhotoSummary,
 } from "./photos";
 
@@ -32,14 +31,14 @@ export const STAMP_COPY_PHOTO_LIMIT = 60;
  */
 export async function listStampCopyPhotos(
   ownerId: string,
+  collectionId: string,
   stampId: string
 ): Promise<{ photos: PhotoSummary[]; total: number }> {
-  const collectionId = await resolveStampCollection(stampId);
   await assertCollectionOwner(ownerId, collectionId);
   const where = { item: heldCopiesWhere(collectionId, [stampId]) };
   const [total, rows] = await Promise.all([
-    prisma.photo.count({ where }),
-    prisma.photo.findMany({
+    collectionDb(collectionId).photo.count({ where }),
+    collectionDb(collectionId).photo.findMany({
       where,
       select: {
         id: true,

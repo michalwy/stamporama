@@ -95,7 +95,7 @@ describe("the issue-format filter (#2440)", () => {
     plainCopy = (await createItem(userId, collectionId, { stampId: plain, conditionId })).id;
     paneCopy = (await createItem(userId, collectionId, { stampId: pane, conditionId })).id;
     coverCopy = (await createItem(userId, collectionId, { stampId: plain, conditionId })).id;
-    await setItemStamps(userId, coverCopy, [{ stampId: plain }, { stampId: sheet }]);
+    await setItemStamps(userId, collectionId, coverCopy, [{ stampId: plain }, { stampId: sheet }]);
   });
 
   after(async () => {

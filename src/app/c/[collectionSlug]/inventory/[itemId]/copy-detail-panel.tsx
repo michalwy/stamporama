@@ -875,7 +875,7 @@ export function CopyDetailPanel({
             setActionError(undefined);
             startTransition(async () => {
               const { resolveItemVariantAction } = await import("@/app/actions/items");
-              const result = await resolveItemVariantAction(item.id, fd);
+              const result = await resolveItemVariantAction(collectionId, item.id, fd);
               if (result.status === "success") onSaved();
               else if (result.status === "error") setActionError(result.message);
             });

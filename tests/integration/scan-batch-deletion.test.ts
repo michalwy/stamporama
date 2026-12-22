@@ -173,7 +173,7 @@ describe("deleting a worked-through card scan (#1218)", () => {
     assert.ok(itemId);
     await discardTile(userId, tileIds[1], "torn");
 
-    const before = await getItemListItem(userId, itemId);
+    const before = await getItemListItem(userId, collectionId, itemId);
     const { position } = await prisma.scanTile.findUniqueOrThrow({ where: { id: tileIds[0] } });
     assert.deepEqual(
       before.scan,
@@ -215,7 +215,7 @@ describe("deleting a worked-through card scan (#1218)", () => {
     for (const p of after) assert.equal(await photoFullExists(p), true);
 
     // And it reads as if it had never come from a scan.
-    const row = await getItemListItem(userId, itemId);
+    const row = await getItemListItem(userId, collectionId, itemId);
     assert.equal(row.scan, null);
     assert.equal(row.photos.length, copyPhotos.length);
   });
@@ -278,7 +278,7 @@ describe("deleting a worked-through card scan (#1218)", () => {
       batches.map((b) => b.batchNo),
       [kept.batchNo]
     );
-    for (const id of copies) assert.equal((await getItemListItem(userId, id)).scan, null);
+    for (const id of copies) assert.equal((await getItemListItem(userId, collectionId, id)).scan, null);
   });
 
   it("refuses the whole set when one card in it is not finished — all or nothing", async () => {

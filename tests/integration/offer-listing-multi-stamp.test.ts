@@ -119,7 +119,7 @@ describe("{catalog} on a multi-stamp copy (#749)", () => {
    *  an ordinary copy's list (#746). */
   async function carrierOf(stampIds: string[]): Promise<string> {
     const itemId = await copyOf(stampIds[0]);
-    await setItemStamps(userId, itemId, stampIds.map((stampId) => ({ stampId })));
+    await setItemStamps(userId, collectionId, itemId, stampIds.map((stampId) => ({ stampId })));
     return itemId;
   }
 
@@ -170,7 +170,7 @@ describe("{catalog} on a multi-stamp copy (#749)", () => {
     assert.equal((await getOfferDetail(userId, offerId))?.name, "Mi·PL 500-01");
 
     // A loose stamp again, given the condition a piece has none of (#2383).
-    await updateItem(userId, cover, { stamps: [{ stampId: first }], conditionId });
+    await updateItem(userId, collectionId, cover, { stamps: [{ stampId: first }], conditionId });
     assert.equal(await regenerateOfferText(userId, offerId, "name"), "Mi·PL 500");
   });
 });

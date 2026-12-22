@@ -136,7 +136,7 @@ describe("the Held filter on the Copies list (#1932)", () => {
     // The counts read only `candidateTrees` and the pointer (ADR-0065), so this is the whole of it.
     await prisma.item.update({ where: { id: copy.dMaybe }, data: { candidateTrees: 2 } });
     await add("carrier", "A", mnh, boxId);
-    await setItemStamps(userId, copy.carrier, [{ stampId: stamp.A }, { stampId: stamp.B }]);
+    await setItemStamps(userId, collectionId, copy.carrier, [{ stampId: stamp.A }, { stampId: stamp.B }]);
   });
 
   after(async () => {

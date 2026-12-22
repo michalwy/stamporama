@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { isHeld } from "./disposal";
 import { marketKeyOf, marketStampIdsOf } from "./market-value";
 import { copyMarketTrend, type MarketTrendValue } from "./market-trend";
@@ -50,7 +50,7 @@ export async function marketTrendCopiesByGroup(
   const rows =
     allIds.length === 0
       ? []
-      : await prisma.item.findMany({ where: { id: { in: allIds }, collectionId }, select: TREND_ROW_SELECT });
+      : await collectionDb(collectionId).item.findMany({ where: { id: { in: allIds }, collectionId }, select: TREND_ROW_SELECT });
   const held = rows
     .filter(isHeld)
     .map((row) => ({ ...row, candidateStampIds: row.candidates.length > 1 ? row.candidates.map((c) => c.stampId) : null }));

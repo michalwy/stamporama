@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { repointLeadingStampTx, setCopyAsMainTypeTx } from "./item-stamps";
 import {
   candidateSetShape,
@@ -32,11 +33,12 @@ export interface CopyStampResult {
 
 /** The copies' candidate sets, in catalogue order — `itemId → stampIds`. Copies without one are absent. */
 export async function loadCandidatesByItem(
+  collectionId: string,
   itemIds: readonly string[]
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (itemIds.length === 0) return out;
-  const rows = await prisma.itemCandidate.findMany({
+  const rows = await collectionDb(collectionId).itemCandidate.findMany({
     where: { itemId: { in: [...itemIds] } },
     select: { itemId: true, stampId: true },
     orderBy: [{ stamp: { primaryCatalogSortKey: { sort: "asc", nulls: "last" } } }, { stampId: "asc" }],
@@ -149,17 +151,18 @@ export async function setCopyStampTx(
 /** {@link setCopyStampTx} in a transaction of its own, for a collector who owns the copy. */
 export async function setCopyStamp(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   stampIds: readonly string[],
   note?: string | null,
   asMainType?: boolean
 ): Promise<CopyStampResult> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collection: { select: { ownerId: true } } },
+  const item = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId, collection: { ownerId } },
+    select: { id: true },
   });
-  if (!item || item.collection.ownerId !== ownerId) throw new Error("Item not found.");
-  return prisma.$transaction((tx) => setCopyStampTx(tx, itemId, stampIds, note, asMainType));
+  if (!item) throw new Error("Item not found.");
+  return collectionDb(collectionId).$transaction((tx) => setCopyStampTx(tx, itemId, stampIds, note, asMainType));
 }
 
 /**

@@ -258,7 +258,7 @@ describe("condition priority presets — storage (#3124)", () => {
   });
 
   it("counts as a record a condition is used by, so it cannot become a price column only", async () => {
-    const uses = await conditionRecordUses(d.mnh);
+    const uses = await conditionRecordUses(d.collectionId, d.mnh);
     assert.deepEqual(
       uses.find((u) => u.kind === "condition priority presets"),
       { kind: "condition priority presets", count: 2 }
@@ -1086,7 +1086,7 @@ describe("collecting goals — the reads (#3124)", () => {
     await recordReplacement(userId, d.collectionId, { newItemId: better.id, oldItemId: copy227 });
     assert.deepEqual((await heldFor(s227)).copies.map((c) => c.itemId), [better.id]);
     // …until the pair is moot: the new copy is gone, and the old one answers again.
-    await disposeItem(userId, better.id, { reason: "lost" });
+    await disposeItem(userId, d.collectionId, better.id, { reason: "lost" });
     assert.deepEqual((await heldFor(s227)).copies.map((c) => c.itemId), [copy227]);
 
     await prisma.item.delete({ where: { id: coming.id } });

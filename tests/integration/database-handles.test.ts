@@ -107,7 +107,7 @@ describe("the handles", () => {
     const [{ count }] = await scoped.$queryRaw<{ count: number }[]>`SELECT count(*)::int AS "count" FROM "mail_message" WHERE "collectionId" = ${theirs}`;
     assert.equal(count, 0);
     // A table that still waits for its policy is read as before.
-    assert.equal(await scoped.item.count({ where: { collectionId: theirs } }) > 0, true);
+    assert.equal(await scoped.aiUsage.count({ where: { collectionId: theirs } }) > 0, true);
   });
 
   it("run several operations as one", async () => {

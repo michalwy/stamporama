@@ -208,7 +208,7 @@ describe("Clearing a predicate that no longer holds (#687)", () => {
     const other = await stamp("2012", "The other stamp on it");
     const loose = await copy(stampId, { forTrade: true });
     const carrier = await copy(stampId, { forTrade: true });
-    await setItemStamps(f.userId, carrier, [{ stampId }, { stampId: other }]);
+    await setItemStamps(f.userId, f.collectionId, carrier, [{ stampId }, { stampId: other }]);
 
     const preview = await previewColnectLocalFix(
       f.userId,

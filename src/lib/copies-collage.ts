@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
 import { seedPhotoConfig } from "./offers/access";
 import {
@@ -68,7 +68,7 @@ const PLATFORM_SELECT = {
 } as const;
 
 async function readPlatform(ownerId: string, collectionId: string, platformId: string) {
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId, collection: { ownerId } },
     select: PLATFORM_SELECT,
   });
@@ -151,7 +151,7 @@ export async function makeCopiesCollage(
     throw new CopiesCollageError("Pick a collage template — without collage numbers the stamps cannot be laid out.");
   }
   const platform = await readPlatform(ownerId, collectionId, request.platformId);
-  const items = await prisma.item.findMany({
+  const items = await collectionDb(collectionId).item.findMany({
     where: { id: { in: [...new Set(request.itemIds)] }, collectionId, collection: { ownerId } },
     select: {
       id: true,
@@ -189,7 +189,7 @@ export async function makeCopiesCollage(
     request.packaging
   );
   // What a photo never given a scale is taken at (#2066), as for an offer.
-  const collection = await prisma.collection.findUniqueOrThrow({
+  const collection = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { defaultScanningProfile: { select: SOURCE_SCANNING_PROFILE_SELECT } },
   });

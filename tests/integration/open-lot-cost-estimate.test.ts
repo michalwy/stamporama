@@ -154,7 +154,7 @@ describe("an open lot's copy shows its estimated cost (#1696)", () => {
   });
 
   it("reaches the copy's own page", async () => {
-    const item = await getItemListItem(userId, dearId);
+    const item = await getItemListItem(userId, collectionId, dearId);
     assert.equal(item.costEstimate, "8.00");
     assert.equal(item.costEstimateGap, null);
   });

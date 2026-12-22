@@ -96,7 +96,7 @@ describe("updateStampCondition", () => {
   });
 
   it("updates name and abbreviation without touching sortOrder", async () => {
-    await updateStampCondition(userId, conditionId, { name: "Mint No Gum", abbreviation: "MNG" });
+    await updateStampCondition(userId, collectionId, conditionId, { name: "Mint No Gum", abbreviation: "MNG" });
     const c = await prisma.stampCondition.findUniqueOrThrow({ where: { id: conditionId } });
     assert.equal(c.name, "Mint No Gum");
     assert.equal(c.abbreviation, "MNG");
@@ -104,20 +104,20 @@ describe("updateStampCondition", () => {
   });
 
   it("sets, keeps and clears the symbol (#1739)", async () => {
-    await updateStampCondition(userId, conditionId, { name: "Mint No Gum", abbreviation: "MNG", symbol: "(*)" });
+    await updateStampCondition(userId, collectionId, conditionId, { name: "Mint No Gum", abbreviation: "MNG", symbol: "(*)" });
     const read = async () => (await prisma.stampCondition.findUniqueOrThrow({ where: { id: conditionId } })).symbol;
     assert.equal(await read(), "(*)");
     // A caller that does not name the symbol leaves it as it was.
-    await updateStampCondition(userId, conditionId, { name: "Mint No Gum", abbreviation: "MNG" });
+    await updateStampCondition(userId, collectionId, conditionId, { name: "Mint No Gum", abbreviation: "MNG" });
     assert.equal(await read(), "(*)");
     // Blank clears it.
-    await updateStampCondition(userId, conditionId, { name: "Mint No Gum", abbreviation: "MNG", symbol: "" });
+    await updateStampCondition(userId, collectionId, conditionId, { name: "Mint No Gum", abbreviation: "MNG", symbol: "" });
     assert.equal(await read(), null);
   });
 
   it("throws when condition does not belong to user", async () => {
     await assert.rejects(
-      () => updateStampCondition("wrong-user", conditionId, { name: "X", abbreviation: "X" }),
+      () => updateStampCondition("wrong-user", collectionId, conditionId, { name: "X", abbreviation: "X" }),
       /access denied/i
     );
   });
@@ -142,7 +142,7 @@ describe("deleteStampCondition", () => {
     const c = await prisma.stampCondition.create({
       data: { collectionId, name: "Cancelled to Order", abbreviation: "CTO", sortOrder: 0 },
     });
-    await deleteStampCondition(userId, c.id);
+    await deleteStampCondition(userId, collectionId, c.id);
     const found = await prisma.stampCondition.findUnique({ where: { id: c.id } });
     assert.equal(found, null);
   });
@@ -152,7 +152,7 @@ describe("deleteStampCondition", () => {
       data: { collectionId, name: "First Day Cover", abbreviation: "FDC", sortOrder: 1 },
     });
     await assert.rejects(
-      () => deleteStampCondition("wrong-user", c.id),
+      () => deleteStampCondition("wrong-user", collectionId, c.id),
       /access denied/i
     );
   });

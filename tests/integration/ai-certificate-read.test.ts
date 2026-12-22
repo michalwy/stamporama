@@ -122,7 +122,7 @@ describe("Read certificate — a certificate photo or PDF read by the AI (#3270)
     assert.equal(body.output_config.format?.type, "json_schema");
 
     // The read wrote nothing to the copy, and one ledger row under its own purpose.
-    assert.deepEqual(await getCopyCertificate(userId, itemId), { expert: null, number: null, date: null, verdict: null });
+    assert.deepEqual(await getCopyCertificate(userId, collectionId, itemId), { expert: null, number: null, date: null, verdict: null });
     const copy = await prisma.item.findUniqueOrThrow({ where: { id: itemId }, select: { certificateStatusId: true } });
     assert.equal(copy.certificateStatusId, null);
     assert.equal(await prisma.aiUsage.count({ where: { collectionId, purpose: "certificate" } }), 1);
@@ -182,10 +182,10 @@ describe("Read certificate — a certificate photo or PDF read by the AI (#3270)
     assert.ok(result.ok);
 
     await acceptCertificateRead(userId, collectionId, itemId, result.proposal, []);
-    assert.deepEqual(await getCopyCertificate(userId, itemId), { expert: null, number: null, date: null, verdict: null });
+    assert.deepEqual(await getCopyCertificate(userId, collectionId, itemId), { expert: null, number: null, date: null, verdict: null });
 
     await acceptCertificateRead(userId, collectionId, itemId, result.proposal, ["status", "expert", "number", "date", "verdict"]);
-    assert.deepEqual(await getCopyCertificate(userId, itemId), {
+    assert.deepEqual(await getCopyCertificate(userId, collectionId, itemId), {
       expert: "Mikulski",
       number: "12/2019",
       date: "2019-05-04",
@@ -233,21 +233,21 @@ describe("Read certificate — a certificate photo or PDF read by the AI (#3270)
   });
 
   it("the copy form writes, clears and leaves alone the four details", async () => {
-    await updateItem(userId, itemId, {
+    await updateItem(userId, collectionId, itemId, {
       certificate: { expert: "  Dr.  Wilhelm ", number: "B-1", date: "2020-01-31", verdict: "genuine" },
     });
-    assert.deepEqual(await getCopyCertificate(userId, itemId), {
+    assert.deepEqual(await getCopyCertificate(userId, collectionId, itemId), {
       expert: "Dr. Wilhelm",
       number: "B-1",
       date: "2020-01-31",
       verdict: "genuine",
     });
     // An update with no certificate leaves the details alone.
-    await updateItem(userId, itemId, { notes: "kept" });
-    assert.equal((await getCopyCertificate(userId, itemId)).expert, "Dr. Wilhelm");
-    await updateItem(userId, itemId, { certificate: { expert: null, number: null, date: null, verdict: null } });
-    assert.deepEqual(await getCopyCertificate(userId, itemId), { expert: null, number: null, date: null, verdict: null });
-    await assert.rejects(updateItem(userId, itemId, { certificate: { date: "2020-02-30" } }), /not a valid date/);
+    await updateItem(userId, collectionId, itemId, { notes: "kept" });
+    assert.equal((await getCopyCertificate(userId, collectionId, itemId)).expert, "Dr. Wilhelm");
+    await updateItem(userId, collectionId, itemId, { certificate: { expert: null, number: null, date: null, verdict: null } });
+    assert.deepEqual(await getCopyCertificate(userId, collectionId, itemId), { expert: null, number: null, date: null, verdict: null });
+    await assert.rejects(updateItem(userId, collectionId, itemId, { certificate: { date: "2020-02-30" } }), /not a valid date/);
     // The column's CHECK holds the closed set even past the domain.
     await assert.rejects(prisma.item.update({ where: { id: itemId }, data: { certificateVerdict: "maybe" } }));
   });

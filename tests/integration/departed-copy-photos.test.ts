@@ -224,7 +224,7 @@ describe("reducing the photos of a copy that has left (#2547)", () => {
   it("reduces a copy marked no longer held, counting from the day it was marked", async () => {
     await setCollectionDepartedCopyPhotoTtl(userId, collectionId, "10");
     const { itemId, photoId } = await copyWithPhoto();
-    await disposeItem(userId, itemId, { reason: "lost", note: null });
+    await disposeItem(userId, collectionId, itemId, { reason: "lost", note: null });
 
     assert.equal((await reduceDepartedCopyPhotos(new Date(), { itemId })).photos, 0, "inside the period");
     await prisma.item.update({ where: { id: itemId }, data: { disposedAt: daysAgo(11) } });

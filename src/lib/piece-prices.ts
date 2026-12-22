@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildEffectivePrimaryCatalogMap } from "./pricing";
 import { assertCollectionOwner } from "./platform-category";
 import { parsePriceCellInput } from "./catalog-price-mark";
@@ -38,7 +38,7 @@ async function mainCatalogs(
   stampIds: readonly string[]
 ): Promise<Map<string, { catalogNameId: string; editionId: string; currency: string }>> {
   const [stamps, primaryByArea] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: [...stampIds] }, collectionId },
       select: { id: true, stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } } },
     }),
@@ -50,7 +50,7 @@ async function mainCatalogs(
     const catalogNameId = link ? primaryByArea.get(link.collectionAreaId) : null;
     if (catalogNameId) catalogByStamp.set(s.id, catalogNameId);
   }
-  const catalogs = await prisma.catalogName.findMany({
+  const catalogs = await collectionDb(collectionId).catalogName.findMany({
     where: { id: { in: [...new Set(catalogByStamp.values())] } },
     select: {
       id: true,
@@ -81,7 +81,7 @@ export async function getPiecePriceFields(
   input: { columns: Partial<Record<PiecePrice, string>>; stampIds: readonly string[] }
 ): Promise<PiecePriceFields> {
   await assertCollectionOwner(ownerId, collectionId);
-  const asked = await prisma.stamp.findMany({
+  const asked = await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: [...new Set(input.stampIds)] }, collectionId },
     select: { id: true, variants: { select: VARIANT_FLAG_SELECT } },
   });
@@ -100,7 +100,7 @@ export async function getPiecePriceFields(
     pricesOfCondition.set(conditionId, [...(pricesOfCondition.get(conditionId) ?? []), price]);
   }
 
-  const prices = await prisma.stampCatalogPrice.findMany({
+  const prices = await collectionDb(collectionId).stampCatalogPrice.findMany({
     where: {
       stampId: { in: [...catalogs.keys()] },
       catalogEditionId: { in: [...new Set([...catalogs.values()].map((c) => c.editionId))] },

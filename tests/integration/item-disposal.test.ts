@@ -60,7 +60,7 @@ describe("item disposal (#394)", () => {
 
   it("records the reason, the note and the timestamp", async () => {
     const copy = await addCopy();
-    const disposed = await disposeItem(f.userId, copy.id, {
+    const disposed = await disposeItem(f.userId, f.collectionId, copy.id, {
       reason: "other",
       note: "given away",
     });
@@ -71,7 +71,7 @@ describe("item disposal (#394)", () => {
 
   it("demands a note for `other` — the reason alone says only that the copy is gone", async () => {
     const copy = await addCopy();
-    await assert.rejects(() => disposeItem(f.userId, copy.id, { reason: "other", note: "  " }));
+    await assert.rejects(() => disposeItem(f.userId, f.collectionId, copy.id, { reason: "other", note: "  " }));
     const after = await prisma.item.findUnique({ where: { id: copy.id } });
     assert.equal(after!.disposedAt, null);
   });
@@ -79,7 +79,7 @@ describe("item disposal (#394)", () => {
   it("refuses a copy that has not arrived — that is the delivery axis's business", async () => {
     const copy = await addCopy("in_transit");
     await assert.rejects(
-      () => disposeItem(f.userId, copy.id, { reason: "lost" }),
+      () => disposeItem(f.userId, f.collectionId, copy.id, { reason: "lost" }),
       /has not arrived/
     );
   });
@@ -102,30 +102,30 @@ describe("item disposal (#394)", () => {
         sets: { create: { title: null, items: { create: { itemId: copy.id } } } },
       },
     });
-    await assert.rejects(() => disposeItem(f.userId, copy.id, { reason: "lost" }), /Lot 7/);
+    await assert.rejects(() => disposeItem(f.userId, f.collectionId, copy.id, { reason: "lost" }), /Lot 7/);
 
     // Withdrawn, it holds nothing back any more.
     await prisma.offer.update({ where: { id: offer.id }, data: { state: "withdrawn" } });
-    const disposed = await disposeItem(f.userId, copy.id, { reason: "lost" });
+    const disposed = await disposeItem(f.userId, f.collectionId, copy.id, { reason: "lost" });
     assert.equal(disposed.disposalReason, "lost");
   });
 
   it("leaves the purchase link and the internal number alone", async () => {
     const copy = await addCopy();
     await prisma.item.update({ where: { id: copy.id }, data: { costBasis: "4.50" } });
-    const disposed = await disposeItem(f.userId, copy.id, { reason: "damaged" });
+    const disposed = await disposeItem(f.userId, f.collectionId, copy.id, { reason: "damaged" });
     assert.equal(Number(disposed.costBasis), 4.5);
     assert.equal(disposed.itemNo, copy.itemNo);
   });
 
   it("reverses completely — a restored copy is indistinguishable from one never disposed of", async () => {
     const copy = await addCopy();
-    await disposeItem(f.userId, copy.id, { reason: "lost" });
-    const restored = await restoreItem(f.userId, copy.id);
+    await disposeItem(f.userId, f.collectionId, copy.id, { reason: "lost" });
+    const restored = await restoreItem(f.userId, f.collectionId, copy.id);
     assert.equal(restored.disposedAt, null);
     assert.equal(restored.disposalReason, null);
     assert.equal(restored.disposalNote, null);
-    await assert.rejects(() => restoreItem(f.userId, copy.id), /not marked/);
+    await assert.rejects(() => restoreItem(f.userId, f.collectionId, copy.id), /not marked/);
   });
 });
 
@@ -149,7 +149,7 @@ describe("what disposal takes out of the books (#396)", () => {
     heldId = await mk("delivered", "10.00");
     goneId = await mk("delivered", "4.00");
     undeliveredId = await mk("damaged", "1.00");
-    await disposeItem(f.userId, goneId, { reason: "lost" });
+    await disposeItem(f.userId, f.collectionId, goneId, { reason: "lost" });
   });
 
   after(async () => {

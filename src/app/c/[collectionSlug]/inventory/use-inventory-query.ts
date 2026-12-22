@@ -848,7 +848,7 @@ export function useItemStamps(collectionId: string, itemId: string | null, enabl
     queryKey: ["inventory", collectionId, "itemStamps", itemId] as const,
     queryFn: async () => {
       const { getItemStampsAction } = await import("@/app/actions/items");
-      return getItemStampsAction(itemId!);
+      return getItemStampsAction(collectionId, itemId!);
     },
     enabled: enabled && !!itemId,
   });

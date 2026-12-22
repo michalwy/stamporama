@@ -140,7 +140,7 @@ describe("multi-stamp copies on the Copies list (#748)", () => {
     carrierId = (
       await createItem(userId, collectionId, { stampId: mi205, formatId: coverId, ...common })
     ).id;
-    await setItemStamps(userId, carrierId, [
+    await setItemStamps(userId, collectionId, carrierId, [
       { stampId: mi205 },
       { stampId: mi200, quantity: 2 },
       { stampId: mi201 },

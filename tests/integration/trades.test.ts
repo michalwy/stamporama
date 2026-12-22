@@ -1384,7 +1384,7 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
     const gone = await copyOf();
     const travelling = await copyOf({ deliveryState: "in_transit" });
     assert.deepEqual(await count(), { available: 3, blocked: 0 });
-    await disposeItem(f.userId, gone, { reason: "lost" });
+    await disposeItem(f.userId, f.collectionId, gone, { reason: "lost" });
     assert.deepEqual(await count(), { available: 2, blocked: 0 });
     // …and the one still in the post was never offered: what is being asked is "can this go in the
     // envelope".

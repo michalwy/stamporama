@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { stampLabel } from "./holdings/copies";
 import { formatItemNo } from "./item-number";
 import { buildLocationPath } from "./location-path";
@@ -33,10 +34,9 @@ import {
 // copies has gone ({@link closeMootReplacements}), so whatever the screen shows is already true, and
 // a copy whose partner was sold is free to be paired again.
 
-type Db = typeof prisma | DbTransaction;
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -72,7 +72,7 @@ function copyState(
  * sold, traded away, disposed of or deleted — as moot, recording why and through which copy.
  * Returns how many it closed.
  */
-export async function closeMootReplacements(db: Db, collectionId: string): Promise<number> {
+export async function closeMootReplacements(db: DbTransaction, collectionId: string): Promise<number> {
   const open = await db.itemReplacement.findMany({
     where: { collectionId, status: "open" },
     select: {
@@ -166,7 +166,7 @@ const PAIR_SELECT = {
 
 type PairRow = Prisma.ItemReplacementGetPayload<{ select: typeof PAIR_SELECT }>;
 
-async function loadLocations(db: Db, collectionId: string) {
+async function loadLocations(db: DbTransaction, collectionId: string) {
   return db.location.findMany({
     where: { collectionId },
     select: { id: true, name: true, parentId: true },
@@ -212,8 +212,8 @@ export async function loadReplacementCopies(
   const ids = [...new Set(itemIds)];
   if (ids.length === 0) return new Map();
   const [rows, locations] = await Promise.all([
-    prisma.item.findMany({ where: { id: { in: ids }, collectionId }, select: COPY_SELECT }),
-    loadLocations(prisma, collectionId),
+    collectionDb(collectionId).item.findMany({ where: { id: { in: ids }, collectionId }, select: COPY_SELECT }),
+    loadLocations(collectionDb(collectionId), collectionId),
   ]);
   return new Map(rows.map((row) => [row.id, toCopy(row, locations)!]));
 }
@@ -253,19 +253,19 @@ export async function listReplacements(
   collectionId: string
 ): Promise<ReplacementsData> {
   await assertCollectionOwner(ownerId, collectionId);
-  await closeMootReplacements(prisma, collectionId);
+  await closeMootReplacements(collectionDb(collectionId), collectionId);
   const [openRows, closedRows, locations] = await Promise.all([
-    prisma.itemReplacement.findMany({
+    collectionDb(collectionId).itemReplacement.findMany({
       where: { collectionId, status: "open" },
       select: PAIR_SELECT,
     }),
-    prisma.itemReplacement.findMany({
+    collectionDb(collectionId).itemReplacement.findMany({
       where: { collectionId, status: { not: "open" } },
       select: PAIR_SELECT,
       orderBy: [{ closedAt: "desc" }, { id: "asc" }],
       take: RECENT_CLOSED_PAIRS,
     }),
-    loadLocations(prisma, collectionId),
+    loadLocations(collectionDb(collectionId), collectionId),
   ]);
   const open = openRows
     .map((r) => toPair(r, locations))
@@ -293,14 +293,14 @@ export async function listCopyReplacements(
   itemId: string
 ): Promise<ReplacementPairData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  await closeMootReplacements(prisma, collectionId);
+  await closeMootReplacements(collectionDb(collectionId), collectionId);
   const [rows, locations] = await Promise.all([
-    prisma.itemReplacement.findMany({
+    collectionDb(collectionId).itemReplacement.findMany({
       where: { collectionId, OR: [{ newItemId: itemId }, { oldItemId: itemId }] },
       select: PAIR_SELECT,
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     }),
-    loadLocations(prisma, collectionId),
+    loadLocations(collectionDb(collectionId), collectionId),
   ]);
   return rows.map((r) => toPair(r, locations));
 }
@@ -325,8 +325,8 @@ export async function listReplacementCandidates(
   side: ReplacementSide
 ): Promise<ReplacementCandidateData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  await closeMootReplacements(prisma, collectionId);
-  const item = await prisma.item.findFirst({
+  await closeMootReplacements(collectionDb(collectionId), collectionId);
+  const item = await collectionDb(collectionId).item.findFirst({
     where: { id: itemId, collectionId },
     select: { stampId: true },
   });
@@ -350,7 +350,7 @@ export async function listReplaceableCopies(
   excludeItemId: string | null
 ): Promise<ReplacementCandidateData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  await closeMootReplacements(prisma, collectionId);
+  await closeMootReplacements(collectionDb(collectionId), collectionId);
   return (await candidateCopies(collectionId, stampId, excludeItemId, "new")).filter(
     (c) => c.inCollection
   );
@@ -364,7 +364,7 @@ async function candidateCopies(
   side: ReplacementSide
 ): Promise<ReplacementCandidateData[]> {
   const [rows, locations] = await Promise.all([
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: {
         ...heldCopiesWhere(collectionId, [stampId]),
         ...(excludeItemId ? { id: { not: excludeItemId } } : {}),
@@ -375,7 +375,7 @@ async function candidateCopies(
       },
       orderBy: { itemNo: "asc" },
     }),
-    loadLocations(prisma, collectionId),
+    loadLocations(collectionDb(collectionId), collectionId),
   ]);
   const label = (n: number) => formatItemNo(n);
   return rows.map((row) => {
@@ -400,7 +400,7 @@ export async function recordReplacement(
   input: { newItemId: string; oldItemId: string }
 ): Promise<{ id: string }> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     await closeMootReplacements(tx, collectionId);
     return recordPair(tx, collectionId, input);
   });
@@ -463,8 +463,8 @@ export async function assertReplaceableCopies(
   oldItemIds: readonly string[]
 ): Promise<void> {
   if (oldItemIds.length === 0) return;
-  await closeMootReplacements(prisma, collectionId);
-  const rows = await prisma.item.findMany({
+  await closeMootReplacements(collectionDb(collectionId), collectionId);
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { id: { in: [...new Set(oldItemIds)] }, collectionId },
     select: RECORD_SELECT,
   });
@@ -492,7 +492,7 @@ export async function recordReplacements(
   pairs: readonly { newItemId: string; oldItemId: string }[]
 ): Promise<void> {
   if (pairs.length === 0) return;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await closeMootReplacements(tx, collectionId);
     for (const pair of pairs) await recordPair(tx, collectionId, pair);
   });
@@ -505,7 +505,7 @@ export async function cancelReplacement(
   pairId: string
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await closeMootReplacements(tx, collectionId);
     const { count } = await tx.itemReplacement.updateMany({
       where: { id: pairId, collectionId, status: "open" },
@@ -542,7 +542,7 @@ export async function settleReplacements(
   await assertCollectionOwner(ownerId, collectionId);
   const ids = [...new Set(pairIds)];
   if (ids.length === 0) return { done: 0, skipped: 0 };
-  const location = await prisma.location.findFirst({
+  const location = await collectionDb(collectionId).location.findFirst({
     where: { id: card.locationId, collectionId },
     select: { assignable: true },
   });
@@ -552,7 +552,7 @@ export async function settleReplacements(
   }
   const locationRef = card.locationRef?.trim() || null;
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     // Filing the old copies onto the card is a move, recorded as the replacement's (#2277).
     await setMoveSourceTx(tx, { source: "replacement" });
     await closeMootReplacements(tx, collectionId);
@@ -634,7 +634,7 @@ function duplicateReviewWhere(collectionId: string, filters: DuplicateReviewFilt
 
 /** Every copy the review is taken over, read lean — the stacks are computed over all of them. */
 async function loadDuplicateReviewCopies(
-  db: Db,
+  db: DbTransaction,
   collectionId: string,
   filters: DuplicateReviewFilters
 ): Promise<DuplicateReviewCopy[]> {
@@ -677,24 +677,24 @@ export async function listDuplicateReview(
   page: { offset?: number; pageSize?: number } = {}
 ): Promise<DuplicateReviewPage> {
   await assertCollectionOwner(ownerId, collectionId);
-  await closeMootReplacements(prisma, collectionId);
+  await closeMootReplacements(collectionDb(collectionId), collectionId);
   const offset = Math.max(0, page.offset ?? 0);
   const pageSize = page.pageSize ?? DUPLICATE_REVIEW_PAGE_SIZE;
   const stacks = duplicateReviewStacks(
-    await loadDuplicateReviewCopies(prisma, collectionId, filters),
+    await loadDuplicateReviewCopies(collectionDb(collectionId), collectionId, filters),
     filters.axes ?? DEFAULT_GROUP_AXES
   );
   const slice = stacks.slice(offset, offset + pageSize);
   const ids = slice.flatMap((s) => s.copies.map((c) => c.id));
   const [rows, locations] = await Promise.all([
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: { id: { in: ids }, collectionId },
       select: {
         ...COPY_SELECT,
         replaces: { where: { status: "open" }, select: { oldItemNo: true } },
       },
     }),
-    loadLocations(prisma, collectionId),
+    loadLocations(collectionDb(collectionId), collectionId),
   ]);
   const byId = new Map(rows.map((r) => [r.id, r]));
   return {
@@ -731,7 +731,7 @@ export async function keepDuplicate(
   await assertCollectionOwner(ownerId, collectionId);
   const otherIds = [...new Set(input.otherIds)].filter((id) => id !== input.keeperId);
   if (otherIds.length === 0) throw new ReplacementError("There is no other copy to replace.");
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     await closeMootReplacements(tx, collectionId);
     const rows = await tx.item.findMany({
       where: { id: { in: [input.keeperId, ...otherIds] }, collectionId },
@@ -791,7 +791,7 @@ export async function keepAllDuplicates(
 ): Promise<{ marked: string[] }> {
   await assertCollectionOwner(ownerId, collectionId);
   const ids = [...new Set(itemIds)];
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const rows = await tx.item.findMany({
       where: { id: { in: ids }, collectionId },
       select: { id: true, duplicateKeepAll: { select: { itemId: true } } },
@@ -813,5 +813,5 @@ export async function unkeepAllDuplicates(
   itemIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.duplicateKeepAll.deleteMany({ where: { collectionId, itemId: { in: itemIds } } });
+  await collectionDb(collectionId).duplicateKeepAll.deleteMany({ where: { collectionId, itemId: { in: itemIds } } });
 }

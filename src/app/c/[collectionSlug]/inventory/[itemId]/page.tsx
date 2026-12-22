@@ -23,11 +23,13 @@ interface CopyDetailPageProps {
 }
 
 export async function generateMetadata({ params }: CopyDetailPageProps): Promise<Metadata> {
-  const { itemId } = await params;
+  const { collectionSlug, itemId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
   try {
-    const item = await getItemListItem(session.user.id, itemId);
+    const item = await getItemListItem(session.user.id, collection.id, itemId);
     return { title: `Copy ${formatItemNo(item.itemNo)} — ${item.stampName ?? "stamp"}` };
   } catch {
     return {};
@@ -70,7 +72,7 @@ export default async function CopyDetailPage({ params }: CopyDetailPageProps) {
     // When its photos were reduced, the copy having left (#2547).
     getCopyPhotosReducedAt(collection.id, itemId),
     // The certificate's details (#3270).
-    getCopyCertificate(session.user.id, itemId),
+    getCopyCertificate(session.user.id, collection.id, itemId),
   ]);
 
   return (

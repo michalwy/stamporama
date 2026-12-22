@@ -102,9 +102,9 @@ describe("item location moves (#2277)", () => {
       locationId: bookAId,
       locationRef: "12",
     });
-    await updateItem(userId, item.id, { locationId: bookAId, locationRef: "13" });
-    await updateItem(userId, item.id, { notes: "a note, not a move" });
-    await updateItem(userId, item.id, { locationId: null });
+    await updateItem(userId, collectionId, item.id, { locationId: bookAId, locationRef: "13" });
+    await updateItem(userId, collectionId, item.id, { notes: "a note, not a move" });
+    await updateItem(userId, collectionId, item.id, { locationId: null });
 
     const moves = await movesOf(item.id);
     assert.deepEqual(
@@ -214,8 +214,8 @@ describe("item location moves (#2277)", () => {
   it("keeps a deleted location's name on the entries that named it", async () => {
     const shoebox = await prisma.location.create({ data: { collectionId, code: "P", name: "Pudełko" } });
     const item = await createItem(userId, collectionId, { stampId, conditionId, locationId: shoebox.id });
-    await updateItem(userId, item.id, { locationId: safeId });
-    await deleteLocation(userId, shoebox.id);
+    await updateItem(userId, collectionId, item.id, { locationId: safeId });
+    await deleteLocation(userId, collectionId, shoebox.id);
 
     const [latest] = await getCopyLocationMoves(userId, collectionId, item.id);
     assert.deepEqual(latest.from, { locationId: null, label: "Pudełko", code: null, deleted: true, ref: null });
@@ -223,9 +223,9 @@ describe("item location moves (#2277)", () => {
 
   it("reads a location's history with everything under it, by ref and by day, a page at a time", async () => {
     const item = await createItem(userId, collectionId, { stampId, conditionId });
-    await updateItem(userId, item.id, { locationId: bookAId, locationRef: "x9" });
-    await updateItem(userId, item.id, { locationId: bookBId, locationRef: "y1" });
-    await updateItem(userId, item.id, { locationId: safeId });
+    await updateItem(userId, collectionId, item.id, { locationId: bookAId, locationRef: "x9" });
+    await updateItem(userId, collectionId, item.id, { locationId: bookBId, locationRef: "y1" });
+    await updateItem(userId, collectionId, item.id, { locationId: safeId });
 
     const all: string[] = [];
     let cursor: string | null = null;

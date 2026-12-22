@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildLocationPath } from "./location-path";
 import { refSchemeShapeProblem } from "./ref-scheme";
 
@@ -11,7 +11,7 @@ import { refSchemeShapeProblem } from "./ref-scheme";
 // Nothing already written changes on either: refs live on the copies.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -20,13 +20,12 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolveSchemeCollection(schemeId: string): Promise<string> {
-  const scheme = await prisma.refScheme.findUnique({
-    where: { id: schemeId },
-    select: { collectionId: true },
+async function assertSchemeInCollection(collectionId: string, schemeId: string): Promise<void> {
+  const scheme = await collectionDb(collectionId).refScheme.findFirst({
+    where: { id: schemeId, collectionId },
+    select: { id: true },
   });
   if (!scheme) throw new Error("Ref scheme not found.");
-  return scheme.collectionId;
 }
 
 /** Raised on `@@unique([collectionId, name])`: a location picks a scheme by name, so two of one name
@@ -89,12 +88,12 @@ function rethrowNameClash(err: unknown, name: string): never {
 export async function getRefSchemes(ownerId: string, collectionId: string): Promise<RefSchemeData[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const [schemes, locations] = await Promise.all([
-    prisma.refScheme.findMany({
+    collectionDb(collectionId).refScheme.findMany({
       where: { collectionId },
       orderBy: { name: "asc" },
       select: { id: true, name: true, stripsPerPage: true, cardCount: true },
     }),
-    prisma.location.findMany({
+    collectionDb(collectionId).location.findMany({
       where: { collectionId },
       select: { id: true, name: true, parentId: true, refSchemeId: true, refPrefix: true },
     }),
@@ -117,7 +116,7 @@ export async function createRefScheme(
   await assertCollectionOwner(ownerId, collectionId);
   const clean = check(data);
   try {
-    const created = await prisma.refScheme.create({
+    const created = await collectionDb(collectionId).refScheme.create({
       data: { collectionId, ...clean },
       select: { id: true },
     });
@@ -131,24 +130,29 @@ export async function createRefScheme(
  * from now on; refs already written stay as they are. */
 export async function updateRefScheme(
   ownerId: string,
+  collectionId: string,
   schemeId: string,
   data: RefSchemeInput
 ): Promise<void> {
-  const collectionId = await resolveSchemeCollection(schemeId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertSchemeInCollection(collectionId, schemeId);
   const clean = check(data);
   try {
-    await prisma.refScheme.update({ where: { id: schemeId }, data: clean });
+    await collectionDb(collectionId).refScheme.update({ where: { id: schemeId }, data: clean });
   } catch (err) {
     rethrowNameClash(err, clean.name);
   }
 }
 
 /** Deletes a scheme no location uses; refuses, naming them, while any does. */
-export async function deleteRefScheme(ownerId: string, schemeId: string): Promise<void> {
-  const collectionId = await resolveSchemeCollection(schemeId);
+export async function deleteRefScheme(
+  ownerId: string,
+  collectionId: string,
+  schemeId: string
+): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const locations = await prisma.location.findMany({
+  await assertSchemeInCollection(collectionId, schemeId);
+  const locations = await collectionDb(collectionId).location.findMany({
     where: { collectionId },
     select: { id: true, name: true, parentId: true, refSchemeId: true },
   });
@@ -158,5 +162,5 @@ export async function deleteRefScheme(ownerId: string, schemeId: string): Promis
       users.map((l) => buildLocationPath(locations, l.id) ?? l.name).sort()
     );
   }
-  await prisma.refScheme.delete({ where: { id: schemeId } });
+  await collectionDb(collectionId).refScheme.delete({ where: { id: schemeId } });
 }

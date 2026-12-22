@@ -143,10 +143,10 @@ describe("a piece has no condition (#2383)", () => {
 
   it("drops the condition when a second stamp is added, and asks for it to go back to one", async () => {
     const copy = await createItem(userId, collectionId, { stampId: mi1, conditionId });
-    await setItemStamps(userId, copy.id, [{ stampId: mi1 }, { stampId: mi2 }]);
+    await setItemStamps(userId, collectionId, copy.id, [{ stampId: mi1 }, { stampId: mi2 }]);
     assert.equal(await conditionOf(copy.id), null);
 
-    await assert.rejects(setItemStamps(userId, copy.id, [{ stampId: mi1 }]), ConditionRequiredError);
+    await assert.rejects(setItemStamps(userId, collectionId, copy.id, [{ stampId: mi1 }]), ConditionRequiredError);
     assert.equal(
       (await prisma.item.findUniqueOrThrow({ where: { id: copy.id }, select: { stampCount: true } }))
         .stampCount,
@@ -154,20 +154,20 @@ describe("a piece has no condition (#2383)", () => {
       "the refused save left the piece as it was"
     );
 
-    const { item } = await updateItem(userId, copy.id, { stamps: [{ stampId: mi1 }], conditionId });
+    const { item } = await updateItem(userId, collectionId, copy.id, { stamps: [{ stampId: mi1 }], conditionId });
     assert.equal(item.conditionId, conditionId);
     await prisma.item.delete({ where: { id: copy.id } });
   });
 
   it("drops the condition when a cover format is picked, and asks for it when the copy leaves it", async () => {
     const copy = await createItem(userId, collectionId, { stampId: mi1, conditionId });
-    const { item: asCover } = await updateItem(userId, copy.id, { formatId: coverId });
+    const { item: asCover } = await updateItem(userId, collectionId, copy.id, { formatId: coverId });
     assert.equal(asCover.conditionId, null);
 
-    await assert.rejects(updateItem(userId, copy.id, { formatId: null }), ConditionRequiredError);
+    await assert.rejects(updateItem(userId, collectionId, copy.id, { formatId: null }), ConditionRequiredError);
     assert.equal(await conditionOf(copy.id), null);
 
-    const { item: loose } = await updateItem(userId, copy.id, { formatId: null, conditionId });
+    const { item: loose } = await updateItem(userId, collectionId, copy.id, { formatId: null, conditionId });
     assert.equal(loose.conditionId, conditionId);
     await prisma.item.delete({ where: { id: copy.id } });
   });

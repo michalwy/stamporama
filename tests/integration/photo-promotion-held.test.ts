@@ -99,7 +99,7 @@ describe("a promotion held for the copy's Save (#1878)", () => {
     // What `updateItemAction` does with the dialog's form: re-point, then the held promotions.
     const form = new FormData();
     form.set("photoPromotions", JSON.stringify([{ photoId, role: null, title: " Back side " }]));
-    await updateItem(userId, itemId, { stampId: b });
+    await updateItem(userId, collectionId, itemId, { stampId: b });
     await applyPhotoPromotions(userId, itemId, parsePhotoPromotions(form));
 
     assert.deepEqual(await stampPhotos(a), aBefore);
@@ -117,7 +117,7 @@ describe("a promotion held for the copy's Save (#1878)", () => {
     const { itemId } = await photographedCopy(a);
     const aBefore = await stampPhotos(a);
 
-    await updateItem(userId, itemId, { stampId: b });
+    await updateItem(userId, collectionId, itemId, { stampId: b });
     await applyPhotoPromotions(userId, itemId, parsePhotoPromotions(new FormData()));
 
     assert.deepEqual(await stampPhotos(a), aBefore);

@@ -296,7 +296,7 @@ export async function acceptGoalReplacement(
   input: { newItemId: string; oldItemId: string }
 ): Promise<{ id: string }> {
   const pair = await recordReplacement(ownerId, collectionId, input);
-  await updateItem(ownerId, input.newItemId, { ...REPLACING_DISPOSITION });
+  await updateItem(ownerId, collectionId, input.newItemId, { ...REPLACING_DISPOSITION });
   return pair;
 }
 
@@ -310,7 +310,7 @@ export async function moveCopyToCollection(
   itemId: string
 ): Promise<void> {
   await assertCopyInCollection(collectionId, itemId);
-  await updateItem(ownerId, itemId, { ...REPLACING_DISPOSITION });
+  await updateItem(ownerId, collectionId, itemId, { ...REPLACING_DISPOSITION });
 }
 
 /** The copies of one stack of duplicates a goal ranks best. */

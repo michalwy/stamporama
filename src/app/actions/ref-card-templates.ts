@@ -74,6 +74,7 @@ export async function createRefCardTemplateAction(
 }
 
 export async function updateRefCardTemplateAction(
+  collectionId: string,
   templateId: string,
   formData: FormData
 ): Promise<RefCardTemplateActionState> {
@@ -81,7 +82,7 @@ export async function updateRefCardTemplateAction(
   const parsed = readForm(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateRefCardTemplate(session.user.id, templateId, parsed.value);
+    await updateRefCardTemplate(session.user.id, collectionId, templateId, parsed.value);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the ref card template. Please try again.");
@@ -90,11 +91,12 @@ export async function updateRefCardTemplateAction(
 
 /** A copy of the template under a *(copy)* name, every measurement carried over (#1478). */
 export async function duplicateRefCardTemplateAction(
+  collectionId: string,
   templateId: string
 ): Promise<RefCardTemplateActionState> {
   const session = await getSession();
   try {
-    const id = await duplicateRefCardTemplate(session.user.id, templateId);
+    const id = await duplicateRefCardTemplate(session.user.id, collectionId, templateId);
     return { status: "success", id };
   } catch (err) {
     return toErrorState(err, "Failed to duplicate the ref card template. Please try again.");
@@ -102,11 +104,12 @@ export async function duplicateRefCardTemplateAction(
 }
 
 export async function deleteRefCardTemplateAction(
+  collectionId: string,
   templateId: string
 ): Promise<RefCardTemplateActionState> {
   const session = await getSession();
   try {
-    await deleteRefCardTemplate(session.user.id, templateId);
+    await deleteRefCardTemplate(session.user.id, collectionId, templateId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete the ref card template. Please try again." };

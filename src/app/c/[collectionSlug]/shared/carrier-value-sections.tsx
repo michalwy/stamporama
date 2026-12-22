@@ -123,7 +123,7 @@ function useCarrierValuation(
     ] as const,
     queryFn: async () => {
       const { getCarrierValuationAction } = await import("@/app/actions/items");
-      return getCarrierValuationAction(itemId, [...typed], modifier);
+      return getCarrierValuationAction(collectionId, itemId, [...typed], modifier);
     },
     // The figure stays on screen while the typing is read, rather than blinking out under the hand.
     placeholderData: keepPreviousData,
@@ -182,7 +182,7 @@ function PieceValue({
     setSavingModifier(true);
     setModifierError(undefined);
     const { setCopyValueModifierAction } = await import("@/app/actions/items");
-    const r = await setCopyValueModifierAction(base.itemId, modifierDraft);
+    const r = await setCopyValueModifierAction(collectionId, base.itemId, modifierDraft);
     if (r.error) setModifierError(r.error);
     else await invalidateList(collectionId);
     setSavingModifier(false);

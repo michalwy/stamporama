@@ -237,7 +237,7 @@ export function InventoryItemFormDialog({
     queryKey: ["copyCertificate", item?.id],
     queryFn: async () => {
       const { getCopyCertificateAction } = await import("@/app/actions/items");
-      return getCopyCertificateAction(item!.id);
+      return getCopyCertificateAction(collectionId, item!.id);
     },
     enabled: mode === "edit" && !!item && !certificateDetails,
     // Read fresh at every open: the fields are uncontrolled, so a cached answer drawn first would stay.

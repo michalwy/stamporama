@@ -93,7 +93,7 @@ describe("updateLocation guards", () => {
     const a = await createLocation(f.userId, f.collectionId, { name: "A" });
     const b = await createLocation(f.userId, f.collectionId, { name: "B", parentId: a.id });
     await assert.rejects(
-      () => updateLocation(f.userId, a.id, { name: "A", parentId: b.id }),
+      () => updateLocation(f.userId, f.collectionId, a.id, { name: "A", parentId: b.id }),
       /own ancestor/
     );
   });
@@ -106,7 +106,7 @@ describe("updateLocation guards", () => {
       locationId: loc.id,
     });
     await assert.rejects(
-      () => updateLocation(f.userId, loc.id, { name: "Book", assignable: false }),
+      () => updateLocation(f.userId, f.collectionId, loc.id, { name: "Book", assignable: false }),
       /non-assignable/
     );
   });
@@ -214,7 +214,7 @@ describe("deleteLocation guards", () => {
       parentId: parent.id,
     });
     await assert.rejects(
-      () => deleteLocation(f.userId, parent.id),
+      () => deleteLocation(f.userId, f.collectionId, parent.id),
       /child location/
     );
 
@@ -224,7 +224,7 @@ describe("deleteLocation guards", () => {
       locationId: child.id,
     });
     await assert.rejects(
-      () => deleteLocation(f.userId, child.id),
+      () => deleteLocation(f.userId, f.collectionId, child.id),
       /stored copies/
     );
 
@@ -233,7 +233,7 @@ describe("deleteLocation guards", () => {
       where: { locationId: child.id },
       data: { locationId: null, locationRef: null },
     });
-    await deleteLocation(f.userId, child.id);
+    await deleteLocation(f.userId, f.collectionId, child.id);
     const remaining = await getLocations(f.userId, f.collectionId);
     assert.ok(!remaining.some((l) => l.id === child.id));
   });
@@ -332,20 +332,20 @@ describe("location codes (#2191, per level since #2235)", () => {
     });
     assert.deepEqual(await codesOf(card.id), { code: "c", fullCode: "7.c" });
 
-    await updateLocation(f.userId, drawer.id, { name: "Drawer 8", parentId: tray.id });
+    await updateLocation(f.userId, f.collectionId, drawer.id, { name: "Drawer 8", parentId: tray.id });
     assert.deepEqual(await codesOf(drawer.id), { code: "7", fullCode: "T.7" });
     assert.deepEqual(await codesOf(card.id), { code: "c", fullCode: "T.7.c" });
 
-    await updateLocation(f.userId, tray.id, { name: "Tray", code: "Tr" });
+    await updateLocation(f.userId, f.collectionId, tray.id, { name: "Tray", code: "Tr" });
     assert.deepEqual(await codesOf(card.id), { code: "c", fullCode: "Tr.7.c" });
 
     const other = await createLocation(f.userId, f.collectionId, { name: "Other", code: "c" });
     await assert.rejects(
-      () => updateLocation(f.userId, other.id, { name: "Other", parentId: drawer.id }),
+      () => updateLocation(f.userId, f.collectionId, other.id, { name: "Other", parentId: drawer.id }),
       /Code c is already used by Tray › Drawer 8 › Card\./
     );
     await assert.rejects(
-      () => updateLocation(f.userId, drawer.id, { name: "Drawer 8", parentId: tray.id, code: "" }),
+      () => updateLocation(f.userId, f.collectionId, drawer.id, { name: "Drawer 8", parentId: tray.id, code: "" }),
       /Code is required/
     );
     assert.deepEqual(await codesOf(drawer.id), { code: "7", fullCode: "Tr.7" });

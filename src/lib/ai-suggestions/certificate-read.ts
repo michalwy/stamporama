@@ -134,7 +134,7 @@ export async function acceptCertificateRead(
   await copyCollection(ownerId, collectionId, itemId);
   const changes = acceptedChanges(proposal, ticked);
   if (changes.certificateStatusId === undefined && Object.keys(changes.certificate).length === 0) return;
-  await updateItem(ownerId, itemId, {
+  await updateItem(ownerId, collectionId, itemId, {
     ...(changes.certificateStatusId !== undefined ? { certificateStatusId: changes.certificateStatusId } : {}),
     certificate: changes.certificate,
   });

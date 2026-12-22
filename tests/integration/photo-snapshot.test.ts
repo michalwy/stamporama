@@ -25,8 +25,8 @@ import { getStorage, sheetVariantKey, variantKey } from "../../src/lib/storage";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 
 /** The copies' photos loader the measure action hands `getStampSizeSources` (#3423). */
-const copiesOf = (ownerId: string, stampId: string) => async () =>
-  (await listStampCopyPhotos(ownerId, stampId)).photos;
+const copiesOf = (ownerId: string, collectionId: string, stampId: string) => async () =>
+  (await listStampCopyPhotos(ownerId, collectionId, stampId)).photos;
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-photo-snapshot-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
@@ -397,7 +397,7 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
   });
 
   it("lists a stamp's copies' photos with the copy named, and the frame they are measured in", async () => {
-    const { photos, total } = await listStampCopyPhotos(userId, stampId);
+    const { photos, total } = await listStampCopyPhotos(userId, collectionId, stampId);
     assert.equal(total, photos.length);
     const front = photos.find((p) => p.id === frontPhotoId);
     assert.ok(front);
@@ -415,19 +415,19 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
     });
     try {
       await prisma.item.update({ where: { id: itemId }, data: { deliveryState: "damaged" } });
-      assert.equal((await listStampCopyPhotos(userId, stampId)).total, 0, "a damaged arrival is not held");
+      assert.equal((await listStampCopyPhotos(userId, collectionId, stampId)).total, 0, "a damaged arrival is not held");
       await prisma.item.update({
         where: { id: itemId },
         data: { deliveryState: before.deliveryState, disposedAt: new Date() },
       });
-      assert.equal((await listStampCopyPhotos(userId, stampId)).total, 0, "a disposed copy is not held");
+      assert.equal((await listStampCopyPhotos(userId, collectionId, stampId)).total, 0, "a disposed copy is not held");
     } finally {
       await prisma.item.update({
         where: { id: itemId },
         data: { deliveryState: before.deliveryState, disposedAt: null },
       });
     }
-    assert.ok((await listStampCopyPhotos(userId, stampId)).total > 0);
+    assert.ok((await listStampCopyPhotos(userId, collectionId, stampId)).total > 0);
   });
 
   it("writes a measured size, and replaces a stated one only when told to", async () => {
@@ -465,7 +465,7 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
   });
 
   it("gives the page editor's box the stated size, the scale and the photos a size can be measured on (#1309)", async () => {
-    const sources = await getStampSizeSources(userId, collectionId, stampId, copiesOf(userId, stampId));
+    const sources = await getStampSizeSources(userId, collectionId, stampId, copiesOf(userId, collectionId, stampId));
     assert.deepEqual(sources.size, { widthMm: 22, heightMm: 26 });
     // The collection's scanning profiles (#1443) — none on a collection made by hand here, which the
     // viewer answers with a typed resolution.
@@ -478,7 +478,7 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
       "nothing is offered for measuring whose scale cannot be known"
     );
     // The stamp's own photos (a snapshot taken on the stamp above is one) and its copies'.
-    const { total: copyTotal } = await listStampCopyPhotos(userId, stampId);
+    const { total: copyTotal } = await listStampCopyPhotos(userId, collectionId, stampId);
     const ownTotal = await prisma.photo.count({ where: { stampId } });
     assert.equal(sources.photos.length + sources.unmeasurable, ownTotal + copyTotal);
 
@@ -487,12 +487,12 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
     const bare = await prisma.stamp.create({
       data: { collectionId, name: "Bare", primaryCatalogSortKey: catalogSortKeyOf("2") },
     });
-    const none = await getStampSizeSources(userId, collectionId, bare.id, copiesOf(userId, bare.id));
+    const none = await getStampSizeSources(userId, collectionId, bare.id, copiesOf(userId, collectionId, bare.id));
     assert.deepEqual(none.photos, []);
     assert.equal(none.unmeasurable, 0);
     assert.deepEqual(none.size, { widthMm: null, heightMm: null });
 
-    await assert.rejects(getStampSizeSources(otherUserId, collectionId, stampId, copiesOf(otherUserId, stampId)), StampMeasuredSizeError);
+    await assert.rejects(getStampSizeSources(otherUserId, collectionId, stampId, copiesOf(otherUserId, collectionId, stampId)), StampMeasuredSizeError);
   });
 
   it("tells a lightbox what the viewer needs about any photo, and whose size it sets (#1592)", async () => {

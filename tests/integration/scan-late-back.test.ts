@@ -311,7 +311,7 @@ describe("a back scan added after identifying (#1995)", () => {
 
   it("gives no back to a tile whose copy was deleted", async () => {
     const { purchaseId, batchNo, tileIds, itemIds } = await identifiedCard();
-    await deleteItem(userId, itemIds[0]);
+    await deleteItem(userId, collectionId, itemIds[0]);
     assert.equal(
       (await prisma.scanTile.findUniqueOrThrow({ where: { id: tileIds[0] } })).itemId,
       null

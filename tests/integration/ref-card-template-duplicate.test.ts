@@ -67,8 +67,8 @@ describe("ref card template create and duplicate (#1478)", () => {
   });
 
   it("copies every measurement under the first free (copy) name, and counts on", async () => {
-    const firstId = await duplicateRefCardTemplate(userId, sourceId);
-    const secondId = await duplicateRefCardTemplate(userId, sourceId);
+    const firstId = await duplicateRefCardTemplate(userId, collectionId, sourceId);
+    const secondId = await duplicateRefCardTemplate(userId, collectionId, sourceId);
     const templates = await getRefCardTemplates(userId, collectionId);
     const first = templates.find((t) => t.id === firstId)!;
     const second = templates.find((t) => t.id === secondId)!;
@@ -86,7 +86,7 @@ describe("ref card template create and duplicate (#1478)", () => {
   });
 
   it("leaves the source alone when the copy is edited", async () => {
-    const copyId = await duplicateRefCardTemplate(userId, sourceId);
+    const copyId = await duplicateRefCardTemplate(userId, collectionId, sourceId);
     await prisma.refCardTemplate.update({ where: { id: copyId }, data: { cardWidthMm: 40 } });
     const templates = await getRefCardTemplates(userId, collectionId);
     assert.equal(templates.find((t) => t.id === sourceId)?.cardWidthMm, 62.5);
@@ -94,6 +94,6 @@ describe("ref card template create and duplicate (#1478)", () => {
   });
 
   it("refuses a duplicate asked for by someone else", async () => {
-    await assert.rejects(() => duplicateRefCardTemplate(strangerId, sourceId));
+    await assert.rejects(() => duplicateRefCardTemplate(strangerId, collectionId, sourceId));
   });
 });

@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { settleCopyConditionsTx } from "./item-condition";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 
@@ -55,7 +56,7 @@ const ENTRY_SELECT = {
 const ENTRY_ORDER = [{ sortOrder: "asc" as const }, { id: "asc" as const }];
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -64,15 +65,14 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-/** The copy's collection, with the caller proven to own it. */
-async function assertItemOwner(ownerId: string, itemId: string): Promise<string> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true },
+/** The copy is in the collection, and the collection is the caller's. */
+async function assertItemOwner(ownerId: string, collectionId: string, itemId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const item = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId },
+    select: { id: true },
   });
   if (!item) throw new Error("Item not found.");
-  await assertCollectionOwner(ownerId, item.collectionId);
-  return item.collectionId;
 }
 
 // ---------------------------------------------------------------------------
@@ -122,14 +122,14 @@ export async function validateItemStampEntries(
   }
 
   const stampIds = [...new Set(entries.map((entry) => entry.stampId))];
-  const stamps = await prisma.stamp.count({ where: { id: { in: stampIds }, collectionId } });
+  const stamps = await collectionDb(collectionId).stamp.count({ where: { id: { in: stampIds }, collectionId } });
   if (stamps !== stampIds.length) throw new Error("Stamp not found in this collection.");
 
   const formatIds = [
     ...new Set(entries.map((entry) => entry.formatId).filter((id): id is string => !!id)),
   ];
   if (formatIds.length > 0) {
-    const formats = await prisma.stampFormat.count({
+    const formats = await collectionDb(collectionId).stampFormat.count({
       where: { id: { in: formatIds }, collectionId },
     });
     if (formats !== formatIds.length) throw new Error("Format not found in this collection.");
@@ -359,9 +359,13 @@ async function settleAsMainTypeTx(
 // ---------------------------------------------------------------------------
 
 /** The stamps one copy carries, in the collector's order. */
-export async function listItemStamps(ownerId: string, itemId: string): Promise<ItemStampEntry[]> {
-  await assertItemOwner(ownerId, itemId);
-  return prisma.itemStamp.findMany({
+export async function listItemStamps(
+  ownerId: string,
+  collectionId: string,
+  itemId: string
+): Promise<ItemStampEntry[]> {
+  await assertItemOwner(ownerId, collectionId, itemId);
+  return collectionDb(collectionId).itemStamp.findMany({
     where: { itemId },
     orderBy: ENTRY_ORDER,
     select: ENTRY_SELECT,
@@ -371,11 +375,12 @@ export async function listItemStamps(ownerId: string, itemId: string): Promise<I
 /** The entries of many copies at once, keyed by copy — one query for a whole page of rows, which is
  *  the shape every list screen here reads in (#748). A copy with no entry is absent from the map. */
 export async function loadItemStampsByItem(
+  collectionId: string,
   itemIds: readonly string[]
 ): Promise<Map<string, ItemStampEntry[]>> {
   const byItem = new Map<string, ItemStampEntry[]>();
   if (itemIds.length === 0) return byItem;
-  const rows = await prisma.itemStamp.findMany({
+  const rows = await collectionDb(collectionId).itemStamp.findMany({
     where: { itemId: { in: [...new Set(itemIds)] } },
     orderBy: [{ itemId: "asc" }, ...ENTRY_ORDER],
     select: { ...ENTRY_SELECT, itemId: true },
@@ -406,13 +411,14 @@ export async function loadItemStampsByItem(
  */
 export async function setItemStamps(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   entries: readonly ItemStampEntryInput[]
 ): Promise<ItemStampEntry[]> {
-  const collectionId = await assertItemOwner(ownerId, itemId);
+  await assertItemOwner(ownerId, collectionId, itemId);
   await validateItemStampEntries(collectionId, entries);
 
-  return prisma.$transaction((tx) => setItemStampsTx(tx, itemId, entries));
+  return collectionDb(collectionId).$transaction((tx) => setItemStampsTx(tx, itemId, entries));
 }
 
 /**
@@ -449,18 +455,19 @@ export async function setItemStampsTx(
  *  A copy that gains its second stamp this way becomes a multi-stamp copy and leaves the counts. */
 export async function addItemStamp(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   entry: ItemStampEntryInput
 ): Promise<ItemStampEntry[]> {
-  const collectionId = await assertItemOwner(ownerId, itemId);
-  const existing = await prisma.itemStamp.findMany({
+  await assertItemOwner(ownerId, collectionId, itemId);
+  const existing = await collectionDb(collectionId).itemStamp.findMany({
     where: { itemId },
     orderBy: ENTRY_ORDER,
     select: ENTRY_SELECT,
   });
   await validateItemStampEntries(collectionId, [...existing, entry]);
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     await tx.itemStamp.create({
       data: {
         itemId,
@@ -480,19 +487,20 @@ export async function addItemStamp(
  *  the removal is refused. */
 export async function removeItemStamp(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   entryId: string,
   conditionId?: string
 ): Promise<ItemStampEntry[]> {
-  const collectionId = await assertItemOwner(ownerId, itemId);
+  await assertItemOwner(ownerId, collectionId, itemId);
   if (conditionId) {
-    const condition = await prisma.stampCondition.findFirst({
+    const condition = await collectionDb(collectionId).stampCondition.findFirst({
       where: { id: conditionId, collectionId, ...COPY_CONDITION_WHERE },
       select: { id: true },
     });
     if (!condition) throw new Error("Condition not found in this collection.");
   }
-  const entries = await prisma.itemStamp.findMany({
+  const entries = await collectionDb(collectionId).itemStamp.findMany({
     where: { itemId },
     orderBy: ENTRY_ORDER,
     select: { id: true },
@@ -502,7 +510,7 @@ export async function removeItemStamp(
   }
   if (entries.length === 1) throw new Error("A copy must carry at least one stamp.");
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     await tx.itemStamp.delete({ where: { id: entryId } });
     if (conditionId) await tx.item.update({ where: { id: itemId }, data: { conditionId } });
     return syncItemFromEntriesTx(tx, itemId);

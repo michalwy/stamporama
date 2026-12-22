@@ -101,7 +101,7 @@ describe("the Copies search over the stamps a copy carries (#3364)", () => {
     ).id;
 
     carrierId = (await createItem(userId, collectionId, { stampId: lead, conditionId })).id;
-    await setItemStamps(userId, carrierId, [{ stampId: lead }, { stampId: second }]);
+    await setItemStamps(userId, collectionId, carrierId, [{ stampId: lead }, { stampId: second }]);
     plainId = (await createItem(userId, collectionId, { stampId: lead, conditionId })).id;
     bareId = (await createItem(userId, collectionId, { stampId: alone, conditionId })).id;
     // A copy whose stamps were never written down: it keeps its pointer and nothing else.

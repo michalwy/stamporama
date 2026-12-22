@@ -256,6 +256,7 @@ function parseCandidateStampIds(formData: FormData): string[] | undefined {
 
 /** A piece's computed value beside its stamps' used prices, for the Valuation dialog (#2359). */
 export async function getCarrierValuationAction(
+  collectionId: string,
   itemId: string,
   typed: TypedPiecePrice[] = [],
   /** The modifier typed in the window and not yet saved (#2398); absent reads the copy's own. */
@@ -264,6 +265,7 @@ export async function getCarrierValuationAction(
   const session = await getSession();
   return getCarrierValuation(
     session.user.id,
+    collectionId,
     itemId,
     parseTypedPiecePrices(typed),
     modifier === undefined ? undefined : readValueModifier(modifier)
@@ -349,6 +351,7 @@ export async function setCopyValuationMethodAction(
 /** A copy's value modifier changed in its Valuation window (#2398) — the Edit dialog's fields and
  *  reading; blank figures clear it. The value follows on the re-read. */
 export async function setCopyValueModifierAction(
+  collectionId: string,
   itemId: string,
   draft: ValueModifierDraft
 ): Promise<{ error?: string }> {
@@ -360,7 +363,7 @@ export async function setCopyValueModifierAction(
   if (!modifier.ok) return { error: modifier.message };
   const session = await getSession();
   try {
-    await updateItem(session.user.id, itemId, { valueModifier: modifier.value });
+    await updateItem(session.user.id, collectionId, itemId, { valueModifier: modifier.value });
     return {};
   } catch (e) {
     return { error: e instanceof Error ? e.message : "The value modifier could not be saved." };
@@ -368,15 +371,21 @@ export async function setCopyValueModifierAction(
 }
 
 /** A copy's certificate details (#3270), for the copy form opened from any screen. */
-export async function getCopyCertificateAction(itemId: string): Promise<CopyCertificateDetails> {
+export async function getCopyCertificateAction(
+  collectionId: string,
+  itemId: string
+): Promise<CopyCertificateDetails> {
   const session = await getSession();
-  return getCopyCertificate(session.user.id, itemId);
+  return getCopyCertificate(session.user.id, collectionId, itemId);
 }
 
 /** The stamps a copy carries, for the dialog that edits them and the copy's own screen (#746). */
-export async function getItemStampsAction(itemId: string): Promise<ItemStampsRead> {
+export async function getItemStampsAction(
+  collectionId: string,
+  itemId: string
+): Promise<ItemStampsRead> {
   const session = await getSession();
-  return getItemStamps(session.user.id, itemId);
+  return getItemStamps(session.user.id, collectionId, itemId);
 }
 
 export async function createItemAction(
@@ -457,7 +466,7 @@ export async function createItemForOfferAction(
     }
     await applyTypedTags(session.user.id, collectionId, created.id, formData, "add");
     await applyChosenFaults(session.user.id, collectionId, created.id, formData, "add");
-    const item = await getItemListItem(session.user.id, created.id);
+    const item = await getItemListItem(session.user.id, collectionId, created.id);
     return { status: "success", item };
   } catch (e) {
     if (e instanceof ConditionRequiredError) return { status: "error", message: e.message };
@@ -486,7 +495,7 @@ export async function updateItemAction(
   const changeSet = parsePhotoChangeSet(formData);
   try {
     // Re-pointing stampId is handled by the domain (appends ItemVariantHistory).
-    await updateItem(session.user.id, itemId, {
+    await updateItem(session.user.id, collectionId, itemId, {
       ...data,
       variantChangeNote: str(formData, "variantChangeNote") || null,
       // The whole list of stamps on the piece, when the dialog submitted one (#746). It rides in the
@@ -522,6 +531,7 @@ export async function updateItemAction(
  * stored as the umbrella, and one stamp makes an ordinary copy.
  */
 export async function setCopyStampAction(
+  collectionId: string,
   itemId: string,
   stampIds: string[],
   note: string | null
@@ -529,7 +539,7 @@ export async function setCopyStampAction(
   const session = await getSession();
   if (stampIds.length === 0) return { status: "error", message: "Pick at least one stamp." };
   try {
-    await setCopyStamp(session.user.id, itemId, stampIds, note);
+    await setCopyStamp(session.user.id, collectionId, itemId, stampIds, note);
     return { status: "success" };
   } catch (e) {
     return {
@@ -542,6 +552,7 @@ export async function setCopyStampAction(
 /** First-class "Identify variant" action (ADR-0007 §6): re-point an unknown-variant copy
  * to a specific descendant variant, recording the change in its refinement history. */
 export async function resolveItemVariantAction(
+  collectionId: string,
   itemId: string,
   formData: FormData
 ): Promise<ItemActionState> {
@@ -549,13 +560,14 @@ export async function resolveItemVariantAction(
   // *Several possible variants…* and *Narrow…* (#1651) submit a set rather than one stamp.
   const candidateStampIds = parseCandidateStampIds(formData);
   if (candidateStampIds && candidateStampIds.length > 1) {
-    return setCopyStampAction(itemId, candidateStampIds, str(formData, "variantChangeNote") || null);
+    return setCopyStampAction(collectionId, itemId, candidateStampIds, str(formData, "variantChangeNote") || null);
   }
   const toStampId = str(formData, "stampId");
   if (!toStampId) return { status: "error", message: "A variant must be selected." };
   try {
     await resolveItemVariant(
       session.user.id,
+      collectionId,
       itemId,
       toStampId,
       str(formData, "variantChangeNote") || null
@@ -572,6 +584,7 @@ export async function resolveItemVariantAction(
  * name the offer to withdraw first, or say why the copy cannot be disposed of yet — a blocked path
  * that only said "failed" would be unguessable. */
 export async function disposeItemAction(
+  collectionId: string,
   itemId: string,
   formData: FormData
 ): Promise<ItemActionState> {
@@ -581,7 +594,7 @@ export async function disposeItemAction(
     return { status: "error", message: "Pick why this copy is no longer held." };
   }
   try {
-    await disposeItem(session.user.id, itemId, {
+    await disposeItem(session.user.id, collectionId, itemId, {
       reason,
       note: str(formData, "disposalNote") || null,
     });
@@ -620,10 +633,13 @@ export async function setItemPlatformExclusionAction(
 }
 
 /** Reverse a disposal — the copy turned up again (#394). */
-export async function restoreItemAction(itemId: string): Promise<ItemActionState> {
+export async function restoreItemAction(
+  collectionId: string,
+  itemId: string
+): Promise<ItemActionState> {
   const session = await getSession();
   try {
-    await restoreItem(session.user.id, itemId);
+    await restoreItem(session.user.id, collectionId, itemId);
     return { status: "success" };
   } catch (e) {
     const message =
@@ -632,10 +648,13 @@ export async function restoreItemAction(itemId: string): Promise<ItemActionState
   }
 }
 
-export async function deleteItemAction(itemId: string): Promise<ItemActionState> {
+export async function deleteItemAction(
+  collectionId: string,
+  itemId: string
+): Promise<ItemActionState> {
   const session = await getSession();
   try {
-    await deleteItem(session.user.id, itemId);
+    await deleteItem(session.user.id, collectionId, itemId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete copy. Please try again." };

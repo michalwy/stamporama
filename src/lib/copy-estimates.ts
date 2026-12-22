@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { isHeld } from "./disposal";
 import { COPY_VALUATION_SELECT, copyValuationOf, valuateItemRows } from "./item-valuation";
 import { loadRealizationRatios, primaryAreaIdOf } from "./realization-ratios";
@@ -61,7 +61,7 @@ export async function estimateCopiesByGroup(
   const rows =
     allIds.length === 0
       ? []
-      : await prisma.item.findMany({
+      : await collectionDb(collectionId).item.findMany({
           where: { id: { in: allIds }, collectionId },
           select: ESTIMATE_ROW_SELECT,
         });
@@ -128,7 +128,7 @@ export async function estimateCopiesByGroup(
 export async function copiesWithoutCataloguePrice(collectionId: string, itemIds: readonly string[]): Promise<Set<string>> {
   const ids = [...new Set(itemIds)];
   if (ids.length === 0) return new Set();
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { id: { in: ids }, collectionId },
     select: ESTIMATE_ROW_SELECT,
   });

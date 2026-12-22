@@ -110,7 +110,7 @@ describe("a copy's value lowered for its faults (#1560)", () => {
   });
 
   it("stores the percentage on the copy and lowers its list row, naming the full figure", async () => {
-    const row = await getItemListItem(userId, faultyId);
+    const row = await getItemListItem(userId, collectionId, faultyId);
     assert.equal(row.faultReductionPercent, 40);
     assert.equal(row.value.amount, "27.00");
     assert.equal(row.value.baseAmountDisplay, "27.00");
@@ -123,7 +123,7 @@ describe("a copy's value lowered for its faults (#1560)", () => {
   });
 
   it("values a copy without a reduction as before", async () => {
-    const row = await getItemListItem(userId, plainId);
+    const row = await getItemListItem(userId, collectionId, plainId);
     assert.equal(row.faultReductionPercent, null);
     assert.equal(row.value.amount, "10.00");
     assert.equal(row.value.faultReduction, null);
@@ -149,25 +149,25 @@ describe("a copy's value lowered for its faults (#1560)", () => {
   });
 
   it("is edited on the copy, and cleared with null", async () => {
-    await updateItem(userId, faultyId, { faultReductionPercent: 10 });
-    assert.equal((await getItemListItem(userId, faultyId)).value.amount, "40.50");
-    await updateItem(userId, faultyId, { faultReductionPercent: null });
-    const cleared = await getItemListItem(userId, faultyId);
+    await updateItem(userId, collectionId, faultyId, { faultReductionPercent: 10 });
+    assert.equal((await getItemListItem(userId, collectionId, faultyId)).value.amount, "40.50");
+    await updateItem(userId, collectionId, faultyId, { faultReductionPercent: null });
+    const cleared = await getItemListItem(userId, collectionId, faultyId);
     assert.equal(cleared.value.amount, "45.00");
     assert.equal(cleared.value.faultReduction, null);
     // Absent leaves it alone.
-    await updateItem(userId, faultyId, { faultReductionPercent: 40 });
-    await updateItem(userId, faultyId, { notes: "thin spot" });
-    assert.equal((await getItemListItem(userId, faultyId)).faultReductionPercent, 40);
+    await updateItem(userId, collectionId, faultyId, { faultReductionPercent: 40 });
+    await updateItem(userId, collectionId, faultyId, { notes: "thin spot" });
+    assert.equal((await getItemListItem(userId, collectionId, faultyId)).faultReductionPercent, 40);
   });
 
   it("refuses a percentage outside 1–100, in the domain and at the database", async () => {
     await assert.rejects(
-      () => updateItem(userId, faultyId, { faultReductionPercent: 120 }),
+      () => updateItem(userId, collectionId, faultyId, { faultReductionPercent: 120 }),
       /whole percentage from 1 to 100/
     );
     await assert.rejects(
-      () => updateItem(userId, faultyId, { faultReductionPercent: 12.5 }),
+      () => updateItem(userId, collectionId, faultyId, { faultReductionPercent: 12.5 }),
       /whole percentage/
     );
     await assert.rejects(() =>
@@ -180,14 +180,14 @@ describe("a copy's value lowered for its faults (#1560)", () => {
 
   it("is set and cleared in bulk, leaving copies it was not asked about alone", async () => {
     await bulkUpdateLotItems(userId, [plainId], { faultReductionPercent: 50 });
-    assert.equal((await getItemListItem(userId, plainId)).value.amount, "5.00");
+    assert.equal((await getItemListItem(userId, collectionId, plainId)).value.amount, "5.00");
     // Another field in the same pass does not touch the percentage.
     await bulkUpdateLotItems(userId, [plainId, faultyId], { forSale: true });
-    assert.equal((await getItemListItem(userId, plainId)).faultReductionPercent, 50);
-    assert.equal((await getItemListItem(userId, faultyId)).faultReductionPercent, 40);
+    assert.equal((await getItemListItem(userId, collectionId, plainId)).faultReductionPercent, 50);
+    assert.equal((await getItemListItem(userId, collectionId, faultyId)).faultReductionPercent, 40);
 
     await bulkUpdateLotItems(userId, [plainId], { faultReductionPercent: null });
-    const cleared = await getItemListItem(userId, plainId);
+    const cleared = await getItemListItem(userId, collectionId, plainId);
     assert.equal(cleared.faultReductionPercent, null);
     assert.equal(cleared.value.amount, "10.00");
 
@@ -202,12 +202,12 @@ describe("a copy's value lowered for its faults (#1560)", () => {
         faultReductionPercent: 25,
       })
     ).id;
-    await setItemStamps(userId, carrierId, [{ stampId: mi100 }, { stampId: mi101 }]);
+    await setItemStamps(userId, collectionId, carrierId, [{ stampId: mi100 }, { stampId: mi101 }]);
     // The default method's used prices are read in the condition it maps as used (#2375).
     await setValuationMethodRole(userId, collectionId, { method: "michel", role: "used", conditionId: mnhId });
     try {
       // No format kind, so the sum of used prices: 45 + 10, less 25 %.
-      const row = await getItemListItem(userId, carrierId);
+      const row = await getItemListItem(userId, collectionId, carrierId);
       assert.equal(row.value.piece?.rule, "sum_of_used");
       assert.equal(row.value.amount, "41.25");
       assert.equal(row.value.faultReduction?.fullAmount, "55.00");

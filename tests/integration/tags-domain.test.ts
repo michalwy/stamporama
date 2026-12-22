@@ -341,7 +341,7 @@ describe("tags on copies (#1181)", () => {
   }
 
   async function tagNamesOn(itemId: string): Promise<string[]> {
-    return (await getItemListItem(userId, itemId)).tags.map((t) => t.name);
+    return (await getItemListItem(userId, collectionId, itemId)).tags.map((t) => t.name);
   }
 
   before(async () => {

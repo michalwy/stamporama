@@ -212,12 +212,12 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
 
   it("takes a written-off copy off its location, and a restore leaves it unfiled", async () => {
     const id = await filedCopy("10");
-    await disposeItem(userId, id, { reason: "lost" });
+    await disposeItem(userId, collectionId, id, { reason: "lost" });
     assert.deepEqual(await placeOf(id), { locationId: null, locationRef: null });
     const move = await lastMove(id);
     assert.deepEqual([move.source, move.fromLocationId, move.fromRef], ["write_off", bookId, "10"]);
 
-    await restoreItem(userId, id);
+    await restoreItem(userId, collectionId, id);
     assert.deepEqual(await placeOf(id), { locationId: null, locationRef: null });
   });
 
@@ -229,7 +229,7 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
     const goes = (
       await createItem(userId, collectionId, { stampId, conditionId, locationId: box.id, locationRef: "B2" })
     ).id;
-    await disposeItem(userId, goes, { reason: "damaged" });
+    await disposeItem(userId, collectionId, goes, { reason: "damaged" });
 
     const location = (await getLocations(userId, collectionId)).find((l) => l.id === box.id)!;
     assert.equal(location.itemCount, 1);

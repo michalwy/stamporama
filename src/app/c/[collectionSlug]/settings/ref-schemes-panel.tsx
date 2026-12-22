@@ -322,7 +322,7 @@ export function RefSchemesPanel({
 
   function submitDelete(id: string) {
     startTransition(async () => {
-      const result = await deleteRefSchemeAction(id);
+      const result = await deleteRefSchemeAction(collectionId, id);
       setActionState(result);
       if (result.status === "success") handleSuccess(result);
     });
@@ -412,7 +412,7 @@ export function RefSchemesPanel({
               submitAction(
                 (fd) =>
                   dialog.kind === "edit"
-                    ? updateRefSchemeAction(dialog.scheme.id, fd)
+                    ? updateRefSchemeAction(collectionId, dialog.scheme.id, fd)
                     : createRefSchemeAction(collectionId, fd),
                 e
               )

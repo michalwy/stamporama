@@ -86,6 +86,7 @@ export async function createStampConditionAction(
 }
 
 export async function updateStampConditionAction(
+  collectionId: string,
   conditionId: string,
   formData: FormData
 ): Promise<ConditionActionState> {
@@ -94,7 +95,7 @@ export async function updateStampConditionAction(
   if (!name) return { status: "error", message: "Name is required." };
   if (!abbreviation) return { status: "error", message: "Abbreviation is required." };
   try {
-    await updateStampCondition(session.user.id, conditionId, {
+    await updateStampCondition(session.user.id, collectionId, conditionId, {
       name,
       abbreviation,
       symbol,
@@ -110,11 +111,12 @@ export async function updateStampConditionAction(
 }
 
 export async function deleteStampConditionAction(
+  collectionId: string,
   conditionId: string
 ): Promise<ConditionActionState> {
   const session = await getSession();
   try {
-    await deleteStampCondition(session.user.id, conditionId);
+    await deleteStampCondition(session.user.id, collectionId, conditionId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof ConditionInUseError) {

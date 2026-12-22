@@ -46,6 +46,7 @@ export interface CarrierValuationRead {
  */
 export async function getCarrierValuation(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   /** Stamp prices typed in the window and not yet saved (#2368), valued as if they were. */
   typed: readonly TypedPiecePrice[] = [],
@@ -53,12 +54,11 @@ export async function getCarrierValuation(
    *  own — null for none; absent reads the copy's. */
   modifier?: ValueModifier | null
 ): Promise<CarrierValuationRead> {
-  const stamps = await getItemStamps(ownerId, itemId);
+  const stamps = await getItemStamps(ownerId, collectionId, itemId);
   const item = await prisma.item.findUniqueOrThrow({
     where: { id: itemId },
     select: {
       id: true,
-      collectionId: true,
       stampId: true,
       conditionId: true,
       certificateStatusId: true,
@@ -81,15 +81,15 @@ export async function getCarrierValuation(
     ...(modifier !== undefined ? { valueModifier: modifier } : {}),
   };
   const [valuations, baseCurrency] = await Promise.all([
-    valuateItemRows(item.collectionId, [ownRow], undefined, typed),
-    getCollectionBaseCurrency(item.collectionId),
+    valuateItemRows(collectionId, [ownRow], undefined, typed),
+    getCollectionBaseCurrency(collectionId),
   ]);
 
   const value = valuations.get(item.id)!;
 
   return {
     itemId: item.id,
-    collectionId: item.collectionId,
+    collectionId,
     baseCurrency,
     multiStamp: value.piece !== null,
     conditionId: item.conditionId,
