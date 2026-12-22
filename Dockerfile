@@ -75,6 +75,9 @@ COPY --from=builder --chown=node:node /app/.next ./.next
 # `next start` reads it: without it the server does not know the build's identifier (#3458). What it
 # imports is under `src/`.
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
+# The background work without the server, for an installation that runs it in a container of its own
+# (#3459): `node build/worker.mjs`, as in docker-compose.worker.yml.
+COPY --from=builder /app/build/worker.mjs ./build/worker.mjs
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma

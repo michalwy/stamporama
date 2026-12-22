@@ -161,6 +161,52 @@ and update again.
 is how it should look. If an overlay of your own gives `app` something it needs to reach the database —
 a network, `extra_hosts`, a `DATABASE_URL` — give the same to `migrate`.
 
+### Background work in a container of its own
+
+One container serves the pages and does the work behind them: listing images, card scans, mail,
+marketplace reads, AI suggestions, nightly sweeps. **For most installations that is the right way**, and
+nothing needs to be set. A second container, `worker`, can take the work over. It is worth having when
+
+- pages get slow while a large card scan is prepared or many listing images are drawn, which a machine
+  with few cores is likelier to show, or
+- you run several copies of `app` and want the work apart from them.
+
+What it costs is memory. Measured with a card scan of 186 MB:
+
+| | One container | `app` with a worker | `worker` |
+|---|---|---|---|
+| Nothing to do | 330 MB | 330 MB | 220 MB |
+| Preparing the scan, at most | 640 MB | 410 MB | 420 MB |
+
+To switch it on, add its file to `COMPOSE_FILE` in `.env` and start the stack again; the installer does
+not ask about it, and `update.sh` keeps it up to date from then on:
+
+```sh
+cd ~/stamporama
+curl -fsSLO "https://raw.githubusercontent.com/michalwy/stamporama/$(curl -fsSIL -o /dev/null -w '%{url_effective}' https://github.com/michalwy/stamporama/releases/latest | sed 's|.*/||')/docker-compose.worker.yml"
+# in .env, after the files already named there:
+#   COMPOSE_FILE=docker-compose.prod.yml:docker-compose.worker.yml
+docker compose up -d
+```
+
+Taking the file out of `COMPOSE_FILE` and running `docker compose up -d --remove-orphans` goes back to
+one container. No work is lost either way: what waits is in the database.
+
+**Several processes**, whichever they are, need
+
+- **the same version, the same database and the same `.env`**, the secrets in it included;
+- **the same data directory** (`STAMPORAMA_DATA_DIR`), as the two containers above have. Only with photos
+  in cloud storage and `STAMPORAMA_BACKGROUND_JOBS=off` for every process that serves pages may each have
+  a directory of its own;
+- **enough database connections.** Each process opens up to `STAMPORAMA_DATABASE_POOL_SIZE` of them (10
+  unless you set it), and the one that does the background work one more. So `app` and `worker` take up
+  to 21, and three copies of `app` with two workers up to 51; PostgreSQL allows 100 unless told otherwise.
+  Set it to no less than 5: some operations use two at once, and one that finds none free for a few
+  seconds fails.
+
+Only one process does the background work at a time, however many could: another takes over within two
+seconds when it is stopped, within half a minute when it is killed.
+
 ### If you keep a compose file of your own
 
 `docker-compose.prod.yml` is updated for you. A compose file you wrote yourself keeps working as it
@@ -197,6 +243,24 @@ the image, the environment and the networks your `app` has:
   half a minute.
 - **`healthcheck`**: the container is *healthy* once the database answers and has every migration of
   this version, instead of as soon as a page is served.
+
+For a [worker](#background-work-in-a-container-of-its-own) add this, with the volumes, environment and
+networks your `app` has, and `STAMPORAMA_BACKGROUND_JOBS: "off"` in `app`'s own `environment`:
+
+```yaml
+  worker:
+    image: ghcr.io/michalwy/stamporama:latest
+    command: node build/worker.mjs
+    env_file: [.env]
+    stop_grace_period: 40s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3001/api/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+```
+
+It serves no pages, only the two addresses below, on port 3001 (`STAMPORAMA_WORKER_PORT`).
 
 A proxy or a monitor can ask the same two addresses; neither needs signing in, and neither says more
 than its status:

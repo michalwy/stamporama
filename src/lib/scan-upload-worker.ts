@@ -14,8 +14,8 @@ import { prisma } from "./db";
  * In-process worker preparing uploaded card scans (#1567; ADR-0018).
  *
  * The offer photo worker's shape: the queue is `scan_upload`, the worker a queue worker of the job
- * registry (`platform/jobs.ts`) listed in `instrumentation-node.ts`, and nothing else to deploy — a separate worker container
- * was considered and rejected with the collector. **One scan at a time**: a card is a ~140 Mpx
+ * registry (`platform/jobs.ts`) listed in `instrumentation-node.ts`, and nothing else to deploy — a worker
+ * container for everyone was rejected with the collector, and is a choice since #3459. **One scan at a time**: a card is a ~140 Mpx
  * decode through `sharp`, and two at once would only make the web requests sharing this process
  * slower for longer. The app may slow briefly while a large scan is prepared; that was accepted.
  *

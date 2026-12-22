@@ -1,0 +1,36 @@
+// Numbers one process of an installation is set up with (#3459; ADR-0094 decision 12). They are the
+// operator's, from the environment, and one that cannot be used is answered with one that can and a line
+// in the log: a typo must not keep the app from starting.
+//
+// Pure on purpose, no imports: `db.ts` reads the first before there is anything else.
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+function wholeNumber(env: Env, name: string, fallback: number, least: number, most: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (value >= least && value <= most) return value;
+  console.warn(`[settings] ${name}=${raw} is not a whole number from ${least} to ${most}; using ${fallback}`);
+  return fallback;
+}
+
+/** `pg`'s own default, which is what every version before the setting used. */
+export const DEFAULT_DATABASE_POOL_SIZE = 10;
+
+/**
+ * How many connections to the database this process may have open at once. At least two: a few
+ * operations read on a second connection while their transaction holds the first, and with one they
+ * would wait for themselves until the transaction's time is up.
+ */
+export function databasePoolSize(env: Env = process.env): number {
+  return wholeNumber(env, "STAMPORAMA_DATABASE_POOL_SIZE", DEFAULT_DATABASE_POOL_SIZE, 2, 1000);
+}
+
+/** Not the server's 3000: the two may share an environment, or an address. */
+export const DEFAULT_WORKER_PORT = 3001;
+
+/** The port the worker answers its health addresses on; 0 is any free one, for a test. */
+export function workerPort(env: Env = process.env): number {
+  return wholeNumber(env, "STAMPORAMA_WORKER_PORT", DEFAULT_WORKER_PORT, 0, 65_535);
+}

@@ -41,6 +41,22 @@ describe("starting the app in a container", () => {
     assert.match(text, /r\.status === 404 \? fetch\(u \+ '\/'\)/);
   });
 
+  it("has the worker, and one container unless somebody asks for two (#3459)", () => {
+    const runner = read("Dockerfile").split(" AS runner")[1];
+    assert.match(runner, /^COPY --from=builder \/app\/build\/worker\.mjs \.\/build\/worker\.mjs$/m);
+    const overlay = read("docker-compose.worker.yml");
+    assert.match(overlay, /^    command: node build\/worker\.mjs$/m);
+    assert.match(overlay, /^    stop_grace_period: 40s$/m);
+    const image = /^    image: .*$/m;
+    assert.equal(image.exec(overlay)![0], image.exec(read("docker-compose.prod.yml"))![0]);
+    assert.match(overlay, /^  app:\n    environment:\n(?:      #.*\n)*      STAMPORAMA_BACKGROUND_JOBS: "off"$/m);
+    // The files of `app`, wherever an overlay mounts them from: the cloud storage's key too.
+    assert.match(overlay, /^    volumes_from:\n      - app$/m);
+    for (const file of ["docker-compose.yml", "docker-compose.prod.yml", "docker-compose.network.yml"]) {
+      assert.doesNotMatch(read(file), /worker\.mjs|STAMPORAMA_BACKGROUND_JOBS/);
+    }
+  });
+
   it("keeps the commands that compose files of people's own already call", () => {
     const { scripts } = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
     assert.equal(scripts.start, "next start");

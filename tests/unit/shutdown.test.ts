@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "../../src/lib/platform/shutdown";
+import { STOP_JOBS_WITHIN_MS, STOP_WORKER_JOBS_WITHIN_MS, stopBeforeExit } from "../../src/lib/platform/shutdown";
 
 // Holding the process's exit until the background work has stopped (#3447). The process is a stand-in:
 // Next.js ends the real one with `process.exit(143)` once its requests are done, and so does this one.
@@ -62,7 +62,8 @@ describe("stopBeforeExit", () => {
     assert.equal(worked, 1);
   });
 
-  it("leaves the compose files' 30 seconds room to put jobs back", () => {
+  it("leaves room in the compose files' grace periods to put jobs back", () => {
     assert.ok(STOP_JOBS_WITHIN_MS + 5_000 <= 30_000);
+    assert.ok(STOP_WORKER_JOBS_WITHIN_MS + 5_000 <= 40_000, "the worker's 40");
   });
 });

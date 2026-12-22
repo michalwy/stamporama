@@ -117,6 +117,13 @@ main() {
   info "Downloading latest docker-compose.network.yml"
   download "${RAW_BASE}/docker-compose.network.yml" "docker-compose.network.yml"
 
+  # Only where it is in use (#3459): an older STAMPORAMA_REF has no such file.
+  case "$(get_env COMPOSE_FILE 2>/dev/null || true)" in *docker-compose.worker.yml*)
+    info "Downloading latest docker-compose.worker.yml"
+    download "${RAW_BASE}/docker-compose.worker.yml" "docker-compose.worker.yml"
+    ;;
+  esac
+
   retire_watchtower
 
   info "Pulling the image"
