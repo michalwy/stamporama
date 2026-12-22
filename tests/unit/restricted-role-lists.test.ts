@@ -17,6 +17,7 @@ const RUNS_ONCE: Readonly<Record<string, string>> = {
   "database-handles.test.ts": "connects as a restricted role itself, on a database made for it",
   "deletion-order.test.ts": "deletes as both roles itself, on a database made for it",
   "gcs-storage.test.ts": "talks to a storage server and to no database",
+  "s3-storage.test.ts": "talks to a storage server and to no database",
   "platform-entity-migration.test.ts": "runs a migration, which is the owner's to do",
   "proposals-migration.test.ts": "runs a migration, which is the owner's to do",
   "retire-card-scans-migration.test.ts": "runs a migration, which is the owner's to do",

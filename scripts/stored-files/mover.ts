@@ -120,8 +120,8 @@ function message(err: unknown): string {
 
 /** Whether a backend said there is no such file, rather than that it could not say. */
 function isAbsent(err: unknown): boolean {
-  const code = (err as { code?: unknown } | null)?.code;
-  return code === "ENOENT" || code === 404 || code === "404";
+  const said = err as { code?: unknown; name?: unknown } | null;
+  return said?.code === "ENOENT" || said?.code === 404 || said?.code === "404" || said?.name === "NoSuchKey";
 }
 
 /** A stored file's size. Opens it and reads nothing: a remote binding asks for the bytes only when

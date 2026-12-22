@@ -1,5 +1,6 @@
 import { FilesystemStorage } from "./filesystem";
 import { GcsStorage } from "./gcs";
+import { S3Storage } from "./s3";
 import { withCache } from "./cache";
 import { cacheMaxBytes, describeCacheMax } from "./cache-rules";
 import type { Storage, StorageBackend } from "./types";
@@ -40,12 +41,12 @@ export {
 
 const filesystem = new FilesystemStorage();
 
-// The GCS binding is created on first use so a filesystem-only deployment never constructs a
-// GCS client or needs bucket config. It's still a stable singleton once made.
+// A remote binding is created on first use so a filesystem-only deployment never constructs a
+// client or needs bucket config. It's still a stable singleton once made.
 //
 // Pinned to `globalThis` (same pattern as the Prisma client in `db.ts`) so the instance
 // survives Turbopack HMR module invalidation under `next dev`. A plain module-level `let`
-// resets on every hot reload, so each recompile would build a fresh `GcsClient` — each one
+// resets on every hot reload, so each recompile would build a fresh client — each one
 // carrying its own auth client and keep-alive HTTP agents whose live sockets keep the old
 // instance reachable. Over a dev session those accumulate and the heap climbs until OOM.
 // In production this is just a per-process singleton, unchanged.
@@ -57,6 +58,7 @@ const filesystem = new FilesystemStorage();
 const globalForStorage = globalThis as unknown as {
   gcs?: GcsStorage;
   gcsCached?: Storage;
+  s3Cached?: Storage;
 };
 function gcsBinding(): Storage {
   if (!globalForStorage.gcs) globalForStorage.gcs = new GcsStorage();
@@ -65,33 +67,42 @@ function gcsBinding(): Storage {
   }
   return globalForStorage.gcsCached;
 }
+function s3Binding(): Storage {
+  return (globalForStorage.s3Cached ??= withCache(new S3Storage()));
+}
 
-/** All known storage bindings, keyed by the identifier persisted in `storageBackend`. GCS is
- * resolved lazily (#138) so callers stay untouched and its client isn't built unless used. */
+/** All known storage bindings, keyed by the identifier persisted in `storageBackend`. The
+ * remote ones are resolved lazily (#138) so callers stay untouched and no client is built unless used. */
 const BINDINGS: Record<StorageBackend, () => Storage> = {
   filesystem: () => filesystem,
   gcs: gcsBinding,
+  s3: s3Binding,
 };
 
 /** The single active/configured backend that all *writes* go to, selected by
- * `STAMPORAMA_STORAGE_BACKEND` (`filesystem` default, or `gcs`). Reads still dispatch per-photo
+ * `STAMPORAMA_STORAGE_BACKEND` (`filesystem` default, `gcs` or `s3`). Reads still dispatch per-photo
  * by recorded `storageBackend` (write-one, read-many), so flipping this only affects new writes. */
 export function getActiveStorage(): Storage {
   const configured = process.env.STAMPORAMA_STORAGE_BACKEND?.trim();
-  return configured === "gcs" ? gcsBinding() : filesystem;
+  if (configured === "gcs") return gcsBinding();
+  return configured === "s3" ? s3Binding() : filesystem;
 }
 
 /**
- * Every binding that may hold bytes on this instance (#2719): the filesystem always, and GCS when it
- * is the active backend or a bucket is configured. Writes go to one backend and reads follow each
- * object's recorded one (write-one, read-many), so a collection's bytes may sit on both — measuring
- * or deleting a collection has to ask each.
+ * Every binding that may hold bytes on this instance (#2719): the filesystem always, and a remote one
+ * when it is the active backend or its bucket is configured. Writes go to one backend and reads follow
+ * each object's recorded one (write-one, read-many), so a collection's bytes may sit on several —
+ * measuring or deleting a collection has to ask each.
  */
 export function getConfiguredStorages(): readonly Storage[] {
-  const gcsConfigured =
-    process.env.STAMPORAMA_STORAGE_BACKEND?.trim() === "gcs" ||
-    Boolean(process.env.STAMPORAMA_GCS_BUCKET?.trim());
-  return gcsConfigured ? [filesystem, gcsBinding()] : [filesystem];
+  const active = process.env.STAMPORAMA_STORAGE_BACKEND?.trim();
+  const inUse = (backend: StorageBackend, bucket: string | undefined) =>
+    active === backend || Boolean(bucket?.trim());
+  return [
+    filesystem,
+    ...(inUse("gcs", process.env.STAMPORAMA_GCS_BUCKET) ? [gcsBinding()] : []),
+    ...(inUse("s3", process.env.STAMPORAMA_S3_BUCKET) ? [s3Binding()] : []),
+  ];
 }
 
 /** The binding that holds a given photo's bytes, for *reads*. Dispatches by the photo's

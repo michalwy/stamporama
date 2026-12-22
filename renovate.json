@@ -40,6 +40,8 @@
         "!node",
         "!pnpm",
         "!@google-cloud/storage",
+        "!@aws-sdk/client-s3",
+        "!@aws-sdk/s3-request-presigner",
         "!@modelcontextprotocol/server",
         "!@modelcontextprotocol/core",
         "!@modelcontextprotocol/client",
@@ -119,9 +121,9 @@
       "automerge": false
     },
     {
-      "description": "NEVER ALONE — one of the two storage backends (ADR-0011).",
+      "description": "NEVER ALONE — two of the three storage backends (ADR-0011). The two @aws-sdk packages are one release line and move together.",
       "groupName": "Cloud storage",
-      "matchDepNames": ["@google-cloud/storage"],
+      "matchDepNames": ["@google-cloud/storage", "@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner"],
       "automerge": false
     },
     {

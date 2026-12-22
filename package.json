@@ -38,6 +38,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.20.0",
+    "@aws-sdk/client-s3": "3.1195.0",
+    "@aws-sdk/s3-request-presigner": "3.1195.0",
     "@google-cloud/storage": "9.0.0",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "2.5.0",

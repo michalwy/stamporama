@@ -47,6 +47,8 @@ client's address, which the rate limits key on (see `.env.prod.example`).
 
 Alternatively, photos can be stored in **Google Cloud Storage** — the installer asks for the bucket and service-account key and sets it up for you (or configure it by hand via the GCS section of `.env.prod.example`). Photos are served via short-lived signed URLs so bytes bypass the app. Switching is safe at any time — existing files keep serving from the volume while new ones are written to GCS.
 
+Or in **any S3-compatible storage**, hosted or your own: the installer asks for its address, the bucket and an access key (by hand: the S3 section of `.env.prod.example`). The key needs to read, write, delete and list objects in that one bucket and nothing more. Photos are opened by your browser straight from the storage, through short-lived signed URLs, so its address has to be reachable from where you use the app, and over `https://` when the app is. Files stored before keep serving from where they are; there is no command yet that moves them to it.
+
 To retire the volume, move the old files across. `pnpm photos:migrate:gcs` moves **every kind of file the app stores**, not only photos: photos, card scans, album ornaments and pictures, and the files kept with sales, conversations and feedback reports. The app can keep running meanwhile, and running the command again resumes it.
 
 ```bash
