@@ -146,6 +146,9 @@ describe("the buyer's copy choice link (#699)", () => {
     return { saleId, lineId: line.id, offerId, setIds };
   }
 
+  /** What the page is told, to look for a price in: a time can read like one, as 23:27:54.251 does. */
+  const withoutItsTimes = (view: object) => JSON.stringify({ ...view, soldAt: "", readAt: "" });
+
   const lineOf = (lineId: string) =>
     prisma.saleLine.findUniqueOrThrow({
       where: { id: lineId },
@@ -287,7 +290,7 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(view.open, true);
       // The order is identified, and nothing else about the sale is: no figures anywhere in it.
       assert.equal(view.orderRef, "TX-1");
-      assert.equal(JSON.stringify(view).includes("4.25"), false);
+      assert.equal(withoutItsTimes(view).includes("4.25"), false);
     });
 
     it("gives the numbers in parts, the main one first, and the condition once, translated (#2897)", async () => {
@@ -806,7 +809,7 @@ describe("the buyer's copy choice link (#699)", () => {
         assert.deepEqual(view.otherLines.map((l) => l.freeExtra), [false, true]);
         assert.deepEqual(view.otherLines[1].pieces[0].photoIds, [photo.id]);
         assert.equal(view.otherLines[0].stamps[0].name, "Stamp Q");
-        assert.equal(JSON.stringify(view).includes("6.75"), false, "no prices");
+        assert.equal(withoutItsTimes(view).includes("6.75"), false, "no prices");
         assert.equal(await canServeSaleSharePhoto(a, photo.id), true, "a copy on this order is servable");
       } finally {
         await prisma.photo.delete({ where: { id: photo.id } });
