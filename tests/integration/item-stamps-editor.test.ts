@@ -147,7 +147,7 @@ describe("editing the stamps a copy carries (#746)", () => {
 
   it("gives a copy several stamps and its carrier type in one save", async () => {
     const itemId = await newCopy(mi200);
-    const { item } = await updateItem(userId, itemId, {
+    const { item } = await updateItem(userId, collectionId, itemId, {
       // What the piece physically *is* stays the copy's own format (ADR-0044 §5)…
       formatId: coverId,
       conditionId: mnhId,
@@ -170,7 +170,7 @@ describe("editing the stamps a copy carries (#746)", () => {
     assert.equal(copy.stampCount, 4);
     assert.equal(copy.stampId, mi200, "the pointer is the first entry");
     assert.deepEqual(
-      (await listItemStamps(userId, itemId)).map((e) => [e.stampId, e.quantity, e.formatId]),
+      (await listItemStamps(userId, collectionId, itemId)).map((e) => [e.stampId, e.quantity, e.formatId]),
       [
         [mi200, 1, null],
         [mi201, 1, blockId],
@@ -181,12 +181,12 @@ describe("editing the stamps a copy carries (#746)", () => {
 
   it("reads the entries back labelled, in the collector's order", async () => {
     const itemId = await newCopy(mi200);
-    await updateItem(userId, itemId, {
+    await updateItem(userId, collectionId, itemId, {
       stampId: mi205,
       stamps: [{ stampId: mi205 }, { stampId: mi200, formatId: blockId, quantity: 3 }],
     });
 
-    const read = await getItemStamps(userId, itemId);
+    const read = await getItemStamps(userId, collectionId, itemId);
     assert.equal(read.stampCount, 4);
     assert.equal(read.multiStamp, true);
     assert.deepEqual(
@@ -214,15 +214,15 @@ describe("editing the stamps a copy carries (#746)", () => {
 
   it("takes the piece back down to one stamp, and says so", async () => {
     const itemId = await newCopy(mi200);
-    await updateItem(userId, itemId, {
+    await updateItem(userId, collectionId, itemId, {
       stampId: mi200,
       stamps: [{ stampId: mi200 }, { stampId: mi201 }],
     });
-    assert.equal((await getItemStamps(userId, itemId)).multiStamp, true);
+    assert.equal((await getItemStamps(userId, collectionId, itemId)).multiStamp, true);
 
     // A loose stamp again, so it is given the condition a piece has none of (#2383).
-    await updateItem(userId, itemId, { stampId: mi201, stamps: [{ stampId: mi201 }], conditionId: usedId });
-    const read = await getItemStamps(userId, itemId);
+    await updateItem(userId, collectionId, itemId, { stampId: mi201, stamps: [{ stampId: mi201 }], conditionId: usedId });
+    const read = await getItemStamps(userId, collectionId, itemId);
     assert.equal(read.multiStamp, false);
     assert.equal(read.stampCount, 1);
     assert.deepEqual(
@@ -234,18 +234,18 @@ describe("editing the stamps a copy carries (#746)", () => {
 
   it("leaves the entries alone when a save says nothing about them", async () => {
     const itemId = await newCopy(mi200);
-    await updateItem(userId, itemId, {
+    await updateItem(userId, collectionId, itemId, {
       stampId: mi200,
       stamps: [{ stampId: mi200 }, { stampId: mi201 }],
     });
 
     // Every other caller of `updateItem` — the bulk edits, intake, a disposal — has no opinion on
     // the stamps, and an absent list must not read as "take them off".
-    await updateItem(userId, itemId, { notes: "Bought at the Kraków fair" });
+    await updateItem(userId, collectionId, itemId, { notes: "Bought at the Kraków fair" });
     const copy = await readCopy(itemId);
     assert.equal(copy.notes, "Bought at the Kraków fair");
     assert.equal(copy.stampCount, 2);
-    assert.equal((await listItemStamps(userId, itemId)).length, 2);
+    assert.equal((await listItemStamps(userId, collectionId, itemId)).length, 2);
   });
 
   // -------------------------------------------------------------------------
@@ -257,7 +257,7 @@ describe("editing the stamps a copy carries (#746)", () => {
 
     await assert.rejects(
       () =>
-        updateItem(userId, itemId, {
+        updateItem(userId, collectionId, itemId, {
           conditionId: mnhId,
           notes: "Should not land",
           stampId: mi200,
@@ -272,7 +272,7 @@ describe("editing the stamps a copy carries (#746)", () => {
 
     await assert.rejects(
       () =>
-        updateItem(userId, itemId, {
+        updateItem(userId, collectionId, itemId, {
           notes: "Nor this",
           stampId: mi200,
           stamps: [{ stampId: mi200 }, { stampId: mi200 }],
@@ -281,7 +281,7 @@ describe("editing the stamps a copy carries (#746)", () => {
     );
     copy = await readCopy(itemId);
     assert.equal(copy.notes, null);
-    assert.equal((await listItemStamps(userId, itemId)).length, 1);
+    assert.equal((await listItemStamps(userId, collectionId, itemId)).length, 1);
   });
 
   // -------------------------------------------------------------------------
@@ -290,9 +290,9 @@ describe("editing the stamps a copy carries (#746)", () => {
 
   it("records a refinement when the piece is decided to be a stamp it was not carrying", async () => {
     const itemId = await newCopy(mi200);
-    await updateItem(userId, itemId, { stampId: mi201, stamps: [{ stampId: mi201 }] });
+    await updateItem(userId, collectionId, itemId, { stampId: mi201, stamps: [{ stampId: mi201 }] });
 
-    const history = await getItemVariantHistory(userId, itemId);
+    const history = await getItemVariantHistory(userId, collectionId, itemId);
     assert.equal(history.length, 1);
     assert.equal(history[0].fromStampId, mi200);
     assert.equal(history[0].toStampId, mi201);
@@ -300,41 +300,41 @@ describe("editing the stamps a copy carries (#746)", () => {
 
   it("records none when the pointer moves because the piece was reordered", async () => {
     const itemId = await newCopy(mi200);
-    await updateItem(userId, itemId, {
+    await updateItem(userId, collectionId, itemId, {
       stampId: mi200,
       stamps: [{ stampId: mi200 }, { stampId: mi205 }],
     });
-    assert.equal((await getItemVariantHistory(userId, itemId)).length, 0);
+    assert.equal((await getItemVariantHistory(userId, collectionId, itemId)).length, 0);
 
     // Mi 205 to the front: the pointer moves, and nothing about the piece was re-identified.
-    await updateItem(userId, itemId, {
+    await updateItem(userId, collectionId, itemId, {
       stampId: mi205,
       stamps: [{ stampId: mi205 }, { stampId: mi200 }],
     });
     assert.equal((await readCopy(itemId)).stampId, mi205);
-    assert.deepEqual(await getItemVariantHistory(userId, itemId), []);
+    assert.deepEqual(await getItemVariantHistory(userId, collectionId, itemId), []);
   });
 
   it("records none when the leading stamp is simply not on the piece after all", async () => {
     const itemId = await newCopy(mi200);
-    await updateItem(userId, itemId, {
+    await updateItem(userId, collectionId, itemId, {
       stampId: mi200,
       stamps: [{ stampId: mi200 }, { stampId: mi205 }],
     });
 
-    await updateItem(userId, itemId, { stampId: mi205, stamps: [{ stampId: mi205 }], conditionId: usedId });
+    await updateItem(userId, collectionId, itemId, { stampId: mi205, stamps: [{ stampId: mi205 }], conditionId: usedId });
     const copy = await readCopy(itemId);
     assert.equal(copy.stampId, mi205);
     assert.equal(copy.stampCount, 1);
-    assert.deepEqual(await getItemVariantHistory(userId, itemId), []);
+    assert.deepEqual(await getItemVariantHistory(userId, collectionId, itemId), []);
   });
 
   it("refuses a caller who does not own the copy", async () => {
     const itemId = await newCopy(mi200);
     await assert.rejects(
-      () => updateItem("someone-else", itemId, { stamps: [{ stampId: mi201 }] }),
+      () => updateItem("someone-else", collectionId, itemId, { stamps: [{ stampId: mi201 }] }),
       /access denied/
     );
-    await assert.rejects(() => getItemStamps("someone-else", itemId), /access denied/);
+    await assert.rejects(() => getItemStamps("someone-else", collectionId, itemId), /access denied/);
   });
 });

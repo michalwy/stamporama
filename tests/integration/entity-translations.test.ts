@@ -87,7 +87,7 @@ describe("condition translations (#294)", () => {
     const created = await conditionNamed("Used");
     assert.ok(created);
 
-    await updateStampCondition(userId, created.id, {
+    await updateStampCondition(userId, collectionId, created.id, {
       name: "Used",
       abbreviation: "U",
       translations: { pl: { name: "Kasowane", abbreviation: "  " } },
@@ -106,7 +106,7 @@ describe("condition translations (#294)", () => {
     const created = await conditionNamed("Mint Hinged");
     assert.ok(created);
 
-    await updateStampCondition(userId, created.id, {
+    await updateStampCondition(userId, collectionId, created.id, {
       name: "Mint Hinged",
       abbreviation: "MH",
       translations: { pl: { name: "", abbreviation: "" } },
@@ -126,7 +126,7 @@ describe("condition translations (#294)", () => {
     const created = await conditionNamed("Cancelled to Order");
     assert.ok(created);
 
-    await updateStampCondition(userId, created.id, {
+    await updateStampCondition(userId, collectionId, created.id, {
       name: "Cancelled to Order",
       abbreviation: "CTO",
       translations: { pl: { name: "CTO po polsku" } },

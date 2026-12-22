@@ -301,7 +301,7 @@ export function RefCardTemplatesPanel({
   function duplicate(template: RefCardTemplateData) {
     setActionState({ status: "idle" });
     startTransition(async () => {
-      const result = await duplicateRefCardTemplateAction(template.id);
+      const result = await duplicateRefCardTemplateAction(collectionId, template.id);
       setActionState(result);
       if (result.status === "success") handleSuccess(result);
     });
@@ -414,7 +414,7 @@ export function RefCardTemplatesPanel({
           <form
             style={FORM_STYLE}
             onSubmit={(e) =>
-              submitAction((fd) => updateRefCardTemplateAction(dialog.template.id, fd), e)
+              submitAction((fd) => updateRefCardTemplateAction(collectionId, dialog.template.id, fd), e)
             }
           >
             <DialogBody>
@@ -442,7 +442,7 @@ export function RefCardTemplatesPanel({
           actionLabel="Delete"
           pendingLabel="Deleting…"
           onClose={closeDialog}
-          onConfirm={() => submitDelete(() => deleteRefCardTemplateAction(dialog.template.id))}
+          onConfirm={() => submitDelete(() => deleteRefCardTemplateAction(collectionId, dialog.template.id))}
           isPending={isPending}
           error={error}
         />

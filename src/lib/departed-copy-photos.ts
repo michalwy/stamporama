@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { getStorage, variantKey } from "./storage";
 import { FULL_MAX_EDGE, REDUCED_MAX_EDGE, isAcceptedMime, reduceImage } from "./photos/process";
 import { TRADED_AWAY, TRADED_AWAY_LINE } from "./trade-exit";
@@ -37,7 +37,8 @@ const REDUCED_PREFIX_SUFFIX = "-reduced";
 /**
  * Reduce the photos of every copy that left longer ago than its collection's period (#2547).
  *
- * Resolved **per collection**, a pass per collection, like the other retention sweeps. `only` narrows
+ * Resolved **per collection**, a pass per collection, like the other retention sweeps: the collections
+ * are found as background work, and each is swept acting for it alone. `only` narrows
  * the pass to one copy, for test isolation; the boot path passes nothing.
  */
 export async function reduceDepartedCopyPhotos(
@@ -46,7 +47,7 @@ export async function reduceDepartedCopyPhotos(
 ): Promise<DepartedCopyPhotoReduction> {
   const result: DepartedCopyPhotoReduction = { photos: 0, copies: 0, bytes: 0 };
 
-  const collections = await prisma.collection.findMany({
+  const collections = await instanceTaskDb("background_work").collection.findMany({
     select: { id: true, departedCopyPhotoTtlDays: true },
   });
 
@@ -57,7 +58,7 @@ export async function reduceDepartedCopyPhotos(
     );
     if (!cutoff) continue;
 
-    const items = await prisma.item.findMany({
+    const items = await collectionDb(collection.id).item.findMany({
       where: {
         ...(only ? { id: only.itemId } : {}),
         collectionId: collection.id,
@@ -97,7 +98,7 @@ export async function reduceDepartedCopyPhotos(
       let reducedAny = false;
       for (const photo of item.photos) {
         try {
-          const freed = await reducePhoto(photo, now);
+          const freed = await reducePhoto(collection.id, photo, now);
           if (freed === null) continue;
           reducedAny = true;
           result.photos += 1;
@@ -134,8 +135,12 @@ interface ReduciblePhoto {
  * as by a copy that is held, keeps its full resolution (#2547) — and one changed by somebody else
  * while this pass was reading it.
  */
-async function reducePhoto(photo: ReduciblePhoto, now: Date): Promise<number | null> {
-  const shared = await prisma.photo.count({
+async function reducePhoto(
+  collectionId: string,
+  photo: ReduciblePhoto,
+  now: Date
+): Promise<number | null> {
+  const shared = await collectionDb(collectionId).photo.count({
     where: {
       id: { not: photo.id },
       storageBackend: photo.storageBackend,
@@ -158,7 +163,7 @@ async function reducePhoto(photo: ReduciblePhoto, now: Date): Promise<number | n
   // Already at most the reduced size — or in a format the pipeline does not re-encode: its bytes are
   // the reduced photo, and only the row says so.
   if (!isAcceptedMime(photo.mime) || Math.max(photo.width, photo.height) <= REDUCED_MAX_EDGE) {
-    const marked = await prisma.photo.updateMany({
+    const marked = await collectionDb(collectionId).photo.updateMany({
       where: { id: photo.id, storageKey: photo.storageKey, reducedAt: null },
       data: { reducedAt: now, ...originals },
     });
@@ -181,7 +186,7 @@ async function reducePhoto(photo: ReduciblePhoto, now: Date): Promise<number | n
   // The row moves to the new bytes in one conditional write: a photo edited, turned or deleted
   // meanwhile is not overwritten, and the new bytes go again instead.
   // So is one whose files went to another backend, where the new ones are not (#3457).
-  const moved = await prisma.photo.updateMany({
+  const moved = await collectionDb(collectionId).photo.updateMany({
     where: {
       id: photo.id,
       storageBackend: photo.storageBackend,
@@ -220,7 +225,7 @@ export async function getCopyPhotosReducedAt(
   collectionId: string,
   itemId: string
 ): Promise<string | null> {
-  const row = await prisma.photo.aggregate({
+  const row = await collectionDb(collectionId).photo.aggregate({
     where: { itemId, item: { collectionId }, reducedAt: { not: null } },
     _max: { reducedAt: true },
   });

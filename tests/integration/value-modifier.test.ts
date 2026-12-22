@@ -113,7 +113,7 @@ describe("a copy's value modifier (#2357)", () => {
   });
 
   it("stores the modifier and applies it before the fault reduction on the list row", async () => {
-    const row = await getItemListItem(userId, modifiedId);
+    const row = await getItemListItem(userId, collectionId, modifiedId);
     assert.deepEqual(row.valueModifier, { percent: 200, amount: "5.00", note: "Stempel Danzig" });
     // 10 × 3 + 5 = 35, then −40 % = 21.
     assert.equal(row.value.amount, "21.00");
@@ -123,7 +123,7 @@ describe("a copy's value modifier (#2357)", () => {
   });
 
   it("gives a copy with no catalogue value no value from the modifier alone", async () => {
-    const row = await getItemListItem(userId, unpricedId);
+    const row = await getItemListItem(userId, collectionId, unpricedId);
     assert.equal(row.valueModifier?.amount, "50.00");
     assert.equal(row.value.unpriced, true);
     assert.equal(row.value.amount, null);
@@ -142,19 +142,19 @@ describe("a copy's value modifier (#2357)", () => {
   });
 
   it("floors a negative amount at zero", async () => {
-    await updateItem(userId, plainId, { valueModifier: { percent: null, amount: "-25.00", note: null } });
-    const row = await getItemListItem(userId, plainId);
+    await updateItem(userId, collectionId, plainId, { valueModifier: { percent: null, amount: "-25.00", note: null } });
+    const row = await getItemListItem(userId, collectionId, plainId);
     assert.equal(row.value.amount, "0.00");
     assert.equal(row.value.unpriced, false);
   });
 
   it("is edited on the copy, left alone when absent and cleared with null", async () => {
-    await updateItem(userId, plainId, { valueModifier: { percent: -50, amount: null, note: "thin" } });
-    assert.equal((await getItemListItem(userId, plainId)).value.amount, "5.00");
-    await updateItem(userId, plainId, { notes: "on piece" });
-    assert.equal((await getItemListItem(userId, plainId)).valueModifier?.percent, -50);
-    await updateItem(userId, plainId, { valueModifier: null });
-    const cleared = await getItemListItem(userId, plainId);
+    await updateItem(userId, collectionId, plainId, { valueModifier: { percent: -50, amount: null, note: "thin" } });
+    assert.equal((await getItemListItem(userId, collectionId, plainId)).value.amount, "5.00");
+    await updateItem(userId, collectionId, plainId, { notes: "on piece" });
+    assert.equal((await getItemListItem(userId, collectionId, plainId)).valueModifier?.percent, -50);
+    await updateItem(userId, collectionId, plainId, { valueModifier: null });
+    const cleared = await getItemListItem(userId, collectionId, plainId);
     assert.equal(cleared.valueModifier, null);
     assert.equal(cleared.value.amount, "10.00");
     const stored = await prisma.item.findUniqueOrThrow({
@@ -170,7 +170,7 @@ describe("a copy's value modifier (#2357)", () => {
 
   it("refuses a modifier the rule does not allow, in the domain and at the database", async () => {
     await assert.rejects(
-      () => updateItem(userId, plainId, { valueModifier: { percent: -101, amount: null, note: null } }),
+      () => updateItem(userId, collectionId, plainId, { valueModifier: { percent: -101, amount: null, note: null } }),
       /from −100 up/
     );
     await assert.rejects(() =>
@@ -191,13 +191,13 @@ describe("a copy's value modifier (#2357)", () => {
     await bulkUpdateLotItems(userId, [plainId], {
       valueModifier: { percent: 100, amount: null, note: "rare usage" },
     });
-    assert.equal((await getItemListItem(userId, plainId)).value.amount, "20.00");
+    assert.equal((await getItemListItem(userId, collectionId, plainId)).value.amount, "20.00");
     await bulkUpdateLotItems(userId, [plainId, modifiedId], { forSale: true });
-    assert.equal((await getItemListItem(userId, plainId)).valueModifier?.note, "rare usage");
-    assert.equal((await getItemListItem(userId, modifiedId)).valueModifier?.percent, 200);
+    assert.equal((await getItemListItem(userId, collectionId, plainId)).valueModifier?.note, "rare usage");
+    assert.equal((await getItemListItem(userId, collectionId, modifiedId)).valueModifier?.percent, 200);
 
     await bulkUpdateLotItems(userId, [plainId], { valueModifier: null });
-    const cleared = await getItemListItem(userId, plainId);
+    const cleared = await getItemListItem(userId, collectionId, plainId);
     assert.equal(cleared.valueModifier, null);
     assert.equal(cleared.value.amount, "10.00");
   });

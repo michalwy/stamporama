@@ -134,7 +134,7 @@ describe("faults on copies (#1557)", () => {
   }
 
   async function faultNamesOn(itemId: string): Promise<string[]> {
-    return (await getItemListItem(userId, itemId)).faults.map((f) => f.name);
+    return (await getItemListItem(userId, collectionId, itemId)).faults.map((f) => f.name);
   }
 
   before(async () => {

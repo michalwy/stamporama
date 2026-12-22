@@ -81,7 +81,7 @@ describe("internal copy number", () => {
 
   it("never reuses the number of a deleted copy", async () => {
     const doomed = await createItem(userId, collectionId, { stampId, conditionId });
-    await deleteItem(userId, doomed.id);
+    await deleteItem(userId, collectionId, doomed.id);
     const next = await createItem(userId, collectionId, { stampId, conditionId });
     assert.equal(next.itemNo, doomed.itemNo + 1);
   });

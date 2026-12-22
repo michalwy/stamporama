@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { updateItem, type ItemUpdateInput } from "./holdings/copies";
 import { applyItemTagChanges } from "./tags";
 import { nextApiReview } from "./auction-review";
@@ -92,7 +92,7 @@ export async function editCopyByApi(
   itemId: string,
   changes: CopyEditChanges
 ): Promise<CopyReviewField[]> {
-  const item = await prisma.item.findFirst({
+  const item = await collectionDb(collectionId).item.findFirst({
     where: { id: itemId, collectionId, collection: { ownerId } },
     select: {
       conditionId: true,
@@ -114,7 +114,7 @@ export async function editCopyByApi(
   });
   if (!item) throw new Error("Copy not found or access denied.");
 
-  const held = await prisma.item.count({
+  const held = await collectionDb(collectionId).item.count({
     where: { id: itemId, disposedAt: null, saleLineItems: { none: {} }, ...NOT_TRADED_AWAY },
   });
   if (held === 0) throw new CopyEditRefusedError(LEFT);
@@ -127,7 +127,7 @@ export async function editCopyByApi(
     if (isPiece(item.stampCount, isPieceKind(kind) ? kind : null)) {
       throw new CopyEditRefusedError(PIECE_CONDITION);
     }
-    const live = await prisma.offerSetItem.count({
+    const live = await collectionDb(collectionId).offerSetItem.count({
       where: { itemId, offerSet: { offer: { state: { in: [...LIVE_OFFER_STATES] } } } },
     });
     if (live > 0) throw new CopyEditRefusedError(LIVE_CONDITION);
@@ -196,7 +196,7 @@ export async function editCopyByApi(
   if (tagsMoved) {
     // The tags and the marker in one transaction, before the other fields: the marker is on the copy
     // from the first moment anything it names is.
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       await applyItemTagChanges(tx, collectionId, [itemId], { addTagIds: add, removeTagIds: remove });
       await tx.item.update({ where: { id: itemId }, data: review });
     });
@@ -204,7 +204,7 @@ export async function editCopyByApi(
   if (Object.keys(data).length > 0) {
     // A move it makes is recorded as *Other change* in the location history (#2277): the history's
     // sources are a database enum, and the marker already says the API made it.
-    await updateItem(ownerId, itemId, data, { source: "other" }, review);
+    await updateItem(ownerId, collectionId, itemId, data, { source: "other" }, review);
   }
   return fields;
 }

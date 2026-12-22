@@ -251,7 +251,7 @@ describe("the collection reads (#710)", () => {
       deliveryState: "in_transit",
     });
     disposedCopyId = await copy(variantStampId, usedId, { inCollection: true });
-    await disposeItem(userId, disposedCopyId, { reason: "lost" });
+    await disposeItem(userId, collectionId, disposedCopyId, { reason: "lost" });
     // The other collection has its own dictionary — a condition is per collection, so this copy
     // cannot be filed against the first collection's grade even by the same owner.
     const foreignConditionId = (

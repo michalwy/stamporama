@@ -156,7 +156,7 @@ describe("a multi-stamp copy is a copy of none of its stamps (#745)", () => {
     carrierId = (
       await createItem(userId, collectionId, { stampId: mi3, formatId: coverId, ...common })
     ).id;
-    await setItemStamps(userId, carrierId, [
+    await setItemStamps(userId, collectionId, carrierId, [
       { stampId: mi3 },
       { stampId: mi1 },
       { stampId: mi2 },
@@ -236,7 +236,7 @@ describe("a multi-stamp copy is a copy of none of its stamps (#745)", () => {
       conditionId,
       formatId: coverId,
     });
-    await setItemStamps(userId, variantCarrier.id, [{ stampId: variant.id }, { stampId: mi1 }]);
+    await setItemStamps(userId, collectionId, variantCarrier.id, [{ stampId: variant.id }, { stampId: mi1 }]);
 
     const { direct, variant: rolled } = await loadStampCopyCounts(collectionId, [mi3]);
     assert.equal(direct.get(mi3), undefined);
@@ -312,8 +312,8 @@ describe("a multi-stamp copy is a copy of none of its stamps (#745)", () => {
     // The counts follow the facts, with no conversion of its own (ADR-0044 §7): this is the same
     // ordinary edit that made it a carrier, run the other way — with the condition a loose stamp
     // must be given, which the piece did not have (#2383).
-    await assert.rejects(setItemStamps(userId, carrierId, [{ stampId: mi3 }]), /condition/);
-    await updateItem(userId, carrierId, { stamps: [{ stampId: mi3 }], conditionId });
+    await assert.rejects(setItemStamps(userId, collectionId, carrierId, [{ stampId: mi3 }]), /condition/);
+    await updateItem(userId, collectionId, carrierId, { stamps: [{ stampId: mi3 }], conditionId });
 
     assert.equal((await countCopiesByStamp(collectionId, [mi3])).get(mi3)?.total, 1);
     assert.equal(

@@ -86,7 +86,7 @@ describe("countItems (#845)", () => {
 
   it("follows the list past a disposal, where the holdings bar deliberately does not", async () => {
     const copy = await addCopy();
-    await disposeItem(userId, copy.id, { reason: "other", note: "gone" });
+    await disposeItem(userId, collectionId, copy.id, { reason: "other", note: "gone" });
 
     // The list hides it, and so does the count.
     const listed = await listItemsPaginated(userId, collectionId, { pageSize: 100 });

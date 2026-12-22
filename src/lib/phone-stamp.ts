@@ -80,7 +80,7 @@ export async function getPhoneStamp(
       where: { collectionId },
       select: { id: true, abbreviation: true },
     }),
-    listStampCopyPhotos(ownerId, stampId),
+    listStampCopyPhotos(ownerId, collectionId, stampId),
     // The Copies card's set: this stamp's copies still held — not sold, not traded away, not
     // disposed of — which is what the Copies list's own defaults leave in.
     listItemsPaginated(ownerId, collectionId, {

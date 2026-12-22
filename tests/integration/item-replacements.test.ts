@@ -164,7 +164,7 @@ describe("replacement pairs (#1936)", () => {
     const sameStamp = await addCopy();
     const otherStamp = await addCopy({ stampId: f.otherStampId });
     const gone = await addCopy();
-    await disposeItem(f.userId, gone.id, { reason: "lost", note: null });
+    await disposeItem(f.userId, f.collectionId, gone.id, { reason: "lost", note: null });
     const ids = (await listReplacementCandidates(f.userId, f.collectionId, a.id, "new")).map((c) => c.id);
     assert.ok(ids.includes(sameStamp.id));
     assert.ok(!ids.includes(a.id), "never the copy itself");
@@ -227,7 +227,7 @@ describe("replacement pairs (#1936)", () => {
     const oldCopy = await addCopy();
     const newCopy = await addCopy();
     const p = await recordReplacement(f.userId, f.collectionId, { newItemId: newCopy.id, oldItemId: oldCopy.id });
-    await disposeItem(f.userId, oldCopy.id, { reason: "lost", note: null });
+    await disposeItem(f.userId, f.collectionId, oldCopy.id, { reason: "lost", note: null });
 
     const { open, closed } = await listReplacements(f.userId, f.collectionId);
     assert.ok(!open.some((x) => x.id === p.id));
@@ -245,7 +245,7 @@ describe("replacement pairs (#1936)", () => {
     const oldCopy = await addCopy();
     const newCopy = await addCopy();
     const p = await recordReplacement(f.userId, f.collectionId, { newItemId: newCopy.id, oldItemId: oldCopy.id });
-    await deleteItem(f.userId, newCopy.id);
+    await deleteItem(f.userId, f.collectionId, newCopy.id);
 
     const history = await listCopyReplacements(f.userId, f.collectionId, oldCopy.id);
     const pair = history.find((x) => x.id === p.id);

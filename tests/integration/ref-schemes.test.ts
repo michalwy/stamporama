@@ -143,7 +143,7 @@ describe("stockbook ref schemes (#2928)", () => {
       stripsPerPage: 8,
       cardCount: null,
     });
-    await updateLocation(userId, locationId, {
+    await updateLocation(userId, collectionId, locationId, {
       name: "Box 1",
       refNumbering: { refSchemeId: schemeId, refPrefix: "B" },
     });
@@ -155,13 +155,13 @@ describe("stockbook ref schemes (#2928)", () => {
     assert.equal(copy.locationRef, "A10");
 
     // An update that does not name the numbering leaves it as it is.
-    await updateLocation(userId, locationId, { name: "Box one" });
+    await updateLocation(userId, collectionId, locationId, { name: "Box one" });
     const [kept] = (await getLocations(userId, collectionId)).filter((l) => l.id === locationId);
     assert.equal(kept.refSchemeId, schemeId);
     assert.equal(kept.refPrefix, "B");
 
     // Back to the counter.
-    await updateLocation(userId, locationId, { name: "Box one", refNumbering: null });
+    await updateLocation(userId, collectionId, locationId, { name: "Box one", refNumbering: null });
     const back = await getLocationRefUsage(userId, collectionId, locationId);
     assert.equal(back.scheme, null);
     assert.equal(back.suggestion, "A11");
@@ -221,7 +221,7 @@ describe("stockbook ref schemes (#2928)", () => {
       stripsPerPage: 4,
       cardCount: null,
     });
-    await updateLocation(userId, locationId, {
+    await updateLocation(userId, collectionId, locationId, {
       name: "One-off stockbook",
       refNumbering: { refSchemeId: schemeId, refPrefix: "S" },
     });
@@ -230,7 +230,7 @@ describe("stockbook ref schemes (#2928)", () => {
     assert.equal(row.refStripsPerPage, null);
     assert.equal(row.refCardCount, null);
 
-    await updateLocation(userId, locationId, { name: "One-off stockbook", refNumbering: null });
+    await updateLocation(userId, collectionId, locationId, { name: "One-off stockbook", refNumbering: null });
     row = await prisma.location.findUniqueOrThrow({ where: { id: locationId } });
     assert.equal(row.refSchemeId, null);
     assert.equal(row.refPrefix, null);
@@ -269,7 +269,7 @@ describe("stockbook ref schemes (#2928)", () => {
     await bulkUpdateLotItems(userId, [a], { locationId: x, locationRef: "X-1-1" });
     assert.equal((await getLocationRefUsage(userId, collectionId, x)).suggestion, "X-2-1");
 
-    await updateRefScheme(userId, schemeId, { name: "Shared", stripsPerPage: 4, cardCount: null });
+    await updateRefScheme(userId, collectionId, schemeId, { name: "Shared", stripsPerPage: 4, cardCount: null });
     assert.equal((await getLocationRefUsage(userId, collectionId, x)).suggestion, "X-1-2");
 
     const listed = (await getRefSchemes(userId, collectionId)).find((s) => s.id === schemeId)!;
@@ -294,14 +294,14 @@ describe("stockbook ref schemes (#2928)", () => {
       code: "Z",
       refNumbering: { refSchemeId: schemeId, refPrefix: "Z" },
     });
-    await assert.rejects(() => deleteRefScheme(userId, schemeId), (err: unknown) => {
+    await assert.rejects(() => deleteRefScheme(userId, collectionId, schemeId), (err: unknown) => {
       assert.ok(err instanceof RefSchemeInUseError);
       assert.match(err.message, /Klaser Z/);
       return true;
     });
 
-    await updateLocation(userId, locationId, { name: "Klaser Z", refNumbering: null });
-    await deleteRefScheme(userId, schemeId);
+    await updateLocation(userId, collectionId, locationId, { name: "Klaser Z", refNumbering: null });
+    await deleteRefScheme(userId, collectionId, schemeId);
     assert.equal((await getRefSchemes(userId, collectionId)).some((s) => s.id === schemeId), false);
   });
 

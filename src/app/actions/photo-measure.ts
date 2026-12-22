@@ -104,7 +104,7 @@ export async function getStampSizeSourcesAction(
         session.user.id,
         collectionId,
         stampId,
-        async () => (await listStampCopyPhotos(session.user.id, stampId)).photos
+        async () => (await listStampCopyPhotos(session.user.id, collectionId, stampId)).photos
       ),
     };
   } catch (err) {

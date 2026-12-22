@@ -795,7 +795,7 @@ export function LocationsPanel({
           <form
             style={FORM_STYLE}
             onSubmit={(e) =>
-              submitAction((fd) => updateLocationAction(dialog.location.id, fd), e)
+              submitAction((fd) => updateLocationAction(collectionId, dialog.location.id, fd), e)
             }
           >
             <DialogBody>
@@ -855,7 +855,7 @@ export function LocationsPanel({
                 actionLabel={isPending ? "Deleting…" : "Delete"}
                 variant="destructive"
                 onCancel={closeDialog}
-                onAction={() => submitDelete(() => deleteLocationAction(location.id))}
+                onAction={() => submitDelete(() => deleteLocationAction(collectionId, location.id))}
                 disabled={isPending}
                 error={error}
               />

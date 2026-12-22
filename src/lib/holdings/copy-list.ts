@@ -19,7 +19,7 @@ import { COUNTING_CHECKLIST_MEMBER } from "../issue-format-series";
 import type { ApiReviewMark } from "../auction-review";
 import { readCopyApiReview } from "../copy-review";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { COPY_CONDITION_WHERE } from "../condition-price-only";
 import { STAMP_ISSUE_FORMAT_DISPLAY_SELECT, stampIssueFormatLabel } from "../stamp-issue-formats";
 import type { StampIssueFormatLabel } from "../stamp-issue-format-defaults";
@@ -110,7 +110,6 @@ import {
   ITEM_SELECT,
   type ItemData,
   assertCollectionOwner,
-  resolveItemCollection,
   toItemData,
 } from "./copies";
 
@@ -121,7 +120,7 @@ async function resolveLocationSubtree(
   collectionId: string,
   locationId: string
 ): Promise<string[]> {
-  const all = await prisma.location.findMany({
+  const all = await collectionDb(collectionId).location.findMany({
     where: { collectionId },
     select: { id: true, parentId: true },
   });
@@ -186,12 +185,12 @@ export interface ItemListFilters {
  * the offer step without re-fetching the whole list. */
 export async function getItemListItem(
   ownerId: string,
+  collectionId: string,
   itemId: string
 ): Promise<ItemListItem> {
-  const collectionId = await resolveItemCollection(itemId);
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.item.findUniqueOrThrow({
-    where: { id: itemId },
+  const row = await collectionDb(collectionId).item.findFirstOrThrow({
+    where: { id: itemId, collectionId },
     select: ITEM_LIST_SELECT,
   });
   const [item] = await withCostEstimates(collectionId, await enrichItemRows(collectionId, [row]));
@@ -209,7 +208,7 @@ export async function getItemListItems(
   await assertCollectionOwner(ownerId, collectionId);
   const ids = [...new Set(itemIds)];
   if (ids.length === 0) return [];
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { collectionId, id: { in: ids } },
     select: ITEM_LIST_SELECT,
   });
@@ -224,7 +223,7 @@ export async function listItems(
   filters?: ItemListFilters
 ): Promise<ItemData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const items = await prisma.item.findMany({
+  const items = await collectionDb(collectionId).item.findMany({
     where: {
       collectionId,
       ...(filters?.conditionId ? { conditionId: filters.conditionId } : {}),
@@ -885,7 +884,7 @@ async function resolveValuationNarrowedIds(
   baseWhere: any,
   keep: (valuation: CopyValuation) => boolean
 ): Promise<string[]> {
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: baseWhere,
     select: {
       id: true,
@@ -1019,7 +1018,7 @@ async function withHeldFilter(
         )
       )
     : where;
-  const counted = await prisma.item.findMany({
+  const counted = await collectionDb(collectionId).item.findMany({
     where: {
       AND: [countedWhere, NOT_PIECE, ...((scope ?? filters).complete ? [NOT_ACROSS_TREES] : [])],
     },
@@ -1027,7 +1026,7 @@ async function withHeldFilter(
   });
   const kept = heldStackKeys(counted, axes, filter);
   const rows = scope
-    ? await prisma.item.findMany({ where: { AND: [where, NOT_PIECE] }, select: stackSelect })
+    ? await collectionDb(collectionId).item.findMany({ where: { AND: [where, NOT_PIECE] }, select: stackSelect })
     : counted;
   const ids = rows.flatMap((row) => (inHeldStack(row, axes, kept) ? [row.id] : []));
   return { AND: [where, { id: { in: ids } }] };
@@ -1807,7 +1806,7 @@ export async function filterItemIds(
     filters,
     buildItemWhere(collectionId, filters, locationIds)
   );
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where,
     orderBy: [{ createdAt: filters.sortDir ?? "asc" }],
     select: { id: true },
@@ -1836,7 +1835,7 @@ export async function listSelectableItemIds(
   await assertCollectionOwner(ownerId, collectionId);
   const where = await buildItemFilterWhere(collectionId, filters);
   const read = (narrow: Prisma.ItemWhereInput | null) =>
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: narrow ? { AND: [where, narrow] } : where,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
@@ -1875,8 +1874,11 @@ export interface ItemListKeys {
   locationRef: string | null;
 }
 
-export async function readItemListKeys(where: Prisma.ItemWhereInput): Promise<ItemListKeys[]> {
-  const rows = await prisma.item.findMany({
+export async function readItemListKeys(
+  collectionId: string,
+  where: Prisma.ItemWhereInput
+): Promise<ItemListKeys[]> {
+  const rows = await collectionDb(collectionId).item.findMany({
     where,
     select: {
       id: true,
@@ -1942,7 +1944,7 @@ export async function listItemsPaginated(
   if (isInMemoryCopySort(sortBy)) {
     const ordered = sortCopySortRows(await readCopySortRows(collectionId, where, sortBy), dir);
     const pageIds = ordered.slice(offset, offset + pageSize).map((r) => r.id);
-    const rows = await prisma.item.findMany({
+    const rows = await collectionDb(collectionId).item.findMany({
       where: { id: { in: pageIds } },
       select: ITEM_LIST_SELECT,
     });
@@ -1953,7 +1955,7 @@ export async function listItemsPaginated(
     return { items, nextCursor: hasMore ? String(offset + pageSize) : null };
   }
 
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where,
     orderBy: copyListOrderBy(sortBy, dir),
     take: pageSize + 1,
@@ -2016,7 +2018,7 @@ async function readCopySortRows(
   where: Prisma.ItemWhereInput,
   sortBy: InMemoryCopySortKey
 ): Promise<CopySortRow[]> {
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where,
     select: {
       id: true,
@@ -2090,7 +2092,7 @@ export async function countItems(
     filters,
     buildItemWhere(collectionId, filters, locationIds)
   );
-  return prisma.item.count({ where });
+  return collectionDb(collectionId).item.count({ where });
 }
 
 /** How many copies the current filter holds **in each holding state** (#2281) — held, gone (sold or
@@ -2145,7 +2147,7 @@ export async function countItemsByCondition(
     filters,
     buildItemWhere(collectionId, filters, locationIds)
   );
-  const rows = await prisma.item.groupBy({
+  const rows = await collectionDb(collectionId).item.groupBy({
     by: ["conditionId"],
     where,
     _count: { _all: true },
@@ -2198,7 +2200,7 @@ export async function readIssueGroupCompleteness(
 ): Promise<IssueGroupCompleteness> {
   if (ids.length === 0) return {};
 
-  const checklists = await prisma.checklist.findMany({
+  const checklists = await collectionDb(collectionId).checklist.findMany({
     where: { collectionId, issueId: { in: ids }, ...shownChecklistWhere(includeSpecialised) },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -2223,7 +2225,7 @@ export async function readIssueGroupCompleteness(
   const [rows, conditions] = await Promise.all([
     rollup.countingStampIds.length === 0
       ? []
-      : prisma.item.groupBy({
+      : collectionDb(collectionId).item.groupBy({
           by: ["stampId", "conditionId"],
           // AND-ed rather than spread: the filter `where` already carries an `AND` list and an
           // `OR` of its own, and a stray key would silently replace one of them.
@@ -2237,7 +2239,7 @@ export async function readIssueGroupCompleteness(
           },
           _count: { _all: true },
         }),
-    prisma.stampCondition.findMany({
+    collectionDb(collectionId).stampCondition.findMany({
       where: { collectionId, ...COPY_CONDITION_WHERE },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true, abbreviation: true },
@@ -2310,7 +2312,7 @@ async function withCompletenessFilter(
 ): Promise<any> {
   const filter = filters.complete;
   if (!filter) return where;
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { AND: [where, NOT_PIECE, NOT_ACROSS_TREES] },
     select: {
       id: true,
@@ -2371,7 +2373,7 @@ export async function listItemAreaFacets(
     filters,
     buildItemWhere(collectionId, filters, locationIds)
   );
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where,
     select: { stamp: { select: { stampAreaLinks: { select: { collectionAreaId: true } } } } },
   });
@@ -2406,7 +2408,7 @@ export async function listItemYearFacets(
     buildItemWhere(collectionId, filters, locationIds)
   );
   const scopes = await speakingGoalScopes(collectionId, filters.goal?.goalId);
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where,
     select: {
       stamp: {

@@ -113,7 +113,7 @@ export function ConditionsPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateStampConditionAction(current.id, fd)
+                  ? updateStampConditionAction(collectionId, current.id, fd)
                   : createStampConditionAction(collectionId, fd)
               }
               onSaved={() => {
@@ -132,7 +132,7 @@ export function ConditionsPanel({
                           {conditionDeleteNote(presets ?? [], current.id)} This cannot be undone.
                         </>
                       ),
-                      run: () => deleteStampConditionAction(current.id),
+                      run: () => deleteStampConditionAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

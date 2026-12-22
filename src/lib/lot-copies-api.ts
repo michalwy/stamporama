@@ -123,6 +123,7 @@ async function loadCopyGuard(ownerId: string, itemId: string) {
   const item = await prisma.item.findFirst({
     where: { id: itemId, collection: { ownerId } },
     select: {
+      collectionId: true,
       lotId: true,
       stampId: true,
       conditionId: true,
@@ -169,7 +170,7 @@ export async function correctLotCopyByApi(
   if (fields.length === 0) return [];
   const review = nextApiReview(item, { kind: "changed", fields }, new Date());
   // A row of the purchase's screen: a move recorded from it names the purchase (#2277).
-  await updateItem(ownerId, itemId, data, { source: "purchase", sourceId: lot.purchaseId }, review);
+  await updateItem(ownerId, item.collectionId, itemId, data, { source: "purchase", sourceId: lot.purchaseId }, review);
   return fields;
 }
 

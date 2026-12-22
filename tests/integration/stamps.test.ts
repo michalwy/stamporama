@@ -464,7 +464,7 @@ describe("catalog prices per condition & certificate status", () => {
 
   it("blocks deleting a condition that is referenced by a price", async () => {
     await assert.rejects(
-      () => deleteStampCondition(userId, conditionId),
+      () => deleteStampCondition(userId, collectionId, conditionId),
       (err) => err instanceof ConditionInUseError
     );
   });

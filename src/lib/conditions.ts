@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { isTagColor, type TagColor } from "./tag-colors";
 import {
   cleanExpectations,
@@ -26,7 +27,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -35,13 +36,12 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveConditionCollection(conditionId: string): Promise<string> {
-  const condition = await prisma.stampCondition.findUnique({
-    where: { id: conditionId },
-    select: { collectionId: true },
+async function assertConditionInCollection(collectionId: string, conditionId: string): Promise<void> {
+  const condition = await collectionDb(collectionId).stampCondition.findFirst({
+    where: { id: conditionId, collectionId },
+    select: { id: true },
   });
   if (!condition) throw new Error("Stamp condition not found.");
-  return condition.collectionId;
 }
 
 export interface StampConditionData {
@@ -123,7 +123,7 @@ export async function getStampConditions(
   options: { withPriceOnly?: boolean } = {}
 ): Promise<StampConditionData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.stampCondition.findMany({
+  const rows = await collectionDb(collectionId).stampCondition.findMany({
     where: { collectionId, ...(options.withPriceOnly ? {} : COPY_CONDITION_WHERE) },
     orderBy: { sortOrder: "asc" },
     select: {
@@ -162,20 +162,21 @@ export async function getStampConditions(
  * field, an all-blank language drops the row, unlisted languages are untouched — live in
  * {@link syncEntityTranslations}. */
 async function syncConditionTranslations(
+  collectionId: string,
   stampConditionId: string,
   values: TranslationValueMap | undefined
 ): Promise<void> {
   await syncEntityTranslations(values, {
     upsert: async (language, fields) => {
       const data = { name: fields.name ?? null, abbreviation: fields.abbreviation ?? null };
-      await prisma.stampConditionTranslation.upsert({
+      await collectionDb(collectionId).stampConditionTranslation.upsert({
         where: { stampConditionId_language: { stampConditionId, language } },
         create: { stampConditionId, language, ...data },
         update: data,
       });
     },
     remove: async (language) => {
-      await prisma.stampConditionTranslation.deleteMany({
+      await collectionDb(collectionId).stampConditionTranslation.deleteMany({
         where: { stampConditionId, language },
       });
     },
@@ -197,13 +198,13 @@ export async function createStampCondition(
   }
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const last = await prisma.stampCondition.findFirst({
+  const last = await collectionDb(collectionId).stampCondition.findFirst({
     where: { collectionId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
   const sortOrder = last ? last.sortOrder + 1 : 0;
-  const created = await prisma.stampCondition.create({
+  const created = await collectionDb(collectionId).stampCondition.create({
     data: {
       collectionId,
       name: data.name,
@@ -215,11 +216,12 @@ export async function createStampCondition(
     },
     select: { id: true },
   });
-  await syncConditionTranslations(created.id, data.translations);
+  await syncConditionTranslations(collectionId, created.id, data.translations);
 }
 
 export async function updateStampCondition(
   ownerId: string,
+  collectionId: string,
   conditionId: string,
   data: {
     name: string;
@@ -233,13 +235,13 @@ export async function updateStampCondition(
     translations?: TranslationValueMap;
   }
 ): Promise<void> {
-  const collectionId = await resolveConditionCollection(conditionId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertConditionInCollection(collectionId, conditionId);
   if (data.priceOnly) {
-    const uses = await conditionRecordUses(conditionId);
+    const uses = await conditionRecordUses(collectionId, conditionId);
     if (uses.length > 0) throw new ConditionUsedByRecordsError(uses);
   }
-  await prisma.stampCondition.update({
+  await collectionDb(collectionId).stampCondition.update({
     where: { id: conditionId },
     data: {
       name: data.name,
@@ -250,7 +252,7 @@ export async function updateStampCondition(
       ...(data.priceOnly !== undefined ? { priceOnly: data.priceOnly } : {}),
     },
   });
-  await syncConditionTranslations(conditionId, data.translations);
+  await syncConditionTranslations(collectionId, conditionId, data.translations);
 }
 
 /**
@@ -258,25 +260,26 @@ export async function updateStampCondition(
  * be deleted. The database also enforces this via an onDelete: Restrict FK;
  * this check surfaces a friendly error before we hit that constraint.
  */
-export async function isConditionInUse(conditionId: string): Promise<boolean> {
+export async function isConditionInUse(collectionId: string, conditionId: string): Promise<boolean> {
   // An umbrella's unsettled prices (#2873) are catalogue prices too.
   const [count, unsettled] = await Promise.all([
-    prisma.stampCatalogPrice.count({ where: { conditionId } }),
-    prisma.stampUnsettledPrice.count({ where: { conditionId } }),
+    collectionDb(collectionId).stampCatalogPrice.count({ where: { conditionId } }),
+    collectionDb(collectionId).stampUnsettledPrice.count({ where: { conditionId } }),
   ]);
   return count + unsettled > 0;
 }
 
 export async function deleteStampCondition(
   ownerId: string,
+  collectionId: string,
   conditionId: string
 ): Promise<void> {
-  const collectionId = await resolveConditionCollection(conditionId);
   await assertCollectionOwner(ownerId, collectionId);
-  if (await isConditionInUse(conditionId)) {
+  await assertConditionInCollection(collectionId, conditionId);
+  if (await isConditionInUse(collectionId, conditionId)) {
     throw new ConditionInUseError();
   }
-  await prisma.stampCondition.delete({ where: { id: conditionId } });
+  await collectionDb(collectionId).stampCondition.delete({ where: { id: conditionId } });
 }
 
 /**
@@ -284,21 +287,25 @@ export async function deleteStampCondition(
  * the refusal to make it a price column only shows. Catalogue prices and multipliers are not here:
  * they are what a price column is for.
  */
-export async function conditionRecordUses(conditionId: string): Promise<ConditionRecordUse[]> {
+export async function conditionRecordUses(
+  collectionId: string,
+  conditionId: string
+): Promise<ConditionRecordUse[]> {
   const where = { conditionId };
-  const counts = await Promise.all([
-    prisma.item.count({ where }),
-    prisma.tradeLine.count({ where }),
-    prisma.tradeSection.count({ where: { defaultConditionId: conditionId } }),
-    prisma.auctionLotLine.count({ where }),
-    prisma.auctionLotLineCondition.count({ where }),
-    prisma.offerListedVariant.count({ where }),
-    prisma.priceObservation.count({ where }),
-    prisma.scanTile.count({ where: { markConditionId: conditionId } }),
-    prisma.colnectConditionMapping.count({ where: { stampConditionId: conditionId } }),
-    prisma.platformCategoryLesson.count({ where }),
+  // One transaction, one count after another: eleven at once would each want a connection.
+  const counts = await collectionDb(collectionId).$transaction(async (tx) => [
+    await tx.item.count({ where }),
+    await tx.tradeLine.count({ where }),
+    await tx.tradeSection.count({ where: { defaultConditionId: conditionId } }),
+    await tx.auctionLotLine.count({ where }),
+    await tx.auctionLotLineCondition.count({ where }),
+    await tx.offerListedVariant.count({ where }),
+    await tx.priceObservation.count({ where }),
+    await tx.scanTile.count({ where: { markConditionId: conditionId } }),
+    await tx.colnectConditionMapping.count({ where: { stampConditionId: conditionId } }),
+    await tx.platformCategoryLesson.count({ where }),
     // A preset ranks copies' conditions (#3124), so a price column only is never on one.
-    prisma.conditionPresetEntry.count({ where }),
+    await tx.conditionPresetEntry.count({ where }),
   ]);
   return CONDITION_RECORD_KINDS.map(([, kind], i) => ({ kind, count: counts[i] })).filter((u) => u.count > 0);
 }
@@ -336,16 +343,16 @@ export async function saveConditionExpectations(
   await assertCollectionOwner(ownerId, collectionId);
   if (rows.length === 0) return;
   const ids = [...new Set(rows.map((r) => r.id))];
-  const found = await prisma.stampCondition.count({ where: { id: { in: ids }, collectionId, ...COPY_CONDITION_WHERE } });
+  const found = await collectionDb(collectionId).stampCondition.count({ where: { id: { in: ids }, collectionId, ...COPY_CONDITION_WHERE } });
   if (found !== ids.length) throw new Error("Stamp condition not found.");
-  await prisma.$transaction(
-    rows.map((r) =>
-      prisma.stampCondition.update({
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const r of rows) {
+      await tx.stampCondition.update({
         where: { id: r.id },
         data: { ...expectationColumns(cleanExpectations(r.expectations)), expectFromNames: r.fromNames === true },
-      })
-    )
-  );
+      });
+    }
+  });
 }
 
 export async function reorderStampConditions(
@@ -354,7 +361,7 @@ export async function reorderStampConditions(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.stampCondition.findMany({
+  const existing = await collectionDb(collectionId).stampCondition.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -365,9 +372,9 @@ export async function reorderStampConditions(
   ) {
     throw new Error("Reorder list does not match the collection's conditions.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.stampCondition.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.stampCondition.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }

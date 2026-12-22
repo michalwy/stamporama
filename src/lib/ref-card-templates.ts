@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import type { RefCardGeometry, RefCardTemplateInput } from "./ref-card-template-rules";
 import { copyName } from "./template-copy-name";
 
@@ -13,7 +13,7 @@ import { copyName } from "./template-copy-name";
 // change retroactively.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -22,13 +22,12 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolveTemplateCollection(templateId: string): Promise<string> {
-  const template = await prisma.refCardTemplate.findUnique({
-    where: { id: templateId },
-    select: { collectionId: true },
+async function assertTemplateInCollection(collectionId: string, templateId: string): Promise<void> {
+  const template = await collectionDb(collectionId).refCardTemplate.findFirst({
+    where: { id: templateId, collectionId },
+    select: { id: true },
   });
   if (!template) throw new Error("Ref card template not found.");
-  return template.collectionId;
 }
 
 /** Raised on `@@unique([collectionId, name])`, so the panel can say which half of the save failed
@@ -61,7 +60,7 @@ export async function getRefCardTemplates(
   collectionId: string
 ): Promise<RefCardTemplateData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.refCardTemplate.findMany({
+  return collectionDb(collectionId).refCardTemplate.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: TEMPLATE_SELECT,
@@ -83,7 +82,7 @@ export async function createRefCardTemplate(
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
   try {
-    const created = await prisma.refCardTemplate.create({
+    const created = await collectionDb(collectionId).refCardTemplate.create({
       data: { collectionId, ...data },
       select: { id: true },
     });
@@ -96,20 +95,24 @@ export async function createRefCardTemplate(
 /** A copy of a template under the first free *(copy)* name, answering the copy's id (#1478) — the
  *  album templates' duplicate (#1474), and for its reason: a variant of a card is most of the
  *  measurements of one already described. Nothing links the two afterwards. */
-export async function duplicateRefCardTemplate(ownerId: string, templateId: string): Promise<string> {
-  const collectionId = await resolveTemplateCollection(templateId);
+export async function duplicateRefCardTemplate(
+  ownerId: string,
+  collectionId: string,
+  templateId: string
+): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  const source = await prisma.refCardTemplate.findUniqueOrThrow({
+  await assertTemplateInCollection(collectionId, templateId);
+  const source = await collectionDb(collectionId).refCardTemplate.findUniqueOrThrow({
     where: { id: templateId },
     select: TEMPLATE_SELECT,
   });
-  const siblings = await prisma.refCardTemplate.findMany({
+  const siblings = await collectionDb(collectionId).refCardTemplate.findMany({
     where: { collectionId },
     select: { name: true },
   });
   const copy = copyName(source.name, siblings.map((t) => t.name));
   try {
-    const created = await prisma.refCardTemplate.create({
+    const created = await collectionDb(collectionId).refCardTemplate.create({
       // The measurements alone — never the row's own id or timestamps.
       data: {
         collectionId,
@@ -136,13 +139,14 @@ export async function duplicateRefCardTemplate(ownerId: string, templateId: stri
  */
 export async function updateRefCardTemplate(
   ownerId: string,
+  collectionId: string,
   templateId: string,
   data: RefCardTemplateInput
 ): Promise<void> {
-  const collectionId = await resolveTemplateCollection(templateId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertTemplateInCollection(collectionId, templateId);
   try {
-    await prisma.refCardTemplate.update({ where: { id: templateId }, data });
+    await collectionDb(collectionId).refCardTemplate.update({ where: { id: templateId }, data });
   } catch (err) {
     rethrowNameClash(err, data.name);
   }
@@ -152,9 +156,10 @@ export async function updateRefCardTemplate(
  *  reference — so there is no in-use check to make. */
 export async function deleteRefCardTemplate(
   ownerId: string,
+  collectionId: string,
   templateId: string
 ): Promise<void> {
-  const collectionId = await resolveTemplateCollection(templateId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.refCardTemplate.delete({ where: { id: templateId } });
+  await assertTemplateInCollection(collectionId, templateId);
+  await collectionDb(collectionId).refCardTemplate.delete({ where: { id: templateId } });
 }

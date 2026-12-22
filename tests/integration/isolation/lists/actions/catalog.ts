@@ -114,8 +114,8 @@ export const catalogActions: readonly ActionList[] = [
     entries: {
       getStampConditionsAction: collection,
       createStampConditionAction: ({ id }) => [id("collection"), form({ name: TYPED, abbreviation: "ty" })],
-      updateStampConditionAction: ({ id }) => [id("stamp_condition"), form({ name: TYPED, abbreviation: "ty" })],
-      deleteStampConditionAction: ids("stamp_condition.unused"),
+      updateStampConditionAction: ({ id }) => [id("collection"), id("stamp_condition"), form({ name: TYPED, abbreviation: "ty" })],
+      deleteStampConditionAction: ids("collection", "stamp_condition.unused"),
       reorderStampConditionsAction: ({ id }) => [
         id("collection"),
         [id("stamp_condition.unused"), id("stamp_condition.second"), id("stamp_condition")],

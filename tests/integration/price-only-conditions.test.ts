@@ -137,7 +137,7 @@ describe("price-column-only conditions (#2374)", () => {
     await createItem(userId, collectionId, { stampId, conditionId: usedId });
     const fields = { name: "Used", abbreviation: "U", priceOnly: true };
     await assert.rejects(
-      () => updateStampCondition(userId, usedId, fields),
+      () => updateStampCondition(userId, collectionId, usedId, fields),
       (err: unknown) =>
         err instanceof ConditionUsedByRecordsError &&
         err.message === "This condition cannot be a price column only while it is used by 1 copy."
@@ -145,9 +145,9 @@ describe("price-column-only conditions (#2374)", () => {
     assert.equal((await prisma.stampCondition.findUniqueOrThrow({ where: { id: usedId } })).priceOnly, false);
 
     await prisma.item.deleteMany({ where: { collectionId } });
-    await updateStampCondition(userId, usedId, fields);
+    await updateStampCondition(userId, collectionId, usedId, fields);
     assert.equal((await prisma.stampCondition.findUniqueOrThrow({ where: { id: usedId } })).priceOnly, true);
-    await updateStampCondition(userId, usedId, { ...fields, priceOnly: false });
+    await updateStampCondition(userId, collectionId, usedId, { ...fields, priceOnly: false });
   });
 
   it("is named by the agent API's vocabulary and taken by its catalogue price tools", async () => {

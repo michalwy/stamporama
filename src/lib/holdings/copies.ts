@@ -6,7 +6,8 @@
 import { type Franking, type ValuationMethod } from "../piece-valuation";
 import "server-only";
 import type { StoredApiReview } from "../auction-review";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb } from "../db-handles";
 import { COPY_CONDITION_WHERE } from "../condition-price-only";
 import { assertCopyFormatInCollection } from "../stamp-formats";
 import { isFaultReduction, type ValueModifier } from "../valuation";
@@ -54,7 +55,7 @@ export async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -63,19 +64,18 @@ export async function assertCollectionOwner(
   }
 }
 
-export async function resolveItemCollection(itemId: string): Promise<string> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true },
+export async function assertItemInCollection(collectionId: string, itemId: string): Promise<void> {
+  const item = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId },
+    select: { id: true },
   });
   if (!item) throw new Error("Item not found.");
-  return item.collectionId;
 }
 
 /** Every referenced entity (stamp, condition, certificate status) must live in the
  * same collection as the item, otherwise a copy could point at another user's data. */
 async function assertStampInCollection(collectionId: string, stampId: string): Promise<void> {
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: stampId, collectionId },
     select: { id: true },
   });
@@ -87,7 +87,7 @@ async function assertConditionInCollection(
   conditionId: string
 ): Promise<void> {
   // Never a price column only (#2374): no copy is in one.
-  const condition = await prisma.stampCondition.findFirst({
+  const condition = await collectionDb(collectionId).stampCondition.findFirst({
     where: { id: conditionId, collectionId, ...COPY_CONDITION_WHERE },
     select: { id: true },
   });
@@ -98,7 +98,7 @@ async function assertCertificateStatusInCollection(
   collectionId: string,
   certificateStatusId: string
 ): Promise<void> {
-  const cert = await prisma.certificateStatus.findFirst({
+  const cert = await collectionDb(collectionId).certificateStatus.findFirst({
     where: { id: certificateStatusId, collectionId },
     select: { id: true },
   });
@@ -136,12 +136,13 @@ function certificateColumns(details: Partial<CopyCertificateDetails> | undefined
 /** A copy's certificate details (#3270), for the copy page and the copy form. */
 export async function getCopyCertificate(
   ownerId: string,
+  collectionId: string,
   itemId: string
 ): Promise<CopyCertificateDetails> {
-  const row = await prisma.item.findUnique({
-    where: { id: itemId },
+  await assertCollectionOwner(ownerId, collectionId);
+  const row = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId },
     select: {
-      collectionId: true,
       certificateExpert: true,
       certificateNumber: true,
       certificateDate: true,
@@ -149,7 +150,6 @@ export async function getCopyCertificate(
     },
   });
   if (!row) throw new Error("Item not found.");
-  await assertCollectionOwner(ownerId, row.collectionId);
   return {
     expert: row.certificateExpert,
     number: row.certificateNumber,
@@ -164,7 +164,7 @@ async function assertLocationAssignable(
   collectionId: string,
   locationId: string
 ): Promise<void> {
-  const location = await prisma.location.findFirst({
+  const location = await collectionDb(collectionId).location.findFirst({
     where: { id: locationId, collectionId },
     select: { assignable: true },
   });
@@ -410,7 +410,7 @@ async function assertLotOpenInCollection(
   collectionId: string,
   lotId: string
 ): Promise<void> {
-  const lot = await prisma.purchaseLot.findFirst({
+  const lot = await collectionDb(collectionId).purchaseLot.findFirst({
     where: { id: lotId, purchase: { collectionId } },
     select: { status: true },
   });
@@ -486,7 +486,7 @@ async function resolvePlatformIds(
 ): Promise<string[]> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (unique.length === 0) return [];
-  const rows = await prisma.platform.findMany({
+  const rows = await collectionDb(collectionId).platform.findMany({
     where: { id: { in: unique }, collectionId },
     select: { id: true },
   });
@@ -534,7 +534,7 @@ export async function createItem(
   // One transaction, because the copy and the `ItemStamp` entry naming its stamp are one fact
   // (ADR-0044 §2): a copy with no entry is a copy whose stamps are unknown, and the number the
   // create reserved would be spent on it.
-  const item = await prisma.$transaction(async (tx) => {
+  const item = await collectionDb(collectionId).$transaction(async (tx) => {
     await setMoveSourceTx(tx, move);
     const itemNo = await allocateItemNumber(tx, collectionId);
     const created = await tx.item.create({
@@ -578,10 +578,14 @@ export async function createItem(
   return toItemData(item);
 }
 
-export async function getItem(ownerId: string, itemId: string): Promise<ItemData> {
-  const collectionId = await resolveItemCollection(itemId);
+export async function getItem(
+  ownerId: string,
+  collectionId: string,
+  itemId: string
+): Promise<ItemData> {
   await assertCollectionOwner(ownerId, collectionId);
-  const item = await prisma.item.findUniqueOrThrow({
+  await assertItemInCollection(collectionId, itemId);
+  const item = await collectionDb(collectionId).item.findUniqueOrThrow({
     where: { id: itemId },
     select: ITEM_SELECT,
   });
@@ -595,6 +599,7 @@ export interface UpdateItemResult {
 
 export async function updateItem(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   data: ItemUpdateInput,
   // What a change of the copy's location or ref is recorded as moved by (#2277).
@@ -604,13 +609,12 @@ export async function updateItem(
   // `lot-copies-api.ts` passes it; every other caller leaves the marker alone.
   apiReview?: StoredApiReview
 ): Promise<UpdateItemResult> {
-  const current = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true, stampId: true, deliveryState: true },
+  await assertCollectionOwner(ownerId, collectionId);
+  const current = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId },
+    select: { stampId: true, deliveryState: true },
   });
   if (!current) throw new Error("Item not found.");
-  const collectionId = current.collectionId;
-  await assertCollectionOwner(ownerId, collectionId);
 
   if (data.stampId !== undefined) {
     await assertStampInCollection(collectionId, data.stampId);
@@ -680,7 +684,7 @@ export async function updateItem(
         : {}),
   };
 
-  const item = await prisma.$transaction(async (tx) => {
+  const item = await collectionDb(collectionId).$transaction(async (tx) => {
     await setMoveSourceTx(tx, move);
     await tx.item.update({ where: { id: itemId }, data: { ...updateData, ...(apiReview ?? {}) } });
     if (excludedPlatformIds) {
@@ -786,19 +790,19 @@ export async function setItemPlatformExclusion(
 
   const ids = [...new Set(itemIds.filter(Boolean))];
   if (ids.length === 0) return 0;
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { id: { in: ids }, collectionId },
     select: { id: true },
   });
   if (rows.length === 0) return 0;
 
   if (excluded) {
-    await prisma.itemPlatformExclusion.createMany({
+    await collectionDb(collectionId).itemPlatformExclusion.createMany({
       data: rows.map((r) => ({ itemId: r.id, platformId: platform })),
       skipDuplicates: true,
     });
   } else {
-    await prisma.itemPlatformExclusion.deleteMany({
+    await collectionDb(collectionId).itemPlatformExclusion.deleteMany({
       where: { itemId: { in: rows.map((r) => r.id) }, platformId: platform },
     });
   }
@@ -815,8 +819,8 @@ export interface ItemDisposalInput {
 
 /** Names the offers a copy sits in that would have to be withdrawn first, most-recent first.
  * Non-terminal only: a sold or withdrawn listing holds nothing back. */
-async function blockingOfferLabels(itemId: string): Promise<string[]> {
-  const rows = await prisma.offerSetItem.findMany({
+async function blockingOfferLabels(collectionId: string, itemId: string): Promise<string[]> {
+  const rows = await collectionDb(collectionId).offerSetItem.findMany({
     where: {
       itemId,
       offerSet: { offer: { state: { notIn: [...CLOSED_OFFER_STATES] } } },
@@ -855,15 +859,16 @@ async function blockingOfferLabels(itemId: string): Promise<string[]> {
  */
 export async function disposeItem(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   input: ItemDisposalInput
 ): Promise<ItemData> {
-  const current = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true, deliveryState: true, disposedAt: true },
+  await assertCollectionOwner(ownerId, collectionId);
+  const current = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId },
+    select: { deliveryState: true, disposedAt: true },
   });
   if (!current) throw new Error("Item not found.");
-  await assertCollectionOwner(ownerId, current.collectionId);
 
   if (!isDisposalReason(input.reason)) {
     throw new Error("Pick why this copy is no longer held.");
@@ -880,7 +885,7 @@ export async function disposeItem(
       "Only a delivered copy can be marked as no longer held — this one has not arrived yet."
     );
   }
-  const offers = await blockingOfferLabels(itemId);
+  const offers = await blockingOfferLabels(collectionId, itemId);
   if (offers.length > 0) {
     throw new Error(
       `This copy is listed on ${offers.join(", ")}. Withdraw ${
@@ -891,7 +896,7 @@ export async function disposeItem(
 
   // Written off, the copy comes off its location (#2278) — its history says where it was — and a
   // restore does not put it back: a copy that turned up again is filed anew.
-  const item = await prisma.$transaction(async (tx) => {
+  const item = await collectionDb(collectionId).$transaction(async (tx) => {
     await takeOffLocationTx(tx, { id: itemId }, { source: "write_off" });
     return tx.item.update({
       where: { id: itemId },
@@ -905,17 +910,21 @@ export async function disposeItem(
 /** Reverse a disposal — the copy turned up again (#394). Clears all three columns, so a restored
  * copy is indistinguishable from one that was never disposed of: the axis records possession, not
  * a history of it. */
-export async function restoreItem(ownerId: string, itemId: string): Promise<ItemData> {
-  const current = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true, disposedAt: true },
+export async function restoreItem(
+  ownerId: string,
+  collectionId: string,
+  itemId: string
+): Promise<ItemData> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const current = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId },
+    select: { disposedAt: true },
   });
   if (!current) throw new Error("Item not found.");
-  await assertCollectionOwner(ownerId, current.collectionId);
   if (current.disposedAt == null) {
     throw new Error("This copy is not marked as no longer held.");
   }
-  const item = await prisma.item.update({
+  const item = await collectionDb(collectionId).item.update({
     where: { id: itemId },
     data: { disposedAt: null, disposalReason: null, disposalNote: null },
     select: ITEM_SELECT,
@@ -931,24 +940,29 @@ export async function restoreItem(ownerId: string, itemId: string): Promise<Item
  * which is the only signal a membership row carries. */
 export const FIRST_ISSUE_MEMBERSHIP = { orderBy: { issueId: "asc" }, take: 1 } as const;
 
-export async function deleteItem(ownerId: string, itemId: string): Promise<void> {
-  const collectionId = await resolveItemCollection(itemId);
+export async function deleteItem(
+  ownerId: string,
+  collectionId: string,
+  itemId: string
+): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
+  await assertItemInCollection(collectionId, itemId);
   // Prisma cascade removes the copy's `Photo` rows, but not their stored bytes. Delete the
   // files first so no orphans are left behind (#112).
   await deletePhotoBytesForItem(itemId);
-  await prisma.item.delete({ where: { id: itemId } });
+  await collectionDb(collectionId).item.delete({ where: { id: itemId } });
 }
 
 /** Variant refinement trail for a copy, oldest change first. Each entry carries the
  * from/to stamp labels so the UI can render the change without extra lookups. */
 export async function getItemVariantHistory(
   ownerId: string,
+  collectionId: string,
   itemId: string
 ): Promise<ItemVariantHistoryData[]> {
-  const collectionId = await resolveItemCollection(itemId);
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.itemVariantHistory.findMany({
+  await assertItemInCollection(collectionId, itemId);
+  const rows = await collectionDb(collectionId).itemVariantHistory.findMany({
     where: { itemId },
     orderBy: { changedAt: "asc" },
     select: {
@@ -1025,12 +1039,16 @@ export interface ItemStampsRead {
  * same fields from the same columns, and a second spelling of "which issue is this stamp under" would
  * let the dialog and the row it was opened from name different issues for one stamp.
  */
-export async function getItemStamps(ownerId: string, itemId: string): Promise<ItemStampsRead> {
-  const collectionId = await resolveItemCollection(itemId);
+export async function getItemStamps(
+  ownerId: string,
+  collectionId: string,
+  itemId: string
+): Promise<ItemStampsRead> {
   await assertCollectionOwner(ownerId, collectionId);
+  await assertItemInCollection(collectionId, itemId);
   const [{ stampCount }, entries] = await Promise.all([
-    prisma.item.findUniqueOrThrow({ where: { id: itemId }, select: { stampCount: true } }),
-    listItemStamps(ownerId, itemId),
+    collectionDb(collectionId).item.findUniqueOrThrow({ where: { id: itemId }, select: { stampCount: true } }),
+    listItemStamps(ownerId, collectionId, itemId),
   ]);
 
   const stampIds = [...new Set(entries.map((entry) => entry.stampId))];
@@ -1040,7 +1058,7 @@ export async function getItemStamps(ownerId: string, itemId: string): Promise<It
   const [stamps, formats] = await Promise.all([
     stampIds.length === 0
       ? Promise.resolve([])
-      : prisma.stamp.findMany({
+      : collectionDb(collectionId).stamp.findMany({
           where: { id: { in: stampIds } },
           select: {
             id: true,
@@ -1059,7 +1077,7 @@ export async function getItemStamps(ownerId: string, itemId: string): Promise<It
         }),
     formatIds.length === 0
       ? Promise.resolve([])
-      : prisma.stampFormat.findMany({
+      : collectionDb(collectionId).stampFormat.findMany({
           where: { id: { in: formatIds } },
           select: { id: true, name: true, abbreviation: true },
         }),
@@ -1105,30 +1123,30 @@ export async function getItemStamps(ownerId: string, itemId: string): Promise<It
  * be resolved to a more specific variant of the same stamp, never re-pointed elsewhere. */
 export async function resolveItemVariant(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   toStampId: string,
   note?: string | null
 ): Promise<ItemData> {
-  const current = await prisma.item.findUnique({
-    where: { id: itemId },
+  await assertCollectionOwner(ownerId, collectionId);
+  const current = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId },
     select: {
-      collectionId: true,
       stampId: true,
       deliveryState: true,
       candidates: { select: { stampId: true } },
     },
   });
   if (!current) throw new Error("Item not found.");
-  await assertCollectionOwner(ownerId, current.collectionId);
-  await assertStampInCollection(current.collectionId, toStampId);
+  await assertStampInCollection(collectionId, toStampId);
 
   // A copy with a candidate set (#1651) is settled to one of its candidates, or to a variant of one:
   // the set is what is known about it, and the pointer — a shared ancestor, or across trees merely
   // the first candidate — is not.
   if (current.candidates.length > 0) {
     const candidateIds = current.candidates.map((c) => c.stampId);
-    const item = await prisma.$transaction(async (tx) => {
-      const tree = await loadCandidateTreeTx(tx, current.collectionId, [toStampId]);
+    const item = await collectionDb(collectionId).$transaction(async (tx) => {
+      const tree = await loadCandidateTreeTx(tx, collectionId, [toStampId]);
       if (!variantChain(toStampId, tree).some((id) => candidateIds.includes(id))) {
         throw new Error("A copy can only be settled to one of its candidates, or a variant of one.");
       }
@@ -1141,24 +1159,24 @@ export async function resolveItemVariant(
   if (toStampId === current.stampId) {
     // Settled as the umbrella's own **main type** (#2873) — possible only where the umbrella can also
     // be one. The copy stays filed where it is, so no history row records a move.
-    const stamp = await prisma.stamp.findUniqueOrThrow({
+    const stamp = await collectionDb(collectionId).stamp.findUniqueOrThrow({
       where: { id: toStampId },
       select: { canBeMainType: true },
     });
     if (!stamp.canBeMainType) {
       throw new Error("Pick a variant different from the current stamp.");
     }
-    const item = await prisma.$transaction(async (tx) => {
+    const item = await collectionDb(collectionId).$transaction(async (tx) => {
       await setCopyAsMainTypeTx(tx, itemId, true);
       return tx.item.findUniqueOrThrow({ where: { id: itemId }, select: ITEM_SELECT });
     });
     return toItemData(item);
   }
-  if (!(await isDescendantStamp(toStampId, current.stampId))) {
+  if (!(await isDescendantStamp(collectionId, toStampId, current.stampId))) {
     throw new Error("A copy can only be resolved to a variant of its current stamp.");
   }
 
-  const item = await prisma.$transaction(async (tx) => {
+  const item = await collectionDb(collectionId).$transaction(async (tx) => {
     const updated = await tx.item.update({
       where: { id: itemId },
       data: { stampId: toStampId },
@@ -1183,13 +1201,14 @@ export async function resolveItemVariant(
  * the variant tree upward. Bounded by the tree depth; the collection scope is already
  * asserted by the caller. */
 async function isDescendantStamp(
+  collectionId: string,
   stampId: string,
   ancestorId: string
 ): Promise<boolean> {
   let cursor: string | null = stampId;
   // Guard against cycles/very deep trees; variant trees are shallow in practice.
   for (let hops = 0; cursor && hops < 50; hops++) {
-    const node: { parentId: string | null } | null = await prisma.stamp.findUnique({
+    const node: { parentId: string | null } | null = await collectionDb(collectionId).stamp.findUnique({
       where: { id: cursor },
       select: { parentId: true },
     });

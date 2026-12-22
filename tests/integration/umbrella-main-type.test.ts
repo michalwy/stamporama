@@ -303,12 +303,12 @@ describe("an umbrella that can also be the main type (#2873)", () => {
     const before = await createItem(userId, collectionId, { stampId: main, conditionId });
     await setOption(main, true);
 
-    await updateItem(userId, before.id, { asMainType: true });
+    await updateItem(userId, collectionId, before.id, { asMainType: true });
     assert.equal((await row(before.id)).unknownVariant, false);
-    await updateItem(userId, before.id, { asMainType: false });
+    await updateItem(userId, collectionId, before.id, { asMainType: false });
     assert.equal((await row(before.id)).unknownVariant, true);
 
-    await resolveItemVariant(userId, before.id, main);
+    await resolveItemVariant(userId, collectionId, before.id, main);
     assert.equal((await row(before.id)).mainType, true);
   });
 
@@ -318,7 +318,7 @@ describe("an umbrella that can also be the main type (#2873)", () => {
     const copy = await createItem(userId, collectionId, { stampId: main, conditionId });
     assert.equal((await row(copy.id)).mainType, true);
 
-    await resolveItemVariant(userId, copy.id, a);
+    await resolveItemVariant(userId, collectionId, copy.id, a);
     const stored = await prisma.item.findUniqueOrThrow({ where: { id: copy.id }, select: { asMainType: true } });
     assert.equal(stored.asMainType, false);
 

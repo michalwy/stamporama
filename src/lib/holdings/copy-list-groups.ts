@@ -4,7 +4,7 @@
 
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { type CopyValuation } from "../valuation";
 import { COPY_VALUATION_SELECT, copyValuationOf, valuateItemRows } from "../item-valuation";
 import {
@@ -216,7 +216,7 @@ export async function listItemDuplicateGroups(
     certificateStatusId?: string | null;
   }[] =
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (prisma.item.groupBy as any)({
+    await (collectionDb(collectionId).item.groupBy as any)({
       by,
       where,
       // Selected because it is what the ordering reads: biggest stack of duplicates first, then
@@ -231,7 +231,7 @@ export async function listItemDuplicateGroups(
   const hasMore = grouped.length > pageSize;
   const page = hasMore ? grouped.slice(0, pageSize) : grouped;
   const nextCursor = hasMore ? String(offset + pageSize) : null;
-  const multiStampGroup = hasMore ? null : await readMultiStampGroup(filtered);
+  const multiStampGroup = hasMore ? null : await readMultiStampGroup(collectionId, filtered);
   if (page.length === 0) return { groups: [], nextCursor, multiStampGroup };
 
   const keys: CopyGroupKey[] = page.map((g) => ({
@@ -244,7 +244,7 @@ export async function listItemDuplicateGroups(
   // Every member of this page's groups, in one read narrowed by the same `where` — so a member can
   // never be one the filters excluded. `offerSetMemberships` is probed (take 1) rather than
   // counted: the row reports *how many copies* are listed, not how many listings each is in.
-  const members = await prisma.item.findMany({
+  const members = await collectionDb(collectionId).item.findMany({
     where: { AND: [where, { OR: keys.map((k) => memberWhere(k, axes)) }] },
     select: {
       id: true,
@@ -284,24 +284,24 @@ export async function listItemDuplicateGroups(
   }
 
   const [stamps, conditions, formats, certificates] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: [...new Set(keys.map((k) => k.stampId))] } },
       select: GROUP_STAMP_SELECT,
     }),
     // Read from the members rather than the keys: with the Condition axis off a key names no
     // condition, and the row still says which ones it holds (#1537).
-    prisma.stampCondition.findMany({
+    collectionDb(collectionId).stampCondition.findMany({
       where: { id: { in: compactIds(members.map((m) => m.conditionId)) } },
       select: { id: true, name: true, abbreviation: true, sortOrder: true },
     }),
     axes.format
-      ? prisma.stampFormat.findMany({
+      ? collectionDb(collectionId).stampFormat.findMany({
           where: { id: { in: compactIds(keys.map((k) => k.formatId)) } },
           select: { id: true, name: true, abbreviation: true },
         })
       : Promise.resolve([]),
     axes.certificate
-      ? prisma.certificateStatus.findMany({
+      ? collectionDb(collectionId).certificateStatus.findMany({
           where: { id: { in: compactIds(keys.map((k) => k.certificateStatusId)) } },
           select: { id: true, name: true },
         })
@@ -372,10 +372,11 @@ export async function listItemDuplicateGroups(
  * boundary cannot split a group that is a single row.
  */
 async function readMultiStampGroup(
+  collectionId: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   filtered: any
 ): Promise<MultiStampGroupRow | null> {
-  const count = await prisma.item.count({ where: { AND: [filtered, PIECE] } });
+  const count = await collectionDb(collectionId).item.count({ where: { AND: [filtered, PIECE] } });
   return count > 0 ? { key: MULTI_STAMP_GROUP_KEY, count } : null;
 }
 
@@ -441,14 +442,14 @@ export async function listItemLocationGroups(
 
   const [grouped, locations] = await Promise.all([
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (prisma.item.groupBy as any)({
+    (collectionDb(collectionId).item.groupBy as any)({
       by: by === "ref" ? ["locationId", "locationRef"] : ["locationId"],
       where,
       _count: { id: true },
     }) as Promise<
       { locationId: string | null; locationRef?: string | null; _count: { id: number } }[]
     >,
-    prisma.location.findMany({
+    collectionDb(collectionId).location.findMany({
       where: { collectionId },
       select: { id: true, name: true, parentId: true },
     }),
@@ -568,7 +569,7 @@ export async function listItemIssueGroups(
   // A copy whose candidates span variant trees (#1651) is in no group's own count either: it is
   // counted below as *possibly* in each of its candidates' issues, so the groups' own counts and the
   // carriers' bucket still partition the rest of the list.
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { AND: [where, NOT_PIECE, NOT_ACROSS_TREES] },
     select: {
       stamp: {
@@ -613,7 +614,7 @@ export async function listItemIssueGroups(
   // …and the copies that might be in an issue (#1651): each counted once per issue its candidates
   // are in, however many of its candidates share it. An issue only such a copy reaches still gets a
   // group, holding nothing certain.
-  const possible = await prisma.item.findMany({
+  const possible = await collectionDb(collectionId).item.findMany({
     where: { AND: [where, NOT_PIECE, ACROSS_TREES] },
     select: {
       candidates: {
@@ -661,7 +662,7 @@ export async function listItemIssueGroups(
   const ordered = [...groups.values()].sort(compareIssueGroups);
   const page = ordered.slice(offset, offset + pageSize);
   const nextCursor = offset + pageSize < ordered.length ? String(offset + pageSize) : null;
-  const multiStampGroup = nextCursor ? null : await readMultiStampGroup(where);
+  const multiStampGroup = nextCursor ? null : await readMultiStampGroup(collectionId, where);
   // `catalogSortKey` is an ordering input, not something a row states — it is a denormalized
   // column, and a screen has the catalog numbers themselves.
   return {

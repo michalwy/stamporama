@@ -78,6 +78,7 @@ export async function setCopyStampFromParams(
   try {
     await setCopyStamp(
       context.ownerId,
+      context.collectionId,
       copyId,
       stampIds,
       optionalString(params, "note"),

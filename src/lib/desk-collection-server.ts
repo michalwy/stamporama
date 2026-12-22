@@ -2,6 +2,7 @@
 // with it is `deskStartPath` (`desk-collection.ts`, pure).
 
 import { prisma } from "./db";
+import { personDb } from "./db-handles";
 
 /** The collection the collector last opened at the desk, or null when none is remembered. */
 export async function getDeskCollectionId(userId: string): Promise<string | null> {
@@ -17,7 +18,7 @@ export async function getDeskCollectionId(userId: string): Promise<string | null
  * it is already the remembered one, so opening the next screen of the same collection writes nothing.
  */
 export async function rememberDeskCollection(userId: string, collectionSlug: string): Promise<void> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await personDb(userId).collection.findUnique({
     where: { ownerId_slug: { ownerId: userId, slug: collectionSlug } },
     select: { id: true },
   });

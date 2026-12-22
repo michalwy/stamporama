@@ -2780,7 +2780,7 @@ function useCopyEditing(ctx: {
             run(
               async () => {
                 const { resolveItemVariantAction } = await import("@/app/actions/items");
-                const r = await resolveItemVariantAction(itemId, fd);
+                const r = await resolveItemVariantAction(collectionId, itemId, fd);
                 if (r.status === "error") setCopyError(r.message);
                 // The stamp too: the variants under it may have been priced on the way.
                 return {

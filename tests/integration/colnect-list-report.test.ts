@@ -490,7 +490,7 @@ describe("Colnect list discrepancy report (#686)", () => {
     const carried = await stamp("1008", "On a cover with others");
     const alsoCarried = await stamp("1009", "The other stamp on it");
     const carrierId = await copy(carried, f.mnhId);
-    await setItemStamps(f.userId, carrierId, [{ stampId: carried }, { stampId: alsoCarried }]);
+    await setItemStamps(f.userId, f.collectionId, carrierId, [{ stampId: carried }, { stampId: alsoCarried }]);
 
     // The control: an ordinary for-trade copy of a stamp the list does not name *is* a difference,
     // which is what makes the absence above the exclusion rather than a quiet filter on new stamps.

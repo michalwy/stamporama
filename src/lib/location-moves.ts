@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildLocationPath } from "./location-path";
 import { buildLocationCode } from "./location-code";
 import { intakeDocumentName } from "./purchase-kind";
@@ -70,7 +71,7 @@ export async function packedFromPlaces(
   itemIds: readonly string[]
 ): Promise<Map<string, { locationId: string; locationRef: string | null }>> {
   if (itemIds.length === 0) return new Map();
-  const rows = await prisma.itemLocationMove.findMany({
+  const rows = await collectionDb(collectionId).itemLocationMove.findMany({
     where: {
       collectionId,
       itemId: { in: [...itemIds] },
@@ -90,7 +91,7 @@ export async function packedFromPlaces(
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -157,7 +158,7 @@ type EntryRow = Prisma.ItemLocationMoveGetPayload<{ select: typeof ENTRY_SELECT 
 type LocationNode = { id: string; name: string; code: string; parentId: string | null };
 
 async function collectionLocations(collectionId: string): Promise<LocationNode[]> {
-  return prisma.location.findMany({
+  return collectionDb(collectionId).location.findMany({
     where: { collectionId },
     select: { id: true, name: true, code: true, parentId: true },
   });
@@ -203,19 +204,19 @@ async function namedLabels(collectionId: string, rows: EntryRow[]): Promise<Map<
   const [purchases, sales, trades] = await Promise.all([
     purchaseIds.length === 0
       ? []
-      : prisma.purchase.findMany({
+      : collectionDb(collectionId).purchase.findMany({
           where: { id: { in: purchaseIds }, collectionId },
           select: { id: true, kind: true, title: true, purchasedAt: true, contact: { select: { name: true } } },
         }),
     saleIds.length === 0
       ? []
-      : prisma.sale.findMany({
+      : collectionDb(collectionId).sale.findMany({
           where: { id: { in: saleIds }, collectionId },
           select: { id: true, saleNo: true, platform: { select: { name: true } } },
         }),
     tradeIds.length === 0
       ? []
-      : prisma.trade.findMany({
+      : collectionDb(collectionId).trade.findMany({
           where: { id: { in: tradeIds }, collectionId },
           select: { id: true, tradeNo: true, partner: { select: { name: true } } },
         }),
@@ -269,7 +270,7 @@ export async function getCopyLocationMoves(
 ): Promise<LocationMoveEntry[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const [rows, locations] = await Promise.all([
-    prisma.itemLocationMove.findMany({
+    collectionDb(collectionId).itemLocationMove.findMany({
       where: { collectionId, itemId },
       orderBy: NEWEST_FIRST,
       select: ENTRY_SELECT,
@@ -325,7 +326,7 @@ export async function listLocationHistory(
   ];
   const range = moveDayRange(query.from ?? null, query.to ?? null);
 
-  const rows = await prisma.itemLocationMove.findMany({
+  const rows = await collectionDb(collectionId).itemLocationMove.findMany({
     where: {
       collectionId,
       OR: ends,

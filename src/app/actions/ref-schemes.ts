@@ -68,6 +68,7 @@ export async function createRefSchemeAction(
 }
 
 export async function updateRefSchemeAction(
+  collectionId: string,
   schemeId: string,
   formData: FormData
 ): Promise<RefSchemeActionState> {
@@ -75,17 +76,20 @@ export async function updateRefSchemeAction(
   const parsed = readForm(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateRefScheme(session.user.id, schemeId, parsed.value);
+    await updateRefScheme(session.user.id, collectionId, schemeId, parsed.value);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the ref scheme. Please try again.");
   }
 }
 
-export async function deleteRefSchemeAction(schemeId: string): Promise<RefSchemeActionState> {
+export async function deleteRefSchemeAction(
+  collectionId: string,
+  schemeId: string
+): Promise<RefSchemeActionState> {
   const session = await getSession();
   try {
-    await deleteRefScheme(session.user.id, schemeId);
+    await deleteRefScheme(session.user.id, collectionId, schemeId);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to delete the ref scheme. Please try again.");

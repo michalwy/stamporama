@@ -71,7 +71,7 @@ export default async function StampDetailPage({ params }: StampDetailPageProps) 
   const [areas, relatives, copyPhotos] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     getStampRelatives(session.user.id, collection.id, stampId, { includeSpecialised }),
-    listStampCopyPhotos(session.user.id, stampId),
+    listStampCopyPhotos(session.user.id, collection.id, stampId),
   ]);
   // The issue the Variants card writes against (#630), read through the Issues list' own
   // enrichment so the add dialog offers the checklists and the range prompt it offers there.

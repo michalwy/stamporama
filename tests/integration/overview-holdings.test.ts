@@ -85,6 +85,7 @@ describe("overview holdings (#1398)", () => {
     const cover = await copy();
     await setItemStamps(
       userId,
+      collectionId,
       cover,
       stampIds.map((stampId) => ({ stampId }))
     );

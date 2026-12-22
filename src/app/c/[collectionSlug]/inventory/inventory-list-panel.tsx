@@ -2460,7 +2460,7 @@ export function InventoryListPanel({
           onSubmit={(fd) => {
             startTransition(async () => {
               const { resolveItemVariantAction } = await import("@/app/actions/items");
-              const result = await resolveItemVariantAction(dialog.item.id, fd);
+              const result = await resolveItemVariantAction(collectionId, dialog.item.id, fd);
               if (result.status === "success") handleSuccess();
               else if (result.status === "error") setActionError(result.message);
             });
@@ -2679,7 +2679,7 @@ export function InventoryListPanel({
             startTransition(async () => {
               const { disposeItemAction } = await import("@/app/actions/items");
               const itemNo = dialog.item.itemNo;
-              const result = await disposeItemAction(id, fd);
+              const result = await disposeItemAction(collectionId, id, fd);
               if (result.status === "success") {
                 handleSuccess();
                 toast({
@@ -2721,7 +2721,7 @@ export function InventoryListPanel({
             startTransition(async () => {
               const { restoreItemAction } = await import("@/app/actions/items");
               const itemNo = dialog.item.itemNo;
-              const result = await restoreItemAction(id);
+              const result = await restoreItemAction(collectionId, id);
               if (result.status === "success") {
                 handleSuccess();
                 toast({
@@ -2750,7 +2750,7 @@ export function InventoryListPanel({
             startTransition(async () => {
               const { deleteItemAction } = await import("@/app/actions/items");
               const itemNo = dialog.item.itemNo;
-              const result = await deleteItemAction(dialog.item.id);
+              const result = await deleteItemAction(collectionId, dialog.item.id);
               if (result.status === "success") {
                 handleSuccess();
                 toast({ message: `Copy #${itemNo} deleted` });

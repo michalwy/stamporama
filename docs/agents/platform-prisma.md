@@ -177,9 +177,9 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
   nothing.
 - **A link between two rows belongs to one of them**, the parent that is the module's own (#3463): a tag
   on a copy to the tag, a fault on a copy to the fault, a stamp on a checklist to the checklist, a stamp
-  in an issue to the issue, an area on a stamp to the stamp, a condition in a preset to the preset, a step
-  of a certificate ladder to its goal. The policy asks that parent alone, so whoever writes the link checks
-  that the other end is the same collection's, as before.
+  in an issue to the issue, an area on a stamp to the stamp, a stamp a copy holds or may be to the copy, a
+  condition in a preset to the preset, a step of a certificate ladder to its goal. The policy asks that
+  parent alone, so whoever writes the link checks that the other end is the same collection's, as before.
 - **A policy through the parent is slow where many rows of the child are read** (#3464): PostgreSQL runs
   its `EXISTS` once for each row, or reads the whole parent first, and the cost it then expects can
   switch compiling (`JIT`) on, which takes longer than the query. On 20,000 stamps the search went from
@@ -191,7 +191,9 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
   translations, catalogues and vendors are few and stay with their parent.
 - A way through is a policy of its own, `FOR SELECT`, called what the table above calls it.
 - No policy, and no other statement of a migration, names a role: an installation chooses the names.
-- A view needs `security_invoker`, and no function is `SECURITY DEFINER`: both would read as the owner.
+- A view needs `security_invoker`, and no function is `SECURITY DEFINER`: both would read as the owner. A
+  trigger runs as whoever set it off, in the transaction that says whom it acts for, so it reads and writes
+  under the same policies and needs nothing of its own (`item_record_location_move`, #3466).
 - `prisma migrate diff` sees none of this. The tests below do.
 
 **How a module is moved** (its issue; one at a time, since each brings a migration):

@@ -166,7 +166,7 @@ describe("collection structure (#1401)", () => {
     await copy("s1963", { inCollection: false });
     // A cover carrying stamps of two areas and two decades: one copy, read off its leading stamp.
     const cover = await copy("s1952", { format: "pair" });
-    await setItemStamps(userId, cover, [{ stampId: ids.s1952 }, { stampId: ids.s1963 }]);
+    await setItemStamps(userId, collectionId, cover, [{ stampId: ids.s1952 }, { stampId: ids.s1963 }]);
     // No longer held (#396): not counted anywhere.
     const lost = await copy("s1958", { forSale: true });
     await prisma.item.update({

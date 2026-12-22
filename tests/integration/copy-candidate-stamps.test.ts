@@ -185,7 +185,7 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
   describe("the write", () => {
     it("points a one-tree set at the stamp the candidates share", async () => {
       const copy = await copyOn("123aI");
-      const result = await setCopyStamp(userId, copy, [s["123bI"], s["123aI"]], "colour unreadable");
+      const result = await setCopyStamp(userId, collectionId, copy, [s["123bI"], s["123aI"]], "colour unreadable");
       assert.equal(result.stampId, s["123"]);
       assert.deepEqual(await shape(copy), {
         stampId: s["123"],
@@ -200,15 +200,15 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
 
     it("stores every variant of one umbrella as the umbrella, at every depth", async () => {
       const copy = await copyOn("123");
-      await setCopyStamp(userId, copy, [s["123aI"], s["123aII"], s["123bI"]]);
+      await setCopyStamp(userId, collectionId, copy, [s["123aI"], s["123aII"], s["123bI"]]);
       assert.deepEqual((await shape(copy)).candidates, ids("123a", "123bI"));
-      await setCopyStamp(userId, copy, [s["123aI"], s["123aII"], s["123bI"], s["123bII"]]);
+      await setCopyStamp(userId, collectionId, copy, [s["123aI"], s["123aII"], s["123bI"], s["123bII"]]);
       assert.deepEqual(await shape(copy), { stampId: s["123"], trees: 0, candidates: [], leading: [s["123"]] });
     });
 
     it("counts the trees of a set across issues", async () => {
       const copy = await copyOn("85");
-      await setCopyStamp(userId, copy, [s["85"], s["101"]]);
+      await setCopyStamp(userId, collectionId, copy, [s["85"], s["101"]]);
       const read = await shape(copy);
       assert.equal(read.trees, 2);
       assert.deepEqual(read.candidates, ids("85", "101"));
@@ -216,22 +216,22 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
 
     it("refuses a set on a copy carrying several stamps", async () => {
       const copy = await copyOn("85");
-      await setItemStamps(userId, copy, [{ stampId: s["85"] }, { stampId: s["101"] }]);
-      await assert.rejects(setCopyStamp(userId, copy, [s["123aI"], s["123bI"]]), /several stamps/);
+      await setItemStamps(userId, collectionId, copy, [{ stampId: s["85"] }, { stampId: s["101"] }]);
+      await assert.rejects(setCopyStamp(userId, collectionId, copy, [s["123aI"], s["123bI"]]), /several stamps/);
     });
 
     it("drops the set when the copy is re-identified as one stamp by an edit", async () => {
       const copy = await copyOn("123");
-      await setCopyStamp(userId, copy, [s["123aI"], s["123bI"]]);
-      await updateItem(userId, copy, { stampId: s["85"] });
+      await setCopyStamp(userId, collectionId, copy, [s["123aI"], s["123bI"]]);
+      await updateItem(userId, collectionId, copy, { stampId: s["85"] });
       assert.deepEqual(await shape(copy), { stampId: s["85"], trees: 0, candidates: [], leading: [s["85"]] });
     });
 
     it("settles to a candidate or a variant of one, and nowhere else", async () => {
       const copy = await copyOn("123");
-      await setCopyStamp(userId, copy, [s["123a"], s["123bI"]]);
-      await assert.rejects(resolveItemVariant(userId, copy, s["85"]), /one of its candidates/);
-      await resolveItemVariant(userId, copy, s["123aII"], "type II after all");
+      await setCopyStamp(userId, collectionId, copy, [s["123a"], s["123bI"]]);
+      await assert.rejects(resolveItemVariant(userId, collectionId, copy, s["85"]), /one of its candidates/);
+      await resolveItemVariant(userId, collectionId, copy, s["123aII"], "type II after all");
       assert.deepEqual(await shape(copy), {
         stampId: s["123aII"],
         trees: 0,
@@ -242,13 +242,13 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
 
     it("refuses to delete a stamp still named as a candidate", async () => {
       const copy = await copyOn("85");
-      await setCopyStamp(userId, copy, [s["85"], s["101"]]);
+      await setCopyStamp(userId, collectionId, copy, [s["85"], s["101"]]);
       await assert.rejects(deleteStamp(userId, collectionId, s["101"]), /possible variants of copy/);
     });
 
     it("re-derives the tree count when the catalogue stops treating the children as variants", async () => {
       const copy = await copyOn("123");
-      await setCopyStamp(userId, copy, [s["123aI"], s["123bI"]]);
+      await setCopyStamp(userId, collectionId, copy, [s["123aI"], s["123bI"]]);
       await setSubtypeActsAsVariant(userId, collectionId, variantSubtypeId, false);
       try {
         const split = await shape(copy);
@@ -284,11 +284,11 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
 
     it("sets, keeps and drops a set on an edit", async () => {
       const copy = await copyOn("85");
-      await updateItem(userId, copy, { candidateStampIds: [s["85"], s["101"]] });
+      await updateItem(userId, collectionId, copy, { candidateStampIds: [s["85"], s["101"]] });
       assert.equal((await shape(copy)).trees, 2);
-      await updateItem(userId, copy, { notes: "watermark under UV tomorrow" });
+      await updateItem(userId, collectionId, copy, { notes: "watermark under UV tomorrow" });
       assert.equal((await shape(copy)).trees, 2, "an edit that does not name the set leaves it");
-      await updateItem(userId, copy, { candidateStampIds: [] });
+      await updateItem(userId, collectionId, copy, { candidateStampIds: [] });
       const dropped = await shape(copy);
       assert.equal(dropped.trees, 0);
       assert.deepEqual(dropped.candidates, []);
@@ -301,9 +301,9 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
 
     before(async () => {
       oneTree = await copyOn("123");
-      await setCopyStamp(userId, oneTree, [s["123aI"], s["123bII"]]);
+      await setCopyStamp(userId, collectionId, oneTree, [s["123aI"], s["123bII"]]);
       acrossTrees = await copyOn("85");
-      await setCopyStamp(userId, acrossTrees, [s["85"], s["101"]]);
+      await setCopyStamp(userId, collectionId, acrossTrees, [s["85"], s["101"]]);
     });
 
     it("is valued at its cheapest candidate, naming it, flagged uncertain", async () => {
@@ -323,7 +323,7 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
       const [before85, before101] = await total();
       const copy = await copyOn("85");
       assert.deepEqual(await total(), [before85 + 1, before101], "an ordinary copy of Mi 85 counts");
-      await setCopyStamp(userId, copy, [s["85"], s["101"]]);
+      await setCopyStamp(userId, collectionId, copy, [s["85"], s["101"]]);
       assert.deepEqual(
         await total(),
         [before85, before101],
@@ -363,7 +363,7 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
         else issue101 = issue.id;
       }
       copy = await copyOn("85");
-      await setCopyStamp(userId, copy, [s["85"], s["101"]]);
+      await setCopyStamp(userId, collectionId, copy, [s["85"], s["101"]]);
     });
 
     it("lists the copy under neither stamp, and under each as possibly", async () => {

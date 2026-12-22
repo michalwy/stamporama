@@ -12,10 +12,10 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { itemId } = await params;
+  const { collectionId, itemId } = await params;
 
   try {
-    const history = await getItemVariantHistory(session.user.id, itemId);
+    const history = await getItemVariantHistory(session.user.id, collectionId, itemId);
     return NextResponse.json({ history });
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

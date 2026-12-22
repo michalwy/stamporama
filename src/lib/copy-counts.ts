@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import { NOT_PIECE } from "./multi-stamp";
 import { ACROSS_TREES, NOT_ACROSS_TREES } from "./candidate-set-predicates";
@@ -112,7 +112,7 @@ export async function countCopiesByStamp(
   const ids = [...new Set(stampIds)];
   if (ids.length === 0) return counts;
 
-  const rows = await prisma.item.groupBy({
+  const rows = await collectionDb(collectionId).item.groupBy({
     by: [
       "stampId",
       "conditionId",
@@ -190,7 +190,7 @@ export async function countVariantDescendantCopies(
   const descendantIds = new Set<string>();
   for (const set of descendantsByStamp.values()) for (const id of set) descendantIds.add(id);
 
-  const descendants = await prisma.stamp.findMany({
+  const descendants = await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: [...descendantIds] } },
     select: { id: true, ...VARIANT_FLAG_SELECT },
   });
@@ -244,7 +244,7 @@ export async function countPossibleCopiesByStamp(
   const ids = [...new Set(stampIds)];
   const counts = new Map<string, number>();
   if (ids.length === 0) return counts;
-  const rows = await prisma.itemCandidate.groupBy({
+  const rows = await collectionDb(collectionId).itemCandidate.groupBy({
     by: ["stampId"],
     where: {
       stampId: { in: ids },
@@ -293,7 +293,7 @@ export async function countHeldCopyRowsByStamp(
   const ids = [...new Set(stampIds)];
   if (ids.length === 0) return byStamp;
 
-  const rows = await prisma.item.groupBy({
+  const rows = await collectionDb(collectionId).item.groupBy({
     by: ["stampId", "conditionId", "deliveryState", "inCollection", "forSale", "forTrade"],
     where: heldCopiesWhere(collectionId, ids),
     _count: { _all: true },
@@ -346,7 +346,7 @@ export async function countCopiesByStampAndCondition(
   if (ids.length === 0) return counts;
 
   const held = heldCopiesWhere(collectionId, ids);
-  const rows = await prisma.item.groupBy({
+  const rows = await collectionDb(collectionId).item.groupBy({
     by: ["stampId", "conditionId"],
     where: onlyDeliveryStates
       ? { ...held, deliveryState: { ...held.deliveryState, in: [...onlyDeliveryStates] } }

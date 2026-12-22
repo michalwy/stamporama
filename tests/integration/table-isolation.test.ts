@@ -119,8 +119,9 @@ describe("every policy works for a role it binds", () => {
   // are the tag's collection's, whatever they point at; a member is its issue's, an area on a stamp is
   // the stamp's, a catalogue or a vendor on an area is the area's; a condition or a certificate chosen by
   // a preset or a goal is the preset's or the goal's, and a format row chosen by a line of a goal's scope
-  // is the line's. That the other end is the same collection's is checked where the link is written, not
-  // here. What a link has to say besides its two ends comes last.
+  // is the line's; a stamp on a copy, one it may be and a platform it is kept off are the copy's. That the
+  // other end is the same collection's is checked where the link is written, not here. What a link has to
+  // say besides its two ends comes last.
   const links: readonly (readonly [string, string, string, string, string, Readonly<Record<string, string>>?])[] = [
     ["issue_tag", "tagId", "tag", "issueId", "issue"],
     ["stamp_tag", "tagId", "tag", "stampId", "stamp"],
@@ -136,6 +137,9 @@ describe("every policy works for a role it binds", () => {
     ["certificate_preset_step", "presetId", "certificate_preset", "certificateStatusId", "certificate_status", { id: "gen_random_uuid()", minValue: "7" }],
     ["collecting_goal_cert_step", "goalId", "collecting_goal", "certificateStatusId", "certificate_status", { id: "gen_random_uuid()", minValue: "7" }],
     ["collecting_goal_scope_format_row", "scopeId", "collecting_goal_scope", "rowId", "collecting_goal_format_row"],
+    ["item_stamp", "itemId", "item", "stampId", "stamp", { id: "gen_random_uuid()", sortOrder: "7" }],
+    ["item_candidate", "itemId", "item", "stampId", "stamp"],
+    ["item_platform_exclusion", "itemId", "item", "platformId", "platform", { id: "gen_random_uuid()" }],
   ];
   for (const [table, parent, parentTable, end, endTable, more = {}] of links) {
     it(`holds for a link across two collections in ${table}`, async () => {

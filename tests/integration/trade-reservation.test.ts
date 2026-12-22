@@ -378,7 +378,7 @@ describe("a promise resting on a copy that has left (#639)", () => {
   it("warns when a promised copy is disposed of, and never blocks", async () => {
     const itemId = await copy();
     const { tradeId } = await tradePromising([itemId]);
-    await disposeItem(f.userId, itemId, { reason: "lost", note: null });
+    await disposeItem(f.userId, f.collectionId, itemId, { reason: "lost", note: null });
 
     const reservation = await readTradeReservation(tradeId);
     assert.deepEqual(
@@ -428,7 +428,7 @@ describe("a promise resting on a copy that has left (#639)", () => {
   it("says nothing about a trade that is over", async () => {
     const itemId = await copy();
     const { tradeId } = await tradePromising([itemId]);
-    await disposeItem(f.userId, itemId, { reason: "lost", note: null });
+    await disposeItem(f.userId, f.collectionId, itemId, { reason: "lost", note: null });
     await setTradeStatus(f.userId, tradeId, "cancelled");
 
     const reservation = await readTradeReservation(tradeId);

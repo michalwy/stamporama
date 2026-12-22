@@ -95,6 +95,7 @@ export async function createLocationAction(
 }
 
 export async function updateLocationAction(
+  collectionId: string,
   locationId: string,
   formData: FormData
 ): Promise<LocationActionState> {
@@ -102,7 +103,7 @@ export async function updateLocationAction(
   const name = str(formData, "name");
   if (!name) return { status: "error", message: "Name is required." };
   try {
-    await updateLocation(session.user.id, locationId, {
+    await updateLocation(session.user.id, collectionId, locationId, {
       name,
       code: str(formData, "code"),
       parentId: optionalStr(formData, "parentId"),
@@ -121,11 +122,12 @@ export async function updateLocationAction(
 }
 
 export async function deleteLocationAction(
+  collectionId: string,
   locationId: string
 ): Promise<LocationActionState> {
   const session = await getSession();
   try {
-    await deleteLocation(session.user.id, locationId);
+    await deleteLocation(session.user.id, collectionId, locationId);
     return { status: "success" };
   } catch (e) {
     return {

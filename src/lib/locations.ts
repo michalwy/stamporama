@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildLocationPath } from "./location-path";
 import {
   buildLocationCode,
@@ -37,7 +37,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -46,13 +46,12 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveLocationCollection(locationId: string): Promise<string> {
-  const location = await prisma.location.findUnique({
-    where: { id: locationId },
-    select: { collectionId: true },
+async function assertLocationInCollection(collectionId: string, locationId: string): Promise<void> {
+  const location = await collectionDb(collectionId).location.findFirst({
+    where: { id: locationId, collectionId },
+    select: { id: true },
   });
   if (!location) throw new Error("Location not found.");
-  return location.collectionId;
 }
 
 export interface LocationData {
@@ -82,7 +81,7 @@ export async function getLocations(
   collectionId: string
 ): Promise<LocationData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const locations = await prisma.location.findMany({
+  const locations = await collectionDb(collectionId).location.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: {
@@ -133,7 +132,7 @@ export async function getLocationRefUsage(
   locationId: string
 ): Promise<LocationRefUsage> {
   await assertCollectionOwner(ownerId, collectionId);
-  const location = await prisma.location.findUnique({
+  const location = await collectionDb(collectionId).location.findUnique({
     where: { id: locationId },
     select: {
       collectionId: true,
@@ -147,7 +146,7 @@ export async function getLocationRefUsage(
     throw new Error("Location not found or access denied.");
   }
 
-  const grouped = await prisma.item.groupBy({
+  const grouped = await collectionDb(collectionId).item.groupBy({
     by: ["locationRef"],
     where: { collectionId, locationId, NOT: { locationRef: null } },
     _count: { id: true },
@@ -161,7 +160,7 @@ export async function getLocationRefUsage(
     // A stockbook (#2928): the strip being packed is the one **last filed into**, and the next ref
     // is the first strip that holds nothing now — a strip emptied by a sale is free again, so the
     // history that keeps a box's numbers from being reused is not read here.
-    const recent = await prisma.itemLocationMove.findMany({
+    const recent = await collectionDb(collectionId).itemLocationMove.findMany({
       where: { collectionId, toLocationId: locationId, NOT: { toRef: null } },
       orderBy: { movedAt: "desc" },
       take: RECENT_FILINGS_READ,
@@ -177,7 +176,7 @@ export async function getLocationRefUsage(
 
   // Every ref a copy was ever filed under here (#2278), from the location's history (#2277): a
   // card emptied by packing still had its number, and it is not handed out twice.
-  const everWritten = await prisma.itemLocationMove.findMany({
+  const everWritten = await collectionDb(collectionId).itemLocationMove.findMany({
     where: { collectionId, toLocationId: locationId, NOT: { toRef: null } },
     distinct: ["toRef"],
     select: { toRef: true },
@@ -238,7 +237,7 @@ async function resolveLocationCode(
   name: string
 ): Promise<string> {
   const others = (
-    await prisma.location.findMany({
+    await collectionDb(collectionId).location.findMany({
       where: { collectionId },
       select: { id: true, name: true, parentId: true, code: true },
     })
@@ -276,7 +275,7 @@ async function rethrowCodeClash(
   code: string
 ): Promise<never> {
   if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-    const locations = await prisma.location.findMany({
+    const locations = await collectionDb(collectionId).location.findMany({
       where: { collectionId },
       select: { id: true, name: true, parentId: true, code: true },
     });
@@ -313,7 +312,7 @@ async function resolveRefNumbering(
   if (prefixProblem) throw new Error(prefixProblem);
   const refPrefix = input.refPrefix.trim() || null;
   if ("refSchemeId" in input) {
-    const scheme = await prisma.refScheme.findUnique({
+    const scheme = await collectionDb(collectionId).refScheme.findUnique({
       where: { id: input.refSchemeId },
       select: { collectionId: true },
     });
@@ -342,7 +341,7 @@ export async function createLocation(
   await assertCollectionOwner(ownerId, collectionId);
   const numbering = await resolveRefNumbering(collectionId, data.refNumbering ?? null);
   if (data.parentId) {
-    const parent = await prisma.location.findUnique({
+    const parent = await collectionDb(collectionId).location.findUnique({
       where: { id: data.parentId },
       select: { collectionId: true },
     });
@@ -357,7 +356,7 @@ export async function createLocation(
     data.parentId ?? null,
     data.name
   );
-  const created = await prisma.location
+  const created = await collectionDb(collectionId).location
     .create({
       data: {
         collectionId,
@@ -378,6 +377,7 @@ export async function createLocation(
 
 export async function updateLocation(
   ownerId: string,
+  collectionId: string,
   locationId: string,
   data: {
     name: string;
@@ -392,15 +392,15 @@ export async function updateLocation(
     refNumbering?: LocationRefNumberingInput | null;
   }
 ): Promise<void> {
-  const collectionId = await resolveLocationCollection(locationId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertLocationInCollection(collectionId, locationId);
   const numbering =
     data.refNumbering === undefined
       ? {}
       : await resolveRefNumbering(collectionId, data.refNumbering);
 
   if (data.parentId) {
-    const parent = await prisma.location.findUnique({
+    const parent = await collectionDb(collectionId).location.findUnique({
       where: { id: data.parentId },
       select: { collectionId: true },
     });
@@ -416,7 +416,7 @@ export async function updateLocation(
         throw new Error("Cannot set a location as its own ancestor.");
       }
       const current: { parentId: string | null } | null =
-        await prisma.location.findUnique({
+        await collectionDb(collectionId).location.findUnique({
           where: { id: currentId },
           select: { parentId: true },
         });
@@ -428,7 +428,7 @@ export async function updateLocation(
   // Making a location non-assignable while copies are filed there would strand them
   // (only assignable locations are valid targets). Block it — detach the copies first.
   if (data.assignable === false) {
-    const itemCount = await prisma.item.count({ where: { locationId } });
+    const itemCount = await collectionDb(collectionId).item.count({ where: { locationId } });
     if (itemCount > 0) {
       throw new Error(
         "Cannot mark a location non-assignable while copies are stored in it. Move them first."
@@ -437,7 +437,7 @@ export async function updateLocation(
   }
 
   const parentId = data.parentId ?? null;
-  const current = await prisma.location.findUniqueOrThrow({
+  const current = await collectionDb(collectionId).location.findUniqueOrThrow({
     where: { id: locationId },
     select: { code: true },
   });
@@ -449,7 +449,7 @@ export async function updateLocation(
     data.name
   );
 
-  await prisma.location
+  await collectionDb(collectionId).location
     .update({
       where: { id: locationId },
       data: {
@@ -466,12 +466,13 @@ export async function updateLocation(
 
 export async function deleteLocation(
   ownerId: string,
+  collectionId: string,
   locationId: string
 ): Promise<void> {
-  const collectionId = await resolveLocationCollection(locationId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertLocationInCollection(collectionId, locationId);
 
-  const counts = await prisma.location.findUniqueOrThrow({
+  const counts = await collectionDb(collectionId).location.findUniqueOrThrow({
     where: { id: locationId },
     select: { _count: { select: { children: true, items: true } } },
   });
@@ -487,5 +488,5 @@ export async function deleteLocation(
     );
   }
 
-  await prisma.location.delete({ where: { id: locationId } });
+  await collectionDb(collectionId).location.delete({ where: { id: locationId } });
 }

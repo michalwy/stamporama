@@ -4,7 +4,7 @@
 
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { getCollectionBaseCurrency } from "../pricing";
 import { aggregateHoldings, aggregateMarketHoldings, type HoldingsSummary } from "../valuation";
 import {
@@ -86,7 +86,7 @@ export async function getHoldingsValuation(
     },
     buildItemWhere(collectionId, { ...filters, includeDisposed: true }, locationIds)
   );
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where,
     select: HOLDINGS_ROW_SELECT,
   });
@@ -219,7 +219,7 @@ export async function getHoldingsValuationByAreaSubtree(
   areas: { id: string; parentId: string | null }[]
 ): Promise<{ collection: HoldingsSummary; areas: Map<string, HoldingsSummary> }> {
   const filters: ItemListFiltersPaginated = { excludeGone: true, includeDisposed: true };
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: buildItemWhere(collectionId, filters, null),
     select: {
       ...HOLDINGS_ROW_SELECT,
@@ -258,7 +258,7 @@ export async function getHoldingsValuationOutsideAreas(
   areaIds: string[]
 ): Promise<HoldingsSummary> {
   const filters: ItemListFiltersPaginated = { excludeGone: true, includeDisposed: true };
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: buildItemWhere(collectionId, filters, null),
     select: {
       ...HOLDINGS_ROW_SELECT,
@@ -305,7 +305,7 @@ export async function getHoldingsValuationByGroup(
   const rows =
     allIds.length === 0
       ? []
-      : await prisma.item.findMany({
+      : await collectionDb(collectionId).item.findMany({
           where: { id: { in: allIds }, collectionId },
           select: HOLDINGS_ROW_SELECT,
         });
@@ -340,7 +340,7 @@ export async function listItemStructureFacts(
     filters,
     buildItemWhere(collectionId, filters, locationIds)
   );
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where,
     select: {
       ...HOLDINGS_ROW_SELECT,

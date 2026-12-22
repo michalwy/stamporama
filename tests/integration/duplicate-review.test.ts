@@ -114,7 +114,7 @@ describe("duplicate review (#1938)", () => {
     assert.ok(!(await reviewedNames()).includes("For sale"));
 
     // A copy disposed of is no longer held, so the stamp is held once.
-    await disposeItem(f.userId, b.id, { reason: "lost", note: null });
+    await disposeItem(f.userId, f.collectionId, b.id, { reason: "lost", note: null });
     assert.ok(!(await reviewedNames()).includes("Twice"));
   });
 

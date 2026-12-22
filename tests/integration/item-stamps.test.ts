@@ -120,7 +120,7 @@ describe("the stamps a copy carries (#744)", () => {
   it("gives a newly created copy one entry, and a count of one", async () => {
     const itemId = await newCopy(mi200);
 
-    const entries = await listItemStamps(userId, itemId);
+    const entries = await listItemStamps(userId, collectionId, itemId);
     assert.deepEqual(
       entries.map((e) => ({ stampId: e.stampId, quantity: e.quantity, formatId: e.formatId, sortOrder: e.sortOrder })),
       [{ stampId: mi200, quantity: 1, formatId: null, sortOrder: 0 }]
@@ -134,18 +134,18 @@ describe("the stamps a copy carries (#744)", () => {
 
   it("moves the leading entry when an edit re-points the copy", async () => {
     const itemId = await newCopy(mi200);
-    await updateItem(userId, itemId, { stampId: mi201 });
+    await updateItem(userId, collectionId, itemId, { stampId: mi201 });
 
-    const entries = await listItemStamps(userId, itemId);
+    const entries = await listItemStamps(userId, collectionId, itemId);
     assert.deepEqual(entries.map((e) => e.stampId), [mi201]);
     assert.equal((await readCopy(itemId)).stampId, mi201);
   });
 
   it("moves the leading entry when a copy is refined to a variant", async () => {
     const itemId = await newCopy(baseStampId);
-    await resolveItemVariant(userId, itemId, variantStampId, "Perforation checked");
+    await resolveItemVariant(userId, collectionId, itemId, variantStampId, "Perforation checked");
 
-    const entries = await listItemStamps(userId, itemId);
+    const entries = await listItemStamps(userId, collectionId, itemId);
     assert.deepEqual(entries.map((e) => e.stampId), [variantStampId]);
     const copy = await readCopy(itemId);
     assert.equal(copy.stampId, variantStampId);
@@ -159,9 +159,9 @@ describe("the stamps a copy carries (#744)", () => {
   it("records a cover franked with three stamps as one copy of three entries", async () => {
     const itemId = await newCopy(mi200);
     // What the piece physically is — a cover — stays on the copy (ADR-0044 §5).
-    await updateItem(userId, itemId, { formatId: coverId });
+    await updateItem(userId, collectionId, itemId, { formatId: coverId });
 
-    const entries = await setItemStamps(userId, itemId, [
+    const entries = await setItemStamps(userId, collectionId, itemId, [
       { stampId: mi200 },
       { stampId: mi201 },
       { stampId: mi205 },
@@ -181,9 +181,9 @@ describe("the stamps a copy carries (#744)", () => {
 
   it("keeps the order the collector gave, pointer included", async () => {
     const itemId = await newCopy(mi200);
-    await setItemStamps(userId, itemId, [{ stampId: mi205 }, { stampId: mi200 }]);
+    await setItemStamps(userId, collectionId, itemId, [{ stampId: mi205 }, { stampId: mi200 }]);
 
-    assert.deepEqual((await listItemStamps(userId, itemId)).map((e) => e.stampId), [mi205, mi200]);
+    assert.deepEqual((await listItemStamps(userId, collectionId, itemId)).map((e) => e.stampId), [mi205, mi200]);
     assert.equal((await readCopy(itemId)).stampId, mi205);
   });
 
@@ -191,7 +191,7 @@ describe("the stamps a copy carries (#744)", () => {
     const itemId = await newCopy(mi200);
     // A block of four *on* the cover is one component of quantity 1 with the block format, never
     // four (ADR-0044 §4); the same stamp twice loose is one entry of quantity 2.
-    await setItemStamps(userId, itemId, [
+    await setItemStamps(userId, collectionId, itemId, [
       { stampId: mi200, formatId: blockOfFourId },
       { stampId: mi201, quantity: 2 },
     ]);
@@ -199,7 +199,7 @@ describe("the stamps a copy carries (#744)", () => {
     const copy = await readCopy(itemId);
     assert.equal(copy.stampCount, 3);
     assert.deepEqual(
-      (await listItemStamps(userId, itemId)).map((e) => [e.quantity, e.formatId]),
+      (await listItemStamps(userId, collectionId, itemId)).map((e) => [e.quantity, e.formatId]),
       [
         [1, blockOfFourId],
         [2, null],
@@ -209,7 +209,7 @@ describe("the stamps a copy carries (#744)", () => {
 
   it("holds the same stamp twice when the two components differ in format", async () => {
     const itemId = await newCopy(mi200);
-    const entries = await setItemStamps(userId, itemId, [
+    const entries = await setItemStamps(userId, collectionId, itemId, [
       { stampId: mi200 },
       { stampId: mi200, formatId: blockOfFourId },
     ]);
@@ -225,16 +225,16 @@ describe("the stamps a copy carries (#744)", () => {
     const itemId = await newCopy(mi200);
     assert.equal((await readCopy(itemId)).stampCount, 1);
 
-    await addItemStamp(userId, itemId, { stampId: mi201, quantity: 2 });
+    await addItemStamp(userId, collectionId, itemId, { stampId: mi201, quantity: 2 });
     let copy = await readCopy(itemId);
     assert.equal(copy.stampCount, 3, "one plus two");
     assert.equal(copy.stampId, mi200, "appending does not move the pointer");
 
-    const entries = await listItemStamps(userId, itemId);
+    const entries = await listItemStamps(userId, collectionId, itemId);
     const added = entries.find((e) => e.stampId === mi201)!;
     // Back to a loose stamp, which needs the condition the piece had none of (#2383).
-    await assert.rejects(() => removeItemStamp(userId, itemId, added.id), /condition/);
-    const remaining = await removeItemStamp(userId, itemId, added.id, conditionId);
+    await assert.rejects(() => removeItemStamp(userId, collectionId, itemId, added.id), /condition/);
+    const remaining = await removeItemStamp(userId, collectionId, itemId, added.id, conditionId);
 
     assert.deepEqual(remaining.map((e) => e.stampId), [mi200]);
     copy = await readCopy(itemId);
@@ -244,24 +244,24 @@ describe("the stamps a copy carries (#744)", () => {
 
   it("re-numbers the positions when an entry in the middle is removed", async () => {
     const itemId = await newCopy(mi200);
-    await setItemStamps(userId, itemId, [
+    await setItemStamps(userId, collectionId, itemId, [
       { stampId: mi200 },
       { stampId: mi201 },
       { stampId: mi205 },
     ]);
-    const middle = (await listItemStamps(userId, itemId)).find((e) => e.stampId === mi201)!;
+    const middle = (await listItemStamps(userId, collectionId, itemId)).find((e) => e.stampId === mi201)!;
 
-    const remaining = await removeItemStamp(userId, itemId, middle.id);
+    const remaining = await removeItemStamp(userId, collectionId, itemId, middle.id);
     assert.deepEqual(remaining.map((e) => e.sortOrder), [0, 1], "no gap is left behind");
     assert.deepEqual(remaining.map((e) => e.stampId), [mi200, mi205]);
   });
 
   it("moves the pointer when the leading entry is the one removed", async () => {
     const itemId = await newCopy(mi200);
-    await setItemStamps(userId, itemId, [{ stampId: mi200 }, { stampId: mi201 }]);
-    const leading = (await listItemStamps(userId, itemId))[0];
+    await setItemStamps(userId, collectionId, itemId, [{ stampId: mi200 }, { stampId: mi201 }]);
+    const leading = (await listItemStamps(userId, collectionId, itemId))[0];
 
-    await removeItemStamp(userId, itemId, leading.id, conditionId);
+    await removeItemStamp(userId, collectionId, itemId, leading.id, conditionId);
     const copy = await readCopy(itemId);
     assert.equal(copy.stampId, mi201);
     assert.equal(copy.stampCount, 1);
@@ -269,17 +269,17 @@ describe("the stamps a copy carries (#744)", () => {
 
   it("refuses to take the last stamp off a copy", async () => {
     const itemId = await newCopy(mi200);
-    const [only] = await listItemStamps(userId, itemId);
+    const [only] = await listItemStamps(userId, collectionId, itemId);
     await assert.rejects(
-      () => removeItemStamp(userId, itemId, only.id),
+      () => removeItemStamp(userId, collectionId, itemId, only.id),
       /at least one stamp/
     );
-    assert.equal((await listItemStamps(userId, itemId)).length, 1);
+    assert.equal((await listItemStamps(userId, collectionId, itemId)).length, 1);
   });
 
   it("refuses an empty list", async () => {
     const itemId = await newCopy(mi200);
-    await assert.rejects(() => setItemStamps(userId, itemId, []), /at least one stamp/);
+    await assert.rejects(() => setItemStamps(userId, collectionId, itemId, []), /at least one stamp/);
     assert.equal((await readCopy(itemId)).stampCount, 1);
   });
 
@@ -290,7 +290,7 @@ describe("the stamps a copy carries (#744)", () => {
   it("refuses the same stamp twice in the same format — in the module and in the index", async () => {
     const itemId = await newCopy(mi200);
     await assert.rejects(
-      () => setItemStamps(userId, itemId, [{ stampId: mi200 }, { stampId: mi200 }]),
+      () => setItemStamps(userId, collectionId, itemId, [{ stampId: mi200 }, { stampId: mi200 }]),
       /already on this copy/
     );
 
@@ -298,7 +298,7 @@ describe("the stamps a copy carries (#744)", () => {
     // check above, so `item_stamp_unique` has to be the thing that actually cannot be got past. It
     // needs `NULLS NOT DISTINCT` to see two null formats as the same value, which is exactly what a
     // plain unique index would not do.
-    const [existing] = await listItemStamps(userId, itemId);
+    const [existing] = await listItemStamps(userId, collectionId, itemId);
     await assert.rejects(
       () =>
         prisma.itemStamp.create({
@@ -311,11 +311,11 @@ describe("the stamps a copy carries (#744)", () => {
   it("refuses a quantity below one, and a fractional one", async () => {
     const itemId = await newCopy(mi200);
     await assert.rejects(
-      () => setItemStamps(userId, itemId, [{ stampId: mi200, quantity: 0 }]),
+      () => setItemStamps(userId, collectionId, itemId, [{ stampId: mi200, quantity: 0 }]),
       /at least 1/
     );
     await assert.rejects(
-      () => setItemStamps(userId, itemId, [{ stampId: mi200, quantity: 1.5 }]),
+      () => setItemStamps(userId, collectionId, itemId, [{ stampId: mi200, quantity: 1.5 }]),
       /at least 1/
     );
   });
@@ -323,7 +323,7 @@ describe("the stamps a copy carries (#744)", () => {
   it("refuses a stamp from another collection", async () => {
     const itemId = await newCopy(mi200);
     await assert.rejects(
-      () => setItemStamps(userId, itemId, [{ stampId: mi200 }, { stampId: foreignStampId }]),
+      () => setItemStamps(userId, collectionId, itemId, [{ stampId: mi200 }, { stampId: foreignStampId }]),
       /not found in this collection/
     );
     assert.equal((await readCopy(itemId)).stampCount, 1, "nothing was written");
@@ -332,7 +332,7 @@ describe("the stamps a copy carries (#744)", () => {
   it("refuses a caller who does not own the collection", async () => {
     const itemId = await newCopy(mi200);
     await assert.rejects(
-      () => setItemStamps("someone-else", itemId, [{ stampId: mi201 }]),
+      () => setItemStamps("someone-else", collectionId, itemId, [{ stampId: mi201 }]),
       /access denied/
     );
   });
@@ -357,18 +357,18 @@ describe("the stamps a copy carries (#744)", () => {
   it("refuses to delete a stamp another piece carries", async () => {
     const stampId = (await prisma.stamp.create({ data: { collectionId, name: "Mi 901" } })).id;
     const carrierId = await newCopy(mi200);
-    await setItemStamps(userId, carrierId, [{ stampId: mi200 }, { stampId }]);
+    await setItemStamps(userId, collectionId, carrierId, [{ stampId: mi200 }, { stampId }]);
 
     await assert.rejects(() => deleteStamp(userId, collectionId, stampId), /one of the stamps on copy/);
 
     // The refusal rolls the whole transaction back: the stamp is still there, and so is the cover.
     assert.equal(await prisma.stamp.count({ where: { id: stampId } }), 1);
-    assert.equal((await listItemStamps(userId, carrierId)).length, 2);
+    assert.equal((await listItemStamps(userId, collectionId, carrierId)).length, 2);
   });
 
   it("takes a carrier's entries with it when the copy itself is deleted", async () => {
     const itemId = await newCopy(mi200);
-    await setItemStamps(userId, itemId, [{ stampId: mi200 }, { stampId: mi201 }]);
+    await setItemStamps(userId, collectionId, itemId, [{ stampId: mi200 }, { stampId: mi201 }]);
 
     await prisma.item.delete({ where: { id: itemId } });
     assert.equal(await prisma.itemStamp.count({ where: { itemId } }), 0);
@@ -396,7 +396,7 @@ describe("the stamps a copy carries (#744)", () => {
       stampId: one.id,
       conditionId: grade.id,
     });
-    await setItemStamps(userId, copy.id, [{ stampId: one.id }, { stampId: two.id }]);
+    await setItemStamps(userId, doomed.id, copy.id, [{ stampId: one.id }, { stampId: two.id }]);
 
     await prisma.collection.delete({ where: { id: doomed.id } });
     assert.equal(await prisma.itemStamp.count({ where: { itemId: copy.id } }), 0);

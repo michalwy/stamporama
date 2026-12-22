@@ -172,13 +172,13 @@ describe("getItem / listItems", () => {
 
   it("getItem returns a single copy", async () => {
     const [first] = await listItems(f.userId, f.collectionId);
-    const item = await getItem(f.userId, first.id);
+    const item = await getItem(f.userId, f.collectionId, first.id);
     assert.equal(item.id, first.id);
   });
 
   it("getItem rejects a foreign owner", async () => {
     const [first] = await listItems(f.userId, f.collectionId);
-    await assert.rejects(() => getItem("wrong-user", first.id), /access denied/i);
+    await assert.rejects(() => getItem("wrong-user", f.collectionId, first.id), /access denied/i);
   });
 });
 
@@ -194,14 +194,14 @@ describe("updateItem", () => {
       stampId: f.baseStamp.id,
       conditionId: f.condition.id,
     });
-    const { item: updated } = await updateItem(f.userId, item.id, {
+    const { item: updated } = await updateItem(f.userId, f.collectionId, item.id, {
       forSale: true,
       notes: "updated note",
     });
     assert.equal(updated.forSale, true);
     assert.equal(updated.notes, "updated note");
     assert.equal(updated.stampId, f.baseStamp.id);
-    const history = await getItemVariantHistory(f.userId, item.id);
+    const history = await getItemVariantHistory(f.userId, f.collectionId, item.id);
     assert.equal(history.length, 0);
   });
 
@@ -210,12 +210,12 @@ describe("updateItem", () => {
       stampId: f.baseStamp.id,
       conditionId: f.condition.id,
     });
-    const { item: updated } = await updateItem(f.userId, item.id, {
+    const { item: updated } = await updateItem(f.userId, f.collectionId, item.id, {
       stampId: f.variant.id,
       variantChangeNote: "identified as 2a",
     });
     assert.equal(updated.stampId, f.variant.id);
-    const history = await getItemVariantHistory(f.userId, item.id);
+    const history = await getItemVariantHistory(f.userId, f.collectionId, item.id);
     assert.equal(history.length, 1);
     assert.equal(history[0].fromStampId, f.baseStamp.id);
     assert.equal(history[0].toStampId, f.variant.id);
@@ -227,8 +227,8 @@ describe("updateItem", () => {
       stampId: f.variant.id,
       conditionId: f.condition.id,
     });
-    await updateItem(f.userId, item.id, { stampId: f.variant.id, forTrade: true });
-    const history = await getItemVariantHistory(f.userId, item.id);
+    await updateItem(f.userId, f.collectionId, item.id, { stampId: f.variant.id, forTrade: true });
+    const history = await getItemVariantHistory(f.userId, f.collectionId, item.id);
     assert.equal(history.length, 0);
   });
 
@@ -239,7 +239,7 @@ describe("updateItem", () => {
     });
     const other = await seedFixtures(`updforeign-${Date.now()}`);
     await assert.rejects(
-      () => updateItem(f.userId, item.id, { stampId: other.baseStamp.id }),
+      () => updateItem(f.userId, f.collectionId, item.id, { stampId: other.baseStamp.id }),
       /stamp not found in this collection/i
     );
     await cleanup(other.userId);
@@ -251,7 +251,7 @@ describe("updateItem", () => {
       conditionId: f.condition.id,
     });
     await assert.rejects(
-      () => updateItem("wrong-user", item.id, { forSale: true }),
+      () => updateItem("wrong-user", f.collectionId, item.id, { forSale: true }),
       /access denied/i
     );
   });
@@ -271,12 +271,13 @@ describe("resolveItemVariant", () => {
     });
     const resolved = await resolveItemVariant(
       f.userId,
+      f.collectionId,
       item.id,
       f.variant.id,
       "watermark confirmed"
     );
     assert.equal(resolved.stampId, f.variant.id);
-    const history = await getItemVariantHistory(f.userId, item.id);
+    const history = await getItemVariantHistory(f.userId, f.collectionId, item.id);
     assert.equal(history.length, 1);
     assert.equal(history[0].fromStampId, f.baseStamp.id);
     assert.equal(history[0].toStampId, f.variant.id);
@@ -293,7 +294,7 @@ describe("resolveItemVariant", () => {
       stampId: f.baseStamp.id,
       conditionId: f.condition.id,
     });
-    const resolved = await resolveItemVariant(f.userId, item.id, subVariant.id);
+    const resolved = await resolveItemVariant(f.userId, f.collectionId, item.id, subVariant.id);
     assert.equal(resolved.stampId, subVariant.id);
   });
 
@@ -303,7 +304,7 @@ describe("resolveItemVariant", () => {
       conditionId: f.condition.id,
     });
     await assert.rejects(
-      () => resolveItemVariant(f.userId, item.id, f.baseStamp.id),
+      () => resolveItemVariant(f.userId, f.collectionId, item.id, f.baseStamp.id),
       /different from the current stamp/i
     );
   });
@@ -317,10 +318,10 @@ describe("resolveItemVariant", () => {
       conditionId: f.condition.id,
     });
     await assert.rejects(
-      () => resolveItemVariant(f.userId, item.id, sibling.id),
+      () => resolveItemVariant(f.userId, f.collectionId, item.id, sibling.id),
       /variant of its current stamp/i
     );
-    const history = await getItemVariantHistory(f.userId, item.id);
+    const history = await getItemVariantHistory(f.userId, f.collectionId, item.id);
     assert.equal(history.length, 0);
   });
 
@@ -331,7 +332,7 @@ describe("resolveItemVariant", () => {
     });
     const other = await seedFixtures(`resolveforeign-${Date.now()}`);
     await assert.rejects(
-      () => resolveItemVariant(f.userId, item.id, other.variant.id),
+      () => resolveItemVariant(f.userId, f.collectionId, item.id, other.variant.id),
       /stamp not found in this collection/i
     );
     await cleanup(other.userId);
@@ -343,7 +344,7 @@ describe("resolveItemVariant", () => {
       conditionId: f.condition.id,
     });
     await assert.rejects(
-      () => resolveItemVariant("wrong-user", item.id, f.variant.id),
+      () => resolveItemVariant("wrong-user", f.collectionId, item.id, f.variant.id),
       /access denied/i
     );
   });
@@ -361,8 +362,8 @@ describe("deleteItem", () => {
       stampId: f.baseStamp.id,
       conditionId: f.condition.id,
     });
-    await updateItem(f.userId, item.id, { stampId: f.variant.id });
-    await deleteItem(f.userId, item.id);
+    await updateItem(f.userId, f.collectionId, item.id, { stampId: f.variant.id });
+    await deleteItem(f.userId, f.collectionId, item.id);
     const found = await prisma.item.findUnique({ where: { id: item.id } });
     assert.equal(found, null);
     const history = await prisma.itemVariantHistory.findMany({ where: { itemId: item.id } });
@@ -374,6 +375,6 @@ describe("deleteItem", () => {
       stampId: f.baseStamp.id,
       conditionId: f.condition.id,
     });
-    await assert.rejects(() => deleteItem("wrong-user", item.id), /access denied/i);
+    await assert.rejects(() => deleteItem("wrong-user", f.collectionId, item.id), /access denied/i);
   });
 });

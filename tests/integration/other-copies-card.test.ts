@@ -88,7 +88,7 @@ describe("the copy page's other copies of its stamp's family (#2090, #2282)", ()
     disposedId = await copy("delivered");
     await prisma.item.update({ where: { id: disposedId }, data: { disposedAt: new Date() } });
     const carrierId = await copy("delivered");
-    await setItemStamps(userId, carrierId, [{ stampId: mi10 }, { stampId: mi11 }]);
+    await setItemStamps(userId, collectionId, carrierId, [{ stampId: mi10 }, { stampId: mi11 }]);
     variantCopyId = await copy("delivered", variantId);
     await copy("delivered", errorId);
   });

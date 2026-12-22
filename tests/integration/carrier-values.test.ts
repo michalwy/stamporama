@@ -89,7 +89,7 @@ describe("a piece valued by its method (#2359)", () => {
   }
 
   async function valueOf(itemId: string) {
-    return (await getItemListItem(userId, itemId)).value;
+    return (await getItemListItem(userId, collectionId, itemId)).value;
   }
 
   before(async () => {
@@ -168,7 +168,7 @@ describe("a piece valued by its method (#2359)", () => {
 
     carrierId = (await createItem(userId, collectionId, { stampId: mi200, conditionId: mnhId })).id;
     await prisma.item.update({ where: { id: carrierId }, data: { formatId: coverId } });
-    await setItemStamps(userId, carrierId, [
+    await setItemStamps(userId, collectionId, carrierId, [
       { stampId: mi200, quantity: 2 },
       { stampId: mi200, formatId: blk4Id },
       { stampId: mi201 },
@@ -235,7 +235,7 @@ describe("a piece valued by its method (#2359)", () => {
     assert.equal(v.piece?.partial, true);
     assert.deepEqual(v.piece?.missing.map((m) => [m.stampId, m.price]), [[mi201, "used"]]);
 
-    const read = await getCarrierValuation(userId, carrierId);
+    const read = await getCarrierValuation(userId, collectionId, carrierId);
     assert.equal(read.multiStamp, true);
     assert.equal(read.value?.amount, "79.00");
     // How it was reached (#2353): each stamp's used price as a term, the missing one with no unit,
@@ -331,7 +331,7 @@ describe("a piece valued by its method (#2359)", () => {
   it("values a philatelic cover at the sum of used, in the Valuation window and in identification (#2397)", async () => {
     await setPieceValuation(userId, carrierId, { franking: "philatelic_posted" });
     try {
-      const window = await getCarrierValuation(userId, carrierId);
+      const window = await getCarrierValuation(userId, collectionId, carrierId);
       assert.equal(window.value?.amount, "79.00");
       assert.deepEqual(window.value?.piece?.floor, { amount: 79, ruleAmount: 11.5, applied: true });
       // Mi 200 (10) and Mi 205 (4) on a philatelic cover: 11.50 by the rule, 14 soaked off.
@@ -400,12 +400,12 @@ describe("a piece valued by its method (#2359)", () => {
   });
 
   it("values a modifier typed and not saved, in the Valuation window and in identification (#2398)", async () => {
-    const own = await getCarrierValuation(userId, carrierId);
+    const own = await getCarrierValuation(userId, collectionId, carrierId);
     assert.equal(own.value?.valueModifier, null);
     assert.equal(own.value?.faultReduction, null);
     const base = Number(own.value?.amount);
 
-    const window = await getCarrierValuation(userId, carrierId, [], {
+    const window = await getCarrierValuation(userId, collectionId, carrierId, [], {
       percent: 100,
       amount: null,
       note: "Stempel Danzig",
@@ -463,7 +463,7 @@ describe("a piece valued by its method (#2359)", () => {
     });
     assert.equal(preview?.amount, "45.00");
     assert.equal(preview?.piece?.partial, false);
-    const window = await getCarrierValuation(userId, carrierId, [
+    const window = await getCarrierValuation(userId, collectionId, carrierId, [
       { stampId: mi201, price: "cover_mif", conditionId: mifId, amount: "50" },
       { stampId: mi205, price: "cover_mif", conditionId: mifId, amount: "not a price" },
     ]);
@@ -597,17 +597,17 @@ describe("a piece valued by its method (#2359)", () => {
 
   it("values one stamp once on a cover at its EF price, and gives it no condition", async () => {
     const single = await createItem(userId, collectionId, { stampId: mi210, conditionId: mnhId });
-    await updateItem(userId, single.id, { formatId: coverId });
+    await updateItem(userId, collectionId, single.id, { formatId: coverId });
     const v = await valueOf(single.id);
     assert.equal(v.amount, "25.00");
     assert.equal(v.piece?.usage, "ef");
-    const row = await getItemListItem(userId, single.id);
+    const row = await getItemListItem(userId, collectionId, single.id);
     assert.equal(row.multiStamp, false);
 
     // Shown as any piece (#2382): its Valuation window lists the one stamp and the computed value,
     // identification previews it from the stamp alone, and a typed EF price is read in the condition
     // the method maps — never the copy's own.
-    const window = await getCarrierValuation(userId, single.id);
+    const window = await getCarrierValuation(userId, collectionId, single.id);
     assert.equal(window.multiStamp, true);
     assert.equal(window.value?.amount, "25.00");
     assert.deepEqual(window.components.map((c) => c.stampId), [mi210]);

@@ -314,7 +314,9 @@ export async function identifyTilesAsNewCopies(
   }
   // The stamps the pieces might be (#1651), through the copy's own write, once each copy exists.
   if (input.candidateStampIds && input.candidateStampIds.length > 1) {
-    for (const copy of copies) await setCopyStamp(ownerId, copy.itemId, input.candidateStampIds);
+    for (const copy of copies) {
+      await setCopyStamp(ownerId, tiles[0].collectionId, copy.itemId, input.candidateStampIds);
+    }
   }
   // The piece's franking (#2359) and own method (#2369), as the step answered them beside the
   // stamps on it, and the value modifier (#2398) — on every copy of the pass.
@@ -653,7 +655,7 @@ export async function identifyTilesAsChecklistStamps(
     });
     // The stamps the piece might be (#1651, #3217), through the copy's own write, once the copy
     // exists and before its pictures arrive — the order the condition step's write keeps.
-    if (candidateStampIds) await setCopyStamp(ownerId, copy.itemId, candidateStampIds);
+    if (candidateStampIds) await setCopyStamp(ownerId, collectionId, copy.itemId, candidateStampIds);
     // A run's faults are the tile's own and nothing else (#1558): there is no shared answer for them.
     await giveNewCopiesFaults(collectionId, [
       { itemId: copy.itemId, entries: input.tiles[i].faults ?? [] },
@@ -917,7 +919,7 @@ export async function reidentifyTileCopy(
   // opens on **what the copy is now**, so a blank is the collector clearing an answer rather than
   // declining to give one. Absent instead of null would make *remove the certificate* impossible
   // from the one surface that shows it.
-  const { item } = await updateItem(ownerId, tile.itemId, {
+  const { item } = await updateItem(ownerId, tile.collectionId, tile.itemId, {
     stampId: input.stampId,
     conditionId: input.conditionId || null,
     certificateStatusId: input.certificateStatusId ?? null,

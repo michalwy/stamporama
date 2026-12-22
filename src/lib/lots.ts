@@ -953,6 +953,7 @@ async function planAttachableCopies(
   // A lot always belongs to a purchase, so *on a purchase* is *on a lot*.
   const onPurchase = attachOnPurchase(query.purchase ?? []);
   const keys = await readItemListKeys(
+    collectionId,
     onPurchase === null ? where : { AND: [where, { lotId: onPurchase ? { not: null } : null }] }
   );
   const sortBy = query.sortBy ?? "catalogue";
