@@ -132,11 +132,12 @@ export async function deleteAllegroCategoryLessonAction(
 
 /** Forget one remembered parameter answer. The next listing in that category asks for it again. */
 export async function deleteAllegroCategoryParameterMemoryAction(
+  collectionId: string,
   memoryId: string
 ): Promise<AllegroCategoryActionState> {
   const session = await getSession();
   try {
-    await deleteAllegroCategoryParameterMemory(session.user.id, memoryId);
+    await deleteAllegroCategoryParameterMemory(session.user.id, collectionId, memoryId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "That remembered value could not be deleted.");

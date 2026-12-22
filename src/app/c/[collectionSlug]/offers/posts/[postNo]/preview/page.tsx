@@ -28,7 +28,7 @@ async function readPage(params: PageProps["params"]) {
   if (!collection) return null;
   const postId = await findFacebookPostId(session.user.id, collection.id, postNo);
   if (!postId) return null;
-  const preview = await readFacebookPostPreview(session.user.id, postId, collection.id);
+  const preview = await readFacebookPostPreview(session.user.id, collection.id, postId);
   if (!preview) return null;
   return { signedOut: false as const, collectionSlug, collectionId: collection.id, preview };
 }

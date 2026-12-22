@@ -103,7 +103,7 @@ export function ColnectCatalogsPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateColnectMappingAction(current.id, fd)
+                  ? updateColnectMappingAction(collectionId, current.id, fd)
                   : createColnectMappingAction(collectionId, fd)
               }
               onSaved={() => {
@@ -121,7 +121,7 @@ export function ColnectCatalogsPanel({
                           <strong>{current.vendorName}</strong>? This cannot be undone.
                         </>
                       ),
-                      run: () => deleteColnectMappingAction(current.id),
+                      run: () => deleteColnectMappingAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         router.refresh();

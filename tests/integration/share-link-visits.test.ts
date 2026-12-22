@@ -128,7 +128,7 @@ describe("a share link's visit history (#2557)", () => {
 
   it("records every opening of a post preview link — two devices and a reload are three visits, newest first", async () => {
     const postId = await readyPost();
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
     const t0 = Date.now();
     assert.equal(await recordShareLinkVisit("post_preview", token, buyer("203.0.113.7", PHONE), new Date(t0)), true);
     await recordShareLinkVisit("post_preview", token, buyer("198.51.100.20", LAPTOP), new Date(t0 + 60_000));
@@ -155,7 +155,7 @@ describe("a share link's visit history (#2557)", () => {
 
   it("marks the collector's own opening as theirs and keeps it out of the dialog's count", async () => {
     const postId = await readyPost();
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
     await recordShareLinkVisit("post_preview", token, { ipAddress: "10.0.0.1", userAgent: LAPTOP, userId });
     // Somebody else signed in to this app is still a buyer here.
     await recordShareLinkVisit("post_preview", token, { ipAddress: "10.0.0.2", userAgent: PHONE, userId: otherUserId });
@@ -169,9 +169,9 @@ describe("a share link's visit history (#2557)", () => {
 
   it("keeps the old link's visits under *replaced* after a new link, and records an opening of the old address", async () => {
     const postId = await readyPost();
-    const first = await createFacebookPostPreviewToken(userId, postId);
+    const first = await createFacebookPostPreviewToken(userId, collectionId, postId);
     await recordShareLinkVisit("post_preview", first.token, buyer("203.0.113.1", PHONE));
-    const second = await createFacebookPostPreviewToken(userId, postId);
+    const second = await createFacebookPostPreviewToken(userId, collectionId, postId);
     assert.equal(await verifyFacebookPostPreviewToken(first.token, { touch: false }), null, "the old address is dead");
     // The buyer still holding the old address opens it: they see a notice, and the visit is recorded.
     assert.equal(await recordShareLinkVisit("post_preview", first.token, buyer("203.0.113.1", PHONE)), true);
@@ -191,9 +191,9 @@ describe("a share link's visit history (#2557)", () => {
 
   it("keeps a withdrawn link's visits under *withdrawn*, and records an opening of it", async () => {
     const postId = await readyPost();
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
     await recordShareLinkVisit("post_preview", token, buyer("203.0.113.3", PHONE));
-    await revokeFacebookPostPreviewToken(userId, postId);
+    await revokeFacebookPostPreviewToken(userId, collectionId, postId);
     assert.equal(await recordShareLinkVisit("post_preview", token, buyer("203.0.113.3", PHONE)), true);
 
     const read = await history("post_preview", postId);
@@ -205,7 +205,7 @@ describe("a share link's visit history (#2557)", () => {
 
   it("records nothing for an address no link of that kind ever had", async () => {
     const postId = await readyPost();
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
     assert.equal(await recordShareLinkVisit("post_preview", "stmpf_invented", buyer("1.1.1.1", PHONE)), false);
     assert.equal(await recordShareLinkVisit("sale", token, buyer("1.1.1.1", PHONE)), false, "another kind's page");
     assert.equal(currentShareLink(await history("post_preview", postId))!.visits.length, 0);
@@ -316,7 +316,7 @@ describe("a share link's visit history (#2557)", () => {
 
   it("is read only by the collection's owner, and only for its own links", async () => {
     const postId = await readyPost();
-    await createFacebookPostPreviewToken(userId, postId);
+    await createFacebookPostPreviewToken(userId, collectionId, postId);
     await assert.rejects(() => readShareLinkHistory(otherUserId, collectionId, "post_preview", postId));
     assert.deepEqual(await readShareLinkHistory(otherUserId, otherCollectionId, "post_preview", postId), { links: [] });
   });
@@ -326,10 +326,10 @@ describe("a share link's visit history (#2557)", () => {
     const now = new Date();
     const old = new Date(now.getTime() - 91 * 24 * 60 * 60 * 1000);
     const recent = new Date(now.getTime() - 89 * 24 * 60 * 60 * 1000);
-    const first = await createFacebookPostPreviewToken(userId, postId);
+    const first = await createFacebookPostPreviewToken(userId, collectionId, postId);
     await recordShareLinkVisit("post_preview", first.token, buyer("192.0.2.4", PHONE), old);
     await recordShareLinkVisit("post_preview", first.token, buyer("192.0.2.5", PHONE), recent);
-    const second = await createFacebookPostPreviewToken(userId, postId);
+    const second = await createFacebookPostPreviewToken(userId, collectionId, postId);
     await recordShareLinkVisit("post_preview", second.token, buyer("192.0.2.6", PHONE), old);
     // The first link ended long ago.
     await prisma.shareLink.updateMany({ where: { subjectId: postId, endReason: "replaced" }, data: { endedAt: old } });

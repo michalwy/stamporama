@@ -107,7 +107,7 @@ export async function updateOffer(
   );
   // A lot of a post whose group keeps one type per post (#1671) changes type only by leaving it.
   if (postId && facebook.facebookGroupId && pricing.listingType !== ref.listingType) {
-    const refusal = await posts.lotTypeRefusal(postId, offerId, pricing.listingType);
+    const refusal = await posts.lotTypeRefusal(collectionId, postId, offerId, pricing.listingType);
     if (refusal) throw new OfferActionBlockedError("facebook-group", refusal);
   }
   // The invariants the transition guard enforces (#336, #449): a ready or active offer always has a
@@ -207,7 +207,7 @@ export async function updateOffer(
   // it left with one (#1861).
   if (postId && !facebook.facebookGroupId) {
     await posts.pruneLotPhotos(collectionId);
-    await posts.syncLotPhotos(postId);
+    await posts.syncLotPhotos(collectionId, postId);
   }
   // Moved onto Facebook, it is a Facebook offer, so it is in a post (#2116) — one of its own.
   if (!postId && facebook.facebookGroupId) await placeInOneLotFacebookPost(collectionId, offerId);

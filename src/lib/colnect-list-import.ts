@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COLNECT_CONDITIONS } from "./colnect-conditions";
 import {
   matchColnectItems,
@@ -242,7 +242,7 @@ export async function previewColnectListImport(
   if (!read.ok) throw new Error(read.message);
   const { file } = read;
 
-  const section = await prisma.tradeSection.findUnique({
+  const section = await collectionDb(collectionId).tradeSection.findUnique({
     where: { id: sectionId },
     select: { defaultConditionId: true },
   });
@@ -510,7 +510,7 @@ async function stampsByColnectId(
   if (ids.length === 0) return { byColnectId: new Map(), numbers: new Map() };
 
   const [stamps, areas, issuePrefixes] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { collectionId, colnectId: { in: ids } },
       select: {
         id: true,
@@ -562,7 +562,7 @@ async function stampsByColnectId(
  * comes back as one rather than as whichever row the database happened to return first.
  */
 async function conditionsByColnectGrade(collectionId: string): Promise<Map<string, string[]>> {
-  const rows = await prisma.colnectConditionMapping.findMany({
+  const rows = await collectionDb(collectionId).colnectConditionMapping.findMany({
     where: { collectionId },
     select: { stampConditionId: true, colnectValue: true },
   });
@@ -583,7 +583,7 @@ async function photosByStamp(
 ): Promise<Map<string, PhotoSummary[]>> {
   const ids = [...new Set(stampIds)];
   if (ids.length === 0) return new Map();
-  const rows = await prisma.photo.findMany({
+  const rows = await collectionDb(collectionId).photo.findMany({
     where: { stampId: { in: ids }, stamp: { collectionId } },
     select: { id: true, stampId: true, role: true, title: true, sortOrder: true },
   });
@@ -608,7 +608,7 @@ async function photosByStamp(
 }
 
 async function conditionNamesOf(collectionId: string): Promise<Map<string, string>> {
-  const rows = await prisma.stampCondition.findMany({
+  const rows = await collectionDb(collectionId).stampCondition.findMany({
     where: { collectionId },
     select: { id: true, name: true },
   });

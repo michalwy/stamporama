@@ -89,6 +89,7 @@ export async function readSaleBuyerMessage(
   const { template, source } =
     sale.platform.platformModule === FACEBOOK_PLATFORM_MODULE
       ? await (await groupPosts()).readBuyerMessageTemplate(
+          collectionId,
           sale.platform.id,
           sale.lines.map((l) => l.offer?.facebookGroupId ?? null)
         )

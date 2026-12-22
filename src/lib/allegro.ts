@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getModulePlatform } from "./module-platform";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 
@@ -11,7 +11,7 @@ import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 // does is `auctions.ts`'s.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });

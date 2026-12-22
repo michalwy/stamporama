@@ -17,8 +17,10 @@ export const DELCAMPE_SERVER_MODULE: ServerPlatformModule = {
   module: DELCAMPE_PLATFORM_MODULE,
   offerListing: {
     // Delcampe's match asks no one outside, so it needs no owner to ask as.
-    backfillCategory: (_ownerId, offerId) => backfillDelcampeCategory(offerId),
+    backfillCategory: (_ownerId, collectionId, offerId) => backfillDelcampeCategory(collectionId, offerId),
     learnCategoryFromReadyOffer: learnDelcampeCategoryFromReadyOffer,
-    readConfig: async (ownerId, offerId) => ({ delcampe: await getDelcampeOfferListingConfig(ownerId, offerId) }),
+    readConfig: async (ownerId, collectionId, offerId) => ({
+      delcampe: await getDelcampeOfferListingConfig(ownerId, collectionId, offerId),
+    }),
   },
 };

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { zip, type ZipEntry } from "./zip";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { readOfferUploadSet } from "./offer-photo-generation";
@@ -115,7 +115,7 @@ export async function buildDelcampeUploadBundle(
   collectionId: string,
   offerIds: readonly string[]
 ): Promise<DelcampeExportResult> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -128,7 +128,7 @@ export async function buildDelcampeUploadBundle(
     );
   }
 
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId },
     select: OFFER_SELECT,
   });
@@ -161,7 +161,7 @@ export async function buildDelcampeUploadBundle(
   const assembled = await Promise.all(
     offers.map(async (offer) => {
       const [profile, uploadSet] = await Promise.all([
-        resolveDelcampeListingProfileForOffer(offer.id),
+        resolveDelcampeListingProfileForOffer(collectionId, offer.id),
         readOfferUploadSet(ownerId, collectionId, offer.id),
       ]);
       return { offer, profile, uploadSet };

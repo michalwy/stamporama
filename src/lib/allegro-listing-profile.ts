@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getAllegroAccessToken } from "./allegro-connection";
 import {
   type AllegroNamedOption,
@@ -64,7 +64,7 @@ export interface AllegroListingProfileList {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -75,10 +75,11 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
  *  through this rather than trusting the id it was handed. */
 async function assertProfileOwner(
   ownerId: string,
+  collectionId: string,
   profileId: string
 ): Promise<{ collectionId: string; platformId: string }> {
-  const profile = await prisma.allegroListingProfile.findUnique({
-    where: { id: profileId },
+  const profile = await collectionDb(collectionId).allegroListingProfile.findUnique({
+    where: { id: profileId, collectionId },
     select: { collectionId: true, platformId: true },
   });
   if (!profile) throw new Error("Listing profile not found.");
@@ -95,7 +96,7 @@ async function assertProfileOwner(
 async function allegroPlatformOf(
   collectionId: string
 ): Promise<{ id: string; name: string; defaultAllegroListingProfileId: string | null } | null> {
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { collectionId, platformModule: ALLEGRO_PLATFORM_MODULE },
     select: { id: true, name: true, defaultAllegroListingProfileId: true },
     orderBy: { name: "asc" },
@@ -157,7 +158,7 @@ export async function listAllegroListingProfiles(
   if (!platform) {
     return { platformId: null, platformName: null, profiles: [], defaultProfileId: null };
   }
-  const rows = await prisma.allegroListingProfile.findMany({
+  const rows = await collectionDb(collectionId).allegroListingProfile.findMany({
     where: { platformId: platform.id },
     orderBy: { name: "asc" },
     select: PROFILE_SELECT,
@@ -333,14 +334,14 @@ export async function createAllegroListingProfile(
   const data = cleanInput(input);
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       const created = await tx.allegroListingProfile.create({
         data: { collectionId, platformId: platform.id, ...data },
         select: { id: true },
       });
       if (!platform.defaultAllegroListingProfileId) {
         await tx.platform.update({
-          where: { id: platform.id },
+          where: { id: platform.id, collectionId },
           data: { defaultAllegroListingProfileId: created.id },
         });
       }
@@ -356,13 +357,14 @@ export async function createAllegroListingProfile(
  *  values from the moment they went out, and nothing here reaches back into a live listing. */
 export async function updateAllegroListingProfile(
   ownerId: string,
+  collectionId: string,
   profileId: string,
   input: AllegroListingProfileInput
 ): Promise<void> {
-  await assertProfileOwner(ownerId, profileId);
+  await assertProfileOwner(ownerId, collectionId, profileId);
   const data = cleanInput(input);
   try {
-    await prisma.allegroListingProfile.update({ where: { id: profileId }, data });
+    await collectionDb(collectionId).allegroListingProfile.update({ where: { id: profileId, collectionId }, data });
   } catch (err) {
     if (isUniqueViolation(err)) throw new DuplicateAllegroListingProfileError();
     throw err;
@@ -377,11 +379,12 @@ export async function updateAllegroListingProfile(
  */
 export async function setDefaultAllegroListingProfile(
   ownerId: string,
+  collectionId: string,
   profileId: string
 ): Promise<void> {
-  const { platformId } = await assertProfileOwner(ownerId, profileId);
-  await prisma.platform.update({
-    where: { id: platformId },
+  const { platformId } = await assertProfileOwner(ownerId, collectionId, profileId);
+  await collectionDb(collectionId).platform.update({
+    where: { id: platformId, collectionId },
     data: { defaultAllegroListingProfileId: profileId },
   });
 }
@@ -397,16 +400,17 @@ export async function setDefaultAllegroListingProfile(
  */
 export async function deleteAllegroListingProfile(
   ownerId: string,
+  collectionId: string,
   profileId: string
 ): Promise<{ offersReleased: number }> {
-  await assertProfileOwner(ownerId, profileId);
-  const offersReleased = await prisma.offer.count({
+  await assertProfileOwner(ownerId, collectionId, profileId);
+  const offersReleased = await collectionDb(collectionId).offer.count({
     where: { allegroListingProfileId: profileId },
   });
   // The FK clears the platform's default where this was it. Nothing is promoted in its place:
   // choosing which settings the next listing goes out with is the collector's decision, not this
   // module's, and a silently inherited default is the one way this could publish something unmeant.
-  await prisma.allegroListingProfile.delete({ where: { id: profileId } });
+  await collectionDb(collectionId).allegroListingProfile.delete({ where: { id: profileId, collectionId } });
   return { offersReleased };
 }
 
@@ -423,10 +427,11 @@ export async function deleteAllegroListingProfile(
  * state #477 refuses to publish from.
  */
 export async function resolveAllegroListingProfileForOffer(
+  collectionId: string,
   offerId: string
 ): Promise<AllegroListingProfileData | null> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       allegroListingProfileId: true,
       platform: { select: { defaultAllegroListingProfileId: true } },
@@ -437,8 +442,8 @@ export async function resolveAllegroListingProfileForOffer(
   const profileId = offer.allegroListingProfileId ?? defaultProfileId;
   if (!profileId) return null;
 
-  const row = await prisma.allegroListingProfile.findUnique({
-    where: { id: profileId },
+  const row = await collectionDb(collectionId).allegroListingProfile.findUnique({
+    where: { id: profileId, collectionId },
     select: PROFILE_SELECT,
   });
   return row ? toData(row, defaultProfileId) : null;

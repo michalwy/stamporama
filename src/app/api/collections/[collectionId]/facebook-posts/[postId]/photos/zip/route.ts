@@ -18,10 +18,10 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { postId } = await params;
+  const { collectionId, postId } = await params;
   let archive;
   try {
-    archive = await buildFacebookPostPhotos(session.user.id, postId);
+    archive = await buildFacebookPostPhotos(session.user.id, collectionId, postId);
   } catch (err) {
     if (err instanceof FacebookLotPhotosNotReadyError) {
       return NextResponse.json({ error: err.message }, { status: 409 });

@@ -298,6 +298,7 @@ export async function repostOffer(
   // A repost is a new publication (#1800): what went up again is the current template and figures —
   // the text the repost dialog showed — and that is what is frozen now, in place of the old post's.
   await (await groupPosts()).freezePostText(
+    collectionId,
     listings.map((listing) => listing.id),
     { onlyUnfrozen: false }
   );

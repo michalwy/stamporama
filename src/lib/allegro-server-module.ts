@@ -21,7 +21,9 @@ export const ALLEGRO_SERVER_MODULE: ServerPlatformModule = {
   offerListing: {
     backfillCategory: backfillAllegroCategory,
     learnCategoryFromReadyOffer: learnAllegroCategoryFromReadyOffer,
-    readConfig: async (ownerId, offerId) => ({ allegro: await getAllegroOfferListingConfig(ownerId, offerId) }),
+    readConfig: async (ownerId, collectionId, offerId) => ({
+      allegro: await getAllegroOfferListingConfig(ownerId, collectionId, offerId),
+    }),
     readKitSection: readAllegroListingSection,
   },
   syncedOrders: {

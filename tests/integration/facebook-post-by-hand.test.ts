@@ -114,7 +114,7 @@ describe("a Facebook post made by hand, its lots made on its screen (#2291)", ()
     assert.equal(row.groupId, groupId);
     assert.equal(row.titleFollowsOffer, false, "a post made by hand keeps its own title");
 
-    const screen = await getFacebookPostScreen(userId, made.postId);
+    const screen = await getFacebookPostScreen(userId, collectionId, made.postId);
     assert.ok(screen, "an empty post has a screen");
     assert.equal(screen.kit.lots.length, 0);
     assert.equal(screen.kit.group.id, groupId);
@@ -143,7 +143,7 @@ describe("a Facebook post made by hand, its lots made on its screen (#2291)", ()
         url: "https://www.facebook.com/groups/229103",
       })
     ).id;
-    await setFacebookGroupArchived(userId, archived, true);
+    await setFacebookGroupArchived(userId, collectionId, archived, true);
     await assert.rejects(
       () => createEmptyFacebookPost(userId, collectionId, { groupId: archived, title: "Old", layout: null }),
       /archived/
@@ -154,10 +154,10 @@ describe("a Facebook post made by hand, its lots made on its screen (#2291)", ()
     const post = await createEmptyFacebookPost(userId, collectionId, { groupId, title: "Blocks", layout: null });
     const before = await nextPostNo();
 
-    const first = await createFacebookLot(userId, post.postId, lotInput(), { seedItemIds: [await copy()] });
+    const first = await createFacebookLot(userId, collectionId, post.postId, lotInput(), { seedItemIds: [await copy()] });
     assert.equal(first.lotNo, 1);
     assert.equal(first.postNo, post.postNo);
-    const second = await createFacebookLot(userId, post.postId, lotInput(), {
+    const second = await createFacebookLot(userId, collectionId, post.postId, lotInput(), {
       seedItemIds: [await copy(), await copy()],
       seedPerCopy: true,
     });
@@ -189,13 +189,13 @@ describe("a Facebook post made by hand, its lots made on its screen (#2291)", ()
 
   it("keeps a new lot to the post's type unless the group mixes them, refusing it whole", async () => {
     const post = await createEmptyFacebookPost(userId, collectionId, { groupId, title: "Quick buys", layout: null });
-    await createFacebookLot(userId, post.postId, lotInput({ listingType: "fixed", price: "20.00", startingPrice: null }), {
+    await createFacebookLot(userId, collectionId, post.postId, lotInput({ listingType: "fixed", price: "20.00", startingPrice: null }), {
       seedItemIds: [await copy()],
     });
     const offersBefore = await prisma.offer.count({ where: { collectionId } });
     const postNoBefore = await nextPostNo();
     await assert.rejects(
-      async () => createFacebookLot(userId, post.postId, lotInput(), { seedItemIds: [await copy()] }),
+      async () => createFacebookLot(userId, collectionId, post.postId, lotInput(), { seedItemIds: [await copy()] }),
       /The new lot is an auction and this post's lots are quick buys/
     );
     assert.equal(await prisma.offer.count({ where: { collectionId } }), offersBefore, "no offer is left behind");
@@ -205,8 +205,8 @@ describe("a Facebook post made by hand, its lots made on its screen (#2291)", ()
   it("gives the post's auctions one closing time", async () => {
     const post = await createEmptyFacebookPost(userId, collectionId, { groupId, title: "Auctions", layout: null });
     const closes = new Date("2026-11-08T19:00:00Z");
-    const a = await createFacebookLot(userId, post.postId, lotInput({ endsAt: closes }), { seedItemIds: [await copy()] });
-    const b = await createFacebookLot(userId, post.postId, lotInput({ endsAt: new Date("2026-11-09T19:00:00Z") }), {
+    const a = await createFacebookLot(userId, collectionId, post.postId, lotInput({ endsAt: closes }), { seedItemIds: [await copy()] });
+    const b = await createFacebookLot(userId, collectionId, post.postId, lotInput({ endsAt: new Date("2026-11-09T19:00:00Z") }), {
       seedItemIds: [await copy()],
     });
     const ends = await prisma.offer.findMany({ where: { id: { in: [a.offerId, b.offerId] } }, select: { endsAt: true } });
@@ -215,12 +215,12 @@ describe("a Facebook post made by hand, its lots made on its screen (#2291)", ()
 
   it("makes no lot in a post that is up", async () => {
     const post = await createEmptyFacebookPost(userId, collectionId, { groupId, title: "Up", layout: null });
-    const lot = await createFacebookLot(userId, post.postId, lotInput(), { seedItemIds: [await copy()] });
+    const lot = await createFacebookLot(userId, collectionId, post.postId, lotInput(), { seedItemIds: [await copy()] });
     await prisma.offer.update({ where: { id: lot.offerId }, data: { state: "ready" } });
-    await publishOfferOrPost(userId, lot.offerId, "https://www.facebook.com/groups/229101/posts/1", "active");
+    await publishOfferOrPost(userId, collectionId, lot.offerId, "https://www.facebook.com/groups/229101/posts/1", "active");
     const offersBefore = await prisma.offer.count({ where: { collectionId } });
     await assert.rejects(
-      async () => createFacebookLot(userId, post.postId, lotInput(), { seedItemIds: [await copy()] }),
+      async () => createFacebookLot(userId, collectionId, post.postId, lotInput(), { seedItemIds: [await copy()] }),
       /is up, so it takes no new lots/
     );
     assert.equal(await prisma.offer.count({ where: { collectionId } }), offersBefore);
@@ -236,11 +236,11 @@ describe("a Facebook post made by hand, its lots made on its screen (#2291)", ()
     );
     const candidates = await listFacebookLotCandidates(userId, collectionId, post.postId);
     assert.ok(candidates.some((c) => c.offerId === quickBuy), "a quick buy is a candidate for an empty post");
-    const added = await addFacebookLots(userId, post.postId, [quickBuy]);
+    const added = await addFacebookLots(userId, collectionId, post.postId, [quickBuy]);
     assert.deepEqual(added.added.map((x) => x.lotNo), [1]);
 
     const empty = await createEmptyFacebookPost(userId, collectionId, { groupId, title: "Gone", layout: null });
-    assert.deepEqual(await deleteFacebookPost(userId, empty.postId), { postNo: empty.postNo, offerCount: 0 });
+    assert.deepEqual(await deleteFacebookPost(userId, collectionId, empty.postId), { postNo: empty.postNo, offerCount: 0 });
     assert.equal(await prisma.facebookPost.count({ where: { id: empty.postId } }), 0);
   });
 });

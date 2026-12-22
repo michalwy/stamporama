@@ -101,7 +101,7 @@ describe("a Facebook post's photo settings for every lot (#2032)", () => {
     const b = await lot("both");
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Shared");
 
-    const read = await getFacebookPostPhotoSettings(userId, postId);
+    const read = await getFacebookPostPhotoSettings(userId, collectionId, postId);
     assert.equal(read.lotCount, 2);
     assert.equal(read.platformName, "Facebook");
     assert.equal(read.limits.maxPhotos, 10);
@@ -114,7 +114,7 @@ describe("a Facebook post's photo settings for every lot (#2032)", () => {
     const b = await lot("both");
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Every lot");
 
-    const changed = await updateFacebookPostPhotoSettings(userId, postId, { preferSingles: false });
+    const changed = await updateFacebookPostPhotoSettings(userId, collectionId, postId, { preferSingles: false });
     assert.deepEqual(changed, [a, b]);
     assert.deepEqual(await stored(a), { photoSides: "front", photoPreferSingles: false, photoLabelLeftTemplate: "{ref}" });
     assert.deepEqual(await stored(b), { photoSides: "both", photoPreferSingles: false, photoLabelLeftTemplate: "{ref}" });
@@ -125,10 +125,10 @@ describe("a Facebook post's photo settings for every lot (#2032)", () => {
     const b = await lot("both");
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Changed");
 
-    assert.deepEqual(await updateFacebookPostPhotoSettings(userId, postId, { photoSides: "both" }), [a]);
+    assert.deepEqual(await updateFacebookPostPhotoSettings(userId, collectionId, postId, { photoSides: "both" }), [a]);
     assert.equal((await stored(a)).photoSides, "both");
-    assert.deepEqual(await updateFacebookPostPhotoSettings(userId, postId, {}), []);
-    assert.deepEqual(await updateFacebookPostPhotoSettings(userId, postId, { photoLabelLeftTemplate: null }), [a, b]);
+    assert.deepEqual(await updateFacebookPostPhotoSettings(userId, collectionId, postId, {}), []);
+    assert.deepEqual(await updateFacebookPostPhotoSettings(userId, collectionId, postId, { photoLabelLeftTemplate: null }), [a, b]);
     assert.equal((await stored(b)).photoLabelLeftTemplate, null);
   });
 
@@ -136,10 +136,10 @@ describe("a Facebook post's photo settings for every lot (#2032)", () => {
     const a = await lot("front");
     const b = await lot("front");
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Up");
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/189001/posts/1");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/189001/posts/1");
 
-    await assert.rejects(getFacebookPostPhotoSettings(userId, postId), /The post is up/);
-    await assert.rejects(updateFacebookPostPhotoSettings(userId, postId, { photoSides: "both" }), /The post is up/);
+    await assert.rejects(getFacebookPostPhotoSettings(userId, collectionId, postId), /The post is up/);
+    await assert.rejects(updateFacebookPostPhotoSettings(userId, collectionId, postId, { photoSides: "both" }), /The post is up/);
     assert.equal((await stored(a)).photoSides, "front");
   });
 
@@ -147,6 +147,6 @@ describe("a Facebook post's photo settings for every lot (#2032)", () => {
     const a = await lot("front");
     const b = await lot("front");
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Theirs");
-    await assert.rejects(updateFacebookPostPhotoSettings("someone-else", postId, { photoSides: "both" }), /Post not found/);
+    await assert.rejects(updateFacebookPostPhotoSettings("someone-else", collectionId, postId, { photoSides: "both" }), /Post not found/);
   });
 });

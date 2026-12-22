@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import {
   AllegroApiError,
   getAllegroLatestOrderEventId,
@@ -132,7 +132,7 @@ function inHand(collectionId: string, token: AllegroCallCredentials, claim: Held
     },
     async save(data: Prisma.AllegroSyncStateUpdateInput): Promise<void> {
       stillMine();
-      await prisma.allegroSyncState.update({ where: { collectionId }, data });
+      await collectionDb(collectionId).allegroSyncState.update({ where: { collectionId }, data });
     },
   };
 }
@@ -172,7 +172,7 @@ export async function runAllegroSync(
   const connection = inHand(collectionId, token, claim);
 
   try {
-    const state = await prisma.allegroSyncState.findUnique({ where: { collectionId } });
+    const state = await collectionDb(collectionId).allegroSyncState.findUnique({ where: { collectionId } });
     const offers = await loadMatchableOffers(collectionId);
 
     const orders = await syncOrders(collectionId, connection, state ?? null, offers, now);
@@ -209,7 +209,7 @@ const USABLE = { refreshTokenSealed: { not: null }, needsReconnect: false } as c
  * stating.
  */
 export async function collectionsReadOnAllegro(): Promise<string[]> {
-  const connections = await prisma.allegroConnection.findMany({
+  const connections = await instanceTaskDb("background_work").allegroConnection.findMany({
     where: USABLE,
     select: { collectionId: true },
   });
@@ -235,7 +235,7 @@ export async function pollAllegroEventsInBackground(
 }
 
 async function ownerOfUsableConnection(collectionId: string): Promise<string | null> {
-  const connection = await prisma.allegroConnection.findUnique({
+  const connection = await collectionDb(collectionId).allegroConnection.findUnique({
     where: { collectionId, ...USABLE },
     select: { collection: { select: { ownerId: true } } },
   });
@@ -329,7 +329,7 @@ export async function runAllegroEventPoll(
   const connection = inHand(collectionId, token, claim);
 
   try {
-    const state = await prisma.allegroSyncState.findUnique({
+    const state = await collectionDb(collectionId).allegroSyncState.findUnique({
       where: { collectionId },
       select: { offerEventCursor: true, orderCursor: true },
     });
@@ -529,7 +529,7 @@ async function loadMatchableOffers(collectionId: string): Promise<SyncOffer[]> {
     // the one that sends the collector to Settings → Allegro.
     return [];
   }
-  return prisma.offer.findMany({
+  return collectionDb(collectionId).offer.findMany({
     where: { collectionId, platformId: platform.id },
     select: {
       id: true,
@@ -680,7 +680,7 @@ async function writeOrder(
     currency: order.currency,
     observedAt,
   };
-  const row = await prisma.allegroOrder.upsert({
+  const row = await collectionDb(collectionId).allegroOrder.upsert({
     where: { collectionId_orderId: { collectionId, orderId: order.id } },
     create: { collectionId, orderId: order.id, ...header },
     update: header,
@@ -706,7 +706,7 @@ async function writeOrder(
       matchedBy: match?.matchedBy ?? null,
       observedAt,
     };
-    await prisma.allegroOrderLine.upsert({
+    await collectionDb(collectionId).allegroOrderLine.upsert({
       where: {
         allegroOrderId_lineItemId: { allegroOrderId: row.id, lineItemId: line.id },
       },
@@ -732,7 +732,7 @@ async function writeOrder(
  * One query and a write per change. The rule itself is pure — `supersededOrders`.
  */
 async function markSupersededOrders(collectionId: string): Promise<number> {
-  const rows = await prisma.allegroOrder.findMany({
+  const rows = await collectionDb(collectionId).allegroOrder.findMany({
     where: { collectionId },
     select: {
       id: true,
@@ -755,8 +755,8 @@ async function markSupersededOrders(collectionId: string): Promise<number> {
   for (const row of rows) {
     const supersededByOrderId = verdict.get(row.orderId) ?? null;
     if (supersededByOrderId === row.supersededByOrderId) continue;
-    await prisma.allegroOrder.update({
-      where: { id: row.id },
+    await collectionDb(collectionId).allegroOrder.update({
+      where: { id: row.id, collectionId },
       data: { supersededByOrderId },
     });
     changed++;
@@ -789,13 +789,13 @@ async function rematchUnmatched(collectionId: string, offers: MatchableOffer[]):
   if (offers.length === 0) return 0;
 
   const [lines, listings] = await Promise.all([
-    prisma.allegroOrderLine.findMany({
+    collectionDb(collectionId).allegroOrderLine.findMany({
       where: { collectionId, offerId: null },
       select: { id: true, platformOfferId: true, externalId: true },
     }),
     // The listing sweep re-matches everything it sees, so only the rows it no longer sees — the
     // ended ones — can be stranded here.
-    prisma.allegroListing.findMany({
+    collectionDb(collectionId).allegroListing.findMany({
       where: { collectionId, offerId: null, status: "ENDED" },
       select: { id: true, platformOfferId: true, externalId: true },
     }),
@@ -806,8 +806,8 @@ async function rematchUnmatched(collectionId: string, offers: MatchableOffer[]):
   for (const line of lines) {
     const match = matchListingToOffer(offers, line);
     if (!match) continue;
-    await prisma.allegroOrderLine.update({
-      where: { id: line.id },
+    await collectionDb(collectionId).allegroOrderLine.update({
+      where: { id: line.id, collectionId },
       data: { offerId: match.offerId, matchedBy: match.matchedBy },
     });
     rematched++;
@@ -816,8 +816,8 @@ async function rematchUnmatched(collectionId: string, offers: MatchableOffer[]):
   for (const listing of listings) {
     const match = matchListingToOffer(offers, listing);
     if (!match) continue;
-    await prisma.allegroListing.update({
-      where: { id: listing.id },
+    await collectionDb(collectionId).allegroListing.update({
+      where: { id: listing.id, collectionId },
       data: { offerId: match.offerId, matchedBy: match.matchedBy },
     });
     rematched++;
@@ -865,14 +865,14 @@ async function sweepListings(
   // Anything the sweep did not see is no longer up. `observedAt` is deliberately left where it was:
   // it now reads as "last seen active", which is the only date this app has for a listing Allegro
   // was never asked about.
-  const ended = await prisma.allegroListing.updateMany({
+  const ended = await collectionDb(collectionId).allegroListing.updateMany({
     where: { collectionId, observedAt: { lt: now }, status: { not: "ENDED" } },
     data: { status: "ENDED" },
   });
 
   // Ended rows are kept long enough to be useful and no longer — this is a worklist, not an archive
   // of every listing the account has ever run.
-  await prisma.allegroListing.deleteMany({
+  await collectionDb(collectionId).allegroListing.deleteMany({
     where: {
       collectionId,
       status: "ENDED",
@@ -923,7 +923,7 @@ async function recordListing(
     matchedBy: match?.matchedBy ?? null,
     observedAt: now,
   };
-  await prisma.allegroListing.upsert({
+  await collectionDb(collectionId).allegroListing.upsert({
     where: { collectionId_platformOfferId: { collectionId, platformOfferId: listing.id } },
     create: { collectionId, platformOfferId: listing.id, ...common },
     update: common,

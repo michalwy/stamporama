@@ -1,6 +1,7 @@
 import "server-only";
 import type { Decimal } from "@prisma/client/runtime/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import {
   cleanFacebookDefaults,
@@ -56,7 +57,7 @@ export interface FacebookGroupList {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -65,9 +66,13 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
 
 /** Resolve the collection a group belongs to, checking it is the caller's. Every write goes through
  *  this rather than trusting the id it was handed. */
-async function assertGroupOwner(ownerId: string, groupId: string): Promise<{ name: string }> {
-  const group = await prisma.facebookGroup.findUnique({
-    where: { id: groupId },
+async function assertGroupOwner(
+  ownerId: string,
+  collectionId: string,
+  groupId: string
+): Promise<{ name: string }> {
+  const group = await collectionDb(collectionId).facebookGroup.findUnique({
+    where: { id: groupId, collectionId },
     select: { collectionId: true, name: true },
   });
   if (!group) throw new Error("Group not found.");
@@ -80,7 +85,7 @@ async function assertGroupOwner(ownerId: string, groupId: string): Promise<{ nam
 async function facebookPlatformOf(
   collectionId: string
 ): Promise<{ id: string; name: string; platformCurrency: string | null } | null> {
-  return prisma.platform.findFirst({
+  return collectionDb(collectionId).platform.findFirst({
     where: { collectionId, platformModule: FACEBOOK_PLATFORM_MODULE },
     select: { id: true, name: true, platformCurrency: true },
     orderBy: { name: "asc" },
@@ -141,8 +146,9 @@ export function toCustomSettings(stored: readonly string[]) {
  * A platform nobody has stated any for has no row and reads as every setting blank.
  */
 export async function readFacebookDefaults(
+  collectionId: string,
   platformId: string,
-  db: Pick<DbTransaction, "facebookDefaults"> = prisma
+  db: Pick<DbTransaction, "facebookDefaults"> = collectionDb(collectionId)
 ): Promise<FacebookPostingSettings> {
   const row = await db.facebookDefaults.findUnique({ where: { platformId } });
   return row ? toPostingSettings(row) : { ...FACEBOOK_BLANK_SETTINGS };
@@ -161,7 +167,7 @@ export async function readFacebookDefaults(
  * contact's column is not read for Facebook. A group stating none is not in the answer.
  */
 export async function readFacebookGroupRefreshThresholds(collectionId: string): Promise<Map<string, number>> {
-  const groups = await prisma.facebookGroup.findMany({
+  const groups = await collectionDb(collectionId).facebookGroup.findMany({
     where: { collectionId, platform: { platformModule: FACEBOOK_PLATFORM_MODULE } },
     select: {
       id: true,
@@ -188,16 +194,17 @@ export async function readFacebookGroupRefreshThresholds(collectionId: string): 
  * the default it follows), and any other sale takes Facebook's default.
  */
 export async function readFacebookBuyerMessageTemplate(
+  collectionId: string,
   platformId: string,
   groupIds: readonly (string | null)[]
 ): Promise<{ template: string; source: string }> {
-  const defaults = await readFacebookDefaults(platformId);
+  const defaults = await readFacebookDefaults(collectionId, platformId);
   const named = new Set(groupIds.filter((id): id is string => id !== null));
   // Every line's offer from the one group: that group's. A line with no group (an offer since moved
   // off Facebook, or gone) makes the sale not one group's.
   if (named.size === 1 && groupIds.every((id) => id !== null)) {
     const [groupId] = named;
-    const group = await prisma.facebookGroup.findUnique({ where: { id: groupId } });
+    const group = await collectionDb(collectionId).facebookGroup.findUnique({ where: { id: groupId, collectionId } });
     if (group) {
       const settings = effectiveFacebookGroupSettings(
         { ...toPostingSettings(group), currency: group.currency, custom: toCustomSettings(group.customSettings) },
@@ -283,12 +290,12 @@ export async function listFacebookGroups(
     };
   }
   const [rows, defaults] = await Promise.all([
-    prisma.facebookGroup.findMany({
+    collectionDb(collectionId).facebookGroup.findMany({
       where: { platformId: platform.id },
       orderBy: { name: "asc" },
       select: GROUP_SELECT,
     }),
-    readFacebookDefaults(platform.id),
+    readFacebookDefaults(collectionId, platform.id),
   ]);
   const groups = rows.map(toData);
   return {
@@ -371,7 +378,7 @@ export async function updateFacebookDefaults(
     throw new Error("This collection has no Facebook platform yet. Choose one at the top of this page first.");
   }
   const columns = settingsColumns(cleanFacebookDefaults(input));
-  await prisma.facebookDefaults.upsert({
+  await collectionDb(collectionId).facebookDefaults.upsert({
     where: { platformId: platform.id },
     create: { platformId: platform.id, ...columns },
     update: columns,
@@ -391,7 +398,7 @@ export async function createFacebookGroup(
   }
   const values = cleanFacebookGroupValues(input);
   try {
-    return await prisma.facebookGroup.create({
+    return await collectionDb(collectionId).facebookGroup.create({
       data: { collectionId, platformId: platform.id, ...toColumns(values) },
       select: { id: true },
     });
@@ -405,13 +412,14 @@ export async function createFacebookGroup(
  *  defaults are read once, when an offer is made (#1544), and never reach back into one. */
 export async function updateFacebookGroup(
   ownerId: string,
+  collectionId: string,
   groupId: string,
   input: FacebookGroupValues
 ): Promise<void> {
-  await assertGroupOwner(ownerId, groupId);
+  await assertGroupOwner(ownerId, collectionId, groupId);
   const values = cleanFacebookGroupValues(input);
   try {
-    await prisma.facebookGroup.update({ where: { id: groupId }, data: toColumns(values) });
+    await collectionDb(collectionId).facebookGroup.update({ where: { id: groupId, collectionId }, data: toColumns(values) });
   } catch (err) {
     if (isUniqueViolation(err)) throw new DuplicateFacebookGroupError();
     throw err;
@@ -422,12 +430,13 @@ export async function updateFacebookGroup(
  *  changes: an archived group is only no longer offered to a new auction. */
 export async function setFacebookGroupArchived(
   ownerId: string,
+  collectionId: string,
   groupId: string,
   archived: boolean
 ): Promise<void> {
-  await assertGroupOwner(ownerId, groupId);
-  await prisma.facebookGroup.update({
-    where: { id: groupId },
+  await assertGroupOwner(ownerId, collectionId, groupId);
+  await collectionDb(collectionId).facebookGroup.update({
+    where: { id: groupId, collectionId },
     data: { archivedAt: archived ? new Date() : null },
   });
 }
@@ -437,18 +446,22 @@ export async function setFacebookGroupArchived(
  * reports per group need it, so it is archived instead; the refusal says so. The foreign key
  * restricts as well, so an offer created between the count and the delete still cannot orphan.
  */
-export async function deleteFacebookGroup(ownerId: string, groupId: string): Promise<void> {
-  const { name } = await assertGroupOwner(ownerId, groupId);
-  const offers = await prisma.offer.count({ where: { facebookGroupId: groupId } });
+export async function deleteFacebookGroup(
+  ownerId: string,
+  collectionId: string,
+  groupId: string
+): Promise<void> {
+  const { name } = await assertGroupOwner(ownerId, collectionId, groupId);
+  const offers = await collectionDb(collectionId).offer.count({ where: { facebookGroupId: groupId } });
   if (offers > 0) throw new FacebookGroupInUseError(name, offers);
   try {
-    await prisma.facebookGroup.delete({ where: { id: groupId } });
+    await collectionDb(collectionId).facebookGroup.delete({ where: { id: groupId, collectionId } });
   } catch (err) {
     // P2003: the restricting key, when an offer arrived after the count.
     if ((err as { code?: unknown })?.code === "P2003") {
       throw new FacebookGroupInUseError(
         name,
-        await prisma.offer.count({ where: { facebookGroupId: groupId } })
+        await collectionDb(collectionId).offer.count({ where: { facebookGroupId: groupId } })
       );
     }
     throw err;

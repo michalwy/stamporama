@@ -112,7 +112,7 @@ describe("Delcampe learned categories (#609)", () => {
 
   it("has no category on the first offer of a kind, and says so rather than guessing", async () => {
     const offerId = await offerOf("Poland 1935 A", 1935, usedId);
-    const config = await getDelcampeOfferListingConfig(userId, offerId);
+    const config = await getDelcampeOfferListingConfig(userId, collectionId, offerId);
     assert.equal(config?.categoryId, null);
     assert.equal(config?.source, null);
     // The picker opens on the offer's own key rather than on the whole tree — a head start, and the
@@ -122,7 +122,7 @@ describe("Delcampe learned categories (#609)", () => {
 
   it("learns nothing from an offer still being prepared", async () => {
     const offerId = await offerOf("Poland 1935 B", 1935, usedId);
-    await setDelcampeOfferCategory(userId, offerId, {
+    await setDelcampeOfferCategory(userId, collectionId, offerId, {
       categoryId: "7945",
       categoryName: "Used stamps",
       categoryPath: "Stamps > Europe > Poland > 1919-1939 Republic > Used stamps",
@@ -132,7 +132,7 @@ describe("Delcampe learned categories (#609)", () => {
 
   it("learns when the offer is finished being prepared, and fills the next one in unasked", async () => {
     const taught = await offerOf("Poland 1935 C", 1935, usedId);
-    await setDelcampeOfferCategory(userId, taught, {
+    await setDelcampeOfferCategory(userId, collectionId, taught, {
       categoryId: "7945",
       categoryName: "Used stamps",
       categoryPath: "Stamps > Europe > Poland > 1919-1939 Republic > Used stamps",
@@ -149,7 +149,7 @@ describe("Delcampe learned categories (#609)", () => {
     // The claim the feature makes: a comparable offer is categorised the moment it has a copy, with
     // no question asked. `createOffer` seeds its copies, so the backfill has already run.
     const next = await offerOf("Poland 1935 D", 1935, usedId);
-    const config = await getDelcampeOfferListingConfig(userId, next);
+    const config = await getDelcampeOfferListingConfig(userId, collectionId, next);
     assert.equal(config?.categoryId, "7945");
     assert.equal(config?.source, "learned");
     assert.match(config?.matchedOn ?? "", /Learned from Poland · 1935 · Used/);
@@ -158,42 +158,42 @@ describe("Delcampe learned categories (#609)", () => {
   it("widens the year rather than failing, and never the condition", async () => {
     // Another year, same area and condition: the ladder's first rung after the exact key.
     const later = await offerOf("Poland 1938", 1938, usedId);
-    const widened = await getDelcampeOfferListingConfig(userId, later);
+    const widened = await getDelcampeOfferListingConfig(userId, collectionId, later);
     assert.equal(widened?.categoryId, "7945");
     assert.match(widened?.matchedOn ?? "", /the year was widened/);
 
     // Mint is not used, and on Delcampe those are different categories by construction. A suggestion
     // that crossed that line would be worse than none.
     const mint = await offerOf("Poland 1935 mint", 1935, mintId);
-    assert.equal((await getDelcampeOfferListingConfig(userId, mint))?.categoryId, null);
+    assert.equal((await getDelcampeOfferListingConfig(userId, collectionId, mint))?.categoryId, null);
   });
 
   it("keeps a hand-picked category out of the register's way, and gives it back on ↻", async () => {
     const offerId = await offerOf("Poland 1935 sheet", 1935, usedId);
-    assert.equal((await getDelcampeOfferListingConfig(userId, offerId))?.categoryId, "7945");
+    assert.equal((await getDelcampeOfferListingConfig(userId, collectionId, offerId))?.categoryId, "7945");
 
     // The souvenir-sheet case: the key cannot see it, so the offer says otherwise. This is the whole
     // reason a per-offer override exists rather than a wider key.
-    await setDelcampeOfferCategory(userId, offerId, {
+    await setDelcampeOfferCategory(userId, collectionId, offerId, {
       categoryId: "7911",
       categoryName: "Blocks & sheetlets & Panes",
       categoryPath: "Stamps > Europe > Poland > Blocks & sheetlets & Panes",
     });
-    const corrected = await getDelcampeOfferListingConfig(userId, offerId);
+    const corrected = await getDelcampeOfferListingConfig(userId, collectionId, offerId);
     assert.equal(corrected?.categoryId, "7911");
     assert.equal(corrected?.source, "manual");
     // A choice somebody made answers for itself; leaving the old sentence beside it would have the
     // card explaining a match that is no longer why this category is here.
     assert.equal(corrected?.matchedOn, null);
 
-    const rematched = await rematchDelcampeOfferCategory(userId, offerId);
+    const rematched = await rematchDelcampeOfferCategory(userId, collectionId, offerId);
     assert.equal(rematched?.categoryId, "7945");
     assert.equal(rematched?.source, "learned");
   });
 
   it("clears rather than keeping a stale value when ↻ finds nothing", async () => {
     const offerId = await offerOf("Poland 1935 mint again", 1935, mintId);
-    await setDelcampeOfferCategory(userId, offerId, {
+    await setDelcampeOfferCategory(userId, collectionId, offerId, {
       categoryId: "7936",
       categoryName: "Unused stamps",
       categoryPath: "Stamps > Europe > Poland > 1919-1939 Republic > Unused stamps",
@@ -201,7 +201,7 @@ describe("Delcampe learned categories (#609)", () => {
     // Asking the register what it says now must not be answered with something the register did not
     // say — so a miss empties the card rather than leaving the correction in place pretending to be
     // a match.
-    const rematched = await rematchDelcampeOfferCategory(userId, offerId);
+    const rematched = await rematchDelcampeOfferCategory(userId, collectionId, offerId);
     assert.equal(rematched?.categoryId, null);
     assert.equal(rematched?.source, null);
   });
@@ -217,6 +217,6 @@ describe("Delcampe learned categories (#609)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    assert.equal(await getDelcampeOfferListingConfig(userId, offerId), null);
+    assert.equal(await getDelcampeOfferListingConfig(userId, collectionId, offerId), null);
   });
 });

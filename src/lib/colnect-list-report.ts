@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COLNECT_CONDITIONS, isColnectConditionValue } from "./colnect-conditions";
 import { NOT_PIECE_SQL } from "./multi-stamp";
 import { NOT_ACROSS_TREES_SQL } from "./candidate-set-predicates";
@@ -198,7 +198,7 @@ export interface ColnectReportCountry {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -211,7 +211,7 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
  *  read below starts here, so a stale list id in the URL is a "nothing to show" rather than a
  *  report about the wrong list. */
 async function readMapping(collectionId: string, lt: number) {
-  return prisma.colnectListMapping.findFirst({
+  return collectionDb(collectionId).colnectListMapping.findFirst({
     where: syncedColnectListWhere(collectionId, lt),
     select: {
       id: true,
@@ -235,7 +235,7 @@ export async function getColnectReportLists(
   collectionId: string
 ): Promise<ColnectReportList[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.colnectListMapping.findMany({
+  const rows = await collectionDb(collectionId).colnectListMapping.findMany({
     where: syncedColnectListWhere(collectionId),
     orderBy: { lt: "asc" },
     select: {
@@ -302,7 +302,7 @@ export async function readColnectLocalCondQty(
   const flag = Prisma.raw(`"${colnectListSourceFlag(mapping.source as ColnectListSource)}"`);
   const ids = [...new Set(colnectIds)];
 
-  const rows = await prisma.$queryRaw<CondQtyRow[]>`
+  const rows = await collectionDb(collectionId).$queryRaw<CondQtyRow[]>`
     SELECT NULLIF(TRIM(s."colnectId"), '') AS cid,
            m."colnectValue" AS colnect_value,
            COUNT(*)::int AS qty
@@ -368,6 +368,10 @@ function localSide(collectionId: string, source: ColnectListSource): Prisma.Sql 
  * `in-sync` rows come out of it too and are dropped by the callers' `WHERE` — keeping them here is
  * what lets one relation serve the page, the counts and the country facets without three spellings
  * of what a difference is.
+ *
+ * The callers read it `AS MATERIALIZED`. With their filter on `done` and `ignored` moved inside, the planner
+ * expects one row and joins the stamps by going through all of them for each: 14 s for a list of 6,000 as the
+ * role the policies bind, instead of 60 ms (#3472).
  */
 function differences(input: {
   collectionId: string;
@@ -560,8 +564,8 @@ export async function listColnectReportRows(
   const mapping = await readMapping(collectionId, lt);
   if (!mapping?.snapshot) return { rows: [], nextCursor: null };
 
-  const keys = await prisma.$queryRaw<ReportKeyRow[]>`
-    WITH differences AS (${differences({
+  const keys = await collectionDb(collectionId).$queryRaw<ReportKeyRow[]>`
+    WITH differences AS MATERIALIZED (${differences({
       collectionId,
       mappingId: mapping.id,
       snapshotId: mapping.snapshot.id,
@@ -582,8 +586,8 @@ export async function listColnectReportRows(
 
   const stampIds = page.flatMap((row) => (row.stamp_id ? [row.stamp_id] : []));
   const stamps = stampIds.length
-    ? await prisma.stamp.findMany({
-        where: { id: { in: stampIds } },
+    ? await collectionDb(collectionId).stamp.findMany({
+        where: { id: { in: stampIds }, collectionId },
         select: {
           id: true,
           name: true,
@@ -671,8 +675,8 @@ export async function listColnectReportKeys(
   const mapping = await readMapping(collectionId, lt);
   if (!mapping?.snapshot) return [];
 
-  const rows = await prisma.$queryRaw<{ cid: string | null; bucket: string }[]>`
-    WITH differences AS (${differences({
+  const rows = await collectionDb(collectionId).$queryRaw<{ cid: string | null; bucket: string }[]>`
+    WITH differences AS MATERIALIZED (${differences({
       collectionId,
       mappingId: mapping.id,
       snapshotId: mapping.snapshot.id,
@@ -707,8 +711,8 @@ export async function getColnectReportCounts(
   const mapping = await readMapping(collectionId, lt);
   if (!mapping?.snapshot) return empty;
 
-  const rows = await prisma.$queryRaw<{ bucket: string; rows: number }[]>`
-    WITH differences AS (${differences({
+  const rows = await collectionDb(collectionId).$queryRaw<{ bucket: string; rows: number }[]>`
+    WITH differences AS MATERIALIZED (${differences({
       collectionId,
       mappingId: mapping.id,
       snapshotId: mapping.snapshot.id,
@@ -738,8 +742,8 @@ export async function getColnectReportCountries(
   const mapping = await readMapping(collectionId, lt);
   if (!mapping?.snapshot) return [];
 
-  const rows = await prisma.$queryRaw<{ country: string | null; rows: number }[]>`
-    WITH differences AS (${differences({
+  const rows = await collectionDb(collectionId).$queryRaw<{ country: string | null; rows: number }[]>`
+    WITH differences AS MATERIALIZED (${differences({
       collectionId,
       mappingId: mapping.id,
       snapshotId: mapping.snapshot.id,
@@ -791,13 +795,13 @@ export async function setColnectReportDone(
   }
   const snapshotId = mapping.snapshot.id;
   if (done) {
-    await prisma.colnectListDoneMark.upsert({
+    await collectionDb(collectionId).colnectListDoneMark.upsert({
       where: { snapshotId_colnectId_kind: { snapshotId, colnectId, kind } },
       create: { snapshotId, colnectId, kind },
       update: {},
     });
   } else {
-    await prisma.colnectListDoneMark.deleteMany({ where: { snapshotId, colnectId, kind } });
+    await collectionDb(collectionId).colnectListDoneMark.deleteMany({ where: { snapshotId, colnectId, kind } });
   }
 }
 
@@ -823,12 +827,12 @@ export async function setColnectReportIgnored(
   const mappingId = mapping.id;
   if (ignored) {
     const trimmed = note?.trim() || null;
-    await prisma.colnectListDecision.upsert({
+    await collectionDb(collectionId).colnectListDecision.upsert({
       where: { mappingId_colnectId_kind: { mappingId, colnectId, kind } },
       create: { mappingId, colnectId, kind, note: trimmed },
       update: { note: trimmed },
     });
   } else {
-    await prisma.colnectListDecision.deleteMany({ where: { mappingId, colnectId, kind } });
+    await collectionDb(collectionId).colnectListDecision.deleteMany({ where: { mappingId, colnectId, kind } });
   }
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, type CollectionDb } from "./db-handles";
 import {
   detachFacebookLot,
   facebookGroupMixesTypes,
@@ -109,29 +110,32 @@ import {
 // the platform module registry (#3311, ADR-0093).
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
   if (!collection) throw new Error("Collection not found");
 }
 
-async function assertPostOwner(ownerId: string, postId: string): Promise<{ collectionId: string }> {
-  const post = await prisma.facebookPost.findUnique({
-    where: { id: postId },
-    select: { collectionId: true },
-  });
-  if (!post) throw new Error("Post not found.");
-  await assertCollectionOwner(ownerId, post.collectionId);
-  return post;
+async function assertPostOwner(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const found = await collectionDb(collectionId).facebookPost.count({ where: { id: postId, collectionId } });
+  if (found === 0) throw new Error("Post not found.");
 }
 
 /** The post an offer is a lot of, or null, and the collection to act for: the offers module is told
  *  which one by every caller (#3468). */
-async function readOfferPlace(offerId: string): Promise<{ collectionId: string; facebookPostId: string | null }> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
-    select: { collectionId: true, facebookPostId: true },
+async function readOfferPlace(
+  collectionId: string,
+  offerId: string
+): Promise<{ facebookPostId: string | null }> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
+    select: { facebookPostId: true },
   });
   if (!offer) throw new Error("Offer not found or access denied.");
   return offer;
@@ -184,9 +188,9 @@ export async function createFacebookPost(
   const titleRefusal = facebookPostTitleRefusal(title);
   if (titleRefusal) throw new OfferActionBlockedError("facebook-group", titleRefusal);
   await assertCollectionOwner(ownerId, collectionId);
-  const created = await prisma.$transaction((tx) => writeFacebookPost(tx, collectionId, offerIds, title));
+  const created = await collectionDb(collectionId).$transaction((tx) => writeFacebookPost(tx, collectionId, offerIds, title));
   // A post captioned from the start has its lots' photos queued now (#1861), not when it is opened.
-  await syncFacebookPostLotPhotos(created.postId);
+  await syncFacebookPostLotPhotos(collectionId, created.postId);
   return created;
 }
 
@@ -217,7 +221,7 @@ export async function writeFacebookPost(
   const groupId = lots.find((l) => l.facebookGroupId !== null)?.facebookGroupId ?? null;
   const refusal = facebookPostRefusal(
     lots,
-    { mixedListingTypes: groupId ? await facebookGroupMixesTypes(groupId, tx) : false },
+    { mixedListingTypes: groupId ? await facebookGroupMixesTypes(collectionId, groupId, tx) : false },
     options.allowOneLot ? 1 : 2
   );
   if (refusal) throw new OfferActionBlockedError("facebook-group", refusal);
@@ -262,11 +266,12 @@ export interface FacebookLotsAdded {
  */
 export async function addFacebookLots(
   ownerId: string,
+  collectionId: string,
   postId: string,
   offerIds: readonly string[]
 ): Promise<FacebookLotsAdded> {
-  const post = await prisma.facebookPost.findUnique({
-    where: { id: postId },
+  const post = await collectionDb(collectionId).facebookPost.findUnique({
+    where: { id: postId, collectionId },
     select: {
       collectionId: true,
       postNo: true,
@@ -287,7 +292,7 @@ export async function addFacebookLots(
   }
 
   const ids = [...new Set(offerIds)];
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: ids }, collectionId: post.collectionId },
     select: POST_CANDIDATE_SELECT,
   });
@@ -296,7 +301,7 @@ export async function addFacebookLots(
   const target = {
     postId,
     groupId: post.groupId,
-    mixedListingTypes: await facebookGroupMixesTypes(post.groupId),
+    mixedListingTypes: await facebookGroupMixesTypes(post.collectionId, post.groupId),
     lotTypes: [...new Set(post.lots.map((l) => normalizeListingType(l.listingType)))],
   };
   const joining: NonNullable<ReturnType<typeof byId.get>>[] = [];
@@ -317,10 +322,10 @@ export async function addFacebookLots(
   const auctions = lots.filter((l) => isAuctionListing(l.listingType));
   const endsAt = auctions.find((l) => l.endsAt !== null)?.endsAt ?? null;
   const first = Math.max(0, ...post.lots.map((l) => l.facebookLotNo ?? 0)) + 1;
-  const added = await prisma.$transaction(async (tx) => {
+  const added = await collectionDb(collectionId).$transaction(async (tx) => {
     await leavePostsOfOne(tx, joining);
     // A post of one that gains a second lot keeps the title it has, as its own from now on (#2116).
-    await tx.facebookPost.update({ where: { id: postId }, data: { titleFollowsOffer: false } });
+    await tx.facebookPost.update({ where: { id: postId, collectionId }, data: { titleFollowsOffer: false } });
     const numbered: FacebookLotsAdded["added"] = [];
     for (const [index, offer] of joining.entries()) {
       await placeOfferInFacebookPostTx(tx, offer.id, { postId, lotNo: first + index });
@@ -340,7 +345,7 @@ export async function addFacebookLots(
     return numbered;
   });
   // A captioned post's new lots have their photos queued now, as a new post's are (#1861).
-  await syncFacebookPostLotPhotos(postId);
+  await syncFacebookPostLotPhotos(collectionId, postId);
   return { postNo: post.postNo, added, refused, notAdded };
 }
 
@@ -359,7 +364,7 @@ export async function createEmptyFacebookPost(
   if (titleRefusal) throw new OfferActionBlockedError("facebook-group", titleRefusal);
   if (values.layout !== null && !FACEBOOK_MULTI_LOT_LAYOUTS.includes(values.layout)) throw new Error("Unknown layout.");
   await assertCollectionOwner(ownerId, collectionId);
-  const group = await prisma.facebookGroup.findFirst({
+  const group = await collectionDb(collectionId).facebookGroup.findFirst({
     where: { id: values.groupId, platform: { collectionId } },
     select: { archivedAt: true, name: true },
   });
@@ -367,7 +372,7 @@ export async function createEmptyFacebookPost(
   if (group.archivedAt) {
     throw new OfferActionBlockedError("facebook-group", `${group.name} is archived — a new post goes into a group in use.`);
   }
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const postNo = await allocateEntityNumber(tx, collectionId, "facebookPost");
     const post = await tx.facebookPost.create({
       data: { collectionId, postNo, groupId: values.groupId, title: values.title.trim(), layout: values.layout },
@@ -396,12 +401,13 @@ export interface FacebookLotCreated {
  */
 export async function createFacebookLot(
   ownerId: string,
+  collectionId: string,
   postId: string,
   input: NewOfferInput,
   opts: { seedItemIds?: string[]; seedPerCopy?: boolean } = {}
 ): Promise<FacebookLotCreated> {
-  const post = await prisma.facebookPost.findUnique({
-    where: { id: postId },
+  const post = await collectionDb(collectionId).facebookPost.findUnique({
+    where: { id: postId, collectionId },
     select: { collectionId: true, postNo: true, groupId: true, group: { select: { platformId: true } } },
   });
   if (!post) throw new Error("Post not found.");
@@ -414,8 +420,8 @@ export async function createFacebookLot(
     { ...opts, inTransaction: async (tx, id) => void (lotNo = await joinPostAsNextLot(tx, postId, id)) }
   );
   // A captioned post's new lot has its photo queued now, as an added lot's is (#1861).
-  await syncFacebookPostLotPhotos(postId);
-  const { offerNo } = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { offerNo: true } });
+  await syncFacebookPostLotPhotos(collectionId, postId);
+  const { offerNo } = await collectionDb(collectionId).offer.findUniqueOrThrow({ where: { id: offerId, collectionId }, select: { offerNo: true } });
   return { offerId, offerNo, postNo: post.postNo, lotNo };
 }
 
@@ -445,7 +451,7 @@ async function joinPostAsNextLot(tx: DbTransaction, postId: string, offerId: str
   const reason = facebookLotAddRefusal(offer, {
     postId,
     groupId: post.groupId,
-    mixedListingTypes: await facebookGroupMixesTypes(post.groupId, tx),
+    mixedListingTypes: await facebookGroupMixesTypes(post.collectionId, post.groupId, tx),
     lotTypes: [...new Set(post.lots.map((l) => normalizeListingType(l.listingType)))],
   });
   if (reason) throw new OfferActionBlockedError("facebook-group", `The new lot ${reason}.`);
@@ -488,7 +494,7 @@ export async function listFacebookLotCandidates(
   collectionId: string,
   postId: string
 ): Promise<FacebookLotCandidate[]> {
-  const post = await prisma.facebookPost.findFirst({
+  const post = await collectionDb(collectionId).facebookPost.findFirst({
     where: { id: postId, collectionId },
     select: {
       collectionId: true,
@@ -499,10 +505,10 @@ export async function listFacebookLotCandidates(
   if (!post) throw new Error("Post not found.");
   await assertCollectionOwner(ownerId, post.collectionId);
   if (hasFacebookPostGoneUp(post.lots)) return [];
-  const mixes = await facebookGroupMixesTypes(post.groupId);
+  const mixes = await facebookGroupMixesTypes(collectionId, post.groupId);
   const types = [...new Set(post.lots.map((l) => normalizeListingType(l.listingType)))];
   const alone = (
-    await prisma.offer.groupBy({
+    await collectionDb(collectionId).offer.groupBy({
       by: ["facebookPostId"],
       where: { facebookGroupId: post.groupId, facebookPostId: { not: null } },
       _count: { _all: true },
@@ -541,7 +547,7 @@ export async function getFacebookPostLotsPrepare(
   postId: string,
   only?: readonly string[]
 ): Promise<Record<string, PrepareOffer> | null> {
-  const post = await prisma.facebookPost.findFirst({
+  const post = await collectionDb(collectionId).facebookPost.findFirst({
     where: { id: postId, collectionId },
     select: {
       collectionId: true,
@@ -625,7 +631,7 @@ export async function findFacebookPostId(
   postNo: number
 ): Promise<string | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const post = await prisma.facebookPost.findUnique({
+  const post = await collectionDb(collectionId).facebookPost.findUnique({
     where: { collectionId_postNo: { collectionId, postNo } },
     select: { id: true },
   });
@@ -638,9 +644,13 @@ export async function findFacebookPostId(
  * post that is gone — removed with its last lot, deleted, or a post of one whose offer joined another
  * post (#2116).
  */
-export async function getFacebookPostScreen(ownerId: string, postId: string): Promise<FacebookPostScreen | null> {
-  const post = await prisma.facebookPost.findUnique({
-    where: { id: postId },
+export async function getFacebookPostScreen(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<FacebookPostScreen | null> {
+  const post = await collectionDb(collectionId).facebookPost.findUnique({
+    where: { id: postId, collectionId },
     select: {
       id: true,
       postNo: true,
@@ -651,13 +661,13 @@ export async function getFacebookPostScreen(ownerId: string, postId: string): Pr
   });
   if (!post) return null;
   await assertCollectionOwner(ownerId, post.collectionId);
-  const [kit, photos] = await Promise.all([getFacebookPostKit(post.id), readFacebookPostPhotos(ownerId, post.id)]);
+  const [kit, photos] = await Promise.all([getFacebookPostKit(post.collectionId, post.id), readFacebookPostPhotos(ownerId, collectionId, post.id)]);
   if (!kit) return null;
   const platform = post.group.platform;
   const sales = await readLotSales(post.collectionId, kit.lots.map((l) => l.offerId));
   const posted = hasFacebookPostGoneUp(kit.lots);
-  const previewLinks = await prisma.facebookPostPreviewToken.count({ where: { postId: post.id } });
-  const proposal = await readPostProposal(post.id);
+  const previewLinks = await collectionDb(collectionId).facebookPostPreviewToken.count({ where: { postId: post.id } });
+  const proposal = await readPostProposal(post.collectionId, post.id);
   return {
     postId: post.id,
     postNo: post.postNo,
@@ -665,7 +675,7 @@ export async function getFacebookPostScreen(ownerId: string, postId: string): Pr
     collectionId: post.collectionId,
     kit,
     platform,
-    mixedListingTypes: await facebookGroupMixesTypes(kit.group.id),
+    mixedListingTypes: await facebookGroupMixesTypes(collectionId, kit.group.id),
     sales,
     translations: posted ? null : await facebookPostTranslations(ownerId, post.collectionId, kit),
     lotTexts: posted
@@ -692,8 +702,11 @@ export async function getFacebookPostScreen(ownerId: string, postId: string): Pr
 
 /** The proposal made from the post the screen links to (#2602): the open one, else the latest — on
  *  the desk's post screen and the phone's (#2626). */
-export async function readPostProposal(postId: string): Promise<FacebookPostProposal | null> {
-  const rows = await prisma.proposal.findMany({
+export async function readPostProposal(
+  collectionId: string,
+  postId: string
+): Promise<FacebookPostProposal | null> {
+  const rows = await collectionDb(collectionId).proposal.findMany({
     where: { facebookPostId: postId },
     orderBy: { proposalNo: "desc" },
     select: { id: true, proposalNo: true, status: true, contact: { select: { name: true } } },
@@ -736,17 +749,17 @@ export async function getFacebookPostLot(
   offerId: string
 ): Promise<FacebookPostLotUpdate | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const post = await prisma.facebookPost.findFirst({
+  const post = await collectionDb(collectionId).facebookPost.findFirst({
     where: { id: postId, collectionId },
     select: { title: true, lots: { select: { id: true, state: true, facebookPostSnapshot: true, nameEdited: true } } },
   });
   const own = post?.lots.find((l) => l.id === offerId);
   if (!post || !own) return null;
-  const kit = await getFacebookOfferKit(offerId, { lotOnly: true });
+  const kit = await getFacebookOfferKit(collectionId, offerId, { lotOnly: true });
   const lot = kit?.lots[0];
   if (!kit || !lot) return null;
   const posted = hasFacebookPostGoneUp(post.lots);
-  const photos = await readFacebookPostPhotos(ownerId, postId, [offerId]);
+  const photos = await readFacebookPostPhotos(ownerId, collectionId, postId, [offerId]);
   if (posted) {
     return { title: post.title, lot, prepare: null, text: null, translations: null, handWritten: own.nameEdited, photos };
   }
@@ -812,9 +825,13 @@ async function facebookPostTranslations(
  * new name at once. `syncGeneratedTexts` is the rule: a text written by hand keeps its words. Only
  * while no lot is up: a published post's text is frozen (#1800).
  */
-export async function refreshFacebookPostTexts(ownerId: string, postId: string): Promise<void> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
-  const lots = await prisma.offer.findMany({
+export async function refreshFacebookPostTexts(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<void> {
+  await assertPostOwner(ownerId, collectionId, postId);
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId: postId },
     select: { id: true, state: true, facebookPostSnapshot: true },
   });
@@ -831,34 +848,37 @@ export async function refreshFacebookPostTexts(ownerId: string, postId: string):
  */
 export async function regenerateFacebookLotTexts(
   ownerId: string,
+  collectionId: string,
   postId: string,
   offerIds: readonly string[],
   overwrite: readonly string[]
 ): Promise<number> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
+  await assertPostOwner(ownerId, collectionId, postId);
   return regenerateLotGroupTexts(ownerId, collectionId, { kind: "post", id: postId }, offerIds, overwrite);
 }
 
 /** *Title template for all lots…* on a post's screen (#2033) — `setLotGroupTitleTemplate`. */
 export async function setFacebookPostTitleTemplate(
   ownerId: string,
+  collectionId: string,
   postId: string,
   template: string,
   overwrite: readonly string[]
 ): Promise<number> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
+  await assertPostOwner(ownerId, collectionId, postId);
   return setLotGroupTitleTemplate(ownerId, collectionId, { kind: "post", id: postId }, template, overwrite);
 }
 
 /** *Add to titles…* / *Remove from titles…* on a post's screen (#2033) — `changeLotGroupTitleWords`. */
 export async function changeFacebookLotTitleWords(
   ownerId: string,
+  collectionId: string,
   postId: string,
   words: string,
   edge: FacebookTitleEdge,
   mode: FacebookTitleWordsMode
 ): Promise<number> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
+  await assertPostOwner(ownerId, collectionId, postId);
   return changeLotGroupTitleWords(ownerId, collectionId, { kind: "post", id: postId }, words, edge, mode);
 }
 
@@ -977,7 +997,7 @@ export async function listFacebookPostsPaginated(
     ],
     ...(filters.untitled ? { OR: [{ title: null }, { title: "" }] } : {}),
   };
-  const rows = await prisma.facebookPost.findMany({
+  const rows = await collectionDb(collectionId).facebookPost.findMany({
     where,
     orderBy: { postNo: "desc" },
     take: pageSize + 1,
@@ -1012,13 +1032,13 @@ export async function listFacebookPostsPaginated(
     closedIds.length === 0
       ? []
       : (
-          await prisma.offer.findMany({
-            where: { id: { in: closedIds }, facebookPostSnapshot: { not: Prisma.DbNull } },
+          await collectionDb(collectionId).offer.findMany({
+            where: { id: { in: closedIds }, collectionId, facebookPostSnapshot: { not: Prisma.DbNull } },
             select: { id: true },
           })
         ).map((o) => o.id)
   );
-  const { baseCurrency } = await prisma.collection.findUniqueOrThrow({
+  const { baseCurrency } = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
@@ -1032,7 +1052,7 @@ export async function listFacebookPostsPaginated(
   const settings = new Map<string, Awaited<ReturnType<typeof readFacebookGroupSettings>>>();
   for (const row of page) {
     if (row.layout === null && !settings.has(row.group.id)) {
-      settings.set(row.group.id, await readFacebookGroupSettings(row.group.id));
+      settings.set(row.group.id, await readFacebookGroupSettings(collectionId, row.group.id));
     }
   }
 
@@ -1081,7 +1101,7 @@ export async function listFacebookPostGroups(
   collectionId: string
 ): Promise<{ id: string; name: string; archived: boolean }[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const groups = await prisma.facebookGroup.findMany({
+  const groups = await collectionDb(collectionId).facebookGroup.findMany({
     where: { collectionId, posts: { some: {} } },
     orderBy: { name: "asc" },
     select: { id: true, name: true, archivedAt: true },
@@ -1095,15 +1115,19 @@ export async function listFacebookPostGroups(
  * lot stays, a post of one with the title it had. The only lot of a post has nowhere to be taken out
  * to, so it stays. Once one lot has gone up the lots are what was posted, and stay.
  */
-export async function removeFacebookLot(ownerId: string, offerId: string): Promise<void> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function removeFacebookLot(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { collectionId: true, facebookGroupId: true, facebookPostId: true },
   });
   if (!offer) throw new Error("Offer not found or access denied.");
   await assertCollectionOwner(ownerId, offer.collectionId);
   if (!offer.facebookPostId) return;
-  const lots = await prisma.offer.findMany({
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId: offer.facebookPostId },
     select: { id: true, state: true, facebookPostSnapshot: true },
   });
@@ -1122,18 +1146,22 @@ export async function removeFacebookLot(ownerId: string, offerId: string): Promi
   }
   if (lots.length < 2) return;
   const title = (await readOfferPostTitles(offer.collectionId, [offerId])).get(offerId) ?? null;
-  const ownPostId = await prisma.$transaction(async (tx) => {
+  const ownPostId = await collectionDb(collectionId).$transaction(async (tx) => {
     await detachFacebookLot(tx, offerId);
     return writePostOfOne(tx, { id: offerId, collectionId: offer.collectionId, facebookGroupId: offer.facebookGroupId! }, title);
   });
   // A post of one is laid out as text, so the lot's captioned photo goes, and so does the last lot's
   // of a post it left with one (#1861).
-  await syncFacebookPostLotPhotos(ownPostId);
-  await syncFacebookPostLotPhotos(offer.facebookPostId);
+  await syncFacebookPostLotPhotos(collectionId, ownPostId);
+  await syncFacebookPostLotPhotos(offer.collectionId, offer.facebookPostId);
 }
 
 /** A post's lots with what *Delete post…* weighs (#2060), in lot order. */
-async function readDeletionLots(db: DbTransaction | typeof prisma, postId: string) {
+async function readDeletionLots(
+  collectionId: string,
+  db: DbTransaction | CollectionDb,
+  postId: string
+) {
   const lots = await db.offer.findMany({
     where: { facebookPostId: postId },
     orderBy: { facebookLotNo: "asc" },
@@ -1153,7 +1181,8 @@ async function readDeletionLots(db: DbTransaction | typeof prisma, postId: strin
 /** The declined proposals made from a post (#2643), in number order — what *Delete post…* deletes with
  *  it. A post can have had several, each declined before the next was made from it. */
 async function readDeclinedPostProposals(
-  db: DbTransaction | typeof prisma,
+  collectionId: string,
+  db: DbTransaction | CollectionDb,
   postId: string
 ): Promise<(FacebookPostDeclinedProposal & { id: string })[]> {
   const rows = await db.proposal.findMany({
@@ -1166,14 +1195,18 @@ async function readDeclinedPostProposals(
 
 /** What deleting a post would take with it, and what is in the way (#2060) — what *Delete post…*
  *  shows before the collector confirms. */
-export async function readFacebookPostDeletion(ownerId: string, postId: string): Promise<FacebookPostDeletion> {
-  await assertPostOwner(ownerId, postId);
-  const post = await prisma.facebookPost.findUniqueOrThrow({
-    where: { id: postId },
+export async function readFacebookPostDeletion(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<FacebookPostDeletion> {
+  await assertPostOwner(ownerId, collectionId, postId);
+  const post = await collectionDb(collectionId).facebookPost.findUniqueOrThrow({
+    where: { id: postId, collectionId },
     select: { postNo: true, title: true },
   });
-  const { lots, soldLots } = await readDeletionLots(prisma, postId);
-  const declined = await readDeclinedPostProposals(prisma, postId);
+  const { lots, soldLots } = await readDeletionLots(collectionId, collectionDb(collectionId), postId);
+  const declined = await readDeclinedPostProposals(collectionId, collectionDb(collectionId), postId);
   return {
     postNo: post.postNo,
     title: post.title,
@@ -1193,11 +1226,15 @@ export async function readFacebookPostDeletion(ownerId: string, postId: string):
  * A declined proposal made from the post goes with it (#2643): its lots are the post's, so it would be
  * left empty. An open one still refuses.
  */
-export async function deleteFacebookPost(ownerId: string, postId: string): Promise<{ postNo: number; offerCount: number }> {
-  await assertPostOwner(ownerId, postId);
-  const done = await prisma.$transaction(async (tx) => {
+export async function deleteFacebookPost(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<{ postNo: number; offerCount: number }> {
+  await assertPostOwner(ownerId, collectionId, postId);
+  const done = await collectionDb(collectionId).$transaction(async (tx) => {
     // Asked again here, inside the write, so a sale recorded since the dialog opened still refuses.
-    const { lots, soldLots } = await readDeletionLots(tx, postId);
+    const { lots, soldLots } = await readDeletionLots(collectionId, tx, postId);
     const refusal = facebookPostDeleteRefusal(soldLots);
     if (refusal) throw new OfferActionBlockedError("sold-set", refusal);
     // Its lots are an open proposal's too (#2602): the proposal is declined or sold first.
@@ -1212,7 +1249,7 @@ export async function deleteFacebookPost(ownerId: string, postId: string): Promi
     // A declined proposal made from the post holds nothing but the post's lots, so it goes too (#2643),
     // as *Delete proposal…* would delete it (#2641): a lot of it no longer in the post — one taken out
     // after the decline — stays where it is, no longer naming it, with its number and pick cleared.
-    const declined = (await readDeclinedPostProposals(tx, postId)).map((p) => p.id);
+    const declined = (await readDeclinedPostProposals(collectionId, tx, postId)).map((p) => p.id);
     await detachProposalsLotsTx(tx, declined, { except: ids });
     // Every image the offers own — generated listing images, uploaded attachments, captioned lot photos
     // — goes with their rows by cascade, but never their files: those are read now and deleted below.
@@ -1221,8 +1258,8 @@ export async function deleteFacebookPost(ownerId: string, postId: string): Promi
       select: { storageBackend: true, storageKey: true, mime: true },
     });
     await deleteFacebookPostLotsTx(tx, ids);
-    await tx.proposal.deleteMany({ where: { id: { in: declined } } });
-    const post = await tx.facebookPost.delete({ where: { id: postId }, select: { postNo: true } });
+    await tx.proposal.deleteMany({ where: { id: { in: declined }, collectionId } });
+    const post = await tx.facebookPost.delete({ where: { id: postId, collectionId }, select: { postNo: true } });
     return { postNo: post.postNo, offerCount: ids.length, photos };
   });
   // Post-commit: the files. Their rows are already gone.
@@ -1239,10 +1276,11 @@ export async function deleteFacebookPost(ownerId: string, postId: string): Promi
  */
 export async function reorderFacebookLots(
   ownerId: string,
+  collectionId: string,
   postId: string,
   offerIds: readonly string[]
 ): Promise<void> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
+  await assertPostOwner(ownerId, collectionId, postId);
   await reorderLotGroup(ownerId, collectionId, { kind: "post", id: postId }, offerIds);
 }
 
@@ -1253,14 +1291,15 @@ export async function reorderFacebookLots(
  */
 export async function setFacebookPostLayout(
   ownerId: string,
+  collectionId: string,
   postId: string,
   layout: FacebookMultiLotLayout | null
 ): Promise<void> {
   if (layout !== null && !(FACEBOOK_MULTI_LOT_LAYOUTS as readonly string[]).includes(layout)) {
     throw new Error("Unknown layout for a post of several lots.");
   }
-  await assertPostOwner(ownerId, postId);
-  const lots = await prisma.offer.findMany({
+  await assertPostOwner(ownerId, collectionId, postId);
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId: postId },
     select: { state: true, facebookPostSnapshot: true },
   });
@@ -1270,9 +1309,9 @@ export async function setFacebookPostLayout(
       "The post is up, so it stays laid out as it was posted."
     );
   }
-  await prisma.facebookPost.update({ where: { id: postId }, data: { layout } });
+  await collectionDb(collectionId).facebookPost.update({ where: { id: postId, collectionId }, data: { layout } });
   // Captioned now: its lots' photos are queued; laid out as text: they go (#1861).
-  await syncFacebookPostLotPhotos(postId);
+  await syncFacebookPostLotPhotos(collectionId, postId);
 }
 
 /**
@@ -1280,12 +1319,17 @@ export async function setFacebookPostLayout(
  * names the post here, and a post already up keeps the title it went up with in its frozen text
  * (#1800). Never blank, since every post has one.
  */
-export async function setFacebookPostTitle(ownerId: string, postId: string, title: string): Promise<void> {
+export async function setFacebookPostTitle(
+  ownerId: string,
+  collectionId: string,
+  postId: string,
+  title: string
+): Promise<void> {
   const refusal = facebookPostTitleRefusal(title);
   if (refusal) throw new OfferActionBlockedError("facebook-group", refusal);
-  await assertPostOwner(ownerId, postId);
+  await assertPostOwner(ownerId, collectionId, postId);
   // Renamed by hand, a post of one no longer follows its offer's title (#2116).
-  await prisma.facebookPost.update({ where: { id: postId }, data: { title: title.trim(), titleFollowsOffer: false } });
+  await collectionDb(collectionId).facebookPost.update({ where: { id: postId, collectionId }, data: { title: title.trim(), titleFollowsOffer: false } });
 }
 
 /**
@@ -1299,23 +1343,24 @@ export async function setFacebookPostTitle(ownerId: string, postId: string, titl
  */
 export async function publishOfferOrPost(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   url: string | null,
   to: "active" | "pending" = "active",
   endsAt?: Date | null
 ): Promise<void> {
-  const offer = await readOfferPlace(offerId);
+  const { facebookPostId } = await readOfferPlace(collectionId, offerId);
   // The auctions an approval may re-time (#1779), read before anything moves: once approved they are
   // no longer told apart from the post's lots that were already up.
   const approved =
-    to === "active" && endsAt !== undefined ? await pendingFacebookAuctions(ownerId, offerId) : [];
-  if (!offer.facebookPostId) await publishOffer(ownerId, offer.collectionId, offerId, url, to);
-  else await publishFacebookPost(ownerId, offer.facebookPostId, url, to);
+    to === "active" && endsAt !== undefined ? await pendingFacebookAuctions(ownerId, collectionId, offerId) : [];
+  if (!facebookPostId) await publishOffer(ownerId, collectionId, offerId, url, to);
+  else await publishFacebookPost(ownerId, collectionId, facebookPostId, url, to);
   if (approved.length > 0) {
-    await setOffersClosingTime(offer.collectionId, approved, endsAt ?? null);
+    await setOffersClosingTime(collectionId, approved, endsAt ?? null);
     // The post in the group is corrected to the closing time the approval states, so the text frozen
     // when it was submitted takes it too — and nothing else (#1800).
-    await setFrozenFacebookClosing(offer.collectionId, approved, endsAt ?? null);
+    await setFrozenFacebookClosing(collectionId, approved, endsAt ?? null);
   }
 }
 
@@ -1324,14 +1369,18 @@ export async function publishOfferOrPost(
  * its post, or the offer itself when it is a pending auction posted alone. Empty off Facebook and for
  * a quick buy, which closes at no time.
  */
-async function pendingFacebookAuctions(ownerId: string, offerId: string): Promise<string[]> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+async function pendingFacebookAuctions(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<string[]> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { collectionId: true, facebookGroupId: true, facebookPostId: true },
   });
   if (!offer?.facebookGroupId) return [];
   await assertCollectionOwner(ownerId, offer.collectionId);
-  const lots = await prisma.offer.findMany({
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: {
       ...(offer.facebookPostId ? { facebookPostId: offer.facebookPostId } : { id: offerId }),
       state: "pending",
@@ -1350,15 +1399,16 @@ async function pendingFacebookAuctions(ownerId: string, offerId: string): Promis
  */
 export async function readFacebookApprovalClosing(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<FacebookApprovalClosing | null> {
-  const auctions = await pendingFacebookAuctions(ownerId, offerId);
+  const auctions = await pendingFacebookAuctions(ownerId, collectionId, offerId);
   if (auctions.length === 0) return null;
   const [first, offer] = await Promise.all([
-    prisma.offer.findUniqueOrThrow({ where: { id: auctions[0] }, select: { endsAt: true } }),
-    prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { facebookGroupId: true } }),
+    collectionDb(collectionId).offer.findUniqueOrThrow({ where: { id: auctions[0], collectionId }, select: { endsAt: true } }),
+    collectionDb(collectionId).offer.findUniqueOrThrow({ where: { id: offerId, collectionId }, select: { facebookGroupId: true } }),
   ]);
-  const settings = await readFacebookGroupSettings(offer.facebookGroupId!);
+  const settings = await readFacebookGroupSettings(collectionId, offer.facebookGroupId!);
   return {
     endsAt: first.endsAt?.toISOString() ?? null,
     auctionDays: settings.auctionDays,
@@ -1387,12 +1437,13 @@ export async function readFacebookApprovalClosing(
  */
 export async function publishFacebookPost(
   ownerId: string,
+  collectionId: string,
   postId: string,
   url: string | null,
   to: "active" | "pending" = "active"
 ): Promise<{ activated: number }> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
-  const lots = await prisma.offer.findMany({
+  await assertPostOwner(ownerId, collectionId, postId);
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId: postId },
     orderBy: { facebookLotNo: "asc" },
     select: { id: true, offerNo: true, facebookLotNo: true, state: true, url: true, facebookPostSnapshot: true },
@@ -1460,11 +1511,15 @@ export async function publishFacebookPost(
  * cleared. A lot of a post holding several takes the whole post back with it — the group approves or
  * rejects the post, not one lot of it — exactly as activating takes the whole post up.
  */
-export async function rejectOfferOrPost(ownerId: string, offerId: string): Promise<void> {
-  const { collectionId, facebookPostId } = await readOfferPlace(offerId);
+export async function rejectOfferOrPost(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  const { facebookPostId } = await readOfferPlace(collectionId, offerId);
   if (!facebookPostId) return setOfferState(ownerId, collectionId, offerId, "ready");
-  await assertPostOwner(ownerId, facebookPostId);
-  const lots = await prisma.offer.findMany({
+  await assertPostOwner(ownerId, collectionId, facebookPostId);
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId, state: "pending" },
     select: { id: true },
   });
@@ -1478,9 +1533,13 @@ export async function rejectOfferOrPost(ownerId: string, offerId: string): Promi
  * photos and lot order stay. Refused once any lot is past Ready — a post waiting for approval or up
  * has its own moves back. Returns how many lots went back.
  */
-export async function takeFacebookPostBackToPreparing(ownerId: string, postId: string): Promise<number> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
-  const lots = await prisma.offer.findMany({
+export async function takeFacebookPostBackToPreparing(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<number> {
+  await assertPostOwner(ownerId, collectionId, postId);
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId: postId },
     orderBy: { facebookLotNo: "asc" },
     select: { id: true, state: true, facebookPostSnapshot: true },
@@ -1522,18 +1581,21 @@ export interface FacebookBackToReady {
  * Refused while the post waits for the group's approval (that is *Rejected — back to Ready*) and
  * once nothing in it is up any more.
  */
-export async function takeFacebookPostBackToReady(ownerId: string, offerId: string): Promise<FacebookBackToReady> {
-  const offer = await readOfferPlace(offerId);
-  const { collectionId } = offer;
+export async function takeFacebookPostBackToReady(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<FacebookBackToReady> {
+  const offer = await readOfferPlace(collectionId, offerId);
   await readOwnOfferState(ownerId, collectionId, offerId);
   // Every Facebook offer that has gone up is in a post (#1989), so one in none has nothing up.
   if (!offer.facebookPostId) {
     throw new OfferActionBlockedError("bad-transition", "Only a Facebook post that is up goes back to Ready — this offer is in no post.");
   }
   const postId = offer.facebookPostId;
-  await assertPostOwner(ownerId, postId);
-  const post = await prisma.facebookPost.findUniqueOrThrow({
-    where: { id: postId },
+  await assertPostOwner(ownerId, collectionId, postId);
+  const post = await collectionDb(collectionId).facebookPost.findUniqueOrThrow({
+    where: { id: postId, collectionId },
     select: {
       collectionId: true,
       groupId: true,
@@ -1568,7 +1630,7 @@ export async function takeFacebookPostBackToReady(ownerId: string, offerId: stri
 
   let target = { postId, postNo: post.postNo, keptPostNo: null as number | null };
   if (staying.length > 0) {
-    target = await prisma.$transaction(async (tx) => {
+    target = await collectionDb(collectionId).$transaction(async (tx) => {
       const postNo = await allocateEntityNumber(tx, post.collectionId, "facebookPost");
       const split = await tx.facebookPost.create({
         data: {
@@ -1591,8 +1653,8 @@ export async function takeFacebookPostBackToReady(ownerId: string, offerId: stri
     if (lot.state === "active" || lot.state === "paused") await takeFacebookOfferBackToReady(ownerId, collectionId, lot.id);
   }
   // The lots' photos follow where they are now: the text they went up with no longer holds them (#1861).
-  await syncFacebookPostLotPhotos(target.postId);
-  if (target.postId !== postId) await syncFacebookPostLotPhotos(postId);
+  await syncFacebookPostLotPhotos(collectionId, target.postId);
+  if (target.postId !== postId) await syncFacebookPostLotPhotos(collectionId, postId);
   return target;
 }
 
@@ -1608,24 +1670,27 @@ export async function takeFacebookPostBackToReady(ownerId: string, offerId: stri
  * `→ withdrawn` is the only state this ever writes, which the agent API's boundary test reads off
  * this body.
  */
-export async function withdrawOfferOrPost(ownerId: string, offerId: string): Promise<string[]> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function withdrawOfferOrPost(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<string[]> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { collectionId: true, state: true, facebookPostId: true },
   });
   if (!offer) throw new Error("Offer not found or access denied.");
-  const { collectionId } = offer;
   if (!offer.facebookPostId) {
     await setOfferState(ownerId, collectionId, offerId, "withdrawn");
     return [offerId];
   }
-  await assertPostOwner(ownerId, offer.facebookPostId);
+  await assertPostOwner(ownerId, collectionId, offer.facebookPostId);
   if (offer.state === "withdrawn") return [];
   if (offer.state !== "pending") {
     await setOfferState(ownerId, collectionId, offerId, "withdrawn");
     return [offerId];
   }
-  const lots = await prisma.offer.findMany({
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId: offer.facebookPostId, state: "pending" },
     select: { id: true },
   });
@@ -1634,8 +1699,8 @@ export async function withdrawOfferOrPost(ownerId: string, offerId: string): Pro
 }
 
 /** A post's lots as *Withdraw post…* reads them (#2590), in lot order. */
-async function readWithdrawalLots(postId: string) {
-  const lots = await prisma.offer.findMany({
+async function readWithdrawalLots(collectionId: string, postId: string) {
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId: postId },
     orderBy: [{ facebookLotNo: "asc" }, { createdAt: "asc" }],
     select: {
@@ -1659,13 +1724,17 @@ async function readWithdrawalLots(postId: string) {
 /** What withdrawing a whole post would do (#2590) — what *Withdraw post…* shows before the collector
  *  confirms: how many lots go, how many sold lots stay, the auctions left up for their bids, and
  *  whether the post was submitted to the group. */
-export async function readFacebookPostWithdrawal(ownerId: string, postId: string): Promise<FacebookPostWithdrawal> {
-  await assertPostOwner(ownerId, postId);
-  const post = await prisma.facebookPost.findUniqueOrThrow({
-    where: { id: postId },
+export async function readFacebookPostWithdrawal(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<FacebookPostWithdrawal> {
+  await assertPostOwner(ownerId, collectionId, postId);
+  const post = await collectionDb(collectionId).facebookPost.findUniqueOrThrow({
+    where: { id: postId, collectionId },
     select: { postNo: true, title: true },
   });
-  const lots = await readWithdrawalLots(postId);
+  const lots = await readWithdrawalLots(collectionId, postId);
   const plan = facebookPostWithdrawalPlan(lots);
   return {
     postNo: post.postNo,
@@ -1688,11 +1757,12 @@ export async function readFacebookPostWithdrawal(ownerId: string, postId: string
  */
 export async function withdrawFacebookPost(
   ownerId: string,
+  collectionId: string,
   postId: string
 ): Promise<{ postNo: number; withdrawn: number }> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
-  const post = await prisma.facebookPost.findUniqueOrThrow({ where: { id: postId }, select: { postNo: true } });
-  const { withdrawing } = facebookPostWithdrawalPlan(await readWithdrawalLots(postId));
+  await assertPostOwner(ownerId, collectionId, postId);
+  const post = await collectionDb(collectionId).facebookPost.findUniqueOrThrow({ where: { id: postId, collectionId }, select: { postNo: true } });
+  const { withdrawing } = facebookPostWithdrawalPlan(await readWithdrawalLots(collectionId, postId));
   for (const lot of withdrawing) await setOfferState(ownerId, collectionId, lot.id, "withdrawn");
   return { postNo: post.postNo, withdrawn: withdrawing.length };
 }

@@ -111,7 +111,7 @@ describe("a Facebook post on the phone (#2626)", () => {
   it("reads a post up in its group: every lot, its price and state, and when it closes", async () => {
     const lots = [await auction(), await auction(), await auction()];
     const { postNo } = await createFacebookPost(userId, collectionId, lots, "Merkury 1950");
-    await publishOfferOrPost(userId, lots[0], "https://www.facebook.com/groups/2626/posts/1");
+    await publishOfferOrPost(userId, collectionId, lots[0], "https://www.facebook.com/groups/2626/posts/1");
     const endsAt = new Date(Date.now() + 6 * 60 * 60 * 1000);
     await prisma.offer.updateMany({ where: { id: { in: lots } }, data: { endsAt } });
     await patchOffer(userId, collectionId, lots[1], { price: "12.50" });
@@ -158,7 +158,7 @@ describe("a Facebook post on the phone (#2626)", () => {
     assert.ok(moves.activate && moves.submit && !moves.approve);
 
     const pendingLink = "https://www.facebook.com/groups/2626/pending_posts/77";
-    await publishOfferOrPost(userId, facebookPostPublishVia(ready.kit.lots, false)!, pendingLink, "pending");
+    await publishOfferOrPost(userId, collectionId, facebookPostPublishVia(ready.kit.lots, false)!, pendingLink, "pending");
     const waiting = await getPhonePost(userId, collectionId, postNo);
     assert.equal(waiting?.stage, "pending");
     const waitingMoves = facebookPostMoves(waiting!.kit.lots);
@@ -168,7 +168,7 @@ describe("a Facebook post on the phone (#2626)", () => {
 
     const endsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
     const finalLink = "https://www.facebook.com/groups/2626/posts/78";
-    await publishOfferOrPost(userId, facebookPostPublishVia(waiting!.kit.lots, true)!, finalLink, "active", endsAt);
+    await publishOfferOrPost(userId, collectionId, facebookPostPublishVia(waiting!.kit.lots, true)!, finalLink, "active", endsAt);
     const up = await getPhonePost(userId, collectionId, postNo);
     assert.equal(up?.stage, "up");
     assert.deepEqual(up?.closes, { from: endsAt.toISOString(), to: endsAt.toISOString() });
@@ -185,11 +185,11 @@ describe("a Facebook post on the phone (#2626)", () => {
   it("takes a post the group rejected back to Ready from the phone, its pending link cleared", async () => {
     const lots = [await auction(), await auction()];
     const { postNo } = await createFacebookPost(userId, collectionId, lots, "Rejected");
-    await publishOfferOrPost(userId, lots[0], "https://www.facebook.com/groups/2626/pending_posts/79", "pending");
+    await publishOfferOrPost(userId, collectionId, lots[0], "https://www.facebook.com/groups/2626/pending_posts/79", "pending");
     const waiting = await getPhonePost(userId, collectionId, postNo);
     const pendingLot = waiting!.kit.lots.find((l) => l.state === "pending");
     assert.ok(pendingLot);
-    await rejectOfferOrPost(userId, pendingLot.offerId);
+    await rejectOfferOrPost(userId, collectionId, pendingLot.offerId);
     const back = await getPhonePost(userId, collectionId, postNo);
     assert.equal(back?.stage, "ready");
     assert.ok(facebookPostMoves(back!.kit.lots).activate);
@@ -203,7 +203,7 @@ describe("a Facebook post on the phone (#2626)", () => {
     const lots: string[] = [];
     for (let i = 0; i < 10; i++) lots.push(await auction());
     const { postId, postNo } = await createFacebookPost(userId, collectionId, lots, "Ten lots");
-    await publishOfferOrPost(userId, lots[0], "https://www.facebook.com/groups/2626/posts/80");
+    await publishOfferOrPost(userId, collectionId, lots[0], "https://www.facebook.com/groups/2626/posts/80");
     await prisma.offer.updateMany({
       where: { id: { in: lots } },
       data: { endsAt: new Date(Date.now() + 6 * 60 * 60 * 1000) },
@@ -238,7 +238,7 @@ describe("a Facebook post on the phone (#2626)", () => {
     }
 
     // The desk's post read: the three recorded bids, each with when it was recorded.
-    const desk = await getFacebookPostKit(postId);
+    const desk = await getFacebookPostKit(collectionId, postId);
     const recorded = desk!.lots
       .filter((l) => l.price !== "0.00")
       .map((l) => ({ lotNo: l.lotNo, price: l.price, timed: l.priceCheckedAt !== null }));

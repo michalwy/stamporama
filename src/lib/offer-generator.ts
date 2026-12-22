@@ -703,7 +703,7 @@ export async function commitOfferGeneration(
     // A post captioned from the start has its lots' photos queued now (#1861), as *Post together*'s.
     for (const [index, post] of made.posts.entries()) {
       onProgress?.({ step: "posts", done: index, total: made.posts.length });
-      await posts.syncLotPhotos(post.postId);
+      await posts.syncLotPhotos(collectionId, post.postId);
     }
     return {
       createdOffers: written.createdOfferIds.length,

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { syncedColnectListWhere } from "./colnect-list-sync";
 import {
   colnectExportedAtDate,
@@ -120,7 +120,7 @@ export interface ColnectListImportResult {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -133,7 +133,7 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
  *  one: `enabled` is the collector saying *keep this list in step*, and importing into a list they
  *  have parked would put a snapshot behind a screen that does not list it. */
 async function readTargets(collectionId: string): Promise<ColnectListImportTarget[]> {
-  const rows = await prisma.colnectListMapping.findMany({
+  const rows = await collectionDb(collectionId).colnectListMapping.findMany({
     where: syncedColnectListWhere(collectionId),
     orderBy: { lt: "asc" },
     select: {
@@ -238,7 +238,7 @@ export async function importColnectListSnapshot(
 ): Promise<ColnectListImportResult> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const mapping = await prisma.colnectListMapping.findFirst({
+  const mapping = await collectionDb(collectionId).colnectListMapping.findFirst({
     where: syncedColnectListWhere(collectionId, input.lt),
     select: { id: true, label: true, snapshot: { select: { id: true } } },
   });
@@ -288,7 +288,7 @@ export async function importColnectListSnapshot(
 
   const replaced = mapping.snapshot !== null;
 
-  await prisma.$transaction(
+  await collectionDb(collectionId).$transaction(
     async (tx) => {
       // Cascades through the rows and through every "done on Colnect" claim made against them,
       // which is exactly what a re-import means: those claims were about the old file.

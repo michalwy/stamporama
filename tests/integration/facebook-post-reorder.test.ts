@@ -107,7 +107,7 @@ describe("reordering a multi-lot post's lots (#1986)", () => {
   }
 
   const kitOrder = async (postId: string) =>
-    (await getFacebookPostScreen(userId, postId))!.kit.lots.map((l) => [l.offerId, l.lotNo]);
+    (await getFacebookPostScreen(userId, collectionId, postId))!.kit.lots.map((l) => [l.offerId, l.lotNo]);
 
   it("numbers the lots in the order given, and the kit reads them in it", async () => {
     const a = await offer("200", "5.00");
@@ -115,7 +115,7 @@ describe("reordering a multi-lot post's lots (#1986)", () => {
     const c = await offer(null, "1.00");
     const post = await createFacebookPost(userId, collectionId, [a, b, c], "Reordered");
 
-    await reorderFacebookLots(userId, post.postId, [c, a, b]);
+    await reorderFacebookLots(userId, collectionId, post.postId, [c, a, b]);
     assert.deepEqual(await kitOrder(post.postId), [
       [c, 1],
       [a, 2],
@@ -129,14 +129,14 @@ describe("reordering a multi-lot post's lots (#1986)", () => {
     const c = await offer(null, "1.00");
     const post = await createFacebookPost(userId, collectionId, [a, b, c], "By number");
 
-    const lots = (await getFacebookPostScreen(userId, post.postId))!.kit.lots;
+    const lots = (await getFacebookPostScreen(userId, collectionId, post.postId))!.kit.lots;
     assert.deepEqual(
       lots.map((l) => l.catalogSortKey),
       ["0000000200", "0000000012", null]
     );
     const byCatalog = sortFacebookLots(lots, "catalog");
     assert.deepEqual(byCatalog, [b, a, c], "12 before 200 — numerically — and the unnumbered last");
-    await reorderFacebookLots(userId, post.postId, byCatalog);
+    await reorderFacebookLots(userId, collectionId, post.postId, byCatalog);
     assert.deepEqual(await kitOrder(post.postId), [
       [b, 1],
       [a, 2],
@@ -152,7 +152,7 @@ describe("reordering a multi-lot post's lots (#1986)", () => {
     const outsider = await offer("4", "1.00");
 
     for (const order of [[b, a], [b, a, c, c], [b, a, outsider]]) {
-      await assert.rejects(() => reorderFacebookLots(userId, post.postId, order), /lots have changed/);
+      await assert.rejects(() => reorderFacebookLots(userId, collectionId, post.postId, order), /lots have changed/);
     }
     assert.deepEqual(await kitOrder(post.postId), [
       [a, 1],
@@ -166,11 +166,11 @@ describe("reordering a multi-lot post's lots (#1986)", () => {
     const b = await offer("2", "1.00");
     const post = await createFacebookPost(userId, collectionId, [a, b], "Posted");
 
-    await assert.rejects(() => reorderFacebookLots(otherUserId, post.postId, [b, a]), /Collection not found/);
+    await assert.rejects(() => reorderFacebookLots(otherUserId, collectionId, post.postId, [b, a]), /Collection not found/);
 
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/198601/pending/1", "pending");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/198601/pending/1", "pending");
     await assert.rejects(
-      () => reorderFacebookLots(userId, post.postId, [b, a]),
+      () => reorderFacebookLots(userId, collectionId, post.postId, [b, a]),
       /stay in the order they were posted/
     );
     assert.deepEqual(await kitOrder(post.postId), [

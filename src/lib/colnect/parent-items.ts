@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import {
   colnectParentItemOf,
   parentWalkFrontier,
@@ -32,7 +32,7 @@ export async function loadColnectParentItems(
     colnectAsParent: r.colnectAsParent,
     parentId: r.parentId,
   });
-  const flagged = await prisma.stamp.findMany({
+  const flagged = await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: ids }, collectionId, colnectAsParent: true, parentId: { not: null } },
     select,
   });
@@ -43,7 +43,7 @@ export async function loadColnectParentItems(
   for (let depth = 0; depth < 32; depth++) {
     const frontier = parentWalkFrontier(byId);
     if (frontier.length === 0) break;
-    const rows = await prisma.stamp.findMany({ where: { id: { in: frontier }, collectionId }, select });
+    const rows = await collectionDb(collectionId).stamp.findMany({ where: { id: { in: frontier }, collectionId }, select });
     if (rows.length === 0) break;
     for (const r of rows) byId.set(r.id, toWalk(r));
   }

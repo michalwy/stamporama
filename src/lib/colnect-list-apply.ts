@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   listColnectReportKeys,
   readColnectLocalCondQty,
@@ -114,7 +114,7 @@ export class ColnectApplyError extends Error {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -151,7 +151,7 @@ export async function getColnectApplyWorklist(
   now: Date = new Date()
 ): Promise<ColnectApplyWorklist> {
   await assertCollectionOwner(ownerId, collectionId);
-  const mapping = await prisma.colnectListMapping.findFirst({
+  const mapping = await collectionDb(collectionId).colnectListMapping.findFirst({
     where: syncedColnectListWhere(collectionId, lt),
     select: {
       label: true,

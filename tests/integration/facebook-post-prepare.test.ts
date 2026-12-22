@@ -159,7 +159,7 @@ describe("a post's lots as Prepare rows (#2031)", () => {
     }
     const post = await createFacebookPost(userId, collectionId, [a, b], "Going up");
     assert.ok(await getFacebookPostLotsPrepare(userId, collectionId, post.postId));
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/203100/posts/1");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/203100/posts/1");
     assert.equal(await getFacebookPostLotsPrepare(userId, collectionId, post.postId), null);
   });
 
@@ -175,14 +175,14 @@ describe("a post's lots as Prepare rows (#2031)", () => {
     await prisma.offerPhotoGeneration.create({ data: { offerId: b, status: "queued" } });
 
     await assert.rejects(
-      () => publishOfferOrPost(userId, a, "https://www.facebook.com/groups/203100/posts/2"),
+      () => publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/203100/posts/2"),
       /Lot 2 .*still being generated/
     );
     const states = await prisma.offer.findMany({ where: { id: { in: [a, b] } }, select: { state: true } });
     assert.deepEqual(states.map((o) => o.state), ["ready", "ready"], "no lot went up alone");
 
     await prisma.offerPhotoGeneration.update({ where: { offerId: b }, data: { status: "ready" } });
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/203100/posts/2");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/203100/posts/2");
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: b } })).state, "active");
   });
 
@@ -205,7 +205,7 @@ describe("a post's lots as Prepare rows (#2031)", () => {
 
     const lot = await getFacebookPostLot(userId, collectionId, post.postId, b);
     assert.ok(lot);
-    const screen = await getFacebookPostScreen(userId, post.postId);
+    const screen = await getFacebookPostScreen(userId, collectionId, post.postId);
     const rows = await getFacebookPostLotsPrepare(userId, collectionId, post.postId);
     assert.ok(screen && rows);
     assert.deepEqual(lot.lot, screen.kit.lots[1], "the kit's lot, numbered as in the post");
@@ -237,7 +237,7 @@ describe("a post's lots as Prepare rows (#2031)", () => {
       await setOfferState(userId, collectionId, id, "ready");
     }
     const post = await createFacebookPost(userId, collectionId, [a, b], "Up already");
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/203100/posts/3");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/203100/posts/3");
     const lot = await getFacebookPostLot(userId, collectionId, post.postId, b);
     assert.ok(lot);
     assert.equal(lot.lot.state, "active");

@@ -573,7 +573,7 @@ export function OfferColnectMarketCard({
   useEffect(() => {
     if (!handoff || handoff.state !== "done" || recorded.current === handoff.requestId) return;
     recorded.current = handoff.requestId;
-    void recordColnectMarketReadAction(offerId, handoff.result).then(
+    void recordColnectMarketReadAction(collectionId, offerId, handoff.result).then(
       (result) => {
         if (result.status === "success") {
           setError(null);
@@ -590,7 +590,7 @@ export function OfferColnectMarketCard({
         dismiss();
       }
     );
-  }, [handoff, offerId, onRecorded, dismiss]);
+  }, [handoff, collectionId, offerId, onRecorded, dismiss]);
 
   const running = handoff?.state === "running" || handoff?.state === "done";
   const failure = handoff?.state === "error" ? handoff.message : error;

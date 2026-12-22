@@ -88,7 +88,7 @@ describe("the Listing screen's Colnect price filter and Clear prices (#3041)", (
     const usedId = (
       await prisma.stampCondition.create({ data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 } })
     ).id;
-    await setColnectConditionMapping(userId, usedId, "4");
+    await setColnectConditionMapping(userId, collectionId, usedId, "4");
     const copy = async (name: string, colnect: string | null) => {
       const stamp = await prisma.stamp.create({
         data: {
@@ -114,11 +114,11 @@ describe("the Listing screen's Colnect price filter and Clear prices (#3041)", (
   it("narrows to each Colnect state, across the other filters, and never to an offer elsewhere", async () => {
     const notRead = await offer([linked]);
     const every = await offer([linked]);
-    await recordColnectMarketRead(userId, every, read({ "101": [listing("0.90"), listing("1.40")] }));
+    await recordColnectMarketRead(userId, collectionId, every, read({ "101": [listing("0.90"), listing("1.40")] }));
     const none = await offer([linked], { price: "2.00", state: "ready" });
-    await recordColnectMarketRead(userId, none, read({ "101": [] }));
+    await recordColnectMarketRead(userId, collectionId, none, read({ "101": [] }));
     const some = await offer([linked, linked2]);
-    await recordColnectMarketRead(userId, some, read({ "101": [listing("0.80")], "102": [] }));
+    await recordColnectMarketRead(userId, collectionId, some, read({ "101": [listing("0.80")], "102": [] }));
     const notLinked = await offer([unlinked]);
     const elsewhere = await offer([linked], { platform: elsewhereId });
 
@@ -141,12 +141,12 @@ describe("the Listing screen's Colnect price filter and Clear prices (#3041)", (
 
   it("splits the read offers into no warnings and any warning, a settled chip moving one across (#3086)", async () => {
     const clean = await offer([linked]);
-    await recordColnectMarketRead(userId, clean, read({ "101": [listing("0.90"), listing("1.40")] }));
+    await recordColnectMarketRead(userId, collectionId, clean, read({ "101": [listing("0.90"), listing("1.40")] }));
     const setLike = await offer([linked]);
     const set = { ...listing("0.50"), saleCode: `set-${ts}`, note: "Set of 8 stamps" };
-    await recordColnectMarketRead(userId, setLike, read({ "101": [set, listing("1.40"), listing("1.60")] }));
+    await recordColnectMarketRead(userId, collectionId, setLike, read({ "101": [set, listing("1.40"), listing("1.60")] }));
     const outlier = await offer([linked]);
-    await recordColnectMarketRead(userId, outlier, read({ "101": [listing("0.05"), listing("1.40"), listing("1.60")] }));
+    await recordColnectMarketRead(userId, collectionId, outlier, read({ "101": [listing("0.05"), listing("1.40"), listing("1.60")] }));
     const notRead = await offer([linked]);
 
     const noWarnings = await ids({ colnect: "no-warnings" });
@@ -157,7 +157,7 @@ describe("the Listing screen's Colnect price filter and Clear prices (#3041)", (
     assert.ok(![clean, notRead].some((id) => anyWarning.includes(id)));
     assert.deepEqual(await ids({ colnect: "lowest-set-like" }), [setLike]);
 
-    await setColnectMarketVerdict(userId, setLike, set.saleCode, "out");
+    await setColnectMarketVerdict(userId, collectionId, setLike, set.saleCode, "out");
     assert.ok((await ids({ colnect: "no-warnings" })).includes(setLike));
     assert.ok(!(await ids({ colnect: "any-warning" })).includes(setLike));
   });

@@ -79,7 +79,12 @@ export interface GroupPostHandlers {
   ): Promise<string | null>;
 
   /** Why a lot of a post cannot become `listingType` while it stays in the post (#1671), or null. */
-  lotTypeRefusal(postId: string, offerId: string, listingType: OfferListingType): Promise<string | null>;
+  lotTypeRefusal(
+    collectionId: string,
+    postId: string,
+    offerId: string,
+    listingType: OfferListingType
+  ): Promise<string | null>;
 
   // ── A post and its lots ──
 
@@ -98,10 +103,14 @@ export interface GroupPostHandlers {
 
   /** Keep the post text these offers go up with (#1800). Offers off the module's platform are
    *  skipped; `onlyUnfrozen` leaves a lot that already has its text kept as it is. */
-  freezePostText(offerIds: readonly string[], options: { onlyUnfrozen: boolean }): Promise<unknown>;
+  freezePostText(
+    collectionId: string,
+    offerIds: readonly string[],
+    options: { onlyUnfrozen: boolean }
+  ): Promise<unknown>;
 
   /** The card an offer's own screen draws its post kit from (#1544), or null. */
-  readOfferKit(offerId: string): Promise<FacebookOfferKit | null>;
+  readOfferKit(collectionId: string, offerId: string): Promise<FacebookOfferKit | null>;
 
   /** These offers as a post's kit reads its lots — the titles a lot group's tools start from. */
   readKitLots(collectionId: string, where: Prisma.OfferWhereInput): Promise<FacebookKitLot[]>;
@@ -128,6 +137,7 @@ export interface GroupPostHandlers {
    *  whose it is: the one group's every line's offer names, or the platform's. `groupIds` is the
    *  group of each line's offer, null for a line whose offer names none. */
   readBuyerMessageTemplate(
+    collectionId: string,
     platformId: string,
     groupIds: readonly (string | null)[]
   ): Promise<{ template: string; source: string }>;
@@ -143,13 +153,13 @@ export interface GroupPostHandlers {
   // ── Captioned lot photos (#1861) ──
 
   /** Bring a post's lot photos in line with the post as it is now. */
-  syncLotPhotos(postId: string): Promise<unknown>;
+  syncLotPhotos(collectionId: string, postId: string): Promise<unknown>;
 
   /** Drop the lot photos of a collection's offers that are no longer a lot of any post. */
   pruneLotPhotos(collectionId: string): Promise<unknown>;
 
   /** Queue again the lot photo an offer's new images make out of date. */
-  refreshLotPhotosForOffer(offerId: string): Promise<void>;
+  refreshLotPhotosForOffer(collectionId: string, offerId: string): Promise<void>;
 
   /** The lot photos waiting to be drawn, as jobs the offer photo worker takes behind the offers' own
    *  images. */
@@ -178,14 +188,14 @@ export interface OfferListingHandlers {
   /** Work out what the offer is listed as, while it has no category yet. A backfill, never a
    *  refresh, and it never throws: a marketplace that is down costs a blank card, not the mutation
    *  it hangs off. */
-  backfillCategory(ownerId: string, offerId: string): Promise<void>;
+  backfillCategory(ownerId: string, collectionId: string, offerId: string): Promise<void>;
 
   /** Remember the category of an offer that has just been marked ready — a decision, never a
    *  draft. Never throws. */
-  learnCategoryFromReadyOffer(offerId: string): Promise<void>;
+  learnCategoryFromReadyOffer(collectionId: string, offerId: string): Promise<void>;
 
   /** This module's own entry of {@link OfferListingConfigs}. */
-  readConfig(ownerId: string, offerId: string): Promise<Partial<OfferListingConfigs>>;
+  readConfig(ownerId: string, collectionId: string, offerId: string): Promise<Partial<OfferListingConfigs>>;
 
   /** The module's own half of the listing kit's task (#493), for the module that has one: null when
    *  the offer is not on its platform. */
@@ -365,12 +375,12 @@ export async function backfillOfferListingCategories(
   collectionId: string,
   offerId: string
 ): Promise<void> {
-  for (const listing of await offerListings()) await listing.backfillCategory(ownerId, offerId);
+  for (const listing of await offerListings()) await listing.backfillCategory(ownerId, collectionId, offerId);
 }
 
 /** Let each marketplace's category register learn from an offer that has just been marked ready. */
-export async function learnOfferListingCategories(offerId: string): Promise<void> {
-  for (const listing of await offerListings()) await listing.learnCategoryFromReadyOffer(offerId);
+export async function learnOfferListingCategories(collectionId: string, offerId: string): Promise<void> {
+  for (const listing of await offerListings()) await listing.learnCategoryFromReadyOffer(collectionId, offerId);
 }
 
 /** Every marketplace's listing card for one offer: null for each the offer is not on. */
@@ -380,7 +390,9 @@ export async function readOfferListingConfigs(
   offerId: string
 ): Promise<OfferListingConfigs> {
   const configs: OfferListingConfigs = { allegro: null, delcampe: null };
-  for (const listing of await offerListings()) Object.assign(configs, await listing.readConfig(ownerId, offerId));
+  for (const listing of await offerListings()) {
+    Object.assign(configs, await listing.readConfig(ownerId, collectionId, offerId));
+  }
   return configs;
 }
 

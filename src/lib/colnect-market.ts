@@ -2,7 +2,7 @@
 // kept and how it is drawn are `colnect-market-rules.ts`'s; this loads what those need and stores the
 // result on the offer.
 
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import type { Prisma } from "@/generated/prisma/client";
 import { getOrFetchRate } from "./exchange-rates";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
@@ -25,7 +25,7 @@ import {
 /** Colnect grade → the names of the collection's conditions mapped to it (#404), in the collection's
  *  order of conditions. */
 export async function loadConditionNamesByGrade(collectionId: string): Promise<Map<string, string[]>> {
-  const rows = await prisma.colnectConditionMapping.findMany({
+  const rows = await collectionDb(collectionId).colnectConditionMapping.findMany({
     where: { collectionId },
     select: { colnectValue: true, stampCondition: { select: { name: true, sortOrder: true } } },
     orderBy: { stampCondition: { sortOrder: "asc" } },
@@ -96,9 +96,14 @@ export class ColnectMarketReadError extends Error {}
  * one — and for a read whose prices are in a currency there is no rate for: kept, it would draw
  * every price in the wrong money.
  */
-export async function recordColnectMarketRead(ownerId: string, offerId: string, raw: unknown): Promise<void> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function recordColnectMarketRead(
+  ownerId: string,
+  collectionId: string,
+  offerId: string,
+  raw: unknown
+): Promise<void> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       collectionId: true,
       currency: true,
@@ -116,7 +121,7 @@ export async function recordColnectMarketRead(ownerId: string, offerId: string, 
 
   // Every sale code an offer of this collection records (#696): a listing carrying one is the
   // collector's own, whichever Colnect account the pages were read as.
-  const ownSales = await prisma.offer.findMany({
+  const ownSales = await collectionDb(collectionId).offer.findMany({
     where: { collectionId: offer.collectionId, colnectSaleId: { not: null } },
     select: { colnectSaleId: true },
   });
@@ -158,6 +163,7 @@ export async function recordColnectMarketRead(ownerId: string, offerId: string, 
  */
 export async function setColnectMarketVerdict(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   saleCode: string,
   verdict: MarketVerdict | null
@@ -165,8 +171,8 @@ export async function setColnectMarketVerdict(
   if (verdict !== null && verdict !== "out" && verdict !== "keep" && verdict !== "set") {
     throw new ColnectMarketReadError("Unknown verdict on a Colnect listing.");
   }
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { collectionId: true, colnectMarketRead: true, collection: { select: { ownerId: true } } },
   });
   if (!offer || offer.collection.ownerId !== ownerId) throw new ColnectMarketReadError("Offer not found.");

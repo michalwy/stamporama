@@ -1,6 +1,6 @@
 import "server-only";
 import type { Decimal } from "@prisma/client/runtime/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import {
   cleanDelcampeListingProfileValues,
@@ -49,7 +49,7 @@ export interface DelcampeListingProfileList {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -60,10 +60,11 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
  *  through this rather than trusting the id it was handed. */
 async function assertProfileOwner(
   ownerId: string,
+  collectionId: string,
   profileId: string
 ): Promise<{ collectionId: string; platformId: string }> {
-  const profile = await prisma.delcampeListingProfile.findUnique({
-    where: { id: profileId },
+  const profile = await collectionDb(collectionId).delcampeListingProfile.findUnique({
+    where: { id: profileId, collectionId },
     select: { collectionId: true, platformId: true },
   });
   if (!profile) throw new Error("Listing profile not found.");
@@ -77,7 +78,7 @@ async function assertProfileOwner(
 async function delcampePlatformOf(
   collectionId: string
 ): Promise<{ id: string; name: string; defaultDelcampeListingProfileId: string | null } | null> {
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { collectionId, platformModule: DELCAMPE_PLATFORM_MODULE },
     select: { id: true, name: true, defaultDelcampeListingProfileId: true },
     orderBy: { name: "asc" },
@@ -142,7 +143,7 @@ export async function listDelcampeListingProfiles(
   if (!platform) {
     return { platformId: null, platformName: null, profiles: [], defaultProfileId: null };
   }
-  const rows = await prisma.delcampeListingProfile.findMany({
+  const rows = await collectionDb(collectionId).delcampeListingProfile.findMany({
     where: { platformId: platform.id },
     orderBy: { name: "asc" },
     select: PROFILE_SELECT,
@@ -190,14 +191,14 @@ export async function createDelcampeListingProfile(
   const data = cleanDelcampeListingProfileValues(input);
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       const created = await tx.delcampeListingProfile.create({
         data: { collectionId, platformId: platform.id, ...data },
         select: { id: true },
       });
       if (!platform.defaultDelcampeListingProfileId) {
         await tx.platform.update({
-          where: { id: platform.id },
+          where: { id: platform.id, collectionId },
           data: { defaultDelcampeListingProfileId: created.id },
         });
       }
@@ -213,13 +214,14 @@ export async function createDelcampeListingProfile(
  *  values from the moment the file went up, and nothing here reaches back into a live listing. */
 export async function updateDelcampeListingProfile(
   ownerId: string,
+  collectionId: string,
   profileId: string,
   input: DelcampeListingProfileValues
 ): Promise<void> {
-  await assertProfileOwner(ownerId, profileId);
+  await assertProfileOwner(ownerId, collectionId, profileId);
   const data = cleanDelcampeListingProfileValues(input);
   try {
-    await prisma.delcampeListingProfile.update({ where: { id: profileId }, data });
+    await collectionDb(collectionId).delcampeListingProfile.update({ where: { id: profileId, collectionId }, data });
   } catch (err) {
     if (isUniqueViolation(err)) throw new DuplicateDelcampeListingProfileError();
     throw err;
@@ -230,11 +232,12 @@ export async function updateDelcampeListingProfile(
  *  per row, so there is nothing to keep exclusive and no moment at which two rows both claim it. */
 export async function setDefaultDelcampeListingProfile(
   ownerId: string,
+  collectionId: string,
   profileId: string
 ): Promise<void> {
-  const { platformId } = await assertProfileOwner(ownerId, profileId);
-  await prisma.platform.update({
-    where: { id: platformId },
+  const { platformId } = await assertProfileOwner(ownerId, collectionId, profileId);
+  await collectionDb(collectionId).platform.update({
+    where: { id: platformId, collectionId },
     data: { defaultDelcampeListingProfileId: profileId },
   });
 }
@@ -250,13 +253,14 @@ export async function setDefaultDelcampeListingProfile(
  */
 export async function deleteDelcampeListingProfile(
   ownerId: string,
+  collectionId: string,
   profileId: string
 ): Promise<{ offersReleased: number }> {
-  await assertProfileOwner(ownerId, profileId);
-  const offersReleased = await prisma.offer.count({
+  await assertProfileOwner(ownerId, collectionId, profileId);
+  const offersReleased = await collectionDb(collectionId).offer.count({
     where: { delcampeListingProfileId: profileId },
   });
-  await prisma.delcampeListingProfile.delete({ where: { id: profileId } });
+  await collectionDb(collectionId).delcampeListingProfile.delete({ where: { id: profileId, collectionId } });
   return { offersReleased };
 }
 
@@ -272,10 +276,11 @@ export async function deleteDelcampeListingProfile(
  * has no default and the offer names nothing.
  */
 export async function resolveDelcampeListingProfileForOffer(
+  collectionId: string,
   offerId: string
 ): Promise<DelcampeListingProfileData | null> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       delcampeListingProfileId: true,
       platform: { select: { defaultDelcampeListingProfileId: true } },
@@ -286,8 +291,8 @@ export async function resolveDelcampeListingProfileForOffer(
   const profileId = offer.delcampeListingProfileId ?? defaultProfileId;
   if (!profileId) return null;
 
-  const row = await prisma.delcampeListingProfile.findUnique({
-    where: { id: profileId },
+  const row = await collectionDb(collectionId).delcampeListingProfile.findUnique({
+    where: { id: profileId, collectionId },
     select: PROFILE_SELECT,
   });
   return row ? toData(row, defaultProfileId) : null;

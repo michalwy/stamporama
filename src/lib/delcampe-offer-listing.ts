@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { writeDelcampeOfferColumns } from "./offers/marketplace-writes";
 import {
@@ -109,8 +109,8 @@ function readSource(raw: string | null): DelcampeCategorySourceKind | null {
 /** Whether this offer is even on the platform this collection calls Delcampe. Everything below is a
  *  no-op for one that is not — an offer on Colnect has no Delcampe category, and asking for one would
  *  be #471's mistake in a new place. */
-async function delcampeOfferRef(offerId: string) {
-  const offer = await prisma.offer.findUnique({ where: { id: offerId }, select: CONFIG_SELECT });
+async function delcampeOfferRef(collectionId: string, offerId: string) {
+  const offer = await collectionDb(collectionId).offer.findUnique({ where: { id: offerId, collectionId }, select: CONFIG_SELECT });
   if (!offer || offer.platform.platformModule !== DELCAMPE_PLATFORM_MODULE) return null;
   return offer;
 }
@@ -118,14 +118,15 @@ async function delcampeOfferRef(offerId: string) {
 /** What this offer would be uploaded as, or null when it is not a Delcampe offer. */
 export async function getDelcampeOfferListingConfig(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<DelcampeOfferListingConfig | null> {
-  const offer = await delcampeOfferRef(offerId);
+  const offer = await delcampeOfferRef(collectionId, offerId);
   if (!offer) return null;
   await assertCollectionOwner(ownerId, offer.collectionId);
 
   const [profile, profiles] = await Promise.all([
-    resolveDelcampeListingProfileForOffer(offerId),
+    resolveDelcampeListingProfileForOffer(collectionId, offerId),
     listDelcampeListingProfiles(ownerId, offer.collectionId),
   ]);
 
@@ -136,7 +137,7 @@ export async function getDelcampeOfferListingConfig(
     source: readSource(offer.delcampeCategorySource),
     matchedOn: offer.delcampeCategoryMatchedOn,
     profile,
-    listing: await readOfferListingState(offerId),
+    listing: await readOfferListingState(collectionId, offerId),
     profileIsOverride: offer.delcampeListingProfileId !== null,
     profileOptions: profiles.profiles.map((row) => ({
       id: row.id,
@@ -160,8 +161,11 @@ export async function getDelcampeOfferListingConfig(
  * The newest by `observedAt`, since a relisted offer legitimately has an older row beside its
  * current one.
  */
-async function readOfferListingState(offerId: string): Promise<DelcampeOfferListingState | null> {
-  const listing = await prisma.delcampeListing.findFirst({
+async function readOfferListingState(
+  collectionId: string,
+  offerId: string
+): Promise<DelcampeOfferListingState | null> {
+  const listing = await collectionDb(collectionId).delcampeListing.findFirst({
     where: { offerId },
     orderBy: { observedAt: "desc" },
     select: {
@@ -210,18 +214,19 @@ async function categorySearchTermFor(
  */
 export async function setOfferDelcampeListingProfile(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   profileId: string | null
 ): Promise<void> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { collectionId: true, platformId: true },
   });
   if (!offer) throw new Error("Offer not found.");
   await assertCollectionOwner(ownerId, offer.collectionId);
 
   if (profileId) {
-    const profile = await prisma.delcampeListingProfile.findFirst({
+    const profile = await collectionDb(collectionId).delcampeListingProfile.findFirst({
       where: { id: profileId, platformId: offer.platformId, collectionId: offer.collectionId },
       select: { id: true },
     });
@@ -253,10 +258,11 @@ export interface DelcampeCategoryChoiceInput {
  */
 export async function setDelcampeOfferCategory(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   input: DelcampeCategoryChoiceInput
 ): Promise<DelcampeOfferListingConfig | null> {
-  const offer = await delcampeOfferRef(offerId);
+  const offer = await delcampeOfferRef(collectionId, offerId);
   if (!offer) return null;
   await assertCollectionOwner(ownerId, offer.collectionId);
 
@@ -269,7 +275,7 @@ export async function setDelcampeOfferCategory(
     delcampeCategorySource: "manual",
     delcampeCategoryMatchedOn: null,
   });
-  return getDelcampeOfferListingConfig(ownerId, offerId);
+  return getDelcampeOfferListingConfig(ownerId, collectionId, offerId);
 }
 
 /**
@@ -284,9 +290,12 @@ export async function setDelcampeOfferCategory(
  * **It can never fail the mutation it hangs off.** Adding a set is the collector's own act and has
  * nothing to do with Delcampe.
  */
-export async function backfillDelcampeCategory(offerId: string): Promise<void> {
+export async function backfillDelcampeCategory(
+  collectionId: string,
+  offerId: string
+): Promise<void> {
   try {
-    const offer = await delcampeOfferRef(offerId);
+    const offer = await delcampeOfferRef(collectionId, offerId);
     if (!offer || offer.delcampeCategoryId) return;
     await matchAndStore(offer.collectionId, offer.platform.id, offerId);
   } catch {
@@ -305,13 +314,14 @@ export async function backfillDelcampeCategory(offerId: string): Promise<void> {
  */
 export async function rematchDelcampeOfferCategory(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<DelcampeOfferListingConfig | null> {
-  const offer = await delcampeOfferRef(offerId);
+  const offer = await delcampeOfferRef(collectionId, offerId);
   if (!offer) return null;
   await assertCollectionOwner(ownerId, offer.collectionId);
   await matchAndStore(offer.collectionId, offer.platform.id, offerId, { clearOnMiss: true });
-  return getDelcampeOfferListingConfig(ownerId, offerId);
+  return getDelcampeOfferListingConfig(ownerId, collectionId, offerId);
 }
 
 /** Run the register's lookup for this offer and write what it said. */
@@ -362,9 +372,12 @@ async function matchAndStore(
  * Swallows its own failures: a register write is not worth failing a transition over, and the lesson
  * is an optimisation for the next listing rather than a part of this one.
  */
-export async function learnDelcampeCategoryFromReadyOffer(offerId: string): Promise<void> {
+export async function learnDelcampeCategoryFromReadyOffer(
+  collectionId: string,
+  offerId: string
+): Promise<void> {
   try {
-    const offer = await delcampeOfferRef(offerId);
+    const offer = await delcampeOfferRef(collectionId, offerId);
     if (!offer?.delcampeCategoryId) return;
     const keyView = await getPlatformCategoryKeyForOffer(offer.collectionId, offerId);
     if (!keyView) return;
@@ -380,16 +393,16 @@ export async function learnDelcampeCategoryFromReadyOffer(offerId: string): Prom
 
 /** The stored configuration as the export (#610) consumes it: the category and the resolved profile,
  *  with nothing worked out a second time. */
-export async function readDelcampeListingInputs(offerId: string): Promise<{
+export async function readDelcampeListingInputs(collectionId: string, offerId: string): Promise<{
   categoryId: string | null;
   categoryName: string | null;
   profile: DelcampeListingProfileData | null;
 } | null> {
-  const offer = await delcampeOfferRef(offerId);
+  const offer = await delcampeOfferRef(collectionId, offerId);
   if (!offer) return null;
   return {
     categoryId: offer.delcampeCategoryId,
     categoryName: offer.delcampeCategoryName,
-    profile: await resolveDelcampeListingProfileForOffer(offerId),
+    profile: await resolveDelcampeListingProfileForOffer(collectionId, offerId),
   };
 }

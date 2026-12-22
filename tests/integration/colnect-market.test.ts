@@ -82,8 +82,8 @@ describe("Check Colnect market (#2454)", () => {
     const mintId = (
       await prisma.stampCondition.create({ data: { collectionId, name: "Mint", abbreviation: "MNH", sortOrder: 1 } })
     ).id;
-    await setColnectConditionMapping(userId, usedId, "4");
-    await setColnectConditionMapping(userId, mintId, "1");
+    await setColnectConditionMapping(userId, collectionId, usedId, "4");
+    await setColnectConditionMapping(userId, collectionId, mintId, "1");
     await prisma.exchangeRate.createMany({
       data: [
         { collectionId, fromCurrency: "EUR", toCurrency: "EUR", rate: 1, fetchedAt: new Date() },
@@ -134,12 +134,13 @@ describe("Check Colnect market (#2454)", () => {
       listingDate: null,
     });
     assert.equal((await getOfferDetail(userId, collectionId, elsewhere))?.colnectMarket, null);
-    await assert.rejects(recordColnectMarketRead(userId, elsewhere, read([])), ColnectMarketReadError);
+    await assert.rejects(recordColnectMarketRead(userId, collectionId, elsewhere, read([])), ColnectMarketReadError);
   });
 
   it("keeps a read in the offer's currency, own listings set apart, and draws it per condition", async () => {
     await recordColnectMarketRead(
       userId,
+      collectionId,
       offerId,
       read([
         offerRead({ amount: "0.25" }),
@@ -188,15 +189,15 @@ describe("Check Colnect market (#2454)", () => {
   });
 
   it("replaces the last read with the next", async () => {
-    await recordColnectMarketRead(userId, offerId, read([]));
+    await recordColnectMarketRead(userId, collectionId, offerId, read([]));
     const market = (await getOfferDetail(userId, collectionId, offerId))!.colnectMarket!;
     assert.equal(market.view.anyListings, false);
   });
 
   it("refuses a read it cannot understand, and keeps the last one", async () => {
-    await recordColnectMarketRead(userId, offerId, read([offerRead()]));
+    await recordColnectMarketRead(userId, collectionId, offerId, read([offerRead()]));
     await assert.rejects(
-      recordColnectMarketRead(userId, offerId, read([offerRead({ amount: "free" })])),
+      recordColnectMarketRead(userId, collectionId, offerId, read([offerRead({ amount: "free" })])),
       ColnectMarketReadError
     );
     const market = (await getOfferDetail(userId, collectionId, offerId))!.colnectMarket!;
@@ -212,30 +213,30 @@ describe("Check Colnect market (#2454)", () => {
       ]);
     const used = async () => (await getOfferDetail(userId, collectionId, offerId))!.colnectMarket!.view.items[0].rows!.find((r) => r.key === "4")!;
 
-    await recordColnectMarketRead(userId, offerId, setRead());
+    await recordColnectMarketRead(userId, collectionId, offerId, setRead());
     let row = await used();
     assert.equal(row.lowestListing?.saleCode, "set");
     assert.deepEqual(row.lowestListing?.setLike.map((m) => m.text), ["Set", "8 stamps", "1338A-45A"]);
 
-    await setColnectMarketVerdict(userId, offerId, "set", "out");
+    await setColnectMarketVerdict(userId, collectionId, offerId, "set", "out");
     row = await used();
     // 1.00 € and 1.50 € at 4 PLN/€; the set left out of every figure.
     assert.deepEqual([row.lowest, row.count, row.leftOut.map((l) => l.saleCode)], ["4.00", 2, ["set"]]);
 
-    await recordColnectMarketRead(userId, offerId, setRead());
+    await recordColnectMarketRead(userId, collectionId, offerId, setRead());
     row = await used();
     assert.deepEqual([row.lowest, row.leftOut.length], ["4.00", 1]);
 
-    await setColnectMarketVerdict(userId, offerId, "set", null);
+    await setColnectMarketVerdict(userId, collectionId, offerId, "set", null);
     assert.equal((await used()).lowest, "1.00");
 
-    await setColnectMarketVerdict(userId, offerId, "set", "out");
-    await recordColnectMarketRead(userId, offerId, read([offerRead({ saleCode: "s2", amount: "1.00" })]));
+    await setColnectMarketVerdict(userId, collectionId, offerId, "set", "out");
+    await recordColnectMarketRead(userId, collectionId, offerId, read([offerRead({ saleCode: "s2", amount: "1.00" })]));
     const stored = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { colnectMarketRead: true } });
     assert.equal((stored.colnectMarketRead as { verdicts?: unknown }).verdicts, undefined);
 
-    await assert.rejects(setColnectMarketVerdict(userId, offerId, "gone", "out"), ColnectMarketReadError);
-    await assert.rejects(setColnectMarketVerdict("someone-else", offerId, "s2", "out"), ColnectMarketReadError);
+    await assert.rejects(setColnectMarketVerdict(userId, collectionId, offerId, "gone", "out"), ColnectMarketReadError);
+    await assert.rejects(setColnectMarketVerdict("someone-else", collectionId, offerId, "s2", "out"), ColnectMarketReadError);
   });
 
   it("counts a lot of exactly a set offer's stamps as a price of the whole offer (#3087)", async () => {
@@ -259,7 +260,7 @@ describe("Check Colnect market (#2454)", () => {
     assert.deepEqual(colnectMarketTaskItems(before.targets).wholeOffer, { grades: ["4", "4"] });
 
     const items = [{ colnectId: "60512" }, { colnectId: "60513" }];
-    await recordColnectMarketRead(userId, setOffer, {
+    await recordColnectMarketRead(userId, collectionId, setOffer, {
       signedInAs: "me",
       items: [
         { colnectId: "60512", offers: [offerRead({ saleCode: "x1", amount: "1.00" })], lots: 2, unreadable: 0, pages: 1, truncated: false },
@@ -336,7 +337,7 @@ describe("Check Colnect market (#2454)", () => {
   it("reads a live or Ready row's market back after a read, not only a Preparing one's (#3088)", async () => {
     for (const state of ["ready", "active", "paused"] as const) {
       await prisma.offer.update({ where: { id: offerId }, data: { state } });
-      await recordColnectMarketRead(userId, offerId, read([offerRead()]));
+      await recordColnectMarketRead(userId, collectionId, offerId, read([offerRead()]));
       const market = await readListingRowColnectMarket(userId, collectionId, offerId);
       assert.ok(market, `a ${state} row keeps its Colnect market`);
       assert.equal(market.targets.length, 1);

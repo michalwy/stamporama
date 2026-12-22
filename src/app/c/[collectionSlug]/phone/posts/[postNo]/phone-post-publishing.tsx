@@ -85,10 +85,16 @@ function usePostMove(collectionId: string) {
   return { run, isPending, error };
 }
 
-function publishThrough(offerId: string, url: string, target: PublishTarget, endsAt?: string) {
+function publishThrough(
+  collectionId: string,
+  offerId: string,
+  url: string,
+  target: PublishTarget,
+  endsAt?: string
+) {
   return async () => {
     const { publishOfferAction } = await import("@/app/actions/offers");
-    return publishOfferAction(offerId, url, target, endsAt);
+    return publishOfferAction(collectionId, offerId, url, target, endsAt);
   };
 }
 
@@ -108,7 +114,7 @@ function PublishCard({ collectionId, post, canWait }: { collectionId: string; po
     const via = facebookPostPublishVia(lots, false);
     if (!via) return;
     const to: PublishTarget = pending ? "pending" : "active";
-    run(publishThrough(via, url, to), facebookPostPublishedMessage(post.postNo, lots, { approving: false, target: to }));
+    run(publishThrough(collectionId, via, url, to), facebookPostPublishedMessage(post.postNo, lots, { approving: false, target: to }));
   }
 
   return (
@@ -195,6 +201,7 @@ function ApprovalCard({ collectionId, post, canApprove }: { collectionId: string
   const [rejecting, setRejecting] = useState(false);
   // Approving an auction asks its closing time (#1779), exactly as the desk's dialog asks it.
   const { closing, proposal, written, endsAtValue, setEndsAt, endsAtAnswer } = useApprovalEndsAt(
+    collectionId,
     canApprove ? pendingLot?.offerId : undefined
   );
   const closed = lots.filter((l) => isFacebookLotClosed(l.state)).length;
@@ -203,7 +210,7 @@ function ApprovalCard({ collectionId, post, canApprove }: { collectionId: string
     const via = facebookPostPublishVia(lots, true);
     if (!via) return;
     run(
-      publishThrough(via, url, "active", endsAtAnswer()),
+      publishThrough(collectionId, via, url, "active", endsAtAnswer()),
       facebookPostPublishedMessage(post.postNo, lots, { approving: true, target: "active" })
     );
   }

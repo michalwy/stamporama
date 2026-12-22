@@ -1164,7 +1164,7 @@ export async function getOfferDetail(
     // platform's own marker, so only a Delcampe offer pays for it.
     ...(await readListingCards(ownerId, collectionId, offerId)),
     // A Facebook auction's card (#1544), read only for an offer naming a group.
-    facebook: offer.facebookGroupId ? await (await groupPosts()).readOfferKit(offerId) : null,
+    facebook: offer.facebookGroupId ? await (await groupPosts()).readOfferKit(collectionId, offerId) : null,
     createdAt: offer.createdAt,
   };
 }

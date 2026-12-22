@@ -391,8 +391,8 @@ describe("the registry's listing handlers (#3313)", () => {
     const onDelcampe = await offerOn(delcampeId, "Poland 1951 B", 1951);
     const elsewhere = await offerOn(elsewhereId, "Poland 1951 C", 1951);
 
-    const allegroCard = await getAllegroOfferListingConfig(userId, onAllegro);
-    const delcampeCard = await getDelcampeOfferListingConfig(userId, onDelcampe);
+    const allegroCard = await getAllegroOfferListingConfig(userId, collectionId, onAllegro);
+    const delcampeCard = await getDelcampeOfferListingConfig(userId, collectionId, onDelcampe);
     assert.ok(allegroCard, "an Allegro offer has Allegro's card");
     assert.ok(delcampeCard, "a Delcampe offer has Delcampe's card");
 
@@ -531,15 +531,15 @@ describe("the registry's listing handlers (#3313)", () => {
   it("lets each marketplace's register learn from its own ready offer, and from no other", async () => {
     const onAllegro = await offerOn(allegroId, "Poland 1953 A", 1953);
     const onDelcampe = await offerOn(delcampeId, "Poland 1953 B", 1953);
-    await setAllegroOfferCategory(userId, onAllegro, {
+    await setAllegroOfferCategory(userId, collectionId, onAllegro, {
       ...CATEGORY,
       parameters: [],
     });
-    await setDelcampeOfferCategory(userId, onDelcampe, CATEGORY);
+    await setDelcampeOfferCategory(userId, collectionId, onDelcampe, CATEGORY);
     assert.deepEqual(await listPlatformCategoryLessons(collectionId, allegroId), []);
     assert.deepEqual(await listPlatformCategoryLessons(collectionId, delcampeId), []);
 
-    await learnOfferListingCategories(onAllegro);
+    await learnOfferListingCategories(collectionId, onAllegro);
     assert.equal((await listPlatformCategoryLessons(collectionId, allegroId)).length, 1);
     assert.deepEqual(
       await listPlatformCategoryLessons(collectionId, delcampeId),
@@ -547,7 +547,7 @@ describe("the registry's listing handlers (#3313)", () => {
       "an Allegro offer teaches Delcampe's register nothing",
     );
 
-    await learnOfferListingCategories(onDelcampe);
+    await learnOfferListingCategories(collectionId, onDelcampe);
     assert.equal((await listPlatformCategoryLessons(collectionId, delcampeId)).length, 1);
     assert.equal((await listPlatformCategoryLessons(collectionId, allegroId)).length, 1);
   });
@@ -556,18 +556,18 @@ describe("the registry's listing handlers (#3313)", () => {
     // The lesson of the case above: a used Polish stamp of 1953 goes in this category on Delcampe.
     const next = await createOffer(userId, collectionId, input(delcampeId));
     assert.equal(
-      (await getDelcampeOfferListingConfig(userId, next))?.categoryId,
+      (await getDelcampeOfferListingConfig(userId, collectionId, next))?.categoryId,
       null,
       "an offer of no copies has nothing to be matched on",
     );
     await addOfferSet(userId, collectionId, next, [await copyOf("Poland 1953 C", 1953)]);
-    const filled = await getDelcampeOfferListingConfig(userId, next);
+    const filled = await getDelcampeOfferListingConfig(userId, collectionId, next);
     assert.equal(filled?.categoryId, CATEGORY.categoryId);
     assert.equal(filled?.source, "learned");
 
     // Asked again, a backfill changes nothing, and on a platform with no module it is a no-op.
     await backfillOfferListingCategories(userId, collectionId, next);
-    assert.deepEqual(await getDelcampeOfferListingConfig(userId, next), filled);
+    assert.deepEqual(await getDelcampeOfferListingConfig(userId, collectionId, next), filled);
     const elsewhere = await offerOn(elsewhereId, "Poland 1953 D", 1953);
     await backfillOfferListingCategories(userId, collectionId, elsewhere);
     assert.deepEqual(await readOfferListingConfigs(userId, collectionId, elsewhere), {
@@ -584,7 +584,7 @@ describe("the registry's listing handlers (#3313)", () => {
     const copy = () => copyOf(`Poland 1953 path ${++made}`, 1953);
     const empty = () => createOffer(userId, collectionId, input(delcampeId));
     const categoryOf = async (offerId: string) =>
-      (await getDelcampeOfferListingConfig(userId, offerId))?.categoryId;
+      (await getDelcampeOfferListingConfig(userId, collectionId, offerId))?.categoryId;
 
     const perCopy = await empty();
     await addOfferSetsPerCopy(userId, collectionId, perCopy, [await copy(), await copy()]);

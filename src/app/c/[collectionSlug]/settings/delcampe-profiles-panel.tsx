@@ -122,7 +122,7 @@ function ProfilesListDetail({
   function makeDefault(profile: DelcampeListingProfileData) {
     setDefaultError(null);
     startDefault(async () => {
-      const result = await setDefaultDelcampeListingProfileAction(profile.id);
+      const result = await setDefaultDelcampeListingProfileAction(collectionId, profile.id);
       if (result.status === "success") refresh();
       else setDefaultError(result.message);
     });
@@ -196,7 +196,7 @@ function ProfilesListDetail({
               onSave={(fd) => {
                 const input = profileInput(fd);
                 return current
-                  ? updateDelcampeListingProfileAction(current.id, input)
+                  ? updateDelcampeListingProfileAction(collectionId, current.id, input)
                   : createDelcampeListingProfileAction(collectionId, input);
               }}
               onSaved={() => {
@@ -219,7 +219,7 @@ function ProfilesListDetail({
                         </>
                       ),
                       run: async () => {
-                        const result = await deleteDelcampeListingProfileAction(current.id);
+                        const result = await deleteDelcampeListingProfileAction(collectionId, current.id);
                         // The released offers are named only when there are any, so a zero on every
                         // ordinary delete does not bury the one time it matters.
                         if (result.status === "success" && result.offersReleased > 0) {

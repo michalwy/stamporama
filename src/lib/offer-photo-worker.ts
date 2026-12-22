@@ -64,7 +64,7 @@ async function makeOfferPhotos(run: OfferPhotoRun): Promise<JobOutcome> {
   }
   await settleReady(collectionId, offerId, null);
   try {
-    await (await groupPosts()).refreshLotPhotosForOffer(offerId);
+    await (await groupPosts()).refreshLotPhotosForOffer(collectionId, offerId);
   } catch (err) {
     console.error(`[offer-photos] queueing the lot photo of offer ${offerId} failed`, err);
   }

@@ -139,7 +139,7 @@ describe("offer listing kit (#405)", () => {
       })
     ).id;
     // Only MNH is mapped to start with; the Used case is what the unmapped precondition rides on.
-    await setColnectConditionMapping(userId, mnhId, "1");
+    await setColnectConditionMapping(userId, collectionId, mnhId, "1");
   });
 
   after(async () => {
@@ -372,14 +372,14 @@ describe("offer listing kit (#405)", () => {
     assert.deepEqual(before?.blockers[0].subjects, ["Used"]);
     assert.equal(before?.items[0].condition?.platformValue, null);
 
-    await setColnectConditionMapping(userId, usedId, "4");
+    await setColnectConditionMapping(userId, collectionId, usedId, "4");
     try {
       const after = await getOfferListingKit(userId, collectionId, offerId);
       assert.deepEqual(after?.blockers, []);
       assert.equal(after?.items[0].condition?.platformValue, "4");
       assert.equal(after?.items[0].condition?.platformLabel, "U - Used");
     } finally {
-      await setColnectConditionMapping(userId, usedId, null);
+      await setColnectConditionMapping(userId, collectionId, usedId, null);
     }
   });
 
@@ -452,7 +452,7 @@ describe("offer listing kit (#405)", () => {
         },
       ],
     });
-    await setColnectConditionMapping(userId, usedId, "4");
+    await setColnectConditionMapping(userId, collectionId, usedId, "4");
     try {
       const mnh = await getOfferListingKit(
         userId,
@@ -467,7 +467,7 @@ describe("offer listing kit (#405)", () => {
       assert.equal(mnh?.items[0].catalogItemId, "2102");
       assert.equal(used?.items[0].catalogItemId, "2101");
     } finally {
-      await setColnectConditionMapping(userId, usedId, null);
+      await setColnectConditionMapping(userId, collectionId, usedId, null);
     }
   });
 

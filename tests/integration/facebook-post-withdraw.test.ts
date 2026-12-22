@@ -144,7 +144,7 @@ describe("withdrawing a whole Facebook post (#2590)", () => {
     });
 
   const stageOf = async (postId: string) => {
-    const screen = await getFacebookPostScreen(userId, postId);
+    const screen = await getFacebookPostScreen(userId, collectionId, postId);
     assert.ok(screen, "the post is still there");
     return { stage: facebookPostStage(screen.kit.lots), moves: facebookPostMoves(screen.kit.lots) };
   };
@@ -153,7 +153,7 @@ describe("withdrawing a whole Facebook post (#2590)", () => {
     const { postId, lots } = await post("ready", "preparing", "ready", "ready", "preparing");
     const saleId = await sell([lots[1], lots[3]]);
 
-    assert.deepEqual(await readFacebookPostWithdrawal(userId, postId), {
+    assert.deepEqual(await readFacebookPostWithdrawal(userId, collectionId, postId), {
       postNo: (await prisma.facebookPost.findUniqueOrThrow({ where: { id: postId } })).postNo,
       title: "Test post",
       withdrawCount: 3,
@@ -163,7 +163,7 @@ describe("withdrawing a whole Facebook post (#2590)", () => {
     });
     assert.equal((await stageOf(postId)).moves.withdraw, true);
 
-    const done = await withdrawFacebookPost(userId, postId);
+    const done = await withdrawFacebookPost(userId, collectionId, postId);
     assert.equal(done.withdrawn, 3);
     assert.deepEqual(
       (await lotRows(postId)).map((r) => [r.facebookLotNo, r.state]),
@@ -181,25 +181,25 @@ describe("withdrawing a whole Facebook post (#2590)", () => {
     const after = await stageOf(postId);
     assert.equal(after.stage, "over");
     assert.equal(after.moves.withdraw, false, "a post with nothing for sale does not offer it");
-    assert.equal((await readFacebookPostWithdrawal(userId, postId)).withdrawCount, 0);
-    assert.equal((await withdrawFacebookPost(userId, postId)).withdrawn, 0, "asking again changes nothing");
+    assert.equal((await readFacebookPostWithdrawal(userId, collectionId, postId)).withdrawCount, 0);
+    assert.equal((await withdrawFacebookPost(userId, collectionId, postId)).withdrawn, 0, "asking again changes nothing");
   });
 
   it("withdraws a post that is up, leaving an auction with a recorded bid up", async () => {
     const { postId, lots } = await post("ready", "ready", "ready");
-    await publishOfferOrPost(userId, lots[0], "https://www.facebook.com/groups/123456/posts/77");
+    await publishOfferOrPost(userId, collectionId, lots[0], "https://www.facebook.com/groups/123456/posts/77");
     // An auction up with no bid has a price of zero; lot 2 has one (#1545: the running bid is the
     // offer's own price). The post's helper priced every lot to make it Ready.
     await prisma.offer.updateMany({ where: { id: { in: lots } }, data: { price: "0.00" } });
     await prisma.offer.update({ where: { id: lots[1] }, data: { price: "12.00" } });
     const offerNo = (await prisma.offer.findUniqueOrThrow({ where: { id: lots[1] } })).offerNo;
 
-    const read = await readFacebookPostWithdrawal(userId, postId);
+    const read = await readFacebookPostWithdrawal(userId, collectionId, postId);
     assert.equal(read.withdrawCount, 2);
     assert.deepEqual(read.bidLots, [{ lotNo: 2, offerNo }]);
     assert.equal(read.submitted, true, "the confirmation says the group's post is not touched");
 
-    await withdrawFacebookPost(userId, postId);
+    await withdrawFacebookPost(userId, collectionId, postId);
     assert.deepEqual(
       (await lotRows(postId)).map((r) => r.state),
       ["withdrawn", "active", "withdrawn"]
@@ -209,11 +209,11 @@ describe("withdrawing a whole Facebook post (#2590)", () => {
 
   it("withdraws a post waiting for approval, as before", async () => {
     const { postId, lots } = await post("ready", "ready");
-    await publishOfferOrPost(userId, lots[0], "https://www.facebook.com/groups/123456/pending_posts/9", "pending");
+    await publishOfferOrPost(userId, collectionId, lots[0], "https://www.facebook.com/groups/123456/pending_posts/9", "pending");
     assert.deepEqual((await lotRows(postId)).map((r) => r.state), ["pending", "pending"]);
     assert.equal((await stageOf(postId)).moves.withdraw, true);
 
-    await withdrawFacebookPost(userId, postId);
+    await withdrawFacebookPost(userId, collectionId, postId);
     assert.deepEqual((await lotRows(postId)).map((r) => r.state), ["withdrawn", "withdrawn"]);
     assert.equal((await stageOf(postId)).stage, "over");
   });

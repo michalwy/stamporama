@@ -201,7 +201,7 @@ export function OfferAllegroCard({
     (choice: AllegroCategoryChoice) => {
       setPicking(false);
       apply(() =>
-        setAllegroOfferCategoryAction(collectionSlug, offerId, {
+        setAllegroOfferCategoryAction(collectionId, collectionSlug, offerId, {
           categoryId: choice.categoryId,
           categoryName: choice.categoryName,
           categoryPath: choice.categoryPath,
@@ -209,7 +209,7 @@ export function OfferAllegroCard({
         })
       );
     },
-    [apply, collectionSlug, offerId]
+    [apply, collectionId, collectionSlug, offerId]
   );
 
   /** One answer, corrected in place. Not a category write: the category, its provenance and every
@@ -217,7 +217,7 @@ export function OfferAllegroCard({
   const saveParameter = useCallback(
     (parameter: AllegroOfferParameterView, value: AllegroParameterValue | null) => {
       apply(() =>
-        setAllegroOfferParameterAction(collectionSlug, offerId, {
+        setAllegroOfferParameterAction(collectionId, collectionSlug, offerId, {
           parameterId: parameter.parameterId,
           parameterName: parameter.field.name,
           describesProduct: parameter.field.describesProduct,
@@ -225,7 +225,7 @@ export function OfferAllegroCard({
         })
       );
     },
-    [apply, collectionSlug, offerId]
+    [apply, collectionId, collectionSlug, offerId]
   );
 
   // Only the offer-section ones: a required *product* parameter cannot be sent through the API at
@@ -285,7 +285,7 @@ export function OfferAllegroCard({
             type="button"
             style={LINK_BTN}
             disabled={isPending}
-            onClick={() => apply(() => rematchAllegroOfferCategoryAction(collectionSlug, offerId))}
+            onClick={() => apply(() => rematchAllegroOfferCategoryAction(collectionId, collectionSlug, offerId))}
           >
             <Icon name="refresh" size="sm" /> Match again
           </button>
@@ -364,7 +364,7 @@ export function OfferAllegroCard({
               style={SELECT}
               onChange={(e) =>
                 apply(() =>
-                  setAllegroOfferProfileAction(collectionSlug, offerId, e.target.value || null)
+                  setAllegroOfferProfileAction(collectionId, collectionSlug, offerId, e.target.value || null)
                 )
               }
             >

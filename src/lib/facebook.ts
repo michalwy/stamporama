@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getModulePlatform } from "./module-platform";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 
@@ -9,7 +9,7 @@ import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 // preconditions.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });

@@ -117,7 +117,7 @@ export function PostPreviewDialog({
   function mint() {
     setError(undefined);
     startTransition(async () => {
-      const result = await createFacebookPostPreviewLinkAction(postId);
+      const result = await createFacebookPostPreviewLinkAction(collectionId, postId);
       if (result.status === "success") {
         setMinted(`${window.location.origin}${facebookPostPreviewPath(result.token)}`);
         setConfirmRegenerate(false);
@@ -131,7 +131,7 @@ export function PostPreviewDialog({
   function revoke() {
     setError(undefined);
     startTransition(async () => {
-      const result = await revokeFacebookPostPreviewLinkAction(postId);
+      const result = await revokeFacebookPostPreviewLinkAction(collectionId, postId);
       if (result.status === "success") {
         await queryClient.invalidateQueries({ queryKey: previewLinkKey(postId) });
         onChanged();

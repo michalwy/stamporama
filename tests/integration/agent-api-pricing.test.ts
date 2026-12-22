@@ -143,7 +143,7 @@ describe("pricing strategies on the agent API (#2984)", () => {
     const usedId = (
       await prisma.stampCondition.create({ data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 } })
     ).id;
-    await setColnectConditionMapping(userId, usedId, "4");
+    await setColnectConditionMapping(userId, collectionId, usedId, "4");
     const stamp = await prisma.stamp.create({
       data: { collectionId, name: "First", colnectId: "101", stampAreaLinks: { create: [{ collectionAreaId: areaId, isPrimary: true }] } },
     });
@@ -245,6 +245,7 @@ describe("pricing strategies on the agent API (#2984)", () => {
     const elsewhere = await offer({ platform: elsewhereId });
     await recordColnectMarketRead(
       userId,
+      collectionId,
       onColnect,
       read({ "101": [listing("0.90"), listing("1.40"), listing("0.05", "ME")] })
     );
@@ -283,7 +284,7 @@ describe("pricing strategies on the agent API (#2984)", () => {
     const unread = await offer();
     const estimated = await estimatedOf(preparing);
     const below = money(cents(estimated) - 100);
-    for (const id of [preparing, live]) await recordColnectMarketRead(userId, id, read({ "101": [listing(below)] }));
+    for (const id of [preparing, live]) await recordColnectMarketRead(userId, collectionId, id, read({ "101": [listing(below)] }));
 
     const query = [preparing, live, sold, unread].map((id) => `offer_ids=${id}`).join("&");
     const preview = await ok<{ strategy: string; offers: AgentPricingPreviewRow[] }>(
@@ -309,7 +310,7 @@ describe("pricing strategies on the agent API (#2984)", () => {
     const moved = await offer({ price: "9.99", state: "active" });
     const estimated = await estimatedOf(preparing);
     const below = money(cents(estimated) - 100);
-    for (const id of [preparing, live, moved]) await recordColnectMarketRead(userId, id, read({ "101": [listing(below)] }));
+    for (const id of [preparing, live, moved]) await recordColnectMarketRead(userId, collectionId, id, read({ "101": [listing(below)] }));
     const price = money(cents(below) - 1);
 
     const applied = await ok<{

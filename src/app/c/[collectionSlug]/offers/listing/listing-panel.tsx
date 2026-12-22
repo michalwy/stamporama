@@ -634,7 +634,7 @@ export function ListingPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { publishOfferAction } = await import("@/app/actions/offers");
-      const result = await publishOfferAction(offer.id, url, target);
+      const result = await publishOfferAction(collectionId, offer.id, url, target);
       if (result.status === "success") {
         setPublishing(null);
         if (handoff?.offerId === offer.id) dismissHandoff();
@@ -2074,6 +2074,7 @@ export function ListingPanel({
       )}
       {publishing && (
         <ActivateOfferDialog
+          collectionId={collectionId}
           offerLabel={publishing.name ?? publishing.label}
           platformName={publishing.platformName}
           initialUrl={publishing.url}

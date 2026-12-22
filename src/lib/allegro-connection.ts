@@ -1,7 +1,8 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { AllegroConnection, Prisma } from "@/generated/prisma/client";
-import { type DbTransaction, prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { appBaseUrl } from "./app-url";
 import { AllegroApiError, allegroWhoAmI } from "./allegro-api";
 import { getAppVersion } from "./version";
@@ -73,7 +74,7 @@ const REFRESH_LIMITS: AllegroRefreshLimits = {
 // ---------------------------------------------------------------------------
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -196,7 +197,7 @@ export async function getAllegroConnectionStatus(
   collectionId: string
 ): Promise<AllegroConnectionStatus> {
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.allegroConnection.findUnique({ where: { collectionId } });
+  const row = await collectionDb(collectionId).allegroConnection.findUnique({ where: { collectionId } });
   let scopes: string[] | null = null;
   if (row?.accessTokenSealed) {
     try {
@@ -234,7 +235,7 @@ export async function saveAllegroCredentials(
   const clientId = input.clientId.trim();
   if (!clientId) throw new Error("Client ID is required.");
 
-  const existing = await prisma.allegroConnection.findUnique({ where: { collectionId } });
+  const existing = await collectionDb(collectionId).allegroConnection.findUnique({ where: { collectionId } });
   const secret = input.clientSecret?.trim() || null;
 
   if (!existing && !secret) throw new Error("Client secret is required.");
@@ -265,7 +266,7 @@ export async function saveAllegroCredentials(
       }
     : {};
 
-  await prisma.allegroConnection.upsert({
+  await collectionDb(collectionId).allegroConnection.upsert({
     where: { collectionId },
     create: {
       collectionId,
@@ -294,7 +295,7 @@ export async function saveAllegroCredentials(
 export async function disconnectAllegro(ownerId: string, collectionId: string): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
   await endDeviceFlow(collectionId);
-  await prisma.allegroConnection.deleteMany({ where: { collectionId } });
+  await collectionDb(collectionId).allegroConnection.deleteMany({ where: { collectionId } });
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +312,7 @@ interface OpenedCredentials {
 }
 
 async function openCredentials(collectionId: string): Promise<OpenedCredentials> {
-  const row = await prisma.allegroConnection.findUnique({ where: { collectionId } });
+  const row = await collectionDb(collectionId).allegroConnection.findUnique({ where: { collectionId } });
   if (!row) throw new Error("No Allegro application is configured for this collection.");
   return {
     clientId: row.clientId,
@@ -332,7 +333,7 @@ async function storeGrant(
   // The grant is written **first**, and nothing is allowed to stop it. Allegro has just issued a
   // working token; throwing it away over anything that happens next means the collector confirms a
   // code on their phone and lands back on "Not connected yet."
-  await prisma.allegroConnection.update({
+  await collectionDb(collectionId).allegroConnection.update({
     where: { collectionId },
     data: {
       accessTokenSealed: sealSecret(token.accessToken),
@@ -360,7 +361,7 @@ async function storeGrant(
       accessToken: token.accessToken,
       userAgent: credentials.userAgent,
     });
-    await prisma.allegroConnection.update({
+    await collectionDb(collectionId).allegroConnection.update({
       where: { collectionId },
       data: { accountId: account.id, accountLogin: account.login },
     });
@@ -368,7 +369,7 @@ async function storeGrant(
     // Left null, which the status line renders as a connection without a name rather than as a
     // fault. Deliberately not recorded in `lastError`: that field drives "needs reconnecting", and
     // reconnecting fixes nothing here.
-    await prisma.allegroConnection.update({
+    await collectionDb(collectionId).allegroConnection.update({
       where: { collectionId },
       data: { accountId: null, accountLogin: null },
     });
@@ -471,7 +472,7 @@ export async function pollAllegroDeviceFlow(
     return { status: "failed", message: describeError(err) };
   }
 
-  const row = await prisma.allegroConnection.findUnique({
+  const row = await collectionDb(collectionId).allegroConnection.findUnique({
     where: { collectionId },
     select: { accountLogin: true },
   });
@@ -599,7 +600,7 @@ export async function markAllegroConnectionRejected(
   accessToken: string,
   message: string
 ): Promise<boolean> {
-  const row = await prisma.allegroConnection.findUnique({
+  const row = await collectionDb(collectionId).allegroConnection.findUnique({
     where: { collectionId },
     select: { accessTokenSealed: true, expiresAt: true },
   });
@@ -612,7 +613,7 @@ export async function markAllegroConnectionRejected(
     return false;
   }
   return updateWhileStored(
-    prisma,
+    collectionDb(collectionId),
     collectionId,
     { accessTokenSealed: row.accessTokenSealed },
     { needsReconnect: true, lastError: message }
@@ -631,7 +632,7 @@ export async function markAllegroPublishRefused(
   collectionId: string,
   reason: string
 ): Promise<void> {
-  await prisma.allegroConnection.update({
+  await collectionDb(collectionId).allegroConnection.update({
     where: { collectionId },
     data: { publishRefusedReason: reason },
   });
@@ -715,7 +716,7 @@ async function credentialsFrom(
     // log would show.
     const { refreshTokenSealed, message } = stored;
     await updateWhileStored(
-      prisma,
+      collectionDb(collectionId),
       collectionId,
       { refreshTokenSealed },
       { needsReconnect: true, lastError: message }
@@ -804,7 +805,7 @@ function isLockWaitTimeout(err: unknown): boolean {
  * locked for the length of the call, and whoever waited reads it again: normally the token it wanted
  * has just been stored, and Allegro is not asked.
  *
- * Nothing inside the transaction may use `prisma`: a write to this row on another connection would
+ * Nothing inside the transaction may use another handle: a write to this row on another connection would
  * wait for the lock held here.
  *
  * The lock has three ends besides the ordinary one. The call has a time limit; the transaction has a
@@ -821,7 +822,7 @@ async function refreshUnderLock(
   let recorded = true;
 
   try {
-    settled = await prisma.$transaction(
+    settled = await collectionDb(collectionId).$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(limits.lockWaitMs)}, true),
           set_config('idle_in_transaction_session_timeout', ${String(limits.callMs + limits.marginMs)}, true)`;
@@ -848,7 +849,7 @@ async function refreshUnderLock(
     }
     // The lock was lost while Allegro was answering. The answer still counts — a new pair above all,
     // since the token it was traded for may be spent — unless the row has moved on without it.
-    recorded = await recordRefresh(prisma, collectionId, asked.grant, asked.answer);
+    recorded = await recordRefresh(collectionDb(collectionId), collectionId, asked.grant, asked.answer);
   }
   if (settled) return credentialsFrom(collectionId, settled);
   if (!asked) throw new Error("The Allegro refresh ended without an answer.");
@@ -856,7 +857,7 @@ async function refreshUnderLock(
   const { grant, answer } = asked;
   if (!recorded) {
     const now = readStoredGrant(
-      await prisma.allegroConnection.findUnique({ where: { collectionId } })
+      await collectionDb(collectionId).allegroConnection.findUnique({ where: { collectionId } })
     );
     if (now.status === "usable") return now.credentials;
   }
@@ -890,7 +891,7 @@ export async function getAllegroAccessToken(
 ): Promise<AllegroCallCredentials> {
   await assertCollectionOwner(ownerId, collectionId);
   const stored = readStoredGrant(
-    await prisma.allegroConnection.findUnique({ where: { collectionId } })
+    await collectionDb(collectionId).allegroConnection.findUnique({ where: { collectionId } })
   );
   return stored.status === "expired"
     ? refreshUnderLock(collectionId, limits)
@@ -907,7 +908,7 @@ export async function testAllegroConnection(
   const { accessToken, sandbox, userAgent } = await getAllegroAccessToken(ownerId, collectionId);
   try {
     const account = await allegroWhoAmI({ sandbox, accessToken, userAgent });
-    await prisma.allegroConnection.update({
+    await collectionDb(collectionId).allegroConnection.update({
       where: { collectionId },
       data: { accountId: account.id, accountLogin: account.login },
     });

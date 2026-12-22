@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma, type FacebookGroup } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import { syncPostProposalLots } from "./post-proposal-lots";
 import {
@@ -70,9 +71,12 @@ function groupSettings(
 }
 
 /** A group's settings as they read now — its own, or Facebook's it follows (#1661). */
-export async function readFacebookGroupSettings(groupId: string): Promise<FacebookEffectiveSettings> {
-  const group = await prisma.facebookGroup.findUniqueOrThrow({ where: { id: groupId } });
-  return groupSettings(group, await readFacebookDefaults(group.platformId));
+export async function readFacebookGroupSettings(
+  collectionId: string,
+  groupId: string
+): Promise<FacebookEffectiveSettings> {
+  const group = await collectionDb(collectionId).facebookGroup.findUniqueOrThrow({ where: { id: groupId, collectionId } });
+  return groupSettings(group, await readFacebookDefaults(collectionId, group.platformId));
 }
 
 /** A group as the offer form offers it: what a new auction there starts from. Money as 2-dp strings,
@@ -112,25 +116,25 @@ export async function listFacebookGroupChoices(
   platformId: string,
   includeGroupId: string | null = null
 ): Promise<FacebookPlatformChoices> {
-  const owned = await prisma.collection.findFirst({
+  const owned = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
   if (!owned) throw new Error("Collection not found");
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { platformModule: true, platformCurrency: true },
   });
   if (platform?.platformModule !== FACEBOOK_PLATFORM_MODULE) return { isFacebook: false, groups: [] };
   const [rows, defaults] = await Promise.all([
-    prisma.facebookGroup.findMany({
+    collectionDb(collectionId).facebookGroup.findMany({
       where: {
         platformId,
         OR: [{ archivedAt: null }, ...(includeGroupId ? [{ id: includeGroupId }] : [])],
       },
       orderBy: { name: "asc" },
     }),
-    readFacebookDefaults(platformId),
+    readFacebookDefaults(collectionId, platformId),
   ]);
   return {
     isFacebook: true,
@@ -210,7 +214,7 @@ export async function resolveFacebookOffer(
   if (!groupId) {
     return { ok: false, message: "Choose the Facebook group this offer is in." };
   }
-  const group = await prisma.facebookGroup.findFirst({
+  const group = await collectionDb(collectionId).facebookGroup.findFirst({
     where: { id: groupId, collectionId, platformId: platform.id },
   });
   if (!group) return { ok: false, message: "That group is not one of this platform's groups." };
@@ -220,7 +224,7 @@ export async function resolveFacebookOffer(
       message: `${group.name} is archived — restore it in Settings → Facebook to post in it again.`,
     };
   }
-  const settings = groupSettings(group, await readFacebookDefaults(group.platformId));
+  const settings = groupSettings(group, await readFacebookDefaults(collectionId, group.platformId));
   const submittedIncrement = input.bidIncrement?.trim() || null;
   return {
     ok: true,
@@ -252,7 +256,7 @@ export async function facebookAuctionRefusal(
   itemIds: readonly string[]
 ): Promise<string | null> {
   if (itemIds.length === 0) return null;
-  const rows = await prisma.offerSetItem.findMany({
+  const rows = await collectionDb(collectionId).offerSetItem.findMany({
     where: {
       itemId: { in: [...itemIds] },
       offerSet: {
@@ -289,9 +293,13 @@ export async function facebookAuctionRefusal(
 }
 
 /** Whether a group's posts may mix auctions and quick buys (#1671) — its own setting, or Facebook's. */
-export async function facebookGroupMixesTypes(groupId: string, db: DbTransaction = prisma): Promise<boolean> {
+export async function facebookGroupMixesTypes(
+  collectionId: string,
+  groupId: string,
+  db: DbTransaction = collectionDb(collectionId)
+): Promise<boolean> {
   const group = await db.facebookGroup.findUniqueOrThrow({ where: { id: groupId } });
-  return groupSettings(group, await readFacebookDefaults(group.platformId, db)).mixedListingTypes;
+  return groupSettings(group, await readFacebookDefaults(collectionId, group.platformId, db)).mixedListingTypes;
 }
 
 /**
@@ -300,15 +308,16 @@ export async function facebookGroupMixesTypes(groupId: string, db: DbTransaction
  * first, or the group's posts are allowed to mix.
  */
 export async function facebookLotTypeRefusal(
+  collectionId: string,
   postId: string,
   offerId: string,
   listingType: OfferListingType
 ): Promise<string | null> {
-  const post = await prisma.facebookPost.findUniqueOrThrow({
-    where: { id: postId },
+  const post = await collectionDb(collectionId).facebookPost.findUniqueOrThrow({
+    where: { id: postId, collectionId },
     select: { groupId: true, lots: { select: { id: true, offerNo: true, listingType: true } } },
   });
-  if (await facebookGroupMixesTypes(post.groupId)) return null;
+  if (await facebookGroupMixesTypes(collectionId, post.groupId)) return null;
   const lots = post.lots.map((lot) => ({
     offerNo: lot.offerNo,
     listingType: lot.id === offerId ? listingType : normalizeListingType(lot.listingType),
@@ -480,7 +489,7 @@ const KIT_LOT_SELECT = {
 /** The lots of one collection as their post is written from them, in lot order — and, by the post's
  *  screen, the offers that could join it as further lots (#1870), read the same way. */
 export async function readKitLots(collectionId: string, where: Prisma.OfferWhereInput): Promise<FacebookKitLot[]> {
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { ...where, collectionId },
     orderBy: [{ facebookLotNo: "asc" }, { offerNo: "asc" }],
     select: KIT_LOT_SELECT,
@@ -520,11 +529,12 @@ export async function readKitLots(collectionId: string, where: Prisma.OfferWhere
 /** `lotOnly` reads the offer's own lot and no other (#2221) — what its post's screen refreshes one lot
  *  by — the post-wide part, its layout included, still the whole post's. */
 export async function getFacebookOfferKit(
+  collectionId: string,
   offerId: string,
   { lotOnly = false }: { lotOnly?: boolean } = {}
 ): Promise<FacebookOfferKit | null> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       collectionId: true,
       facebookPostId: true,
@@ -539,7 +549,7 @@ export async function getFacebookOfferKit(
   );
   const lotCount =
     lotOnly && offer.facebookPostId
-      ? await prisma.offer.count({ where: { facebookPostId: offer.facebookPostId } })
+      ? await collectionDb(collectionId).offer.count({ where: { facebookPostId: offer.facebookPostId } })
       : lots.length;
   // A post of one lot is written as an offer posted alone is (#1989): no lot number, so `{lot}` stays
   // empty and nothing is named as missing for it.
@@ -552,9 +562,12 @@ export async function getFacebookOfferKit(
  * A post's kit read off the post itself (#2291), not off a lot — what its screen draws, since a post
  * made by hand starts with no lot to read it from. Null for a post that is gone.
  */
-export async function getFacebookPostKit(postId: string): Promise<FacebookOfferKit | null> {
-  const post = await prisma.facebookPost.findUnique({
-    where: { id: postId },
+export async function getFacebookPostKit(
+  collectionId: string,
+  postId: string
+): Promise<FacebookOfferKit | null> {
+  const post = await collectionDb(collectionId).facebookPost.findUnique({
+    where: { id: postId, collectionId },
     select: { id: true, postNo: true, title: true, layout: true, collectionId: true, group: true },
   });
   if (!post) return null;
@@ -577,7 +590,7 @@ async function buildFacebookKit(
   // The post reads as the group posts now — its own template, or the platform's it follows (#1661).
   // A lot already published is drawn from its snapshot instead (#1800); these are for the rest, and
   // for a repost, which puts the current template up again.
-  const settings = groupSettings(facebookGroup, await readFacebookDefaults(facebookGroup.platformId));
+  const settings = groupSettings(facebookGroup, await readFacebookDefaults(collectionId, facebookGroup.platformId));
   return {
     collectionId,
     group: {
@@ -625,13 +638,14 @@ async function buildFacebookKit(
  * publication; a repost passes false and takes every lot it names afresh.
  */
 export async function freezeFacebookPostText(
+  collectionId: string,
   offerIds: readonly string[],
   { onlyUnfrozen }: { onlyUnfrozen: boolean }
 ): Promise<number> {
   if (offerIds.length === 0) return 0;
-  const targets = await prisma.offer.findMany({
+  const targets = await collectionDb(collectionId).offer.findMany({
     where: {
-      id: { in: [...offerIds] },
+      id: { in: [...offerIds] }, collectionId,
       facebookGroupId: { not: null },
       ...(onlyUnfrozen ? { facebookPostSnapshot: { equals: Prisma.DbNull } } : {}),
     },
@@ -651,7 +665,7 @@ export async function freezeFacebookPostText(
     for (const lot of lots) {
       const target = targets.find((t) => t.id === lot.offerId)!;
       const groupId = target.facebookGroupId!;
-      if (!settingsByGroup.has(groupId)) settingsByGroup.set(groupId, await readFacebookGroupSettings(groupId));
+      if (!settingsByGroup.has(groupId)) settingsByGroup.set(groupId, await readFacebookGroupSettings(collectionId, groupId));
       const settings = settingsByGroup.get(groupId)!;
       const post = target.facebookPost;
       const layout = facebookPostLayout(post && { layout: post.layout, lotCount: post._count.lots }, settings);
@@ -707,7 +721,7 @@ export async function setFrozenFacebookClosing(
   endsAt: Date | null
 ): Promise<void> {
   if (offerIds.length === 0) return;
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId },
     select: { id: true, facebookPostSnapshot: true },
   });
@@ -729,10 +743,15 @@ export async function setFrozenFacebookClosing(
  * its post went up — and its missing snapshot is what says so.
  */
 export async function freezeUnfrozenFacebookPosts(): Promise<number> {
-  const rows = await prisma.offer.findMany({
-    where: { facebookGroupId: { not: null }, facebookPostSnapshot: { equals: Prisma.DbNull } },
-    select: { id: true, state: true },
-  });
-  const posted = rows.filter((r) => isFacebookLotPosted(r.state) && !isFacebookLotClosed(r.state)).map((r) => r.id);
-  return freezeFacebookPostText(posted, { onlyUnfrozen: true });
+  const collections = await instanceTaskDb("background_work").collection.findMany({ select: { id: true } });
+  let frozen = 0;
+  for (const { id: collectionId } of collections) {
+    const rows = await collectionDb(collectionId).offer.findMany({
+      where: { collectionId, facebookGroupId: { not: null }, facebookPostSnapshot: { equals: Prisma.DbNull } },
+      select: { id: true, state: true },
+    });
+    const posted = rows.filter((r) => isFacebookLotPosted(r.state) && !isFacebookLotClosed(r.state)).map((r) => r.id);
+    frozen += await freezeFacebookPostText(collectionId, posted, { onlyUnfrozen: true });
+  }
+  return frozen;
 }

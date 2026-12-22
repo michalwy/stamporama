@@ -35,10 +35,12 @@ export function deletedPostMessage({ postNo, offerCount }: { postNo: number; off
  * post (#2643).
  */
 export function DeleteFacebookPostDialog({
+  collectionId,
   postId,
   onDeleted,
   onClose,
 }: {
+  collectionId: string;
   postId: string;
   /** Called once the post is gone, with what went. */
   onDeleted: (deleted: { postNo: number; offerCount: number }) => void;
@@ -54,7 +56,7 @@ export function DeleteFacebookPostDialog({
   useEffect(() => {
     let live = true;
     import("@/app/actions/facebook")
-      .then(({ readFacebookPostDeletionAction }) => readFacebookPostDeletionAction(postId))
+      .then(({ readFacebookPostDeletionAction }) => readFacebookPostDeletionAction(collectionId, postId))
       .then(
         (result) => {
           if (!live) return;
@@ -68,7 +70,7 @@ export function DeleteFacebookPostDialog({
     return () => {
       live = false;
     };
-  }, [postId]);
+  }, [collectionId, postId]);
 
   function close() {
     if (!isPending) onClose();
@@ -78,7 +80,7 @@ export function DeleteFacebookPostDialog({
     setError(undefined);
     startTransition(async () => {
       const { deleteFacebookPostAction } = await import("@/app/actions/facebook");
-      const result = await deleteFacebookPostAction(postId);
+      const result = await deleteFacebookPostAction(collectionId, postId);
       if (result.status === "error") {
         setError(result.message);
         return;

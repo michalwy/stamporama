@@ -31,10 +31,12 @@ export function withdrawnPostMessage({ postNo, withdrawn }: { postNo: number; wi
  * dialog offers only Close.
  */
 export function WithdrawFacebookPostDialog({
+  collectionId,
   postId,
   onWithdrawn,
   onClose,
 }: {
+  collectionId: string;
   postId: string;
   /** Called once the lots are withdrawn, with how many went. */
   onWithdrawn: (done: { postNo: number; withdrawn: number }) => void;
@@ -50,7 +52,7 @@ export function WithdrawFacebookPostDialog({
   useEffect(() => {
     let live = true;
     import("@/app/actions/facebook")
-      .then(({ readFacebookPostWithdrawalAction }) => readFacebookPostWithdrawalAction(postId))
+      .then(({ readFacebookPostWithdrawalAction }) => readFacebookPostWithdrawalAction(collectionId, postId))
       .then(
         (result) => {
           if (!live) return;
@@ -64,7 +66,7 @@ export function WithdrawFacebookPostDialog({
     return () => {
       live = false;
     };
-  }, [postId]);
+  }, [collectionId, postId]);
 
   function close() {
     if (!isPending) onClose();
@@ -74,7 +76,7 @@ export function WithdrawFacebookPostDialog({
     setError(undefined);
     startTransition(async () => {
       const { withdrawFacebookPostAction } = await import("@/app/actions/facebook");
-      const result = await withdrawFacebookPostAction(postId);
+      const result = await withdrawFacebookPostAction(collectionId, postId);
       if (result.status === "error") {
         setError(result.message);
         return;

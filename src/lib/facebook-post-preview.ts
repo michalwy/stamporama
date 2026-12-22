@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb, credentialDb } from "./db-handles";
 import { normalizeLanguage } from "./languages";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
@@ -122,7 +122,7 @@ async function lotPhotoIds(
 ): Promise<Map<string, string[]>> {
   const result = new Map<string, string[]>();
   if (captioned) {
-    for (const lot of (await syncFacebookPostLotPhotos(postId)) ?? []) {
+    for (const lot of (await syncFacebookPostLotPhotos(collectionId, postId)) ?? []) {
       result.set(lot.offerId, lot.state.status === "ready" ? [lot.state.photoId] : []);
     }
     return result;
@@ -141,9 +141,9 @@ async function lotPhotoIds(
 }
 
 /** The post's lots' states and links, and its language — what the standing and the notice need. */
-async function readPostHead(postId: string) {
-  const post = await prisma.facebookPost.findUnique({
-    where: { id: postId },
+async function readPostHead(collectionId: string, postId: string) {
+  const post = await collectionDb(collectionId).facebookPost.findUnique({
+    where: { id: postId, collectionId },
     select: {
       id: true,
       postNo: true,
@@ -171,14 +171,18 @@ async function readPostHead(postId: string) {
 
 /** The preview of a post, unchecked — the callers have resolved the owner. Null for a post that is
  *  gone. */
-async function buildPreview(ownerId: string, postId: string): Promise<FacebookPostPreview | null> {
-  const head = await readPostHead(postId);
+async function buildPreview(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<FacebookPostPreview | null> {
+  const head = await readPostHead(collectionId, postId);
   if (!head) return null;
   const standing = facebookPostPreviewStanding(head.lots);
   const base = { postNo: head.postNo, language: head.language, standing };
   if (standing !== "shown") return { ...base, title: null, postLink: null, kit: null, lots: [] };
 
-  const kit = await getFacebookOfferKit(head.lots[0].id);
+  const kit = await getFacebookOfferKit(collectionId, head.lots[0].id);
   if (!kit) return null;
   // Laid out as it went up, read off its last frozen lot's text (#1841) — a lot sold before the post
   // went up has none (#2560) — else as it is set now.
@@ -213,29 +217,28 @@ async function buildPreview(ownerId: string, postId: string): Promise<FacebookPo
   };
 }
 
-/** The post is the caller's — and in `collectionId`, where one is named — or this throws. */
-async function assertPostOwner(ownerId: string, postId: string, collectionId?: string): Promise<{ collectionId: string }> {
-  const post = await prisma.facebookPost.findFirst({
-    where: { id: postId, collection: { ownerId }, ...(collectionId ? { collectionId } : {}) },
-    select: { collectionId: true },
+/** The post is the collection's, and the collection the caller's, or this throws. */
+async function assertPostOwner(ownerId: string, collectionId: string, postId: string): Promise<void> {
+  const post = await collectionDb(collectionId).facebookPost.findFirst({
+    where: { id: postId, collectionId, collection: { ownerId } },
+    select: { id: true },
   });
   if (!post) throw new Error("Post not found or access denied.");
-  return post;
 }
 
 /** The preview as the collector's printable page draws it. Null for somebody else's post or one that
  *  is gone. */
 export async function readFacebookPostPreview(
   ownerId: string,
-  postId: string,
-  collectionId?: string
+  collectionId: string,
+  postId: string
 ): Promise<FacebookPostPreview | null> {
   try {
-    await assertPostOwner(ownerId, postId, collectionId);
+    await assertPostOwner(ownerId, collectionId, postId);
   } catch {
     return null;
   }
-  return buildPreview(ownerId, postId);
+  return buildPreview(ownerId, collectionId, postId);
 }
 
 // ── The collector's side of the link ────────────────────────────────────────────────────────────
@@ -258,16 +261,16 @@ export interface FacebookPostPreviewShareState {
 
 export async function readFacebookPostPreviewShareState(
   ownerId: string,
-  postId: string,
-  collectionId?: string
+  collectionId: string,
+  postId: string
 ): Promise<FacebookPostPreviewShareState> {
-  await assertPostOwner(ownerId, postId, collectionId);
+  await assertPostOwner(ownerId, collectionId, postId);
   const [row, head] = await Promise.all([
-    prisma.facebookPostPreviewToken.findUnique({
+    collectionDb(collectionId).facebookPostPreviewToken.findUnique({
       where: { postId },
       select: { tokenSealed: true, createdAt: true, lastUsedAt: true },
     }),
-    readPostHead(postId),
+    readPostHead(collectionId, postId),
   ]);
   return {
     standing: facebookPostPreviewStanding(head?.lots ?? null),
@@ -287,14 +290,18 @@ export async function readFacebookPostPreviewShareState(
  * post has one link, and asking for a new one is asking for the old one to stop working. An upsert on
  * the unique `postId`, so there is never a window with two live links.
  */
-export async function createFacebookPostPreviewToken(ownerId: string, postId: string): Promise<{ token: string }> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
-  const head = await readPostHead(postId);
+export async function createFacebookPostPreviewToken(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<{ token: string }> {
+  await assertPostOwner(ownerId, collectionId, postId);
+  const head = await readPostHead(collectionId, postId);
   const rawToken = FACEBOOK_POST_PREVIEW_TOKEN_PREFIX + randomBytes(32).toString("base64url");
   const tokenHash = sha256(rawToken);
   const tokenSealed = sealShareToken(rawToken);
   const language = head?.language ?? null;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     // The history (#2557) in the same transaction: the previous link ends as replaced.
     await recordShareLinkMinted(tx, { collectionId, kind: "post_preview", subjectId: postId, tokenHash });
     await tx.facebookPostPreviewToken.upsert({
@@ -315,9 +322,13 @@ export async function createFacebookPostPreviewToken(ownerId: string, postId: st
 
 /** Withdraw the link. The row is deleted rather than flagged: a revoked credential kept around is a
  *  credential someone can un-revoke. */
-export async function revokeFacebookPostPreviewToken(ownerId: string, postId: string): Promise<void> {
-  const { collectionId } = await assertPostOwner(ownerId, postId);
-  await prisma.$transaction(async (tx) => {
+export async function revokeFacebookPostPreviewToken(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<void> {
+  await assertPostOwner(ownerId, collectionId, postId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await recordShareLinkWithdrawn(tx, { collectionId, kind: "post_preview", subjectId: postId });
     await tx.facebookPostPreviewToken.deleteMany({ where: { postId } });
   });
@@ -349,29 +360,28 @@ export async function verifyFacebookPostPreviewToken(
   const token = rawToken.trim();
   if (!isFacebookPostPreviewTokenShape(token)) return null;
   const hash = sha256(token);
-  const row = await prisma.facebookPostPreviewToken.findUnique({
+  // The link's own row, found by its hash, says which collection to act for from here on.
+  const row = await credentialDb(hash).facebookPostPreviewToken.findUnique({
     where: { tokenHash: hash },
-    select: {
-      id: true,
-      tokenHash: true,
-      postId: true,
-      language: true,
-      collectionId: true,
-      collection: { select: { ownerId: true } },
-    },
+    select: { id: true, tokenHash: true, postId: true, language: true, collectionId: true },
   });
   if (!row || !hashesEqual(row.tokenHash, hash)) return null;
+  const { collectionId } = row;
+  const { ownerId } = await collectionDb(collectionId).collection.findUniqueOrThrow({
+    where: { id: collectionId },
+    select: { ownerId: true },
+  });
 
   let language = row.language;
   if (options.touch ?? true) {
-    const head = row.postId ? await readPostHead(row.postId) : null;
+    const head = row.postId ? await readPostHead(collectionId, row.postId) : null;
     if (head) language = head.language;
-    await prisma.facebookPostPreviewToken.update({
+    await collectionDb(collectionId).facebookPostPreviewToken.update({
       where: { id: row.id },
       data: { lastUsedAt: options.now ?? new Date(), language },
     });
   }
-  return { postId: row.postId, ownerId: row.collection.ownerId, collectionId: row.collectionId, language };
+  return { postId: row.postId, ownerId, collectionId, language };
 }
 
 /** What the buyer's page shows: the preview while the post is shown, else only the notice — the
@@ -381,7 +391,7 @@ export type SharedFacebookPostPreview =
   | { standing: "updating" | "gone"; postNo: number | null; language: string | null };
 
 export async function readSharedFacebookPostPreview(access: FacebookPostPreviewAccess): Promise<SharedFacebookPostPreview> {
-  const preview = access.postId ? await buildPreview(access.ownerId, access.postId) : null;
+  const preview = access.postId ? await buildPreview(access.ownerId, access.collectionId, access.postId) : null;
   if (!preview) return { standing: "gone", postNo: null, language: access.language };
   if (preview.standing === "shown") return { standing: "shown", preview };
   return { standing: preview.standing, postNo: preview.postNo, language: preview.language };
@@ -402,13 +412,13 @@ export async function canServeFacebookPostPreviewPhoto(
   photoId: string
 ): Promise<boolean> {
   if (!access.postId) return false;
-  const lots = await prisma.offer.findMany({
+  const lots = await collectionDb(access.collectionId).offer.findMany({
     where: { facebookPostId: access.postId, collectionId: access.collectionId },
     select: { state: true, facebookPostSnapshot: true },
   });
   if (facebookPostPreviewStanding(lots) !== "shown") return false;
   const lotOfThisPost = { facebookPostId: access.postId, collectionId: access.collectionId };
-  const photo = await prisma.photo.findFirst({
+  const photo = await collectionDb(access.collectionId).photo.findFirst({
     where: {
       id: photoId,
       OR: [{ offerPhotoEntry: { offer: lotOfThisPost } }, { facebookLotPhoto: { offer: lotOfThisPost } }],

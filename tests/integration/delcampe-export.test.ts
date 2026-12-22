@@ -201,7 +201,7 @@ describe("Delcampe Easy Uploader export (#610)", () => {
   });
 
   it("exports a CSV whose images column names exactly the files in the bundle", async () => {
-    await setDelcampeOfferCategory(userId, offerId, {
+    await setDelcampeOfferCategory(userId, collectionId, offerId, {
       categoryId: "7945",
       categoryName: "Used stamps",
       categoryPath: "Stamps > Europe > Poland > 1944-60 > Used stamps",
@@ -250,7 +250,7 @@ describe("Delcampe Easy Uploader export (#610)", () => {
   it("keeps two offers' pictures apart in a flat archive", async () => {
     // The same title: only the offer number at the head of each stem (#1754) keeps the names apart.
     secondOfferId = await preparedOffer("Poland 1921 Sowing Man used", "1.50", 90);
-    await setDelcampeOfferCategory(userId, secondOfferId, {
+    await setDelcampeOfferCategory(userId, collectionId, secondOfferId, {
       categoryId: "7946",
       categoryName: "Used stamps",
       categoryPath: null,

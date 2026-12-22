@@ -107,7 +107,7 @@ describe("closing a Facebook post from the phone (#2631)", () => {
     const lots: string[] = [];
     for (let i = 0; i < n; i++) lots.push(await auction());
     const { postId } = await createFacebookPost(userId, collectionId, lots, "Merkury 1950");
-    await publishOfferOrPost(userId, lots[0], "https://www.facebook.com/groups/2631/posts/1");
+    await publishOfferOrPost(userId, collectionId, lots[0], "https://www.facebook.com/groups/2631/posts/1");
     await prisma.offer.updateMany({ where: { id: { in: lots } }, data: { endsAt: new Date(Date.now() - 60_000) } });
     return { postId, lots };
   }
@@ -203,7 +203,7 @@ describe("closing a Facebook post from the phone (#2631)", () => {
     assert.deepEqual(withdrawn.withdrawnLotNos, [3, 5, 6, 8, 9, 10]);
 
     // The desk's post screen.
-    const screen = await getFacebookPostScreen(userId, postId);
+    const screen = await getFacebookPostScreen(userId, collectionId, postId);
     assert.ok(screen);
     assert.deepEqual(
       screen.kit.lots.map((l) => [l.lotNo, l.state]),

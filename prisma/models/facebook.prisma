@@ -255,6 +255,9 @@ model FacebookLotPhoto {
   queuedAt   DateTime  @default(now())
   startedAt  DateTime?
   finishedAt DateTime?
+  // The offer's collection (#3472), written by a trigger and by nothing else: the background work finds
+  // the next photo to make before it knows which collection to act for, and this is what says it.
+  collectionId String?
 
   offer Offer  @relation(fields: [offerId], references: [id], onDelete: Cascade)
   photo Photo? @relation("FacebookLotPhotoImage", fields: [photoId], references: [id], onDelete: SetNull)

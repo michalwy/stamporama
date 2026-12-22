@@ -133,7 +133,7 @@ describe("pricing strategies (#2951)", () => {
     usedId = (
       await prisma.stampCondition.create({ data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 } })
     ).id;
-    await setColnectConditionMapping(userId, usedId, "4");
+    await setColnectConditionMapping(userId, collectionId, usedId, "4");
 
     const mkCopy = async (name: string, colnect: string | null, price: string) => {
       const stamp = await prisma.stamp.create({
@@ -301,6 +301,7 @@ describe("pricing strategies (#2951)", () => {
       const estimated = await estimatedOf(single);
       await recordColnectMarketRead(
         userId,
+        collectionId,
         single,
         // The collector's own listing is no part of the lowest.
         read({ "101": [listing("0.90"), listing("1.40"), listing("0.05", { seller: "ME" })] })
@@ -398,10 +399,10 @@ describe("pricing strategies (#2951)", () => {
       const below = money(cents(estimated) - 100);
       const above = money(cents(estimated) + 100);
 
-      await recordColnectMarketRead(userId, undercut, read({ "101": [listing(below), listing(above)] }));
-      await recordColnectMarketRead(userId, noOffers, read({ "101": [] }));
-      await recordColnectMarketRead(userId, dearer, read({ "101": [listing(above)] }));
-      await recordColnectMarketRead(userId, partSet, read({ "101": [listing("0.60")], "102": [] }));
+      await recordColnectMarketRead(userId, collectionId, undercut, read({ "101": [listing(below), listing(above)] }));
+      await recordColnectMarketRead(userId, collectionId, noOffers, read({ "101": [] }));
+      await recordColnectMarketRead(userId, collectionId, dearer, read({ "101": [listing(above)] }));
+      await recordColnectMarketRead(userId, collectionId, partSet, read({ "101": [listing("0.60")], "102": [] }));
       const setEstimate = await estimatedOf(partSet);
 
       const result = await applyPricingStrategy(
@@ -429,7 +430,7 @@ describe("pricing strategies (#2951)", () => {
 
     it("never prices under the platform's minimum, and says which offers it raised", async () => {
       const cheap = await offer([first]);
-      await recordColnectMarketRead(userId, cheap, read({ "101": [listing("0.20")] }));
+      await recordColnectMarketRead(userId, collectionId, cheap, read({ "101": [listing("0.20")] }));
       const result = await applyPricingStrategy(userId, collectionId, strategyId, [{ offerId: cheap }]);
       assert.deepEqual([result.succeeded, result.raised], [[cheap], [cheap]]);
       assert.equal((await stored(cheap)).price, MINIMUM);
@@ -448,7 +449,7 @@ describe("pricing strategies (#2951)", () => {
         const listed = (await listPricingStrategies(userId, collectionId)).find((s) => s.id === row.id)!;
         assert.deepEqual(listed.doc?.final.map((step) => [step.kind, step.figure]), [["not-below", "minimum"]]);
         const cheap = await offer([first]);
-        await recordColnectMarketRead(userId, cheap, read({ "101": [listing("0.20")] }));
+        await recordColnectMarketRead(userId, collectionId, cheap, read({ "101": [listing("0.20")] }));
         const result = await applyPricingStrategy(userId, collectionId, row.id, [{ offerId: cheap }]);
         assert.deepEqual([result.succeeded, result.raised], [[cheap], [cheap]]);
         assert.equal((await stored(cheap)).price, MINIMUM);
@@ -464,7 +465,7 @@ describe("pricing strategies (#2951)", () => {
       });
       try {
         const cheap = await offer([first]);
-        await recordColnectMarketRead(userId, cheap, read({ "101": [listing("0.20")] }));
+        await recordColnectMarketRead(userId, collectionId, cheap, read({ "101": [listing("0.20")] }));
         const result = await applyPricingStrategy(userId, collectionId, id, [{ offerId: cheap }]);
         assert.deepEqual([result.succeeded, result.raised], [[cheap], []]);
         assert.equal((await stored(cheap)).price, "0.19");
@@ -478,8 +479,8 @@ describe("pricing strategies (#2951)", () => {
       const startingAt = await offer([second], { auction: true });
       await prisma.offer.update({ where: { id: startingAt }, data: { startingPrice: "9.99" } });
       const fresh = await offer([first]);
-      for (const id of [priced, fresh]) await recordColnectMarketRead(userId, id, read({ "101": [] }));
-      await recordColnectMarketRead(userId, startingAt, read({ "102": [] }));
+      for (const id of [priced, fresh]) await recordColnectMarketRead(userId, collectionId, id, read({ "101": [] }));
+      await recordColnectMarketRead(userId, collectionId, startingAt, read({ "102": [] }));
       const estimated = await estimatedOf(priced);
 
       const careful = await applyPricingStrategy(
@@ -504,7 +505,7 @@ describe("pricing strategies (#2951)", () => {
 
     it("writes only the price the preview showed", async () => {
       const offerId = await offer([first]);
-      await recordColnectMarketRead(userId, offerId, read({ "101": [] }));
+      await recordColnectMarketRead(userId, collectionId, offerId, read({ "101": [] }));
       const estimated = await estimatedOf(offerId);
       const stale = await applyPricingStrategy(userId, collectionId, strategyId, [{ offerId, expected: "0.77" }]);
       assert.deepEqual(stale.succeeded, []);
@@ -530,10 +531,10 @@ describe("pricing strategies (#2951)", () => {
       const unread = await offer([first]);
       const estimated = await estimatedOf(undercut);
       const below = money(cents(estimated) - 100);
-      await recordColnectMarketRead(userId, undercut, read({ "101": [listing(below)] }));
-      await recordColnectMarketRead(userId, dearer, read({ "102": [] }));
-      await recordColnectMarketRead(userId, auction, read({ "101": [] }));
-      await recordColnectMarketRead(userId, unticked, read({ "101": [] }));
+      await recordColnectMarketRead(userId, collectionId, undercut, read({ "101": [listing(below)] }));
+      await recordColnectMarketRead(userId, collectionId, dearer, read({ "102": [] }));
+      await recordColnectMarketRead(userId, collectionId, auction, read({ "101": [] }));
+      await recordColnectMarketRead(userId, collectionId, unticked, read({ "101": [] }));
 
       // The preview, as the dialog works it out: the server's facts, the browser's evaluator.
       const asked = [undercut, dearer, auction, unticked, unread];
@@ -575,7 +576,7 @@ describe("pricing strategies (#2951)", () => {
     it("prices a Ready offer, and leaves alone one that is no longer being prepared", async () => {
       const ready = await offer([first], { price: "9.99", state: "ready" });
       const live = await offer([first], { price: "9.99", state: "active" });
-      for (const id of [ready, live]) await recordColnectMarketRead(userId, id, read({ "101": [] }));
+      for (const id of [ready, live]) await recordColnectMarketRead(userId, collectionId, id, read({ "101": [] }));
       const estimated = await estimatedOf(ready);
       const result = await applyPricingStrategy(userId, collectionId, strategyId, [{ offerId: live }, { offerId: ready }]);
       assert.deepEqual(result.succeeded, [ready]);

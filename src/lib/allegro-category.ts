@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getAllegroAccessToken } from "./allegro-connection";
 import {
   type AllegroCategory,
@@ -56,7 +56,7 @@ import {
 async function allegroPlatformOf(
   collectionId: string
 ): Promise<{ id: string; name: string } | null> {
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { collectionId, platformModule: ALLEGRO_PLATFORM_MODULE },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
@@ -196,7 +196,7 @@ async function guessFromTitle(
   collectionId: string,
   offerId: string
 ): Promise<AllegroCategory | null> {
-  const offer = await prisma.offer.findFirst({
+  const offer = await collectionDb(collectionId).offer.findFirst({
     where: { id: offerId, collectionId },
     select: { name: true },
   });
@@ -312,7 +312,7 @@ export async function getAllegroCategoryForm(
     listAllegroCategoryParameters({ ...token, categoryId }),
     categoryPath(token, categoryId),
     platform
-      ? prisma.allegroCategoryParameterMemory.findMany({
+      ? collectionDb(collectionId).allegroCategoryParameterMemory.findMany({
           where: { platformId: platform.id, categoryId },
           select: { parameterId: true, value: true, timesUsed: true },
         })
@@ -393,7 +393,7 @@ export async function recordAllegroCategoryLesson(
     // A blank answer teaches nothing about the next listing, and storing one would mean recalling an
     // empty value over a good one the collector gave earlier.
     if (isBlankParameterValue(answered.value)) continue;
-    await prisma.allegroCategoryParameterMemory.upsert({
+    await collectionDb(collectionId).allegroCategoryParameterMemory.upsert({
       where: {
         platformId_categoryId_parameterId: {
           platformId: platform.id,
@@ -477,7 +477,7 @@ export async function listAllegroLearnedCategories(
 
   const [lessons, parameters] = await Promise.all([
     listPlatformCategoryLessons(collectionId, platform.id),
-    prisma.allegroCategoryParameterMemory.findMany({
+    collectionDb(collectionId).allegroCategoryParameterMemory.findMany({
       where: { platformId: platform.id },
       orderBy: [{ categoryId: "asc" }, { parameterName: "asc" }],
       select: {
@@ -530,13 +530,14 @@ export const deleteAllegroCategoryLesson = deletePlatformCategoryLesson;
  *  recalling. */
 export async function deleteAllegroCategoryParameterMemory(
   ownerId: string,
+  collectionId: string,
   memoryId: string
 ): Promise<void> {
-  const row = await prisma.allegroCategoryParameterMemory.findUnique({
-    where: { id: memoryId },
+  const row = await collectionDb(collectionId).allegroCategoryParameterMemory.findUnique({
+    where: { id: memoryId, collectionId },
     select: { collectionId: true },
   });
   if (!row) throw new Error("That remembered value is no longer there.");
   await assertCollectionOwner(ownerId, row.collectionId);
-  await prisma.allegroCategoryParameterMemory.delete({ where: { id: memoryId } });
+  await collectionDb(collectionId).allegroCategoryParameterMemory.delete({ where: { id: memoryId, collectionId } });
 }

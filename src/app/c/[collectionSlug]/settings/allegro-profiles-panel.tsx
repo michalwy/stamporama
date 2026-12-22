@@ -240,7 +240,7 @@ function ProfilesListDetail({
   function makeDefault(profile: AllegroListingProfileData) {
     setDefaultError(null);
     startDefault(async () => {
-      const result = await setDefaultAllegroListingProfileAction(profile.id);
+      const result = await setDefaultAllegroListingProfileAction(collectionId, profile.id);
       if (result.status === "success") refresh();
       else setDefaultError(result.message);
     });
@@ -317,7 +317,7 @@ function ProfilesListDetail({
               onSave={(fd) => {
                 const input = profileInput(fd, options);
                 return current
-                  ? updateAllegroListingProfileAction(current.id, input)
+                  ? updateAllegroListingProfileAction(collectionId, current.id, input)
                   : createAllegroListingProfileAction(collectionId, input);
               }}
               onSaved={() => {
@@ -340,7 +340,7 @@ function ProfilesListDetail({
                         </>
                       ),
                       run: async () => {
-                        const result = await deleteAllegroListingProfileAction(current.id);
+                        const result = await deleteAllegroListingProfileAction(collectionId, current.id);
                         // The released offers are named only when there are any: an offer falling
                         // back to the default is a change worth stating, and a zero on every
                         // ordinary delete would bury the one time it matters.

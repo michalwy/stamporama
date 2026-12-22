@@ -1,7 +1,7 @@
 import "server-only";
 import { claimedSaleLines } from "./sale-cancel-rules";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getModulePlatform } from "./module-platform";
 import { OPEN_OFFER_STATES } from "./offer-rules";
 import type { UnrecordedPlatformSale } from "./offers/needs-action";
@@ -153,7 +153,7 @@ const LINK_WINDOW_DAYS = 90;
 const LINK_CANDIDATE_LIMIT = 25;
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -210,11 +210,11 @@ export async function getAllegroWorklist(
   await assertCollectionOwner(ownerId, collectionId);
 
   const [connection, state, platform] = await Promise.all([
-    prisma.allegroConnection.findUnique({
+    collectionDb(collectionId).allegroConnection.findUnique({
       where: { collectionId },
       select: { refreshTokenSealed: true, needsReconnect: true, lastError: true },
     }),
-    prisma.allegroSyncState.findUnique({ where: { collectionId } }),
+    collectionDb(collectionId).allegroSyncState.findUnique({ where: { collectionId } }),
     getModulePlatform(collectionId, ALLEGRO_PLATFORM_MODULE),
   ]);
 
@@ -233,7 +233,7 @@ export async function getAllegroWorklist(
     ),
   };
 
-  const orderRows = await prisma.allegroOrder.findMany({
+  const orderRows = await collectionDb(collectionId).allegroOrder.findMany({
     // An order a merged one has taken over is gone from here altogether (#495). Its purchases have
     // not disappeared — they are on the order that absorbed them, which is the one shown — so leaving
     // the original standing would be the worklist asking twice for the same sale.
@@ -278,7 +278,7 @@ export async function getAllegroWorklist(
   // A sale split in two (#2204) leaves both halves carrying the order's number, so an order may be
   // claimed by several sales: what they account for is their lines together, and the first of them
   // is the one the order links to.
-  const claims = await prisma.sale.findMany({
+  const claims = await collectionDb(collectionId).sale.findMany({
     where: { collectionId, externalRef: { in: orderRows.map((row) => row.orderId) } },
     orderBy: { saleNo: "asc" },
     select: {
@@ -349,7 +349,7 @@ export async function getAllegroWorklist(
     orders.flatMap((order) => order.lines.flatMap((line) => (line.offer ? [line.offer.id] : [])))
   );
 
-  const endedRows = await prisma.allegroListing.findMany({
+  const endedRows = await collectionDb(collectionId).allegroListing.findMany({
     where: {
       collectionId,
       status: "ENDED",
@@ -422,7 +422,7 @@ async function attachSuggestedSales(
   ];
   if (offerIds.length === 0) return;
 
-  const sales = await prisma.sale.findMany({
+  const sales = await collectionDb(collectionId).sale.findMany({
     where: { collectionId, lines: { some: { offerId: { in: offerIds } } } },
     select: {
       id: true,
@@ -519,7 +519,7 @@ export async function listSalesLinkableToAllegroOrder(
 ): Promise<LinkableSale[]> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const order = await prisma.allegroOrder.findUnique({
+  const order = await collectionDb(collectionId).allegroOrder.findUnique({
     where: { collectionId_orderId: { collectionId, orderId } },
     select: { boughtAt: true },
   });
@@ -528,7 +528,7 @@ export async function listSalesLinkableToAllegroOrder(
   const platform = await getModulePlatform(collectionId, ALLEGRO_PLATFORM_MODULE);
   const window = LINK_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
-  const sales = await prisma.sale.findMany({
+  const sales = await collectionDb(collectionId).sale.findMany({
     where: {
       collectionId,
       externalRef: null,
@@ -596,13 +596,13 @@ export async function linkAllegroOrderToSale(
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const order = await prisma.allegroOrder.findUnique({
+  const order = await collectionDb(collectionId).allegroOrder.findUnique({
     where: { collectionId_orderId: { collectionId, orderId } },
     select: { id: true },
   });
   if (!order) throw new AllegroLinkError("That Allegro order is not in this collection.");
 
-  const claimed = await prisma.sale.findFirst({
+  const claimed = await collectionDb(collectionId).sale.findFirst({
     where: { collectionId, externalRef: orderId },
     select: { saleNo: true },
   });
@@ -612,7 +612,7 @@ export async function linkAllegroOrderToSale(
     );
   }
 
-  const sale = await prisma.sale.findFirst({
+  const sale = await collectionDb(collectionId).sale.findFirst({
     where: { id: saleId, collectionId },
     select: { externalRef: true, saleNo: true },
   });
@@ -623,7 +623,7 @@ export async function linkAllegroOrderToSale(
     );
   }
 
-  await prisma.sale.update({ where: { id: saleId }, data: { externalRef: orderId } });
+  await collectionDb(collectionId).sale.update({ where: { id: saleId, collectionId }, data: { externalRef: orderId } });
 }
 
 /**
@@ -656,7 +656,7 @@ export async function readUnrecordedAllegroSales(
   offerIds?: string[]
 ): Promise<Map<string, UnrecordedPlatformSale>> {
   if (offerIds?.length === 0) return new Map();
-  const lines = await prisma.allegroOrderLine.findMany({
+  const lines = await collectionDb(collectionId).allegroOrderLine.findMany({
     where: {
       collectionId,
       offerId: offerIds ? { in: offerIds } : { not: null },
@@ -676,7 +676,7 @@ export async function readUnrecordedAllegroSales(
   });
   if (lines.length === 0) return new Map();
 
-  const claims = await prisma.sale.findMany({
+  const claims = await collectionDb(collectionId).sale.findMany({
     where: { collectionId, externalRef: { in: [...new Set(lines.map((l) => l.allegroOrder.orderId))] } },
     select: {
       externalRef: true,

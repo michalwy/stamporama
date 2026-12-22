@@ -118,13 +118,13 @@ describe("a Facebook post that is up goes back to Ready (#1998)", () => {
   it("takes every lot back when all are still for sale, in the same post, and it publishes again", async () => {
     const [a, b, c] = [await offer(), await offer(), await offer()];
     const { postId, postNo } = await createFacebookPost(userId, collectionId, [a, b, c], "Polska 1950");
-    await publishOfferOrPost(userId, a, link());
+    await publishOfferOrPost(userId, collectionId, a, link());
     await patchOffer(userId, collectionId, b, { price: "12.00" });
     await setOfferState(userId, collectionId, c, "paused");
     assert.notEqual((await read(b)).facebookPostSnapshot, null);
     const closing = (await read(a)).endsAt;
 
-    const moved = await takeFacebookPostBackToReady(userId, b);
+    const moved = await takeFacebookPostBackToReady(userId, collectionId, b);
     assert.deepEqual(moved, { postId, postNo, keptPostNo: null });
     for (const id of [a, b, c]) {
       const lot = await read(id);
@@ -143,7 +143,7 @@ describe("a Facebook post that is up goes back to Ready (#1998)", () => {
     );
 
     const again = link();
-    await publishOfferOrPost(userId, c, again);
+    await publishOfferOrPost(userId, collectionId, c, again);
     for (const id of [a, b, c]) {
       const lot = await read(id);
       assert.equal(lot.state, "active");
@@ -155,14 +155,14 @@ describe("a Facebook post that is up goes back to Ready (#1998)", () => {
   it("splits a post with lots sold or withdrawn: they stay, the rest move into a new Ready post", async () => {
     const [a, b, c, d] = [await offer(), await offer(), await offer(), await offer()];
     const { postId, postNo } = await createFacebookPost(userId, collectionId, [a, b, c, d], "Rosja 1960");
-    await setFacebookPostLayout(userId, postId, "captions");
+    await setFacebookPostLayout(userId, collectionId, postId, "captions");
     const url = link();
-    await publishOfferOrPost(userId, a, url);
+    await publishOfferOrPost(userId, collectionId, a, url);
     await prisma.offer.update({ where: { id: b }, data: { state: "sold" } });
-    await withdrawOfferOrPost(userId, c);
+    await withdrawOfferOrPost(userId, collectionId, c);
     await patchOffer(userId, collectionId, d, { price: "9.00" });
 
-    const moved = await takeFacebookPostBackToReady(userId, d);
+    const moved = await takeFacebookPostBackToReady(userId, collectionId, d);
     assert.equal(moved.keptPostNo, postNo);
     assert.notEqual(moved.postId, postId);
     assert.ok(moved.postNo > postNo, "the new post has a number of its own");
@@ -190,19 +190,19 @@ describe("a Facebook post that is up goes back to Ready (#1998)", () => {
 
     // The new post is a post like any other: published, it goes up with a new link.
     const again = link();
-    await publishOfferOrPost(userId, a, again);
+    await publishOfferOrPost(userId, collectionId, a, again);
     assert.equal((await read(d)).state, "active");
     assert.equal((await read(d)).url, again);
   });
 
   it("takes an offer posted alone back the same way, and stops its days up", async () => {
     const q = await offer({ quickBuy: true });
-    await publishOfferOrPost(userId, q, link());
+    await publishOfferOrPost(userId, collectionId, q, link());
     await prisma.offer.update({ where: { id: q }, data: { lastPostedAt: new Date() } });
     const { facebookPostId } = await read(q);
     assert.notEqual(facebookPostId, null);
 
-    const moved = await takeFacebookPostBackToReady(userId, q);
+    const moved = await takeFacebookPostBackToReady(userId, collectionId, q);
     assert.equal(moved.postId, facebookPostId);
     assert.equal(moved.keptPostNo, null);
     const lot = await read(q);
@@ -215,20 +215,20 @@ describe("a Facebook post that is up goes back to Ready (#1998)", () => {
 
   it("is refused while the post waits for approval, before it is up, and once nothing is up", async () => {
     const pending = await offer();
-    await publishOfferOrPost(userId, pending, "https://www.facebook.com/groups/199801/pending_posts/1", "pending");
-    await assert.rejects(() => takeFacebookPostBackToReady(userId, pending), /waiting for the group's approval/);
+    await publishOfferOrPost(userId, collectionId, pending, "https://www.facebook.com/groups/199801/pending_posts/1", "pending");
+    await assert.rejects(() => takeFacebookPostBackToReady(userId, collectionId, pending), /waiting for the group's approval/);
 
     const [x, y] = [await offer(), await offer()];
     await createFacebookPost(userId, collectionId, [x, y], "Jeszcze nie");
-    await assert.rejects(() => takeFacebookPostBackToReady(userId, x), /nothing up for sale/);
+    await assert.rejects(() => takeFacebookPostBackToReady(userId, collectionId, x), /nothing up for sale/);
 
     const over = await offer();
-    await publishOfferOrPost(userId, over, link());
-    await withdrawOfferOrPost(userId, over);
-    await assert.rejects(() => takeFacebookPostBackToReady(userId, over), /nothing up for sale/);
+    await publishOfferOrPost(userId, collectionId, over, link());
+    await withdrawOfferOrPost(userId, collectionId, over);
+    await assert.rejects(() => takeFacebookPostBackToReady(userId, collectionId, over), /nothing up for sale/);
 
     // Every Facebook offer is in a post from the start (#2116): one not yet up is refused by its post's.
     const loose = await offer();
-    await assert.rejects(() => takeFacebookPostBackToReady(userId, loose), /nothing up for sale/);
+    await assert.rejects(() => takeFacebookPostBackToReady(userId, collectionId, loose), /nothing up for sale/);
   });
 });

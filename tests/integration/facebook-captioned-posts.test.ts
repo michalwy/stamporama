@@ -181,7 +181,7 @@ describe("a captioned Facebook post (#1841)", () => {
 
   /** The post as the offer's card draws it: its shared text, and each caption in lot order. */
   async function captioned(offerId: string) {
-    const kit = (await getFacebookOfferKit(offerId))!;
+    const kit = (await getFacebookOfferKit(collectionId, offerId))!;
     const source = facebookPostSource({ ...kit.group, layout: kit.layout, post: kit.post }, kit.lots, (iso) => iso ?? "");
     const post = renderFacebookCaptionedPost(source.captions, source.standingNote, source.lots, source.post);
     return {
@@ -217,11 +217,11 @@ describe("a captioned Facebook post (#1841)", () => {
   }
 
   it("lays a post out as its group says, and as the post says once it overrides it", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");
-    const kit = (await getFacebookOfferKit(a))!;
+    const kit = (await getFacebookOfferKit(collectionId, a))!;
     assert.equal(kit.layout, "captions");
     assert.equal(kit.post?.layout, null);
     const { offerNo: noA } = await prisma.offer.findUniqueOrThrow({ where: { id: a }, select: { offerNo: true } });
@@ -232,19 +232,19 @@ describe("a captioned Facebook post (#1841)", () => {
       captions: ["1. Mercury from 3 zł", "2. Mercury from 3 zł"],
     });
 
-    await setFacebookPostLayout(userId, postId, "text");
-    assert.equal((await getFacebookOfferKit(a))!.layout, "text");
-    await setFacebookPostLayout(userId, postId, null);
-    assert.equal((await getFacebookOfferKit(a))!.layout, "captions", "null follows the group again");
-    await assert.rejects(() => setFacebookPostLayout(`${userId}-other`, postId, "text"), /Collection not found/);
+    await setFacebookPostLayout(userId, collectionId, postId, "text");
+    assert.equal((await getFacebookOfferKit(collectionId, a))!.layout, "text");
+    await setFacebookPostLayout(userId, collectionId, postId, null);
+    assert.equal((await getFacebookOfferKit(collectionId, a))!.layout, "captions", "null follows the group again");
+    await assert.rejects(() => setFacebookPostLayout(`${userId}-other`, collectionId, postId, "text"), /Collection not found/);
   });
 
   it("freezes the captions and the shared text at publication, and keeps the layout", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/190000/posts/1");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/190000/posts/1");
     const asPosted = await captioned(b);
     const frozen = readFacebookFrozenLot(
       (await prisma.offer.findUniqueOrThrow({ where: { id: b }, select: { facebookPostSnapshot: true } }))
@@ -256,6 +256,7 @@ describe("a captioned Facebook post (#1841)", () => {
 
     await updateFacebookGroup(
       userId,
+      collectionId,
       groupId,
       groupValues({
         multiLotLayout: "text",
@@ -265,7 +266,7 @@ describe("a captioned Facebook post (#1841)", () => {
       })
     );
     assert.deepEqual(await captioned(b), asPosted, "a published post reads as it was posted");
-    await assert.rejects(() => setFacebookPostLayout(userId, postId, "text"), /stays laid out as it was posted/);
+    await assert.rejects(() => setFacebookPostLayout(userId, collectionId, postId, "text"), /stays laid out as it was posted/);
   });
 
   /** Draw every queued lot photo of these offers, as the worker would. */
@@ -299,7 +300,7 @@ describe("a captioned Facebook post (#1841)", () => {
   }
 
   it("draws one photo per lot in the background and serves the stored one — front and back joined", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");
@@ -307,13 +308,13 @@ describe("a captioned Facebook post (#1841)", () => {
     await generate(b, "front");
 
     // Reading the post queues what is missing; nothing is drawn while it waits, and the ZIP waits too.
-    const queued = await readFacebookPostLotPhotos(userId, postId);
+    const queued = await readFacebookPostLotPhotos(userId, collectionId, postId);
     assert.deepEqual(queued.map((l) => [l.lotNo, l.state.status]), [[1, "generating"], [2, "generating"]]);
-    await assert.rejects(() => buildFacebookPostPhotos(userId, postId), FacebookLotPhotosNotReadyError);
+    await assert.rejects(() => buildFacebookPostPhotos(userId, collectionId, postId), FacebookLotPhotosNotReadyError);
     assert.equal(await prisma.photo.count({ where: { offerId: a, facebookLotPhoto: { isNot: null } } }), 0);
 
     await drawLotPhotos(a, b);
-    const ready = await readFacebookPostLotPhotos(userId, postId);
+    const ready = await readFacebookPostLotPhotos(userId, collectionId, postId);
     const lotA = byOffer(ready, a);
     assert.equal(lotA.state.status, "ready");
     assert.match(lotA.fileName, /^lot-01-\d+\.jpg$/);
@@ -338,11 +339,11 @@ describe("a captioned Facebook post (#1841)", () => {
     assert.equal(await prisma.offerPhotoEntry.count({ where: { photoId: stored.id } }), 0);
 
     // Reading again draws nothing: the same photo, and no run queued.
-    const again = await readFacebookPostLotPhotos(userId, postId);
+    const again = await readFacebookPostLotPhotos(userId, collectionId, postId);
     assert.deepEqual(byOffer(again, a).state, lotA.state);
     assert.equal(await takeLotPhoto(collectionId, a), null);
 
-    const archive = readZipEntries((await buildFacebookPostPhotos(userId, postId)).bytes);
+    const archive = readZipEntries((await buildFacebookPostPhotos(userId, collectionId, postId)).bytes);
     assert.deepEqual(
       archive.map((e) => e.name),
       ready.map((l) => l.fileName)
@@ -352,38 +353,38 @@ describe("a captioned Facebook post (#1841)", () => {
 
     // Laid out in its text, the post downloads every lot's own images as before, and its stored lot
     // photos go — rows and bytes.
-    await setFacebookPostLayout(userId, postId, "text");
+    await setFacebookPostLayout(userId, collectionId, postId, "text");
     assert.equal(await prisma.facebookLotPhoto.count({ where: { offerId: { in: [a, b] } } }), 0);
     assert.equal(await prisma.photo.count({ where: { id: stored.id } }), 0);
     assert.equal(await bytesExist(stored.storageKey, stored.mime), false);
-    assert.deepEqual(await readFacebookPostLotPhotos(userId, postId), []);
-    const plain = await buildFacebookPostPhotos(userId, postId);
+    assert.deepEqual(await readFacebookPostLotPhotos(userId, collectionId, postId), []);
+    const plain = await buildFacebookPostPhotos(userId, collectionId, postId);
     const plainNames = new Set([...plain.bytes.toString("latin1").matchAll(/lot-\d\d-[\w-]+\.jpg/g)].map((m) => m[0]));
     assert.equal(plainNames.size, 3, [...plainNames].join(", "));
   });
 
   it("rebuilds a lot photo when the offer's images change, and never serves the stale one", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");
     await generate(a, "both");
     await generate(b, "front");
-    await readFacebookPostLotPhotos(userId, postId);
+    await readFacebookPostLotPhotos(userId, collectionId, postId);
     await drawLotPhotos(a, b);
-    const before = byOffer(await readFacebookPostLotPhotos(userId, postId), a).state;
+    const before = byOffer(await readFacebookPostLotPhotos(userId, collectionId, postId), a).state;
     assert.equal(before.status, "ready");
     if (before.status !== "ready") return;
 
     // The offer's own run replaces its images but not the lot photo, which is drawn from them.
     await generate(a, "front");
     assert.equal(await prisma.photo.count({ where: { id: before.photoId } }), 1, "the offer's run leaves it alone");
-    const stale = await readFacebookPostLotPhotos(userId, postId);
+    const stale = await readFacebookPostLotPhotos(userId, collectionId, postId);
     assert.equal(byOffer(stale, a).state.status, "generating", "stale is shown as being generated");
     assert.equal(byOffer(stale, b).state.status, "ready", "the other lot is untouched");
 
     await drawLotPhotos(a);
-    const after = byOffer(await readFacebookPostLotPhotos(userId, postId), a).state;
+    const after = byOffer(await readFacebookPostLotPhotos(userId, collectionId, postId), a).state;
     assert.equal(after.status, "ready");
     if (after.status !== "ready") return;
     assert.notEqual(after.photoId, before.photoId);
@@ -394,11 +395,11 @@ describe("a captioned Facebook post (#1841)", () => {
 
     // The collage shape is part of what it is drawn from.
     await prisma.offer.update({ where: { id: b }, data: { collageBackground: "#000000" } });
-    assert.equal(byOffer(await readFacebookPostLotPhotos(userId, postId), b).state.status, "generating");
+    assert.equal(byOffer(await readFacebookPostLotPhotos(userId, collectionId, postId), b).state.status, "generating");
   });
 
   it("answers for the lots it is asked after alone, and brings only those in line (#2221)", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");
@@ -406,17 +407,17 @@ describe("a captioned Facebook post (#1841)", () => {
     await generate(b, "front");
 
     // The screen's poll asks after the lots still being drawn: lot 1 alone, numbered as in the post.
-    const one = await readFacebookPostLotPhotos(userId, postId, [a]);
+    const one = await readFacebookPostLotPhotos(userId, collectionId, postId, [a]);
     assert.deepEqual(one.map((l) => [l.offerId, l.lotNo, l.state.status]), [[a, 1, "generating"]]);
     assert.equal(await prisma.facebookLotPhoto.count({ where: { offerId: b } }), 0, "lot 2 is not looked at");
 
-    const second = await readFacebookPostLotPhotos(userId, postId, [b]);
+    const second = await readFacebookPostLotPhotos(userId, collectionId, postId, [b]);
     assert.deepEqual(second.map((l) => [l.offerId, l.lotNo]), [[b, 2]]);
     assert.equal(await prisma.facebookLotPhoto.count({ where: { offerId: b } }), 1, "asked after, it is queued");
   });
 
   it("reads every lot's photos with the post, in either layout, and asks after some lots alone (#2222)", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const c = await offer();
@@ -425,9 +426,9 @@ describe("a captioned Facebook post (#1841)", () => {
     await generate(b, "both");
 
     // Captioned: each lot's one photo, as the lot photos read it — c has nothing to be drawn from.
-    const screen = (await getFacebookPostScreen(userId, postId))!;
+    const screen = (await getFacebookPostScreen(userId, collectionId, postId))!;
     assert.equal(screen.photos.layout, "captions");
-    assert.deepEqual(screen.photos.lots, await readFacebookPostLotPhotos(userId, postId));
+    assert.deepEqual(screen.photos.lots, await readFacebookPostLotPhotos(userId, collectionId, postId));
     assert.deepEqual(
       screen.photos.lots.map((l) => ("state" in l ? [l.offerId, l.state.status] : [])),
       [
@@ -437,14 +438,14 @@ describe("a captioned Facebook post (#1841)", () => {
       ]
     );
     await drawLotPhotos(a);
-    const one = await readFacebookPostPhotos(userId, postId, [a]);
+    const one = await readFacebookPostPhotos(userId, collectionId, postId, [a]);
     assert.ok(one.layout === "captions");
     assert.deepEqual(one.lots.map((l) => [l.offerId, l.state.status]), [[a, "ready"]]);
 
     // Laid out as text: each lot's upload set, the very files its own plan uploads, and its run.
-    await setFacebookPostLayout(userId, postId, "text");
+    await setFacebookPostLayout(userId, collectionId, postId, "text");
     await enqueueOfferPhotoGeneration(userId, collectionId, b);
-    const text = (await getFacebookPostScreen(userId, postId))!.photos;
+    const text = (await getFacebookPostScreen(userId, collectionId, postId))!.photos;
     assert.ok(text.layout === "text");
     const uploads = async (offerId: string) => {
       const plan = await readOfferUploadPlan(userId, collectionId, offerId);
@@ -457,12 +458,12 @@ describe("a captioned Facebook post (#1841)", () => {
     ]);
     assert.equal(text.lots[0].images.length, 1);
     assert.equal(text.lots[1].images.length, 2, "front and back, as generated");
-    assert.deepEqual(await readFacebookPostPhotos(userId, postId, [b]), { layout: "text", lots: [text.lots[1]] });
-    await assert.rejects(() => readFacebookPostPhotos(`${userId}-other`, postId), /Post not found/);
+    assert.deepEqual(await readFacebookPostPhotos(userId, collectionId, postId, [b]), { layout: "text", lots: [text.lots[1]] });
+    await assert.rejects(() => readFacebookPostPhotos(`${userId}-other`, collectionId, postId), /Post not found/);
   });
 
   it("keeps the photo a published post went up with, and drops a lot's when it leaves its post", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const c = await offer();
@@ -470,23 +471,23 @@ describe("a captioned Facebook post (#1841)", () => {
     await generate(a, "both");
     await generate(b, "front");
     await generate(c, "front");
-    await readFacebookPostLotPhotos(userId, postId);
+    await readFacebookPostLotPhotos(userId, collectionId, postId);
     await drawLotPhotos(a, b, c);
 
     // Taken out before the post is up: its photo goes, rows and bytes.
-    const lotC = byOffer(await readFacebookPostLotPhotos(userId, postId), c).state;
+    const lotC = byOffer(await readFacebookPostLotPhotos(userId, collectionId, postId), c).state;
     assert.equal(lotC.status, "ready");
     if (lotC.status !== "ready") return;
     const photoC = await prisma.photo.findUniqueOrThrow({ where: { id: lotC.photoId } });
-    await removeFacebookLot(userId, c);
+    await removeFacebookLot(userId, collectionId, c);
     assert.equal(await prisma.facebookLotPhoto.count({ where: { offerId: c } }), 0);
     assert.equal(await prisma.photo.count({ where: { id: photoC.id } }), 0);
     assert.equal(await bytesExist(photoC.storageKey, photoC.mime), false);
 
-    const posted = byOffer(await readFacebookPostLotPhotos(userId, postId), a).state;
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/190000/posts/2");
+    const posted = byOffer(await readFacebookPostLotPhotos(userId, collectionId, postId), a).state;
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/190000/posts/2");
     await generate(a, "front");
-    const kept = await readFacebookPostLotPhotos(userId, postId);
+    const kept = await readFacebookPostLotPhotos(userId, collectionId, postId);
     assert.deepEqual(byOffer(kept, a).state, posted, "published, it keeps the photo it went up with");
     assert.equal(await takeLotPhoto(collectionId, a), null, "and nothing is queued");
 
@@ -499,7 +500,7 @@ describe("a captioned Facebook post (#1841)", () => {
 
   /** The stored photo row of a lot whose photo is ready. */
   async function readyPhoto(postId: string, offerId: string) {
-    const state = byOffer(await readFacebookPostLotPhotos(userId, postId), offerId).state;
+    const state = byOffer(await readFacebookPostLotPhotos(userId, collectionId, postId), offerId).state;
     assert.equal(state.status, "ready");
     if (state.status !== "ready") throw new Error("unreachable");
     return prisma.photo.findUniqueOrThrow({ where: { id: state.photoId } });
@@ -512,7 +513,7 @@ describe("a captioned Facebook post (#1841)", () => {
   }
 
   it("drops a lot's photo when its offer moves off Facebook or is deleted, and the last lot's of a post left with one (#3311)", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const c = await offer();
@@ -521,8 +522,8 @@ describe("a captioned Facebook post (#1841)", () => {
     const first = (await createFacebookPost(userId, collectionId, [a, b, c], "Three lots")).postId;
     const second = (await createFacebookPost(userId, collectionId, [d, e], "Two lots")).postId;
     for (const id of [a, b, c, d, e]) await generate(id, "front");
-    await readFacebookPostLotPhotos(userId, first);
-    await readFacebookPostLotPhotos(userId, second);
+    await readFacebookPostLotPhotos(userId, collectionId, first);
+    await readFacebookPostLotPhotos(userId, collectionId, second);
     await drawLotPhotos(a, b, c, d, e);
     const photoA = await readyPhoto(first, a);
     const photoB = await readyPhoto(first, b);
@@ -556,15 +557,15 @@ describe("a captioned Facebook post (#1841)", () => {
     // Deleted, a lot leaves its post the same way.
     await deleteOffer(userId, collectionId, e);
     await assertLotPhotoGone(d, photoD);
-    assert.deepEqual(await readFacebookPostLotPhotos(userId, second), []);
+    assert.deepEqual(await readFacebookPostLotPhotos(userId, collectionId, second), []);
   });
 
   it("draws a lot's photo and its offer's images one after the other, whatever process asks (#3534)", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     await generate(a, "both");
     const { postId } = await createFacebookPost(userId, collectionId, [a, await offer()], "Test post");
-    await readFacebookPostLotPhotos(userId, postId, [a]);
+    await readFacebookPostLotPhotos(userId, collectionId, postId, [a]);
     const statuses = async () => {
       const row = await prisma.offer.findUniqueOrThrow({ where: { id: a }, select: { photoGeneration: true, facebookLotPhoto: true } });
       return [row.photoGeneration?.status, row.facebookLotPhoto?.status];
@@ -602,11 +603,11 @@ describe("a captioned Facebook post (#1841)", () => {
   });
 
   it("gives up a lot photo that stops the app every time, until what it is drawn from changes (#3534)", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     await generate(a, "both");
     const { postId } = await createFacebookPost(userId, collectionId, [a, await offer()], "Test post");
-    const state = async () => byOffer(await readFacebookPostLotPhotos(userId, postId, [a]), a).state;
+    const state = async () => byOffer(await readFacebookPostLotPhotos(userId, collectionId, postId, [a]), a).state;
     assert.equal((await state()).status, "generating");
 
     const run = (await takeLotPhoto(collectionId, a))!;
@@ -624,7 +625,7 @@ describe("a captioned Facebook post (#1841)", () => {
   });
 
   it("drains the lot photos behind the offers' own runs, as the worker does (#3311)", async () => {
-    await updateFacebookGroup(userId, groupId, groupValues());
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");

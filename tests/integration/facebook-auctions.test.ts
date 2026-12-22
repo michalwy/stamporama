@@ -164,7 +164,7 @@ describe("Facebook auction offers (#1544)", () => {
       /Choose the Facebook group/
     );
     const archived = (await createFacebookGroup(userId, collectionId, groupValues({ name: "Old group" }))).id;
-    await setFacebookGroupArchived(userId, archived, true);
+    await setFacebookGroupArchived(userId, collectionId, archived, true);
     await assert.rejects(
       () => createOffer(userId, collectionId, input({ facebookGroupId: archived })),
       /archived/
@@ -229,7 +229,7 @@ describe("Facebook auction offers (#1544)", () => {
     assert.equal((await read(offerId)).listingType, "auction");
 
     // The kit carries both templates and each lot's type.
-    const kit = await getFacebookOfferKit(quickBuyId);
+    const kit = await getFacebookOfferKit(collectionId, quickBuyId);
     assert.equal(kit?.group.quickBuyTemplate, "{title} — {price}");
     assert.equal(kit?.lots[0].listingType, "fixed");
     // `{description}` is the offer's own and nothing else (#1692): none here, so it is empty, not the title.
@@ -258,7 +258,7 @@ describe("Facebook auction offers (#1544)", () => {
     assert.equal(offer.currency, "PLN", "following Facebook's currency is the platform's");
     assert.equal(offer.startingPrice?.toFixed(2), "6.00");
     assert.equal(offer.bidIncrement?.toFixed(2), "2.00");
-    let kit = await getFacebookOfferKit(before);
+    let kit = await getFacebookOfferKit(collectionId, before);
     assert.equal(kit?.group.postTemplate, "Facebook {description}");
     assert.equal(kit?.group.standingNote, "Facebook terms");
 
@@ -289,13 +289,14 @@ describe("Facebook auction offers (#1544)", () => {
     const after = await read(await createOffer(userId, collectionId, input({ facebookGroupId: otherGroupId })));
     assert.equal(after.startingPrice?.toFixed(2), "8.00");
     assert.equal(after.bidIncrement?.toFixed(2), "3.00");
-    kit = await getFacebookOfferKit(before);
+    kit = await getFacebookOfferKit(collectionId, before);
     assert.equal(kit?.group.postTemplate, "Changed {description}");
     assert.equal(kit?.group.standingNote, "");
 
     // A group that sets the increment custom — to none — stops following it.
     await updateFacebookGroup(
       userId,
+      collectionId,
       otherGroupId,
       groupValues({ name: "Filatelistyka", custom: ["bidIncrement"], bidIncrement: null })
     );
@@ -305,7 +306,7 @@ describe("Facebook auction offers (#1544)", () => {
 
     // Back to a blank Facebook, so the cases below read the groups as they were.
     await updateFacebookDefaults(userId, collectionId, FACEBOOK_BLANK_SETTINGS);
-    await updateFacebookGroup(userId, otherGroupId, groupValues({ name: "Filatelistyka" }));
+    await updateFacebookGroup(userId, collectionId, otherGroupId, groupValues({ name: "Filatelistyka" }));
   });
 
   it("leaves no Facebook group on an offer elsewhere, and clears it when one moves off Facebook", async () => {
@@ -381,6 +382,7 @@ describe("Facebook auction offers (#1544)", () => {
     // The group lets its posts mix: the quick buy goes in, and takes no closing time from the auction.
     await updateFacebookGroup(
       userId,
+      collectionId,
       groupId,
       groupValues({
         postTemplate: "Lot {lot}: {description}, start {startingPrice}",
@@ -400,6 +402,7 @@ describe("Facebook auction offers (#1544)", () => {
     // Back to one type per post: a lot of the post cannot change type while it is in it.
     await updateFacebookGroup(
       userId,
+      collectionId,
       groupId,
       groupValues({
         postTemplate: "Lot {lot}: {description}, start {startingPrice}",
@@ -450,7 +453,7 @@ describe("Facebook auction offers (#1544)", () => {
       /take it out of the post/
     );
 
-    const kit = await getFacebookOfferKit(a);
+    const kit = await getFacebookOfferKit(collectionId, a);
     assert.deepEqual(kit?.lots.map((l) => [l.offerId, l.lotNo]), [[b, 1], [a, 2]]);
     assert.equal(kit?.post?.id, postId);
     assert.match(kit!.photoZipPath, new RegExp(`/facebook-posts/${postId}/photos/zip$`));
@@ -465,19 +468,19 @@ describe("Facebook auction offers (#1544)", () => {
     await prisma.offer.update({ where: { id: c }, data: { url: photo } });
     await createFacebookPost(userId, collectionId, [a, b, c], "Test post");
 
-    await assert.rejects(() => publishOfferOrPost(userId, a, link), /Every lot must be Ready.*lot 2/);
+    await assert.rejects(() => publishOfferOrPost(userId, collectionId, a, link), /Every lot must be Ready.*lot 2/);
     assert.equal((await read(a)).state, "ready", "nothing moved");
     assert.equal((await read(a)).url, null, "nor was the link written");
 
     await setOfferState(userId, collectionId, b, "ready");
-    await publishOfferOrPost(userId, b, link);
+    await publishOfferOrPost(userId, collectionId, b, link);
     for (const id of [a, b, c]) assert.equal((await read(id)).state, "active");
     assert.equal((await read(a)).url, link);
     assert.equal((await read(b)).url, link);
     assert.equal((await read(c)).url, photo, "a lot with its own photo's link keeps it");
 
     // Up, the lots are what was posted.
-    await assert.rejects(() => removeFacebookLot(userId, a), /post is up/);
+    await assert.rejects(() => removeFacebookLot(userId, collectionId, a), /post is up/);
   });
 
   it("submits a post for the group's approval, then approves it with the final link (#1778)", async () => {
@@ -489,14 +492,14 @@ describe("Facebook auction offers (#1544)", () => {
     await prisma.offer.update({ where: { id: b }, data: { url: photo } });
     await createFacebookPost(userId, collectionId, [a, b], "Test post");
 
-    await publishOfferOrPost(userId, a, pending, "pending");
+    await publishOfferOrPost(userId, collectionId, a, pending, "pending");
     for (const id of [a, b]) assert.equal((await read(id)).state, "pending", "the post's lots wait together");
     assert.equal((await read(a)).url, pending);
     assert.equal((await read(b)).url, photo, "a lot with its own photo's link keeps it");
     // Submitted, the lots are what was posted.
-    await assert.rejects(() => removeFacebookLot(userId, a), /post is up/);
+    await assert.rejects(() => removeFacebookLot(userId, collectionId, a), /post is up/);
 
-    await publishOfferOrPost(userId, b, final);
+    await publishOfferOrPost(userId, collectionId, b, final);
     for (const id of [a, b]) assert.equal((await read(id)).state, "active", "approving one lot approves the post");
     assert.equal((await read(a)).url, final, "the final link replaces the pending one");
     assert.equal((await read(b)).url, photo);
@@ -506,9 +509,9 @@ describe("Facebook auction offers (#1544)", () => {
     const a = await auction([await newItem()], "ready");
     const b = await auction([await newItem()], "ready");
     await createFacebookPost(userId, collectionId, [a, b], "Test post");
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/1/pending_posts/7", "pending");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/1/pending_posts/7", "pending");
 
-    await rejectOfferOrPost(userId, b);
+    await rejectOfferOrPost(userId, collectionId, b);
     for (const id of [a, b]) {
       const offer = await read(id);
       assert.equal(offer.state, "ready");
@@ -535,16 +538,16 @@ describe("Facebook auction offers (#1544)", () => {
     await createFacebookPost(userId, collectionId, [a, b], "Test post");
     await prisma.offer.updateMany({ where: { id: { in: [a, b] } }, data: { endsAt: written } });
 
-    assert.equal(await readFacebookApprovalClosing(userId, a), null, "nothing is pending, nothing is asked");
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/1/pending_posts/11", "pending");
-    assert.deepEqual(await readFacebookApprovalClosing(userId, b), {
+    assert.equal(await readFacebookApprovalClosing(userId, collectionId, a), null, "nothing is pending, nothing is asked");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/1/pending_posts/11", "pending");
+    assert.deepEqual(await readFacebookApprovalClosing(userId, collectionId, b), {
       endsAt: written.toISOString(),
       auctionDays: 3,
       closingTime: "20:00",
     });
 
     const chosen = new Date("2026-10-15T18:00:00.000Z");
-    await publishOfferOrPost(userId, b, "https://www.facebook.com/groups/1/posts/11", "active", chosen);
+    await publishOfferOrPost(userId, collectionId, b, "https://www.facebook.com/groups/1/posts/11", "active", chosen);
     for (const id of [a, b]) {
       const offer = await read(id);
       assert.equal(offer.state, "active");
@@ -554,11 +557,11 @@ describe("Facebook auction offers (#1544)", () => {
     // Not asked, nothing is written: an approval without an answer keeps the closing time.
     const c = await auction([await newItem()], "ready", timed);
     await prisma.offer.update({ where: { id: c }, data: { endsAt: written } });
-    await publishOfferOrPost(userId, c, "https://www.facebook.com/groups/1/pending_posts/12", "pending");
-    await publishOfferOrPost(userId, c, "https://www.facebook.com/groups/1/posts/12");
+    await publishOfferOrPost(userId, collectionId, c, "https://www.facebook.com/groups/1/pending_posts/12", "pending");
+    await publishOfferOrPost(userId, collectionId, c, "https://www.facebook.com/groups/1/posts/12");
     assert.deepEqual((await read(c)).endsAt, written);
-    assert.equal(await readFacebookApprovalClosing(userId, c), null);
-    await assert.rejects(() => readFacebookApprovalClosing("someone-else", a), /access denied|not found/i);
+    assert.equal(await readFacebookApprovalClosing(userId, collectionId, c), null);
+    await assert.rejects(() => readFacebookApprovalClosing("someone-else", collectionId, a), /access denied|not found/i);
   });
 
   it("asks a quick buy's approval nothing about a closing time (#1779)", async () => {
@@ -569,25 +572,25 @@ describe("Facebook auction offers (#1544)", () => {
       { seedItemIds: [await newItem()] }
     );
     await setOfferState(userId, collectionId, offerId, "ready");
-    await publishOfferOrPost(userId, offerId, "https://www.facebook.com/groups/1/pending_posts/13", "pending");
-    assert.equal(await readFacebookApprovalClosing(userId, offerId), null);
+    await publishOfferOrPost(userId, collectionId, offerId, "https://www.facebook.com/groups/1/pending_posts/13", "pending");
+    assert.equal(await readFacebookApprovalClosing(userId, collectionId, offerId), null);
   });
 
   it("withdraws a post waiting for approval as one, and a lot of a post that is up alone (#1779)", async () => {
     const a = await auction([await newItem()], "ready");
     const b = await auction([await newItem()], "ready");
     await createFacebookPost(userId, collectionId, [a, b], "Test post");
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/1/pending_posts/14", "pending");
-    await withdrawOfferOrPost(userId, b);
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/1/pending_posts/14", "pending");
+    await withdrawOfferOrPost(userId, collectionId, b);
     for (const id of [a, b]) assert.equal((await read(id)).state, "withdrawn", "the post is taken back whole");
-    await withdrawOfferOrPost(userId, a);
+    await withdrawOfferOrPost(userId, collectionId, a);
     assert.equal((await read(a)).state, "withdrawn", "a lot already withdrawn with its post stays so");
 
     const c = await auction([await newItem()], "ready");
     const d = await auction([await newItem()], "ready");
     await createFacebookPost(userId, collectionId, [c, d], "Test post");
-    await publishOfferOrPost(userId, c, "https://www.facebook.com/groups/1/posts/15");
-    await withdrawOfferOrPost(userId, c);
+    await publishOfferOrPost(userId, collectionId, c, "https://www.facebook.com/groups/1/posts/15");
+    await withdrawOfferOrPost(userId, collectionId, c);
     assert.equal((await read(c)).state, "withdrawn");
     assert.equal((await read(d)).state, "active", "a post that is up keeps its other lots");
   });
@@ -603,41 +606,41 @@ describe("Facebook auction offers (#1544)", () => {
         await auction([await newItem()], "ready"),
       ];
       await createFacebookPost(userId, collectionId, [a, b, c], "Test post");
-      await publishOfferOrPost(userId, a, pendingLink, "pending");
+      await publishOfferOrPost(userId, collectionId, a, pendingLink, "pending");
       await prisma.offer.update({ where: { id: b }, data: { state: "sold" } });
       return [a, b, c];
     }
 
     const [a, b, c] = await pendingPostWithSale();
-    await publishOfferOrPost(userId, c, final);
+    await publishOfferOrPost(userId, collectionId, c, final);
     assert.equal((await read(a)).state, "active");
     assert.equal((await read(c)).state, "active");
     assert.equal((await read(b)).state, "sold", "the sold lot stays sold");
     assert.equal((await read(a)).url, final, "the final link replaces the pending one");
 
     const [d, e, f] = await pendingPostWithSale();
-    await rejectOfferOrPost(userId, d);
+    await rejectOfferOrPost(userId, collectionId, d);
     assert.deepEqual([(await read(d)).state, (await read(f)).state], ["ready", "ready"]);
     assert.equal((await read(e)).state, "sold", "a rejection leaves the sold lot sold");
 
     const [g, h, i] = await pendingPostWithSale();
-    await withdrawOfferOrPost(userId, i);
+    await withdrawOfferOrPost(userId, collectionId, i);
     assert.deepEqual([(await read(g)).state, (await read(i)).state], ["withdrawn", "withdrawn"]);
     assert.equal((await read(h)).state, "sold", "a withdrawal leaves the sold lot sold");
 
     // A lot neither waiting nor closed still holds the approval back, as before.
     const [j, k] = [await auction([await newItem()], "ready"), await auction([await newItem()], "ready")];
     await createFacebookPost(userId, collectionId, [j, k], "Test post");
-    await publishOfferOrPost(userId, j, pendingLink, "pending");
+    await publishOfferOrPost(userId, collectionId, j, pendingLink, "pending");
     await prisma.offer.update({ where: { id: k }, data: { state: "paused" } });
-    await assert.rejects(() => publishOfferOrPost(userId, j, final), /Every lot must be Ready.*lot 2/);
+    await assert.rejects(() => publishOfferOrPost(userId, collectionId, j, final), /Every lot must be Ready.*lot 2/);
     assert.equal((await read(j)).state, "pending", "nothing moved");
   });
 
   it("activates an auction posted alone the ordinary way, its link the listing link", async () => {
     const link = "https://www.facebook.com/groups/1/posts/9";
     const a = await auction([await newItem()], "ready");
-    await publishOfferOrPost(userId, a, link);
+    await publishOfferOrPost(userId, collectionId, a, link);
     const offer = await read(a);
     assert.equal(offer.state, "active");
     assert.equal(offer.url, link);
@@ -652,7 +655,7 @@ describe("Facebook auction offers (#1544)", () => {
     await patchOffer(userId, collectionId, a, { facebookPostTemplate: own });
     assert.equal((await read(a)).facebookPostTemplate, own);
     assert.equal((await read(b)).facebookPostTemplate, null, "no other offer's post changes");
-    const kit = await getFacebookOfferKit(b);
+    const kit = await getFacebookOfferKit(collectionId, b);
     assert.deepEqual(kit?.lots.map((l) => l.ownTemplate), [own, null]);
     assert.equal(kit?.group.postTemplate, "Lot {lot}: {description}, start {startingPrice}", "the group's stays its own");
 
@@ -691,7 +694,7 @@ describe("Facebook auction offers (#1544)", () => {
     ];
     const { postId } = await createFacebookPost(userId, collectionId, [a, b, c], "Test post");
 
-    await removeFacebookLot(userId, a);
+    await removeFacebookLot(userId, collectionId, a);
     const out = await read(a);
     assert.ok(out.facebookPostId && out.facebookPostId !== postId, "taken out, it is a post of its own");
     assert.equal(out.facebookLotNo, 1);

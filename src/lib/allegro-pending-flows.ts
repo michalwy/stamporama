@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb, credentialDb, instanceTaskDb } from "./db-handles";
 
 // Connections to Allegro being made (#3451; ADR-0094 §9): what has to be remembered between starting
 // one and Allegro's answer. It was a map in the process's memory, so a restart, or a second copy of
@@ -30,7 +30,7 @@ export async function keepDeviceFlow(
   collectionId: string,
   flow: { deviceCodeSealed: string; intervalMs: number; expiresInSeconds: number }
 ): Promise<void> {
-  await prisma.$executeRaw`
+  await collectionDb(collectionId).$executeRaw`
     INSERT INTO "allegro_device_flow" ("collectionId", "deviceCodeSealed", "intervalMs", "nextPollAt", "expiresAt")
     VALUES (
       ${collectionId}, ${flow.deviceCodeSealed}, ${flow.intervalMs},
@@ -53,19 +53,19 @@ export type DeviceFlowTurn =
   | { status: "none" };
 
 export async function takeDeviceFlowTurn(collectionId: string): Promise<DeviceFlowTurn> {
-  const [turn] = await prisma.$queryRaw<{ deviceCodeSealed: string; intervalMs: number }[]>`
+  const [turn] = await collectionDb(collectionId).$queryRaw<{ deviceCodeSealed: string; intervalMs: number }[]>`
     UPDATE "allegro_device_flow" SET "nextPollAt" = now() + "intervalMs" * interval '1 millisecond'
     WHERE "collectionId" = ${collectionId} AND "expiresAt" > now() AND "nextPollAt" <= now()
     RETURNING "deviceCodeSealed", "intervalMs"`;
   if (turn) return { status: "ask", ...turn };
 
-  const [flow] = await prisma.$queryRaw<{ expired: boolean; forMs: number }[]>`
+  const [flow] = await collectionDb(collectionId).$queryRaw<{ expired: boolean; forMs: number }[]>`
     SELECT "expiresAt" <= now() AS "expired",
            (EXTRACT(EPOCH FROM "nextPollAt" - now()) * 1000)::double precision AS "forMs"
     FROM "allegro_device_flow" WHERE "collectionId" = ${collectionId}`;
   if (!flow) return { status: "none" };
   if (flow.expired) {
-    await prisma.$executeRaw`
+    await collectionDb(collectionId).$executeRaw`
       DELETE FROM "allegro_device_flow" WHERE "collectionId" = ${collectionId} AND "expiresAt" <= now()`;
     return { status: "expired" };
   }
@@ -78,7 +78,7 @@ export async function slowDeviceFlowDown(
   { deviceCodeSealed, intervalMs }: { deviceCodeSealed: string; intervalMs: number }
 ): Promise<number> {
   const slower = intervalMs + SLOW_DOWN_MS;
-  await prisma.$executeRaw`
+  await collectionDb(collectionId).$executeRaw`
     UPDATE "allegro_device_flow" SET
       "intervalMs" = ${slower},
       "nextPollAt" = now() + ${slower}::double precision * interval '1 millisecond'
@@ -91,7 +91,7 @@ export async function slowDeviceFlowDown(
  * attempt: a newer one begun meanwhile is left alone.
  */
 export async function endDeviceFlow(collectionId: string, deviceCodeSealed?: string): Promise<boolean> {
-  const { count } = await prisma.allegroDeviceFlow.deleteMany({ where: { collectionId, deviceCodeSealed } });
+  const { count } = await collectionDb(collectionId).allegroDeviceFlow.deleteMany({ where: { collectionId, deviceCodeSealed } });
   return count > 0;
 }
 
@@ -107,9 +107,9 @@ function hashState(state: string): string {
 /** Keep a `state` that a browser is being sent to Allegro with, for the session that asked (#2745). */
 export async function keepCodeFlow(state: string, flow: { collectionId: string; sessionId: string }): Promise<void> {
   // The collection's abandoned ones go when it begins another; `deleteExpiredAllegroFlows` finds the rest.
-  await prisma.$executeRaw`
+  await collectionDb(flow.collectionId).$executeRaw`
     DELETE FROM "allegro_code_flow" WHERE "collectionId" = ${flow.collectionId} AND "expiresAt" <= now()`;
-  await prisma.$executeRaw`
+  await collectionDb(flow.collectionId).$executeRaw`
     INSERT INTO "allegro_code_flow" ("stateHash", "collectionId", "sessionId", "expiresAt")
     VALUES (${hashState(state)}, ${flow.collectionId}, ${flow.sessionId},
             now() + ${PENDING_FLOW_SECONDS}::double precision * interval '1 second')`;
@@ -126,9 +126,10 @@ export async function findCodeFlow(
   sessionId: string | null
 ): Promise<{ collectionId: string } | null> {
   if (!sessionId) return null;
-  const [flow] = await prisma.$queryRaw<{ collectionId: string }[]>`
+  const stateHash = hashState(state);
+  const [flow] = await credentialDb(stateHash).$queryRaw<{ collectionId: string }[]>`
     SELECT "collectionId" FROM "allegro_code_flow"
-    WHERE "stateHash" = ${hashState(state)} AND "sessionId" = ${sessionId} AND "expiresAt" > now()`;
+    WHERE "stateHash" = ${stateHash} AND "sessionId" = ${sessionId} AND "expiresAt" > now()`;
   return flow ?? null;
 }
 
@@ -137,8 +138,10 @@ export async function takeCodeFlow(
   state: string,
   sessionId: string | null
 ): Promise<{ collectionId: string } | null> {
-  if (!sessionId) return null;
-  const [flow] = await prisma.$queryRaw<{ collectionId: string }[]>`
+  const found = await findCodeFlow(state, sessionId);
+  if (!found) return null;
+  // Asked again as it is spent: another caller may have been quicker, or its time may have run out.
+  const [flow] = await collectionDb(found.collectionId).$queryRaw<{ collectionId: string }[]>`
     DELETE FROM "allegro_code_flow"
     WHERE "stateHash" = ${hashState(state)} AND "sessionId" = ${sessionId} AND "expiresAt" > now()
     RETURNING "collectionId"`;
@@ -149,7 +152,16 @@ export async function takeCodeFlow(
 
 /** Delete the attempts nobody came back to, in every collection (`allegro-passes.ts`, every ten minutes). */
 export async function deleteExpiredAllegroFlows(): Promise<number> {
-  const devices = await prisma.$executeRaw`DELETE FROM "allegro_device_flow" WHERE "expiresAt" <= now()`;
-  const codes = await prisma.$executeRaw`DELETE FROM "allegro_code_flow" WHERE "expiresAt" <= now()`;
-  return devices + codes;
+  const collections = await instanceTaskDb("background_work").$queryRaw<{ collectionId: string }[]>`
+    SELECT "collectionId" FROM "allegro_device_flow" WHERE "expiresAt" <= now()
+    UNION
+    SELECT "collectionId" FROM "allegro_code_flow" WHERE "expiresAt" <= now()`;
+  let deleted = 0;
+  for (const { collectionId } of collections) {
+    deleted += await collectionDb(collectionId).$executeRaw`
+      DELETE FROM "allegro_device_flow" WHERE "collectionId" = ${collectionId} AND "expiresAt" <= now()`;
+    deleted += await collectionDb(collectionId).$executeRaw`
+      DELETE FROM "allegro_code_flow" WHERE "collectionId" = ${collectionId} AND "expiresAt" <= now()`;
+  }
+  return deleted;
 }

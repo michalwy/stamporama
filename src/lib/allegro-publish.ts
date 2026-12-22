@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   AllegroApiError,
   createAllegroProductOffer,
@@ -105,7 +105,7 @@ export class AllegroPublishBlockedError extends Error {
 /** The offer's own half — the columns the kit does not carry, plus the sets as the homogeneity rule
  *  compares them. */
 async function readOffer(collectionId: string, offerId: string) {
-  return prisma.offer.findFirst({
+  return collectionDb(collectionId).offer.findFirst({
     where: { id: offerId, collectionId },
     select: {
       id: true,
@@ -139,8 +139,8 @@ async function readOffer(collectionId: string, offerId: string) {
  *  profile resolved through #486's single fallback rule. Read, never worked out here — the Assistant
  *  path (#493) reads the same row, and a value each of them resolved for itself is a value the two
  *  would eventually disagree about. */
-async function readListingConfig(offerId: string) {
-  const config = await readAllegroListingInputs(offerId);
+async function readListingConfig(collectionId: string, offerId: string) {
+  const config = await readAllegroListingInputs(collectionId, offerId);
   return {
     categoryId: config?.categoryId ?? null,
     categoryName: config?.categoryName ?? null,
@@ -192,7 +192,7 @@ export async function getAllegroPublishPlan(
 
   const [connection, config] = await Promise.all([
     getAllegroConnectionStatus(ownerId, collectionId),
-    readListingConfig(offerId),
+    readListingConfig(collectionId, offerId),
   ]);
   const profile = config.profile;
 
@@ -282,7 +282,7 @@ export async function publishOfferToAllegro(
   const kit = await getOfferListingKit(ownerId, collectionId, offerId);
   const offer = await readOffer(collectionId, offerId);
   if (!kit || !offer) throw new Error("Offer not found");
-  const config = await readListingConfig(offerId);
+  const config = await readListingConfig(collectionId, offerId);
   const profile = config.profile;
   // Both were checked by the plan a moment ago; re-reading them here is what makes the assembly below
   // total rather than optimistic, and a gap at this point is the same refusal the plan would state.

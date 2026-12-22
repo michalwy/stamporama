@@ -74,12 +74,13 @@ export async function createAllegroListingProfileAction(
 }
 
 export async function updateAllegroListingProfileAction(
+  collectionId: string,
   profileId: string,
   input: AllegroListingProfileInput
 ): Promise<AllegroProfileActionState> {
   const session = await getSession();
   try {
-    await updateAllegroListingProfile(session.user.id, profileId, input);
+    await updateAllegroListingProfile(session.user.id, collectionId, profileId, input);
     return { status: "success" };
   } catch (err) {
     return failure(err, "The listing profile could not be saved.");
@@ -89,11 +90,12 @@ export async function updateAllegroListingProfileAction(
 /** Make one profile the platform's default — what every listing is published with unless the offer
  *  names another. */
 export async function setDefaultAllegroListingProfileAction(
+  collectionId: string,
   profileId: string
 ): Promise<AllegroProfileActionState> {
   const session = await getSession();
   try {
-    await setDefaultAllegroListingProfile(session.user.id, profileId);
+    await setDefaultAllegroListingProfile(session.user.id, collectionId, profileId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "The default listing profile could not be set.");
@@ -103,13 +105,14 @@ export async function setDefaultAllegroListingProfileAction(
 /** Delete a profile. Nothing blocks it; the count of offers that were pointing at it comes back so
  *  the panel can say what just fell back to the default. */
 export async function deleteAllegroListingProfileAction(
+  collectionId: string,
   profileId: string
 ): Promise<
   { status: "success"; offersReleased: number } | { status: "error"; message: string }
 > {
   const session = await getSession();
   try {
-    const { offersReleased } = await deleteAllegroListingProfile(session.user.id, profileId);
+    const { offersReleased } = await deleteAllegroListingProfile(session.user.id, collectionId, profileId);
     return { status: "success", offersReleased };
   } catch (err) {
     return failure(err, "The listing profile could not be deleted.");

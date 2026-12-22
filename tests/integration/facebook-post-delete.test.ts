@@ -144,7 +144,7 @@ describe("deleting a Facebook post with its offers (#2060)", () => {
       "Batch made by mistake"
     );
 
-    assert.deepEqual(await readFacebookPostDeletion(userId, postId), {
+    assert.deepEqual(await readFacebookPostDeletion(userId, collectionId, postId), {
       postNo,
       title: "Batch made by mistake",
       offerCount: 3,
@@ -153,7 +153,7 @@ describe("deleting a Facebook post with its offers (#2060)", () => {
       declinedProposals: [],
     });
 
-    assert.deepEqual(await deleteFacebookPost(userId, postId), { postNo, offerCount: 3 });
+    assert.deepEqual(await deleteFacebookPost(userId, collectionId, postId), { postNo, offerCount: 3 });
     assert.equal(await prisma.facebookPost.count({ where: { id: postId } }), 0);
     assert.equal(await prisma.offer.count({ where: { id: { in: lots.map((l) => l.offerId) } } }), 0);
     assert.equal(await prisma.item.count({ where: { id: { in: lots.map((l) => l.itemId) } } }), 3);
@@ -172,41 +172,41 @@ describe("deleting a Facebook post with its offers (#2060)", () => {
   it("deletes a post that is up, saying it was submitted to the group", async () => {
     const lots = [await offer(), await offer()];
     const { postId, postNo } = await createFacebookPost(userId, collectionId, lots.map((l) => l.offerId), "Up");
-    await publishOfferOrPost(userId, lots[0].offerId, "https://www.facebook.com/groups/181000/posts/1");
+    await publishOfferOrPost(userId, collectionId, lots[0].offerId, "https://www.facebook.com/groups/181000/posts/1");
 
-    const deletion = await readFacebookPostDeletion(userId, postId);
+    const deletion = await readFacebookPostDeletion(userId, collectionId, postId);
     assert.equal(deletion.submitted, true);
     assert.equal(deletion.offerCount, 2);
 
-    assert.deepEqual(await deleteFacebookPost(userId, postId), { postNo, offerCount: 2 });
+    assert.deepEqual(await deleteFacebookPost(userId, collectionId, postId), { postNo, offerCount: 2 });
     assert.equal(await prisma.offer.count({ where: { id: { in: lots.map((l) => l.offerId) } } }), 0);
   });
 
   it("deletes a post of one offer posted alone", async () => {
     const alone = await offer();
-    await publishOfferOrPost(userId, alone.offerId, "https://www.facebook.com/groups/181000/posts/2");
+    await publishOfferOrPost(userId, collectionId, alone.offerId, "https://www.facebook.com/groups/181000/posts/2");
     const { facebookPostId } = await prisma.offer.findUniqueOrThrow({
       where: { id: alone.offerId },
       select: { facebookPostId: true },
     });
     assert.ok(facebookPostId);
-    assert.equal((await deleteFacebookPost(userId, facebookPostId)).offerCount, 1);
+    assert.equal((await deleteFacebookPost(userId, collectionId, facebookPostId)).offerCount, 1);
     assert.equal(await prisma.offer.count({ where: { id: alone.offerId } }), 0);
   });
 
   it("refuses while any lot has a sold set, naming those lots, and deletes nothing", async () => {
     const lots = [await offer(), await offer(), await offer()];
     const { postId } = await createFacebookPost(userId, collectionId, lots.map((l) => l.offerId), "Partly sold");
-    await publishOfferOrPost(userId, lots[0].offerId, "https://www.facebook.com/groups/181000/posts/3");
+    await publishOfferOrPost(userId, collectionId, lots[0].offerId, "https://www.facebook.com/groups/181000/posts/3");
     await sell(lots[1].offerId, lots[1].itemId);
 
     const offerNo = (
       await prisma.offer.findUniqueOrThrow({ where: { id: lots[1].offerId }, select: { offerNo: true } })
     ).offerNo;
-    const deletion = await readFacebookPostDeletion(userId, postId);
+    const deletion = await readFacebookPostDeletion(userId, collectionId, postId);
     assert.deepEqual(deletion.soldLots, [{ lotNo: 2, offerNo }]);
 
-    await assert.rejects(deleteFacebookPost(userId, postId), new RegExp(`Lot 2 \\(#${offerNo}\\) has a sold set`));
+    await assert.rejects(deleteFacebookPost(userId, collectionId, postId), new RegExp(`Lot 2 \\(#${offerNo}\\) has a sold set`));
     assert.equal(await prisma.facebookPost.count({ where: { id: postId } }), 1);
     assert.equal(await prisma.offer.count({ where: { id: { in: lots.map((l) => l.offerId) } } }), 3);
   });
@@ -214,8 +214,8 @@ describe("deleting a Facebook post with its offers (#2060)", () => {
   it("is the owner's alone", async () => {
     const lots = [await offer(), await offer()];
     const { postId } = await createFacebookPost(userId, collectionId, lots.map((l) => l.offerId), "Mine");
-    await assert.rejects(readFacebookPostDeletion(otherUserId, postId));
-    await assert.rejects(deleteFacebookPost(otherUserId, postId));
+    await assert.rejects(readFacebookPostDeletion(otherUserId, collectionId, postId));
+    await assert.rejects(deleteFacebookPost(otherUserId, collectionId, postId));
     assert.equal(await prisma.facebookPost.count({ where: { id: postId } }), 1);
   });
 });

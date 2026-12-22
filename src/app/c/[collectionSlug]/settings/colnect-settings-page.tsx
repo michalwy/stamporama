@@ -90,7 +90,7 @@ export function ColnectSettingsBody({
         <ModulePlatformTab collectionId={collectionId} platform={platform} />
       ) : part === "conditions" ? (
         <div style={{ maxWidth: MAPPING_WIDTH }}>
-          <ColnectConditionsPanel mappings={conditions} />
+          <ColnectConditionsPanel collectionId={collectionId} mappings={conditions} />
         </div>
       ) : part === "attributes" ? (
         <div style={{ maxWidth: MAPPING_WIDTH }}>

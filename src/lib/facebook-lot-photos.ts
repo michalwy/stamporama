@@ -2,7 +2,8 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import sharp, { type OverlayOptions } from "sharp";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { getActiveStorage, permanentPrefix, variantKey } from "./storage";
 import { zip, type ZipEntry } from "./zip";
 import { COLLAGE_MIME, COLLAGE_QUALITY_MAX, COLLAGE_QUALITY_MIN } from "./photos/collage";
@@ -83,9 +84,12 @@ interface LotPhotoStyle {
 }
 
 /** Each offer's {@link LotPhotoStyle}, by offer id, in one read. */
-async function readLotPhotoStyles(offerIds: readonly string[]): Promise<Map<string, LotPhotoStyle>> {
-  const offers = await prisma.offer.findMany({
-    where: { id: { in: [...offerIds] } },
+async function readLotPhotoStyles(
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<Map<string, LotPhotoStyle>> {
+  const offers = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: [...offerIds] }, collectionId },
     select: {
       id: true,
       collageGridMode: true,
@@ -134,7 +138,7 @@ async function readLotPhotoSources(
 ): Promise<Map<string, LotPhotoSource>> {
   const sources = new Map<string, LotPhotoSource>();
   if (offerIds.length === 0) return sources;
-  const [plans, styles] = await Promise.all([readOfferUploadPlans(ownerId, collectionId, offerIds), readLotPhotoStyles(offerIds)]);
+  const [plans, styles] = await Promise.all([readOfferUploadPlans(ownerId, collectionId, offerIds), readLotPhotoStyles(collectionId, offerIds)]);
   for (const [offerId, { plan }] of plans) {
     const style = styles.get(offerId);
     if ("reason" in plan || !style) {
@@ -231,27 +235,27 @@ const POST_SELECT = {
 
 type PostRow = NonNullable<Awaited<ReturnType<typeof readPostRow>>>;
 
-function readPostRow(postId: string) {
-  return prisma.facebookPost.findUnique({ where: { id: postId }, select: POST_SELECT });
+function readPostRow(collectionId: string, postId: string) {
+  return collectionDb(collectionId).facebookPost.findUnique({ where: { id: postId, collectionId }, select: POST_SELECT });
 }
 
 /** How a post is laid out as its photos are drawn: as it was published, read off its last frozen
  *  lot's text (#1800) — a lot sold before the post went up has none (#2560) — else as it is set now,
  *  the card's own rule. */
-async function postPhotoLayout(post: Pick<PostRow, "layout" | "groupId" | "lots">) {
+async function postPhotoLayout(post: Pick<PostRow, "collectionId" | "layout" | "groupId" | "lots">) {
   const frozen =
     [...post.lots].reverse().map((lot) => readFacebookFrozenLot(lot.facebookPostSnapshot)).find((f) => f !== null) ?? null;
   if (frozen) return frozen.layout;
   return facebookPostLayout(
     { layout: post.layout, lotCount: post.lots.length },
-    await readFacebookGroupSettings(post.groupId)
+    await readFacebookGroupSettings(post.collectionId, post.groupId)
   );
 }
 
 /** Queue a lot's photo to be drawn. A run already queued or under way is left alone. */
-async function enqueueLotPhoto(offerId: string): Promise<void> {
+async function enqueueLotPhoto(collectionId: string, offerId: string): Promise<void> {
   const queued = { status: "queued", error: null, queuedAt: new Date(), startedAt: null, finishedAt: null };
-  await prisma.facebookLotPhoto.upsert({
+  await collectionDb(collectionId).facebookLotPhoto.upsert({
     where: { offerId },
     create: { offerId, ...queued },
     update: queued,
@@ -259,18 +263,18 @@ async function enqueueLotPhoto(offerId: string): Promise<void> {
 }
 
 /** Delete these offers' lot photos — the rows, the photo rows and then the bytes. */
-async function dropLotPhotos(offerIds: readonly string[]): Promise<number> {
+async function dropLotPhotos(collectionId: string, offerIds: readonly string[]): Promise<number> {
   if (offerIds.length === 0) return 0;
-  const rows = await prisma.facebookLotPhoto.findMany({
+  const rows = await collectionDb(collectionId).facebookLotPhoto.findMany({
     where: { offerId: { in: [...offerIds] } },
     select: { id: true, photo: { select: { id: true, storageBackend: true, storageKey: true, mime: true } } },
   });
   if (rows.length === 0) return 0;
   const photos = rows.flatMap((r) => (r.photo ? [r.photo] : []));
-  await prisma.$transaction([
-    prisma.facebookLotPhoto.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } }),
-    prisma.photo.deleteMany({ where: { id: { in: photos.map((p) => p.id) } } }),
-  ]);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.facebookLotPhoto.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
+    await tx.photo.deleteMany({ where: { id: { in: photos.map((p) => p.id) } } });
+  });
   // Post-commit: the files. Their rows are already gone.
   await Promise.all(photos.map((p) => deleteVariants(p.storageBackend, p.storageKey, p.mime)));
   return rows.length;
@@ -289,10 +293,11 @@ async function dropLotPhotos(offerIds: readonly string[]): Promise<number> {
  * lot would be drawn from is a read of its upload plan.
  */
 export async function syncFacebookPostLotPhotos(
+  collectionId: string,
   postId: string,
   only?: readonly string[]
 ): Promise<FacebookPostLotPhoto[] | null> {
-  const post = await readPostRow(postId);
+  const post = await readPostRow(collectionId, postId);
   if (!post) return null;
   const wanted = (await postPhotoLayout(post)) === "captions";
   const result: FacebookPostLotPhoto[] = [];
@@ -335,8 +340,8 @@ export async function syncFacebookPostLotPhotos(
       fileName: facebookLotPhotoFileName(lotNo, `${offerFileSlug(lot.name, lot.offerNo)}.jpg`),
     });
   }
-  for (const offerId of enqueue) await enqueueLotPhoto(offerId);
-  await dropLotPhotos(drop);
+  for (const offerId of enqueue) await enqueueLotPhoto(collectionId, offerId);
+  await dropLotPhotos(collectionId, drop);
   return result;
 }
 
@@ -346,11 +351,11 @@ export async function syncFacebookPostLotPhotos(
  * to keep in line; this is for the offers that have none to be synced through. Returns how many went.
  */
 export async function pruneFacebookLotPhotos(collectionId: string): Promise<number> {
-  const orphans = await prisma.facebookLotPhoto.findMany({
+  const orphans = await collectionDb(collectionId).facebookLotPhoto.findMany({
     where: { offer: { collectionId, facebookPostId: null } },
     select: { offerId: true },
   });
-  return dropLotPhotos(orphans.map((o) => o.offerId));
+  return dropLotPhotos(collectionId, orphans.map((o) => o.offerId));
 }
 
 /**
@@ -360,32 +365,45 @@ export async function pruneFacebookLotPhotos(collectionId: string): Promise<numb
  */
 export async function refreshFacebookLotPhotos(collectionId: string): Promise<void> {
   await pruneFacebookLotPhotos(collectionId);
-  const posts = await prisma.facebookPost.findMany({ where: { collectionId }, select: { id: true } });
-  for (const post of posts) await syncFacebookPostLotPhotos(post.id);
+  const posts = await collectionDb(collectionId).facebookPost.findMany({ where: { collectionId }, select: { id: true } });
+  for (const post of posts) await syncFacebookPostLotPhotos(collectionId, post.id);
 }
 
 /** A group's posts brought in line (#1861) — after its settings changed, which a post following them
  *  reads live. */
-export async function refreshFacebookGroupLotPhotos(groupId: string): Promise<void> {
-  const posts = await prisma.facebookPost.findMany({ where: { groupId }, select: { id: true } });
-  for (const post of posts) await syncFacebookPostLotPhotos(post.id);
+export async function refreshFacebookGroupLotPhotos(
+  collectionId: string,
+  groupId: string
+): Promise<void> {
+  const posts = await collectionDb(collectionId).facebookPost.findMany({
+    where: { groupId, collectionId },
+    select: { id: true },
+  });
+  for (const post of posts) await syncFacebookPostLotPhotos(collectionId, post.id);
 }
 
 /** An offer's own images changed (#1861): the post it is a lot of is brought in line, or its lot
  *  photo dropped when it is a lot of none. */
-export async function refreshFacebookLotPhotosForOffer(offerId: string): Promise<void> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function refreshFacebookLotPhotosForOffer(
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { facebookPostId: true },
   });
   if (!offer) return;
-  if (offer.facebookPostId) await syncFacebookPostLotPhotos(offer.facebookPostId);
-  else await dropLotPhotos([offerId]);
+  if (offer.facebookPostId) await syncFacebookPostLotPhotos(collectionId, offer.facebookPostId);
+  else await dropLotPhotos(collectionId, [offerId]);
 }
 
 /** The post a lot belongs to, owner-checked. */
-async function readOwnedPost(ownerId: string, postId: string): Promise<PostRow> {
-  const post = await readPostRow(postId);
+async function readOwnedPost(
+  ownerId: string,
+  collectionId: string,
+  postId: string
+): Promise<PostRow> {
+  const post = await readPostRow(collectionId, postId);
   if (!post || post.collection.ownerId !== ownerId) throw new OfferPhotoGenerationError("Post not found.");
   return post;
 }
@@ -395,11 +413,12 @@ async function readOwnedPost(ownerId: string, postId: string): Promise<PostRow> 
  *  those lots alone (#2221). */
 export async function readFacebookPostLotPhotos(
   ownerId: string,
+  collectionId: string,
   postId: string,
   only?: readonly string[]
 ): Promise<FacebookPostLotPhoto[]> {
-  const post = await readOwnedPost(ownerId, postId);
-  const lots = (await syncFacebookPostLotPhotos(postId, only)) ?? [];
+  const post = await readOwnedPost(ownerId, collectionId, postId);
+  const lots = (await syncFacebookPostLotPhotos(collectionId, postId, only)) ?? [];
   return (await postPhotoLayout(post)) === "captions" ? lots : [];
 }
 
@@ -425,11 +444,12 @@ export type FacebookPostPhotos =
  */
 export async function readFacebookPostPhotos(
   ownerId: string,
+  collectionId: string,
   postId: string,
   only?: readonly string[]
 ): Promise<FacebookPostPhotos> {
-  const post = await readOwnedPost(ownerId, postId);
-  const captioned = (await syncFacebookPostLotPhotos(postId, only)) ?? [];
+  const post = await readOwnedPost(ownerId, collectionId, postId);
+  const captioned = (await syncFacebookPostLotPhotos(collectionId, postId, only)) ?? [];
   if ((await postPhotoLayout(post)) === "captions") return { layout: "captions", lots: captioned };
   const offerIds = post.lots.map((lot) => lot.id).filter((id) => !only || only.includes(id));
   const plans = await readOfferUploadPlans(ownerId, post.collectionId, offerIds);
@@ -459,18 +479,19 @@ export async function readFacebookPostPhotos(
  */
 export async function buildFacebookPostPhotos(
   ownerId: string,
+  collectionId: string,
   postId: string
 ): Promise<{ fileName: string; bytes: Buffer }> {
-  const post = await readOwnedPost(ownerId, postId);
+  const post = await readOwnedPost(ownerId, collectionId, postId);
   if ((await postPhotoLayout(post)) !== "captions") return buildFacebookPostPhotoArchive(ownerId, post.collectionId, postId);
   // A lot sold or withdrawn before the post went up (#2560) goes up with nothing — its photo included.
   const leftOut = new Set(post.lots.filter(isFacebookLotLeftOut).map((lot) => lot.id));
-  const lots = ((await syncFacebookPostLotPhotos(postId)) ?? []).filter((lot) => !leftOut.has(lot.offerId));
+  const lots = ((await syncFacebookPostLotPhotos(collectionId, postId)) ?? []).filter((lot) => !leftOut.has(lot.offerId));
   const notReady = lotPhotosNotReady(lots);
   if (notReady) throw new FacebookLotPhotosNotReadyError(notReady);
 
   const ready = lots.flatMap((lot) => (lot.state.status === "ready" ? [{ ...lot, photoId: lot.state.photoId }] : []));
-  const photos = await prisma.photo.findMany({
+  const photos = await collectionDb(collectionId).photo.findMany({
     where: { id: { in: ready.map((lot) => lot.photoId) } },
     select: { id: true, storageBackend: true, storageKey: true, mime: true },
   });
@@ -520,24 +541,41 @@ export async function takeNextFacebookLotPhoto(
 
 /** The lot photos as jobs of the offer photo worker, which takes them behind the offers' own images. */
 export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
+  /** Read across every collection, where a lot photo and its offer's own images are two rows that each say
+   * their collection, and the offer between them is nobody's: so the two are held against each other here. */
   async waiting({ collectionId }) {
-    const rows = await prisma.facebookLotPhoto.findMany({
-      where: { ...readyToDraw, offer: { ...readyToDraw.offer, collectionId } },
-      select: { queuedAt: true, offer: { select: { collectionId: true } } },
+    const everywhere = instanceTaskDb("background_work");
+    const rows = await everywhere.facebookLotPhoto.findMany({
+      where: { status: "queued", collectionId },
+      select: { offerId: true, queuedAt: true, collectionId: true },
     });
+    if (rows.length === 0) return [];
+    const onTheirWay = new Set(
+      (
+        await everywhere.offerPhotoGeneration.findMany({
+          where: { status: { in: ACTIVE_STATUSES }, collectionId },
+          select: { offerId: true },
+        })
+      ).map((run) => run.offerId)
+    );
     return together(
-      rows.map(({ queuedAt, offer }) => ({ collectionId: offer.collectionId, asked: false, jobs: 1, since: queuedAt }))
+      rows.flatMap((row) =>
+        // Every row has its collection (a trigger writes it); the column is only nullable until a later release.
+        row.collectionId && !onTheirWay.has(row.offerId)
+          ? [{ collectionId: row.collectionId, asked: false, jobs: 1, since: row.queuedAt }]
+          : []
+      )
     );
   },
   take: (tx, collectionId) => takeNextFacebookLotPhoto(tx, collectionId),
   idOf: ({ offerId }) => offerId,
-  goesOn: async (run) => (await prisma.facebookLotPhoto.count({ where: rowOfRun(run) })) > 0,
+  goesOn: async (run) => (await collectionDb(run.collectionId).facebookLotPhoto.count({ where: rowOfRun(run) })) > 0,
   async running({ collectionId }) {
-    const rows = await prisma.facebookLotPhoto.findMany({
-      where: { status: "running", offer: { collectionId } },
-      select: { offerId: true, offer: { select: { collectionId: true } } },
+    const rows = await instanceTaskDb("background_work").facebookLotPhoto.findMany({
+      where: { status: "running", collectionId },
+      select: { offerId: true, collectionId: true },
     });
-    return rows.map(({ offerId, offer }) => ({ job: offerId, collectionId: offer.collectionId }));
+    return rows.flatMap((row) => (row.collectionId ? [{ job: row.offerId, collectionId: row.collectionId }] : []));
   },
   /** In its old place. Drawing one replaces it whole, so doing it again is always safe. */
   async putBack(tx, offerId) {
@@ -561,7 +599,7 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       // Nothing when the row is at another drawing by now, or gone.
-      const { count } = await prisma.facebookLotPhoto.updateMany({
+      const { count } = await collectionDb(run.collectionId).facebookLotPhoto.updateMany({
         where: rowOfRun(run),
         data: { status: "failed", error: message.slice(0, 500), finishedAt: new Date() },
       });
@@ -570,7 +608,7 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
       return { failed: `Facebook lot photo: ${message}` };
     }
   },
-  queueDepth: () => prisma.facebookLotPhoto.count({ where: { status: "queued" } }),
+  queueDepth: () => instanceTaskDb("background_work").facebookLotPhoto.count({ where: { status: "queued" } }),
 };
 
 /**
@@ -585,12 +623,12 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
 async function runFacebookLotPhoto(run: OfferPhotoRun): Promise<void> {
   const { offerId, collectionId } = run;
   const ours = rowOfRun(run);
-  const { ownerId } = await prisma.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { ownerId: true } });
+  const { ownerId } = await collectionDb(collectionId).collection.findUniqueOrThrow({ where: { id: collectionId }, select: { ownerId: true } });
   const source = await readLotPhotoSource(ownerId, collectionId, offerId);
   if ("reason" in source) throw new OfferPhotoGenerationError(source.reason);
   // What is tried is written down before it is: a photo that fails, or stops the app every time, is not
   // queued again until something it is drawn from changes.
-  const { count } = await prisma.facebookLotPhoto.updateMany({ where: ours, data: { fingerprint: source.fingerprint } });
+  const { count } = await collectionDb(collectionId).facebookLotPhoto.updateMany({ where: ours, data: { fingerprint: source.fingerprint } });
   if (count === 0) return;
 
   const photoId = randomUUID();
@@ -598,7 +636,7 @@ async function runFacebookLotPhoto(run: OfferPhotoRun): Promise<void> {
   const storage = getActiveStorage();
   let writtenMime: string | null = null;
   try {
-    const rows = await prisma.photo.findMany({
+    const rows = await collectionDb(collectionId).photo.findMany({
       where: { id: { in: source.images.map((image) => image.photoId) } },
       select: { id: true, storageBackend: true, storageKey: true, mime: true },
     });
@@ -620,7 +658,7 @@ async function runFacebookLotPhoto(run: OfferPhotoRun): Promise<void> {
     await storage.put(variantKey(prefix, "full", drawn.mime), drawn.bytes, drawn.mime, "delivery");
     await storage.put(variantKey(prefix, "thumb", drawn.mime), thumb.buffer, drawn.mime, "delivery");
 
-    const replaced = await prisma.$transaction(async (tx) => {
+    const replaced = await collectionDb(collectionId).$transaction(async (tx) => {
       // The row first: it is held until the photo is in, so of two runs only one stores its own.
       const { count } = await tx.facebookLotPhoto.updateMany({
         where: ours,

@@ -135,13 +135,13 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
     const second = await createFacebookPost(userId, collectionId, [c, d], "Test post");
     assert.equal(second.postNo, first.postNo + 1);
     assert.equal(await findFacebookPostId(userId, collectionId, first.postNo), first.postId);
-    assert.equal((await getFacebookOfferKit(a))!.post!.postNo, first.postNo);
+    assert.equal((await getFacebookOfferKit(collectionId, a))!.post!.postNo, first.postNo);
 
     // Taking a lot out gives it a post of one, the next number (#2116); the post it left keeps its own.
     // Joining again, that post of one goes — and its number with it. It is the newest post, so a
     // `max + 1` allocation would hand its number straight out again.
-    await removeFacebookLot(userId, d);
-    const out = (await getFacebookOfferKit(d))!.post!.postNo;
+    await removeFacebookLot(userId, collectionId, d);
+    const out = (await getFacebookOfferKit(collectionId, d))!.post!.postNo;
     assert.equal(out, second.postNo + 1);
     assert.equal(await findFacebookPostId(userId, collectionId, second.postNo), second.postId);
     const e = (await offer()).offerId;
@@ -155,7 +155,7 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
     const two = await offer();
     const three = await offer();
     const { postId, postNo } = await createFacebookPost(userId, collectionId, [two.offerId, one.offerId, three.offerId], "Test post");
-    await publishOfferOrPost(userId, one.offerId, "https://www.facebook.com/groups/180000/posts/1");
+    await publishOfferOrPost(userId, collectionId, one.offerId, "https://www.facebook.com/groups/180000/posts/1");
 
     const saleId = await createSale(userId, collectionId, {
       platformId: facebookId,
@@ -174,7 +174,7 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
     ]);
     const { saleNo } = await prisma.sale.findUniqueOrThrow({ where: { id: saleId }, select: { saleNo: true } });
 
-    const screen = (await getFacebookPostScreen(userId, postId))!;
+    const screen = (await getFacebookPostScreen(userId, collectionId, postId))!;
     assert.equal(screen.postNo, postNo);
     assert.equal(screen.collectionId, collectionId);
     assert.equal(screen.platform.id, facebookId);
@@ -190,7 +190,7 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
     assert.equal(screen.sales[two.offerId], undefined);
 
     // Somebody else's post is not read.
-    await assert.rejects(getFacebookPostScreen(otherUserId, postId));
+    await assert.rejects(getFacebookPostScreen(otherUserId, collectionId, postId));
     await assert.rejects(findFacebookPostId(otherUserId, collectionId, postNo));
   });
 
@@ -239,8 +239,8 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
       const b = (await offer()).offerId;
       const { postId, postNo } = await createFacebookPost(userId, collectionId, [a, b], "Fiscals");
 
-      assert.equal((await getFacebookPostScreen(userId, postId))!.title, "Fiscals");
-      assert.equal((await getFacebookOfferKit(b))!.post!.title, "Fiscals");
+      assert.equal((await getFacebookPostScreen(userId, collectionId, postId))!.title, "Fiscals");
+      assert.equal((await getFacebookOfferKit(collectionId, b))!.post!.title, "Fiscals");
       const { items } = await listOffersPaginated(userId, collectionId, { facebookPostNo: postNo });
       assert.deepEqual(
         items.map((i) => i.facebookPost!.title),
@@ -257,11 +257,11 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
         [(await offer()).offerId, (await offer()).offerId],
         "Before"
       );
-      await setFacebookPostTitle(userId, postId, "  After ");
-      assert.equal((await getFacebookPostScreen(userId, postId))!.title, "After");
-      await assert.rejects(setFacebookPostTitle(userId, postId, "  "), /A post needs a title/);
-      await assert.rejects(setFacebookPostTitle(otherUserId, postId, "Theirs"));
-      assert.equal((await getFacebookPostScreen(userId, postId))!.title, "After");
+      await setFacebookPostTitle(userId, collectionId, postId, "  After ");
+      assert.equal((await getFacebookPostScreen(userId, collectionId, postId))!.title, "After");
+      await assert.rejects(setFacebookPostTitle(userId, collectionId, postId, "  "), /A post needs a title/);
+      await assert.rejects(setFacebookPostTitle(otherUserId, collectionId, postId, "Theirs"));
+      assert.equal((await getFacebookPostScreen(userId, collectionId, postId))!.title, "After");
     });
 
     it("filters the list of posts to those made before titles, which have none until given one", async () => {
@@ -288,7 +288,7 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
       const all = await listFacebookPostsPaginated(userId, collectionId, { pageSize: 200 });
       assert.ok(all.items.some((p) => p.postId === titled));
 
-      await setFacebookPostTitle(userId, older, "Named at last");
+      await setFacebookPostTitle(userId, collectionId, older, "Named at last");
       assert.deepEqual((await listFacebookPostsPaginated(userId, collectionId, { untitled: true })).items, []);
     });
 
@@ -296,10 +296,10 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
       const a = (await offer()).offerId;
       const b = (await offer()).offerId;
       const { postId } = await createFacebookPost(userId, collectionId, [a, b], "As posted");
-      await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/180000/posts/77");
-      await setFacebookPostTitle(userId, postId, "Renamed since");
+      await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/180000/posts/77");
+      await setFacebookPostTitle(userId, collectionId, postId, "Renamed since");
 
-      const kit = (await getFacebookOfferKit(a))!;
+      const kit = (await getFacebookOfferKit(collectionId, a))!;
       assert.equal(kit.post!.title, "Renamed since");
       assert.deepEqual(
         kit.lots.map((l) => l.frozen!.postTitle),

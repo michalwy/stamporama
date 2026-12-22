@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import {
   type PlatformCategoryLessonRow,
@@ -46,7 +46,7 @@ export async function listDelcampeLearnedCategories(
   collectionId: string
 ): Promise<DelcampeLearnedCategoryList> {
   await assertCollectionOwner(ownerId, collectionId);
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { collectionId, platformModule: DELCAMPE_PLATFORM_MODULE },
     select: { id: true, name: true },
     orderBy: { name: "asc" },

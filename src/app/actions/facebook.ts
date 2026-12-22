@@ -93,14 +93,15 @@ export async function createFacebookGroupAction(
 }
 
 export async function updateFacebookGroupAction(
+  collectionId: string,
   groupId: string,
   input: FacebookGroupValues
 ): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await updateFacebookGroup(session.user.id, groupId, input);
+    await updateFacebookGroup(session.user.id, collectionId, groupId, input);
     // A post following the group may have turned captioned, or away from it (#1861).
-    await refreshFacebookGroupLotPhotos(groupId);
+    await refreshFacebookGroupLotPhotos(collectionId, groupId);
     kickOfferPhotoWorker();
     return { status: "success" };
   } catch (err) {
@@ -110,12 +111,13 @@ export async function updateFacebookGroupAction(
 
 /** Archive a group, or bring an archived one back. */
 export async function setFacebookGroupArchivedAction(
+  collectionId: string,
   groupId: string,
   archived: boolean
 ): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await setFacebookGroupArchived(session.user.id, groupId, archived);
+    await setFacebookGroupArchived(session.user.id, collectionId, groupId, archived);
     return { status: "success" };
   } catch (err) {
     return failure(err, archived ? "The group could not be archived." : "The group could not be restored.");
@@ -123,10 +125,13 @@ export async function setFacebookGroupArchivedAction(
 }
 
 /** Delete a group no offer names. One with offers is refused, with the reason. */
-export async function deleteFacebookGroupAction(groupId: string): Promise<FacebookActionState> {
+export async function deleteFacebookGroupAction(
+  collectionId: string,
+  groupId: string
+): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await deleteFacebookGroup(session.user.id, groupId);
+    await deleteFacebookGroup(session.user.id, collectionId, groupId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "The group could not be deleted.");
@@ -186,10 +191,14 @@ export type FacebookLotsAddedState =
 
 /** Add offers to a post not yet up as its next lots, in the order given (#1870). The ones that cannot
  *  join are named in `refused`; when none can, nothing is added and the error names them. */
-export async function addFacebookLotsAction(postId: string, offerIds: string[]): Promise<FacebookLotsAddedState> {
+export async function addFacebookLotsAction(
+  collectionId: string,
+  postId: string,
+  offerIds: string[]
+): Promise<FacebookLotsAddedState> {
   const session = await getSession();
   try {
-    const result = await addFacebookLots(session.user.id, postId, offerIds);
+    const result = await addFacebookLots(session.user.id, collectionId, postId, offerIds);
     kickOfferPhotoWorker(); // a captioned post's new lots had their photos queued (#1861)
     return { status: "success", ...result };
   } catch (err) {
@@ -198,10 +207,13 @@ export async function addFacebookLotsAction(postId: string, offerIds: string[]):
 }
 
 /** Take a lot out of its post, before the post is up. */
-export async function removeFacebookLotAction(offerId: string): Promise<FacebookActionState> {
+export async function removeFacebookLotAction(
+  collectionId: string,
+  offerId: string
+): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await removeFacebookLot(session.user.id, offerId);
+    await removeFacebookLot(session.user.id, collectionId, offerId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to take the lot out of its post.");
@@ -210,11 +222,12 @@ export async function removeFacebookLotAction(offerId: string): Promise<Facebook
 
 /** What deleting a post would take with it, and which lots are in the way (#2060). */
 export async function readFacebookPostDeletionAction(
+  collectionId: string,
   postId: string
 ): Promise<({ status: "success" } & FacebookPostDeletion) | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await readFacebookPostDeletion(session.user.id, postId)) };
+    return { status: "success", ...(await readFacebookPostDeletion(session.user.id, collectionId, postId)) };
   } catch (err) {
     return failure(err, "Failed to read the post.");
   }
@@ -222,11 +235,12 @@ export async function readFacebookPostDeletionAction(
 
 /** Delete a post together with every offer in it (#2060); refused while a lot has a sold set. */
 export async function deleteFacebookPostAction(
+  collectionId: string,
   postId: string
 ): Promise<{ status: "success"; postNo: number; offerCount: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await deleteFacebookPost(session.user.id, postId)) };
+    return { status: "success", ...(await deleteFacebookPost(session.user.id, collectionId, postId)) };
   } catch (err) {
     return failure(err, "Failed to delete the post.");
   }
@@ -234,11 +248,12 @@ export async function deleteFacebookPostAction(
 
 /** What withdrawing a whole post would do (#2590). */
 export async function readFacebookPostWithdrawalAction(
+  collectionId: string,
   postId: string
 ): Promise<({ status: "success" } & FacebookPostWithdrawal) | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await readFacebookPostWithdrawal(session.user.id, postId)) };
+    return { status: "success", ...(await readFacebookPostWithdrawal(session.user.id, collectionId, postId)) };
   } catch (err) {
     return failure(err, "Failed to read the post.");
   }
@@ -246,11 +261,12 @@ export async function readFacebookPostWithdrawalAction(
 
 /** Withdraw every lot of a post still for sale (#2590); sold lots stay. */
 export async function withdrawFacebookPostAction(
+  collectionId: string,
   postId: string
 ): Promise<{ status: "success"; postNo: number; withdrawn: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await withdrawFacebookPost(session.user.id, postId)) };
+    return { status: "success", ...(await withdrawFacebookPost(session.user.id, collectionId, postId)) };
   } catch (err) {
     return failure(err, "Failed to withdraw the post.");
   }
@@ -276,11 +292,12 @@ export async function withdrawPhonePostLotsAction(
 /** Take a post that is up back to Ready (#1998), asked of any lot of it: the lots still for sale go
  *  back, into a new post when lots sold or withdrawn stay behind. */
 export async function takeFacebookPostBackToReadyAction(
+  collectionId: string,
   offerId: string
 ): Promise<({ status: "success" } & FacebookBackToReady) | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    const moved = await takeFacebookPostBackToReady(session.user.id, offerId);
+    const moved = await takeFacebookPostBackToReady(session.user.id, collectionId, offerId);
     kickOfferPhotoWorker(); // a captioned post's lot photos may have been queued (#1861)
     return { status: "success", ...moved };
   } catch (err) {
@@ -291,11 +308,12 @@ export async function takeFacebookPostBackToReadyAction(
 /** Take a post not yet up back to Preparing (#2115): every Ready lot of it, as its own *Back to
  *  preparing* would. */
 export async function takeFacebookPostBackToPreparingAction(
+  collectionId: string,
   postId: string
 ): Promise<{ status: "success"; count: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    const count = await takeFacebookPostBackToPreparing(session.user.id, postId);
+    const count = await takeFacebookPostBackToPreparing(session.user.id, collectionId, postId);
     return { status: "success", count };
   } catch (err) {
     return failure(err, "Failed to take the post back to Preparing.");
@@ -303,10 +321,14 @@ export async function takeFacebookPostBackToPreparingAction(
 }
 
 /** Give a post of several lots its title, or another one (#1862). */
-export async function setFacebookPostTitleAction(postId: string, title: string): Promise<FacebookActionState> {
+export async function setFacebookPostTitleAction(
+  collectionId: string,
+  postId: string,
+  title: string
+): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await setFacebookPostTitle(session.user.id, postId, title);
+    await setFacebookPostTitle(session.user.id, collectionId, postId, title);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to save the post's title.");
@@ -315,10 +337,13 @@ export async function setFacebookPostTitleAction(postId: string, title: string):
 
 /** Re-render a post's lots' titles and descriptions after a translation was entered on its screen
  *  (#1889), so its text and captions read the new name at once. */
-export async function refreshFacebookPostTextsAction(postId: string): Promise<FacebookActionState> {
+export async function refreshFacebookPostTextsAction(
+  collectionId: string,
+  postId: string
+): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await refreshFacebookPostTexts(session.user.id, postId);
+    await refreshFacebookPostTexts(session.user.id, collectionId, postId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to bring the post's text up to date.");
@@ -327,12 +352,13 @@ export async function refreshFacebookPostTextsAction(postId: string): Promise<Fa
 
 /** Lay a post of several lots out its own way (#1841), or follow its group's again with null. */
 export async function setFacebookPostLayoutAction(
+  collectionId: string,
   postId: string,
   layout: FacebookMultiLotLayout | null
 ): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await setFacebookPostLayout(session.user.id, postId, layout);
+    await setFacebookPostLayout(session.user.id, collectionId, postId, layout);
     kickOfferPhotoWorker(); // captioned now, its lot photos were queued (#1861)
     return { status: "success" };
   } catch (err) {
@@ -378,10 +404,13 @@ export type FacebookPostPreviewLinkActionState =
 
 /** Generate the post's preview link, replacing any it had — a post has one link, and asking for a new
  *  one is asking for the old one to stop working. */
-export async function createFacebookPostPreviewLinkAction(postId: string): Promise<FacebookPostPreviewLinkActionState> {
+export async function createFacebookPostPreviewLinkAction(
+  collectionId: string,
+  postId: string
+): Promise<FacebookPostPreviewLinkActionState> {
   const session = await getSession();
   try {
-    const { token } = await createFacebookPostPreviewToken(session.user.id, postId);
+    const { token } = await createFacebookPostPreviewToken(session.user.id, collectionId, postId);
     return { status: "success", token };
   } catch (err) {
     return failure(err, "Failed to create the link. Please try again.");
@@ -389,10 +418,13 @@ export async function createFacebookPostPreviewLinkAction(postId: string): Promi
 }
 
 /** Withdraw the link: from then on its address shows nothing of the post. */
-export async function revokeFacebookPostPreviewLinkAction(postId: string): Promise<FacebookActionState> {
+export async function revokeFacebookPostPreviewLinkAction(
+  collectionId: string,
+  postId: string
+): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await revokeFacebookPostPreviewToken(session.user.id, postId);
+    await revokeFacebookPostPreviewToken(session.user.id, collectionId, postId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to withdraw the link. Please try again.");

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
 import { fillContactBlanksTx, findOrCreateContactTx } from "./contacts/contact-writes";
@@ -75,7 +75,7 @@ export interface DelcampeOrderSaleMatch {
 const ORDER_LOOKUP_LIMIT = 200;
 
 async function collectionOf(ownerId: string, collectionId: string): Promise<{ slug: string }> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { slug: true },
   });
@@ -109,7 +109,7 @@ export async function findSalesForDelcampeOrders(
   const platform = await getModulePlatform(collectionId, DELCAMPE_PLATFORM_MODULE);
   if (!platform) return [];
 
-  const sales = await prisma.sale.findMany({
+  const sales = await collectionDb(collectionId).sale.findMany({
     where: { collectionId, platformId: platform.id, externalRef: { in: ids } },
     select: { id: true, saleNo: true, externalRef: true, status: true },
   });
@@ -180,7 +180,7 @@ export async function importDelcampeOrder(
 
   // One order is one sale. The existing one is the answer, not a conflict: the collector clicked
   // *Import* on a row whose marker had not caught up, or on the same row twice.
-  const existing = await prisma.sale.findFirst({
+  const existing = await collectionDb(collectionId).sale.findFirst({
     where: { collectionId, platformId: platform.id, externalRef: orderId },
     select: { id: true, saleNo: true, status: true },
   });
@@ -196,7 +196,7 @@ export async function importDelcampeOrder(
     };
   }
 
-  const contact = await prisma.platform.findFirst({
+  const contact = await collectionDb(collectionId).platform.findFirst({
     where: { id: platform.id, collectionId },
     select: { platformCurrency: true },
   });
@@ -224,7 +224,7 @@ export async function importDelcampeOrder(
   // what a buyer is filed under here, and filing them under the printed legal name would quietly
   // make a second contact for somebody who is already in the book.
   const buyerId = plan.buyer.name
-    ? ((await findOrCreateContactTx(prisma, collectionId, { name: plan.buyer.name, role: "buyer" }))?.contactId ?? null)
+    ? ((await findOrCreateContactTx(collectionDb(collectionId), collectionId, { name: plan.buyer.name, role: "buyer" }))?.contactId ?? null)
     : null;
 
   const saleId = await createSale(ownerId, collectionId, {
@@ -260,11 +260,11 @@ export async function importDelcampeOrder(
   // what this flow adds to a contact — Allegro's counterpart also fills an e-mail, and there is no
   // e-mail here worth keeping.
   if (buyerId && plan.buyer.fullName) {
-    await fillContactBlanksTx(prisma, collectionId, buyerId, { fullName: plan.buyer.fullName });
+    await fillContactBlanksTx(collectionDb(collectionId), collectionId, buyerId, { fullName: plan.buyer.fullName });
   }
 
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
     select: { saleNo: true, status: true },
   });
   return {
@@ -305,13 +305,13 @@ async function matchOrderItems(
 
   const [byItemId, byOfferNo, sellable] = await Promise.all([
     itemIds.length > 0
-      ? prisma.offer.findMany({
+      ? collectionDb(collectionId).offer.findMany({
           where: { collectionId, delcampeItemId: { in: itemIds } },
           select: { id: true, offerNo: true, name: true, platformId: true, delcampeItemId: true },
         })
       : [],
     referencedOfferNos.length > 0
-      ? prisma.offer.findMany({
+      ? collectionDb(collectionId).offer.findMany({
           where: { collectionId, offerNo: { in: referencedOfferNos } },
           select: { id: true, offerNo: true, name: true, platformId: true, delcampeItemId: true },
         })
