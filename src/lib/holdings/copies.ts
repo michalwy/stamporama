@@ -21,7 +21,7 @@ import {
 import { deletePhotoBytesForItem } from "../photos";
 import {
   createLeadingEntriesTx,
-  listItemStamps,
+  readItemStamps,
   repointLeadingStampTx,
   setCopyAsMainTypeTx,
   setItemStampsTx,
@@ -53,9 +53,10 @@ import {
 
 export async function assertCollectionOwner(
   ownerId: string,
-  collectionId: string
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
+  const col = await db.collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -1044,44 +1045,44 @@ export async function getItemStamps(
   collectionId: string,
   itemId: string
 ): Promise<ItemStampsRead> {
-  await assertCollectionOwner(ownerId, collectionId);
-  await assertItemInCollection(collectionId, itemId);
-  const [{ stampCount }, entries] = await Promise.all([
-    collectionDb(collectionId).item.findUniqueOrThrow({ where: { id: itemId }, select: { stampCount: true } }),
-    listItemStamps(ownerId, collectionId, itemId),
-  ]);
-
-  const stampIds = [...new Set(entries.map((entry) => entry.stampId))];
-  const formatIds = [
-    ...new Set(entries.map((entry) => entry.formatId).filter((id): id is string => !!id)),
-  ];
-  const [stamps, formats] = await Promise.all([
-    stampIds.length === 0
-      ? Promise.resolve([])
-      : collectionDb(collectionId).stamp.findMany({
-          where: { id: { in: stampIds } },
-          select: {
-            id: true,
-            name: true,
-            issueFormatId: true,
-            catalogNumbers: { select: { catalogVendorId: true, number: true } },
-            colnectId: true,
-            stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-            canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT },
-            subtype: { select: { name: true, isDefault: true } },
-            issueMemberships: {
-              ...FIRST_ISSUE_MEMBERSHIP,
-              select: { issue: { select: { id: true, name: true, year: true } } },
-            },
+  const { stampCount, entries, stamps, formats } = await collectionDb(collectionId).$transaction(async (tx) => {
+    await assertCollectionOwner(ownerId, collectionId, tx);
+    const copy = await tx.item.findFirst({ where: { id: itemId, collectionId }, select: { stampCount: true } });
+    if (!copy) throw new Error("Item not found.");
+    const entries = await readItemStamps(itemId, tx);
+    const stampIds = [...new Set(entries.map((entry) => entry.stampId))];
+    const formatIds = [
+      ...new Set(entries.map((entry) => entry.formatId).filter((id): id is string => !!id)),
+    ];
+    return {
+      stampCount: copy.stampCount,
+      entries,
+      stamps: await tx.stamp.findMany({
+        where: { id: { in: stampIds } },
+        select: {
+          id: true,
+          name: true,
+          issueFormatId: true,
+          catalogNumbers: { select: { catalogVendorId: true, number: true } },
+          colnectId: true,
+          stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
+          canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT },
+          subtype: { select: { name: true, isDefault: true } },
+          issueMemberships: {
+            ...FIRST_ISSUE_MEMBERSHIP,
+            select: { issue: { select: { id: true, name: true, year: true } } },
           },
-        }),
-    formatIds.length === 0
-      ? Promise.resolve([])
-      : collectionDb(collectionId).stampFormat.findMany({
-          where: { id: { in: formatIds } },
-          select: { id: true, name: true, abbreviation: true },
-        }),
-  ]);
+        },
+      }),
+      formats:
+        formatIds.length === 0
+          ? []
+          : await tx.stampFormat.findMany({
+              where: { id: { in: formatIds } },
+              select: { id: true, name: true, abbreviation: true },
+            }),
+    };
+  });
   const byStamp = new Map(stamps.map((stamp) => [stamp.id, stamp]));
   const byFormat = new Map(formats.map((format) => [format.id, format]));
 

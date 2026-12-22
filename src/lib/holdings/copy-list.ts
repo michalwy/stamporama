@@ -208,10 +208,11 @@ export async function getItemListItems(
   await assertCollectionOwner(ownerId, collectionId);
   const ids = [...new Set(itemIds)];
   if (ids.length === 0) return [];
-  const rows = await collectionDb(collectionId).item.findMany({
+  const found = await collectionDb(collectionId).item.findMany({
     where: { collectionId, id: { in: ids } },
-    select: ITEM_LIST_SELECT,
+    select: ITEM_ROW_SELECT,
   });
+  const rows = await completeItemRows(collectionId, found);
   const items = await withCostEstimates(collectionId, await enrichItemRows(collectionId, rows));
   const byId = new Map(items.map((item) => [item.id, item]));
   return ids.flatMap((id) => byId.get(id) ?? []);
@@ -1527,6 +1528,52 @@ export const ITEM_LIST_SELECT = {
 
 type ItemListRow = Prisma.ItemGetPayload<{ select: typeof ITEM_LIST_SELECT }>;
 
+/** What hangs on a copy in {@link ITEM_LIST_SELECT}, in three parts that take about as long: its dealings
+ * and labels, its stamp, and the stamps it carries or may be. The rest is the copy's own row, which is
+ * what a page is found, ordered and counted by. */
+const ITEM_ROW_PARTS: readonly ReadonlySet<string>[] = [
+  new Set<keyof typeof ITEM_LIST_SELECT>([
+    "lot",
+    "saleLineItems",
+    "tradeLines",
+    "offerSetMemberships",
+    "platformExclusions",
+    "scanTiles",
+    "photos",
+    "tags",
+    "faults",
+  ]),
+  new Set<keyof typeof ITEM_LIST_SELECT>(["stamp"]),
+  new Set<keyof typeof ITEM_LIST_SELECT>(["stamps", "candidates"]),
+];
+
+const pickOfItemListSelect = (wanted: (key: string) => boolean) =>
+  // Typed as the one key each part is put together by: the whole of ITEM_LIST_SELECT is what they add up to.
+  Object.fromEntries(Object.entries(ITEM_LIST_SELECT).filter(([key]) => key === "id" || wanted(key))) as { id: true };
+
+const ITEM_ROW_SELECT = pickOfItemListSelect((key) => !ITEM_ROW_PARTS.some((part) => part.has(key)));
+const ITEM_ROW_PART_SELECTS = ITEM_ROW_PARTS.map((part) => pickOfItemListSelect((key) => part.has(key)));
+
+/**
+ * What hangs on a page of copies, read onto their rows ({@link ITEM_ROW_SELECT}), in the rows' order. A copy
+ * brings some thirty reads with it, and a handle's transaction makes them one after another on its one
+ * connection, so three transactions share them side by side (#3466). A copy deleted since its row was
+ * read is left out.
+ */
+async function completeItemRows(collectionId: string, rows: readonly { id: string }[]): Promise<ItemListRow[]> {
+  if (rows.length === 0) return [];
+  const where = { collectionId, id: { in: rows.map((row) => row.id) } };
+  const parts = await Promise.all(
+    ITEM_ROW_PART_SELECTS.map((select) => collectionDb(collectionId).item.findMany({ where, select }))
+  );
+  const byId = parts.map((part) => new Map(part.map((row) => [row.id, row])));
+  return rows.flatMap((row) => {
+    const its = byId.map((part) => part.get(row.id));
+    // The row and its parts are what ITEM_LIST_SELECT reads, taken apart above and together again here.
+    return its.includes(undefined) ? [] : [Object.assign({}, row, ...its) as ItemListRow];
+  });
+}
+
 /** The valuation input for one enriched copy row — its stamp/condition/certificate/format plus
  * the unknown-variant flag — as consumed by {@link valuateItemRows}. */
 function valuationInputFromRow(row: ItemListRow): ValuationRow {
@@ -1944,10 +1991,11 @@ export async function listItemsPaginated(
   if (isInMemoryCopySort(sortBy)) {
     const ordered = sortCopySortRows(await readCopySortRows(collectionId, where, sortBy), dir);
     const pageIds = ordered.slice(offset, offset + pageSize).map((r) => r.id);
-    const rows = await collectionDb(collectionId).item.findMany({
-      where: { id: { in: pageIds } },
-      select: ITEM_LIST_SELECT,
+    const found = await collectionDb(collectionId).item.findMany({
+      where: { collectionId, id: { in: pageIds } },
+      select: ITEM_ROW_SELECT,
     });
+    const rows = await completeItemRows(collectionId, found);
     const position = new Map(pageIds.map((id, i) => [id, i]));
     rows.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
     const items = await withCostEstimates(collectionId, await enrichItemRows(collectionId, rows));
@@ -1955,16 +2003,16 @@ export async function listItemsPaginated(
     return { items, nextCursor: hasMore ? String(offset + pageSize) : null };
   }
 
-  const rows = await collectionDb(collectionId).item.findMany({
+  const found = await collectionDb(collectionId).item.findMany({
     where,
     orderBy: copyListOrderBy(sortBy, dir),
     take: pageSize + 1,
     skip: offset,
-    select: ITEM_LIST_SELECT,
+    select: ITEM_ROW_SELECT,
   });
 
-  const hasMore = rows.length > pageSize;
-  const page = hasMore ? rows.slice(0, pageSize) : rows;
+  const hasMore = found.length > pageSize;
+  const page = await completeItemRows(collectionId, hasMore ? found.slice(0, pageSize) : found);
   const items = await withCostEstimates(collectionId, await enrichItemRows(collectionId, page));
 
   const nextCursor = hasMore ? String(offset + pageSize) : null;
