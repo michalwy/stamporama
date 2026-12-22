@@ -8,6 +8,7 @@ import {
   type CatalogPriceMark,
 } from "./catalog-price-mark";
 import { prisma, type DbTransaction } from "./db";
+import { assertCollectionReferences } from "./catalog/collection-references";
 import {
   catalogKeyMatches,
   catalogMatchKey,
@@ -1350,6 +1351,7 @@ export async function upsertStampCatalogNumber(
 ): Promise<void> {
   const collectionId = await resolveStampCollection(stampId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertCollectionReferences(collectionId, { catalogVendor: [catalogVendorId] });
   await prisma.stampCatalogNumber.upsert({
     where: { stampId_catalogVendorId: { stampId, catalogVendorId } },
     create: { stampId, catalogVendorId, number },

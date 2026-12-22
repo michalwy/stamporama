@@ -1,6 +1,7 @@
 import "server-only";
 import { isValuationMethod, type ValuationMethod } from "./piece-valuation";
 import { prisma } from "./db";
+import { assertCollectionReferences } from "./catalog/collection-references";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { recomputeSortKeysForAreas } from "./catalog-sort-key-recompute";
 import { normalizeMarketList } from "./market-anchoring";
@@ -384,6 +385,10 @@ export async function createCollectionArea(
       throw new Error("Parent area not found.");
     }
   }
+  await assertCollectionReferences(collectionId, {
+    catalogName: [data.primaryCatalogNameId],
+    catalogVendor: [data.primaryCatalogVendorId],
+  });
   // Grouping-only areas hold no material of their own, so they're exempt from the
   // primary-catalog requirement (#263) — a bare "Europe" node needs none. They may still
   // set one to pass down; assignable areas must have an effective primary as before (#69).
@@ -535,6 +540,11 @@ export async function updateCollectionArea(
       depth++;
     }
   }
+
+  await assertCollectionReferences(collectionId, {
+    catalogName: [data.primaryCatalogNameId],
+    catalogVendor: [data.primaryCatalogVendorId],
+  });
 
   // Grouping-only areas are exempt from the primary-catalog requirement (#263); assignable
   // areas must still have an effective primary (#69). Use the post-update assignable value.

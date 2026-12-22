@@ -678,11 +678,10 @@ export async function removeOfferPhotoAttachment(
 
 /**
  * Record the collector's manual **plan order** (#313): the image tokens — collage sides and
- * attachments alike — in the sequence the card shows, stored verbatim on the offer. It is an
- * override of the derived order, so it is stored as given and reconciled at read time (a token the
- * offer no longer contains is simply ignored, an image not named keeps its natural position); there
- * is nothing to validate against the current composition, which is the whole point of letting it
- * survive one.
+ * attachments alike — in the sequence the card shows. It is an override of the derived order,
+ * reconciled at read time: an image not named keeps its natural position, and a token stored here
+ * outlives the composition it was dragged in. A token that names none of this offer's images
+ * ({@link offerImageTokens}) is left out rather than stored.
  *
  * The order is then **applied to the images already stored**: their entries are renumbered into it,
  * so the stored list, the upload numbering and the ZIP all follow one sequence. Only `sortOrder`
@@ -698,10 +697,10 @@ export async function setOfferPhotoPlanOrder(
   tokens: readonly string[]
 ): Promise<void> {
   await assertOfferOwner(ownerId, offerId);
-  // De-duplicate defensively, keeping first occurrence: a token appearing twice would give one image
+  // De-duplicated defensively, keeping first occurrence: a token appearing twice would give one image
   // two ranks. The card never sends duplicates, but the store should not depend on that.
-  const seen = new Set<string>();
-  const order = tokens.filter((token) => (seen.has(token) ? false : (seen.add(token), true)));
+  const known = await offerImageTokens(ownerId, offerId);
+  const order = [...new Set(tokens)].filter((token) => known.has(token));
   await prisma.offer.update({ where: { id: offerId }, data: { photoPlanOrder: order } });
   await renumberStoredEntries(ownerId, offerId);
 }
@@ -715,6 +714,8 @@ export async function setOfferPhotoPlanOrder(
  * downloadable on its own. It only leaves the upload set, which frees its slot under the platform's
  * photo limit — so hiding one can bring another image back under it. That shuffle is why the stored
  * entries are renumbered afterwards.
+ *
+ * @throws {OfferPhotoAttachmentError} when the token to hide names none of this offer's images.
  */
 export async function setOfferPhotoPublish(
   ownerId: string,
@@ -731,13 +732,36 @@ export async function setOfferPhotoPublish(
 
   const current = new Set(offer.photoPlanUnpublished);
   if (publish) current.delete(token);
-  else current.add(token);
+  else {
+    if (!(await offerImageTokens(ownerId, offerId)).has(token)) {
+      throw new OfferPhotoAttachmentError("That image is no longer in this offer's plan. Reload the offer.");
+    }
+    current.add(token);
+  }
 
   await prisma.offer.update({
     where: { id: offerId },
     data: { photoPlanUnpublished: [...current] },
   });
   await renumberStoredEntries(ownerId, offerId);
+}
+
+/** The tokens that name an image of this offer: the ones its plan holds, its stored images', and the
+ * ones already kept in its order or its do-not-publish marks, which outlive a change of composition. */
+async function offerImageTokens(ownerId: string, offerId: string): Promise<Set<string>> {
+  const [state, offer] = await Promise.all([
+    getOfferPhotoPlanState(ownerId, offerId),
+    prisma.offer.findUniqueOrThrow({
+      where: { id: offerId },
+      select: { photoPlanOrder: true, photoPlanUnpublished: true },
+    }),
+  ]);
+  return new Set([
+    ...state.plan.images.map((image) => image.token),
+    ...state.images.flatMap((image) => (image.token ? [image.token] : [])),
+    ...offer.photoPlanOrder,
+    ...offer.photoPlanUnpublished,
+  ]);
 }
 
 /**
