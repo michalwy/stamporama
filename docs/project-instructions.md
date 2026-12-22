@@ -145,7 +145,7 @@ issue then moves to `accepted`), on his no have it closed as not planned.
 ## Releases
 
 **A release is a deploy**: it reaches the owner's live instance automatically. A release is finished
-when the tag's run is green and the GitHub Release is published; deployment happens outside this
+when its run is green and the GitHub Release is published; deployment happens outside this
 repository. Once the Release is published, the release thread triggers the deployment once, as you
 tell it when you start it (the owner, 2026-12-17).
 Cut one **only on the owner's explicit word here** — then start a release thread

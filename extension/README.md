@@ -95,7 +95,8 @@ archive and pins the dev build's ID.
 
 ### Publishing
 
-CI publishes on release tags — the `publish-extension` job builds the ZIP, exchanges the refresh
+CI publishes on release tags — the release workflow starts a run on the tag once the GitHub Release is
+published, and its `publish-extension` job builds the ZIP, exchanges the refresh
 token for an access token, and calls `:upload` then `:publish` on `chromewebstore.googleapis.com`.
 It needs repository **secrets** `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN` and
 repository **variables** `CWS_PUBLISHER_ID`, `CWS_EXTENSION_ID`.
@@ -126,11 +127,12 @@ releases and store submissions run on different clocks, and the release must not
 That is also why the job can be run by hand on a release tag:
 
 ```bash
-gh workflow run CI --ref v0.37.0
+gh workflow run CI --ref v0.37.0 -f extension_only=true
 ```
 
-Only the checks and this job run — the image build is gated on a push — so a release cut while the
-switch was off, or a submission the store refused, is retried without moving the tag.
+Only this job runs, and only for a tag whose Release is published, because the release has checked that
+commit already (#3568). So a release cut while the switch was off, or a submission the store refused, is
+retried without moving the tag. Without `extension_only` every suite runs first.
 
 Three things have to be done by hand first, because the API can only update an item that exists:
 

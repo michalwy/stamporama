@@ -100,12 +100,12 @@ describe("the Dockerfile's runner stage", () => {
 });
 
 describe("the release build", () => {
-  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  const release = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
 
   it("starts the image it built before the digest is handed on to be tagged", () => {
-    const build = ci.indexOf("- name: Build and push image by digest");
-    const smoke = ci.indexOf("scripts/ci/smoke-image.sh \"$IMAGE_REF\"");
-    const digest = ci.indexOf("- name: Export digest");
+    const build = release.indexOf("- name: Build and push image by digest");
+    const smoke = release.indexOf("scripts/ci/smoke-image.sh \"$IMAGE_REF\"");
+    const digest = release.indexOf("- name: Export digest");
     assert.ok(build !== -1 && smoke > build && digest > smoke);
   });
 

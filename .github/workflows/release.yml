@@ -1,27 +1,36 @@
 name: Release
 
-# Cuts a release: tag, the tag's own CI run, GitHub Release (#2704). The release is
+# Cuts a release: the images, the tag, the GitHub Release (#2704, #3568). The release is
 # finished when the Release is published; deployment happens outside this repository (#3016).
 #
 # Why a workflow: a cloud thread's proxy refuses `POST /git/tags` and every write to `/releases`
 # (HTTP 403, measured 2026-11-23), and the owner decided releases are hands-off for him — "To powinno
 # być bezobsługowe dla mnie" (#2704). A workflow dispatch does reach GitHub, so a release thread
-# starts this file with one REST call and reads the runs it starts:
+# starts this file with one REST call and reads the run it starts:
 #
 #   gh api -X POST repos/michalwy/stamporama/actions/workflows/release.yml/dispatches \
 #     -f ref=main -f 'inputs[version]=X.Y.Z' -f 'inputs[sha]=<full-40-char-sha>' -F 'inputs[notes]=@notes.md'
 #
 # The procedure — and why each check is here — is `docs/agents/release-versioning.md`.
 #
-# **Why it starts CI itself.** Everything this job writes is written with `GITHUB_TOKEN`, and an
-# event caused by `GITHUB_TOKEN` starts no workflow — except `workflow_dispatch`. So the tag it
-# creates does not start `ci.yml`'s `push` run; it dispatches CI on the tag with `publish_image`.
+# **A commit is checked once, and no job waits for another run** (#3568, the owner, 2026-12-22).
+# `main`'s own run has checked this commit already. `Read main's run` asks whether it ran every suite;
+# if it did not, this run calls `ci.yml` and checks the commit itself. A job here follows another
+# through `needs:`, never by polling.
 #
-# **The no-downgrade guard.** This job refuses a version that is not newer than the latest published
+# **Nothing is tagged or published before every check is green**, the start of the very images that
+# are published included. The tag and the Release are made together, by one job, once the image is
+# there. A `v*` tag can never be deleted, so a tag made before the checks costs its number when one
+# fails: that is how v1.56.0 was lost.
+#
+# **A run that stopped is finished by re-running its failed jobs**, wherever it stopped. Every step
+# finds what an earlier attempt left and goes on from there.
+#
+# **The no-downgrade guard.** This run refuses a version that is not newer than the latest published
 # release before it creates anything.
 #
-# **Nothing is published unless the tag's run is green.** A red tag run deletes the tag and fails
-# this job, so no Release follows it.
+# A job after `checks` names the results it needs: `checks` is skipped when main's run is enough, and
+# GitHub skips whatever follows a skipped job unless its `if:` says otherwise.
 #
 # Every value reaches a script through `env:`, never `${{ }}` inside `run:`: the notes are free text.
 
@@ -51,109 +60,314 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Tag, verify and publish
+  # Whether this commit may be released under this version, and whether somebody checked it already.
+  gate:
+    name: Read main's run
     if: github.repository == 'michalwy/stamporama' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 10
 
     permissions:
-      # The tag and the Release.
-      contents: write
-      # Dispatching `ci.yml` and reading its runs.
-      actions: write
+      contents: read
+      # Reading main's run and what it left.
+      actions: read
+
+    outputs:
+      # The run of `main` that ran every suite on this commit; empty when there is none.
+      main_run: ${{ steps.main_run.outputs.id }}
+      # The release before this one.
+      previous: ${{ steps.version.outputs.previous }}
+      # `true` when an earlier attempt of this run published the Release: nothing is built again.
+      released: ${{ steps.version.outputs.released }}
 
     env:
       GH_TOKEN: ${{ github.token }}
       R: repos/${{ github.repository }}
       VERSION: ${{ inputs.version }}
       EXPECTED_SHA: ${{ inputs.sha }}
-      NOTES: ${{ inputs.notes }}
 
     steps:
       - name: Check the inputs, main and the version
+        id: version
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z, got '$VERSION'"; exit 1; }
           [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be the full 40-character SHA"; exit 1; }
           [ "$EXPECTED_SHA" = "$GITHUB_SHA" ] || { echo "::error::main is at $GITHUB_SHA, not $EXPECTED_SHA; check the new head and dispatch again"; exit 1; }
 
-          if gh api "$R/git/ref/tags/v$VERSION" >/dev/null 2>&1; then
-            echo "::error::tag v$VERSION already exists"; exit 1
+          # Prints nothing when there is none, which only a 404 means; any other failure stops here.
+          # (`gh api` prints the body of a refusal too, so its output counts only when it succeeded.)
+          read_or_none() {
+            local said
+            if said=$(gh api "$@" 2>"$RUNNER_TEMP/api.err"); then
+              printf '%s' "$said"
+            elif ! grep -q "HTTP 404" "$RUNNER_TEMP/api.err"; then
+              cat "$RUNNER_TEMP/api.err" >&2
+              return 1
+            fi
+          }
+
+          # A tag that is there already is another release's, unless an earlier attempt of this very
+          # run made it.
+          tag=$(read_or_none "$R/git/ref/tags/v$VERSION" --jq .ref) || { echo "::error::could not read whether v$VERSION exists"; exit 1; }
+          if [ -n "$tag" ]; then
+            tagged=$(gh api "$R/commits/v$VERSION" --jq .sha)
+            [ "$GITHUB_RUN_ATTEMPT" != 1 ] && [ "$tagged" = "$GITHUB_SHA" ] ||
+              { echo "::error::tag v$VERSION already exists"; exit 1; }
+            draft=$(read_or_none "$R/releases/tags/v$VERSION" --jq .draft) || { echo "::error::could not read whether v$VERSION is released"; exit 1; }
+            if [ "$draft" = false ]; then
+              echo "v$VERSION is released from this commit already."
+              echo "released=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
 
           # The no-downgrade guard: strictly newer than the latest published release.
-          latest=$(gh api "$R/releases/latest" --jq .tag_name)
-          latest=${latest#v}
+          previous=$(gh api "$R/releases/latest" --jq .tag_name)
+          latest=${previous#v}
           newest=$(printf '%s\n%s\n' "$latest" "$VERSION" | sort -V | tail -n1)
           if [ "$VERSION" = "$latest" ] || [ "$newest" != "$VERSION" ]; then
             echo "::error::v$VERSION is not newer than the latest release v$latest"; exit 1
           fi
-          echo "Releasing v$VERSION from $GITHUB_SHA (previous v$latest)."
-          echo "PREVIOUS=v$latest" >> "$GITHUB_ENV"
+          echo "Releasing v$VERSION from $GITHUB_SHA (previous $previous)."
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
 
-      # Step 3 of the procedure: main's own push run for this commit must have completed green.
-      # A run still going is waited for; a missing, cancelled or red one stops the release.
-      - name: Read main's CI run for the commit
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Red or still going stops the release here. Anything less than a full check of this very
+      # commit (a documentation change skips the suites, #798) leaves the answer empty, and `checks` runs.
+      - name: Ask whether main's run ran every suite on this commit
+        id: main_run
         run: |
           set -euo pipefail
-          for _ in $(seq 1 60); do
-            line=$(gh api "$R/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" \
-              --jq '.workflow_runs | sort_by(.run_started_at) | last | "\(.id) \(.status) \(.conclusion)"')
-            read -r id status conclusion <<<"$line"
-            if [ "$id" = "null" ] || [ -z "$id" ]; then
-              echo "::error::no CI run on main for $GITHUB_SHA"; exit 1
-            fi
-            if [ "$status" = "completed" ]; then
-              [ "$conclusion" = "success" ] || { echo "::error::main's run $id for $GITHUB_SHA is $conclusion"; exit 1; }
-              echo "main's run $id: success"; exit 0
-            fi
-            sleep 30
-          done
-          echo "::error::main's run for $GITHUB_SHA did not finish in 30 minutes"; exit 1
+          id=$(scripts/ci/main-run.sh "$GITHUB_SHA")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          [ -n "$id" ] || echo "::notice::main's run did not run every suite on this commit, so this release runs them itself."
 
+  # Every suite of `ci.yml`, on this commit, when main's run does not stand for them.
+  checks:
+    name: Check the commit
+    needs: [gate]
+    if: needs.gate.outputs.main_run == '' && needs.gate.outputs.released != 'true'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  # Build each architecture on its own native runner and push by digest. Emulating
+  # arm64 via QEMU used to deadlock `pnpm install` for hours; native runners avoid it.
+  build-image:
+    name: Build image (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    needs: [gate, checks]
+    if: >-
+      !cancelled()
+      && needs.gate.result == 'success'
+      && needs.gate.outputs.released != 'true'
+      && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.gate.outputs.main_run != ''))
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+
+    env:
+      IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+    steps:
+      - name: Prepare platform slug
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: echo "PLATFORM_PAIR=${PLATFORM//\//-}" >> "$GITHUB_ENV"
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image labels and version
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}},value=v${{ inputs.version }}
+
+      # No layer cache, on purpose (#3568). A release saved one under its own tag, where no later release
+      # could read it, and the saving took about three minutes of each build. Saved here it would be
+      # read, and would then keep an old answer of `apk add` for as long as the base image stays.
+      - name: Build and push image by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: runner
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # `created` is the instant this build started, ISO-8601 UTC — the same value the OCI
+          # label carries, so the date shown in the UI (#507) and the one on the image agree.
+          build-args: |
+            STAMPORAMA_VERSION=${{ steps.meta.outputs.version }}
+            STAMPORAMA_BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+
+      # Start what was just built, the way an installation does (#2761): 1.5.0 was published with
+      # an image that could not start, and the first thing to run it was the deploy. A failure here
+      # leaves this platform without a digest, so `Publish container image` never tags the release.
+      - name: Smoke-test the image
+        env:
+          IMAGE_REF: ${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull --quiet "$IMAGE_REF"
+          scripts/ci/smoke-image.sh "$IMAGE_REF"
+          # The background work in a container of its own, and the same with nowhere to write but the
+          # data directory and `.next/cache` (#3459).
+          SMOKE_WORKER=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
+          SMOKE_WORKER=1 SMOKE_READ_ONLY=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
+          # An update (#3474): `latest` is still the release before this one.
+          docker pull --quiet "$IMAGE_NAME:latest"
+          SMOKE_PREVIOUS="$IMAGE_NAME:latest" scripts/ci/smoke-image.sh "$IMAGE_REF"
+
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ env.PLATFORM_PAIR }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          # A re-run of this job replaces it; kept as long as GitHub lets the run be started again.
+          overwrite: true
+          retention-days: 30
+
+  # Merge the per-architecture digests into a single multi-arch manifest and tag it.
+  publish-image:
+    name: Publish container image
+    runs-on: ubuntu-latest
+    needs: [build-image]
+    if: ${{ !cancelled() && needs.build-image.result == 'success' }}
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      packages: write
+
+    env:
+      IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          flavor: latest=true
+          tags: |
+            type=semver,pattern={{version}},value=v${{ inputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ inputs.version }}
+            type=sha,prefix=sha-
+
+      - name: Create multi-arch manifest and push
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE_NAME@sha256:%s " *)
+
+      - name: Inspect published image
+        env:
+          VERSION: ${{ inputs.version }}
+        run: docker buildx imagetools inspect "$IMAGE_NAME:$VERSION"
+
+  # The tag and the Release, together: nothing that can fail a release stands between the two. Each is
+  # left as it is when an earlier attempt made it.
+  release:
+    name: Tag and publish the Release
+    needs: [gate, publish-image]
+    if: >-
+      !cancelled()
+      && needs.gate.result == 'success'
+      && (needs.publish-image.result == 'success' || needs.gate.outputs.released == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      # The tag and the Release.
+      contents: write
+      # Starting the extension's run on the tag.
+      actions: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: repos/${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      PREVIOUS: ${{ needs.gate.outputs.previous }}
+      NOTES: ${{ inputs.notes }}
+
+    steps:
       - name: Create the annotated tag
         run: |
           set -euo pipefail
+          if gh api "$R/git/ref/tags/v$VERSION" >/dev/null 2>"$RUNNER_TEMP/tag.err"; then
+            tagged=$(gh api "$R/commits/v$VERSION" --jq .sha)
+            [ "$tagged" = "$GITHUB_SHA" ] || { echo "::error::v$VERSION is on $tagged, not $GITHUB_SHA"; exit 1; }
+            echo "v$VERSION is on this commit already."
+            exit 0
+          fi
+          grep -q "HTTP 404" "$RUNNER_TEMP/tag.err" || { cat "$RUNNER_TEMP/tag.err"; exit 1; }
           tag_sha=$(gh api -X POST "$R/git/tags" -f tag="v$VERSION" -f message="v$VERSION" \
             -f object="$GITHUB_SHA" -f type=commit --jq .sha)
           gh api -X POST "$R/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$tag_sha" --jq .ref
 
-      # Step 5: the tag's own run — all four suites (a tag is never gated on `Detect changes`), then
-      # the image. The tag is new, so the only dispatched run on it is the one started here.
-      - name: Run CI on the tag and wait for it
-        run: |
-          set -euo pipefail
-          gh api -X POST "$R/actions/workflows/ci.yml/dispatches" -f ref="v$VERSION" -f 'inputs[publish_image]=true'
-          id=""
-          for _ in $(seq 1 30); do
-            sleep 10
-            id=$(gh api "$R/actions/workflows/ci.yml/runs?branch=v$VERSION&event=workflow_dispatch" \
-              --jq '.workflow_runs[0].id // empty')
-            [ -n "$id" ] && break
-          done
-          [ -n "$id" ] || { echo "::error::no CI run appeared for v$VERSION"; gh api -X DELETE "$R/git/refs/tags/v$VERSION"; exit 1; }
-          echo "Tag run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$id"
-          echo "TAG_RUN=$id" >> "$GITHUB_ENV"
-
-          while :; do
-            read -r status conclusion < <(gh api "$R/actions/runs/$id" --jq '"\(.status) \(.conclusion)"')
-            [ "$status" = "completed" ] && break
-            sleep 60
-          done
-          image=$(gh api --paginate "$R/actions/runs/$id/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "Publish container image") | .conclusion')
-          if [ "$conclusion" != "success" ] || [ "$image" != "success" ]; then
-            echo "::error::tag run $id is $conclusion (image: ${image:-missing}); deleting v$VERSION, nothing is published"
-            gh api -X DELETE "$R/git/refs/tags/v$VERSION"
-            exit 1
-          fi
-          echo "Tag run $id: success, image published."
-
-      # Step 6. The notes come from the input; empty falls back to GitHub's generated notes.
+      # The notes come from the input; empty falls back to GitHub's generated notes.
       - name: Publish the GitHub Release
         run: |
           set -euo pipefail
+          if gh api "$R/releases/tags/v$VERSION" >/dev/null 2>"$RUNNER_TEMP/release.err"; then
+            echo "v$VERSION is released already."
+            exit 0
+          fi
+          grep -q "HTTP 404" "$RUNNER_TEMP/release.err" || { cat "$RUNNER_TEMP/release.err"; exit 1; }
           if [ -z "${NOTES//[[:space:]]/}" ]; then
             NOTES=$(gh api -X POST "$R/releases/generate-notes" -f tag_name="v$VERSION" \
               -f previous_tag_name="$PREVIOUS" --jq .body)
@@ -161,3 +375,9 @@ jobs:
           printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
           gh api -X POST "$R/releases" -f tag_name="v$VERSION" -f name="v$VERSION" \
             -F body=@"$RUNNER_TEMP/notes.md" -f make_latest=true --jq .html_url
+
+      # The store's credentials admit a run on a release tag only (#3344), and this one is on `main`.
+      # Nothing waits for it: whether the store took the package is read from that run.
+      - name: Start the extension's submission on the tag
+        if: vars.CWS_PUBLISH_ENABLED == 'true'
+        run: gh api -X POST "$R/actions/workflows/ci.yml/dispatches" -f ref="v$VERSION" -f 'inputs[extension_only]=true'

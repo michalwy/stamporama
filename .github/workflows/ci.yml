@@ -8,16 +8,20 @@ on:
   # `concurrency` below, a title or body edit would cancel the full suite in progress (#935).
   # The one check that has to see an edit lives in `closing-refs.yml`.
   pull_request:
-  # By hand, or from `release.yml` (#2704). A tag created with `GITHUB_TOKEN` starts no `push` run, so
-  # the release workflow dispatches this one on the tag with `publish_image`; a manual re-run on a
-  # tag (the extension retry below) leaves it off and does not rebuild a shipped release's images.
+  # By hand, on any branch or tag. `extension_only` is for a release tag whose Release is published:
+  # `release.yml` starts it so once it has published, and it is the way to try a refused submission
+  # again. The suites have checked that commit by then, so they do not run again (#3568).
   workflow_dispatch:
     inputs:
-      publish_image:
-        description: "On a v* tag: build and publish the container image (the release workflow sets it)"
+      extension_only:
+        description: "On a released v* tag: only submit the extension to the Chrome Web Store, without the suites"
         required: false
         type: boolean
         default: false
+  # From `release.yml`, when `main`'s own run did not run every suite on the commit it releases. A
+  # called run belongs to the caller's commit, `main`'s head, and to its event, which carries no diff:
+  # `Detect changes` then runs everything.
+  workflow_call:
 
 permissions:
   contents: read
@@ -74,10 +78,8 @@ jobs:
   # nothing. Now only an explicit `code=false` skips them; a failure, which writes no output, runs
   # them.
   #
-  # The tag-only jobs (`Build image (…)`, `Publish container image`,
-  # `Publish extension (Chrome Web Store)`) are deliberately **not** gated on this job. A tag runs
-  # everything anyway, and a second condition on top of theirs is an easy way to make a release
-  # quietly skip its image.
+  # The tag-only job, `Publish extension (Chrome Web Store)`, is deliberately **not** gated on this
+  # job: a tag runs everything anyway. The images are not built here at all; `release.yml` builds them.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -131,7 +133,7 @@ jobs:
     name: Static checks
     runs-on: ubuntu-latest
     needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !inputs.extension_only && needs.changes.outputs.code != 'false' }}
 
     steps:
       - name: Check out repository
@@ -161,7 +163,7 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-latest
     needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !inputs.extension_only && needs.changes.outputs.code != 'false' }}
 
     steps:
       - name: Check out repository
@@ -200,7 +202,7 @@ jobs:
     name: Integration tests (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !inputs.extension_only && needs.changes.outputs.code != 'false' }}
 
     strategy:
       # Every shard runs to the end, so one red run reports every failing file, not a quarter of them.
@@ -275,7 +277,7 @@ jobs:
     name: Integration tests (several copies)
     runs-on: ubuntu-latest
     needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !inputs.extension_only && needs.changes.outputs.code != 'false' }}
     timeout-minutes: 15
 
     services:
@@ -336,7 +338,7 @@ jobs:
     name: Integration tests
     runs-on: ubuntu-latest
     needs: [changes, integration-shard, several-copies]
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !inputs.extension_only && needs.changes.outputs.code != 'false' }}
     timeout-minutes: 5
 
     steps:
@@ -362,7 +364,7 @@ jobs:
     name: Extension checks
     runs-on: ubuntu-latest
     needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && !inputs.extension_only && needs.changes.outputs.code != 'false' }}
 
     steps:
       - name: Check out repository
@@ -402,9 +404,15 @@ jobs:
   # a previous version of the item is still in review — and app releases must not wait on that. Set
   # it to `true` once the listing is settled; anything else skips the job entirely.
   #
-  # Runnable by hand on a release tag (`gh workflow run CI --ref vX.Y.Z`), so a submission the store
-  # refused — or a release cut while the switch was off — is retried without moving the tag, which
-  # would rebuild and re-push the images for a release that already shipped.
+  # `release.yml` starts it on the tag, once the Release is published, with `extension_only` (#3568);
+  # it is a run of its own because the store's credentials admit release tags only (below), and
+  # nothing waits for it: a release does not depend on the store. Runnable by hand in the same way
+  # (`gh workflow run CI --ref vX.Y.Z -f extension_only=true`), so a submission the store refused — or a
+  # release cut while the switch was off — is retried without moving the tag.
+  #
+  # **Nothing unchecked is submitted**: without `extension_only` every suite of this run must be green,
+  # and with it the tag must have a published Release, which `release.yml` makes only for a commit
+  # whose every suite was.
   #
   # **Its store credentials live in the `chrome-web-store` environment** (#3344), whose deployment
   # rule admits release tags only (the owner's setting), so no branch's copy of this file can name
@@ -415,9 +423,15 @@ jobs:
     needs: [static-checks, unit, integration, extension]
     environment: chrome-web-store
     if: >-
-      startsWith(github.ref, 'refs/tags/v')
+      !cancelled()
+      && startsWith(github.ref, 'refs/tags/v')
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && vars.CWS_PUBLISH_ENABLED == 'true'
+      && (inputs.extension_only
+      || (needs.static-checks.result == 'success'
+      && needs.unit.result == 'success'
+      && needs.integration.result == 'success'
+      && needs.extension.result == 'success'))
     timeout-minutes: 10
 
     env:
@@ -425,6 +439,17 @@ jobs:
       CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
 
     steps:
+      - name: Require the published Release that stands for the suites
+        if: inputs.extension_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .draft) || draft=missing
+          if [ "$draft" != false ]; then
+            echo "::error::$GITHUB_REF_NAME has no published Release, so nothing says its suites passed"
+            exit 1
+          fi
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Full history and tags: the job diffs `extension/` against the release the store already
@@ -557,164 +582,3 @@ jobs:
             "$base/v2/$item:publish" | jq .
 
           echo "::notice::Submitted for review. It goes live once the store approves it."
-
-  # Build each architecture on its own native runner and push by digest. Emulating
-  # arm64 via QEMU used to deadlock `pnpm install` for hours; native runners avoid it.
-  build-image:
-    name: Build image (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
-    needs: [static-checks, unit, integration, extension]
-    # Publish only for release tags (vX.Y.Z) — never for every main commit or PRs: the tag's push, or
-    # the release workflow's dispatch on it (#2704).
-    if: >-
-      startsWith(github.ref, 'refs/tags/v')
-      && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_image))
-    timeout-minutes: 30
-
-    permissions:
-      contents: read
-      packages: write
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-latest
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-
-    env:
-      IMAGE_NAME: ghcr.io/${{ github.repository }}
-
-    steps:
-      - name: Prepare platform slug
-        run: |
-          platform=${{ matrix.platform }}
-          echo "PLATFORM_PAIR=${platform//\//-}" >> "$GITHUB_ENV"
-
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Compute image labels and version
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE_NAME }}
-          tags: |
-            type=semver,pattern={{version}}
-
-      - name: Build and push image by digest
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: runner
-          platforms: ${{ matrix.platform }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # `created` is the instant this build started, ISO-8601 UTC — the same value the OCI
-          # label carries, so the date shown in the UI (#507) and the one on the image agree.
-          build-args: |
-            STAMPORAMA_VERSION=${{ steps.meta.outputs.version }}
-            STAMPORAMA_BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
-          cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
-          cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
-          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
-
-      # Start what was just built, the way an installation does (#2761): 1.5.0 was published with
-      # an image that could not start, and the first thing to run it was the deploy. A failure here
-      # leaves this platform without a digest, so `Publish container image` never tags the release.
-      - name: Smoke-test the image
-        env:
-          IMAGE_REF: ${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
-        run: |
-          docker pull --quiet "$IMAGE_REF"
-          scripts/ci/smoke-image.sh "$IMAGE_REF"
-          # The background work in a container of its own, and the same with nowhere to write but the
-          # data directory and `.next/cache` (#3459).
-          SMOKE_WORKER=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
-          SMOKE_WORKER=1 SMOKE_READ_ONLY=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
-          # An update (#3474): `latest` is still the release before this one.
-          docker pull --quiet "$IMAGE_NAME:latest"
-          SMOKE_PREVIOUS="$IMAGE_NAME:latest" scripts/ci/smoke-image.sh "$IMAGE_REF"
-
-      - name: Export digest
-        run: |
-          mkdir -p "${{ runner.temp }}/digests"
-          digest="${{ steps.build.outputs.digest }}"
-          touch "${{ runner.temp }}/digests/${digest#sha256:}"
-
-      - name: Upload digest
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: digests-${{ env.PLATFORM_PAIR }}
-          path: ${{ runner.temp }}/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
-  # Merge the per-architecture digests into a single multi-arch manifest and tag it.
-  publish-image:
-    name: Publish container image
-    runs-on: ubuntu-latest
-    needs: [build-image]
-    if: >-
-      startsWith(github.ref, 'refs/tags/v')
-      && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_image))
-    timeout-minutes: 15
-
-    permissions:
-      contents: read
-      packages: write
-
-    env:
-      IMAGE_NAME: ghcr.io/${{ github.repository }}
-
-    steps:
-      - name: Download digests
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: ${{ runner.temp }}/digests
-          pattern: digests-*
-          merge-multiple: true
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Compute image tags and labels
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE_NAME }}
-          flavor: latest=true
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
-
-      - name: Create multi-arch manifest and push
-        working-directory: ${{ runner.temp }}/digests
-        run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.IMAGE_NAME }}@sha256:%s ' *)
-
-      - name: Inspect published image
-        run: |
-          docker buildx imagetools inspect "${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}"
