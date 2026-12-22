@@ -5,7 +5,7 @@ import { BATCH_POLL_INTERVAL_MS, pollAiBatches } from "./batches";
 import { CATALOGUE_BATCH_HANDLER } from "./catalogue-fill";
 import { TILE_BATCH_HANDLER, advanceBatchReads } from "./batch-reads";
 import { clearReadProgress, setReadProgress } from "./progress";
-import { ASKED_PRIORITY, setAiSuggestionKick } from "./queue";
+import { AI_SUGGESTION_WORKER, ASKED_PRIORITY } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
 import { applySuggestion } from "./apply-suggestion";
 import { ESCALATION_MODEL } from "./models";
@@ -331,7 +331,7 @@ export async function requeueStalledSuggestions(only?: { tileId: string }): Prom
  * so a card of forty being read never keeps a press of *Suggest* waiting for a slot.
  */
 export const aiSuggestionWorker = queueWorker<ClaimedRow>({
-  id: "ai-suggestion-worker",
+  id: AI_SUGGESTION_WORKER,
   tag: "ai-suggestions",
   pollEveryMs: POLL_INTERVAL_MS,
   concurrency: CONCURRENCY + ASKED_SLOTS,
@@ -353,9 +353,6 @@ export const aiSuggestionWorker = queueWorker<ClaimedRow>({
   },
   queueDepth: () => prisma.scanTileSuggestion.count({ where: { status: "queued" } }),
   onPoll: poll,
-  // A tile queued by a cut or a press of *Suggest* starts now; before the worker starts, and in
-  // tests, the kick does nothing.
-  onStart: (worker) => setAiSuggestionKick(() => worker.kick()),
 });
 
 /** What the poll does besides draining: paused tiles, and batches nobody waits for. */

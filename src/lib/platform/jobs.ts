@@ -6,9 +6,9 @@
 // - a **periodic job** (`periodicJob`): once a while after boot, then on its own interval. A pass
 //   never overlaps itself: a tick that finds the previous pass still running does nothing;
 // - a **queue worker** (`queueWorker`): drains a database-queued job table (ADR-0018). At start it
-//   requeues what a previous process left mid-run, then polls; `kick` drains at once, so work
-//   queued by a request starts now rather than on the next poll. It runs up to `concurrency` jobs
-//   at a time, one by default;
+//   requeues what a previous process left mid-run, then polls; `kick` has it drained at once,
+//   here or in the process that does the work, so work queued by a request starts now rather than on
+//   the next poll. It runs up to `concurrency` jobs at a time, one by default;
 // - a **boot job** (`bootJob`): once, when the work starts — a backfill a SQL migration cannot
 //   write. The jobs after it wait for it, or it is left running beside them.
 //
@@ -27,8 +27,13 @@
 // writes `background_job_run`; with none set (the unit suite) nothing is recorded.
 //
 // **One setting turns background work off in a process**: with `STAMPORAMA_BACKGROUND_JOBS=off` it
-// never asks for the lease and every `kick` is a no-op, so a process that only serves requests leaves
-// the queues to the process that works them. Unset, or `on`, it does the work when it holds the lease.
+// never asks for the lease, so a process that only serves requests leaves the queues to the process
+// that works them. Unset, or `on`, it does the work when it holds the lease.
+//
+// **A process that does not do the work wakes the one that does** (#3454; ADR-0094 decision 7): its
+// `kick` sends the queue's id, and the holder of the lease listens (`wakeups.ts`). The holder's own
+// `kick` sends nothing, so one process alone never sends any. A wake that is lost costs the wait for the
+// poll.
 //
 // **The process stops them cleanly** (#3447; ADR-0094 decision 4): `stopBackgroundJobs` clears every
 // timer, claims nothing more, gives what is in hand a limited time, puts a queue job that did not
@@ -66,9 +71,12 @@ export interface QueueWorker<T = unknown> extends JobBase {
   readonly kind: "queue";
   readonly pollEveryMs: number;
   readonly concurrency: number;
-  /** Drain now rather than on the next poll. Fire-and-forget; does nothing in a process that does not
-   * do the background work, nor before the worker has started, which drains the queue itself. */
+  /** Have the queue drained now rather than on the next poll, by whichever process does the work.
+   * Fire-and-forget. */
   kick(): void;
+  /** Drain it here, if this process does the work. Does nothing before the worker has started, which
+   * drains the queue itself. */
+  drain(): void;
   /** Put one claimed job back in its queue: what a stop does with a job that did not finish (#3447). */
   giveBack(job: T): Promise<void>;
   /** How many jobs wait in its queue now (#3315), or null when the worker cannot say. */
@@ -138,6 +146,19 @@ function backgroundJobsEnabled(): boolean {
   return backgroundJobsSetting().enabled;
 }
 
+// ── Waking the process that does the work (#3454) ──
+
+/** How processes that share the queues reach each other. Any of it may fail, and a wake may be lost. */
+export interface Wakeups {
+  /** Say that a queue has work, to whoever listens. */
+  send(queue: string): Promise<void>;
+  /**
+   * Hear of it until the answer is called: `woken` gets the queue's id, or null when wakes may have
+   * been missed and every queue is worth a look.
+   */
+  listen(woken: (queue: string | null) => void): () => void;
+}
+
 // ── State ──
 
 /** Something in hand that a stop waits for: a run of a job, or a claim on its way to being one. */
@@ -162,6 +183,10 @@ const globalForJobs = globalThis as unknown as {
   backgroundJobsInHand?: Set<InHand>;
   backgroundJobsStopping?: boolean;
   backgroundJobsLease?: LeaseKeeper;
+  backgroundJobsQueues?: Map<string, QueueWorker>;
+  backgroundJobsWakeups?: Wakeups;
+  /** Set while this process listens for others' wakes. */
+  backgroundJobsStopListening?: () => void;
 };
 
 function stopping(): boolean {
@@ -335,8 +360,6 @@ export function queueWorker<T>(spec: {
   queueDepth?: () => Promise<number>;
   /** Called on every poll before the queue is drained (not on a kick): work the poll also owns. */
   onPoll?: () => Promise<void>;
-  /** Called once at start, after the requeue and before the first poll. */
-  onStart?: (worker: QueueWorker) => void;
 }): QueueWorker<T> {
   const concurrency = spec.concurrency ?? 1;
 
@@ -393,8 +416,11 @@ export function queueWorker<T>(spec: {
     pollEveryMs: spec.pollEveryMs,
     concurrency,
     kick() {
-      if (backgroundJobsEnabled() && working()) void drain();
+      // While it stops, the holder leaves the queue to the next one, which drains it as it starts.
+      if (backgroundJobsEnabled() && holdsLease()) void drain();
+      else wakeHolder(spec.id);
     },
+    drain: () => void drain(),
     giveBack: (job) => spec.giveBack(job),
     async queueDepth() {
       return spec.queueDepth ? spec.queueDepth() : null;
@@ -406,12 +432,26 @@ export function queueWorker<T>(spec: {
       await runGuarded(spec.tag, "requeue at start failed", spec.requeueStalled);
       if (!working()) return;
       state.requeued = true;
-      spec.onStart?.(worker);
       state.timers.push(unref(setInterval(() => void poll(), spec.pollEveryMs)));
       void poll();
     },
   };
   return worker;
+}
+
+/**
+ * Kick a queue by its worker's id, for what queues the work and may not import the module that does
+ * it. Does nothing in a process that was never handed its list of jobs: a script, or a test.
+ */
+export function kickQueue(id: string): void {
+  globalForJobs.backgroundJobsQueues?.get(id)?.kick();
+}
+
+/** Tell the process that does the work that a queue has some. Fire-and-forget. */
+function wakeHolder(id: string): void {
+  globalForJobs.backgroundJobsWakeups?.send(id).catch((err) => {
+    console.warn(`[jobs] waking the process that works ${id} failed; its poll finds the work`, err);
+  });
 }
 
 // ── Boot jobs ──
@@ -450,6 +490,22 @@ async function startInOrder(jobs: readonly BackgroundJob[]): Promise<void> {
   }
 }
 
+/** Listen for work other processes queue, for as long as this one does it. */
+function startListening(): void {
+  stopListening();
+  globalForJobs.backgroundJobsStopListening = globalForJobs.backgroundJobsWakeups?.listen((id) => {
+    const queues = globalForJobs.backgroundJobsQueues;
+    // `drain` and not `kick`: a wake is never passed on, or one that came late would go round for ever.
+    if (id === null) for (const worker of queues?.values() ?? []) worker.drain();
+    else queues?.get(id)?.drain();
+  });
+}
+
+function stopListening(): void {
+  globalForJobs.backgroundJobsStopListening?.();
+  globalForJobs.backgroundJobsStopListening = undefined;
+}
+
 /** Clear the jobs' timers, so that they can be started afresh. What is in hand carries on. */
 function pause(jobs: readonly BackgroundJob[]): void {
   for (const { id } of jobs) {
@@ -477,20 +533,25 @@ async function nothingInHand(): Promise<void> {
 /**
  * Start this process's background work. The jobs that belong to every process start at once. The rest
  * start when `lease` is gained, again each time it is, and are paused while it is lost; the call does
- * not wait for that, so a process serves requests before it works, and without ever working. With no
- * `lease` this process works alone, and the call waits for the list to be started.
+ * not wait for that, so a process serves requests before it works, and without ever working. While it
+ * holds the lease it listens to `lease.wakeups`, and while it does not, work it queues is sent there. With
+ * no `lease` this process works alone, and the call waits for the list to be started.
  *
  * With background work off only the jobs of every process start, and it says so.
  */
 export async function startBackgroundJobs(
   jobs: readonly BackgroundJob[],
-  lease?: { store: LeaseStore; times?: LeaseTimes }
+  lease?: { store: LeaseStore; times?: LeaseTimes; wakeups?: Wakeups }
 ): Promise<void> {
   const ids = new Set<string>();
   for (const job of jobs) {
     if (ids.has(job.id)) throw new Error(`Two background jobs share the id "${job.id}".`);
     ids.add(job.id);
   }
+  globalForJobs.backgroundJobsQueues = new Map(
+    jobs.flatMap((job) => (job.kind === "queue" ? [[job.id, job] as const] : []))
+  );
+  globalForJobs.backgroundJobsWakeups = lease?.wakeups;
   const ofEveryProcess = (job: BackgroundJob) => job.kind === "periodic" && job.everyProcess;
   for (const job of jobs.filter(ofEveryProcess)) await job.start();
   const leased = jobs.filter((job) => !ofEveryProcess(job));
@@ -508,11 +569,14 @@ export async function startBackgroundJobs(
   if (globalForJobs.backgroundJobsLease) return;
   let starting: Promise<void> = Promise.resolve();
   globalForJobs.backgroundJobsLease = keepLease({
-    ...lease,
+    store: lease.store,
+    times: lease.times,
     gained() {
       starting = startInOrder(leased);
+      startListening();
     },
     async lost() {
+      stopListening();
       pause(leased);
       // The start may be waiting for a boot job or a requeue; it starts nothing more once it sees
       // the loss.
@@ -552,6 +616,7 @@ async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
  */
 export async function stopBackgroundJobs(limitMs: number): Promise<{ finished: number; givenBack: number }> {
   globalForJobs.backgroundJobsStopping = true;
+  stopListening();
   for (const state of globalForJobs.backgroundJobs?.values() ?? []) {
     for (const timer of state.timers) clearTimeout(timer);
     state.timers = [];
@@ -598,8 +663,11 @@ export function stopBackgroundJobsForTests(): void {
   for (const state of globalForJobs.backgroundJobs?.values() ?? []) {
     for (const timer of state.timers) clearTimeout(timer);
   }
+  stopListening();
   void globalForJobs.backgroundJobsLease?.stop();
   globalForJobs.backgroundJobsLease = undefined;
+  globalForJobs.backgroundJobsQueues = undefined;
+  globalForJobs.backgroundJobsWakeups = undefined;
   globalForJobs.backgroundJobs = new Map();
   globalForJobs.backgroundJobsInHand = new Set();
   globalForJobs.backgroundJobsStopping = false;

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "../db";
+import { kickQueue } from "../platform/jobs";
 import {
   conditionFlags,
   conditionWorkNeeded,
@@ -15,7 +16,8 @@ import {
 // what queues a card's tiles — and the worker, which does need them, must not be pulled into that
 // module's graph.
 
-const globalForQueue = globalThis as unknown as { aiSuggestionKick?: () => void };
+/** The worker's id in the job registry; the worker itself is out of this module's reach. */
+export const AI_SUGGESTION_WORKER = "ai-suggestion-worker";
 
 /** A tile the collector asked about goes ahead of the card's queue — and the worker keeps a slot for
  *  it, so it never waits behind a card being read (#3191). */
@@ -23,14 +25,9 @@ export const ASKED_PRIORITY = 10;
 /** A card the collector asked for goes ahead of the cards read after their cut, behind a tile. */
 export const CARD_PRIORITY = 5;
 
-/** Let the worker know there is work, so a tile starts now rather than on the next poll. Set by
- *  the worker when it starts; before that, and in tests, it does nothing. */
-export function setAiSuggestionKick(kick: (() => void) | undefined): void {
-  globalForQueue.aiSuggestionKick = kick;
-}
-
+/** Let the worker know there is work, so a tile starts now rather than on the next poll. */
 export function kickAiSuggestions(): void {
-  globalForQueue.aiSuggestionKick?.();
+  kickQueue(AI_SUGGESTION_WORKER);
 }
 
 /**
@@ -82,14 +79,10 @@ export async function requeuePausedSuggestions(collectionId: string): Promise<nu
 // mark change on a tile whose sides are read costs nothing and queues nothing — unless the new mark
 // contradicts a side outright and Sonnet has not looked at that side yet.
 
-const globalForConditionQueue = globalThis as unknown as { aiConditionKick?: () => void };
-
-export function setAiConditionKick(kick: (() => void) | undefined): void {
-  globalForConditionQueue.aiConditionKick = kick;
-}
+export const AI_CONDITION_WORKER = "ai-condition-worker";
 
 export function kickAiConditionReads(): void {
-  globalForConditionQueue.aiConditionKick?.();
+  kickQueue(AI_CONDITION_WORKER);
 }
 
 /** The tile states a mark is still being checked in: waiting, or set aside to come back to. */

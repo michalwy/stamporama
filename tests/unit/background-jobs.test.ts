@@ -4,6 +4,7 @@ import {
   BACKGROUND_JOBS_ENV,
   backgroundJobsSetting,
   bootJob,
+  kickQueue,
   periodicJob,
   queueWorker,
   setJobRunRecorder,
@@ -11,6 +12,7 @@ import {
   stopBackgroundJobs,
   stopBackgroundJobsForTests,
   type JobRunRecord,
+  type Wakeups,
 } from "../../src/lib/platform/jobs";
 import { clipJobError, formatJobDuration, JOB_ERROR_MAX } from "../../src/lib/platform/job-timing-rules";
 import { LEASE_TIMES } from "../../src/lib/platform/lease-keeper";
@@ -147,6 +149,7 @@ describe("queueWorker", () => {
       },
       giveBack: async () => {},
       claim: async (running) => {
+        if (claims.length === 0) order.push("first claim");
         claims.push(running);
         return jobs.shift() ?? null;
       },
@@ -158,7 +161,6 @@ describe("queueWorker", () => {
         inFlight.delete(job);
         done.push(job);
       },
-      onStart: () => order.push("onStart"),
     });
     return { worker, done, inFlight, claims, order, peak: () => peak };
   }
@@ -167,7 +169,8 @@ describe("queueWorker", () => {
     mock.timers.enable({ apis: ["setInterval"] });
     const q = fakeQueue(["a", "b", "c"]);
     await q.worker.start();
-    assert.deepEqual(q.order, ["requeue", "onStart"]);
+    await settle();
+    assert.deepEqual(q.order, ["requeue", "first claim"]);
     for (const job of ["a", "b", "c"]) {
       await settle();
       assert.deepEqual([...q.inFlight.keys()], [job]);
@@ -689,6 +692,119 @@ describe("background work under a lease (#3450)", () => {
     assert.ok(!did.includes("requeue"));
     await pass(LEASE_TIMES.renewEveryMs + 1_000);
     assert.ok(did.includes("requeue"));
+  });
+
+  /** Processes that reach each other, and what was sent. Each listens under its own name. */
+  function fakeWakeups() {
+    const sent: string[] = [];
+    const listening = new Map<string, (queue: string | null) => void>();
+    const of = (name: string): Wakeups => ({
+      send: async (queue) => void sent.push(`${name} ${queue}`),
+      listen(woken) {
+        assert.ok(!listening.has(name), "one ear per process");
+        listening.set(name, woken);
+        return () => void listening.delete(name);
+      },
+    });
+    return { of, sent, listening };
+  }
+
+  it("wakes the process that does the work, from one that waits and from one with it off (#3454)", async () => {
+    for (const setting of ["on", "off"]) {
+      stopBackgroundJobsForTests();
+      process.env[BACKGROUND_JOBS_ENV] = setting;
+      const table = new FakeLeaseTable();
+      await table.store("other").take();
+      const { of, sent, listening } = fakeWakeups();
+      const { jobs, kick, queue } = jobsOf(["a"]);
+      await startBackgroundJobs(jobs, { store: table.store("me"), wakeups: of("me") });
+      await settle();
+      kick();
+      kickQueue("l-queue");
+      kickQueue("no such queue");
+      await settle();
+      assert.deepEqual(sent, ["me l-queue", "me l-queue"], setting);
+      assert.deepEqual(queue, ["a"]);
+      assert.equal(listening.size, 0);
+    }
+  });
+
+  it("drains the queue it is woken for well before the poll, and sends nothing itself (#3454)", async () => {
+    const table = new FakeLeaseTable();
+    const { of, sent, listening } = fakeWakeups();
+    const { jobs, did, queue, kick } = jobsOf();
+    await startBackgroundJobs(jobs, { store: table.store("me"), wakeups: of("me") });
+    await settle();
+    did.length = 0;
+    queue.push("a");
+    listening.get("me")!("another queue");
+    await settle();
+    assert.deepEqual(did, []);
+    listening.get("me")!("l-queue");
+    await settle();
+    assert.deepEqual(did, ["run a"]);
+    kick();
+    await settle();
+    assert.deepEqual(sent, []);
+  });
+
+  it("looks at every queue when wakes may have been missed (#3454)", async () => {
+    const table = new FakeLeaseTable();
+    const { of, listening } = fakeWakeups();
+    const { jobs, did, queue } = jobsOf();
+    await startBackgroundJobs(jobs, { store: table.store("me"), wakeups: of("me") });
+    await settle();
+    did.length = 0;
+    queue.push("a");
+    listening.get("me")!(null);
+    await settle();
+    assert.deepEqual(did, ["run a"]);
+  });
+
+  it("listens only while it holds the lease, and never passes a wake on (#3454)", async () => {
+    const table = new FakeLeaseTable();
+    const { of, sent, listening } = fakeWakeups();
+    const { jobs, did, queue } = jobsOf();
+    await startBackgroundJobs(jobs, { store: table.store("me"), wakeups: of("me") });
+    await pass(5_000);
+    const woken = listening.get("me")!;
+    // It stood still, and does not know yet that its time is up.
+    const later = Date.now() + lastsMs;
+    const clock = mock.method(Date, "now", () => later);
+    did.length = 0;
+    queue.push("a");
+    woken("l-queue");
+    await settle();
+    assert.deepEqual([did, sent], [[], []]);
+    clock.mock.restore();
+    queue.length = 0;
+    takenBy(table, "other");
+    await pass(LEASE_TIMES.renewEveryMs);
+    assert.equal(listening.size, 0);
+    await pass(lastsMs + askEveryMs);
+    assert.equal(listening.size, 1, "and again once it is regained");
+    const stopped = stopBackgroundJobs(0);
+    assert.equal(listening.size, 0);
+    await pass(5_000);
+    await stopped;
+  });
+
+  it("carries on when a wake cannot be sent (#3454)", async () => {
+    const table = new FakeLeaseTable();
+    await table.store("other").take();
+    const warn = mock.method(console, "warn", () => {});
+    const { jobs, kick } = jobsOf(["a"]);
+    const wakeups: Wakeups = {
+      send: async () => {
+        throw new Error("no database");
+      },
+      listen: () => () => {},
+    };
+    await startBackgroundJobs(jobs, { store: table.store("me"), wakeups });
+    await settle();
+    kick();
+    await settle();
+    assert.match(String(warn.mock.calls[0]?.arguments[0]), /waking the process that works l-queue failed/);
   });
 
   it("gives the lease back when it stops, after what was in hand and not before", async () => {

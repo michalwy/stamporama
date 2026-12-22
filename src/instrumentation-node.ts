@@ -15,7 +15,9 @@
 // ADR-0094 decision 6), and starts when this process gains it. One process alone gets it as it
 // starts; after a kill it waits for its predecessor's to end, 30 seconds at most, and serves requests
 // meanwhile. `STAMPORAMA_BACKGROUND_JOBS=off` never asks for it. Two jobs are about the process and not
-// the installation, and run in every one: they say `everyProcess`.
+// the installation, and run in every one: they say `everyProcess`. Work queued in a process that does
+// not hold the lease wakes the one that does with a database notification (#3454,
+// `platform/wakeups.ts`).
 //
 // The jobs start in list order. The periodic jobs' first runs are offset from each other so a start
 // does not run them all at once.
@@ -30,6 +32,7 @@ import {
   type BackgroundJob,
 } from "@/lib/platform/jobs";
 import { BACKGROUND_WORK_LEASE, leaseStore } from "@/lib/platform/leases";
+import { databaseWakeups } from "@/lib/platform/wakeups";
 import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
 import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "@/lib/platform/shutdown";
 import { takeEventLoopReading } from "@/lib/platform/event-loop";
@@ -470,5 +473,8 @@ export async function start(): Promise<void> {
   if (process.env.NODE_ENV === "production") {
     stopBeforeExit("SIGTERM", () => stopBackgroundJobs(STOP_JOBS_WITHIN_MS));
   }
-  await startBackgroundJobs(BACKGROUND_JOBS, { store: leaseStore(BACKGROUND_WORK_LEASE) });
+  await startBackgroundJobs(BACKGROUND_JOBS, {
+    store: leaseStore(BACKGROUND_WORK_LEASE),
+    wakeups: databaseWakeups(),
+  });
 }

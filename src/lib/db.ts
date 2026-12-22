@@ -2,7 +2,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
 import { trimWriteArgs, WRITING_OPERATIONS } from "./prisma-text-trim";
 
-const connectionString =
+/** Where the database is. For the one connection that is not Prisma's (`platform/wakeups.ts`). */
+export const databaseUrl =
   process.env.DATABASE_URL ??
   "postgresql://stamporama:stamporama@localhost:5432/stamporama";
 
@@ -20,7 +21,7 @@ const connectionString =
 // `Integration tests` job from **10 min 03 s to 3 min 31 s**. The eight files that were already
 // fast were exactly the eight that either never opened the database or happened to call
 // `prisma.$disconnect()` in an `after` hook.
-const adapter = new PrismaPg({ connectionString, allowExitOnIdle: true });
+const adapter = new PrismaPg({ connectionString: databaseUrl, allowExitOnIdle: true });
 
 /**
  * Every write, with the whitespace around the text it carries removed (#1357).
