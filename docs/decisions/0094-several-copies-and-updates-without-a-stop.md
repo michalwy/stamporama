@@ -13,6 +13,10 @@ nothing built now may block running on several servers later, and that every cha
 installation that changes nothing. The mechanism was chosen in #3442 without the owner. Amends
 ADR-0018 (decisions 2, 3 and 6, and its consequence on replicas) and ADR-0011 (decisions 8 and 9).
 
+Amended by [ADR-0097](0097-several-workers-share-the-background-work.md) (#3531): several workers are to
+share the work, each job under a claim of its own, instead of one process at a time (decisions 4, 6 and 7).
+The issues of the milestone *Several workers at once* do it; until then decision 6 is how it works.
+
 ## Context
 
 An installation runs one process, which serves requests and does the background work. Updating it
