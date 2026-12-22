@@ -52,7 +52,7 @@ export function useEditPickedStamp({
     setError(undefined);
     startOpening(async () => {
       const { getStampEditContextAction } = await import("@/app/actions/stamps");
-      const data = await getStampEditContextAction(stampId);
+      const data = await getStampEditContextAction(collectionId, stampId);
       setContext({ stampId, data });
     });
   }
@@ -112,7 +112,7 @@ export function useEditPickedStamp({
                 }
                 // A cancelled question (#1573) answers `idle`: nothing saved, the editor stays open.
                 if (r.status !== "success") return;
-                const fresh = await getStampEditContextAction(id);
+                const fresh = await getStampEditContextAction(collectionId, id);
                 setContext(null);
                 onSaved({ chips: fresh.chips, name: fresh.stamp.name });
                 void invalidateStampsAndIssues(collectionId);

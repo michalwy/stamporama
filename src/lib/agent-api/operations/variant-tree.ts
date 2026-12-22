@@ -276,7 +276,7 @@ export async function deleteStampVariantFromParams(
   // `reparent` rather than `cascade`: with no variants under it the two delete the same one stamp,
   // and should a variant be added between the check above and this write, `reparent` moves it up
   // instead of deleting it.
-  await deleteStamp(context.ownerId, stamp.id, "reparent");
+  await deleteStamp(context.ownerId, context.collectionId, stamp.id, "reparent");
   return {
     deleted: {
       ...named,
@@ -342,7 +342,7 @@ export async function deleteStampFromParams(
   ]);
   // `reparent`, as for a variant: with no variants under it, it deletes this one stamp, and a
   // variant added between the check above and this write is brought up rather than taken.
-  await deleteStamp(context.ownerId, stamp.id, "reparent");
+  await deleteStamp(context.ownerId, context.collectionId, stamp.id, "reparent");
   return {
     deleted: { ...named, issueIds: stamp.issueMemberships.map((row) => row.issueId) },
     checklistsLeft: places.map((place) => ({
@@ -421,7 +421,7 @@ export async function deleteImportedStamps(context: OperationContext, stampIds: 
     return level;
   };
   const deepestFirst = [...stamps].sort((a, b) => depth(b.id) - depth(a.id));
-  for (const stamp of deepestFirst) await deleteStamp(context.ownerId, stamp.id, "reparent");
+  for (const stamp of deepestFirst) await deleteStamp(context.ownerId, context.collectionId, stamp.id, "reparent");
 }
 
 /** This module's operations, in the order the registry lists them (#3304). */

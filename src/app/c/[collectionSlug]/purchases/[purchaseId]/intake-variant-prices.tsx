@@ -145,7 +145,7 @@ export const IntakeVariantPricesSection = forwardRef<
     queryKey: ["intakeVariantPrices", stampId] as const,
     queryFn: async () => {
       const { getVariantPriceGridAction } = await import("@/app/actions/variant-prices");
-      const r = await getVariantPriceGridAction(scope);
+      const r = await getVariantPriceGridAction(collectionId, scope);
       if (r.status === "error") throw new Error(r.message);
       return r.grid;
     },
@@ -154,6 +154,7 @@ export const IntakeVariantPricesSection = forwardRef<
   });
   // Written from the full grid: what this section holds is stale once it closes having saved.
   const fullGrid = useVariantPriceGrid({
+    collectionId,
     onSaved: () => {
       void refetch();
       onWritten?.();
@@ -266,7 +267,7 @@ export const IntakeVariantPricesSection = forwardRef<
     if (normalized !== typed) setIn(setValues, key, normalized);
     if (normalized === (saved.get(key) ?? "")) return true;
     setIn(setErrors, key, undefined);
-    const r = await writeCell(id, editionId, a, normalized);
+    const r = await writeCell(collectionId, id, editionId, a, normalized);
     if (r !== null) {
       setIn(setErrors, key, r);
       // Still owed: the next flush, or the way out, tries it again.
@@ -295,10 +296,10 @@ export const IntakeVariantPricesSection = forwardRef<
       const ed = editionRef.current;
       if (!ed) return;
       for (const { stampId: id, axes: a, raw } of pending.values()) {
-        void writeCell(id, ed, a, settleCellInput(raw));
+        void writeCell(collectionId, id, ed, a, settleCellInput(raw));
       }
     };
-  }, []);
+  }, [collectionId]);
 
   /** Enter: write the field, then submit the step as Enter in any of its fields would — unless its
    *  submit is disabled, which is when implicit submission would not happen either. */
@@ -607,13 +608,14 @@ function UmbrellaCell({ own, rolled }: { own: string; rolled: string | null }) {
 
 /** One cell's write; the refusal's message, or null once it is in. */
 async function writeCell(
+  collectionId: string,
   stampId: string,
   catalogEditionId: string,
   a: Axes,
   normalized: string
 ): Promise<string | null> {
   const { setVariantCatalogPriceAction } = await import("@/app/actions/variant-prices");
-  const r = await setVariantCatalogPriceAction({
+  const r = await setVariantCatalogPriceAction(collectionId, {
     stampId,
     catalogEditionId,
     conditionId: a.conditionId,

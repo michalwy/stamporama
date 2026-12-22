@@ -131,7 +131,7 @@ describe("the collecting goal writes of the agent API (#3177)", () => {
     // Stamp 1 held mint, worth 2,000 PLN, no certificate; stamp 2 held used; stamp 3 missing.
     await createItem(userId, collectionId, { stampId: stamps[0], conditionId: mnh, inCollection: true, deliveryState: "delivered" });
     await createItem(userId, collectionId, { stampId: stamps[1], conditionId: used, inCollection: true, deliveryState: "delivered" });
-    await quickSetCatalogPrices(userId, stamps[0], mnh, null, [{ catalogNameId, amount: 2000 }]);
+    await quickSetCatalogPrices(userId, collectionId, stamps[0], mnh, null, [{ catalogNameId, amount: 2000 }]);
 
     // The other collection: an area of the same name and a goal of its own.
     const otherArea = (await prisma.collectionArea.create({ data: { collectionId: otherId, name: "Poland" } })).id;

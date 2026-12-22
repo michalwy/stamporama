@@ -419,7 +419,7 @@ describe("price observations (#1633)", () => {
   it("goes with its stamp", async () => {
     const doomed = await prisma.stamp.create({ data: { collectionId, name: "Doomed" } });
     await createPriceObservation(userId, doomed.id, raw());
-    await deleteStamp(userId, doomed.id);
+    await deleteStamp(userId, collectionId, doomed.id);
     assert.equal(await prisma.priceObservation.count({ where: { stampId: doomed.id } }), 0);
   });
 });

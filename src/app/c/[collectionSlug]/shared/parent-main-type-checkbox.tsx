@@ -14,10 +14,12 @@ import { Tooltip } from "./tooltip";
 // and a save made before then, or with the box hidden, sends nothing and leaves the option alone.
 
 export function ParentMainTypeCheckbox({
+  collectionId,
   parentStampId,
   newStampIsVariant,
   disabled,
 }: {
+  collectionId: string;
   parentStampId: string | null;
   /** Whether the stamp being added acts as a variant (its subtype, or the override). */
   newStampIsVariant: boolean;
@@ -33,7 +35,7 @@ export function ParentMainTypeCheckbox({
     if (!parentStampId) return;
     let cancelled = false;
     import("@/app/actions/stamps")
-      .then((m) => m.getStampMainTypeOptionAction(parentStampId))
+      .then((m) => m.getStampMainTypeOptionAction(collectionId, parentStampId))
       .then((option) => {
         if (!cancelled) setLoaded({ parentStampId, ...option });
       })
@@ -42,7 +44,7 @@ export function ParentMainTypeCheckbox({
     return () => {
       cancelled = true;
     };
-  }, [parentStampId]);
+  }, [collectionId, parentStampId]);
 
   // A different parent picked since the last read is not answered by it.
   const option = loaded && loaded.parentStampId === parentStampId ? loaded : null;

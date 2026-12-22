@@ -1257,7 +1257,7 @@ export async function writeStampCatalogNumbers(
   const stamp = await loadStamp(context, stampId);
   const { numbers, changed } = await stampCatalogNumberWrites(context, world, stamp, entries, parameter);
   if (!changed) return "unchanged";
-  await updateStampWithCatalog(context.ownerId, stamp.id, {
+  await updateStampWithCatalog(context.ownerId, context.collectionId, stamp.id, {
     name: stamp.name,
     issuedYear: stamp.issuedYear,
     issuedMonth: stamp.issuedMonth,
@@ -1296,7 +1296,7 @@ export async function restoreStampCatalogNumbers(
     if (groups.length > 0) throw duplicateCatalogNumbers(groups);
   }
   if (!changed) return "unchanged";
-  await updateStampWithCatalog(context.ownerId, stamp.id, {
+  await updateStampWithCatalog(context.ownerId, context.collectionId, stamp.id, {
     name: stamp.name,
     issuedYear: stamp.issuedYear,
     issuedMonth: stamp.issuedMonth,
@@ -1318,7 +1318,7 @@ export async function writeStampNames(
   write: { readonly name?: string | null; readonly translations?: TranslationValueMap }
 ): Promise<void> {
   const stamp = await loadStamp(context, stampId);
-  await updateStampWithCatalog(context.ownerId, stamp.id, {
+  await updateStampWithCatalog(context.ownerId, context.collectionId, stamp.id, {
     name: write.name !== undefined ? write.name : stamp.name,
     issuedYear: stamp.issuedYear,
     issuedMonth: stamp.issuedMonth,
@@ -1438,7 +1438,7 @@ export async function updateStampFromParams(
   // the translations take only what is sent. A variant this edit turns into one of a variant
   // subtype can make its base stamp an umbrella, and the base stamp's own prices are kept, as
   // `add_stamp_variants` keeps them, and said so.
-  const { umbrellas } = await updateStampWithCatalog(context.ownerId, stamp.id, {
+  const { umbrellas } = await updateStampWithCatalog(context.ownerId, context.collectionId, stamp.id, {
     name: cleared.has("name") ? null : (name ?? stamp.name),
     issuedYear: restated("issued_year", stamp.issuedYear),
     issuedMonth: restated("issued_month", stamp.issuedMonth),
@@ -1635,7 +1635,7 @@ export async function updateStampNumbersFromParams(
         // every catalogue's number — as `update_stamp` does; the issue format only when it changes,
         // since an attribute absent is an attribute untouched.
         const numbers = numberWrites?.numbers ?? new Map(stamp.catalogNumbers.map((row) => [row.catalogVendorId, row.number]));
-        await updateStampWithCatalog(context.ownerId, stamp.id, {
+        await updateStampWithCatalog(context.ownerId, context.collectionId, stamp.id, {
           name: changesName ? nameSent : stamp.name,
           issuedYear: stamp.issuedYear,
           issuedMonth: stamp.issuedMonth,

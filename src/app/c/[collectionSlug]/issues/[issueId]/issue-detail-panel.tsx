@@ -199,6 +199,7 @@ export function IssueDetailPanel({
   // The Issues row's catalogue-number grid (#1346), over this issue. The tree, its chips and the
   // declared range come with the route, and the Issues list goes stale with them.
   const catalogNumbers = useCatalogNumberGrid({
+    collectionId,
     issueId: issue.id,
     onSaved: () => {
       router.refresh();

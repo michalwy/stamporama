@@ -1,6 +1,7 @@
 import "server-only";
 import { isValuationMethod, type ValuationMethod } from "./piece-valuation";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertCollectionReferences } from "./catalog/collection-references";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { recomputeSortKeysForAreas } from "./catalog-sort-key-recompute";
@@ -20,7 +21,7 @@ export const AREA_TRANSLATION_FIELDS = ["titleName"] as const;
  * resolve the bulk-lot builder's one selected area into the set its pool reads over (#759) — where
  * the *root* is kept as well, because the lot is named after it. */
 export async function areaSubtreeIds(collectionId: string, rootId: string): Promise<string[]> {
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true },
   });
@@ -44,7 +45,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -53,32 +54,37 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveAreaCollection(areaId: string): Promise<string> {
-  const area = await prisma.collectionArea.findUnique({
-    where: { id: areaId },
-    select: { collectionId: true },
+async function assertArea(collectionId: string, areaId: string): Promise<void> {
+  const area = await collectionDb(collectionId).collectionArea.findFirst({
+    where: { id: areaId, collectionId },
+    select: { id: true },
   });
   if (!area) throw new Error("Collection area not found.");
-  return area.collectionId;
 }
 
 async function assertEffectivePrimaryCatalog(
+  collectionId: string,
   primaryCatalogNameId: string | null | undefined,
   parentId: string | null | undefined
 ): Promise<void> {
   if (primaryCatalogNameId) return;
-  let currentId = parentId ?? null;
-  let depth = 0;
-  while (currentId && depth < 50) {
-    const ancestor = await prisma.collectionArea.findUnique({
-      where: { id: currentId },
-      select: { primaryCatalogNameId: true, parentId: true },
-    });
-    if (!ancestor) break;
-    if (ancestor.primaryCatalogNameId) return;
-    currentId = ancestor.parentId;
-    depth++;
-  }
+  const found = await collectionDb(collectionId).$transaction(async (tx) => {
+    let currentId = parentId ?? null;
+    let depth = 0;
+    while (currentId && depth < 50) {
+      const ancestor: { primaryCatalogNameId: string | null; parentId: string | null } | null =
+        await tx.collectionArea.findUnique({
+          where: { id: currentId },
+          select: { primaryCatalogNameId: true, parentId: true },
+        });
+      if (!ancestor) break;
+      if (ancestor.primaryCatalogNameId) return true;
+      currentId = ancestor.parentId;
+      depth++;
+    }
+    return false;
+  });
+  if (found) return;
   throw new Error(
     "A primary catalog is required. Set one on this area or on a parent area."
   );
@@ -128,13 +134,13 @@ function resolveOwnPrefix(
  * write path (the demo seeder, tests, any area created without touching the dialog) leading its
  * numbering correctly instead of silently losing its sort keys.
  */
-async function resolvePrimaryVendorId(data: {
-  primaryCatalogNameId?: string | null;
-  primaryCatalogVendorId?: string | null;
-}): Promise<string | null> {
+async function resolvePrimaryVendorId(
+  collectionId: string,
+  data: { primaryCatalogNameId?: string | null; primaryCatalogVendorId?: string | null }
+): Promise<string | null> {
   if (data.primaryCatalogVendorId !== undefined) return data.primaryCatalogVendorId;
   if (!data.primaryCatalogNameId) return null;
-  const name = await prisma.catalogName.findUnique({
+  const name = await collectionDb(collectionId).catalogName.findUnique({
     where: { id: data.primaryCatalogNameId },
     select: { vendorId: true },
   });
@@ -237,7 +243,7 @@ export async function getCollectionAreas(
 export async function readCollectionAreas(
   collectionId: string
 ): Promise<CollectionAreaData[]> {
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: {
@@ -377,7 +383,7 @@ export async function createCollectionArea(
 ): Promise<{ id: string }> {
   await assertCollectionOwner(ownerId, collectionId);
   if (data.parentId) {
-    const parent = await prisma.collectionArea.findUnique({
+    const parent = await collectionDb(collectionId).collectionArea.findUnique({
       where: { id: data.parentId },
       select: { collectionId: true },
     });
@@ -394,30 +400,34 @@ export async function createCollectionArea(
   // set one to pass down; assignable areas must have an effective primary as before (#69).
   const isAssignable = data.assignable ?? true;
   if (isAssignable) {
-    await assertEffectivePrimaryCatalog(data.primaryCatalogNameId, data.parentId);
+    await assertEffectivePrimaryCatalog(collectionId, data.primaryCatalogNameId, data.parentId);
   }
-  const created = await prisma.collectionArea.create({
-    data: {
-      collectionId,
-      name: data.name,
-      parentId: data.parentId ?? null,
-      description: data.description ?? null,
-      primaryCatalogNameId: data.primaryCatalogNameId ?? null,
-      primaryCatalogVendorId: await resolvePrimaryVendorId(data),
-      catalogPrefix: blankToNull(data.catalogPrefix),
-      catalogPrefixJoined: !!blankToNull(data.catalogPrefix) && (data.catalogPrefixJoined ?? false),
-      anchorMarkets: anchorMarketsData(data.anchorMarkets) ?? [],
-      titleName: data.titleName ?? null,
-      symbol: blankToNull(data.symbol),
-      coverSymbols: data.coverSymbols ?? null,
-      assignable: data.assignable ?? true,
-      // Append to the end of the sibling group (#78).
-      sortOrder: await nextSiblingSortOrder(collectionId, data.parentId ?? null),
-    },
-    select: { id: true },
+  const primaryCatalogVendorId = await resolvePrimaryVendorId(collectionId, data);
+  // Append to the end of the sibling group (#78).
+  const sortOrder = await nextSiblingSortOrder(collectionId, data.parentId ?? null);
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const created = await tx.collectionArea.create({
+      data: {
+        collectionId,
+        name: data.name,
+        parentId: data.parentId ?? null,
+        description: data.description ?? null,
+        primaryCatalogNameId: data.primaryCatalogNameId ?? null,
+        primaryCatalogVendorId,
+        catalogPrefix: blankToNull(data.catalogPrefix),
+        catalogPrefixJoined: !!blankToNull(data.catalogPrefix) && (data.catalogPrefixJoined ?? false),
+        anchorMarkets: anchorMarketsData(data.anchorMarkets) ?? [],
+        titleName: data.titleName ?? null,
+        symbol: blankToNull(data.symbol),
+        coverSymbols: data.coverSymbols ?? null,
+        assignable: data.assignable ?? true,
+        sortOrder,
+      },
+      select: { id: true },
+    });
+    await syncAreaTranslations(tx, created.id, data.translations);
+    return { id: created.id };
   });
-  await syncAreaTranslations(created.id, data.translations);
-  return { id: created.id };
 }
 
 /**
@@ -427,20 +437,21 @@ export async function createCollectionArea(
  * {@link syncEntityTranslations}; this supplies the area's own Prisma delegate.
  */
 async function syncAreaTranslations(
+  tx: DbTransaction,
   areaId: string,
   values: TranslationValueMap | undefined
 ): Promise<void> {
   await syncEntityTranslations(values, {
     upsert: async (language, fields) => {
       const titleName = fields.titleName ?? null;
-      await prisma.collectionAreaTranslation.upsert({
+      await tx.collectionAreaTranslation.upsert({
         where: { collectionAreaId_language: { collectionAreaId: areaId, language } },
         create: { collectionAreaId: areaId, language, titleName },
         update: { titleName },
       });
     },
     remove: async (language) => {
-      await prisma.collectionAreaTranslation.deleteMany({
+      await tx.collectionAreaTranslation.deleteMany({
         where: { collectionAreaId: areaId, language },
       });
     },
@@ -452,7 +463,7 @@ async function nextSiblingSortOrder(
   collectionId: string,
   parentId: string | null
 ): Promise<number> {
-  const last = await prisma.collectionArea.aggregate({
+  const last = await collectionDb(collectionId).collectionArea.aggregate({
     where: { collectionId, parentId },
     _max: { sortOrder: true },
   });
@@ -461,6 +472,7 @@ async function nextSiblingSortOrder(
 
 export async function updateCollectionArea(
   ownerId: string,
+  collectionId: string,
   areaId: string,
   data: {
     name: string;
@@ -491,10 +503,10 @@ export async function updateCollectionArea(
     assignable?: boolean;
   }
 ): Promise<void> {
-  const collectionId = await resolveAreaCollection(areaId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertArea(collectionId, areaId);
 
-  const existing = await prisma.collectionArea.findUniqueOrThrow({
+  const existing = await collectionDb(collectionId).collectionArea.findUniqueOrThrow({
     where: { id: areaId },
     select: {
       parentId: true,
@@ -518,7 +530,7 @@ export async function updateCollectionArea(
   }
 
   if (data.parentId) {
-    const parent = await prisma.collectionArea.findUnique({
+    const parent = await collectionDb(collectionId).collectionArea.findUnique({
       where: { id: data.parentId },
       select: { collectionId: true },
     });
@@ -532,7 +544,7 @@ export async function updateCollectionArea(
         throw new Error("Cannot set an area as its own ancestor.");
       }
       const current: { parentId: string | null } | null =
-        await prisma.collectionArea.findUnique({
+        await collectionDb(collectionId).collectionArea.findUnique({
           where: { id: currentId },
           select: { parentId: true },
         });
@@ -550,39 +562,39 @@ export async function updateCollectionArea(
   // areas must still have an effective primary (#69). Use the post-update assignable value.
   const effectiveAssignable = data.assignable ?? existing.assignable;
   if (effectiveAssignable) {
-    await assertEffectivePrimaryCatalog(data.primaryCatalogNameId, data.parentId);
+    await assertEffectivePrimaryCatalog(collectionId, data.primaryCatalogNameId, data.parentId);
   }
 
   // Moving to a different parent puts the area into a new sibling group, so append it to
   // the end there (#78). Staying under the same parent keeps its existing position.
   const nextParentId = data.parentId ?? null;
   const parentChanged = nextParentId !== existing.parentId;
-  const nextPrimaryVendorId = await resolvePrimaryVendorId(data);
+  const nextPrimaryVendorId = await resolvePrimaryVendorId(collectionId, data);
 
-  await prisma.collectionArea.update({
-    where: { id: areaId },
-    data: {
-      name: data.name,
-      parentId: nextParentId,
-      description: data.description ?? null,
-      primaryCatalogNameId: data.primaryCatalogNameId ?? null,
-      primaryCatalogVendorId: nextPrimaryVendorId,
-      catalogPrefix: blankToNull(data.catalogPrefix),
-      catalogPrefixJoined:
-        !!blankToNull(data.catalogPrefix) &&
-        (data.catalogPrefixJoined ?? existing.catalogPrefixJoined),
-      ...(data.anchorMarkets !== undefined ? { anchorMarkets: anchorMarketsData(data.anchorMarkets) } : {}),
-      titleName: data.titleName ?? null,
-      ...(data.symbol !== undefined ? { symbol: blankToNull(data.symbol) } : {}),
-      ...(data.coverSymbols !== undefined ? { coverSymbols: data.coverSymbols } : {}),
-      ...(data.assignable !== undefined ? { assignable: data.assignable } : {}),
-      ...(parentChanged
-        ? { sortOrder: await nextSiblingSortOrder(collectionId, nextParentId) }
-        : {}),
-    },
+  const sortOrder = parentChanged ? await nextSiblingSortOrder(collectionId, nextParentId) : undefined;
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.collectionArea.update({
+      where: { id: areaId },
+      data: {
+        name: data.name,
+        parentId: nextParentId,
+        description: data.description ?? null,
+        primaryCatalogNameId: data.primaryCatalogNameId ?? null,
+        primaryCatalogVendorId: nextPrimaryVendorId,
+        catalogPrefix: blankToNull(data.catalogPrefix),
+        catalogPrefixJoined:
+          !!blankToNull(data.catalogPrefix) &&
+          (data.catalogPrefixJoined ?? existing.catalogPrefixJoined),
+        ...(data.anchorMarkets !== undefined ? { anchorMarkets: anchorMarketsData(data.anchorMarkets) } : {}),
+        titleName: data.titleName ?? null,
+        ...(data.symbol !== undefined ? { symbol: blankToNull(data.symbol) } : {}),
+        ...(data.coverSymbols !== undefined ? { coverSymbols: data.coverSymbols } : {}),
+        ...(data.assignable !== undefined ? { assignable: data.assignable } : {}),
+        sortOrder,
+      },
+    });
+    await syncAreaTranslations(tx, areaId, data.translations);
   });
-
-  await syncAreaTranslations(areaId, data.translations);
 
   // Changing the area's own leading **vendor**, or its parent, shifts the effective leading vendor
   // — and thus the catalog sort key (#181) — for this area and every descendant that inherits it.
@@ -606,22 +618,24 @@ export async function updateCollectionArea(
  */
 export async function setAreaStillValidForPostage(
   ownerId: string,
+  collectionId: string,
   areaId: string,
   value: boolean | null
 ): Promise<void> {
-  const collectionId = await resolveAreaCollection(areaId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.collectionArea.update({ where: { id: areaId }, data: { stillValidForPostage: value } });
+  await assertArea(collectionId, areaId);
+  await collectionDb(collectionId).collectionArea.update({ where: { id: areaId }, data: { stillValidForPostage: value } });
 }
 
 export async function deleteCollectionArea(
   ownerId: string,
+  collectionId: string,
   areaId: string
 ): Promise<void> {
-  const collectionId = await resolveAreaCollection(areaId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertArea(collectionId, areaId);
 
-  const counts = await prisma.collectionArea.findUniqueOrThrow({
+  const counts = await collectionDb(collectionId).collectionArea.findUniqueOrThrow({
     where: { id: areaId },
     select: { _count: { select: { children: true, stampAreaLinks: true } } },
   });
@@ -639,7 +653,7 @@ export async function deleteCollectionArea(
   // An area an album is on (#3261). The delete used to cascade to the album and, with it, the
   // record of its printed cards; it is refused instead, with the albums named. The foreign key
   // refuses it too (`NO ACTION`) — this is the sentence the collector can act on.
-  const albums = await prisma.album.findMany({
+  const albums = await collectionDb(collectionId).album.findMany({
     where: { collectionAreaId: areaId },
     orderBy: { name: "asc" },
     select: { name: true },
@@ -655,7 +669,7 @@ export async function deleteCollectionArea(
 
   // An area an album's chapter is of (#3262). The cascade would take the chapter's area with it and
   // leave the chapter covering nothing — its entries falling out of every chapter without a word.
-  const chapterAlbums = await prisma.album.findMany({
+  const chapterAlbums = await collectionDb(collectionId).album.findMany({
     where: { chapters: { some: { areas: { some: { collectionAreaId: areaId } } } } },
     orderBy: { name: "asc" },
     select: { name: true },
@@ -669,7 +683,7 @@ export async function deleteCollectionArea(
     );
   }
 
-  await prisma.collectionArea.delete({ where: { id: areaId } });
+  await collectionDb(collectionId).collectionArea.delete({ where: { id: areaId } });
 }
 
 /**
@@ -686,7 +700,7 @@ export async function reorderCollectionAreas(
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const siblings = await prisma.collectionArea.findMany({
+  const siblings = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId, parentId },
     select: { id: true },
   });
@@ -700,14 +714,11 @@ export async function reorderCollectionAreas(
     throw new Error("Reorder list must be the exact set of sibling areas.");
   }
 
-  await prisma.$transaction(
-    orderedIds.map((id, index) =>
-      prisma.collectionArea.update({
-        where: { id },
-        data: { sortOrder: index },
-      })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [index, id] of orderedIds.entries()) {
+      await tx.collectionArea.update({ where: { id }, data: { sortOrder: index } });
+    }
+  });
 }
 
 /**
@@ -722,15 +733,16 @@ export async function reorderCollectionAreas(
  */
 export async function syncAreaCatalogBooks(
   ownerId: string,
+  collectionId: string,
   areaId: string,
   catalogNameIds: readonly string[]
 ): Promise<void> {
-  const collectionId = await resolveAreaCollection(areaId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertArea(collectionId, areaId);
 
   const ids = [...new Set(catalogNameIds)];
   if (ids.length > 0) {
-    const valid = await prisma.catalogName.findMany({
+    const valid = await collectionDb(collectionId).catalogName.findMany({
       where: { id: { in: ids }, vendor: { collectionId } },
       select: { id: true },
     });
@@ -739,12 +751,12 @@ export async function syncAreaCatalogBooks(
     }
   }
 
-  await prisma.$transaction([
-    prisma.collectionAreaCatalog.deleteMany({ where: { collectionAreaId: areaId } }),
-    prisma.collectionAreaCatalog.createMany({
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.collectionAreaCatalog.deleteMany({ where: { collectionAreaId: areaId } });
+    await tx.collectionAreaCatalog.createMany({
       data: ids.map((catalogNameId) => ({ collectionAreaId: areaId, catalogNameId })),
-    }),
-  ]);
+    });
+  });
 }
 
 /** One numbering vendor as the area declares it (#675). */
@@ -769,11 +781,12 @@ export interface AreaVendorInput {
  */
 export async function syncAreaVendors(
   ownerId: string,
+  collectionId: string,
   areaId: string,
   vendors: readonly AreaVendorInput[]
 ): Promise<void> {
-  const collectionId = await resolveAreaCollection(areaId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertArea(collectionId, areaId);
 
   // Last mention of a vendor wins, so a caller repeating one cannot violate the primary key. The
   // lossy part of the old collapse was merging *different* prefixes of one vendor's several books;
@@ -786,7 +799,7 @@ export async function syncAreaVendors(
   }
   const previouslyJoined = new Set(
     (
-      await prisma.collectionAreaVendor.findMany({
+      await collectionDb(collectionId).collectionAreaVendor.findMany({
         where: { collectionAreaId: areaId, prefixJoined: true },
         select: { catalogVendorId: true },
       })
@@ -794,7 +807,7 @@ export async function syncAreaVendors(
   );
 
   if (byVendor.size > 0) {
-    const valid = await prisma.catalogVendor.findMany({
+    const valid = await collectionDb(collectionId).catalogVendor.findMany({
       where: { id: { in: [...byVendor.keys()] }, collectionId },
       select: { id: true },
     });
@@ -803,9 +816,9 @@ export async function syncAreaVendors(
     }
   }
 
-  await prisma.$transaction([
-    prisma.collectionAreaVendor.deleteMany({ where: { collectionAreaId: areaId } }),
-    prisma.collectionAreaVendor.createMany({
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.collectionAreaVendor.deleteMany({ where: { collectionAreaId: areaId } });
+    await tx.collectionAreaVendor.createMany({
       data: [...byVendor].map(([catalogVendorId, areaPrefix]) => ({
         collectionAreaId: areaId,
         catalogVendorId,
@@ -814,8 +827,8 @@ export async function syncAreaVendors(
           !!areaPrefix &&
           (joinedByVendor.get(catalogVendorId) ?? previouslyJoined.has(catalogVendorId)),
       })),
-    }),
-  ]);
+    });
+  });
 }
 
 /**
@@ -826,7 +839,7 @@ export async function syncAreaVendors(
 export async function listSearchableCatalogVendors(
   collectionId: string
 ): Promise<{ id: string; name: string; abbreviation: string }[]> {
-  return prisma.catalogVendor.findMany({
+  return collectionDb(collectionId).catalogVendor.findMany({
     where: {
       collectionId,
       catalogNames: { some: { collectionAreaCatalogs: { some: {} } } },

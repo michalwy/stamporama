@@ -81,7 +81,7 @@ describe("stamp short numbers (#1574)", () => {
 
   it("numbers stamps and variants in order of creation, from every path, per collection", async () => {
     const base = await createStamp(userId, collectionId, { name: "Base" });
-    const variant = await createVariant(userId, base.id, { name: "Variant" });
+    const variant = await createVariant(userId, collectionId, base.id, { name: "Variant" });
     // No number in the data at all — the trigger supplies it, which is the point of having one.
     const bare = await prisma.stamp.create({ data: { collectionId, name: "Bare" }, select: { id: true, stampNo: true } });
     const elsewhere = await createStamp(userId, otherCollectionId, { name: "Elsewhere" });
@@ -102,7 +102,7 @@ describe("stamp short numbers (#1574)", () => {
   it("never reuses a deleted stamp's number", async () => {
     const doomed = await createStamp(userId, collectionId, { name: "Doomed" });
     const doomedNo = await noOf(doomed.id);
-    await deleteStamp(userId, doomed.id);
+    await deleteStamp(userId, collectionId, doomed.id);
     const next = await createStamp(userId, collectionId, { name: "Next" });
     assert.equal(await noOf(next.id), doomedNo + 1);
   });

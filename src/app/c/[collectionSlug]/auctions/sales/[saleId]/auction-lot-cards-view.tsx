@@ -1111,6 +1111,7 @@ export function AuctionLotCardsView({
               // The single's row, whatever format the line is for — see the lines dialog's own
               // note; a format row is the stamp editor's business (#343).
               const result = await quickSetCatalogPricesAction(
+                collectionId,
                 line.stampId,
                 line.conditionId,
                 line.certificateStatusId,
@@ -1143,7 +1144,7 @@ export function AuctionLotCardsView({
           is being decided (#601). */}
       {valuationStampId && (
         <PriceDetailsDialog
-          target={{ kind: "stamp", stampId: valuationStampId }}
+          target={{ kind: "stamp", collectionId, stampId: valuationStampId }}
           onClose={() => setValuationStampId(null)}
         />
       )}

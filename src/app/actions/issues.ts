@@ -385,6 +385,7 @@ export async function updateIssueAction(
       const raw = formData.get("stillValidForPostage");
       await setIssueStillValidForPostage(
         session.user.id,
+        collectionId,
         issueId,
         raw === "true" ? true : raw === "false" ? false : null
       );
@@ -527,7 +528,7 @@ export async function addStampToIssueAction(
   const blockMessage = await enforceCandidateCatalogDuplicates(
     session.user.id,
     collectionId,
-    { areaId: await getIssueAreaId(issueId), issueId },
+    { areaId: await getIssueAreaId(collectionId, issueId), issueId },
     catalogNumbers
   );
   if (blockMessage) return { status: "error", message: blockMessage };
@@ -723,7 +724,7 @@ export async function addStampRangeToIssueAction(
   // Block-mode duplicate guard (#85): the generated numbers become real stamps, so reject
   // up front when any collides and the collection blocks duplicates. The issue supplies the prefix
   // context — its own overrides when it sets any (#377), else its area's inherited prefixes.
-  const areaId = await getIssueAreaId(issueId);
+  const areaId = await getIssueAreaId(collectionId, issueId);
   const blockMessage = await enforceCandidateCatalogDuplicates(
     session.user.id,
     collectionId,
@@ -787,7 +788,7 @@ export async function addVariantRangeAction(
 
   // Block-mode duplicate guard (#85), with the issue supplying the prefix context (#377) — the
   // same check the issue's own range dialog runs, over numbers that are about to become stamps.
-  const areaId = await getIssueAreaId(issueId);
+  const areaId = await getIssueAreaId(collectionId, issueId);
   const blockMessage = await enforceCandidateCatalogDuplicates(
     session.user.id,
     collectionId,
@@ -865,7 +866,7 @@ export async function addVariantTreeAction(
       input.catalogVendorId
     );
     const tree = resolveVariantTree(input.text, variants, baseNumber);
-    const areaId = await getIssueAreaId(issueId);
+    const areaId = await getIssueAreaId(collectionId, issueId);
     const blockMessage = await enforceCandidateCatalogDuplicates(
       session.user.id,
       collectionId,

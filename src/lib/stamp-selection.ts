@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
 import { assertCollectionOwner } from "./platform-category";
 import type { StampSelectionAnswer } from "./stamp-tree-selection";
@@ -25,7 +25,7 @@ export async function getStampSelectionSubtrees(
   const asked = [...new Set(stampIds)];
   if (asked.length === 0) return { asked, existingIds: [], subtrees: {} };
 
-  const found = await prisma.stamp.findMany({
+  const found = await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: asked }, collectionId },
     select: { id: true },
   });

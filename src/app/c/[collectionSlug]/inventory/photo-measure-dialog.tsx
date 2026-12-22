@@ -115,6 +115,7 @@ export function PhotoMeasureDialog({
     setError(undefined);
     startTransition(async () => {
       const state = await setMeasuredStampSizeAction(
+        collectionId,
         stampId,
         target.size.widthMm,
         target.size.heightMm,

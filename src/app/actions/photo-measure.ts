@@ -56,6 +56,7 @@ export async function saveAnnotatedSnapshotAction(
 export type MeasuredSizeActionState = MeasuredSizeWriteResult | { status: "error"; message: string };
 
 export async function setMeasuredStampSizeAction(
+  collectionId: string,
   stampId: string,
   widthMm: number,
   heightMm: number,
@@ -74,6 +75,7 @@ export async function setMeasuredStampSizeAction(
   try {
     return await writeMeasuredStampSize(
       session.user.id,
+      collectionId,
       stampId,
       { widthMm, heightMm },
       replace === true,
@@ -91,12 +93,16 @@ export type StampSizeSourcesActionState =
 
 /** What the page editor's box panel needs to set a stamp's size (#1309). */
 export async function getStampSizeSourcesAction(
+  collectionId: string,
   stampId: string
 ): Promise<StampSizeSourcesActionState> {
   const session = await getSession();
   try {
-    return { status: "success", sources: await getStampSizeSources(
+    return {
+      status: "success",
+      sources: await getStampSizeSources(
         session.user.id,
+        collectionId,
         stampId,
         async () => (await listStampCopyPhotos(session.user.id, stampId)).photos
       ),

@@ -107,7 +107,7 @@ export function StampVariantsCard({
     setError(undefined);
     startTransition(async () => {
       const { setVariantsColnectAsParentAction } = await import("@/app/actions/stamps");
-      const result = await setVariantsColnectAsParentAction(stamp.id, value);
+      const result = await setVariantsColnectAsParentAction(collectionId, stamp.id, value);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -471,6 +471,7 @@ export function StampVariantsCard({
 
       {dialog.kind === "delete" && (
         <DeleteStampDialog
+          collectionId={collectionId}
           stampId={dialog.child.id}
           stampName={dialog.child.name ?? "(unnamed)"}
           isPending={isPending}
@@ -479,7 +480,7 @@ export function StampVariantsCard({
           onConfirm={(mode) =>
             startTransition(async () => {
               const { deleteStampAction } = await import("@/app/actions/stamps");
-              const result = await deleteStampAction(dialog.child.id, mode);
+              const result = await deleteStampAction(collectionId, dialog.child.id, mode);
               if (result.status === "success") onSaved();
               else if (result.status === "error") setError(result.message);
             })

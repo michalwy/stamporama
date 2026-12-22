@@ -98,27 +98,27 @@ describe("catalog prefix joined to the number (#2657)", () => {
   });
 
   it("keeps the area's joining when a write does not mention it, and clears it with the prefix", async () => {
-    await updateCollectionArea(userId, group, { name: "Group", assignable: false, catalogPrefix: "X Y", catalogPrefixJoined: true });
-    await updateCollectionArea(userId, group, { name: "Group", assignable: false, catalogPrefix: "X Y" });
+    await updateCollectionArea(userId, collectionId, group, { name: "Group", assignable: false, catalogPrefix: "X Y", catalogPrefixJoined: true });
+    await updateCollectionArea(userId, collectionId, group, { name: "Group", assignable: false, catalogPrefix: "X Y" });
     let row = await prisma.collectionArea.findUniqueOrThrow({ where: { id: group } });
     assert.equal(row.catalogPrefixJoined, true);
 
-    await updateCollectionArea(userId, group, { name: "Group", assignable: false, catalogPrefix: "" });
+    await updateCollectionArea(userId, collectionId, group, { name: "Group", assignable: false, catalogPrefix: "" });
     row = await prisma.collectionArea.findUniqueOrThrow({ where: { id: group } });
     assert.equal(row.catalogPrefix, null);
     assert.equal(row.catalogPrefixJoined, false, "a joining means nothing without a prefix");
   });
 
   it("keeps a vendor row's joining when the list is restated without it", async () => {
-    await syncAreaVendors(userId, group, [{ catalogVendorId: michel, areaPrefix: "PL TP W", prefixJoined: true }]);
-    await syncAreaVendors(userId, group, [{ catalogVendorId: michel, areaPrefix: "PL TP W" }]);
+    await syncAreaVendors(userId, collectionId, group, [{ catalogVendorId: michel, areaPrefix: "PL TP W", prefixJoined: true }]);
+    await syncAreaVendors(userId, collectionId, group, [{ catalogVendorId: michel, areaPrefix: "PL TP W" }]);
     let row = await prisma.collectionAreaVendor.findUniqueOrThrow({
       where: { collectionAreaId_catalogVendorId: { collectionAreaId: group, catalogVendorId: michel } },
     });
     assert.equal(row.prefixJoined, true);
 
     // An inheriting row states no prefix, so it carries no joining of its own.
-    await syncAreaVendors(userId, group, [{ catalogVendorId: michel, areaPrefix: null, prefixJoined: true }]);
+    await syncAreaVendors(userId, collectionId, group, [{ catalogVendorId: michel, areaPrefix: null, prefixJoined: true }]);
     row = await prisma.collectionAreaVendor.findUniqueOrThrow({
       where: { collectionAreaId_catalogVendorId: { collectionAreaId: group, catalogVendorId: michel } },
     });

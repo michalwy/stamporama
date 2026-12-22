@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   buildDescendantMap,
   buildEffectiveAreaCatalogMap,
@@ -22,7 +23,7 @@ import { compareCatalogSortKeys } from "./catalog-sort-key";
 import { roundAmount } from "./decimal-input";
 import { catalogPriceMarkOf, type CatalogPriceMark } from "./catalog-price-mark";
 import { withIssueAncestorsAndVariants } from "./checklist-branches";
-import { quickSetCatalogPrices, type QuickCatalogPriceEntry } from "./stamps";
+import { assertStampInCollection, quickSetCatalogPrices, type QuickCatalogPriceEntry } from "./stamps";
 
 // The variant price grid (#618): a grid over a **tree**, because that is the shape of the source.
 //
@@ -176,8 +177,12 @@ export interface VariantPriceGridData {
   formatFactors: VariantPriceFactor[];
 }
 
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+async function assertCollectionOwner(
+  ownerId: string,
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
+): Promise<void> {
+  const col = await db.collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -226,7 +231,7 @@ async function resolveAncestry(
   let current = stampId;
   const seen = new Set<string>([current]);
   for (let depth = 0; depth < 50; depth++) {
-    const stamp = await prisma.stamp.findFirst({
+    const stamp = await collectionDb(collectionId).stamp.findFirst({
       where: { id: current, collectionId },
       select: {
         parentId: true,
@@ -321,7 +326,7 @@ export async function readAreaEditions(
   if (primaryCatalogNameId) candidateIds.add(primaryCatalogNameId);
   if (candidateIds.size === 0) return [];
 
-  const catalogs = await prisma.catalogName.findMany({
+  const catalogs = await collectionDb(collectionId).catalogName.findMany({
     where: { id: { in: [...candidateIds] }, vendor: { collectionId } },
     select: {
       id: true,
@@ -371,12 +376,13 @@ function areaOfStamp(stamp: StampLabelRow): string | null {
  */
 export async function getVariantPriceGrid(
   ownerId: string,
+  collectionId: string,
   scope: VariantPriceScope
 ): Promise<VariantPriceGridData> {
-  const { collectionId, stampIds, sortOrderByStamp, scopeLabelIssue, areaId } =
-    await resolveScope(ownerId, scope);
+  await assertCollectionOwner(ownerId, collectionId);
+  const { stampIds, sortOrderByStamp, scopeLabelIssue, areaId } = await resolveScope(collectionId, scope);
 
-  const stamps = (await prisma.stamp.findMany({
+  const stamps = (await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: stampIds }, collectionId },
     select: GRID_STAMP_SELECT,
   })) as GridStamp[];
@@ -391,7 +397,7 @@ export async function getVariantPriceGrid(
       readAreaEditions(collectionId, areaId),
       stamps.length === 0
         ? Promise.resolve([])
-        : prisma.stampCatalogPrice.findMany({
+        : collectionDb(collectionId).stampCatalogPrice.findMany({
             where: { stampId: { in: stamps.map((s) => s.id) } },
             select: {
               stampId: true,
@@ -409,7 +415,7 @@ export async function getVariantPriceGrid(
   const labelOf = (stamp: GridStamp) =>
     labeller.catalogNumbers(stamp)[0] ?? labeller.copy(stamp);
   const rows = withUnsettledRows(flattenTree(stamps, sortOrderByStamp, labelOf), stamps);
-  const unsettledRows = await unsettledPriceRows(stamps);
+  const unsettledRows = await unsettledPriceRows(collectionId, stamps);
 
   // One factor per stamp × format × condition, and only where one actually resolves. The rows of a
   // tree share an area and an issue in every ordinary case, so this is a handful of entries; a
@@ -507,10 +513,10 @@ function withMainTypeRows(rows: VariantPriceRow[], stamps: readonly GridStamp[])
 
 /** The unsettled prices of the grid's umbrellas that can also be the main type (#2873), filed under
  *  each one's unsettled row. */
-async function unsettledPriceRows(stamps: readonly GridStamp[]) {
+async function unsettledPriceRows(collectionId: string, stamps: readonly GridStamp[]) {
   const ids = stamps.filter((s) => s.canBeMainType).map((s) => s.id);
   if (ids.length === 0) return [];
-  const rows = await prisma.stampUnsettledPrice.findMany({
+  const rows = await collectionDb(collectionId).stampUnsettledPrice.findMany({
     where: { stampId: { in: ids } },
     select: {
       stampId: true,
@@ -539,21 +545,15 @@ async function unsettledPriceRows(stamps: readonly GridStamp[]) {
  */
 export async function getVariantSubtrees(
   ownerId: string,
+  collectionId: string,
   stampIds: readonly string[],
   options: { unsettled?: boolean } = {}
 ): Promise<Record<string, VariantPriceRow[]>> {
   const rootIds = [...new Set(stampIds)];
   if (rootIds.length === 0) return {};
-  const roots = await prisma.stamp.findMany({
-    where: { id: { in: rootIds } },
-    select: { id: true, collectionId: true },
-  });
-  if (roots.length !== rootIds.length) throw new Error("Stamp not found.");
-  const collectionId = roots[0].collectionId;
-  if (roots.some((s) => s.collectionId !== collectionId)) {
-    throw new Error("These stamps are not all in one collection.");
-  }
   await assertCollectionOwner(ownerId, collectionId);
+  const roots = await collectionDb(collectionId).stamp.count({ where: { id: { in: rootIds }, collectionId } });
+  if (roots !== rootIds.length) throw new Error("Stamp not found.");
 
   const descendants = await buildDescendantMap(collectionId, new Set(rootIds));
   const subtreeOf = new Map(
@@ -562,11 +562,11 @@ export async function getVariantSubtrees(
   const allIds = [...new Set([...subtreeOf.values()].flatMap((s) => [...s]))];
 
   const [stamps, members, labeller] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: allIds }, collectionId },
       select: GRID_STAMP_SELECT,
     }) as Promise<GridStamp[]>,
-    prisma.issueMember.findMany({
+    collectionDb(collectionId).issueMember.findMany({
       where: { stampId: { in: allIds } },
       select: { stampId: true, sortOrder: true },
       orderBy: [{ sortOrder: "asc" }, { stampId: "asc" }],
@@ -592,10 +592,9 @@ export async function getVariantSubtrees(
 
 /** Which stamps a scope covers, and what the grid is named after. */
 async function resolveScope(
-  ownerId: string,
+  collectionId: string,
   scope: VariantPriceScope
 ): Promise<{
-  collectionId: string;
   stampIds: string[];
   /** `IssueMember.sortOrder` per stamp, where the stamp is a member of the scope's issue. */
   sortOrderByStamp: Map<string, number>;
@@ -604,13 +603,12 @@ async function resolveScope(
   areaId: string | null;
 }> {
   if (scope.kind === "issue") {
-    const issue = await prisma.issue.findUnique({
-      where: { id: scope.issueId },
-      select: { collectionId: true, collectionAreaId: true, name: true, year: true },
+    const issue = await collectionDb(collectionId).issue.findFirst({
+      where: { id: scope.issueId, collectionId },
+      select: { collectionAreaId: true, name: true, year: true },
     });
     if (!issue) throw new Error("Issue not found.");
-    await assertCollectionOwner(ownerId, issue.collectionId);
-    const members = await prisma.issueMember.findMany({
+    const members = await collectionDb(collectionId).issueMember.findMany({
       where: { issueId: scope.issueId },
       select: {
         stampId: true,
@@ -621,7 +619,7 @@ async function resolveScope(
     });
     const issueLabel = issue.name ?? (issue.year != null ? String(issue.year) : "(unnamed issue)");
     const checklist = scope.checklistId
-      ? await prisma.checklist.findFirst({
+      ? await collectionDb(collectionId).checklist.findFirst({
           where: { id: scope.checklistId, issueId: scope.issueId },
           select: { name: true, stamps: { select: { stampId: true } } },
         })
@@ -641,7 +639,6 @@ async function resolveScope(
       : null;
     const scoped = inScope ? members.filter((m) => inScope.has(m.stampId)) : members;
     return {
-      collectionId: issue.collectionId,
       stampIds: scoped.map((m) => m.stampId),
       sortOrderByStamp: new Map(scoped.map((m) => [m.stampId, m.sortOrder])),
       scopeLabelIssue: checklist ? `${issueLabel} — ${checklist.name}` : issueLabel,
@@ -649,17 +646,12 @@ async function resolveScope(
     };
   }
 
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: scope.stampId },
-    select: { collectionId: true },
-  });
-  if (!stamp) throw new Error("Stamp not found.");
-  await assertCollectionOwner(ownerId, stamp.collectionId);
-  const ancestry = await resolveAncestry(stamp.collectionId, scope.stampId);
+  await assertStampInCollection(collectionId, scope.stampId);
+  const ancestry = await resolveAncestry(collectionId, scope.stampId);
   // Where the drawn tree starts: the stamp itself for a scope opened over one copy's umbrella
   // (#679), else the root of the tree it hangs in.
   const rootId = scope.subtree ? scope.stampId : (ancestry[ancestry.length - 1]?.id ?? scope.stampId);
-  const descendants = await buildDescendantMap(stamp.collectionId, new Set([rootId]));
+  const descendants = await buildDescendantMap(collectionId, new Set([rootId]));
   const stampIds = [rootId, ...(descendants.get(rootId) ?? new Set<string>())];
 
   // Which area the editions and the multipliers are resolved against. A whole tree takes its
@@ -672,7 +664,7 @@ async function resolveScope(
 
   // The root's own issue supplies the sibling order for every row that belongs to it; a descendant
   // in no issue falls back to the catalogue's own order (see `compareRows`).
-  const members = await prisma.issueMember.findMany({
+  const members = await collectionDb(collectionId).issueMember.findMany({
     where: { stampId: { in: stampIds } },
     select: { stampId: true, sortOrder: true },
     orderBy: [{ sortOrder: "asc" }, { stampId: "asc" }],
@@ -680,7 +672,6 @@ async function resolveScope(
   const sortOrderByStamp = new Map<string, number>();
   for (const m of members) if (!sortOrderByStamp.has(m.stampId)) sortOrderByStamp.set(m.stampId, m.sortOrder);
   return {
-    collectionId: stamp.collectionId,
     stampIds,
     sortOrderByStamp,
     scopeLabelIssue: null,
@@ -711,18 +702,32 @@ export interface VariantPriceWrite {
  */
 export async function setVariantCatalogPrice(
   ownerId: string,
+  collectionId: string,
+  write: VariantPriceWrite
+): Promise<void> {
+  // One transaction for the check and the write: a price import comes here once a row.
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await assertCollectionOwner(ownerId, collectionId, tx);
+    await setVariantCatalogPriceIn(tx, collectionId, write);
+  });
+}
+
+/** {@link setVariantCatalogPrice} on the caller's transaction, whose collection the caller authorized. */
+async function setVariantCatalogPriceIn(
+  tx: DbTransaction,
+  collectionId: string,
   write: VariantPriceWrite
 ): Promise<void> {
   // An umbrella's unsettled row (#2873) writes the umbrella's unsettled price, on the same rules.
   const unsettledOf = unsettledRowStampId(write.stampId);
   if (unsettledOf !== null) {
-    await setUnsettledPrice(ownerId, { ...write, stampId: unsettledOf });
+    await setUnsettledPrice(tx, collectionId, { ...write, stampId: unsettledOf });
     return;
   }
-  const { currency } = await checkPriceWrite(ownerId, write);
+  const currency = await checkPriceWrite(tx, collectionId, write);
   // `stamp_catalog_price_unique` uses NULLS NOT DISTINCT, which Prisma cannot target in `upsert`
   // (`quickSetCatalogPrices` finds-then-writes for the same reason).
-  const existing = await prisma.stampCatalogPrice.findFirst({
+  const existing = await tx.stampCatalogPrice.findFirst({
     where: {
       stampId: write.stampId,
       catalogEditionId: write.catalogEditionId,
@@ -734,7 +739,7 @@ export async function setVariantCatalogPrice(
   });
 
   if (write.amount == null) {
-    if (existing) await prisma.stampCatalogPrice.delete({ where: { id: existing.id } });
+    if (existing) await tx.stampCatalogPrice.delete({ where: { id: existing.id } });
     return;
   }
   // Both columns every time, so a figure replacing a mark — or the other way round — is one ordinary
@@ -744,9 +749,9 @@ export async function setVariantCatalogPrice(
       ? { price: roundAmount(write.amount), mark: null, currency }
       : { price: null, mark: write.amount, currency };
   if (existing) {
-    await prisma.stampCatalogPrice.update({ where: { id: existing.id }, data });
+    await tx.stampCatalogPrice.update({ where: { id: existing.id }, data });
   } else {
-    await prisma.stampCatalogPrice.create({
+    await tx.stampCatalogPrice.create({
       data: {
         stampId: write.stampId,
         catalogEditionId: write.catalogEditionId,
@@ -762,38 +767,37 @@ export async function setVariantCatalogPrice(
 /** Every axis of a cell's write checked against the stamp's collection, and the currency the cell is
  *  denominated in — its edition's catalogue's, never the payload's. */
 async function checkPriceWrite(
-  ownerId: string,
+  tx: DbTransaction,
+  collectionId: string,
   write: VariantPriceWrite
-): Promise<{ collectionId: string; currency: string }> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: write.stampId },
-    select: { collectionId: true },
+): Promise<string> {
+  const stamp = await tx.stamp.findFirst({
+    where: { id: write.stampId, collectionId },
+    select: { id: true },
   });
   if (!stamp) throw new Error("Stamp not found.");
-  const collectionId = stamp.collectionId;
-  await assertCollectionOwner(ownerId, collectionId);
 
-  const edition = await prisma.catalogEdition.findFirst({
+  const edition = await tx.catalogEdition.findFirst({
     where: { id: write.catalogEditionId, catalogName: { vendor: { collectionId } } },
     select: { id: true, catalogName: { select: { currency: true } } },
   });
   if (!edition) throw new Error("Catalog edition not found in this collection.");
 
-  const condition = await prisma.stampCondition.findFirst({
+  const condition = await tx.stampCondition.findFirst({
     where: { id: write.conditionId, collectionId },
     select: { id: true },
   });
   if (!condition) throw new Error("Condition not found in this collection.");
 
   if (write.certificateStatusId) {
-    const cert = await prisma.certificateStatus.findFirst({
+    const cert = await tx.certificateStatus.findFirst({
       where: { id: write.certificateStatusId, collectionId },
       select: { id: true },
     });
     if (!cert) throw new Error("Certificate status not found in this collection.");
   }
   if (write.formatId) {
-    const format = await prisma.stampFormat.findFirst({
+    const format = await tx.stampFormat.findFirst({
       where: { id: write.formatId, collectionId },
       select: { id: true },
     });
@@ -806,7 +810,7 @@ async function checkPriceWrite(
     throw new Error("Enter a valid non-negative amount.");
   }
 
-  return { collectionId, currency: edition.catalogName.currency };
+  return edition.catalogName.currency;
 }
 
 /**
@@ -814,16 +818,20 @@ async function checkPriceWrite(
  * under an umbrella that can also be the main type is worth. Only such an umbrella takes one: on any
  * other stamp the figure would be read by nothing.
  */
-async function setUnsettledPrice(ownerId: string, write: VariantPriceWrite): Promise<void> {
-  const { currency } = await checkPriceWrite(ownerId, write);
-  const stamp = await prisma.stamp.findUniqueOrThrow({
+async function setUnsettledPrice(
+  tx: DbTransaction,
+  collectionId: string,
+  write: VariantPriceWrite
+): Promise<void> {
+  const currency = await checkPriceWrite(tx, collectionId, write);
+  const stamp = await tx.stamp.findUniqueOrThrow({
     where: { id: write.stampId },
     select: { canBeMainType: true },
   });
   if (!stamp.canBeMainType && write.amount != null) {
     throw new Error("Only an umbrella that can also be the main type takes an unsettled price.");
   }
-  const existing = await prisma.stampUnsettledPrice.findFirst({
+  const existing = await tx.stampUnsettledPrice.findFirst({
     where: {
       stampId: write.stampId,
       catalogEditionId: write.catalogEditionId,
@@ -834,7 +842,7 @@ async function setUnsettledPrice(ownerId: string, write: VariantPriceWrite): Pro
     select: { id: true },
   });
   if (write.amount == null) {
-    if (existing) await prisma.stampUnsettledPrice.delete({ where: { id: existing.id } });
+    if (existing) await tx.stampUnsettledPrice.delete({ where: { id: existing.id } });
     return;
   }
   const data =
@@ -842,9 +850,9 @@ async function setUnsettledPrice(ownerId: string, write: VariantPriceWrite): Pro
       ? { price: roundAmount(write.amount), mark: null, currency }
       : { price: null, mark: write.amount, currency };
   if (existing) {
-    await prisma.stampUnsettledPrice.update({ where: { id: existing.id }, data });
+    await tx.stampUnsettledPrice.update({ where: { id: existing.id }, data });
   } else {
-    await prisma.stampUnsettledPrice.create({
+    await tx.stampUnsettledPrice.create({
       data: {
         stampId: write.stampId,
         catalogEditionId: write.catalogEditionId,
@@ -866,32 +874,36 @@ async function setUnsettledPrice(ownerId: string, write: VariantPriceWrite): Pro
  */
 export async function quickSetRowCatalogPrices(
   ownerId: string,
+  collectionId: string,
   rowId: string,
   conditionId: string,
   certificateStatusId: string | null,
   entries: QuickCatalogPriceEntry[]
 ): Promise<void> {
   if (unsettledRowStampId(rowId) === null) {
-    await quickSetCatalogPrices(ownerId, rowId, conditionId, certificateStatusId, entries);
+    await quickSetCatalogPrices(ownerId, collectionId, rowId, conditionId, certificateStatusId, entries);
     return;
   }
   if (entries.length === 0) throw new Error("Enter at least one catalog value.");
-  for (const entry of entries) {
-    const edition = await prisma.catalogEdition.findFirst({
-      where: { catalogNameId: entry.catalogNameId },
-      orderBy: { year: "desc" },
-      select: { id: true },
-    });
-    if (!edition) throw new Error("That catalog has no editions yet.");
-    await setVariantCatalogPrice(ownerId, {
-      stampId: rowId,
-      catalogEditionId: edition.id,
-      conditionId,
-      certificateStatusId: certificateStatusId ?? null,
-      formatId: null,
-      amount: entry.amount,
-    });
-  }
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await assertCollectionOwner(ownerId, collectionId, tx);
+    for (const entry of entries) {
+      const edition = await tx.catalogEdition.findFirst({
+        where: { catalogNameId: entry.catalogNameId, catalogName: { vendor: { collectionId } } },
+        orderBy: { year: "desc" },
+        select: { id: true },
+      });
+      if (!edition) throw new Error("That catalog has no editions yet.");
+      await setVariantCatalogPriceIn(tx, collectionId, {
+        stampId: rowId,
+        catalogEditionId: edition.id,
+        conditionId,
+        certificateStatusId: certificateStatusId ?? null,
+        formatId: null,
+        amount: entry.amount,
+      });
+    }
+  });
 }
 
 /** One umbrella of the worklist: a tree whose variants are not fully priced. */
@@ -940,7 +952,7 @@ export async function listUnpricedVariantTrees(
 
   const [conditions, heldConditionIds] = await Promise.all([
     getStampConditions(ownerId, collectionId),
-    prisma.item
+    collectionDb(collectionId).item
       .findMany({
         where: { collectionId, disposedAt: null },
         select: { conditionId: true },
@@ -960,7 +972,7 @@ export async function listUnpricedVariantTrees(
   };
   if (conditionIds.length === 0) return emptyAnswer;
 
-  const parents = await prisma.stamp.findMany({
+  const parents = await collectionDb(collectionId).stamp.findMany({
     where: { collectionId, variants: { some: {} } },
     select: {
       ...STAMP_LABEL_SELECT.stamp.select,
@@ -992,7 +1004,7 @@ export async function listUnpricedVariantTrees(
   if (descendantIds.size === 0) return emptyAnswer;
 
   const [descendants, primaryByArea, labeller] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: [...descendantIds] } },
       select: {
         id: true,

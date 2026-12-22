@@ -694,7 +694,7 @@ export function ListingPanel({
   const areaNameById = new Map(areas.map((a) => [a.id, a.name]));
   const [fillFor, setFillFor] = useState<{ offer: PrepareOffer; lines: CatalogueFillLine[] } | null>(null);
   // The variant price grid (#618), for a copy whose value is its variants' (#2863).
-  const variantPrices = useVariantPriceGrid({ onSaved: refresh });
+  const variantPrices = useVariantPriceGrid({ collectionId, onSaved: refresh });
   /** The row's Catalogue `—`: its copies read as fill lines, and the window opened over the ones
    *  missing a value. Where the only gap is an unknown-variant copy with no variant priced (#2863),
    *  the variant price grid opens over that copy's tree instead — narrowed to its condition,

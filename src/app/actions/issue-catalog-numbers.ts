@@ -21,6 +21,7 @@ async function getSession() {
 }
 
 export async function getIssueCatalogNumberGridAction(
+  collectionId: string,
   issueId: string,
   checklistId?: string
 ): Promise<
@@ -30,7 +31,7 @@ export async function getIssueCatalogNumberGridAction(
   try {
     return {
       status: "success",
-      grid: await getIssueCatalogNumberGrid(session.user.id, issueId, checklistId),
+      grid: await getIssueCatalogNumberGrid(session.user.id, collectionId, issueId, checklistId),
     };
   } catch (err) {
     return {
@@ -42,11 +43,12 @@ export async function getIssueCatalogNumberGridAction(
 
 /** One cell. A null or blank number removes it — see {@link setIssueStampCatalogNumber}. */
 export async function setIssueStampCatalogNumberAction(
+  collectionId: string,
   write: CatalogNumberWrite
 ): Promise<{ status: "success" } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    await setIssueStampCatalogNumber(session.user.id, write);
+    await setIssueStampCatalogNumber(session.user.id, collectionId, write);
     return { status: "success" };
   } catch (err) {
     return {

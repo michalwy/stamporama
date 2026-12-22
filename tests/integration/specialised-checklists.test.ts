@@ -168,12 +168,12 @@ describe("specialised checklists (#1617)", () => {
   });
 
   it("names a stamp's checklists by the switch", async () => {
-    const off = await getStampListItem(userId, a);
+    const off = await getStampListItem(userId, collectionId, a);
     assert.deepEqual(
       off.issues[0].checklists.map((c) => c.id),
       [basicId]
     );
-    const on = await getStampListItem(userId, a, { includeSpecialised: true });
+    const on = await getStampListItem(userId, collectionId, a, { includeSpecialised: true });
     assert.deepEqual(
       on.issues[0].checklists.map((c) => [c.id, c.kind, c.on]),
       [

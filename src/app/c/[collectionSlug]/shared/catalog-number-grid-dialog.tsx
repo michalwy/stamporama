@@ -28,11 +28,13 @@ import { TextInput } from "./text-input";
  * Each write also recomputes the issue's declared range for that catalogue from its checklist stamps.
  */
 export function CatalogNumberGridDialog({
+  collectionId,
   issueId,
   checklistId,
   onClose,
   onSaved,
 }: {
+  collectionId: string;
   issueId: string;
   /** Only this checklist's stamps of the issue, opened from its branch on the Issues list (#1520). */
   checklistId?: string;
@@ -46,7 +48,7 @@ export function CatalogNumberGridDialog({
       const { getIssueCatalogNumberGridAction } = await import(
         "@/app/actions/issue-catalog-numbers"
       );
-      const r = await getIssueCatalogNumberGridAction(issueId, checklistId);
+      const r = await getIssueCatalogNumberGridAction(collectionId, issueId, checklistId);
       if (r.status === "error") throw new Error(r.message);
       return r.grid;
     },
@@ -75,6 +77,7 @@ export function CatalogNumberGridDialog({
           </p>
         ) : data ? (
           <CatalogNumberGrid
+            collectionId={collectionId}
             grid={data}
             onWrote={() => (wroteRef.current = true)}
             onDone={close}
@@ -93,11 +96,13 @@ export function CatalogNumberGridDialog({
 }
 
 function CatalogNumberGrid({
+  collectionId,
   grid,
   onWrote,
   onDone,
   doneRef,
 }: {
+  collectionId: string;
   grid: CatalogNumberGridData;
   onWrote: () => void;
   onDone: () => void;
@@ -178,7 +183,7 @@ function CatalogNumberGrid({
     const { setIssueStampCatalogNumberAction } = await import(
       "@/app/actions/issue-catalog-numbers"
     );
-    const r = await setIssueStampCatalogNumberAction({
+    const r = await setIssueStampCatalogNumberAction(collectionId, {
       issueId: grid.issueId,
       stampId,
       catalogVendorId,

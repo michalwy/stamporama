@@ -439,33 +439,33 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
       return [row.widthMm?.toNumber() ?? null, row.heightMm?.toNumber() ?? null];
     };
 
-    assert.equal((await writeMeasuredStampSize(userId, stampId, { widthMm: 21.54, heightMm: 25 }, false)).status, "saved");
+    assert.equal((await writeMeasuredStampSize(userId, collectionId, stampId, { widthMm: 21.54, heightMm: 25 }, false)).status, "saved");
     assert.deepEqual(await sizeOf(), [21.5, 25]);
 
-    const asked = await writeMeasuredStampSize(userId, stampId, { widthMm: 22, heightMm: 26 }, false);
+    const asked = await writeMeasuredStampSize(userId, collectionId, stampId, { widthMm: 22, heightMm: 26 }, false);
     assert.equal(asked.status, "confirm");
     assert.ok(asked.status === "confirm");
     assert.deepEqual(asked.current, { widthMm: 21.5, heightMm: 25 });
     assert.deepEqual(await sizeOf(), [21.5, 25], "nothing is written before the collector says so");
 
-    assert.equal((await writeMeasuredStampSize(userId, stampId, { widthMm: 22, heightMm: 26 }, true)).status, "saved");
+    assert.equal((await writeMeasuredStampSize(userId, collectionId, stampId, { widthMm: 22, heightMm: 26 }, true)).status, "saved");
     assert.deepEqual(await sizeOf(), [22, 26]);
 
-    assert.equal((await writeMeasuredStampSize(userId, stampId, { widthMm: 22, heightMm: 26 }, false)).status, "same");
+    assert.equal((await writeMeasuredStampSize(userId, collectionId, stampId, { widthMm: 22, heightMm: 26 }, false)).status, "same");
 
     await assert.rejects(
-      writeMeasuredStampSize(otherUserId, stampId, { widthMm: 30, heightMm: 30 }, true),
+      writeMeasuredStampSize(otherUserId, collectionId, stampId, { widthMm: 30, heightMm: 30 }, true),
       StampMeasuredSizeError
     );
     await assert.rejects(
-      writeMeasuredStampSize(userId, stampId, { widthMm: 0.2, heightMm: 30 }, true),
+      writeMeasuredStampSize(userId, collectionId, stampId, { widthMm: 0.2, heightMm: 30 }, true),
       StampMeasuredSizeError
     );
     assert.deepEqual(await sizeOf(), [22, 26]);
   });
 
   it("gives the page editor's box the stated size, the scale and the photos a size can be measured on (#1309)", async () => {
-    const sources = await getStampSizeSources(userId, stampId, copiesOf(userId, stampId));
+    const sources = await getStampSizeSources(userId, collectionId, stampId, copiesOf(userId, stampId));
     assert.deepEqual(sources.size, { widthMm: 22, heightMm: 26 });
     // The collection's scanning profiles (#1443) — none on a collection made by hand here, which the
     // viewer answers with a typed resolution.
@@ -487,12 +487,12 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
     const bare = await prisma.stamp.create({
       data: { collectionId, name: "Bare", primaryCatalogSortKey: catalogSortKeyOf("2") },
     });
-    const none = await getStampSizeSources(userId, bare.id, copiesOf(userId, bare.id));
+    const none = await getStampSizeSources(userId, collectionId, bare.id, copiesOf(userId, bare.id));
     assert.deepEqual(none.photos, []);
     assert.equal(none.unmeasurable, 0);
     assert.deepEqual(none.size, { widthMm: null, heightMm: null });
 
-    await assert.rejects(getStampSizeSources(otherUserId, stampId, copiesOf(otherUserId, stampId)), StampMeasuredSizeError);
+    await assert.rejects(getStampSizeSources(otherUserId, collectionId, stampId, copiesOf(otherUserId, stampId)), StampMeasuredSizeError);
   });
 
   it("tells a lightbox what the viewer needs about any photo, and whose size it sets (#1592)", async () => {

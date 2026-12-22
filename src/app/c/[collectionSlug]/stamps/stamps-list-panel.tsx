@@ -508,6 +508,7 @@ export function StampsListPanel({
 
       {dialog.kind === "delete-stamp" && (
         <DeleteStampDialog
+          collectionId={collectionId}
           stampId={dialog.stamp.id}
           stampName={dialog.stamp.name ?? "(unnamed)"}
           isPending={isPending}
@@ -517,7 +518,7 @@ export function StampsListPanel({
             startTransition(async () => {
               const { deleteStampAction } = await import("@/app/actions/stamps");
               const name = dialog.stamp.name ?? "Stamp";
-              const result = await deleteStampAction(dialog.stamp.id, mode);
+              const result = await deleteStampAction(collectionId, dialog.stamp.id, mode);
               if (result.status === "success") {
                 handleSuccess();
                 toast({ message: `${name} deleted` });

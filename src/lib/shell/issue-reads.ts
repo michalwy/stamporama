@@ -47,7 +47,6 @@ import type { IssueSearchField } from "../issue-search-fields";
 import {
   type MoneyDisplay,
   type RawCatalogPrice,
-  buildEffectivePrimaryCatalogMap,
   pickHeadlineCatalogPrice,
   getLatestEditionYearByName,
   safeRateMap,
@@ -55,7 +54,7 @@ import {
   baseValueOf,
   averageOf,
   getCollectionBaseCurrency,
-  resolveDisplayConditionId,
+  getHeadlineBasis,
 } from "../pricing";
 import { issueFormatStampWhere } from "../issue-format-filter";
 import {
@@ -819,11 +818,10 @@ export async function listIssuesPaginated(
   const offset = opts.offset ?? 0;
   const dir = opts.sortDir ?? "asc";
   const sortBy = opts.sortBy ?? "year";
-  const [primaryCatalogByArea, baseCurrency, displayConditionId] = await Promise.all([
-    buildEffectivePrimaryCatalogMap(collectionId),
-    getCollectionBaseCurrency(collectionId),
-    resolveDisplayConditionId(collectionId, opts.displayConditionId),
-  ]);
+  const { primaryCatalogByArea, baseCurrency, displayConditionId } = await getHeadlineBasis(
+    collectionId,
+    opts.displayConditionId
+  );
   // Null is the single (ADR-0020); there is no "first format" to resolve to.
   const displayFormatId = opts.displayFormatId ?? null;
 
@@ -912,10 +910,8 @@ export async function getIssueListItem(
   }
 ): Promise<IssueListItem | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const [primaryCatalogByArea, baseCurrency, displayConditionId, issue] = await Promise.all([
-    buildEffectivePrimaryCatalogMap(collectionId),
-    getCollectionBaseCurrency(collectionId),
-    resolveDisplayConditionId(collectionId, opts?.displayConditionId),
+  const [{ primaryCatalogByArea, baseCurrency, displayConditionId }, issue] = await Promise.all([
+    getHeadlineBasis(collectionId, opts?.displayConditionId),
     collectionDb(collectionId).issue.findFirst({ where: { id: issueId, collectionId }, select: ISSUE_LIST_SELECT }),
   ]);
   if (!issue) return null;
@@ -946,8 +942,7 @@ export async function listIssueMembers(
    *  none but specialised ones reads as on no checklist, and the tree files it so. */
   includeSpecialised = false
 ): Promise<StampNodeData[]> {
-  const { collectionId: issueCollection, collectionAreaId } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  const { collectionAreaId } = await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
   const [members, issueChecklists] = await Promise.all([
     collectionDb(collectionId).issueMember.findMany({
@@ -964,11 +959,9 @@ export async function listIssueMembers(
   ]);
   const issueChecklistIds = new Set(issueChecklists.map((c) => c.id));
 
-  const [primaryCatalogByArea, baseCurrency, latestYearByName, displayConditionId] = await Promise.all([
-    buildEffectivePrimaryCatalogMap(collectionId),
-    getCollectionBaseCurrency(collectionId),
+  const [{ primaryCatalogByArea, baseCurrency, displayConditionId }, latestYearByName] = await Promise.all([
+    getHeadlineBasis(collectionId, requestedDisplayConditionId),
     getLatestEditionYearByName(collectionId),
-    resolveDisplayConditionId(collectionId, requestedDisplayConditionId),
   ]);
   const primaryNameId = primaryCatalogByArea.get(collectionAreaId) ?? null;
   const factorFor = await makeFormatFactorResolver(collectionId, displayFormatId, displayConditionId);

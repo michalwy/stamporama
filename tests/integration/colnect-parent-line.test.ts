@@ -136,17 +136,17 @@ describe("the Items window's parent line (#3058)", () => {
   });
 
   it("refuses the flag on a stamp with no parent", async () => {
-    await assert.rejects(() => setStampColnectAsParent(userId, s.top, true), /no parent/);
+    await assert.rejects(() => setStampColnectAsParent(userId, collectionId, s.top, true), /no parent/);
   });
 
   it("reads the flag and the parent's item-ID back at once, and the shared-entry chip with them", async () => {
     await prisma.stamp.update({ where: { id: s.p }, data: { colnectId: "8000" } });
     const first = await offerOf("a");
     const second = await offerOf("b");
-    await setStampColnectAsParent(userId, s.a, true);
+    await setStampColnectAsParent(userId, collectionId, s.a, true);
     assert.equal(await taken(second), undefined, "800b is not flagged yet: no shared entry");
 
-    await setStampColnectAsParent(userId, s.b, true);
+    await setStampColnectAsParent(userId, collectionId, s.b, true);
     const parent = await line(second);
     assert.ok(parent);
     assert.equal(parent.flagged, true);
@@ -161,7 +161,7 @@ describe("the Items window's parent line (#3058)", () => {
     assert.ok("sharedWith" in blocker && blocker.sharedWith?.length, "it names the others for Merge…");
     void first;
 
-    await setStampColnectAsParent(userId, s.b, false);
+    await setStampColnectAsParent(userId, collectionId, s.b, false);
     assert.equal(await taken(second), undefined);
   });
 

@@ -393,8 +393,8 @@ export async function createAreaFromParams(context: OperationContext, params: Pa
     translations,
     assignable,
   });
-  await syncAreaCatalogBooks(context.ownerId, id, config.bookIds);
-  await syncAreaVendors(context.ownerId, id, config.vendors);
+  await syncAreaCatalogBooks(context.ownerId, context.collectionId, id, config.bookIds);
+  await syncAreaVendors(context.ownerId, context.collectionId, id, config.vendors);
   return describeArea(await loadAreaWorld(context), id);
 }
 
@@ -556,7 +556,7 @@ export async function updateAreaFromParams(context: OperationContext, params: Pa
         : area.titleName;
 
   // `updateCollectionArea` writes every field whatever it is handed, so each is restated.
-  await updateCollectionArea(context.ownerId, area.id, {
+  await updateCollectionArea(context.ownerId, context.collectionId, area.id, {
     name,
     parentId: area.parentId,
     description: cleared.has("description") ? null : description !== null ? description.trim() || null : area.description,
@@ -572,8 +572,8 @@ export async function updateAreaFromParams(context: OperationContext, params: Pa
     assignable,
   });
   if (catalogueSent(params, cleared)) {
-    await syncAreaCatalogBooks(context.ownerId, area.id, config.bookIds);
-    await syncAreaVendors(context.ownerId, area.id, config.vendors);
+    await syncAreaCatalogBooks(context.ownerId, context.collectionId, area.id, config.bookIds);
+    await syncAreaVendors(context.ownerId, context.collectionId, area.id, config.vendors);
   }
   return describeArea(await loadAreaWorld(context), area.id);
 }
@@ -652,7 +652,7 @@ export async function moveAreaFromParams(
   const subtree = [...areaSubtree(world.areas, area.id)];
   const before = new Map(subtree.map((id) => [id, resolvedCatalogues(world.areas, id, world.names)]));
   // The form's edit with only the parent changed: every other field restated as it is.
-  await updateCollectionArea(context.ownerId, area.id, {
+  await updateCollectionArea(context.ownerId, context.collectionId, area.id, {
     name: area.name,
     parentId,
     description: area.description,

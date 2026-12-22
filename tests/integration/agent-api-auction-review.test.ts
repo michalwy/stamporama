@@ -170,8 +170,8 @@ describe("review_auction_listings (#3238)", () => {
       [mi3, 40],
       [outside, 4],
     ] as const) {
-      await quickSetCatalogPrices(userId, stampId, mnh, null, [{ catalogNameId, amount }]);
-      await quickSetCatalogPrices(userId, stampId, mh, null, [{ catalogNameId, amount: amount / 2 }]);
+      await quickSetCatalogPrices(userId, collectionId, stampId, mnh, null, [{ catalogNameId, amount }]);
+      await quickSetCatalogPrices(userId, collectionId, stampId, mh, null, [{ catalogNameId, amount: amount / 2 }]);
     }
     // Mi 2 is held used: a mint one is better. Mi 1 and Mi 3 are not held: they fill gaps.
     await createItem(userId, collectionId, { stampId: mi2, conditionId: used, inCollection: true, deliveryState: "delivered" });

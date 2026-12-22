@@ -59,7 +59,7 @@ export async function getPhoneStamp(
   const includeSpecialised = await readIncludeSpecialised(collectionId);
   let stamp: StampListItem;
   try {
-    stamp = await getStampListItem(ownerId, stampId, { includeSpecialised });
+    stamp = await getStampListItem(ownerId, collectionId, stampId, { includeSpecialised });
   } catch {
     return null;
   }
@@ -93,7 +93,7 @@ export async function getPhoneStamp(
     getCertificateStatuses(ownerId, collectionId),
     getStampFormats(ownerId, collectionId),
     getStampMarketEvidenceByStamp(ownerId, stampId),
-    getStampPriceDetails(ownerId, stampId),
+    getStampPriceDetails(ownerId, collectionId, stampId),
   ]);
 
   const labeller = await makeCatalogLabeller(collectionId, vendors);

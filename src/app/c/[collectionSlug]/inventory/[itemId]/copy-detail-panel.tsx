@@ -695,7 +695,7 @@ export function CopyDetailPanel({
 
             <CopyPhotosCard collectionId={collectionId} itemId={item.id} photos={item.photos} reducedAt={photosReducedAt} />
 
-            <CatalogPricesCard target={{ kind: "stamp", stampId: item.stampId }} />
+            <CatalogPricesCard target={{ kind: "stamp", collectionId, stampId: item.stampId }} />
           </DetailColumn>
 
           {/* Right: the copies beside it, then its trade history, in the order it happens — bought,

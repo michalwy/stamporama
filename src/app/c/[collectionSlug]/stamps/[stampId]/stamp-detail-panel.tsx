@@ -322,7 +322,7 @@ export function StampDetailPanel({
               )}
             </DetailCard>
 
-            <CatalogPricesCard target={{ kind: "stamp", stampId: stamp.id }} />
+            <CatalogPricesCard target={{ kind: "stamp", collectionId, stampId: stamp.id }} />
 
             <StampVariantsCard
               collectionId={collectionId}

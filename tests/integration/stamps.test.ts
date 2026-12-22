@@ -96,7 +96,7 @@ describe("createVariant", () => {
   });
 
   it("creates a variant linked to parent, sharing collectionId", async () => {
-    const variant = await createVariant(userId, baseStampId, { name: "Variant A" });
+    const variant = await createVariant(userId, collectionId, baseStampId, { name: "Variant A" });
     assert.equal(variant.parentId, baseStampId);
     assert.equal(variant.collectionId, collectionId);
     assert.equal(variant.name, "Variant A");
@@ -104,7 +104,7 @@ describe("createVariant", () => {
 
   it("throws when caller does not own the parent's collection", async () => {
     await assert.rejects(
-      () => createVariant("wrong-user", baseStampId, { name: "X" }),
+      () => createVariant("wrong-user", collectionId, baseStampId, { name: "X" }),
       /access denied/i
     );
   });
@@ -131,14 +131,14 @@ describe("updateStamp", () => {
   });
 
   it("updates name and issuedYear", async () => {
-    await updateStamp(userId, stampId, { name: "New Name", issuedYear: 1975 });
+    await updateStamp(userId, collectionId, stampId, { name: "New Name", issuedYear: 1975 });
     const updated = await prisma.stamp.findUniqueOrThrow({ where: { id: stampId } });
     assert.equal(updated.name, "New Name");
     assert.equal(updated.issuedYear, 1975);
   });
 
   it("clears fields when null is passed", async () => {
-    await updateStamp(userId, stampId, { name: null, issuedYear: null });
+    await updateStamp(userId, collectionId, stampId, { name: null, issuedYear: null });
     const updated = await prisma.stamp.findUniqueOrThrow({ where: { id: stampId } });
     assert.equal(updated.name, null);
     assert.equal(updated.issuedYear, null);
@@ -146,7 +146,7 @@ describe("updateStamp", () => {
 
   it("throws when caller does not own the stamp's collection", async () => {
     await assert.rejects(
-      () => updateStamp("wrong-user", stampId, { name: "X" }),
+      () => updateStamp("wrong-user", collectionId, stampId, { name: "X" }),
       /access denied/i
     );
   });
@@ -173,7 +173,7 @@ describe("deleteStamp", () => {
       data: { collectionId, parentId: base.id, name: "Variant" },
     });
 
-    await deleteStamp(userId, base.id);
+    await deleteStamp(userId, collectionId, base.id);
 
     const foundBase = await prisma.stamp.findUnique({ where: { id: base.id } });
     assert.equal(foundBase, null);
@@ -184,7 +184,7 @@ describe("deleteStamp", () => {
   it("throws when caller does not own the stamp's collection", async () => {
     const stamp = await prisma.stamp.create({ data: { collectionId, name: "Protected" } });
     await assert.rejects(
-      () => deleteStamp("wrong-user", stamp.id),
+      () => deleteStamp("wrong-user", collectionId, stamp.id),
       /access denied/i
     );
   });
@@ -214,7 +214,7 @@ describe("getStamp", () => {
   });
 
   it("returns stamp with its variant children", async () => {
-    const stamp = await getStamp(userId, baseStampId);
+    const stamp = await getStamp(userId, collectionId, baseStampId);
     assert.equal(stamp.id, baseStampId);
     assert.equal(stamp.variants.length, 1);
     assert.equal(stamp.variants[0].id, variantId);
@@ -222,7 +222,7 @@ describe("getStamp", () => {
 
   it("throws when caller does not own the stamp's collection", async () => {
     await assert.rejects(
-      () => getStamp("wrong-user", baseStampId),
+      () => getStamp("wrong-user", collectionId, baseStampId),
       /access denied/i
     );
   });
@@ -318,7 +318,7 @@ describe("upsertStampCatalogNumber / deleteStampCatalogNumber", () => {
   });
 
   it("upsert creates a catalog number entry", async () => {
-    await upsertStampCatalogNumber(userId, stampId, vendorId, "1a");
+    await upsertStampCatalogNumber(userId, collectionId, stampId, vendorId, "1a");
     const entry = await prisma.stampCatalogNumber.findUnique({
       where: { stampId_catalogVendorId: { stampId, catalogVendorId: vendorId } },
     });
@@ -327,7 +327,7 @@ describe("upsertStampCatalogNumber / deleteStampCatalogNumber", () => {
   });
 
   it("second upsert updates the number in place", async () => {
-    await upsertStampCatalogNumber(userId, stampId, vendorId, "1b");
+    await upsertStampCatalogNumber(userId, collectionId, stampId, vendorId, "1b");
     const entry = await prisma.stampCatalogNumber.findUnique({
       where: { stampId_catalogVendorId: { stampId, catalogVendorId: vendorId } },
     });
@@ -339,13 +339,13 @@ describe("upsertStampCatalogNumber / deleteStampCatalogNumber", () => {
 
   it("upsert throws when caller does not own the stamp's collection", async () => {
     await assert.rejects(
-      () => upsertStampCatalogNumber("wrong-user", stampId, vendorId, "2a"),
+      () => upsertStampCatalogNumber("wrong-user", collectionId, stampId, vendorId, "2a"),
       /access denied/i
     );
   });
 
   it("delete removes the catalog number entry", async () => {
-    await deleteStampCatalogNumber(userId, stampId, vendorId);
+    await deleteStampCatalogNumber(userId, collectionId, stampId, vendorId);
     const entry = await prisma.stampCatalogNumber.findUnique({
       where: { stampId_catalogVendorId: { stampId, catalogVendorId: vendorId } },
     });
@@ -356,7 +356,7 @@ describe("upsertStampCatalogNumber / deleteStampCatalogNumber", () => {
     // re-create an entry first
     await prisma.stampCatalogNumber.create({ data: { stampId, catalogVendorId: vendorId, number: "99" } });
     await assert.rejects(
-      () => deleteStampCatalogNumber("wrong-user", stampId, vendorId),
+      () => deleteStampCatalogNumber("wrong-user", collectionId, stampId, vendorId),
       /access denied/i
     );
   });
@@ -425,14 +425,14 @@ describe("catalog prices per condition & certificate status", () => {
   async function setPrices(
     prices: { catalogEditionId: string; conditionId: string; certificateStatusId: string | null; price: string; currency: string }[]
   ) {
-    await updateStampWithCatalog(userId, stampId, { catalogNumbers: [], catalogPrices: prices });
+    await updateStampWithCatalog(userId, collectionId, stampId, { catalogNumbers: [], catalogPrices: prices });
   }
 
   it("records a price for a (condition, no certificate) pair", async () => {
     await setPrices([
       { catalogEditionId: editionId2023, conditionId, certificateStatusId: null, price: "12.50", currency: "EUR" },
     ]);
-    const rows = await getStampCatalogPrices(userId, stampId);
+    const rows = await getStampCatalogPrices(userId, collectionId, stampId);
     assert.equal(rows.length, 1);
     assert.equal(rows[0].conditionId, conditionId);
     assert.equal(rows[0].certificateStatusId, null);
@@ -544,7 +544,7 @@ describe("listStamps mainCatalogPriceStale", () => {
   });
 
   it("flags the displayed price as stale when only a non-latest edition is priced", async () => {
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       catalogNumbers: [],
       catalogPrices: [
         { catalogEditionId: editionId2023, conditionId, certificateStatusId: null, price: "12.50", currency: "EUR" },
@@ -558,7 +558,7 @@ describe("listStamps mainCatalogPriceStale", () => {
   });
 
   it("clears the flag once the latest edition is priced", async () => {
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       catalogNumbers: [],
       catalogPrices: [
         { catalogEditionId: editionId2023, conditionId, certificateStatusId: null, price: "12.50", currency: "EUR" },
@@ -587,7 +587,7 @@ describe("listStamps mainCatalogPriceStale", () => {
       valueModifier: null,
       candidateStampIds: null,
     };
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       catalogNumbers: [],
       catalogPrices: [
         { catalogEditionId: editionId2023, conditionId, certificateStatusId: null, price: "12.50", currency: "EUR" },
@@ -598,7 +598,7 @@ describe("listStamps mainCatalogPriceStale", () => {
     assert.equal(older.editionYear, 2023);
     assert.equal(older.olderEdition, true);
 
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       catalogNumbers: [],
       catalogPrices: [
         { catalogEditionId: editionId2023, conditionId, certificateStatusId: null, price: "12.50", currency: "EUR" },
@@ -632,7 +632,7 @@ describe("deleteStamp reparent mode", () => {
     const child1 = await prisma.stamp.create({ data: { collectionId, parentId: parent.id, name: "Child 1" } });
     const child2 = await prisma.stamp.create({ data: { collectionId, parentId: parent.id, name: "Child 2" } });
 
-    await deleteStamp(userId, parent.id, "reparent");
+    await deleteStamp(userId, collectionId, parent.id, "reparent");
 
     assert.equal(await prisma.stamp.findUnique({ where: { id: parent.id } }), null);
     const c1 = await prisma.stamp.findUniqueOrThrow({ where: { id: child1.id } });
@@ -645,7 +645,7 @@ describe("deleteStamp reparent mode", () => {
     const root = await prisma.stamp.create({ data: { collectionId, name: "Root" } });
     const child = await prisma.stamp.create({ data: { collectionId, parentId: root.id, name: "Child" } });
 
-    await deleteStamp(userId, root.id, "reparent");
+    await deleteStamp(userId, collectionId, root.id, "reparent");
 
     assert.equal(await prisma.stamp.findUnique({ where: { id: root.id } }), null);
     const c = await prisma.stamp.findUniqueOrThrow({ where: { id: child.id } });
@@ -655,7 +655,7 @@ describe("deleteStamp reparent mode", () => {
   it("works the same as cascade for a leaf node", async () => {
     const leaf = await prisma.stamp.create({ data: { collectionId, name: "Leaf" } });
 
-    await deleteStamp(userId, leaf.id, "reparent");
+    await deleteStamp(userId, collectionId, leaf.id, "reparent");
 
     assert.equal(await prisma.stamp.findUnique({ where: { id: leaf.id } }), null);
   });
@@ -678,13 +678,13 @@ describe("getStampChildCount", () => {
 
   it("returns 0 for a leaf stamp", async () => {
     const leaf = await prisma.stamp.create({ data: { collectionId, name: "Leaf" } });
-    assert.equal(await getStampChildCount(userId, leaf.id), 0);
+    assert.equal(await getStampChildCount(userId, collectionId, leaf.id), 0);
   });
 
   it("returns the number of direct children", async () => {
     const parent = await prisma.stamp.create({ data: { collectionId, name: "Parent" } });
     await prisma.stamp.create({ data: { collectionId, parentId: parent.id, name: "C1" } });
     await prisma.stamp.create({ data: { collectionId, parentId: parent.id, name: "C2" } });
-    assert.equal(await getStampChildCount(userId, parent.id), 2);
+    assert.equal(await getStampChildCount(userId, collectionId, parent.id), 2);
   });
 });

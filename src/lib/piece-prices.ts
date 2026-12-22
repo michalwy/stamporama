@@ -86,7 +86,7 @@ export async function getPiecePriceFields(
     select: { id: true, variants: { select: VARIANT_FLAG_SELECT } },
   });
   const umbrellaIds = asked.filter((s) => isUnknownVariantStamp(s)).map((s) => s.id);
-  const trees = umbrellaIds.length ? await getVariantSubtrees(ownerId, umbrellaIds) : {};
+  const trees = umbrellaIds.length ? await getVariantSubtrees(ownerId, collectionId, umbrellaIds) : {};
   const umbrellas = new Set(umbrellaIds);
   for (const rows of Object.values(trees)) {
     for (const r of rows) if (!r.identified) umbrellas.add(r.stampId);
@@ -153,7 +153,7 @@ export async function setPiecePrices(
   for (const p of parsed) {
     const catalog = catalogs.get(p.stampId);
     if (!catalog) throw new Error("A stamp on this piece has no main catalogue to price it in.");
-    await quickSetCatalogPrices(ownerId, p.stampId, p.conditionId, null, [
+    await quickSetCatalogPrices(ownerId, collectionId, p.stampId, p.conditionId, null, [
       { catalogNameId: catalog.catalogNameId, amount: p.amount },
     ]);
   }

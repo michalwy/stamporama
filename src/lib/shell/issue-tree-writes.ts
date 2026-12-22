@@ -45,8 +45,7 @@ export async function reparentStampNode(
    *  (#1573) — see {@link settleUmbrellaPrices}. Omitted, they are kept, as before. */
   umbrellaPrices: UmbrellaPricesPolicy = "keep"
 ): Promise<UmbrellaWithOwnPrices[]> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
 
   if (parentStampId === stampId) throw new Error("A stamp cannot be its own parent.");

@@ -238,20 +238,20 @@ describe("a variant on Colnect as its parent item (#3053)", () => {
 
   describe("the writes", () => {
     it("flags every variant of an umbrella at once, and takes the flag off them all", async () => {
-      assert.deepEqual(await setVariantsColnectAsParent(userId, s["500"], true), { updated: 3 });
+      assert.deepEqual(await setVariantsColnectAsParent(userId, collectionId, s["500"], true), { updated: 3 });
       const flags = await prisma.stamp.findMany({ where: { parentId: s["500"] }, select: { colnectAsParent: true } });
       assert.ok(flags.every((f) => f.colnectAsParent));
       assert.equal((await resolve(await copyOf("500c"))).catalogItemId, "5000");
 
-      assert.deepEqual(await setVariantsColnectAsParent(userId, s["500"], false), { updated: 3 });
+      assert.deepEqual(await setVariantsColnectAsParent(userId, collectionId, s["500"], false), { updated: 3 });
       assert.equal((await resolve(await copyOf("500a"))).catalogItemId, null);
       // Back to the fixture's state.
       await prisma.stamp.updateMany({ where: { id: { in: [s["500a"], s["500b"]] } }, data: { colnectAsParent: true } });
     });
 
     it("stores the flag from the stamp form on a variant, never on a top-level stamp", async () => {
-      await updateStampWithCatalog(userId, s["500c"], { name: "Stamp 500c", catalogNumbers: [{ catalogVendorId: vendorId, number: "500c" }], colnectAsParent: true });
-      await updateStampWithCatalog(userId, s["500"], { name: "Stamp 500", catalogNumbers: [{ catalogVendorId: vendorId, number: "500" }], colnectAsParent: true });
+      await updateStampWithCatalog(userId, collectionId, s["500c"], { name: "Stamp 500c", catalogNumbers: [{ catalogVendorId: vendorId, number: "500c" }], colnectAsParent: true });
+      await updateStampWithCatalog(userId, collectionId, s["500"], { name: "Stamp 500", catalogNumbers: [{ catalogVendorId: vendorId, number: "500" }], colnectAsParent: true });
       const rows = await prisma.stamp.findMany({
         where: { id: { in: [s["500c"], s["500"]] } },
         select: { id: true, colnectAsParent: true },

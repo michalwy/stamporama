@@ -120,17 +120,17 @@ describe("stamp issue formats (#2439)", () => {
     const tb = await idOf(collectionId, "TB");
     const stampId = await addStamp("editable", ms);
 
-    await updateStampWithCatalog(userId, stampId, { name: "editable", catalogNumbers: [] });
+    await updateStampWithCatalog(userId, collectionId, stampId, { name: "editable", catalogNumbers: [] });
     assert.equal((await getStampAttributeValues(userId, collectionId, stampId)).issueFormatId, ms);
 
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "editable",
       catalogNumbers: [],
       issueFormatId: tb,
     });
     assert.equal((await getStampAttributeValues(userId, collectionId, stampId)).issueFormatId, tb);
 
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "editable",
       catalogNumbers: [],
       issueFormatId: null,
@@ -143,7 +143,7 @@ describe("stamp issue formats (#2439)", () => {
     await assert.rejects(addStamp("foreign", foreign), /Issue format not found/);
     const stampId = await addStamp("mine");
     await assert.rejects(
-      updateStampWithCatalog(userId, stampId, {
+      updateStampWithCatalog(userId, collectionId, stampId, {
         name: "mine",
         catalogNumbers: [],
         issueFormatId: foreign,
@@ -169,7 +169,7 @@ describe("stamp issue formats (#2439)", () => {
     assert.ok(await prisma.stampIssueFormat.findUnique({ where: { id: coil } }));
 
     // A stamp leaving it does not inherit anything; the count follows.
-    await updateStampWithCatalog(userId, a, { name: "coil a", catalogNumbers: [], issueFormatId: null });
+    await updateStampWithCatalog(userId, collectionId, a, { name: "coil a", catalogNumbers: [], issueFormatId: null });
     const after = (await getStampIssueFormats(userId, collectionId)).find((r) => r.id === coil);
     assert.equal(after?.stampCount, 1);
   });

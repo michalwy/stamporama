@@ -197,19 +197,19 @@ describe("scanning profiles (#1443)", () => {
   });
 
   it("records what a size was measured with, and refuses another collection's profile", async () => {
-    const saved = await writeMeasuredStampSize(userId, stampId, { widthMm: 21.5, heightMm: 25 }, false, epsonId);
+    const saved = await writeMeasuredStampSize(userId, collectionId, stampId, { widthMm: 21.5, heightMm: 25 }, false, epsonId);
     assert.equal(saved.status, "saved");
     assert.equal(await sizeProfile(stampId), epsonId);
 
     await assert.rejects(
-      writeMeasuredStampSize(userId, stampId, { widthMm: 22, heightMm: 25 }, true, foreignId),
+      writeMeasuredStampSize(userId, collectionId, stampId, { widthMm: 22, heightMm: 25 }, true, foreignId),
       StampMeasuredSizeError
     );
     assert.equal(await sizeProfile(stampId), epsonId);
   });
 
   it("keeps the record through a form save that leaves the size alone, and drops it when the size is typed over", async () => {
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "Measured, renamed",
       catalogNumbers: [],
       widthMm: 21.5,
@@ -217,7 +217,7 @@ describe("scanning profiles (#1443)", () => {
     });
     assert.equal(await sizeProfile(stampId), epsonId);
 
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "Measured, renamed",
       catalogNumbers: [],
       widthMm: 21.6,
@@ -226,7 +226,7 @@ describe("scanning profiles (#1443)", () => {
     assert.equal(await sizeProfile(stampId), null);
 
     // A measurement accepted into the form records its profile.
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "Measured, renamed",
       catalogNumbers: [],
       widthMm: 21.5,
@@ -245,7 +245,7 @@ describe("scanning profiles (#1443)", () => {
       overwriteStated: true,
     });
     assert.equal(await sizeProfile(stampId), null);
-    await writeMeasuredStampSize(userId, stampId, { widthMm: 21.5, heightMm: 25 }, true, epsonId);
+    await writeMeasuredStampSize(userId, collectionId, stampId, { widthMm: 21.5, heightMm: 25 }, true, epsonId);
     assert.equal(await sizeProfile(stampId), epsonId);
   });
 
@@ -255,8 +255,8 @@ describe("scanning profiles (#1443)", () => {
         data: { collectionId, name: "Typed", primaryCatalogSortKey: catalogSortKeyOf("2") },
       })
     ).id;
-    await writeMeasuredStampSize(userId, other, { widthMm: 30, heightMm: 40 }, false, epsonId);
-    await writeMeasuredStampSize(userId, other, { widthMm: 31, heightMm: 40 }, true, null);
+    await writeMeasuredStampSize(userId, collectionId, other, { widthMm: 30, heightMm: 40 }, false, epsonId);
+    await writeMeasuredStampSize(userId, collectionId, other, { widthMm: 31, heightMm: 40 }, true, null);
     assert.equal(await sizeProfile(other), null);
   });
 

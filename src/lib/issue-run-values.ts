@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   getBulkQuickCatalogPriceContext,
   priceCellInput,
@@ -40,21 +40,25 @@ export interface RunCatalogValues {
  */
 export async function getRunCatalogValues(
   ownerId: string,
+  collectionId: string,
   request: { subjects: RunReadSubject[]; umbrellaIds: string[] }
 ): Promise<RunCatalogValues> {
   const asked = new Set(request.subjects.map((s) => s.stampId));
   const trees = await getVariantSubtrees(
     ownerId,
+    collectionId,
     request.umbrellaIds.filter((id) => asked.has(id)),
     { unsettled: true }
   );
   const subjects = withUmbrellaVariants(request.subjects, trees);
   const { catalogs, rows } = await getBulkQuickCatalogPriceContext(
     ownerId,
+    collectionId,
     subjects.filter((s) => unsettledRowStampId(s.stampId) === null),
     { onFile: true }
   );
   const unsettled = await unsettledRows(
+    collectionId,
     subjects.filter((s) => unsettledRowStampId(s.stampId) !== null),
     rows,
     catalogs
@@ -69,6 +73,7 @@ export async function getRunCatalogValues(
  * the tree's stamps are read with it. Authorized by that read.
  */
 async function unsettledRows(
+  collectionId: string,
   subjects: readonly RunReadSubject[],
   rows: readonly BulkQuickPriceRow[],
   catalogs: readonly BulkQuickPriceCatalog[]
@@ -76,7 +81,7 @@ async function unsettledRows(
   if (subjects.length === 0) return [];
   const editionOf = new Map(catalogs.map((c) => [c.catalogNameId, c.editionId]));
   const umbrellaOf = (s: RunReadSubject) => unsettledRowStampId(s.stampId) as string;
-  const prices = await prisma.stampUnsettledPrice.findMany({
+  const prices = await collectionDb(collectionId).stampUnsettledPrice.findMany({
     where: {
       stampId: { in: [...new Set(subjects.map(umbrellaOf))] },
       catalogEditionId: { in: [...editionOf.values()] },

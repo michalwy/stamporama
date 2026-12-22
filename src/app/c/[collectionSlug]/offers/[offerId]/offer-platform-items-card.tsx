@@ -528,6 +528,7 @@ export function OfferPlatformItemsCard({
   // One grid for the whole card, opened over whichever row was pressed — a hook cannot be called in
   // a `.map`, which is why the scope is supplied at the click rather than per row.
   const variantPrices = useVariantPriceGrid({
+    collectionId,
     onSaved: () => void invalidateAll(collectionId),
   });
   const [priceError, setPriceError] = useState<string | undefined>();
@@ -598,7 +599,7 @@ export function OfferPlatformItemsCard({
     void (async () => {
       try {
         const { setStampColnectAsParentAction } = await import("@/app/actions/stamps");
-        const r = await setStampColnectAsParentAction(stampId, value);
+        const r = await setStampColnectAsParentAction(collectionId, stampId, value);
         if (r.status === "error") {
           setFlagError({ stampId, message: r.message });
           return;
@@ -1531,6 +1532,7 @@ export function OfferPlatformItemsCard({
             startPricing(async () => {
               const { quickSetCatalogPricesAction } = await import("@/app/actions/stamps");
               const r = await quickSetCatalogPricesAction(
+                collectionId,
                 copy.stampId,
                 copy.conditionId,
                 copy.certificateStatusId,

@@ -1028,7 +1028,7 @@ export function IssueRunDialog({
       );
       const { getRunCatalogValuesAction } =
         await import("@/app/actions/checklists");
-      const r = await getRunCatalogValuesAction({
+      const r = await getRunCatalogValuesAction(collectionId, {
         subjects: asked,
         umbrellaIds: [
           ...new Set(
@@ -1137,7 +1137,7 @@ export function IssueRunDialog({
     });
   };
   // Written from the full grid (#2161): the run's read is stale once it closes having saved.
-  const fullGrid = useVariantPriceGrid({ onSaved: rereadValues });
+  const fullGrid = useVariantPriceGrid({ collectionId, onSaved: rereadValues });
   const priceInputs = useRef(new Map<string, HTMLInputElement | null>());
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   /** Tab walks the values and nothing else, and off the last one lands on Identify (#726). */
@@ -1534,7 +1534,7 @@ export function IssueRunDialog({
       setPriceError(undefined);
       const { quickSetCatalogPricesBulkAction } =
         await import("@/app/actions/stamps");
-      const r = await quickSetCatalogPricesBulkAction(changed);
+      const r = await quickSetCatalogPricesBulkAction(collectionId, changed);
       setSavingPrices(false);
       if (r.savedRows > 0) rereadValues();
       if (r.status === "error") {
@@ -2756,6 +2756,7 @@ export function IssueRunDialog({
                       <RunValuesOnFile
                         // Per subject, so a row given another stamp or condition starts closed.
                         key={onFileKey}
+                        collectionId={collectionId}
                         stampId={a.stampId}
                         conditionId={d.conditionId}
                         certificateStatusId={d.certificateStatusId || null}
@@ -4185,6 +4186,7 @@ function TakeOutSpacer() {
  * again after anything the run saves (`generation`).
  */
 function RunValuesOnFile({
+  collectionId,
   stampId,
   conditionId,
   certificateStatusId,
@@ -4198,6 +4200,7 @@ function RunValuesOnFile({
   disabled,
   onUse,
 }: {
+  collectionId: string;
   stampId: string;
   conditionId: string;
   certificateStatusId: string | null;
@@ -4225,6 +4228,7 @@ function RunValuesOnFile({
       const { getQuickCatalogPriceContextAction } =
         await import("@/app/actions/stamps");
       const r = await getQuickCatalogPriceContextAction(
+        collectionId,
         stampId,
         conditionId,
         certificateStatusId,

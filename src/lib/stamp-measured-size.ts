@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   measureFrameOf,
   PHOTO_FRAME_SELECT,
@@ -43,6 +43,7 @@ export type MeasuredSizeWriteResult =
 
 export async function writeMeasuredStampSize(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   measured: StampSize,
   replace: boolean,
@@ -60,14 +61,13 @@ export async function writeMeasuredStampSize(
     }
   }
 
-  return prisma.$transaction(async (tx) => {
-    const stamp = await tx.stamp.findUnique({
-      where: { id: stampId },
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const stamp = await tx.stamp.findFirst({
+      where: { id: stampId, collectionId },
       select: {
         widthMm: true,
         heightMm: true,
         sizeScanningProfileId: true,
-        collectionId: true,
         collection: { select: { ownerId: true } },
       },
     });
@@ -83,7 +83,7 @@ export async function writeMeasuredStampSize(
     if (decision === "confirm") return { status: "confirm", size, current };
     if (measuredWith) {
       try {
-        await assertCollectionProfile(tx, stamp.collectionId, measuredWith);
+        await assertCollectionProfile(tx, collectionId, measuredWith);
       } catch (err) {
         if (err instanceof ScanningProfileError) throw new StampMeasuredSizeError(err.message);
         throw err;
@@ -128,11 +128,12 @@ export interface StampSizeSources {
  */
 export async function getStampSizeSources(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   copyPhotos: () => Promise<PhotoSummary[]>
 ): Promise<StampSizeSources> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
+    where: { id: stampId, collectionId },
     select: {
       widthMm: true,
       heightMm: true,
@@ -198,7 +199,7 @@ export async function getPhotoMeasureTarget(
   collectionId: string,
   photoId: string
 ): Promise<PhotoMeasureTarget> {
-  const photo = await prisma.photo.findUnique({
+  const photo = await collectionDb(collectionId).photo.findUnique({
     where: { id: photoId },
     select: {
       ...PHOTO_FRAME_SELECT,
@@ -215,7 +216,7 @@ export async function getPhotoMeasureTarget(
   if (!photo || !owner || owner.collectionId !== collectionId) {
     throw new StampMeasuredSizeError("Photo not found.");
   }
-  const collection = await prisma.collection.findUnique({
+  const collection = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, ...SCANNING_SETUP_SELECT },
   });

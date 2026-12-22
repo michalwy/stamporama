@@ -668,11 +668,11 @@ describe("album chapters by area (#3262)", () => {
 
   it("refuses to delete an area a chapter is of, and lets it go once the chapter is removed", async () => {
     await assert.rejects(
-      () => deleteCollectionArea(userId, sarny),
+      () => deleteCollectionArea(userId, collectionId, sarny),
       /chapter of the album "Okupacja niemiecka"/
     );
     await removeAlbumChapter(userId, albumId, (await chapterNamed("Sarny")).id);
-    await deleteCollectionArea(userId, sarny);
+    await deleteCollectionArea(userId, collectionId, sarny);
     assert.equal(await prisma.collectionArea.count({ where: { id: sarny } }), 0);
   });
 

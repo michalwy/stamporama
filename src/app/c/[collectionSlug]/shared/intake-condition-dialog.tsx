@@ -1189,6 +1189,7 @@ function IntakeConditionDialog({
         // every quick price now, the intake field included: the figure comes off a paper catalogue,
         // which quotes singles, and a multiple's value is that figure times the format's factor.
         const r = await quickSetCatalogPricesAction(
+          collectionId,
           selection.stampId,
           conditionId,
           certId || null,
@@ -2084,6 +2085,7 @@ function IntakeConditionDialog({
                     a cover included (#2382), whose stamps' prices and computed value are listed above. */}
                 {selection.kind === "stamp" && !pieceStamps && (
                   <IntakeCatalogValueField
+                    collectionId={collectionId}
                     // Re-read after the stamp is edited from this step (#3112).
                     key={stampRevision}
                     stampId={selection.stampId}

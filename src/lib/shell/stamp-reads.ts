@@ -27,8 +27,7 @@ import {
   getLatestEditionYearByName,
   safeRateMap,
   applyConversion,
-  getCollectionBaseCurrency,
-  resolveDisplayConditionId,
+  getHeadlineBasis,
 } from "../pricing";
 import {
   isUnknownVariantStamp,
@@ -61,7 +60,7 @@ import {
   type StampListItem,
   assertCollectionOwner,
   priceCellInput,
-  resolveStampCollection,
+  assertStampOwner,
 } from "../stamps";
 
 const STAMP_LIST_SELECT = {
@@ -533,11 +532,10 @@ export async function listStampsPaginated(
   const offset = opts.offset ?? 0;
   const dir = opts.sortDir ?? "asc";
   const sortBy = opts.sortBy ?? "issueDate";
-  const [primaryCatalogByArea, baseCurrency, displayConditionId] = await Promise.all([
-    buildEffectivePrimaryCatalogMap(collectionId),
-    getCollectionBaseCurrency(collectionId),
-    resolveDisplayConditionId(collectionId, opts.displayConditionId),
-  ]);
+  const { primaryCatalogByArea, baseCurrency, displayConditionId } = await getHeadlineBasis(
+    collectionId,
+    opts.displayConditionId
+  );
   // Null is the single (ADR-0020) — no resolution step, unlike the condition, because there is no
   // "first format" row to fall back to.
   const displayFormatId = opts.displayFormatId ?? null;
@@ -652,6 +650,7 @@ export async function countStamps(
  */
 export async function getStampListItem(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   opts?: {
     displayConditionId?: string | null;
@@ -660,12 +659,9 @@ export async function getStampListItem(
     includeSpecialised?: boolean;
   }
 ): Promise<StampListItem> {
-  const collectionId = await resolveStampCollection(stampId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const [primaryCatalogByArea, baseCurrency, displayConditionId, stamp] = await Promise.all([
-    buildEffectivePrimaryCatalogMap(collectionId),
-    getCollectionBaseCurrency(collectionId),
-    resolveDisplayConditionId(collectionId, opts?.displayConditionId),
+  await assertStampOwner(ownerId, collectionId, stampId);
+  const [{ primaryCatalogByArea, baseCurrency, displayConditionId }, stamp] = await Promise.all([
+    getHeadlineBasis(collectionId, opts?.displayConditionId),
     collectionDb(collectionId).stamp.findUniqueOrThrow({ where: { id: stampId }, select: STAMP_LIST_SELECT }),
   ]);
   const [item] = await buildStampListItems(
@@ -722,6 +718,7 @@ export interface StampRelatives {
  */
 export async function getStampRelatives(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   opts?: {
     displayConditionId?: string | null;
@@ -729,8 +726,7 @@ export async function getStampRelatives(
     includeSpecialised?: boolean;
   }
 ): Promise<StampRelatives> {
-  const collectionId = await resolveStampCollection(stampId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertStampOwner(ownerId, collectionId, stampId);
   const self = await collectionDb(collectionId).stamp.findUniqueOrThrow({
     where: { id: stampId },
     select: {
@@ -749,11 +745,9 @@ export async function getStampRelatives(
         a.issueId.localeCompare(b.issueId)
     )[0]?.issueId ?? null;
 
-  const [primaryCatalogByArea, baseCurrency, displayConditionId, rows, memberOrder] =
+  const [{ primaryCatalogByArea, baseCurrency, displayConditionId }, rows, memberOrder] =
     await Promise.all([
-      buildEffectivePrimaryCatalogMap(collectionId),
-      getCollectionBaseCurrency(collectionId),
-      resolveDisplayConditionId(collectionId, opts?.displayConditionId),
+      getHeadlineBasis(collectionId, opts?.displayConditionId),
       collectionDb(collectionId).stamp.findMany({
         where: {
           collectionId,
@@ -896,6 +890,7 @@ async function resolveAreaCatalogTargets(
 
 export async function getQuickCatalogPriceContext(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   conditionId: string,
   certificateStatusId: string | null,
@@ -907,8 +902,7 @@ export async function getQuickCatalogPriceContext(
    */
   displayFormatId: string | null = null
 ): Promise<QuickCatalogPriceContext> {
-  const collectionId = await resolveStampCollection(stampId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertStampOwner(ownerId, collectionId, stampId);
   const certId = certificateStatusId ?? null;
   const [targets, latestYearByName] = await Promise.all([
     resolveAreaCatalogTargets(collectionId, stampId),

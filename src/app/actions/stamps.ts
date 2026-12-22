@@ -100,6 +100,7 @@ async function getSession() {
  * **single**; `displayFormatId` is only the format the caller is showing, and it buys the read-only
  * line saying what the typed figure works out at for a copy in that format (#343). */
 export async function getQuickCatalogPriceContextAction(
+  collectionId: string,
   stampId: string,
   conditionId: string,
   certificateStatusId: string | null,
@@ -109,6 +110,7 @@ export async function getQuickCatalogPriceContextAction(
   try {
     const context = await getQuickCatalogPriceContext(
       session.user.id,
+      collectionId,
       stampId,
       conditionId,
       certificateStatusId,
@@ -128,6 +130,7 @@ export async function getQuickCatalogPriceContextAction(
  * single**, whatever format the calling screen is showing (see `quickSetCatalogPrices`). `entries`
  * carries raw amount strings from the inputs; only non-empty ones are submitted. */
 export async function quickSetCatalogPricesAction(
+  collectionId: string,
   stampId: string,
   conditionId: string,
   certificateStatusId: string | null,
@@ -147,7 +150,7 @@ export async function quickSetCatalogPricesAction(
     return { status: "error", message: "Enter at least one catalog value." };
   }
   try {
-    await quickSetCatalogPrices(session.user.id, stampId, conditionId, certificateStatusId, parsed);
+    await quickSetCatalogPrices(session.user.id, collectionId, stampId, conditionId, certificateStatusId, parsed);
     return { status: "success" };
   } catch (e) {
     return {
@@ -176,11 +179,12 @@ export type BulkQuickPriceContextState =
  *  (#720) — the offer-wide grid's read. One round trip for a whole listing, where the per-row dialog
  *  makes one per row; see `getBulkQuickCatalogPriceContext` for what it deliberately leaves out. */
 export async function getBulkQuickCatalogPriceContextAction(
+  collectionId: string,
   subjects: BulkQuickPriceSubject[]
 ): Promise<BulkQuickPriceContextState> {
   const session = await getSession();
   try {
-    const { catalogs, rows } = await getBulkQuickCatalogPriceContext(session.user.id, subjects);
+    const { catalogs, rows } = await getBulkQuickCatalogPriceContext(session.user.id, collectionId, subjects);
     return { status: "success", catalogs, rows };
   } catch (e) {
     return {
@@ -221,6 +225,7 @@ export type BulkQuickPriceSaveState =
  * values are saved through here: its figure goes to the umbrella's unsettled price on the same cell.
  */
 export async function quickSetCatalogPricesBulkAction(
+  collectionId: string,
   rows: BulkQuickPriceRowInput[]
 ): Promise<BulkQuickPriceSaveState> {
   const session = await getSession();
@@ -251,6 +256,7 @@ export async function quickSetCatalogPricesBulkAction(
       // to the umbrella's unsettled price on the same cell.
       await quickSetRowCatalogPrices(
         session.user.id,
+        collectionId,
         row.stampId,
         row.conditionId,
         row.certificateStatusId,
@@ -345,6 +351,7 @@ export async function createStampAction(
 }
 
 export async function createVariantAction(
+  collectionId: string,
   parentId: string,
   formData: FormData
 ): Promise<StampActionState> {
@@ -353,7 +360,7 @@ export async function createVariantAction(
   const { issuedDay, issuedMonth, issuedYear, error } = parseIssuedDate(formData);
   if (error) return { status: "error", message: error };
   try {
-    await createVariant(session.user.id, parentId, { name, issuedDay, issuedMonth, issuedYear });
+    await createVariant(session.user.id, collectionId, parentId, { name, issuedDay, issuedMonth, issuedYear });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create variant. Please try again." };
@@ -361,6 +368,7 @@ export async function createVariantAction(
 }
 
 export async function updateStampAction(
+  collectionId: string,
   stampId: string,
   formData: FormData
 ): Promise<StampActionState> {
@@ -383,7 +391,7 @@ export async function updateStampAction(
     return { status: "error", message: "Issued day must be between 1 and 31." };
   }
   try {
-    await updateStamp(session.user.id, stampId, { name, issuedDay, issuedMonth, issuedYear });
+    await updateStamp(session.user.id, collectionId, stampId, { name, issuedDay, issuedMonth, issuedYear });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update stamp. Please try again." };
@@ -471,13 +479,14 @@ export async function updateStampWithCatalogAction(
   // the non-blocking warning instead).
   const blockMessage = await enforceStampCatalogDuplicates(
     session.user.id,
+    collectionId,
     stampId,
     catalogNumbers
   );
   if (blockMessage) return { status: "error", message: blockMessage };
 
   try {
-    await updateStampWithCatalog(session.user.id, stampId, {
+    await updateStampWithCatalog(session.user.id, collectionId, stampId, {
       name,
       issuedDay: issuedDay ?? null,
       issuedMonth: issuedMonth ?? null,
@@ -517,10 +526,11 @@ export async function updateStampWithCatalogAction(
  * Fetched by id like the subtype assignment and the photos, so no caller's row shape has to carry
  * them. */
 export async function getStampTranslationsAction(
+  collectionId: string,
   stampId: string
 ): Promise<Record<string, string>> {
   const session = await getSession();
-  return getStampTranslations(session.user.id, stampId);
+  return getStampTranslations(session.user.id, collectionId, stampId);
 }
 
 /** Load a stamp's committed photos for the edit dialog's photo tab (#137). Metadata only — the
@@ -556,12 +566,13 @@ export async function promoteCopyPhotoAction(
 }
 
 export async function deleteStampAction(
+  collectionId: string,
   stampId: string,
   mode: "cascade" | "reparent" = "cascade"
 ): Promise<StampActionState> {
   const session = await getSession();
   try {
-    await deleteStamp(session.user.id, stampId, mode);
+    await deleteStamp(session.user.id, collectionId, stampId, mode);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete stamp. Please try again." };
@@ -569,11 +580,12 @@ export async function deleteStampAction(
 }
 
 export async function getStampChildCountAction(
+  collectionId: string,
   stampId: string
 ): Promise<{ count: number } | { error: string }> {
   const session = await getSession();
   try {
-    const count = await getStampChildCount(session.user.id, stampId);
+    const count = await getStampChildCount(session.user.id, collectionId, stampId);
     return { count };
   } catch {
     return { error: "Failed to check stamp children." };
@@ -582,12 +594,13 @@ export async function getStampChildCountAction(
 
 /** Flag or unflag every variant of an umbrella as *on Colnect as its parent item* (#3053). */
 export async function setVariantsColnectAsParentAction(
+  collectionId: string,
   umbrellaId: string,
   value: boolean
 ): Promise<{ status: "success"; updated: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    const { updated } = await setVariantsColnectAsParent(session.user.id, umbrellaId, value);
+    const { updated } = await setVariantsColnectAsParent(session.user.id, collectionId, umbrellaId, value);
     return { status: "success", updated };
   } catch (e) {
     return { status: "error", message: e instanceof Error ? e.message : "Could not update the variants." };
@@ -596,12 +609,13 @@ export async function setVariantsColnectAsParentAction(
 
 /** One stamp listed on Colnect as its parent item, or not (#3053), from the Items window (#3058). */
 export async function setStampColnectAsParentAction(
+  collectionId: string,
   stampId: string,
   value: boolean
 ): Promise<{ status: "success" } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    await setStampColnectAsParent(session.user.id, stampId, value);
+    await setStampColnectAsParent(session.user.id, collectionId, stampId, value);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: e instanceof Error ? e.message : "Could not update the stamp." };
@@ -609,13 +623,15 @@ export async function setStampColnectAsParentAction(
 }
 
 export async function getStampSubtypeAssignmentAction(
+  collectionId: string,
   stampId: string
 ): Promise<StampSubtypeAssignment> {
   const session = await getSession();
-  return getStampSubtypeAssignment(session.user.id, stampId);
+  return getStampSubtypeAssignment(session.user.id, collectionId, stampId);
 }
 
 export async function upsertStampCatalogNumberAction(
+  collectionId: string,
   stampId: string,
   catalogVendorId: string,
   formData: FormData
@@ -624,7 +640,7 @@ export async function upsertStampCatalogNumberAction(
   const number = ((formData.get("number") as string | null) ?? "").trim();
   if (!number) return { status: "error", message: "Catalog number is required." };
   try {
-    await upsertStampCatalogNumber(session.user.id, stampId, catalogVendorId, number);
+    await upsertStampCatalogNumber(session.user.id, collectionId, stampId, catalogVendorId, number);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to save catalog number. Please try again." };
@@ -632,12 +648,13 @@ export async function upsertStampCatalogNumberAction(
 }
 
 export async function deleteStampCatalogNumberAction(
+  collectionId: string,
   stampId: string,
   catalogVendorId: string
 ): Promise<StampActionState> {
   const session = await getSession();
   try {
-    await deleteStampCatalogNumber(session.user.id, stampId, catalogVendorId);
+    await deleteStampCatalogNumber(session.user.id, collectionId, stampId, catalogVendorId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete catalog number. Please try again." };
@@ -645,24 +662,27 @@ export async function deleteStampCatalogNumberAction(
 }
 
 export async function getStampMainTypeOptionAction(
+  collectionId: string,
   stampId: string
 ): Promise<{ isUmbrella: boolean; canBeMainType: boolean }> {
   const session = await getSession();
-  return getStampMainTypeOption(session.user.id, stampId);
+  return getStampMainTypeOption(session.user.id, collectionId, stampId);
 }
 
 export async function getStampCatalogPricesAction(
+  collectionId: string,
   stampId: string
 ): Promise<StampCatalogPriceDisplay[]> {
   const session = await getSession();
-  return getStampCatalogPrices(session.user.id, stampId);
+  return getStampCatalogPrices(session.user.id, collectionId, stampId);
 }
 
 export async function getStampPriceDetailsAction(
+  collectionId: string,
   stampId: string
 ): Promise<StampPriceDetails> {
   const session = await getSession();
-  return getStampPriceDetails(session.user.id, stampId);
+  return getStampPriceDetails(session.user.id, collectionId, stampId);
 }
 
 /** What the market paid for this stamp, per `condition × certificate × format` key with evidence
@@ -712,12 +732,12 @@ export async function getStampSelectionSubtreesAction(
  * vendors are the stamp's area's as its first issue overrides them (#377) — the stamp page's own
  * resolution — and `chips` are its numbers as that step draws them, so the step can redraw them
  * after a save without a list row to re-read. */
-export async function getStampEditContextAction(stampId: string): Promise<StampEditContext> {
+export async function getStampEditContextAction(collectionId: string, stampId: string): Promise<StampEditContext> {
   const session = await getSession();
-  const stamp = await getStampListItem(session.user.id, stampId);
+  const stamp = await getStampListItem(session.user.id, collectionId, stampId);
   const [areas, prefixRows] = await Promise.all([
-    getCollectionAreas(session.user.id, stamp.collectionId),
-    getIssueCatalogPrefixes(session.user.id, stamp.collectionId),
+    getCollectionAreas(session.user.id, collectionId),
+    getIssueCatalogPrefixes(session.user.id, collectionId),
   ]);
   const maps = buildAreaVendorMaps(areas, groupIssuePrefixRows(prefixRows));
   const vendorMap = maps.vendorMapFor(stamp.areaId, stamp.issues[0]?.issueId ?? null);

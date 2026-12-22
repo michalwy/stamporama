@@ -11,6 +11,7 @@ import {
 } from "@/app/dialog-shell";
 
 interface DeleteStampDialogProps {
+  collectionId: string;
   stampId: string;
   stampName: string;
   isPending: boolean;
@@ -20,6 +21,7 @@ interface DeleteStampDialogProps {
 }
 
 export function DeleteStampDialog({
+  collectionId,
   stampId,
   stampName,
   isPending,
@@ -34,7 +36,7 @@ export function DeleteStampDialog({
     let cancelled = false;
     async function load() {
       const { getStampChildCountAction } = await import("@/app/actions/stamps");
-      const result = await getStampChildCountAction(stampId);
+      const result = await getStampChildCountAction(collectionId, stampId);
       if (cancelled) return;
       if ("error" in result) {
         setLoadError(result.error);
@@ -44,7 +46,7 @@ export function DeleteStampDialog({
     }
     load();
     return () => { cancelled = true; };
-  }, [stampId]);
+  }, [collectionId, stampId]);
 
   if (childCount === null && !loadError) {
     return (

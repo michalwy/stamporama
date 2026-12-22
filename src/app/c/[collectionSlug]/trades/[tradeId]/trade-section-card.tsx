@@ -512,6 +512,7 @@ export function TradeSectionCard({
             onRun(async () => {
               const { quickSetCatalogPricesAction } = await import("@/app/actions/stamps");
               const result = await quickSetCatalogPricesAction(
+                collectionId,
                 subject.stampId,
                 subject.conditionId,
                 subject.certificateStatusId,

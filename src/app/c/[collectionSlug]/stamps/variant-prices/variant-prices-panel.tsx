@@ -32,6 +32,7 @@ export function VariantPricesPanel({ collectionId }: { collectionId: string }) {
     },
   });
   const variantPrices = useVariantPriceGrid({
+    collectionId,
     onSaved: () => void queryClient.invalidateQueries({ queryKey }),
   });
 

@@ -632,7 +632,7 @@ describe("albums on collecting goals (#3261)", () => {
       null
     );
     await assert.rejects(
-      () => deleteCollectionArea(userId, lonely),
+      () => deleteCollectionArea(userId, collectionId, lonely),
       /Cannot delete an area the album "Danzig" is on\. Delete the album first\./
     );
     const second = await createAlbum(
@@ -642,7 +642,7 @@ describe("albums on collecting goals (#3261)", () => {
       null
     );
     await assert.rejects(
-      () => deleteCollectionArea(userId, lonely),
+      () => deleteCollectionArea(userId, collectionId, lonely),
       /Cannot delete an area the albums "Danzig", "Danzig airmail" are on\. Delete the albums first\./
     );
     // The database refuses it as well: nothing can take an album with its area any more.
@@ -651,7 +651,7 @@ describe("albums on collecting goals (#3261)", () => {
 
     await deleteAlbum(userId, first);
     await deleteAlbum(userId, second);
-    await deleteCollectionArea(userId, lonely);
+    await deleteCollectionArea(userId, collectionId, lonely);
     assert.equal(await prisma.collectionArea.count({ where: { id: lonely } }), 0);
   });
 

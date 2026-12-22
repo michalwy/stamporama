@@ -103,7 +103,7 @@ export function AuctionLotCatalogValuesDialog({
     queryKey: ["lotCatalogValues", entries.map((e) => e.key).join("|")] as const,
     queryFn: async () => {
       const { getBulkQuickCatalogPriceContextAction } = await import("@/app/actions/stamps");
-      const r = await getBulkQuickCatalogPriceContextAction(subjects);
+      const r = await getBulkQuickCatalogPriceContextAction(collectionId, subjects);
       if (r.status === "error") throw new Error(r.message);
       return { catalogs: r.catalogs, rows: r.rows };
     },
@@ -254,7 +254,7 @@ function ValuesList({
     setError(undefined);
     setIsSaving(true);
     const { quickSetCatalogPricesBulkAction } = await import("@/app/actions/stamps");
-    const r = await quickSetCatalogPricesBulkAction(changed);
+    const r = await quickSetCatalogPricesBulkAction(collectionId, changed);
     // A refusal part-way through has written the rows before it; they are marked saved so a second
     // Save offers only the rest.
     if (r.savedRows > 0) {

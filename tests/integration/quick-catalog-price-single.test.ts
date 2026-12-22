@@ -92,8 +92,8 @@ describe("quick catalog price always lands on the single (#343)", () => {
   });
 
   it("writes the single's row, and edits it rather than adding a second one", async () => {
-    await quickSetCatalogPrices(userId, stampId, conditionId, null, [{ catalogNameId, amount: 12.5 }]);
-    await quickSetCatalogPrices(userId, stampId, conditionId, null, [{ catalogNameId, amount: 15 }]);
+    await quickSetCatalogPrices(userId, collectionId, stampId, conditionId, null, [{ catalogNameId, amount: 12.5 }]);
+    await quickSetCatalogPrices(userId, collectionId, stampId, conditionId, null, [{ catalogNameId, amount: 15 }]);
 
     const rows = await prisma.stampCatalogPrice.findMany({
       where: { stampId, catalogEditionId: editionId, conditionId },
@@ -105,7 +105,7 @@ describe("quick catalog price always lands on the single (#343)", () => {
   });
 
   it("reads back the single's figure even when the caller is showing a block", async () => {
-    const context = await getQuickCatalogPriceContext(userId, stampId, conditionId, null, block4Id);
+    const context = await getQuickCatalogPriceContext(userId, collectionId, stampId, conditionId, null, block4Id);
     const primary = context.catalogs.find((c) => c.isPrimary);
     // The input prefills from the single — not from nothing, which is what a block-keyed read
     // returned for a stamp priced here a moment earlier.
@@ -124,7 +124,7 @@ describe("quick catalog price always lands on the single (#343)", () => {
   });
 
   it("says nothing about formats when the caller is showing singles", async () => {
-    const context = await getQuickCatalogPriceContext(userId, stampId, conditionId, null, null);
+    const context = await getQuickCatalogPriceContext(userId, collectionId, stampId, conditionId, null, null);
     assert.equal(context.displayFormat, null);
     assert.equal(context.catalogs.find((c) => c.isPrimary)?.formatAmount, null);
   });
@@ -143,9 +143,9 @@ describe("quick catalog price always lands on the single (#343)", () => {
       },
     });
 
-    await quickSetCatalogPrices(userId, stampId, conditionId, null, [{ catalogNameId, amount: 20 }]);
+    await quickSetCatalogPrices(userId, collectionId, stampId, conditionId, null, [{ catalogNameId, amount: 20 }]);
 
-    const context = await getQuickCatalogPriceContext(userId, stampId, conditionId, null, block4Id);
+    const context = await getQuickCatalogPriceContext(userId, collectionId, stampId, conditionId, null, block4Id);
     const primary = context.catalogs.find((c) => c.isPrimary);
     assert.equal(primary?.amount, "20.00");
     // The explicit block price is reported so the dialog can say the factor does not apply to it —
@@ -169,7 +169,7 @@ describe("quick catalog price always lands on the single (#343)", () => {
         { stampId, catalogEditionId: e2023.id, conditionId, certificateStatusId: null, formatId: block4Id, price: "30.00", currency: "EUR" },
       ],
     });
-    const context = await getQuickCatalogPriceContext(userId, stampId, conditionId, null, null);
+    const context = await getQuickCatalogPriceContext(userId, collectionId, stampId, conditionId, null, null);
     const primary = context.catalogs.find((c) => c.isPrimary);
     assert.equal(primary?.editionYear, 2024);
     assert.deepEqual(primary?.previousEdition, {

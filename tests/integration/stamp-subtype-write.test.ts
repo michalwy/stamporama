@@ -123,7 +123,7 @@ describe("subtype write path (addStampToIssue / updateStampWithCatalog)", () => 
       checklistIds: [],
       catalogNumbers: [],
     });
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       catalogNumbers: [],
       subtypeId: errorSubtypeId,
       actsAsVariantOverride: false,
@@ -133,7 +133,7 @@ describe("subtype write path (addStampToIssue / updateStampWithCatalog)", () => 
     assert.equal(child.actsAsVariantOverride, false);
 
     // Passing subtypeId: null falls back to the collection default; override cleared.
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       catalogNumbers: [],
       subtypeId: null,
       actsAsVariantOverride: null,
@@ -151,7 +151,7 @@ describe("subtype write path (addStampToIssue / updateStampWithCatalog)", () => 
       checklistIds: [],
       catalogNumbers: [],
     });
-    const assignment = await getStampSubtypeAssignment(userId, stampId);
+    const assignment = await getStampSubtypeAssignment(userId, collectionId, stampId);
     assert.equal(assignment.parentId, parentStampId);
     assert.equal(assignment.subtypeId, errorSubtypeId);
     assert.equal(assignment.actsAsVariantOverride, false);
@@ -165,7 +165,7 @@ describe("subtype write path (addStampToIssue / updateStampWithCatalog)", () => 
       checklistIds: [],
       catalogNumbers: [],
     });
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "Renamed",
       catalogNumbers: [],
     });
@@ -177,7 +177,7 @@ describe("subtype write path (addStampToIssue / updateStampWithCatalog)", () => 
 
   it("forces subtype fields to null when editing a top-level stamp", async () => {
     const top = await prisma.stamp.create({ data: { collectionId, name: "Top" } });
-    await updateStampWithCatalog(userId, top.id, {
+    await updateStampWithCatalog(userId, collectionId, top.id, {
       catalogNumbers: [],
       subtypeId: errorSubtypeId,
       actsAsVariantOverride: true,

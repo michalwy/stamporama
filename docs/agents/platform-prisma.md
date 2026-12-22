@@ -24,10 +24,11 @@ The extended client, the generated client, PostgreSQL, hand-written migrations, 
 
 - **`rate_limit_window` and `rate_limit` are UNLOGGED tables** (#3449), which only their migration says: Prisma cannot express it and `prisma migrate diff` does not report it. A count is worthless after a crash, and requests of one page queue for the same row, so none of them should wait for the disk. Nothing whose loss matters may be made so.
 
-- **The schema has three sets of triggers, and all live only in their migrations** — nowhere in `src/`, and `prisma migrate diff` sees none of them.
+- **The schema has four sets of triggers, and all live only in their migrations** — nowhere in `src/`, and `prisma migrate diff` sees none of them.
   - **A stamp's short number** (#1574, ADR-0062). `stamp_allocate_stamp_no` fills `Stamp.stampNo` from `Collection.nextStampNo` on every insert and `stamp_keep_stamp_no` refuses an update that changes it; both are plpgsql in `20261003220000_stamp_short_numbers`. Prisma knows the column as `@default(dbgenerated())`, which only makes it optional in a create — the column has no SQL default, and `prisma migrate diff` reports nothing for it.
   - **A copy's location history** (#2277, ADR-0074). `item_record_location_move` (`20261031120000_item_location_moves`) writes an `ItemLocationMove` after every insert of an `item` and every update changing `locationId` or `locationRef` — **so code that moves copies records nothing itself**, it only names what is moving them: `setMoveSourceTx(tx, …)` (`location-moves.ts`) inside the same `$transaction`, before the write. The setting is transaction-local (`set_config(…, true)`), so outside a transaction it ends with its own statement and the move is recorded as `other`; a new way of moving copies that forgets to name itself shows up as *Other change* on the copy, never as a refused save.
   - **A name folded for search** (#3274). `search_name_fill` sets `searchName` to `search_fold(name)` before every insert or update of `stamp`, `issue`, `stamp_translation` and `issue_translation` (`20261216110000_catalogue_search_fold`) — **the app never writes the column**. `search_fold` (SQL, built-in functions only) must fold exactly as `foldSearchText` (`src/lib/search-fold.ts`) does; changing either is a new migration replacing the function and re-filling the four columns, and `tests/integration/catalogue-search-fold.test.ts` compares the two character by character.
+  - **The collection of a stamp's and an issue's rows** (#3464, ADR-0095 decision 1). `stamp_row_collection` and `issue_row_collection` set `collectionId` to the parent's before every insert, and before an update of the parent or of the column, in the eight tables below (`20261222091000_collection_of_stamp_and_issue_rows`) — **the app never writes the column**, and a copy of a row cannot carry a wrong one along.
 
 - **A relation table read from the side its key does not lead with gets an index leading with that side** (#3364). Prisma writes every relation filter (`some`, `none`, a filter through a to-one) as a correlated `EXISTS`, and PostgreSQL either hashes it once or runs it **once per row** — its choice, made from estimates, and one that flips when a clause is added (#3274 flipped the Copies search's). Run per row with no index for the lookup, each row reads the whole table: `issue_member`, keyed `("issueId", "stampId")`, had none for *the issues of this stamp*, and a search took 10 s where 0.1 s was due. So a join table carries an index for **each** direction it is filtered from, whatever today's plan does, and a slow list is read with `EXPLAIN ANALYZE` for `SubPlan` nodes whose `loops` is in the thousands over a `Seq Scan` — `auto_explain` on the throwaway e2e database prints the plans of what the app itself sends. **A to-many relation's foreign key gets an index too, a self-relation's included** (#3401): `stamp."parentId"` had none, so every *variants of this stamp* lookup was a sequential scan of `stamp` — 365 of them in one run of the Listing probe on test data, none with the index. Count them with `pg_stat_user_tables.seq_scan` before and after a run (`pg_stat_force_next_flush()` first).
 
@@ -172,9 +173,18 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
 - `current_setting(…, true)`: without the `true` a session that has said nothing gets an error, not
   nothing.
 - **A link between two rows belongs to one of them**, the parent that is the module's own (#3463): a tag
-  on a copy to the tag, a fault on a copy to the fault, a stamp on a checklist to the checklist. The
-  policy asks that parent alone, so whoever writes the link checks that the other end is the same
-  collection's, as before.
+  on a copy to the tag, a fault on a copy to the fault, a stamp on a checklist to the checklist, a stamp
+  in an issue to the issue, an area on a stamp to the stamp. The policy asks that parent alone, so
+  whoever writes the link checks that the other end is the same collection's, as before.
+- **A policy through the parent is slow where many rows of the child are read** (#3464): PostgreSQL runs
+  its `EXISTS` once for each row, or reads the whole parent first, and the cost it then expects can
+  switch compiling (`JIT`) on, which takes longer than the query. On 20,000 stamps the search went from
+  100 to 336 ms. So eight tables have the parent's `collectionId` in a column of their own, kept by
+  triggers: `stamp_translation`, `stamp_collection_area`, `stamp_catalog_number`, `stamp_catalog_price`,
+  `stamp_unsettled_price`, `issue_translation`, `issue_catalog_number` and `issue_member`. **Their
+  policies still go through the parent**: a column has a release of its own before a policy relies on it
+  (decision 1). A table joins them on a measurement as the restricted role, never as a rule: an area's
+  translations, catalogues and vendors are few and stay with their parent.
 - A way through is a policy of its own, `FOR SELECT`, called what the table above calls it.
 - No policy, and no other statement of a migration, names a role: an installation chooses the names.
 - A view needs `security_invoker`, and no function is `SECURITY DEFINER`: both would read as the owner.
@@ -186,7 +196,8 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
 2. The module's code goes from `prisma` to the handles, statements written by hand included, and the
    module leaves `WAITING_MODULES`. A file that hands the client on whole for the installation's own
    tables is named, with the reason, in `WHOLE_CLIENT_IN_MOVED_MODULES`. A module moved in more than one
-   step leaves the list with the first, and the files that still wait are named in `WAITING_FILES`.
+   step leaves the list with the first, and the files that still wait are named in `WAITING_FILES`,
+   which is empty between such modules.
 3. The module's own integration tests are run as the restricted role as well, triggers and hand-written
    statements included: name their files in a `runsAsTheRestrictedRole` of
    `tests/integration/restricted-role-*.test.ts`. Each runs a second time, unchanged, with everything

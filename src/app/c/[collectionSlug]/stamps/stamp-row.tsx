@@ -124,7 +124,7 @@ export function StampRow({
     collectionId,
     target: { kind: "stamp", stampId: stamp.id, label: popupLabel },
   });
-  const prices = usePriceDetailsAction({ kind: "stamp", stampId: stamp.id });
+  const prices = usePriceDetailsAction({ kind: "stamp", collectionId, stampId: stamp.id });
   const pageHref = useRecordHref("stamp", stamp.id);
   const rowOpen = useRowOpen(pageHref);
 

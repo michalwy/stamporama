@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { compareChecklistOrder } from "./agent-api/checklist-reads";
 import { catalogPriceMarkOf, type CatalogPriceMark } from "./catalog-price-mark";
 import {
@@ -115,7 +115,7 @@ export async function planCatalogueExport(
   const needStamps = kinds.has("stamps") || kinds.has("prices") || kinds.has("copies");
   const [stamps, issues, checklists] = await Promise.all([
     needStamps
-      ? prisma.stamp.findMany({
+      ? collectionDb(collectionId).stamp.findMany({
           where: stampWhere(collectionId, selection),
           orderBy: [
             { issuedYear: "asc" },
@@ -128,7 +128,7 @@ export async function planCatalogueExport(
         })
       : [],
     kinds.has("issues")
-      ? prisma.issue.findMany({
+      ? collectionDb(collectionId).issue.findMany({
           where: issueWhere(collectionId, selection),
           orderBy: [
             { year: "asc" },
@@ -140,7 +140,7 @@ export async function planCatalogueExport(
         })
       : [],
     kinds.has("checklists")
-      ? prisma.checklist.findMany({
+      ? collectionDb(collectionId).checklist.findMany({
           where: checklistWhere(collectionId, selection),
           select: {
             id: true,
@@ -187,8 +187,8 @@ export async function countCatalogueExport(
     for (const batch of inBatches(plan.stampIds, CATALOGUE_EXPORT_BATCH)) {
       const where = priceWhere(collectionId, batch, selection.editionId);
       const [recorded, unsettled] = await Promise.all([
-        prisma.stampCatalogPrice.count({ where }),
-        prisma.stampUnsettledPrice.count({ where }),
+        collectionDb(collectionId).stampCatalogPrice.count({ where }),
+        collectionDb(collectionId).stampUnsettledPrice.count({ where }),
       ]);
       prices += recorded + unsettled;
     }
@@ -237,7 +237,7 @@ export interface CatalogueExportStamp {
 
 export async function readExportStamps(collectionId: string, ids: readonly string[]): Promise<CatalogueExportStamp[]> {
   if (ids.length === 0) return [];
-  const rows = await prisma.stamp.findMany({
+  const rows = await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: [...ids] }, collectionId },
     select: {
       id: true,
@@ -298,7 +298,7 @@ export interface CatalogueExportIssue {
 
 export async function readExportIssues(collectionId: string, ids: readonly string[]): Promise<CatalogueExportIssue[]> {
   if (ids.length === 0) return [];
-  const rows = await prisma.issue.findMany({
+  const rows = await collectionDb(collectionId).issue.findMany({
     where: { id: { in: [...ids] }, collectionId },
     select: {
       id: true,
@@ -333,7 +333,7 @@ export async function readExportChecklists(
   ids: readonly string[]
 ): Promise<CatalogueExportChecklist[]> {
   if (ids.length === 0) return [];
-  const rows = await prisma.checklist.findMany({
+  const rows = await collectionDb(collectionId).checklist.findMany({
     where: { id: { in: [...ids] }, collectionId },
     select: {
       id: true,
@@ -394,8 +394,8 @@ export async function readExportPrices(
   if (stampIds.length === 0) return [];
   const where = priceWhere(collectionId, stampIds, editionId);
   const [recorded, unsettled] = await Promise.all([
-    prisma.stampCatalogPrice.findMany({ where, select: PRICE_SELECT }),
-    prisma.stampUnsettledPrice.findMany({ where, select: PRICE_SELECT }),
+    collectionDb(collectionId).stampCatalogPrice.findMany({ where, select: PRICE_SELECT }),
+    collectionDb(collectionId).stampUnsettledPrice.findMany({ where, select: PRICE_SELECT }),
   ]);
   const row = (p: (typeof recorded)[number], isUnsettled: boolean): CatalogueExportPrice => ({
     stampId: p.stampId,
@@ -455,17 +455,17 @@ export interface CatalogueExportNames {
 
 export async function loadCatalogueExportNames(collectionId: string): Promise<CatalogueExportNames> {
   const [editions, conditions, certificates, formats] = await Promise.all([
-    prisma.catalogEdition.findMany({
+    collectionDb(collectionId).catalogEdition.findMany({
       where: { catalogName: { vendor: { collectionId } } },
       select: { id: true, year: true, catalogName: { select: { name: true, vendor: { select: { abbreviation: true } } } } },
     }),
-    prisma.stampCondition.findMany({
+    collectionDb(collectionId).stampCondition.findMany({
       where: { collectionId },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
       select: { id: true, name: true },
     }),
-    prisma.certificateStatus.findMany({ where: { collectionId }, select: { id: true, name: true } }),
-    prisma.stampFormat.findMany({ where: { collectionId }, select: { id: true, name: true } }),
+    collectionDb(collectionId).certificateStatus.findMany({ where: { collectionId }, select: { id: true, name: true } }),
+    collectionDb(collectionId).stampFormat.findMany({ where: { collectionId }, select: { id: true, name: true } }),
   ]);
   editions.sort(
     (a, b) =>

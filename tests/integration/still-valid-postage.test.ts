@@ -135,7 +135,7 @@ describe("stamps still valid for postage, under the Michel method (#2358, #2375)
   });
 
   it("says which role it lacks while never hinged is not mapped", async () => {
-    await setAreaStillValidForPostage(userId, areaId, true);
+    await setAreaStillValidForPostage(userId, collectionId, areaId, true);
     const v = await onCover();
     assert.equal(v.piece?.floor?.ruleAmount, null);
     assert.equal(v.amount, "2.00");
@@ -151,7 +151,7 @@ describe("stamps still valid for postage, under the Michel method (#2358, #2375)
     assert.deepEqual(v.piece?.components[0].derived, ["cover_ef"]);
     // The method's working, not a catalogue figure: nothing written, nothing on the grid.
     assert.equal(await prisma.stampCatalogPrice.count({ where: { stampId, conditionId: efId } }), 0);
-    const grid = await getVariantPriceGrid(userId, { kind: "stamp", stampId });
+    const grid = await getVariantPriceGrid(userId, collectionId, { kind: "stamp", stampId });
     assert.deepEqual(grid.formatFactors, []);
   });
 
@@ -177,9 +177,9 @@ describe("stamps still valid for postage, under the Michel method (#2358, #2375)
   });
 
   it("lets an issue be unmarked under a marked area", async () => {
-    await setIssueStillValidForPostage(userId, issueId, false);
+    await setIssueStillValidForPostage(userId, collectionId, issueId, false);
     assert.equal((await onCover()).piece?.floor?.ruleAmount, null);
-    await setIssueStillValidForPostage(userId, issueId, null);
+    await setIssueStillValidForPostage(userId, collectionId, issueId, null);
     assert.equal((await onCover()).amount, "2.20");
   });
 });

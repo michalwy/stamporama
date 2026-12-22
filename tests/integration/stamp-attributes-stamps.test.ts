@@ -131,7 +131,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
     });
 
     // A blank clears; a new id sets; a field the form did not render is absent and stays put.
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "editable",
       catalogNumbers: [],
       denomination: "1 zł",
@@ -152,7 +152,7 @@ describe("stamp attributes on stamps (#736, #737)", () => {
     });
 
     // No attribute keys at all — a caller whose form does not manage them.
-    await updateStampWithCatalog(userId, stampId, { name: "editable", catalogNumbers: [] });
+    await updateStampWithCatalog(userId, collectionId, stampId, { name: "editable", catalogNumbers: [] });
     const after = await getStampAttributeValues(userId, collectionId, stampId);
     assert.equal(after.denomination, "1 zł");
     assert.equal(after.colorId, green);
@@ -170,9 +170,9 @@ describe("stamp attributes on stamps (#736, #737)", () => {
     assert.equal(stored.heightMm, "25");
 
     // A caller that does not manage the size leaves it alone; null clears it.
-    await updateStampWithCatalog(userId, stampId, { name: "sized", catalogNumbers: [] });
+    await updateStampWithCatalog(userId, collectionId, stampId, { name: "sized", catalogNumbers: [] });
     assert.equal((await getStampAttributeValues(userId, collectionId, stampId)).widthMm, "21.5");
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "sized",
       catalogNumbers: [],
       widthMm: null,

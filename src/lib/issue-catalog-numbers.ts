@@ -1,6 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { readCollectionAreas } from "./areas";
 import { buildAreaVendorMaps } from "./area-vendor";
 import { loadIssuePrefixMap } from "./issue-prefix";
@@ -29,7 +29,7 @@ import { withIssueAncestors } from "./checklist-branches";
 // appearing and going away.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -91,13 +91,14 @@ export interface CatalogNumberWrite {
  */
 export async function getIssueCatalogNumberGrid(
   ownerId: string,
+  collectionId: string,
   issueId: string,
   checklistId?: string
 ): Promise<CatalogNumberGridData> {
-  const issue = await prisma.issue.findUnique({
-    where: { id: issueId },
+  await assertCollectionOwner(ownerId, collectionId);
+  const issue = await collectionDb(collectionId).issue.findFirst({
+    where: { id: issueId, collectionId },
     select: {
-      collectionId: true,
       collectionAreaId: true,
       name: true,
       year: true,
@@ -108,12 +109,11 @@ export async function getIssueCatalogNumberGrid(
     },
   });
   if (!issue) throw new Error("Issue not found.");
-  await assertCollectionOwner(ownerId, issue.collectionId);
 
   const [areas, issuePrefixes, members] = await Promise.all([
-    readCollectionAreas(issue.collectionId),
-    loadIssuePrefixMap(issue.collectionId),
-    prisma.issueMember.findMany({
+    readCollectionAreas(collectionId),
+    loadIssuePrefixMap(collectionId),
+    collectionDb(collectionId).issueMember.findMany({
       where: { issueId },
       select: {
         stampId: true,
@@ -185,7 +185,7 @@ export async function getIssueCatalogNumberGrid(
   const issueLabel = issue.name ?? (issue.year != null ? String(issue.year) : "(unnamed issue)");
   return {
     issueId,
-    collectionId: issue.collectionId,
+    collectionId: collectionId,
     scopeLabel: checklist ? `${issueLabel} — ${checklist.name}` : issueLabel,
     columns,
     rows,
@@ -209,36 +209,37 @@ export async function getIssueCatalogNumberGrid(
  */
 export async function setIssueStampCatalogNumber(
   ownerId: string,
+  collectionId: string,
   write: CatalogNumberWrite
 ): Promise<void> {
-  const issue = await prisma.issue.findUnique({
-    where: { id: write.issueId },
-    select: { collectionId: true },
+  await assertCollectionOwner(ownerId, collectionId);
+  const issue = await collectionDb(collectionId).issue.findFirst({
+    where: { id: write.issueId, collectionId },
+    select: { id: true },
   });
   if (!issue) throw new Error("Issue not found.");
-  await assertCollectionOwner(ownerId, issue.collectionId);
-  const member = await prisma.issueMember.findUnique({
+  const member = await collectionDb(collectionId).issueMember.findUnique({
     where: { issueId_stampId: { issueId: write.issueId, stampId: write.stampId } },
     select: { stampId: true },
   });
   if (!member) throw new Error("This stamp is no longer part of the issue.");
-  const vendor = await prisma.catalogVendor.findFirst({
-    where: { id: write.catalogVendorId, collectionId: issue.collectionId },
+  const vendor = await collectionDb(collectionId).catalogVendor.findFirst({
+    where: { id: write.catalogVendorId, collectionId },
     select: { id: true },
   });
   if (!vendor) throw new Error("Catalog not found.");
 
   const number = write.number?.trim() ?? "";
   if (number === "") {
-    await prisma.stampCatalogNumber.deleteMany({
+    await collectionDb(collectionId).stampCatalogNumber.deleteMany({
       where: { stampId: write.stampId, catalogVendorId: write.catalogVendorId },
     });
   } else {
-    const blocked = await enforceStampCatalogDuplicates(ownerId, write.stampId, [
+    const blocked = await enforceStampCatalogDuplicates(ownerId, collectionId, write.stampId, [
       { catalogVendorId: write.catalogVendorId, number },
     ]);
     if (blocked) throw new Error(blocked);
-    await prisma.stampCatalogNumber.upsert({
+    await collectionDb(collectionId).stampCatalogNumber.upsert({
       where: {
         stampId_catalogVendorId: { stampId: write.stampId, catalogVendorId: write.catalogVendorId },
       },
@@ -247,8 +248,8 @@ export async function setIssueStampCatalogNumber(
     });
   }
 
-  await recomputeStampSortKeys(issue.collectionId, [write.stampId]);
-  await refreshIssueDeclaredRange(issue.collectionId, write.issueId, write.catalogVendorId);
+  await recomputeStampSortKeys(collectionId, [write.stampId]);
+  await refreshIssueDeclaredRange(collectionId, write.issueId, write.catalogVendorId);
 }
 
 /**
@@ -263,7 +264,7 @@ export async function refreshIssueDeclaredRange(
   issueId: string,
   catalogVendorId: string
 ): Promise<void> {
-  const issue = await prisma.issue.findUnique({
+  const issue = await collectionDb(collectionId).issue.findUnique({
     where: { id: issueId },
     select: {
       catalogNumbers: {
@@ -307,9 +308,9 @@ export async function refreshIssueDeclaredRange(
   );
   if (decision.kind === "keep") return;
   if (decision.kind === "remove") {
-    await prisma.issueCatalogNumber.deleteMany({ where: { issueId, catalogVendorId } });
+    await collectionDb(collectionId).issueCatalogNumber.deleteMany({ where: { issueId, catalogVendorId } });
   } else {
-    await prisma.issueCatalogNumber.upsert({
+    await collectionDb(collectionId).issueCatalogNumber.upsert({
       where: { issueId_catalogVendorId: { issueId, catalogVendorId } },
       create: {
         issueId,

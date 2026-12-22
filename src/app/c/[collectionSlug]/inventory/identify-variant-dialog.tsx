@@ -135,12 +135,12 @@ export function IdentifyVariantDialog({
     if (!item.unknownVariant || item.candidates.length > 1) return;
     let cancelled = false;
     import("@/app/actions/stamps")
-      .then((m) => m.getStampMainTypeOptionAction(item.stampId))
+      .then((m) => m.getStampMainTypeOptionAction(collectionId, item.stampId))
       .then((option) => {
         if (!cancelled) setMainTypeOffered(option.isUmbrella && option.canBeMainType);
       });
     return () => { cancelled = true; };
-  }, [item.stampId, item.unknownVariant, item.candidates.length]);
+  }, [collectionId, item.stampId, item.unknownVariant, item.candidates.length]);
   const hasCandidates = candidates.length > 1;
   const pictures = item.photos.filter((p) => p.role === "front" || p.role === "back");
 

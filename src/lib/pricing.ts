@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { getOrFetchRate } from "./exchange-rates";
 
@@ -30,9 +30,10 @@ export type {
  * Returns Map<areaId, primaryCatalogNameId | null>.
  */
 export async function buildEffectivePrimaryCatalogMap(
-  collectionId: string
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<Map<string, string | null>> {
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await db.collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true, primaryCatalogNameId: true },
   });
@@ -79,11 +80,11 @@ export async function buildEffectiveAreaCatalogMap(
   collectionId: string
 ): Promise<Map<string, string[]>> {
   const [areas, links] = await Promise.all([
-    prisma.collectionArea.findMany({
+    collectionDb(collectionId).collectionArea.findMany({
       where: { collectionId },
       select: { id: true, parentId: true },
     }),
-    prisma.collectionAreaCatalog.findMany({
+    collectionDb(collectionId).collectionAreaCatalog.findMany({
       where: {
         collectionArea: { collectionId },
         catalogName: { vendor: { collectionId } },
@@ -153,7 +154,7 @@ export async function buildVendorCatalogMap(
   const allIds = [...new Set([...booksByArea.values()].flat())];
   const ofVendor = new Set<string>();
   if (allIds.length > 0) {
-    const names = await prisma.catalogName.findMany({
+    const names = await collectionDb(collectionId).catalogName.findMany({
       where: { id: { in: allIds }, vendorId, vendor: { collectionId } },
       select: { id: true },
     });
@@ -183,7 +184,7 @@ export async function buildVendorCatalogMap(
  */
 export async function buildPrimaryVendorByAreaMap(
   collectionId: string,
-  db: DbTransaction = prisma
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<Map<string, string | null>> {
   const areas = await db.collectionArea.findMany({
     where: { collectionId },
@@ -215,7 +216,7 @@ export async function buildPrimaryVendorByAreaMap(
 export async function getLatestEditionYearByName(
   collectionId: string
 ): Promise<Map<string, number>> {
-  const editions = await prisma.catalogEdition.findMany({
+  const editions = await collectionDb(collectionId).catalogEdition.findMany({
     where: { catalogName: { vendor: { collectionId } } },
     select: { catalogNameId: true, year: true },
   });
@@ -257,10 +258,11 @@ export async function safeRateMap(
  */
 export async function resolveDisplayConditionId(
   collectionId: string,
-  requested: string | null | undefined
+  requested: string | null | undefined,
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<string | null> {
   if (requested) return requested;
-  const first = await prisma.stampCondition.findFirst({
+  const first = await db.stampCondition.findFirst({
     where: { collectionId },
     orderBy: { sortOrder: "asc" },
     select: { id: true },
@@ -329,10 +331,35 @@ export async function buildDescendantMap(
 }
 
 /** Collection base currency (small dedicated query for list endpoints). */
-export async function getCollectionBaseCurrency(collectionId: string): Promise<string> {
-  const col = await prisma.collection.findUnique({
+export async function getCollectionBaseCurrency(
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
+): Promise<string> {
+  const col = await db.collection.findUnique({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
   return col?.baseCurrency ?? "EUR";
+}
+
+/** What the headline price of a list's rows is worked out by. */
+export interface HeadlineBasis {
+  /** {@link buildEffectivePrimaryCatalogMap} */
+  primaryCatalogByArea: Map<string, string | null>;
+  baseCurrency: string;
+  /** {@link resolveDisplayConditionId} */
+  displayConditionId: string | null;
+}
+
+/** The three small reads every list and every record's page begins with, in one transaction: apart,
+ *  each would be a transaction of its own (#3464). */
+export async function getHeadlineBasis(
+  collectionId: string,
+  requestedConditionId: string | null | undefined
+): Promise<HeadlineBasis> {
+  return collectionDb(collectionId).$transaction(async (tx) => ({
+    primaryCatalogByArea: await buildEffectivePrimaryCatalogMap(collectionId, tx),
+    baseCurrency: await getCollectionBaseCurrency(collectionId, tx),
+    displayConditionId: await resolveDisplayConditionId(collectionId, requestedConditionId, tx),
+  }));
 }

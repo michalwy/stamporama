@@ -215,10 +215,10 @@ async function readPrices(context: OperationContext, params: ParsedParams) {
       select: { id: true },
     });
     if (!found) throw notFound(`No issue "${issue}" in this collection. Send an issue's id — \`search_collection\` finds one.`);
-    grid = await getVariantPriceGrid(context.ownerId, { kind: "issue", issueId: found.id });
+    grid = await getVariantPriceGrid(context.ownerId, context.collectionId, { kind: "issue", issueId: found.id });
   } else {
     const [stampId] = await resolveStampRefs(context, [stamp!], "stamp");
-    grid = await getVariantPriceGrid(context.ownerId, { kind: "stamp", stampId });
+    grid = await getVariantPriceGrid(context.ownerId, context.collectionId, { kind: "stamp", stampId });
   }
 
   const [editions, axes] = await Promise.all([loadEditions(context), loadAxes(context, { forPrices: true })]);
@@ -451,7 +451,7 @@ export interface CatalogPriceCellWrite {
  * of a file import (#3108). An unsettled price is a cell of the umbrella's unsettled row (#2873).
  */
 export async function saveCatalogPriceCell(context: OperationContext, cell: CatalogPriceCellWrite): Promise<void> {
-  await setVariantCatalogPrice(context.ownerId, {
+  await setVariantCatalogPrice(context.ownerId, context.collectionId, {
     stampId: cell.unsettled ? unsettledRowId(cell.stampId) : cell.stampId,
     catalogEditionId: cell.catalogEditionId,
     conditionId: cell.conditionId,

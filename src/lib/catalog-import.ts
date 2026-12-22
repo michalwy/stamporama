@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   collectCatalogImportNumbers,
   planCatalogImport,
@@ -49,7 +49,7 @@ import {
 // to block.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -85,7 +85,7 @@ async function resolveImportTarget(
   collectionId: string,
   areaId: string
 ): Promise<{ ok: true; target: CatalogImportTarget } | { ok: false; message: string }> {
-  const area = await prisma.collectionArea.findFirst({
+  const area = await collectionDb(collectionId).collectionArea.findFirst({
     where: { id: areaId, collectionId },
     select: { id: true, name: true, assignable: true },
   });
@@ -104,13 +104,13 @@ async function resolveImportTarget(
       message: `${area.name} has no primary catalog set, so there is no catalog for the file's numbers. Set one on the area first.`,
     };
   }
-  const vendor = await prisma.catalogVendor.findFirst({
+  const vendor = await collectionDb(collectionId).catalogVendor.findFirst({
     where: { id: catalogVendorId, collectionId },
     select: { abbreviation: true },
   });
 
   const nodes = buildAreaPrefixNodes(
-    await prisma.collectionArea.findMany({
+    await collectionDb(collectionId).collectionArea.findMany({
       where: { collectionId },
       select: {
         id: true,
@@ -152,7 +152,7 @@ async function loadExistingNumbers(
 ): Promise<ExistingCatalogNumber[]> {
   if (numbers.length === 0) return [];
   const [nodes, issuePrefixes, rows] = await Promise.all([
-    prisma.collectionArea
+    collectionDb(collectionId).collectionArea
       .findMany({
         where: { collectionId },
         select: {
@@ -166,7 +166,7 @@ async function loadExistingNumbers(
       })
       .then(buildAreaPrefixNodes),
     loadIssuePrefixMap(collectionId),
-    prisma.stampCatalogNumber.findMany({
+    collectionDb(collectionId).stampCatalogNumber.findMany({
       where: { catalogVendorId, number: { in: [...numbers] }, stamp: { collectionId } },
       select: {
         number: true,

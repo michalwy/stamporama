@@ -1450,7 +1450,7 @@ export function OfferSetsView({
             setCopyError(undefined);
             startTransition(async () => {
               const { quickSetCatalogPricesAction } = await import("@/app/actions/stamps");
-              const r = await quickSetCatalogPricesAction(it.stampId, it.conditionId, it.certificateStatusId, entries);
+              const r = await quickSetCatalogPricesAction(collectionId, it.stampId, it.conditionId, it.certificateStatusId, entries);
               if (r.status === "error") setCopyError(r.message);
               else {
                 setQuickPriceItem(null);

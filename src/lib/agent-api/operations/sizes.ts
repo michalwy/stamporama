@@ -363,7 +363,7 @@ export async function writeStampSize(
     await prisma.stamp.findUniqueOrThrow({ where: { id: stampId }, select: { widthMm: true, heightMm: true } })
   );
 
-  const result = await writeMeasuredStampSize(context.ownerId, stampId, size, overwrite);
+  const result = await writeMeasuredStampSize(context.ownerId, context.collectionId, stampId, size, overwrite);
   if (result.status === "confirm") throw refuseStated(result.current, "stamp");
 
   const labels = await loadStampLabels(context, [stampId]);
