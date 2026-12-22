@@ -5,7 +5,8 @@
 Accepted, and amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) (#3442): background
 work runs in the one process that holds a lease (decisions 2 and 3), so *at boot* below reads *when the
 lease is gained* (#3450); a process that does nothing else is possible, by choice (decision 6, #3459); and
-the app may run in several copies, which this ADR assumed it does not.
+the app may run in several copies, which this ADR assumed it does not. [ADR-0097](0097-several-workers-share-the-background-work.md)
+(#3531) goes on from there: several workers are to share the queues, a claim for each job.
 
 ## Context
 
