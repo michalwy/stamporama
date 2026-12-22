@@ -100,6 +100,7 @@ export function CatalogueFillCard({ collectionId }: { collectionId: string }) {
         <p style={helpText}>Loading…</p>
       ) : (
         <div style={{ display: "grid", gap: "0.75rem" }}>
+          {fill.problem && <p style={{ ...helpText, color: "var(--color-error)" }}>{fill.problem}</p>}
           {fill.preparing ? (
             <p style={{ ...helpText, color: "var(--color-text-secondary)" }}>
               Preparing the run: {fill.preparing.done} of {fill.preparing.total} photos read…

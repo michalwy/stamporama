@@ -87,18 +87,26 @@ model AiUsage {
 }
 
 // A batch of AI requests sent through the provider's Message Batches API (#3265; ADR-0089 §12): half
-// the price, nobody waits, results within minutes (at most a day). One row per batch; the in-process
-// worker asks the provider about every `in_progress` batch and, once it has ended, hands each result
-// to its purpose's collector and writes one ledger row for the batch. `purpose` is `catalogue`
-// (#3265) or `compare` (#3271), `status` `in_progress`, `collected`, `failed` or `canceled` (CHECKs).
+// the price, nobody waits, results within minutes (at most a day). One row per batch, written **before**
+// the batch is sent (#3452; ADR-0094 §8): `sending` until the provider has answered with its own id. The
+// batch worker asks the provider about every `in_progress` batch and, once it has ended, hands each
+// result to its purpose's collector and writes one ledger row for the batch; one left `sending` it looks
+// for at the provider, and never sends again unless it is certainly not there. `purpose` is `catalogue`
+// (#3265), `compare` or `suggest_batch` (#3271), `status` `sending`, `in_progress`, `collected`, `failed`
+// or `canceled` (CHECKs; a third one: only `sending` and `failed` may be without the provider's id).
 model AiBatch {
   id              String    @id @default(cuid())
   collectionId    String
   purpose         String
-  providerBatchId String    @unique
+  /** The provider's id for it, once it has answered. */
+  providerBatchId String?   @unique
   model           String
   status          String    @default("in_progress")
   requestCount    Int
+  /** The ids of its requests, by which a batch whose answer was lost is recognised at the provider. */
+  requestIds      String[]  @default([])
+  /** The catalogue run it belongs to. */
+  runId           String?
   succeeded       Int       @default(0)
   errored         Int       @default(0)
   /** What the batch cost, in millionths of a US dollar — the ledger row's figure, kept for the screen. */
@@ -108,11 +116,41 @@ model AiBatch {
   collectedAt     DateTime?
 
   collection         Collection            @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  run                AiCatalogueFillRun?   @relation(fields: [runId], references: [id], onDelete: SetNull)
   catalogueProposals AiCatalogueProposal[]
 
   @@index([status])
   @@index([collectionId, createdAt])
+  @@index([runId])
   @@map("ai_batch")
+}
+
+// A catalogue fill while its pictures are read and its batches sent (#3265, #3452; ADR-0094 §8): the
+// queue of the catalogue fill's worker, and what the card in Settings shows meanwhile. `stampIds` are the
+// stamps **still to be sent**: a batch takes its own out of it in the transaction that records it, so a
+// run taken over by another process goes on where it stopped. `status`: `preparing` (waiting while
+// `startedAt` is empty, else claimed by a process), then `sent`, `failed` (`error` says why) or
+// `canceled`. One `preparing` run per collection (a partial unique index, in the migration only).
+model AiCatalogueFillRun {
+  id           String    @id @default(cuid())
+  collectionId String
+  model        String
+  status       String    @default("preparing")
+  stampIds     String[]  @default([])
+  /** How many stamps the run was started with, and how many of them have been gone through. */
+  total        Int
+  done         Int       @default(0)
+  error        String?
+  createdAt    DateTime  @default(now())
+  startedAt    DateTime?
+  finishedAt   DateTime?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  batches    AiBatch[]
+
+  @@index([collectionId, createdAt])
+  @@index([status])
+  @@map("ai_catalogue_fill_run")
 }
 
 // A blind comparison of a model on the collector's own identified tiles (#3271; ADR-0089 §15): the
@@ -165,6 +203,8 @@ model AiBatchRead {
   /** A comparison's score against the tile's identification: `first`, `listed` or `missed`. */
   outcome           String?
   error             String?
+  /** Left alone until then: its round could not go out, and `error` says why. */
+  notBefore         DateTime?
   createdAt         DateTime  @default(now())
   finishedAt        DateTime?
 
@@ -292,7 +332,8 @@ model ScanTileConditionRead {
 // A **loose read** (#3267; ADR-0089 §13): a photo the collector took on the phone ("What stamp is
 // this?"), read by the AI with the tile read's tools into a shortlist to look at. Kept so the result
 // survives a reload: the photo only as a small thumbnail, and only the collection's latest twenty
-// reads. Nothing here is identified or written anywhere else.
+// reads. Nothing here is identified or written anywhere else. It is also the photo worker's queue
+// (#3452): until the read ends, the picture as it is sent is kept in `upload`.
 model AiPhotoRead {
   id           String    @id @default(cuid())
   collectionId String
@@ -307,10 +348,17 @@ model AiPhotoRead {
   model        String?
   /** The photo as the screen shows it again: WebP, at most 320 px. */
   thumbnail    Bytes?
+  /** The picture to read, staged like an unsaved upload; empty once the read has ended. */
+  uploadId     String?   @unique
+  /** When a process began to read it; empty while it waits. */
+  startedAt    DateTime?
+  /** How often it was begun: more than once when a process stopped in the middle. */
+  attempts     Int       @default(0)
   costMicroUsd Int       @default(0)
   createdAt    DateTime  @default(now())
   finishedAt   DateTime?
 
+  upload     PhotoUpload?           @relation(fields: [uploadId], references: [id], onDelete: SetNull)
   collection Collection             @relation(fields: [collectionId], references: [id], onDelete: Cascade)
   candidates AiPhotoReadCandidate[]
 

@@ -5,8 +5,8 @@
 Accepted (#3442), not implemented yet: the issues of the milestone *Several copies and updates
 without a stop* carry it out, one step at a time, and each names the decision below it implements.
 Until they land, ADR-0018's assumption of a single instance stands. Implemented so far: decisions 2, 3
-and 4 (#3447), the lease of decision 6 (#3450), decision 7 (#3454), of decision 8 *Read it now* for
-Delcampe's categories (#3453) and decision 9 (the rate limits in #3449, the lock on refreshing a token
+and 4 (#3447), the lease of decision 6 (#3450), decision 7 (#3454), decision 8 (*Read it now* for
+Delcampe's categories in #3453, the three kinds of AI work in #3452) and decision 9 (the rate limits in #3449, the lock on refreshing a token
 in #3445, progress and Allegro connections being made in #3451).
 
 The owner decided on 2026-12-21 that what assumes one process is dealt with first, that updates keep
@@ -128,6 +128,20 @@ stays as the guarantee: a connection pooler that drops notifications costs secon
 The four kinds of work named in the context become rows: queued for the background process, or
 claimed before they start so a second process leaves them alone. A page that waited for the result
 reads the row. Whatever a job needs later (the picture to identify, for example) is stored with it.
+
+*The AI's work is three queues (#3452): the batch worker, which alone sends the rounds of a batch and
+collects them, the catalogue fill's and the photo's. Money decides how each is taken over.*
+
+- *A **batch** is a row before it is sent (`sending`), written in the transaction that takes what it
+  carries out of its queue, and learns the provider's id after it. The provider has no key that would
+  make sending twice harmless, so the SDK's own retries are off for it, and a batch whose answer nobody
+  saw is looked for in the provider's list after three minutes, when no request for it can still be on
+  its way. It is recognised by the ids of its requests. Found, it goes on; not there under the same key,
+  it was never taken and what it carried waits again; not there and the key has been replaced since, or
+  no working key for 29 days, nobody can tell: it ends as failed, says so, and is not repeated.*
+- *A **single request** cannot be looked up: its answer goes to the connection that asked and nowhere
+  else. A photo whose read was cut off is therefore read again from the start, as a tile's is, at most
+  three times.*
 
 ### 9. What a request relies on is in the database
 

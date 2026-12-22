@@ -339,7 +339,10 @@ at most 1000, and not those an earlier run already proposed for — and the most
 the model (*Claude Haiku 5.5* to start) and press **Fill empty fields from photos**. The run goes
 through the provider's batch service, at half the usual price: the photos are read in the background,
 sent, and the answers come back within a day, usually much sooner. The card shows the run until then;
-**Stop the run** stops it, and what was already read still comes back. One run at a time.
+**Stop the run** stops it, and what was already read still comes back. One run at a time. A run
+survives a restart of the app: it goes on with the stamps not sent yet. If the connection breaks while
+photos are being sent, the app first finds out whether they arrived, so that nothing is paid for twice;
+when that cannot be found out, the card says so and they are not sent again.
 
 When the answers are back, **Review N proposals** opens the review: for each stamp its empty fields
 and what the AI proposes, grouped by issue, with the AI's one-line description of the photo. Tick the
@@ -352,7 +355,8 @@ What is sent: each stamp's catalogue photo (scaled to 600 pixels), its catalogue
 title, its area and year, which fields to propose, and your colour names. Nothing else of the stamp,
 nothing of your copies or prices. **The monthly limit is checked before anything is sent**: if the
 run's most it may cost does not fit in what is left of this month's limit, it is refused and nothing
-leaves. When a run comes back, its cost is one row of the month's spend.
+leaves. It is checked again while the run is being sent, and a run that no longer fits stops there and
+says so. When a run comes back, its cost is one row of the month's spend.
 
 ## Reading a certificate
 

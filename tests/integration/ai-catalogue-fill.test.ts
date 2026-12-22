@@ -8,15 +8,15 @@ process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 import { prisma } from "../../src/lib/db";
 import { getStorage } from "../../src/lib/storage";
 import { variantKey } from "../../src/lib/storage/keys";
-import { openAiAccess } from "../../src/lib/ai-suggestions/access";
 import { saveAiApiKey } from "../../src/lib/ai-suggestions/settings";
 import { pollAiBatches } from "../../src/lib/ai-suggestions/batches";
 import {
   CATALOGUE_BATCH_HANDLER,
   acceptCatalogueProposals,
+  claimNextCatalogueRun,
   countCatalogueFillCandidates,
   listCatalogueProposals,
-  prepareAndSubmit,
+  prepareCatalogueRun,
   rejectCatalogueProposals,
   startCatalogueFill,
 } from "../../src/lib/ai-suggestions/catalogue-fill";
@@ -189,10 +189,12 @@ describe("Filling empty catalogue fields from photos (#3265)", () => {
       },
       state
     );
-    const access = await openAiAccess(collectionId, "suggest");
-    assert.ok(access.ok);
-    const batches = await prepareAndSubmit(userId, collectionId, "claude-haiku-5-5", access.client, [empty, partly]);
-    assert.equal(batches, 1);
+    assert.deepEqual(await startCatalogueFill(userId, collectionId, { model: "claude-haiku-5-5" }), { ok: true, stamps: 2 });
+    assert.equal(calls.length, 0, "the press sends nothing itself");
+    const run = await claimNextCatalogueRun(collectionId);
+    assert.ok(run);
+    assert.equal(await prepareCatalogueRun(run), undefined);
+    assert.equal(await prisma.aiBatch.count({ where: { collectionId, runId: run.id, status: "in_progress" } }), 1);
 
     const create = calls.find((c) => c.method === "POST");
     assert.ok(create?.body);

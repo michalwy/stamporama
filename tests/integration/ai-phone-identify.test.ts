@@ -1,14 +1,20 @@
 import { describe, it, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import sharp from "sharp";
 
 process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
+const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-ai-phone-"));
+process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
 import { prisma } from "../../src/lib/db";
 import { saveAiApiKey } from "../../src/lib/ai-suggestions/settings";
-import { openAiAccess } from "../../src/lib/ai-suggestions/access";
 import {
+  claimNextPhotoRead,
   getPhotoRead,
   getPhotoReadThumbnail,
   listPhotoReads,
@@ -131,7 +137,15 @@ describe("What stamp is this? — a phone photo read by the AI (#3267)", () => {
     await prisma.stamp.deleteMany({ where: { collectionId } });
     await prisma.collection.deleteMany({ where: { ownerId: userId } });
     await prisma.user.delete({ where: { id: userId } });
+    await rm(DATA_DIR, { recursive: true, force: true });
   });
+
+  /** What the photo worker does with the read that waits. */
+  async function readWaiting(): Promise<void> {
+    const claimed = await claimNextPhotoRead(collectionId);
+    assert.ok(claimed);
+    await runPhotoRead(claimed);
+  }
 
   it("reads the photo with the tile read's tools and keeps the shortlist with held, goals and prices", async () => {
     stubProvider([
@@ -146,11 +160,11 @@ describe("What stamp is this? — a phone photo read by the AI (#3267)", () => {
         }),
       ]),
     ]);
-    const access = await openAiAccess(collectionId, "suggest");
-    assert.ok(access.ok);
-    const row = await prisma.aiPhotoRead.create({ data: { collectionId, hint: "Poland", model: access.model } });
-    const jpeg = await sharp(await photo()).resize(800).jpeg().toBuffer();
-    await runPhotoRead(row.id, { ownerId: userId, collectionId }, access, jpeg.toString("base64"), "Poland");
+    const started = await startPhotoRead(userId, collectionId, { bytes: await photo(), hint: "Poland" });
+    assert.ok(started.ok);
+    assert.equal((await getPhotoRead(userId, collectionId, started.readId))?.status, "reading");
+    assert.equal(sent.length, 0, "the press sends nothing itself");
+    await readWaiting();
 
     // What was sent: the tile read's request, a phone photo in place of a tile, the hint quoted.
     const first = sent[0] as { tools: { name: string }[]; messages: { content: { type: string; text?: string }[] }[] };
@@ -163,7 +177,7 @@ describe("What stamp is this? — a phone photo read by the AI (#3267)", () => {
     const all = JSON.stringify(sent);
     assert.doesNotMatch(all, /45\.00|Allegro|PLN/);
 
-    const view = await getPhotoRead(userId, collectionId, row.id);
+    const view = await getPhotoRead(userId, collectionId, started.readId);
     assert.ok(view);
     assert.equal(view.status, "done");
     assert.equal(view.readout, "Poland 1920, an uhlan on horseback, red.");
@@ -183,7 +197,7 @@ describe("What stamp is this? — a phone photo read by the AI (#3267)", () => {
     assert.equal(ledger[0].turns, 2);
 
     // A reload reads the same thing again.
-    assert.deepEqual(await getPhotoRead(userId, collectionId, row.id), view);
+    assert.deepEqual(await getPhotoRead(userId, collectionId, started.readId), view);
   });
 
   it("starts a read from the photo, keeping a thumbnail, and refuses while AI is off", async () => {
@@ -197,12 +211,7 @@ describe("What stamp is this? — a phone photo read by the AI (#3267)", () => {
     const meta = await sharp(thumb).metadata();
     assert.equal(meta.format, "webp");
     assert.ok(Math.max(meta.width ?? 0, meta.height ?? 0) <= 320);
-    // The background read finishes on its own.
-    for (let i = 0; i < 50; i++) {
-      const v = await getPhotoRead(userId, collectionId, started.readId);
-      if (v?.status !== "reading") break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
+    await readWaiting();
     const view = await getPhotoRead(userId, collectionId, started.readId);
     assert.equal(view?.status, "done");
     assert.equal(view?.message, "Nothing in your catalogue fits.");
@@ -221,20 +230,13 @@ describe("What stamp is this? — a phone photo read by the AI (#3267)", () => {
     for (let i = 0; i < MAX_PHOTO_READS_KEPT + 3; i++) {
       await prisma.aiPhotoRead.create({ data: { collectionId, status: "failed", createdAt: new Date(Date.now() - 86_400_000 - i * 1000) } });
     }
-    stubProvider([message([toolUse("t1", "submit_shortlist", { reads: "Again.", candidates: [] })])]);
     const started = await startPhotoRead(userId, collectionId, { bytes: await photo() });
     assert.ok(started.ok);
     assert.equal(await prisma.aiPhotoRead.count({ where: { collectionId } }), MAX_PHOTO_READS_KEPT);
     assert.ok(await prisma.aiPhotoRead.findUnique({ where: { id: started.readId } }));
-    // Let the background read finish before the suite ends.
-    for (let i = 0; i < 50; i++) {
-      const v = await getPhotoRead(userId, collectionId, started.readId);
-      if (v?.status !== "reading") break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
   });
 
-  it("shows a read cut off by a restart as failed", async () => {
+  it("shows a read cut off by a restart before there was a queue as failed", async () => {
     const stale = await prisma.aiPhotoRead.create({
       data: { collectionId, status: "reading", createdAt: new Date(Date.now() - 10 * 60_000) },
     });

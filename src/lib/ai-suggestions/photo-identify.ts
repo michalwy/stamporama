@@ -1,6 +1,8 @@
 import "server-only";
 import sharp from "sharp";
 import { prisma } from "../db";
+import { discardStagedUploads, readWorkPicture, stageWorkPicture } from "../photos";
+import { kickQueue, queueWorker, type JobOutcome } from "../platform/jobs";
 import { getStampListItem } from "../shell/stamp-reads";
 import { makeCatalogLabeller } from "../collection-search";
 import { loadStampThumbs } from "../photos/stamp-thumbs";
@@ -10,8 +12,12 @@ import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./a
 import { readTile, type TileRead } from "./read-tile";
 import { AI_TILE_EDGE } from "./shortlist-rules";
 import { AI_BLOCKED_TEXT } from "./structured-call";
+import { currentAiModelId } from "./models";
+import { AI_PHOTO_WORKER } from "./queue";
 import {
   MAX_PHOTO_READS_KEPT,
+  MAX_PHOTO_READ_ATTEMPTS,
+  PHOTO_CUT_OFF_TEXT,
   PHOTO_THUMB_EDGE,
   cleanPhotoHint,
   photoReadMessage,
@@ -25,6 +31,11 @@ import {
 // goals' mark, the catalogue value and open offers — all read here, never sent. The read runs in the
 // background and is kept (`ai_photo_read`), so the screen can follow it and a reload shows it again.
 // The AI identifies nothing and writes nothing else.
+//
+// **The row is also the queue** (#3452; ADR-0094 §8): a read says `reading` from the press to its end,
+// and `startedAt` tells one that waits from one being read. The picture as it is sent waits with it,
+// staged like an unsaved upload, and is deleted when the read ends, when the read is deleted, or by the
+// sweep of unsaved uploads.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
   const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
@@ -35,8 +46,8 @@ export type StartPhotoReadResult = { ok: true; readId: string } | { ok: false; m
 
 /**
  * Start reading a photo. Refuses — sending nothing — when the switch, the key or the month's limit
- * says no, or the picture cannot be read. Otherwise stores the read as `reading`, answers its id at
- * once, and reads in the background.
+ * says no, or the picture cannot be read. Otherwise stores the read as `reading` with its picture, and
+ * answers its id at once: the photo worker reads it.
  */
 export async function startPhotoRead(
   ownerId: string,
@@ -46,7 +57,7 @@ export async function startPhotoRead(
   await assertCollectionOwner(ownerId, collectionId);
   const access = await openAiAccess(collectionId, "suggest");
   if (!access.ok) return { ok: false, message: AI_BLOCKED_TEXT[access.reason] };
-  let sent: Buffer;
+  let sent: { data: Buffer; info: { width: number; height: number } };
   let thumbnail: Buffer;
   try {
     const image = sharp(input.bytes).rotate();
@@ -54,7 +65,7 @@ export async function startPhotoRead(
       .clone()
       .resize(AI_TILE_EDGE, AI_TILE_EDGE, { fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 88 })
-      .toBuffer();
+      .toBuffer({ resolveWithObject: true });
     thumbnail = await image
       .clone()
       .resize(PHOTO_THUMB_EDGE, PHOTO_THUMB_EDGE, { fit: "inside", withoutEnlargement: true })
@@ -64,14 +75,14 @@ export async function startPhotoRead(
     return { ok: false, message: "The photo could not be read." };
   }
   const hint = cleanPhotoHint(input.hint);
+  const { width, height } = sent.info;
+  const uploadId = await stageWorkPicture(collectionId, { bytes: sent.data, mime: "image/jpeg", width, height });
   const row = await prisma.aiPhotoRead.create({
-    data: { collectionId, hint, model: access.model, thumbnail: new Uint8Array(thumbnail) },
+    data: { collectionId, hint, model: access.model, thumbnail: new Uint8Array(thumbnail), uploadId },
     select: { id: true },
   });
+  kickQueue(AI_PHOTO_WORKER);
   await pruneOldReads(collectionId);
-  void runPhotoRead(row.id, { ownerId, collectionId }, access, sent.toString("base64"), hint).catch((err) =>
-    console.error(`[ai-photo-read] read ${row.id} failed`, err)
-  );
   return { ok: true, readId: row.id };
 }
 
@@ -81,82 +92,179 @@ async function pruneOldReads(collectionId: string): Promise<void> {
     where: { collectionId },
     orderBy: { createdAt: "desc" },
     skip: MAX_PHOTO_READS_KEPT,
-    select: { id: true },
+    select: { id: true, uploadId: true },
   });
-  if (old.length > 0) await prisma.aiPhotoRead.deleteMany({ where: { id: { in: old.map((r) => r.id) } } });
+  if (old.length === 0) return;
+  await discardStagedUploads(old.flatMap((r) => r.uploadId ?? []));
+  await prisma.aiPhotoRead.deleteMany({ where: { id: { in: old.map((r) => r.id) } } });
 }
 
-/** Read and record. Exported for the tests, which await it instead of the background. */
-export async function runPhotoRead(
-  readId: string,
-  context: { ownerId: string; collectionId: string },
-  access: Extract<Awaited<ReturnType<typeof openAiAccess>>, { ok: true }>,
-  data: string,
-  hint: string | null
+// ── Reading ───────────────────────────────────────────────────────────────────────────────────────
+
+/** A read this process has claimed. While the row says the same `startedAt`, it is still this one's. */
+export interface ClaimedPhotoRead {
+  id: string;
+  collectionId: string;
+  uploadId: string;
+  hint: string | null;
+  model: string | null;
+  attempts: number;
+  startedAt: Date;
+}
+
+const stillOurs = ({ id, startedAt }: ClaimedPhotoRead) => ({ id, status: "reading", startedAt });
+
+/** Reads that wait: a picture is there and nobody is at it. */
+const WAITING = { status: "reading", startedAt: null, uploadId: { not: null } } as const;
+
+/** Take the read that has waited longest. */
+export async function claimNextPhotoRead(collectionId?: string, now = new Date()): Promise<ClaimedPhotoRead | null> {
+  for (;;) {
+    const next = await prisma.aiPhotoRead.findFirst({
+      where: { ...WAITING, ...(collectionId ? { collectionId } : {}) },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, collectionId: true, uploadId: true, hint: true, model: true, attempts: true },
+    });
+    if (!next?.uploadId) return null;
+    const won = await prisma.aiPhotoRead.updateMany({
+      where: { id: next.id, ...WAITING },
+      data: { startedAt: now, attempts: { increment: 1 } },
+    });
+    if (won.count === 1) return { ...next, uploadId: next.uploadId, attempts: next.attempts + 1, startedAt: now };
+  }
+}
+
+/** Put back in line the reads a previous process left in the middle, or the one a stopping one gives
+ *  up. One begun before the queue (its row has no picture) is left as it is: the screen shows it failed. */
+export async function requeueStalledPhotoReads(
+  only?: { collectionId: string } | Pick<ClaimedPhotoRead, "id" | "startedAt">
+): Promise<number> {
+  const { count } = await prisma.aiPhotoRead.updateMany({
+    where: { status: "reading", startedAt: { not: null }, uploadId: { not: null }, ...only },
+    data: { startedAt: null },
+  });
+  return count;
+}
+
+/** End a read while it is still this process's, and let its picture go. */
+async function endPhotoRead(
+  claimed: ClaimedPhotoRead,
+  data: { status: "done" | "no_answer" | "failed"; message: string | null; readout?: string | null; costMicroUsd?: number },
+  candidates: readonly { stampId: string; rank: number; likelihood: string; reason: string }[] = []
 ): Promise<void> {
+  const ours = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.aiPhotoRead.updateMany({ where: stillOurs(claimed), data: { ...data, finishedAt: new Date() } });
+    if (count === 0) return false;
+    await tx.aiPhotoReadCandidate.createMany({
+      data: candidates.map((r) => ({ readId: claimed.id, stampId: r.stampId, rank: r.rank, likelihood: r.likelihood, reason: r.reason })),
+      skipDuplicates: true,
+    });
+    return true;
+  });
+  if (!ours) return;
+  await discardStagedUploads([claimed.uploadId]).catch((err) =>
+    console.error(`[ai-photo-read] deleting the picture of read ${claimed.id} failed; the sweep does it`, err)
+  );
+}
+
+/**
+ * Read one claimed photo and record what came of it. The switch, the key and the month's limit are
+ * asked again: the press was earlier, and perhaps another process's.
+ *
+ * A read cut off in the middle is read again from the start, as a tile's is (#3450). An answer to a
+ * single request goes to the connection that asked and nowhere else, so what a lost one said cannot be
+ * looked up; {@link MAX_PHOTO_READ_ATTEMPTS} bounds what that may cost.
+ */
+export async function runPhotoRead(claimed: ClaimedPhotoRead): Promise<JobOutcome> {
+  if (claimed.attempts > MAX_PHOTO_READ_ATTEMPTS) {
+    await endPhotoRead(claimed, { status: "failed", message: PHOTO_CUT_OFF_TEXT });
+    return { failed: "The read was cut off every time." };
+  }
+  const { collectionId } = claimed;
+  const access = await openAiAccess(collectionId, "suggest");
+  if (!access.ok) return endPhotoRead(claimed, { status: "failed", message: AI_BLOCKED_TEXT[access.reason] });
+  const model = currentAiModelId(claimed.model ?? "") ?? access.model;
   const started = Date.now();
   let read: TileRead;
+  let takenOver = false;
   try {
+    const { ownerId } = await prisma.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { ownerId: true } });
+    const picture = await readWorkPicture(claimed.uploadId);
     read = await readTile({
       client: access.client,
-      model: access.model,
-      context,
-      picture: { mimeType: "image/jpeg", data },
+      model,
+      context: { ownerId, collectionId },
+      picture: { mimeType: picture.mime, data: picture.bytes.toString("base64") },
       ruledOut: new Set(),
-      hint,
+      hint: claimed.hint,
+      // Before every paid request. With the database away nobody can tell, and the read carries on.
+      goOn: async () => !(takenOver = (await prisma.aiPhotoRead.count({ where: stillOurs(claimed) }).catch(() => 1)) === 0),
     });
   } catch (err) {
-    console.error(`[ai-photo-read] read ${readId} could not start`, err);
-    await prisma.aiPhotoRead.update({
-      where: { id: readId },
-      data: { status: "failed", message: "The photo could not be read.", finishedAt: new Date() },
-    });
-    return;
+    console.error(`[ai-photo-read] read ${claimed.id} could not start`, err);
+    await endPhotoRead(claimed, { status: "failed", message: "The photo could not be read." });
+    return { failed: err instanceof Error ? err.message : String(err) };
   }
+  const { result, costMicroUsd } = read;
   if (read.turns > 0) {
-    await recordAiUsage(context.collectionId, {
+    await recordAiUsage(collectionId, {
       purpose: "phone",
-      model: access.model,
+      model,
       usage: read.usage,
-      costMicroUsd: read.costMicroUsd,
+      costMicroUsd,
       turns: read.turns,
       durationMs: Date.now() - started,
     });
   }
-  const result = read.result;
+  if (takenOver) return;
   if (result.kind === "error") {
-    const failure = await noteAiFailure(context.collectionId, result.error);
-    await prisma.aiPhotoRead.update({
-      where: { id: readId },
-      data: { status: "failed", message: failure.message, costMicroUsd: read.costMicroUsd, finishedAt: new Date() },
-    });
-    return;
+    const failure = await noteAiFailure(collectionId, result.error);
+    await endPhotoRead(claimed, { status: "failed", message: failure.message, costMicroUsd });
+    return { failed: failure.message };
   }
-  await noteAiKeyWorked(context.collectionId);
+  await noteAiKeyWorked(collectionId);
   if (result.kind === "no_answer") {
-    await prisma.aiPhotoRead.update({
-      where: { id: readId },
-      data: { status: "no_answer", message: photoReadMessage(result.why), costMicroUsd: read.costMicroUsd, finishedAt: new Date() },
-    });
-    return;
+    return endPhotoRead(claimed, { status: "no_answer", message: photoReadMessage(result.why), costMicroUsd });
   }
-  await prisma.$transaction([
-    prisma.aiPhotoReadCandidate.createMany({
-      data: result.rows.map((r) => ({ readId, stampId: r.stampId, rank: r.rank, likelihood: r.likelihood, reason: r.reason })),
-      skipDuplicates: true,
-    }),
-    prisma.aiPhotoRead.update({
-      where: { id: readId },
-      data: {
-        status: "done",
-        readout: result.readout || null,
-        message: result.rows.length === 0 ? "Nothing in your catalogue fits." : null,
-        costMicroUsd: read.costMicroUsd,
-        finishedAt: new Date(),
-      },
-    }),
-  ]);
+  await endPhotoRead(
+    claimed,
+    {
+      status: "done",
+      readout: result.readout || null,
+      message: result.rows.length === 0 ? "Nothing in your catalogue fits." : null,
+      costMicroUsd,
+    },
+    result.rows
+  );
 }
+
+const POLL_INTERVAL_MS = 3_000;
+/** Side by side: somebody stands with the stamp in hand, and a read is mostly waiting on the provider. */
+const CONCURRENCY = 4;
+
+/** The worker (ADR-0018). A press wakes it, so the poll is only for a wake that was lost. */
+export const photoReadWorker = queueWorker<ClaimedPhotoRead>({
+  id: AI_PHOTO_WORKER,
+  tag: "ai-photo-read",
+  pollEveryMs: POLL_INTERVAL_MS,
+  concurrency: CONCURRENCY,
+  async requeueStalled() {
+    const requeued = await requeueStalledPhotoReads();
+    if (requeued > 0) console.log(`[ai-photo-read] requeued ${requeued} photo(s) left mid-read by a restart`);
+  },
+  giveBack: async ({ id, startedAt }) => void (await requeueStalledPhotoReads({ id, startedAt })),
+  claim: () => claimNextPhotoRead(),
+  async run(claimed) {
+    try {
+      return await runPhotoRead(claimed);
+    } catch (err) {
+      console.error(`[ai-photo-read] read ${claimed.id} failed`, err);
+      await endPhotoRead(claimed, { status: "failed", message: "The photo could not be read." }).catch(() => {});
+      return { failed: err instanceof Error ? err.message : String(err) };
+    }
+  },
+  queueDepth: () => prisma.aiPhotoRead.count({ where: WAITING }),
+});
 
 // ── What the screen shows ─────────────────────────────────────────────────────────────────────────
 
@@ -207,16 +315,17 @@ export async function getPhotoRead(ownerId: string, collectionId: string, readId
       message: true,
       hint: true,
       createdAt: true,
+      uploadId: true,
       candidates: { orderBy: { rank: "asc" }, select: { stampId: true, rank: true, likelihood: true, reason: true } },
     },
   });
   if (!read) return null;
-  const status = photoReadStatus(read.status, read.createdAt, now);
+  const status = photoReadStatus(read, now);
   return {
     id: read.id,
     status,
     readout: read.readout,
-    message: status === "failed" && read.status === "reading" ? "The read did not finish. Try again." : read.message,
+    message: status === "failed" && read.status === "reading" ? PHOTO_CUT_OFF_TEXT : read.message,
     hint: read.hint,
     createdAt: read.createdAt.toISOString(),
     rows: await describeCandidates(ownerId, collectionId, read.candidates),
@@ -234,11 +343,11 @@ export async function listPhotoReads(
     where: { collectionId },
     orderBy: { createdAt: "desc" },
     take: MAX_PHOTO_READS_KEPT,
-    select: { id: true, status: true, readout: true, createdAt: true },
+    select: { id: true, status: true, readout: true, createdAt: true, uploadId: true },
   });
   return rows.map((r) => ({
     id: r.id,
-    status: photoReadStatus(r.status, r.createdAt, now),
+    status: photoReadStatus(r, now),
     readout: r.readout,
     createdAt: r.createdAt.toISOString(),
   }));

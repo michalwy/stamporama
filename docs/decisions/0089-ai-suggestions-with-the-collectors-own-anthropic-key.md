@@ -315,12 +315,17 @@ rules, all from the issue:
   price.
 
 The batch layer (`batches.ts`) knows nothing of what a request asks: it submits a run's requests as
-an `ai_batch` row, and the in-process AI worker looks at open batches once a minute; when the provider
+an `ai_batch` row, and the batch worker looks at open batches once a minute; when the provider
 says a batch has ended, each result goes to the purpose's handler by its `custom_id`, and the
 proposals, the ledger row and the batch's `collected` status are written in one transaction, so a
 restart collects a batch again rather than twice. A batch is collected with the key whatever the
 switch says (its cost is already incurred); without a working key it waits, and says so. The blind
 model comparison and no-hurry suggestions (§15, #3271) are its next purposes.
+
+Since #3452 (ADR-0094 §8) a run being prepared is a row too (`ai_catalogue_fill_run`, with the stamps
+still to be sent), taken by a worker of its own, so a run whose process stopped goes on after its last
+batch. A batch is recorded before it is sent and never sent twice, and the month's limit is asked for
+again before each one leaves: a run that no longer fits stops there, and the card says why.
 
 ### 13. "What stamp is this?" on the phone — a loose read (#3267; owner, 2026-12-15)
 
@@ -335,7 +340,8 @@ The read is started by a route (a photo can pass a server action's body limit), 
 background and is kept in `ai_photo_read` (status, readout, hint, a 320 px WebP thumbnail) with its
 shortlist in `ai_photo_read_candidate`, so the screen follows it and a reload shows it again; only the
 collection's latest twenty are kept, and one left `reading` by a restart is shown as failed after five
-minutes. No second read by Sonnet (§1's escalation is the tile queue's). One ledger row,
+minutes. Since #3452 (ADR-0094 §8) the row is a queue with a worker of its own, and a read cut off is
+read again: the picture as it is sent waits in a staged upload, deleted when the read ends. No second read by Sonnet (§1's escalation is the tile queue's). One ledger row,
 `purpose = "phone"`, under the same switch, key and monthly limit; the screen and its start-screen
 row are offered only with a key saved and suggestions on. The AI identifies and writes nothing.
 
@@ -389,7 +395,8 @@ in the same order of checks as a live read (refusal, cut short, answer, turns, c
 the next round, a batch per collection, purpose and model, at most 100 requests each. Between rounds
 the read's conversation is kept in `ai_batch_read.conversation` with **every picture replaced by a
 reference** to the tile or stamp it came from, read again when the next round is sent; a picture
-deleted meanwhile becomes a line saying so. Picture bytes are never stored.
+deleted meanwhile becomes a line saying so. Picture bytes are never stored. The rounds are sent by the
+batch worker alone since #3452 (ADR-0094 §8), each recorded before it leaves and never sent twice.
 
 **Ledger.** One row per read when it ends, for all its rounds: `purpose = "compare"` (with no
 `outcome`, so a comparison never enters the live hit rate or the month's tile count) or

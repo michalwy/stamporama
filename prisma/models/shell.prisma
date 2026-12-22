@@ -221,6 +221,7 @@ model Collection {
   aiSuggestionSettings AiSuggestionSettings?
   aiUsage              AiUsage[]
   aiBatches            AiBatch[]
+  aiCatalogueFillRuns  AiCatalogueFillRun[]
   aiCompareRuns        AiCompareRun[]
   aiBatchReads         AiBatchRead[]
   aiCatalogueProposals AiCatalogueProposal[]

@@ -204,6 +204,8 @@ describe("the schema this rule was reasoned about", () => {
     // four the code writes, never typed text.
     // `dismissed` (a tile's condition read, #3425) holds the trait keys the collector said *Mark is
     // right* for — one of five the code writes.
+    // `requestIds` (an AI batch's) and `stampIds` (a catalogue fill's, both #3452) hold the ids of this
+    // app's own rows.
     const found = [...schema.matchAll(/^\s+(\w+)\s+String\[\]/gm)].map((m) => m[1]).sort();
     assert.deepEqual(found, [
       "aiFilledFields",
@@ -222,7 +224,9 @@ describe("the schema this rule was reasoned about", () => {
       "photoPlanOrder",
       "photoPlanUnpublished",
       "redirectUris",
+      "requestIds",
       "setIds",
+      "stampIds",
       "suggestedStampIds",
       "suggestedStampIds",
     ]);

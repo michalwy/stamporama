@@ -1,9 +1,6 @@
 import "server-only";
 import { prisma } from "../db";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
-import { BATCH_POLL_INTERVAL_MS, pollAiBatches } from "./batches";
-import { CATALOGUE_BATCH_HANDLER } from "./catalogue-fill";
-import { TILE_BATCH_HANDLER, advanceBatchReads } from "./batch-reads";
 import { setReadProgress } from "./progress";
 import { AI_SUGGESTION_WORKER, ASKED_PRIORITY } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
@@ -46,9 +43,6 @@ const ASKED_SLOTS = 1;
 
 interface PollState {
   lastResumeAt: number;
-  /** When open batches (#3265) were last looked at, and whether a look is still going. */
-  lastBatchPollAt?: number;
-  pollingBatches?: boolean;
 }
 
 const globalForWorker = globalThis as unknown as { aiSuggestionPoll?: PollState };
@@ -348,7 +342,7 @@ export const aiSuggestionWorker = queueWorker<ClaimedRow>({
   onPoll: poll,
 });
 
-/** What the poll does besides draining: paused tiles, and batches nobody waits for. */
+/** What the poll does besides draining: looks at paused tiles again. */
 async function poll(): Promise<void> {
   const s = pollState();
   if (Date.now() - s.lastResumeAt >= RESUME_INTERVAL_MS) {
@@ -358,19 +352,5 @@ async function poll(): Promise<void> {
     } catch (err) {
       console.error("[ai-suggestions] resuming paused tiles failed", err);
     }
-  }
-  // Batches nobody waits for (#3265): looked at once a minute, never two looks at once — a batch's
-  // results can take longer than a tick to collect.
-  if (!s.pollingBatches && Date.now() - (s.lastBatchPollAt ?? 0) >= BATCH_POLL_INTERVAL_MS) {
-    s.lastBatchPollAt = Date.now();
-    s.pollingBatches = true;
-    // Tile reads carried across batch rounds (#3271): collected like any batch, then taken a turn
-    // further and their next round sent.
-    void pollAiBatches({ catalogue: CATALOGUE_BATCH_HANDLER, compare: TILE_BATCH_HANDLER, suggest_batch: TILE_BATCH_HANDLER })
-      .then(() => advanceBatchReads())
-      .catch((err) => console.error("[ai-suggestions] collecting batches failed", err))
-      .finally(() => {
-        s.pollingBatches = false;
-      });
   }
 }

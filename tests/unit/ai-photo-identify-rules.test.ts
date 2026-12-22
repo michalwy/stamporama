@@ -16,17 +16,22 @@ import { tileIntroText } from "@/lib/ai-suggestions/shortlist-rules";
 
 describe("photoReadStatus", () => {
   const at = new Date("2026-12-16T10:00:00Z");
+  const later = (ms: number) => new Date(at.getTime() + ms);
+  const read = (status: string, uploadId: string | null = null) => ({ status, createdAt: at, uploadId });
   it("keeps a stored state", () => {
-    assert.equal(photoReadStatus("done", at, at), "done");
-    assert.equal(photoReadStatus("no_answer", at, at), "no_answer");
-    assert.equal(photoReadStatus("failed", at, at), "failed");
+    assert.equal(photoReadStatus(read("done"), at), "done");
+    assert.equal(photoReadStatus(read("no_answer"), at), "no_answer");
+    assert.equal(photoReadStatus(read("failed"), at), "failed");
   });
-  it("shows a read still reading as reading, until a restart has plainly cut it off", () => {
-    assert.equal(photoReadStatus("reading", at, new Date(at.getTime() + 30_000)), "reading");
-    assert.equal(photoReadStatus("reading", at, new Date(at.getTime() + PHOTO_READ_STALE_MS + 1)), "failed");
+  it("shows a read still reading as reading, until one without its picture has plainly been cut off", () => {
+    assert.equal(photoReadStatus(read("reading"), later(30_000)), "reading");
+    assert.equal(photoReadStatus(read("reading"), later(PHOTO_READ_STALE_MS + 1)), "failed");
+  });
+  it("shows a read that still has its picture as reading however long it waits: it will be read (#3452)", () => {
+    assert.equal(photoReadStatus(read("reading", "upload"), later(PHOTO_READ_STALE_MS + 1)), "reading");
   });
   it("treats an unknown state as failed", () => {
-    assert.equal(photoReadStatus("odd", at, at), "failed");
+    assert.equal(photoReadStatus(read("odd"), at), "failed");
   });
 });
 

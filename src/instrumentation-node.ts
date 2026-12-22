@@ -58,6 +58,9 @@ import { mailWorker } from "@/lib/mail/worker";
 import { scanUploadWorker } from "@/lib/scan-upload-worker";
 import { aiSuggestionWorker } from "@/lib/ai-suggestions/worker";
 import { aiConditionWorker } from "@/lib/ai-suggestions/condition-check";
+import { aiBatchWorker } from "@/lib/ai-suggestions/batch-worker";
+import { catalogueFillWorker } from "@/lib/ai-suggestions/catalogue-fill";
+import { photoReadWorker } from "@/lib/ai-suggestions/photo-identify";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
 import { deleteExpiredAllegroFlows } from "@/lib/allegro-pending-flows";
 import { pollAllAllegroEvents, syncAllAllegroCollections } from "@/lib/allegro-sync";
@@ -445,6 +448,12 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
   aiSuggestionWorker,
   // The condition mark check (#3425): what is seen on a tile, read after its cut and kept.
   aiConditionWorker,
+  // AI work a press starts (#3452), so that no request does it in its own process: a photo taken on the
+  // phone read, a catalogue fill prepared and sent, and what goes through the provider's Batch API sent,
+  // looked for when its sending was cut off, and collected.
+  photoReadWorker,
+  catalogueFillWorker,
+  aiBatchWorker,
 ];
 
 let started = false;

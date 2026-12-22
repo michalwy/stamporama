@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { buffer } from "node:stream/consumers";
 import { prisma, type DbTransaction } from "./db";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -1305,6 +1306,56 @@ export async function getCollectionPhotoStorageBytes(
   );
 }
 
+/**
+ * Stage a picture that work in the background needs and nothing keeps (#3452; ADR-0094 §8): the bytes
+ * as they are, one variant, in the row an unsaved upload has. So the picture is there for whichever
+ * process does the work, and what the work leaves behind goes with the same sweep. The work deletes it
+ * itself when it is done (`discardStagedUploads`).
+ */
+export async function stageWorkPicture(
+  collectionId: string,
+  picture: { bytes: Buffer; mime: string; width: number; height: number }
+): Promise<string> {
+  const id = randomUUID();
+  const storageKey = stagingPrefix(id);
+  const storage = getActiveStorage();
+  try {
+    await storage.put(variantKey(storageKey, "full", picture.mime), picture.bytes, picture.mime, "work");
+    await prisma.photoUpload.create({
+      data: {
+        id,
+        collectionId,
+        storageBackend: storage.backend,
+        storageKey,
+        mime: picture.mime,
+        width: picture.width,
+        height: picture.height,
+        sizeBytes: picture.bytes.byteLength,
+      },
+    });
+  } catch (err) {
+    await deleteVariants(storage.backend, storageKey, picture.mime);
+    throw err;
+  }
+  return id;
+}
+
+/** The bytes `stageWorkPicture` stored. Throws when they are gone. */
+export async function readWorkPicture(uploadId: string): Promise<{ bytes: Buffer; mime: string }> {
+  const { storageBackend, storageKey, mime } = await prisma.photoUpload.findUniqueOrThrow({ where: { id: uploadId } });
+  const object = await getStorage(storageBackend).get(variantKey(storageKey, "full", mime), mime, "work");
+  return { bytes: await buffer(object.stream), mime };
+}
+
+/** Delete staged uploads, bytes first, so that a deletion cut short leaves the row for the sweep. */
+export async function discardStagedUploads(ids: readonly string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const where = { id: { in: [...ids] } };
+  const rows = await prisma.photoUpload.findMany({ where, select: { storageBackend: true, storageKey: true, mime: true } });
+  await Promise.all(rows.map((u) => deleteVariants(u.storageBackend, u.storageKey, u.mime)));
+  return (await prisma.photoUpload.deleteMany({ where })).count;
+}
+
 /** Default orphan-GC TTL: staged uploads not attached within this window are swept. A few
  * hours by default, overridable via `STAMPORAMA_PHOTO_UPLOAD_TTL_HOURS`. */
 export function uploadTtlMs(): number {
@@ -1320,14 +1371,7 @@ export async function gcStaleUploads(now: number = Date.now()): Promise<number> 
   const cutoff = new Date(now - uploadTtlMs());
   const stale = await prisma.photoUpload.findMany({
     where: { createdAt: { lt: cutoff } },
-    select: { id: true, storageBackend: true, storageKey: true, mime: true },
+    select: { id: true },
   });
-  if (stale.length === 0) return 0;
-  await Promise.all(
-    stale.map((u) => deleteVariants(u.storageBackend, u.storageKey, u.mime))
-  );
-  const { count } = await prisma.photoUpload.deleteMany({
-    where: { id: { in: stale.map((u) => u.id) } },
-  });
-  return count;
+  return discardStagedUploads(stale.map((u) => u.id));
 }
