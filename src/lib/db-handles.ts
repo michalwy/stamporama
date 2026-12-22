@@ -16,6 +16,8 @@ import { prisma, type Db, type DbTransaction } from "./db";
  * A handle sets its setting as the first statement of a transaction, so it ends with the transaction
  * and cannot reach whoever gets the pooled connection next. One operation made straight on a handle
  * is a short transaction of its own; `handle.$transaction(async (tx) => …)` runs several in one.
+ * The same statement turns PostgreSQL's compiling of queries off (`jit`, #3521): it starts at a cost
+ * that is only expected, a policy adds to that, and in a list's search it took longer than the search.
  *
  * **The caller always names whom it acts for.** It is never taken from an ambient context: Prisma
  * joins the `findUnique` calls of one moment into one statement, whoever made them.
@@ -65,7 +67,7 @@ function handleFor<Handle>(setting: Setting, value: string): Handle {
   const run = (work: (tx: DbTransaction) => Promise<unknown>, options?: HandleTransactionOptions) =>
     prisma.$transaction(
       async (tx) => {
-        await tx.$executeRaw`SELECT set_config(${setting}, ${value}, true)`;
+        await tx.$executeRaw`SELECT set_config(${setting}, ${value}, true), set_config('jit', 'off', true)`;
         return work(tx);
       },
       { ...LIMITS, ...options }

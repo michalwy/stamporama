@@ -364,8 +364,8 @@ model ItemStamp {
   formatId  String?
   sortOrder Int
   // The collection of the copy (#3466), written by a trigger on every insert: no code sets it, and the
-  // row's policy turns to it in a later release. See docs/agents/platform-prisma.md.
-  collectionId String?
+  // row's policy compares it (#3521) — see `StampCollectionArea.collectionId`.
+  collectionId String @default(dbgenerated())
 
   item   Item         @relation(fields: [itemId], references: [id], onDelete: Cascade)
   stamp  Stamp        @relation(fields: [stampId], references: [id], onDelete: Cascade)
@@ -431,7 +431,7 @@ model ItemPlatformExclusion {
   platformId String
   createdAt  DateTime @default(now())
   // The collection of the copy (#3466) — see `ItemStamp.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   item     Item    @relation(fields: [itemId], references: [id], onDelete: Cascade)
   platform Platform @relation("PlatformItemExclusion", fields: [platformId], references: [id], onDelete: Cascade)
@@ -450,7 +450,7 @@ model ItemVariantHistory {
   changedAt   DateTime @default(now())
   note        String?
   // The collection of the copy (#3466) — see `ItemStamp.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   item      Item  @relation(fields: [itemId], references: [id], onDelete: Cascade)
   fromStamp Stamp @relation("ItemVariantHistoryFrom", fields: [fromStampId], references: [id], onDelete: Cascade)
