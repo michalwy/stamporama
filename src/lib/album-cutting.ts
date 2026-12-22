@@ -83,14 +83,16 @@ function cutSnapshot(snapshot: AlbumPageSnapshot): AlbumCutSnapshot {
  */
 export async function getAlbumCuttingList(
   ownerId: string,
+  collectionId: string,
   albumId: string
 ): Promise<AlbumCuttingListResult | null> {
-  const plan = await planAlbum(ownerId, albumId);
+  const plan = await planAlbum(ownerId, collectionId, albumId);
   if (!plan) return null;
 
   // Read only for the cards the plan actually files, and only here — `planAlbum` lists a few hundred
   // sheets and would otherwise load a page of geometry for every one of them to show a list.
   const stored = await getAlbumPageSnapshots(
+    collectionId,
     albumId,
     plan.pages.flatMap((p) => (p.layout.kind === "printed" ? [p.layout.printedPageId] : []))
   );

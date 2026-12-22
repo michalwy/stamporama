@@ -54,10 +54,12 @@ interface CuttingListPageProps {
 }
 
 export async function generateMetadata({ params }: CuttingListPageProps): Promise<Metadata> {
-  const { albumId } = await params;
+  const { collectionSlug, albumId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const result = await getAlbumCuttingList(session.user.id, albumId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const result = await getAlbumCuttingList(session.user.id, collection.id, albumId);
   if (!result) return {};
   return { title: `Cutting list — ${result.album.name}` };
 }
@@ -105,7 +107,7 @@ export default async function AlbumCuttingListPage({ params }: CuttingListPagePr
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const result = await getAlbumCuttingList(session.user.id, albumId);
+  const result = await getAlbumCuttingList(session.user.id, collection.id, albumId);
   if (!result || result.album.collectionId !== collection.id) notFound();
 
   const { album, list, emptyStock, unreadable } = result;

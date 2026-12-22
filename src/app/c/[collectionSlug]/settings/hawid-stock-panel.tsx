@@ -113,7 +113,7 @@ export function HawidStockPanel({ collectionId, initialStrips }: HawidStockPanel
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateHawidStripAction(current.id, fd)
+                  ? updateHawidStripAction(collectionId, current.id, fd)
                   : createHawidStripAction(collectionId, fd)
               }
               onSaved={() => {
@@ -132,7 +132,7 @@ export function HawidStockPanel({ collectionId, initialStrips }: HawidStockPanel
                           whatever else is in the stock, or be drawn as pockets.
                         </>
                       ),
-                      run: () => deleteHawidStripAction(current.id),
+                      run: () => deleteHawidStripAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

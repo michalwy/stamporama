@@ -28,7 +28,7 @@ export async function GET(
   }
 
   const { collectionId, albumId } = await params;
-  const plan = await planAlbum(session.user.id, albumId);
+  const plan = await planAlbum(session.user.id, collectionId, albumId);
   // The album is resolved by owner, and then checked against the collection in the URL — an album
   // of the collector's own but of another collection is a 404 here, exactly as on its screen.
   if (!plan || plan.album.collectionId !== collectionId) {

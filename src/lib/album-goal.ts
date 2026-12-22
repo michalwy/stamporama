@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   albumAreaForGoal,
   albumGathersChecklist,
@@ -90,13 +90,13 @@ async function loadAlbumGoals(
   collectionId: string,
   goalIds?: readonly string[]
 ): Promise<{ goal: AlbumGoal; scope: AlbumGoalSource["scope"]; areaId: string | null }[]> {
-  const rows = await prisma.collectingGoal.findMany({
+  const rows = await collectionDb(collectionId).collectingGoal.findMany({
     where: { collectionId, ...(goalIds ? { id: { in: [...goalIds] } } : {}) },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: GOAL_SELECT,
   });
   if (rows.length === 0) return [];
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true },
   });
@@ -143,7 +143,7 @@ async function loadGoalChecklists(
   const areaIds = scopeAreaIds(scope);
   if (kinds.length === 0 || areaIds.length === 0) return checklists;
 
-  const memberships = await prisma.checklistStamp.findMany({
+  const memberships = await collectionDb(collectionId).checklistStamp.findMany({
     where: {
       checklist: { collectionId, kind: { in: [...kinds] } },
       stamp: {
@@ -194,7 +194,7 @@ async function goalCandidates(collectionId: string, source: AlbumGoalSource): Pr
   const checklists = await loadGoalChecklists(collectionId, source.scope, albumSourceKinds(source));
   const gathered = gatheredIds(checklists, source);
   if (gathered.length === 0) return [];
-  return prisma.checklist.findMany({
+  return collectionDb(collectionId).checklist.findMany({
     where: { collectionId, id: { in: gathered } },
     select: CANDIDATE_SELECT,
   });
@@ -211,7 +211,7 @@ async function areaCandidates(
   includeSpecialised: boolean
 ): Promise<AlbumCandidate[]> {
   const areaIds = await areaSubtreeIds(collectionId, areaId);
-  return prisma.checklist.findMany({
+  return collectionDb(collectionId).checklist.findMany({
     where: {
       collectionId,
       issue: { collectionAreaId: { in: areaIds } },
@@ -252,13 +252,17 @@ export interface AlbumGathering {
 
 /** {@link AlbumGathering} for an album the caller has already authorized. */
 export async function readAlbumGathering(
+  collectionId: string,
   albumId: string,
   includeSpecialised: boolean
 ): Promise<AlbumGathering | null> {
-  const album = await prisma.album.findUnique({ where: { id: albumId }, select: ALBUM_SOURCE_SELECT });
+  const album = await collectionDb(collectionId).album.findUnique({
+    where: { id: albumId, collectionId },
+    select: ALBUM_SOURCE_SELECT,
+  });
   if (!album) return null;
   const [entries, loaded] = await Promise.all([
-    prisma.albumEntry.findMany({ where: { albumId }, select: { id: true, checklistId: true } }),
+    collectionDb(collectionId).albumEntry.findMany({ where: { albumId }, select: { id: true, checklistId: true } }),
     album.goalId ? loadAlbumGoals(album.collectionId, [album.goalId]) : [],
   ]);
   const goal = loaded[0] ?? null;
@@ -380,7 +384,7 @@ export async function readGoalAlbumRows(
 ): Promise<GoalAlbumRow[] | null> {
   const [loaded] = await loadAlbumGoals(collectionId, [goalId]);
   if (!loaded) return null;
-  const albums = await prisma.album.findMany({
+  const albums = await collectionDb(collectionId).album.findMany({
     where: { collectionId, goalId },
     orderBy: [{ yearFrom: { sort: "asc", nulls: "first" } }, { yearTo: "asc" }, { name: "asc" }],
     select: { id: true, name: true, language: true, ...ALBUM_SOURCE_SELECT },
@@ -390,7 +394,7 @@ export async function readGoalAlbumRows(
   const sources = new Map(albums.map((album) => [album.id, sourceOf(loaded.scope, album)]));
   const kinds = new Set([...sources.values()].flatMap(albumSourceKinds));
   const [entries, checklists] = await Promise.all([
-    prisma.albumEntry.findMany({
+    collectionDb(collectionId).albumEntry.findMany({
       where: { albumId: { in: albums.map((album) => album.id) } },
       select: { albumId: true, checklistId: true },
     }),
@@ -425,7 +429,7 @@ export async function readGoalAlbumRows(
  * of it — the gap between two volumes. One query.
  */
 export async function goalAlbumStampIds(collectionId: string, goalId: string): Promise<Set<string>> {
-  const rows = await prisma.checklistStamp.findMany({
+  const rows = await collectionDb(collectionId).checklistStamp.findMany({
     where: {
       checklist: { collectionId, albumEntries: { some: { album: { collectionId, goalId } } } },
       ...COUNTING_CHECKLIST_MEMBER,

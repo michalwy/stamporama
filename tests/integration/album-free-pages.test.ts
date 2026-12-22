@@ -97,7 +97,7 @@ describe("pages without stamps (#1429)", () => {
   let headingId: string;
   let armsId: string;
 
-  const plan = async () => (await planAlbum(userId, albumId))!;
+  const plan = async () => (await planAlbum(userId, collectionId, albumId))!;
   const positionOf = async (freePageId: string) =>
     shape((await plan()).pages).indexOf(`free:${freePageId}`) + 1;
 
@@ -184,7 +184,7 @@ describe("pages without stamps (#1429)", () => {
       { name: "Wolne Miasto Gdańsk", collectionAreaId: areaId, language: "en" },
       null
     );
-    const entries = await getAlbumEntries(userId, albumId);
+    const entries = await getAlbumEntries(userId, collectionId, albumId);
     entry1938 = entries.find((e) => e.year === 1938)!.id;
     entry1939 = entries.find((e) => e.year === 1939)!.id;
   });
@@ -203,8 +203,8 @@ describe("pages without stamps (#1429)", () => {
   });
 
   it("files a page before an entry and one at the end, and moves the first with its entry", async () => {
-    opening = await addAlbumFreePage(userId, albumId, { anchorAlbumEntryId: entry1938, side: "before" });
-    closing = await addAlbumFreePage(userId, albumId, { anchorAlbumEntryId: null, side: "after" });
+    opening = await addAlbumFreePage(userId, collectionId, albumId, { anchorAlbumEntryId: entry1938, side: "before" });
+    closing = await addAlbumFreePage(userId, collectionId, albumId, { anchorAlbumEntryId: null, side: "after" });
     assert.deepEqual(shape((await plan()).pages), [
       `free:${opening}`,
       "stamps:1938",
@@ -215,14 +215,14 @@ describe("pages without stamps (#1429)", () => {
     const stampSheet = (await plan()).pages[1].layout;
     assert.ok(stampSheet.kind === "live" && stampSheet.chapter?.lines.join(" ") === "1938");
 
-    await reorderAlbumEntries(userId, albumId, [entry1939, entry1938]);
+    await reorderAlbumEntries(userId, collectionId, albumId, [entry1939, entry1938]);
     assert.deepEqual(shape((await plan()).pages), [
       "stamps:1939",
       `free:${opening}`,
       "stamps:1938",
       `free:${closing}`,
     ]);
-    await reorderAlbumEntries(userId, albumId, [entry1938, entry1939]);
+    await reorderAlbumEntries(userId, collectionId, albumId, [entry1938, entry1939]);
   });
 
   it("takes a PNG, an SVG that prints as lines, and one that has to print as a picture — and nothing else", async () => {
@@ -263,7 +263,7 @@ describe("pages without stamps (#1429)", () => {
   });
 
   it("places pictures and texts in millimetres, sized by width, and flags a picture too coarse to print", async () => {
-    headingId = await addAlbumFreePageElement(userId, opening, {
+    headingId = await addAlbumFreePageElement(userId, collectionId, opening, {
       kind: "text",
       xMm: 20,
       yMm: 150,
@@ -274,7 +274,7 @@ describe("pages without stamps (#1429)", () => {
       align: "left",
       pictureId: null,
     });
-    armsId = await addAlbumFreePageElement(userId, opening, {
+    armsId = await addAlbumFreePageElement(userId, collectionId, opening, {
       kind: "picture",
       xMm: 75,
       yMm: 40,
@@ -285,7 +285,7 @@ describe("pages without stamps (#1429)", () => {
       align: "center",
       pictureId: pngId,
     });
-    await addAlbumFreePageElement(userId, opening, {
+    await addAlbumFreePageElement(userId, collectionId, opening, {
       kind: "picture",
       xMm: 10,
       yMm: 250,
@@ -297,7 +297,7 @@ describe("pages without stamps (#1429)", () => {
       pictureId: vectorId,
     });
 
-    const editor = await getAlbumEditorData(userId, albumId, { freePageId: opening });
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, { freePageId: opening });
     const free = editor?.sheet?.free;
     assert.ok(free);
     assert.equal(editor?.sheet?.position, 1);
@@ -318,14 +318,14 @@ describe("pages without stamps (#1429)", () => {
     assert.ok(square.kind === "picture" && square.vector && !square.tooCoarse && square.heightMm === 20);
 
     // Narrower, it is sharp enough: 400 px across 33 mm is 308 dpi.
-    await updateAlbumFreePageElement(userId, armsId, { widthMm: 33 });
-    const narrower = (await getAlbumEditorData(userId, albumId, 1))?.sheet?.free?.elements[1];
+    await updateAlbumFreePageElement(userId, collectionId, armsId, { widthMm: 33 });
+    const narrower = (await getAlbumEditorData(userId, collectionId, albumId, 1))?.sheet?.free?.elements[1];
     assert.ok(narrower?.kind === "picture" && !narrower.tooCoarse && narrower.dpi === 308);
-    await updateAlbumFreePageElement(userId, armsId, { widthMm: 60 });
+    await updateAlbumFreePageElement(userId, collectionId, armsId, { widthMm: 60 });
 
     // A picture that is not the collection's is refused.
     await assert.rejects(
-      updateAlbumFreePageElement(userId, armsId, { pictureId: "not-a-picture" }),
+      updateAlbumFreePageElement(userId, collectionId, armsId, { pictureId: "not-a-picture" }),
       AlbumFreePageError
     );
   });
@@ -337,7 +337,7 @@ describe("pages without stamps (#1429)", () => {
     assert.equal(before.layout.kind === "live" && before.layout.title, null);
     assert.equal(before.footer, null);
 
-    await updateAlbumFreePage(userId, opening, { printTitle: true, printChapter: true, printFooter: true });
+    await updateAlbumFreePage(userId, collectionId, opening, { printTitle: true, printChapter: true, printFooter: true });
     const after = await sheet();
     assert.ok(after.layout.kind === "live");
     if (after.layout.kind === "live") {
@@ -346,7 +346,7 @@ describe("pages without stamps (#1429)", () => {
     }
     // The footer names a range, and a page without stamps has none — so it prints nothing there.
     assert.equal(after.footer, null);
-    await updateAlbumFreePage(userId, opening, { printTitle: false, printChapter: false, printFooter: false });
+    await updateAlbumFreePage(userId, collectionId, opening, { printTitle: false, printChapter: false, printFooter: false });
   });
 
   it("draws in the PDF what the canvas shows: vectors as paths, a raster as a picture, a text at its size and alignment", async () => {
@@ -362,7 +362,7 @@ describe("pages without stamps (#1429)", () => {
     assert.match(ops, / 30 Tf/);
 
     // Left-aligned, the heading's lines start at its own left edge — where the canvas anchors them.
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     const heading = editor!.sheet!.free!.elements[0];
     assert.ok(heading.kind === "text");
     const x = (heading.xMm * MM_TO_PT).toFixed(2);
@@ -383,18 +383,18 @@ describe("pages without stamps (#1429)", () => {
     const overview = albumPlanOverview(await plan());
     assert.equal(overview.pages[0].free, true);
     assert.deepEqual(overview.pages[0].headings, ["Wolne Miasto Gdańsk Freie Stadt Danzig"]);
-    const cutting = await getAlbumCuttingList(userId, albumId);
+    const cutting = await getAlbumCuttingList(userId, collectionId, albumId);
     assert.equal(cutting?.list.sheets.some((s) => s.range === ""), false);
   });
 
   it("goes onto paper as a card of its own, never orphaned, and reports what is changed on the page", async () => {
     const overview = albumPlanOverview(await plan());
     const position = await positionOf(opening);
-    await markAlbumPagesPrinted(userId, albumId, [position], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [position], overview.fingerprint);
 
     const row = await prisma.albumFreePage.findUniqueOrThrow({ where: { id: opening } });
     assert.ok(row.printedPageId);
-    const index = await getAlbumPrintedIndex(albumId);
+    const index = await getAlbumPrintedIndex(collectionId, albumId);
     assert.equal(index.byFreePage.get(opening), row.printedPageId);
     assert.deepEqual(index.orphanedPageIds, []);
     assert.deepEqual(
@@ -403,20 +403,20 @@ describe("pages without stamps (#1429)", () => {
         .sort(),
       [pngId, vectorId].sort()
     );
-    const card = (await getAlbumPageSnapshots(albumId, [row.printedPageId!])).get(row.printedPageId!);
+    const card = (await getAlbumPageSnapshots(collectionId, albumId, [row.printedPageId!])).get(row.printedPageId!);
     assert.equal(card?.page.free?.id, opening);
     assert.equal(card?.range, "");
     assert.deepEqual(shape((await plan()).pages)[0], `printed:${row.printedPageId}`);
 
-    let report = await getAlbumPrintedReport(userId, albumId);
+    let report = await getAlbumPrintedReport(userId, collectionId, albumId);
     const sheet = () => report.sheets.find((s) => s.id === row.printedPageId)!;
     assert.equal(sheet().free, true);
     assert.deepEqual(sheet().divergences, []);
 
     // Moved: the page. Retyped: the words.
-    await updateAlbumFreePageElement(userId, armsId, { yMm: 45 });
-    await updateAlbumFreePageElement(userId, headingId, { text: "Wolne Miasto Gdańsk\nFreie Stadt Danzig\n1920 – 1939" });
-    report = await getAlbumPrintedReport(userId, albumId);
+    await updateAlbumFreePageElement(userId, collectionId, armsId, { yMm: 45 });
+    await updateAlbumFreePageElement(userId, collectionId, headingId, { text: "Wolne Miasto Gdańsk\nFreie Stadt Danzig\n1920 – 1939" });
+    report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(
       sheet().divergences.map((d) => d.kind),
       ["text", "page"]
@@ -425,38 +425,38 @@ describe("pages without stamps (#1429)", () => {
 
     // The page cannot leave the album while a card of it is in the binder, and its pictures cannot
     // leave the library.
-    await assert.rejects(deleteAlbumFreePage(userId, opening), AlbumFreePageError);
-    await deleteAlbumFreePageElement(userId, armsId);
+    await assert.rejects(deleteAlbumFreePage(userId, collectionId, opening), AlbumFreePageError);
+    await deleteAlbumFreePageElement(userId, collectionId, armsId);
     await assert.rejects(
-      deleteAlbumPicture(userId, pngId),
+      deleteAlbumPicture(userId, collectionId, pngId),
       (err: unknown) =>
         err instanceof AlbumPictureError && /a printed card of "Wolne Miasto Gdańsk"/.test((err as Error).message)
     );
-    report = await getAlbumPrintedReport(userId, albumId);
+    report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.ok(sheet().divergences.some((d) => d.detail === "1 picture on the card is no longer on the page."));
   });
 
   it("is discarded once its reprint has gone onto paper, though it holds no stamps", async () => {
     const old = (await prisma.albumFreePage.findUniqueOrThrow({ where: { id: opening } })).printedPageId!;
-    await reprintAlbumPage(userId, old);
+    await reprintAlbumPage(userId, collectionId, old);
     // Back in the live plan, as it reads today.
     assert.equal(shape((await plan()).pages).includes(`free:${opening}`), true);
     const overview = albumPlanOverview(await plan());
-    await markAlbumPagesPrinted(userId, albumId, [await positionOf(opening)], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [await positionOf(opening)], overview.fingerprint);
     assert.equal(await prisma.albumPrintedPage.count({ where: { id: old } }), 0, "the superseded card is gone");
     const fresh = (await prisma.albumFreePage.findUniqueOrThrow({ where: { id: opening } })).printedPageId!;
     assert.notEqual(fresh, old);
-    assert.deepEqual((await getAlbumPrintedReport(userId, albumId)).sheets.find((s) => s.id === fresh)?.divergences, []);
+    assert.deepEqual((await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.find((s) => s.id === fresh)?.divergences, []);
 
     // Un-printed, it can go — and then so can a picture nothing prints any more.
-    await unprintAlbumPage(userId, fresh);
-    await deleteAlbumFreePage(userId, opening);
-    await deleteAlbumPicture(userId, pngId);
+    await unprintAlbumPage(userId, collectionId, fresh);
+    await deleteAlbumFreePage(userId, collectionId, opening);
+    await deleteAlbumPicture(userId, collectionId, pngId);
     assert.equal(await prisma.albumPicture.count({ where: { id: pngId } }), 0);
   });
 
   it("refuses to delete a picture a live page still places, naming the album", async () => {
-    await addAlbumFreePageElement(userId, closing, {
+    await addAlbumFreePageElement(userId, collectionId, closing, {
       kind: "picture",
       xMm: 10,
       yMm: 10,
@@ -468,7 +468,7 @@ describe("pages without stamps (#1429)", () => {
       pictureId: rasterisedId,
     });
     await assert.rejects(
-      deleteAlbumPicture(userId, rasterisedId),
+      deleteAlbumPicture(userId, collectionId, rasterisedId),
       (err: unknown) => err instanceof AlbumPictureError && /a page of "Wolne Miasto Gdańsk"/.test((err as Error).message)
     );
     // The PDF prints a rasterised SVG as a picture.

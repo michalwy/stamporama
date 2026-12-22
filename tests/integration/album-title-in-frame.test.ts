@@ -62,16 +62,16 @@ describe("the album's title set into the frame line (#1428)", () => {
   let albumId: string;
 
   const livePage = async (id = albumId) => {
-    const plan = await planAlbum(userId, id);
+    const plan = await planAlbum(userId, collectionId, id);
     assert.ok(plan);
     const page = plan!.pages[0];
     assert.ok(page && page.layout.kind === "live", "a live sheet first");
     return { plan: plan!, layout: page.layout as Extract<typeof page.layout, { kind: "live" }> };
   };
   const setPreset = async (values: Partial<AlbumRenderPreset>) => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.ok(album);
-    await updateAlbumPreset(userId, albumId, { ...albumRenderPreset(album!), ...values });
+    await updateAlbumPreset(userId, collectionId, albumId, { ...albumRenderPreset(album!), ...values });
   };
 
   before(async () => {
@@ -175,7 +175,7 @@ describe("the album's title set into the frame line (#1428)", () => {
   });
 
   it("starts an album with the title below the frame, as every page before it", async () => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.equal(album?.titlePlacement, "below-frame");
     assert.equal(album?.titleFrameGapMm, 5);
     const { layout } = await livePage();
@@ -197,7 +197,7 @@ describe("the album's title set into the frame line (#1428)", () => {
       { name: "Polska classic", collectionAreaId: areaId, language: "en" },
       template.id
     );
-    const album = await getAlbum(userId, copy);
+    const album = await getAlbum(userId, collectionId, copy);
     assert.equal(album?.titlePlacement, "in-frame");
     assert.equal(album?.titleFrameGapMm, 3);
     await prisma.album.delete({ where: { id: copy } });
@@ -207,7 +207,7 @@ describe("the album's title set into the frame line (#1428)", () => {
     const before = (await livePage()).layout;
     await setPreset({ titlePlacement: "in-frame", titleSizePt: 18 });
     const { plan, layout } = await livePage();
-    const album = (await getAlbum(userId, albumId))!;
+    const album = (await getAlbum(userId, collectionId, albumId))!;
     const title = layout.title!;
     assert.ok(
       Math.abs(title.yMm + title.heightMm / 2 - albumFrameCentreMm(album)) <= 0.05,
@@ -223,7 +223,7 @@ describe("the album's title set into the frame line (#1428)", () => {
     assert.equal(layout.chapter!.yMm, DEFAULT_ALBUM_PRESET.marginTopMm + DEFAULT_ALBUM_PRESET.chapterSpaceAboveMm);
     assert.ok(layout.chapter!.yMm < before.chapter!.yMm, "the chapter heading moves up");
 
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.ok(editor?.sheet);
     assert.equal(editor!.sheet!.title?.xMm, title.xMm);
     assert.equal(editor!.sheet!.title?.widthMm, title.widthMm);
@@ -258,25 +258,25 @@ describe("the album's title set into the frame line (#1428)", () => {
   it("reports a printed card set before the change, and leaves the card alone", async () => {
     await setPreset({ titlePlacement: "below-frame" });
     const overview = albumPlanOverview((await livePage()).plan);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.preset.titlePlacement, "below-frame", "the card records where its title was");
 
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     const inFrame = { ...albumRenderPreset(album!), titlePlacement: "in-frame" as const };
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, inFrame), 1);
-    await updateAlbumPreset(userId, albumId, inFrame);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, inFrame), 1);
+    await updateAlbumPreset(userId, collectionId, albumId, inFrame);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(
       report.sheets[0].divergences.map((d) => d.detail),
       ["The album's Title placement has changed since this card was set."]
     );
-    const after = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const after = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.deepEqual(after?.page, snapshot?.page, "the card itself is untouched");
 
     // Reprinted, it is drawn from its own preset: the rule whole, the title below it.
-    const plan = (await planAlbum(userId, albumId))!;
+    const plan = (await planAlbum(userId, collectionId, albumId))!;
     const segments = await pdfSegments(plan);
     const y = (DEFAULT_ALBUM_PRESET.pageHeightMm - DEFAULT_ALBUM_PRESET.borderInsetMm) * MM_TO_PT;
     const along = segments.filter((s) => Math.abs(s.y1 - y) < 0.01 && Math.abs(s.y2 - y) < 0.01);
@@ -293,10 +293,10 @@ describe("the album's title set into the frame line (#1428)", () => {
       where: { id: row.id },
       data: { snapshot: { ...stored, preset: olderPreset } as Prisma.InputJsonObject },
     });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.preset.titlePlacement, "below-frame");
     assert.equal(snapshot?.preset.titleFrameGapMm, 5);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, []);
   });
 });

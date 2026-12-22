@@ -330,14 +330,14 @@ export function AlbumScreen({
             label: "Keep the card in the binder",
             icon: "revert",
             hint: "Its checklists leave the plan again; nothing was discarded",
-            onSelect: () => run(() => cancelAlbumReprintAction(sheet.id)),
+            onSelect: () => run(() => cancelAlbumReprintAction(album.collectionId, sheet.id)),
           }
         : {
             key: "reprint",
             label: "Reprint this card",
             icon: "print",
             hint: "Re-planned in full; this card is replaced when the new sheet is marked printed",
-            onSelect: () => run(() => reprintAlbumPageAction(sheet.id)),
+            onSelect: () => run(() => reprintAlbumPageAction(album.collectionId, sheet.id)),
           },
       ...sheet.entries.flatMap<RowAction>((entry) => {
         if (entry.continuationOpen) {
@@ -347,7 +347,7 @@ export function AlbumScreen({
               label: `Withdraw the continuation for "${entry.checklistName}"`,
               icon: "revert",
               hint: "Its stamps go back to appearing nowhere until you answer again",
-              onSelect: () => run(() => closeAlbumContinuationAction(entry.entryId)),
+              onSelect: () => run(() => closeAlbumContinuationAction(album.collectionId, entry.entryId)),
             },
           ];
         }
@@ -358,7 +358,7 @@ export function AlbumScreen({
             label: `Continuation page for "${entry.checklistName}"`,
             icon: "add",
             hint: `${entry.waiting === 1 ? "1 stamp" : `${entry.waiting} stamps`} with nowhere to go`,
-            onSelect: () => run(() => openAlbumContinuationAction(entry.entryId, sheet.id)),
+            onSelect: () => run(() => openAlbumContinuationAction(album.collectionId, entry.entryId, sheet.id)),
           },
         ];
       }),
@@ -395,13 +395,13 @@ export function AlbumScreen({
     if (!unprint) return;
     const id = unprint.id;
     let open = true;
-    void describeAlbumUnprintAction(id).then((says) => {
+    void describeAlbumUnprintAction(album.collectionId, id).then((says) => {
       if (open) setUnprintSays({ id, says });
     });
     return () => {
       open = false;
     };
-  }, [unprint]);
+  }, [unprint, album.collectionId]);
   const unprintText = unprint && unprintSays?.id === unprint.id ? unprintSays.says : null;
 
   function run(action: () => Promise<AlbumActionState>) {
@@ -430,7 +430,7 @@ export function AlbumScreen({
     if (!form) return;
     setPresetError(null);
     startTransition(async () => {
-      const result = await updateAlbumPresetAction(album.id, new FormData(form), acknowledged);
+      const result = await updateAlbumPresetAction(album.collectionId, album.id, new FormData(form), acknowledged);
       if (result.status === "confirm") {
         setPresetConfirm(result.diverging);
         return;
@@ -468,6 +468,7 @@ export function AlbumScreen({
 
     startTransition(async () => {
       const result = await reorderAlbumEntriesAction(
+        album.collectionId,
         album.id,
         next.map((e) => e.id)
       );
@@ -712,7 +713,7 @@ export function AlbumScreen({
   function setPrintMode(entryId: string, mode: AlbumPrintMode | null) {
     const form = new FormData();
     form.set("printMode", mode ?? "");
-    run(() => setAlbumEntryLayoutAction(entryId, form));
+    run(() => setAlbumEntryLayoutAction(album.collectionId, entryId, form));
   }
 
   function renderEntryRow(entry: AlbumEntryData, last: boolean) {
@@ -806,7 +807,7 @@ export function AlbumScreen({
                     key: "reset",
                     label: "Follow the checklist's order",
                     icon: "revert" as const,
-                    onSelect: () => run(() => clearAlbumEntryStampOrderAction(entry.id)),
+                    onSelect: () => run(() => clearAlbumEntryStampOrderAction(album.collectionId, entry.id)),
                   },
                 ]
               : []),
@@ -949,6 +950,7 @@ export function AlbumScreen({
           </h2>
           {nameSuggestion && (
             <AlbumNameSuggestion
+              collectionId={album.collectionId}
               albumId={album.id}
               name={album.name}
               suggestion={nameSuggestion}
@@ -1315,7 +1317,7 @@ export function AlbumScreen({
               <button
                 type="button"
                 disabled={isPending}
-                onClick={() => run(() => gatherAlbumEntriesAction(album.id, album.collectionId))}
+                onClick={() => run(() => gatherAlbumEntriesAction(album.collectionId, album.id))}
                 style={{ ...DOWNLOAD_BTN, cursor: isPending ? "default" : "pointer" }}
               >
                 Gather new checklists{gathering.waiting > 0 ? ` (${gathering.waiting})` : ""}
@@ -1336,7 +1338,7 @@ export function AlbumScreen({
                     disabled={isPending}
                     onChange={(e) => {
                       const choice = e.target.value;
-                      run(() => setAlbumChecklistKindsAction(album.id, choice));
+                      run(() => setAlbumChecklistKindsAction(album.collectionId, album.id, choice));
                     }}
                     style={PRINT_MODE_SELECT}
                   >
@@ -1506,6 +1508,7 @@ export function AlbumScreen({
 
       {chaptersOpen && (
         <AlbumChaptersDialog
+          collectionId={album.collectionId}
           albumId={album.id}
           albumName={album.name}
           chapters={chapters}
@@ -1590,6 +1593,7 @@ export function AlbumScreen({
           onConfirm={() =>
             run(() =>
               markAlbumPagesPrintedAction(
+                album.collectionId,
                 album.id,
                 markPrinted.sheets,
                 initialOverview.fingerprint
@@ -1620,7 +1624,7 @@ export function AlbumScreen({
           isPending={isPending || !unprintText}
           error={error ?? undefined}
           onClose={() => !isPending && setUnprint(null)}
-          onConfirm={() => run(() => unprintAlbumPageAction(unprint.id))}
+          onConfirm={() => run(() => unprintAlbumPageAction(album.collectionId, unprint.id))}
         />
       )}
 
@@ -1633,7 +1637,7 @@ export function AlbumScreen({
           isPending={isPending}
           error={error ?? undefined}
           onClose={() => !isPending && setConfirm(null)}
-          onConfirm={() => run(() => removeAlbumEntryAction(confirm.id))}
+          onConfirm={() => run(() => removeAlbumEntryAction(album.collectionId, confirm.id))}
         />
       )}
     </Screen>

@@ -46,11 +46,11 @@ describe("checklists printed within their issue (#1509)", () => {
   let westerplatteId: string;
 
   const entryNamed = async (name: string) =>
-    (await getAlbumEntries(userId, albumId)).find((e) => e.checklistName === name)!;
+    (await getAlbumEntries(userId, collectionId, albumId)).find((e) => e.checklistName === name)!;
   const setMode = async (name: string, printMode: AlbumPrintMode | null) =>
-    setAlbumEntryLayout(userId, (await entryNamed(name)).id, { printMode });
+    setAlbumEntryLayout(userId, collectionId, (await entryNamed(name)).id, { printMode });
   const livePage = async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     const page = plan!.pages.find((p) => p.layout.kind === "live");
     assert.ok(page && page.layout.kind === "live", "a live sheet");
@@ -203,7 +203,7 @@ describe("checklists printed within their issue (#1509)", () => {
   });
 
   it("shows the defaulted mode as such in the editor, and offers the choice", async () => {
-    const sheet = (await getAlbumEditorData(userId, albumId, 1))!.sheet!;
+    const sheet = (await getAlbumEditorData(userId, collectionId, albumId, 1))!.sheet!;
     assert.deepEqual(
       sheet.blocks.map((b) => b.printMode),
       [
@@ -231,7 +231,7 @@ describe("checklists printed within their issue (#1509)", () => {
       "heading: 1945. Westerplatte",
       "heading: 1945. Imperforate",
     ]);
-    const sheet = (await getAlbumEditorData(userId, albumId, 1))!.sheet!;
+    const sheet = (await getAlbumEditorData(userId, collectionId, albumId, 1))!.sheet!;
     assert.deepEqual(sheet.blocks[2].printMode, {
       chosen: "own",
       defaultMode: "within-subheading",
@@ -239,7 +239,7 @@ describe("checklists printed within their issue (#1509)", () => {
     });
 
     // Another correction on the entry leaves the mode alone.
-    await setAlbumEntryLayout(userId, (await entryNamed("Imperforate")).id, { spaceBeforeMm: 0 });
+    await setAlbumEntryLayout(userId, collectionId, (await entryNamed("Imperforate")).id, { spaceBeforeMm: 0 });
     assert.equal((await entryNamed("Imperforate")).printMode, "own");
 
     await setMode("Westerplatte", "within-subheading");
@@ -254,9 +254,9 @@ describe("checklists printed within their issue (#1509)", () => {
   });
 
   it("prints the title again when another issue stands between two of its checklists", async () => {
-    const entries = await getAlbumEntries(userId, albumId);
+    const entries = await getAlbumEntries(userId, collectionId, albumId);
     const byName = (name: string) => entries.find((e) => e.checklistName === name)!.id;
-    await reorderAlbumEntries(userId, albumId, [
+    await reorderAlbumEntries(userId, collectionId, albumId, [
       byName("Westerplatte"),
       byName("Grunwald"),
       byName("Imperforate"),
@@ -267,7 +267,7 @@ describe("checklists printed within their issue (#1509)", () => {
       "heading: 1945. Westerplatte",
       "subheading: Imperforate",
     ]);
-    await reorderAlbumEntries(userId, albumId, [
+    await reorderAlbumEntries(userId, collectionId, albumId, [
       byName("Grunwald"),
       byName("Westerplatte"),
       byName("Imperforate"),
@@ -282,7 +282,7 @@ describe("checklists printed within their issue (#1509)", () => {
       language: "pl",
       value: "Westerplatte (pl)",
     });
-    const sheet = (await getAlbumEditorData(userId, albumId, 1))!.sheet!;
+    const sheet = (await getAlbumEditorData(userId, collectionId, albumId, 1))!.sheet!;
     const issue = sheet.headings[sheet.blocks[1].issueHeadingIndex!];
     assert.deepEqual(issue.lines, ["1945. Westerplatte (pl)"]);
     assert.deepEqual(issue.gaps, []);
@@ -300,14 +300,14 @@ describe("checklists printed within their issue (#1509)", () => {
         data: { collectionId, issueId: null, name: "Across issues", sortOrder: 0 },
       })
     ).id;
-    await addAlbumEntry(userId, albumId, spanningId);
+    await addAlbumEntry(userId, collectionId, albumId, spanningId);
     const entry = await entryNamed("Across issues");
     await assert.rejects(
-      setAlbumEntryLayout(userId, entry.id, { printMode: "within" }),
+      setAlbumEntryLayout(userId, collectionId, entry.id, { printMode: "within" }),
       AlbumPrintModeError
     );
-    await setAlbumEntryLayout(userId, entry.id, { printMode: "own" });
-    await setAlbumEntryLayout(userId, entry.id, { printMode: null });
+    await setAlbumEntryLayout(userId, collectionId, entry.id, { printMode: "own" });
+    await setAlbumEntryLayout(userId, collectionId, entry.id, { printMode: null });
     assert.equal((await entryNamed("Across issues")).printMode, null);
     await prisma.albumEntry.delete({ where: { id: entry.id } });
     await prisma.checklist.delete({ where: { id: spanningId } });
@@ -315,7 +315,7 @@ describe("checklists printed within their issue (#1509)", () => {
 
   it("draws the same headings and boxes in the editor and in the PDF", async () => {
     const { plan, layout } = await livePage();
-    const sheet = (await getAlbumEditorData(userId, albumId, 1))!.sheet!;
+    const sheet = (await getAlbumEditorData(userId, collectionId, albumId, 1))!.sheet!;
     assert.deepEqual(
       sheet.headings.map((h) => [h.role, h.yMm, h.lines]),
       layout.headings.map((h) => [h.role, h.yMm, h.lines])
@@ -348,9 +348,9 @@ describe("checklists printed within their issue (#1509)", () => {
 
   it("leaves a card printed with the defaults matching, and its snapshot records the modes", async () => {
     const overview = albumPlanOverview((await livePage()).plan);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id)!;
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id)!;
     assert.deepEqual(
       snapshot.page.blocks.map((b) => [b.printMode, b.groupHeading ?? null, b.groupPart ?? null]),
       [
@@ -359,29 +359,29 @@ describe("checklists printed within their issue (#1509)", () => {
         ["within-subheading", null, 1],
       ]
     );
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, []);
   });
 
   it("reports a mode the collector changes on a printed card, and leaves the card as it was", async () => {
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const before = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const before = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     await setMode("Imperforate", "own");
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     const said = report.sheets[0].divergences.map((d) => d.detail).join(" ");
     assert.match(said, /would now read "1945\. Imperforate"; the card reads "Imperforate"/);
-    const after = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const after = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.deepEqual(after?.page, before?.page, "the card is a stored result");
     await setMode("Imperforate", null);
-    assert.deepEqual((await getAlbumPrintedReport(userId, albumId)).sheets[0].divergences, []);
-    await unprintAlbumPage(userId, row.id);
+    assert.deepEqual((await getAlbumPrintedReport(userId, collectionId, albumId)).sheets[0].divergences, []);
+    await unprintAlbumPage(userId, collectionId, row.id);
   });
 
   it("marks a run's next sheet [2], and compares a card of it against a reference marked the same", async () => {
     // A forced break puts the imperforate on a sheet of its own, the run's second.
     const imperforate = await entryNamed("Imperforate");
-    await setAlbumEntryLayout(userId, imperforate.id, { breakBefore: "always" });
-    const plan = (await planAlbum(userId, albumId))!;
+    await setAlbumEntryLayout(userId, collectionId, imperforate.id, { breakBefore: "always" });
+    const plan = (await planAlbum(userId, collectionId, albumId))!;
     const second = plan.pages[1].layout;
     assert.ok(second.kind === "live");
     assert.deepEqual(
@@ -392,19 +392,19 @@ describe("checklists printed within their issue (#1509)", () => {
     // Printed alone, the card's reference starts the run where the card did — or it would read the
     // card's `[2]` as a heading that is no longer there.
     const overview = albumPlanOverview(plan);
-    await markAlbumPagesPrinted(userId, albumId, [2], overview.fingerprint);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [2], overview.fingerprint);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.equal(report.sheets.length, 1);
     assert.deepEqual(report.sheets[0].divergences, []);
 
     // The live sheet before it still heads the run, unmarked.
-    const [first] = (await planAlbum(userId, albumId))!.pages;
+    const [first] = (await planAlbum(userId, collectionId, albumId))!.pages;
     assert.ok(first.layout.kind === "live");
     assert.ok(
       first.layout.headings.some((h) => h.lines.join(" ") === "1945. Westerplatte (pl)")
     );
-    await unprintAlbumPage(userId, report.sheets[0].id);
-    await setAlbumEntryLayout(userId, imperforate.id, { breakBefore: "auto" });
+    await unprintAlbumPage(userId, collectionId, report.sheets[0].id);
+    await setAlbumEntryLayout(userId, collectionId, imperforate.id, { breakBefore: "auto" });
   });
 
   it("reports nothing on a card printed before #1509, whose checklists all printed as their own", async () => {
@@ -412,7 +412,7 @@ describe("checklists printed within their issue (#1509)", () => {
     // heading, and no mode recorded on the snapshot.
     for (const name of ["Grunwald", "Westerplatte", "Imperforate"]) await setMode(name, "own");
     const overview = albumPlanOverview((await livePage()).plan);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
     const stored = row.snapshot as { page: { blocks: Record<string, unknown>[] } };
     for (const block of stored.page.blocks) {
@@ -427,7 +427,7 @@ describe("checklists printed within their issue (#1509)", () => {
 
     // Back to the defaults — which would now group Westerplatte's two checklists.
     for (const name of ["Grunwald", "Westerplatte", "Imperforate"]) await setMode(name, null);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, [], "the defaults alone change no card");
   });
 });

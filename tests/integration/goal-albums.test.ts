@@ -93,9 +93,9 @@ describe("the goal page's Albums card (#3263)", () => {
   /** The card's row for an album beside what the album's own screen reads. */
   const rowAndScreen = async (albumId: string) => {
     const [card, screen, entries] = await Promise.all([
-      getGoalAlbums(userId, goalId),
-      getAlbumGathering(userId, albumId),
-      getAlbumEntries(userId, albumId),
+      getGoalAlbums(userId, collectionId, goalId),
+      getAlbumGathering(userId, collectionId, albumId),
+      getAlbumEntries(userId, collectionId, albumId),
     ]);
     const row = card.albums.find((a) => a.id === albumId);
     assert.ok(row);
@@ -168,8 +168,8 @@ describe("the goal page's Albums card (#3263)", () => {
   });
 
   it("says a goal with no album has none, and counts no gap for it", async () => {
-    assert.deepEqual(await getGoalAlbums(userId, goalId), { albums: [], stampsInNoAlbum: 0 });
-    assert.deepEqual(await getGoalAlbumSheets(userId, goalId), {});
+    assert.deepEqual(await getGoalAlbums(userId, collectionId, goalId), { albums: [], stampsInNoAlbum: 0 });
+    assert.deepEqual(await getGoalAlbumSheets(userId, collectionId, goalId), {});
   });
 
   it("lists the goal's albums in the order of their years, with what each holds", async () => {
@@ -189,7 +189,7 @@ describe("the goal page's Albums card (#3263)", () => {
     await createAlbum(userId, collectionId, { name: "Deutschland", language: "en", goalId: otherGoalId }, null);
     await createAlbum(userId, collectionId, { name: "Polska, by area", language: "en", collectionAreaId: poland }, null);
 
-    const card = await getGoalAlbums(userId, goalId);
+    const card = await getGoalAlbums(userId, collectionId, goalId);
     assert.deepEqual(card.albums, [
       {
         id: volume1,
@@ -217,7 +217,7 @@ describe("the goal page's Albums card (#3263)", () => {
   it("counts the goal's stamps that no album made from it names", async () => {
     // 1930 and 1932 fall between the volumes. The album made on the area holds both, and is not
     // one of the goal's albums.
-    const card = await getGoalAlbums(userId, goalId);
+    const card = await getGoalAlbums(userId, collectionId, goalId);
     assert.equal(card.stampsInNoAlbum, 2);
   });
 
@@ -227,7 +227,7 @@ describe("the goal page's Albums card (#3263)", () => {
     assert.deepEqual(listed.items.map((row) => row.id).sort(), [stamps["250"], stamps["260"]].sort());
     assert.equal(await countStamps(userId, collectionId, { goal: filter }), 2);
     // The figure on the card is the number of rows the list shows.
-    assert.equal((await getGoalAlbums(userId, goalId)).stampsInNoAlbum, listed.items.length);
+    assert.equal((await getGoalAlbums(userId, collectionId, goalId)).stampsInNoAlbum, listed.items.length);
     // Without the choice the list is every position of the goal, in an album or not.
     assert.equal(await countStamps(userId, collectionId, { goal: { goalId, status: "any" } }), 6);
     // The Issues and Copies lists narrow by the same positions.
@@ -256,14 +256,14 @@ describe("the goal page's Albums card (#3263)", () => {
     assert.equal(row.waiting, screen.waiting);
     assert.equal(row.outside, screen.outsideEntryIds.length);
     // It is in no album until it is gathered, and in one afterwards.
-    assert.equal((await getGoalAlbums(userId, goalId)).stampsInNoAlbum, 3);
-    assert.equal(await gatherAlbumEntries(userId, volume1), 1);
+    assert.equal((await getGoalAlbums(userId, collectionId, goalId)).stampsInNoAlbum, 3);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, volume1), 1);
     ({ row, screen } = await rowAndScreen(volume1));
     assert.deepEqual([row.entries, row.waiting, row.outside], [3, 0, 0]);
-    assert.equal((await getGoalAlbums(userId, goalId)).stampsInNoAlbum, 2);
+    assert.equal((await getGoalAlbums(userId, collectionId, goalId)).stampsInNoAlbum, 2);
 
     // Volume 2's years move: one entry is outside the goal for it, another checklist waits.
-    await updateAlbum(userId, volume2, {
+    await updateAlbum(userId, collectionId, volume2, {
       name: "Polska 1935–1939",
       language: "pl",
       yearFrom: 1932,
@@ -276,43 +276,44 @@ describe("the goal page's Albums card (#3263)", () => {
     assert.equal(second.row.outside, second.screen.outsideEntryIds.length);
     assert.equal(second.row.entries, second.entries.length);
     // An entry outside the goal is still an entry of the album: its stamp is in an album.
-    assert.equal((await getGoalAlbums(userId, goalId)).stampsInNoAlbum, 2);
+    assert.equal((await getGoalAlbums(userId, collectionId, goalId)).stampsInNoAlbum, 2);
   });
 
   it("reads each album by its own checklist kinds in the one batch", async () => {
     // Volume 1 counts specialised checklists too; volume 2 goes on following the goal.
-    await setAlbumChecklistKinds(userId, volume1, ["standard", "specialised"]);
+    await setAlbumChecklistKinds(userId, collectionId, volume1, ["standard", "specialised"]);
     const first = await rowAndScreen(volume1);
     assert.equal(first.row.waiting, 1);
     assert.equal(first.row.waiting, first.screen.waiting);
     const second = await rowAndScreen(volume2);
     assert.equal(second.row.waiting, second.screen.waiting);
     assert.equal(second.row.outside, second.screen.outsideEntryIds.length);
-    await setAlbumChecklistKinds(userId, volume1, null);
+    await setAlbumChecklistKinds(userId, collectionId, volume1, null);
   });
 
   it("counts each album's sheets as its own plan does, live and printed", async () => {
     const overviewOf = async (albumId: string) => {
-      const plan = await planAlbum(userId, albumId);
+      const plan = await planAlbum(userId, collectionId, albumId);
       assert.ok(plan);
       return albumPlanOverview(plan);
     };
     const first = await overviewOf(volume1);
     const second = await overviewOf(volume2);
     assert.ok(first.pages.length > 0);
-    assert.deepEqual(await getGoalAlbumSheets(userId, goalId), {
+    assert.deepEqual(await getGoalAlbumSheets(userId, collectionId, goalId), {
       [volume1]: { sheets: first.pages.length, printed: 0 },
       [volume2]: { sheets: second.pages.length, printed: 0 },
     });
 
     await markAlbumPagesPrinted(
       userId,
+      collectionId,
       volume1,
       first.pages.map((_, i) => i + 1),
       first.fingerprint
     );
     const after = await overviewOf(volume1);
-    const sheets = await getGoalAlbumSheets(userId, goalId);
+    const sheets = await getGoalAlbumSheets(userId, collectionId, goalId);
     assert.deepEqual(sheets[volume1], {
       sheets: after.pages.length,
       printed: after.pages.filter((page) => page.printedPageId !== null).length,
@@ -322,9 +323,9 @@ describe("the goal page's Albums card (#3263)", () => {
   });
 
   it("answers only the goal's owner, and nothing for a goal that is gone", async () => {
-    await assert.rejects(() => getGoalAlbums("someone-else", goalId), /access denied/i);
-    await assert.rejects(() => getGoalAlbumSheets("someone-else", goalId), /access denied/i);
-    await assert.rejects(() => getGoalAlbums(userId, "no-such-goal"), /not found/i);
+    await assert.rejects(() => getGoalAlbums("someone-else", collectionId, goalId), /access denied/i);
+    await assert.rejects(() => getGoalAlbumSheets("someone-else", collectionId, goalId), /access denied/i);
+    await assert.rejects(() => getGoalAlbums(userId, collectionId, "no-such-goal"), /not found/i);
     // A goal that is gone narrows a list to nothing, with or without the choice.
     assert.equal(
       await countStamps(userId, collectionId, { goal: { goalId: "no-such-goal", status: "any", noAlbum: true } }),

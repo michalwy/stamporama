@@ -69,6 +69,7 @@ export async function createHawidStripAction(
 }
 
 export async function updateHawidStripAction(
+  collectionId: string,
   stripId: string,
   formData: FormData
 ): Promise<HawidStripActionState> {
@@ -76,17 +77,20 @@ export async function updateHawidStripAction(
   const parsed = readForm(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateHawidStrip(session.user.id, stripId, parsed.value);
+    await updateHawidStrip(session.user.id, collectionId, stripId, parsed.value);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the strip. Please try again.");
   }
 }
 
-export async function deleteHawidStripAction(stripId: string): Promise<HawidStripActionState> {
+export async function deleteHawidStripAction(
+  collectionId: string,
+  stripId: string
+): Promise<HawidStripActionState> {
   const session = await getSession();
   try {
-    await deleteHawidStrip(session.user.id, stripId);
+    await deleteHawidStrip(session.user.id, collectionId, stripId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete the strip. Please try again." };

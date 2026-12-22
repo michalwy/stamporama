@@ -59,7 +59,7 @@ describe("an album's own template values (#1215)", () => {
   });
 
   const livePages = async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     return albumPlanOverview(plan!);
   };
@@ -196,9 +196,9 @@ describe("an album's own template values (#1215)", () => {
   });
 
   it("writes this album's own copy, and neither the template nor its other album moves", async () => {
-    await updateAlbumPreset(userId, albumId, withValues({ boxGapXMm: 3, labelPosition: "above" }));
+    await updateAlbumPreset(userId, collectionId, albumId, withValues({ boxGapXMm: 3, labelPosition: "above" }));
 
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.equal(album?.boxGapXMm, 3);
     assert.equal(album?.labelPosition, "above");
 
@@ -207,35 +207,35 @@ describe("an album's own template values (#1215)", () => {
       albumRenderPreset(template as unknown as AlbumRenderPreset),
       DEFAULT_ALBUM_PRESET
     );
-    const sibling = await getAlbum(userId, siblingId);
+    const sibling = await getAlbum(userId, collectionId, siblingId);
     assert.deepEqual(albumRenderPreset(sibling!), DEFAULT_ALBUM_PRESET);
 
     // Its identity is not a template value, and a whole album row handed in cannot write it.
     assert.equal(album?.name, "Polska");
 
-    await updateAlbumPreset(userId, albumId, DEFAULT_ALBUM_PRESET);
+    await updateAlbumPreset(userId, collectionId, albumId, DEFAULT_ALBUM_PRESET);
   });
 
   it("re-plans the live pages under the new values — a layout input, not a drawing setting", async () => {
     const before = (await livePages()).pages.length;
     assert.equal(before, 2, "one sheet per chapter on A4");
 
-    await updateAlbumPreset(userId, albumId, withValues({ pageHeightMm: 110 }));
+    await updateAlbumPreset(userId, collectionId, albumId, withValues({ pageHeightMm: 110 }));
     const after = (await livePages()).pages.length;
     assert.ok(after > before, `a short page needs more sheets (was ${before}, now ${after})`);
 
-    await updateAlbumPreset(userId, albumId, DEFAULT_ALBUM_PRESET);
+    await updateAlbumPreset(userId, collectionId, albumId, DEFAULT_ALBUM_PRESET);
     assert.equal((await livePages()).pages.length, before);
   });
 
   it("sets the two box gaps alone, on this album alone (#836)", async () => {
     // A margin changed under Page template… a moment earlier, which a whole-preset write built from
     // an older read would put back.
-    await updateAlbumPreset(userId, albumId, withValues({ marginLeftMm: 12 }));
+    await updateAlbumPreset(userId, collectionId, albumId, withValues({ marginLeftMm: 12 }));
 
-    await updateAlbumBoxGaps(userId, albumId, { boxGapXMm: 4.5, boxGapYMm: 9 });
+    await updateAlbumBoxGaps(userId, collectionId, albumId, { boxGapXMm: 4.5, boxGapYMm: 9 });
 
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.deepEqual(
       albumRenderPreset(album!),
       withValues({ marginLeftMm: 12, boxGapXMm: 4.5, boxGapYMm: 9 })
@@ -245,10 +245,10 @@ describe("an album's own template values (#1215)", () => {
       albumRenderPreset(template as unknown as AlbumRenderPreset),
       DEFAULT_ALBUM_PRESET
     );
-    const sibling = await getAlbum(userId, siblingId);
+    const sibling = await getAlbum(userId, collectionId, siblingId);
     assert.deepEqual(albumRenderPreset(sibling!), DEFAULT_ALBUM_PRESET);
 
-    await updateAlbumPreset(userId, albumId, DEFAULT_ALBUM_PRESET);
+    await updateAlbumPreset(userId, collectionId, albumId, DEFAULT_ALBUM_PRESET);
   });
 
   it("re-plans the pages when a gap changes — boxes leave their rows, and sheets are added (#836)", async () => {
@@ -257,11 +257,11 @@ describe("an album's own template values (#1215)", () => {
 
     // Two 30 mm boxes 100 mm apart still fit the 190 mm width, so the twelve go two to a row: six
     // rows 30 mm apart do not fit under the running head and the year on one A4 sheet.
-    await updateAlbumBoxGaps(userId, albumId, { boxGapXMm: 100, boxGapYMm: 30 });
+    await updateAlbumBoxGaps(userId, collectionId, albumId, { boxGapXMm: 100, boxGapYMm: 30 });
     const after = (await livePages()).pages.length;
     assert.ok(after > before, `wider gaps need more sheets (was ${before}, now ${after})`);
 
-    await updateAlbumBoxGaps(userId, albumId, {
+    await updateAlbumBoxGaps(userId, collectionId, albumId, {
       boxGapXMm: DEFAULT_ALBUM_PRESET.boxGapXMm,
       boxGapYMm: DEFAULT_ALBUM_PRESET.boxGapYMm,
     });
@@ -271,21 +271,21 @@ describe("an album's own template values (#1215)", () => {
   it("counts only the printed sheets that match today, and a card keeps what it was set under", async () => {
     const overview = await livePages();
     const positions = overview.pages.map((_, i) => i + 1);
-    await markAlbumPagesPrinted(userId, albumId, positions, overview.fingerprint);
-    const printed = (await getAlbumPrintedReport(userId, albumId)).sheets;
+    await markAlbumPagesPrinted(userId, collectionId, albumId, positions, overview.fingerprint);
+    const printed = (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets;
     assert.equal(printed.length, 2);
     assert.deepEqual(printed.flatMap((s) => s.divergences), [], "freshly printed cards match");
 
     // Nothing changes, nothing is counted.
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, DEFAULT_ALBUM_PRESET), 0);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, DEFAULT_ALBUM_PRESET), 0);
 
     const wider = withValues({ marginLeftMm: 15 });
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, wider), 2);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, wider), 2);
     // Counting writes nothing.
-    assert.equal((await getAlbum(userId, albumId))?.marginLeftMm, DEFAULT_ALBUM_PRESET.marginLeftMm);
+    assert.equal((await getAlbum(userId, collectionId, albumId))?.marginLeftMm, DEFAULT_ALBUM_PRESET.marginLeftMm);
 
-    await updateAlbumPreset(userId, albumId, wider);
-    const report = (await getAlbumPrintedReport(userId, albumId)).sheets;
+    await updateAlbumPreset(userId, collectionId, albumId, wider);
+    const report = (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets;
     assert.equal(report.length, 2);
     for (const sheet of report) {
       assert.ok(
@@ -293,21 +293,21 @@ describe("an album's own template values (#1215)", () => {
         `every card reports the change: ${JSON.stringify(sheet.divergences)}`
       );
     }
-    const snapshots = await getAlbumPageSnapshots(albumId, report.map((s) => s.id));
+    const snapshots = await getAlbumPageSnapshots(collectionId, albumId, report.map((s) => s.id));
     for (const snapshot of snapshots.values()) {
       assert.equal(snapshot.preset.marginLeftMm, DEFAULT_ALBUM_PRESET.marginLeftMm);
     }
 
     // Already out of date, so a further change marks nothing out of date for the first time …
     assert.equal(
-      await countAlbumPresetDivergence(userId, albumId, withValues({ marginLeftMm: 20 })),
+      await countAlbumPresetDivergence(userId, collectionId, albumId, withValues({ marginLeftMm: 20 })),
       0
     );
     // … and a change back to the printed values brings the cards into line rather than out of it.
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, DEFAULT_ALBUM_PRESET), 0);
-    await updateAlbumPreset(userId, albumId, DEFAULT_ALBUM_PRESET);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, DEFAULT_ALBUM_PRESET), 0);
+    await updateAlbumPreset(userId, collectionId, albumId, DEFAULT_ALBUM_PRESET);
     assert.deepEqual(
-      (await getAlbumPrintedReport(userId, albumId)).sheets.flatMap((s) => s.divergences),
+      (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.flatMap((s) => s.divergences),
       []
     );
   });
@@ -315,11 +315,11 @@ describe("an album's own template values (#1215)", () => {
   it("counts a gap change against the printed cards, and a card keeps the gap it was set under (#836)", async () => {
     // Every sheet is on paper from the test above, and every card matches the album again.
     const gaps = { boxGapXMm: 3, boxGapYMm: DEFAULT_ALBUM_PRESET.boxGapYMm };
-    const current = albumRenderPreset((await getAlbum(userId, albumId))!);
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, { ...current, ...gaps }), 2);
+    const current = albumRenderPreset((await getAlbum(userId, collectionId, albumId))!);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, { ...current, ...gaps }), 2);
 
-    await updateAlbumBoxGaps(userId, albumId, gaps);
-    const report = (await getAlbumPrintedReport(userId, albumId)).sheets;
+    await updateAlbumBoxGaps(userId, collectionId, albumId, gaps);
+    const report = (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets;
     assert.equal(report.length, 2);
     for (const sheet of report) {
       assert.ok(
@@ -327,12 +327,12 @@ describe("an album's own template values (#1215)", () => {
         `every card reports the gap: ${JSON.stringify(sheet.divergences)}`
       );
     }
-    const snapshots = await getAlbumPageSnapshots(albumId, report.map((s) => s.id));
+    const snapshots = await getAlbumPageSnapshots(collectionId, albumId, report.map((s) => s.id));
     for (const snapshot of snapshots.values()) {
       assert.equal(snapshot.preset.boxGapXMm, DEFAULT_ALBUM_PRESET.boxGapXMm);
     }
 
-    await updateAlbumBoxGaps(userId, albumId, {
+    await updateAlbumBoxGaps(userId, collectionId, albumId, {
       boxGapXMm: DEFAULT_ALBUM_PRESET.boxGapXMm,
       boxGapYMm: DEFAULT_ALBUM_PRESET.boxGapYMm,
     });
@@ -340,11 +340,11 @@ describe("an album's own template values (#1215)", () => {
 
   it("switches photos alone, on this album alone (#1307)", async () => {
     // A margin changed under Page template… a moment earlier, which a whole-preset write would undo.
-    await updateAlbumPreset(userId, albumId, withValues({ marginLeftMm: 12 }));
+    await updateAlbumPreset(userId, collectionId, albumId, withValues({ marginLeftMm: 12 }));
 
-    await updateAlbumPrintPhotos(userId, albumId, false);
+    await updateAlbumPrintPhotos(userId, collectionId, albumId, false);
 
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.deepEqual(
       albumRenderPreset(album!),
       withValues({ marginLeftMm: 12, printPhotos: false })
@@ -355,27 +355,27 @@ describe("an album's own template values (#1215)", () => {
       albumRenderPreset(template as unknown as AlbumRenderPreset),
       DEFAULT_ALBUM_PRESET
     );
-    const sibling = await getAlbum(userId, siblingId);
+    const sibling = await getAlbum(userId, collectionId, siblingId);
     assert.deepEqual(albumRenderPreset(sibling!), DEFAULT_ALBUM_PRESET);
 
-    await updateAlbumPreset(userId, albumId, DEFAULT_ALBUM_PRESET);
+    await updateAlbumPreset(userId, collectionId, albumId, DEFAULT_ALBUM_PRESET);
   });
 
   it("counts a photo switch against the printed cards, and a card keeps what it was set under (#1307)", async () => {
     // Every sheet is on paper from the tests above, and every card matches the album again.
     assert.deepEqual(
-      (await getAlbumPrintedReport(userId, albumId)).sheets.flatMap((s) => s.divergences),
+      (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.flatMap((s) => s.divergences),
       []
     );
-    const current = albumRenderPreset((await getAlbum(userId, albumId))!);
+    const current = albumRenderPreset((await getAlbum(userId, collectionId, albumId))!);
     assert.equal(current.printPhotos, true);
     assert.equal(
-      await countAlbumPresetDivergence(userId, albumId, { ...current, printPhotos: false }),
+      await countAlbumPresetDivergence(userId, collectionId, albumId, { ...current, printPhotos: false }),
       2
     );
 
-    await updateAlbumPrintPhotos(userId, albumId, false);
-    const report = (await getAlbumPrintedReport(userId, albumId)).sheets;
+    await updateAlbumPrintPhotos(userId, collectionId, albumId, false);
+    const report = (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets;
     assert.equal(report.length, 2);
     for (const sheet of report) {
       assert.ok(
@@ -383,18 +383,18 @@ describe("an album's own template values (#1215)", () => {
         `every card reports the switch: ${JSON.stringify(sheet.divergences)}`
       );
     }
-    const snapshots = await getAlbumPageSnapshots(albumId, report.map((s) => s.id));
+    const snapshots = await getAlbumPageSnapshots(collectionId, albumId, report.map((s) => s.id));
     for (const snapshot of snapshots.values()) assert.equal(snapshot.preset.printPhotos, true);
 
     // Switched back, the cards match again and nothing is counted.
-    const hidden = albumRenderPreset((await getAlbum(userId, albumId))!);
+    const hidden = albumRenderPreset((await getAlbum(userId, collectionId, albumId))!);
     assert.equal(
-      await countAlbumPresetDivergence(userId, albumId, { ...hidden, printPhotos: true }),
+      await countAlbumPresetDivergence(userId, collectionId, albumId, { ...hidden, printPhotos: true }),
       0
     );
-    await updateAlbumPrintPhotos(userId, albumId, true);
+    await updateAlbumPrintPhotos(userId, collectionId, albumId, true);
     assert.deepEqual(
-      (await getAlbumPrintedReport(userId, albumId)).sheets.flatMap((s) => s.divergences),
+      (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.flatMap((s) => s.divergences),
       []
     );
   });

@@ -854,6 +854,7 @@ function printedSheet(
  */
 export async function getAlbumEditorData(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   /** A position, a page without stamps by its own id (#1429), or a card by its own id — where the
    *  editor goes after marking the open sheet printed, since marking can move positions (#1487). */
@@ -862,7 +863,10 @@ export async function getAlbumEditorData(
   // One read, and the plan taken off it. The screen needs both — the geometry to draw and the rows
   // to say what is settable on it — and reading the album twice would be two answers to a question
   // with one, which on this track is how a screen ends up disagreeing with a card.
-  const context = await albumPlanContext(ownerId, albumId);
+  const [context, pictures] = await Promise.all([
+    albumPlanContext(ownerId, collectionId, albumId),
+    getAlbumPictures(ownerId, collectionId),
+  ]);
   if (!context) return null;
   const plan = planAlbumFrom(context);
   // The album screen's own reduction, for the two things *Mark printed* sends (#1487): which sheets go
@@ -915,8 +919,8 @@ export async function getAlbumEditorData(
     if (page.layout.kind === "printed") {
       const printedPageId = page.layout.printedPageId;
       const [snapshots, report] = await Promise.all([
-        getAlbumPageSnapshots(albumId, [printedPageId]),
-        getAlbumPrintedReport(ownerId, albumId),
+        getAlbumPageSnapshots(collectionId, albumId, [printedPageId]),
+        getAlbumPrintedReport(ownerId, collectionId, albumId),
       ]);
       const snapshot = snapshots.get(printedPageId);
       if (snapshot) {
@@ -957,8 +961,6 @@ export async function getAlbumEditorData(
     untranslated.sheets.push(i + 1);
   });
 
-  const pictures = await getAlbumPictures(ownerId, context.album.collectionId);
-
   return {
     album: context.album,
     entries: context.entries,
@@ -982,9 +984,10 @@ export async function getAlbumEditorData(
  */
 export async function albumTranslationGaps(
   ownerId: string,
+  collectionId: string,
   albumId: string,
 ): Promise<{ language: string; gaps: TitleFallback[] } | null> {
-  const context = await albumPlanContext(ownerId, albumId);
+  const context = await albumPlanContext(ownerId, collectionId, albumId);
   if (!context) return null;
   const plan = planAlbumFrom(context);
   const gaps = plan.pages.flatMap(
@@ -1090,7 +1093,7 @@ export async function albumSheetSummaries(
   const printedIds = plan.pages.flatMap((page) =>
     page.layout.kind === "printed" ? [page.layout.printedPageId] : [],
   );
-  const snapshots = await getAlbumPageSnapshots(context.album.id, printedIds);
+  const snapshots = await getAlbumPageSnapshots(context.album.collectionId, context.album.id, printedIds);
 
   return plan.pages.map((page, i) => {
     const position = i + 1;

@@ -332,14 +332,14 @@ describe("specialised checklists (#1617)", () => {
       false
     );
     assert.deepEqual(
-      (await getAlbumEntries(userId, albumId)).map((e) => [e.checklistId, e.checklistKind]),
+      (await getAlbumEntries(userId, collectionId, albumId)).map((e) => [e.checklistId, e.checklistKind]),
       [[basicId, "standard"]]
     );
-    assert.equal(await gatherAlbumEntries(userId, albumId, false), 0);
-    assert.equal(await gatherAlbumEntries(userId, albumId, true), 1);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, albumId, false), 0);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, albumId, true), 1);
     // An entry on a specialised checklist is the album's, listed whatever the switch says.
     assert.deepEqual(
-      (await getAlbumEntries(userId, albumId)).map((e) => [e.checklistId, e.checklistKind]),
+      (await getAlbumEntries(userId, collectionId, albumId)).map((e) => [e.checklistId, e.checklistKind]),
       [
         [basicId, "standard"],
         [shadesId, "specialised"],

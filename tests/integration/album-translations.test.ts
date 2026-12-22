@@ -52,11 +52,11 @@ describe("an album in its own language (#1308, #1311)", () => {
 
   /** Every live sheet of the album, as the page editor draws each. */
   const liveSheets = async (id = albumId): Promise<AlbumEditorSheet[]> => {
-    const first = await getAlbumEditorData(userId, id, 1);
+    const first = await getAlbumEditorData(userId, collectionId, id, 1);
     assert.ok(first);
     const out: AlbumEditorSheet[] = [];
     for (const row of first!.sheets) {
-      const data = await getAlbumEditorData(userId, id, row.position);
+      const data = await getAlbumEditorData(userId, collectionId, id, row.position);
       if (data?.sheet && !data.sheet.readOnly) out.push(data.sheet);
     }
     return out;
@@ -243,7 +243,7 @@ describe("an album in its own language (#1308, #1311)", () => {
           (t) => t && t.gaps.length > 0
         ).length
     );
-    const data = await getAlbumEditorData(userId, albumId, 1);
+    const data = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.equal(
       data!.untranslated.texts,
       expected.reduce((a, b) => a + b, 0)
@@ -258,9 +258,9 @@ describe("an album in its own language (#1308, #1311)", () => {
   });
 
   it("gives the album screen the editor's own figure, sheet by sheet (#1430)", async () => {
-    const context = await albumPlanContext(userId, albumId);
+    const context = await albumPlanContext(userId, collectionId, albumId);
     const rows = await albumSheetSummaries(context!, planAlbumFrom(context!));
-    const data = await getAlbumEditorData(userId, albumId, 1);
+    const data = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.equal(
       rows.reduce((n, r) => n + r.attention.untranslated, 0),
       data!.untranslated.texts
@@ -326,8 +326,8 @@ describe("an album in its own language (#1308, #1311)", () => {
 
   it("offers the area's Polish name once it exists, renames only on acceptance, and counts the cards first", async () => {
     // The footer stops naming the area, so that what a printed card reports below is the name alone.
-    const album = await getAlbum(userId, albumId);
-    await updateAlbumPreset(userId, albumId, { ...album!, footerTemplate: "{pageRange}" });
+    const album = await getAlbum(userId, collectionId, albumId);
+    await updateAlbumPreset(userId, collectionId, albumId, { ...album!, footerTemplate: "{pageRange}" });
     for (const stampId of stampIds.slice(0, 2)) {
       await saveEntityTranslation(userId, collectionId, {
         entityType: "stamp",
@@ -337,17 +337,18 @@ describe("an album in its own language (#1308, #1311)", () => {
         value: "Merkury",
       });
     }
-    assert.equal((await planAlbum(userId, albumId))!.nameSuggestion, null, "nothing to offer yet");
+    assert.equal((await planAlbum(userId, collectionId, albumId))!.nameSuggestion, null, "nothing to offer yet");
 
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const overview = albumPlanOverview(plan!);
     await markAlbumPagesPrinted(
       userId,
+      collectionId,
       albumId,
       overview.pages.map((_, i) => i + 1),
       overview.fingerprint
     );
-    const printedCount = (await getAlbumPrintedReport(userId, albumId)).sheets.length;
+    const printedCount = (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.length;
     assert.ok(printedCount > 0);
 
     await saveEntityTranslation(userId, collectionId, {
@@ -357,22 +358,22 @@ describe("an album in its own language (#1308, #1311)", () => {
       language: "pl",
       value: "Polska",
     });
-    const offered = await planAlbum(userId, albumId);
+    const offered = await planAlbum(userId, collectionId, albumId);
     assert.equal(offered!.nameSuggestion, "Polska");
     assert.equal(offered!.album.name, "Poland", "a translation does not rename the album");
     assert.deepEqual(
-      (await getAlbumPrintedReport(userId, albumId)).sheets.flatMap((s) => s.divergences),
+      (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.flatMap((s) => s.divergences),
       [],
       "the cards still match: the running head is the album's name, which has not moved"
     );
 
-    assert.equal(await countAlbumRenameDivergence(userId, albumId, "Polska"), printedCount);
-    assert.equal((await getAlbum(userId, albumId))!.name, "Poland", "counting writes nothing");
+    assert.equal(await countAlbumRenameDivergence(userId, collectionId, albumId, "Polska"), printedCount);
+    assert.equal((await getAlbum(userId, collectionId, albumId))!.name, "Poland", "counting writes nothing");
 
-    await renameAlbum(userId, albumId, "Polska");
-    const renamed = await planAlbum(userId, albumId);
+    await renameAlbum(userId, collectionId, albumId, "Polska");
+    const renamed = await planAlbum(userId, collectionId, albumId);
     assert.equal(renamed!.nameSuggestion, null);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     for (const sheet of report.sheets) {
       assert.ok(
         sheet.divergences.some((d) => d.kind === "text" && d.detail.includes("Polska")),
@@ -388,15 +389,15 @@ describe("an album in its own language (#1308, #1311)", () => {
       { name: "My binder", collectionAreaId: areaId, language: "pl" },
       null
     );
-    assert.equal((await planAlbum(userId, own))!.nameSuggestion, null);
+    assert.equal((await planAlbum(userId, collectionId, own))!.nameSuggestion, null);
     const english = await createAlbum(
       userId,
       collectionId,
       { name: "Poland", collectionAreaId: areaId, language: "en" },
       null
     );
-    assert.equal((await planAlbum(userId, english))!.nameSuggestion, null);
-    const data = await getAlbumEditorData(userId, english, 1);
+    assert.equal((await planAlbum(userId, collectionId, english))!.nameSuggestion, null);
+    const data = await getAlbumEditorData(userId, collectionId, english, 1);
     assert.equal(data!.untranslated.texts, 0, "nothing falls back in the default language");
     await prisma.album.deleteMany({ where: { id: { in: [own, english] } } });
   });
@@ -408,11 +409,11 @@ describe("an album in its own language (#1308, #1311)", () => {
       { name: "Poland", collectionAreaId: areaId, language: "pl" },
       null
     );
-    assert.equal((await planAlbum(userId, other))!.nameSuggestion, "Polska");
+    assert.equal((await planAlbum(userId, collectionId, other))!.nameSuggestion, "Polska");
 
-    await dismissAlbumNameSuggestion(userId, other, "Polska");
-    assert.equal((await planAlbum(userId, other))!.nameSuggestion, null);
-    assert.equal((await getAlbum(userId, other))!.name, "Poland");
+    await dismissAlbumNameSuggestion(userId, collectionId, other, "Polska");
+    assert.equal((await planAlbum(userId, collectionId, other))!.nameSuggestion, null);
+    assert.equal((await getAlbum(userId, collectionId, other))!.name, "Poland");
 
     await saveEntityTranslation(userId, collectionId, {
       entityType: "area",
@@ -421,6 +422,6 @@ describe("an album in its own language (#1308, #1311)", () => {
       language: "pl",
       value: "Rzeczpospolita Polska",
     });
-    assert.equal((await planAlbum(userId, other))!.nameSuggestion, "Rzeczpospolita Polska");
+    assert.equal((await planAlbum(userId, collectionId, other))!.nameSuggestion, "Rzeczpospolita Polska");
   });
 });

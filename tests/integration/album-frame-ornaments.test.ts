@@ -75,9 +75,9 @@ describe("ornamental page frames (#1427)", () => {
   let ornamentId: string;
 
   const setFrame = async (values: Partial<typeof DEFAULT_ALBUM_PRESET>) => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.ok(album);
-    await updateAlbumPreset(userId, albumId, { ...albumRenderPreset(album!), ...values });
+    await updateAlbumPreset(userId, collectionId, albumId, { ...albumRenderPreset(album!), ...values });
   };
 
   before(async () => {
@@ -176,12 +176,12 @@ describe("ornamental page frames (#1427)", () => {
   });
 
   it("starts a new album framed like his own pages: a double rule and the rosette", async () => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.equal(album?.frameOrnament, "rosette");
     assert.equal(album?.borderGapMm, 1.2);
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.deepEqual(plan?.frameOrnament, albumBuiltinOrnament("rosette"));
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.deepEqual(editor?.sheet?.frameOrnament, albumBuiltinOrnament("rosette"));
   });
 
@@ -199,7 +199,7 @@ describe("ornamental page frames (#1427)", () => {
 
     const second = await uploadAlbumOrnament(userId, collectionId, "Corner square.svg", Buffer.from(SQUARE_SVG));
     assert.equal(second.name, "Corner square (2)");
-    await deleteAlbumOrnament(userId, second.id);
+    await deleteAlbumOrnament(userId, collectionId, second.id);
     assert.deepEqual(
       (await getAlbumOrnaments(userId, collectionId)).map((o) => o.name),
       ["Corner square"]
@@ -221,12 +221,12 @@ describe("ornamental page frames (#1427)", () => {
       AlbumOrnamentError
     );
     await assert.rejects(setFrame({ frameOrnament: foreign.id }), AlbumOrnamentError);
-    assert.equal((await getAlbum(userId, albumId))?.frameOrnament, "rosette");
+    assert.equal((await getAlbum(userId, collectionId, albumId))?.frameOrnament, "rosette");
   });
 
   it("draws the uploaded ornament at all four corners of the PDF, mirrored, as vectors at true millimetres", async () => {
     await setFrame({ frameOrnament: ornamentId, frameOrnamentSizeMm: 20 });
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     const ops = await pageOperators((await renderAlbumPdf(plan!, "1")).bytes);
 
@@ -261,7 +261,7 @@ describe("ornamental page frames (#1427)", () => {
   });
 
   it("draws the same ornament on the page editor's canvas as the PDF prints", async () => {
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     const [ornament] = await getAlbumOrnaments(userId, collectionId);
     assert.deepEqual(editor?.sheet?.frameOrnament, ornament.drawing);
   });
@@ -273,7 +273,7 @@ describe("ornamental page frames (#1427)", () => {
       frameOrnament: ornamentId,
     });
     await assert.rejects(
-      deleteAlbumOrnament(userId, ornamentId),
+      deleteAlbumOrnament(userId, collectionId, ornamentId),
       (err: unknown) =>
         err instanceof AlbumOrnamentError &&
         /the template "Squares", the album "Polska"/.test((err as Error).message)
@@ -282,18 +282,18 @@ describe("ornamental page frames (#1427)", () => {
   });
 
   it("copies the drawing into a printed card, which reports a change of ornament and keeps printing its own", async () => {
-    const overview = albumPlanOverview((await planAlbum(userId, albumId))!);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    const overview = albumPlanOverview((await planAlbum(userId, collectionId, albumId))!);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const card = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const card = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     const [ornament] = await getAlbumOrnaments(userId, collectionId);
     assert.deepEqual(card?.frameOrnament, ornament.drawing);
 
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     const vine = { ...albumRenderPreset(album!), frameOrnament: "vine" };
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, vine), 1);
-    await updateAlbumPreset(userId, albumId, vine);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, vine), 1);
+    await updateAlbumPreset(userId, collectionId, albumId, vine);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(
       report.sheets[0].divergences.map((d) => d.detail),
       ["The album's Frame ornament has changed since this card was set."]
@@ -301,11 +301,11 @@ describe("ornamental page frames (#1427)", () => {
 
     // Nothing uses the upload now but the card, which holds its own copy — so it can go, and the
     // card still prints its corners.
-    await deleteAlbumOrnament(userId, ornamentId);
+    await deleteAlbumOrnament(userId, collectionId, ornamentId);
     assert.equal(await prisma.albumOrnament.count({ where: { id: ornamentId } }), 0);
-    const after = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const after = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.deepEqual(after, card, "the card itself is untouched");
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const ops = await pageOperators((await renderAlbumPdf(plan!, "1")).bytes);
     assert.match(ops, /0\.2 0\.4 0\.6 rg/, "the printed card still draws the uploaded corners");
   });
@@ -313,11 +313,11 @@ describe("ornamental page frames (#1427)", () => {
   it("refuses to print a live sheet whose frame names an ornament that is gone", async () => {
     await prisma.albumPrintedPage.deleteMany({ where: { albumId } });
     await prisma.album.update({ where: { id: albumId }, data: { frameOrnament: ornamentId } });
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.equal(plan?.frameOrnament, null);
     await assert.rejects(renderAlbumPdf(plan!, "1"), AlbumPdfError);
     // The screen draws the frame without it rather than failing.
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.equal(editor?.sheet?.frameOrnament, null);
   });
 });

@@ -29,13 +29,20 @@ const BTN: React.CSSProperties = {
 };
 
 interface AlbumNameSuggestionProps {
+  collectionId: string;
   albumId: string;
   name: string;
   suggestion: string;
   language: string;
 }
 
-export function AlbumNameSuggestion({ albumId, name, suggestion, language }: AlbumNameSuggestionProps) {
+export function AlbumNameSuggestion({
+  collectionId,
+  albumId,
+  name,
+  suggestion,
+  language,
+}: AlbumNameSuggestionProps) {
   const router = useRouter();
   /** The count the server asked about before renaming: printed cards that would stop matching. */
   const [confirm, setConfirm] = useState<number | null>(null);
@@ -46,7 +53,7 @@ export function AlbumNameSuggestion({ albumId, name, suggestion, language }: Alb
   function accept(acknowledged: number | null) {
     setError(null);
     startTransition(async () => {
-      const result = await acceptAlbumNameSuggestionAction(albumId, suggestion, acknowledged);
+      const result = await acceptAlbumNameSuggestionAction(collectionId, albumId, suggestion, acknowledged);
       if (result.status === "confirm") {
         setConfirm(result.diverging);
         return;
@@ -64,7 +71,7 @@ export function AlbumNameSuggestion({ albumId, name, suggestion, language }: Alb
   function dismiss() {
     setError(null);
     startTransition(async () => {
-      const result = await dismissAlbumNameSuggestionAction(albumId, suggestion);
+      const result = await dismissAlbumNameSuggestionAction(collectionId, albumId, suggestion);
       if (result.status === "error") {
         setError(result.message);
         return;

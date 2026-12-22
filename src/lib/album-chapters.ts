@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, type CollectionDb } from "./db-handles";
 import { readCollectionAreas, type CollectionAreaData } from "./areas";
 import { areaOwnTitleName, buildAreaVendorMaps, type AreaVendorMaps } from "./area-vendor";
 import { loadIssuePrefixMap } from "./issue-prefix";
@@ -29,7 +30,8 @@ import {
 // on (`albums.ts`, `album-plan.ts`, `album-chapter-edits.ts`), each of which has resolved the album
 // for its owner already. It imports none of them, so they can all import it.
 
-type Db = typeof prisma | DbTransaction;
+/** A handle for the album's collection, or a transaction opened on one. */
+type Db = CollectionDb | DbTransaction;
 
 /**
  * An album's chapters, in the order it prints them. **Empty for an album that is one chapter of its
@@ -37,7 +39,11 @@ type Db = typeof prisma | DbTransaction;
  * through chapters. A chapter left with no area (its areas deleted with their collection half-way)
  * covers nothing and is left out.
  */
-export async function loadAlbumChapters(albumId: string, db: Db = prisma): Promise<AlbumChapterDef[]> {
+export async function loadAlbumChapters(
+  collectionId: string,
+  albumId: string,
+  db: Db = collectionDb(collectionId)
+): Promise<AlbumChapterDef[]> {
   const rows = await db.albumChapter.findMany({
     where: { albumId },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
@@ -60,7 +66,10 @@ export async function loadAlbumChapters(albumId: string, db: Db = prisma): Promi
 }
 
 /** The areas an issue is filed directly in — what tells a grouping area from one with material. */
-export async function areasWithIssues(collectionId: string, db: Db = prisma): Promise<Set<string>> {
+export async function areasWithIssues(
+  collectionId: string,
+  db: Db = collectionDb(collectionId)
+): Promise<Set<string>> {
   const rows = await db.issue.findMany({
     where: { collectionId },
     select: { collectionAreaId: true },
@@ -290,10 +299,10 @@ function titlePageTexts(
  */
 export async function ensureChapterTitlePages(
   album: TitlePageAlbum,
-  db: Db = prisma,
+  db: Db = collectionDb(album.collectionId),
   remade: ReadonlySet<string> = new Set()
 ): Promise<number> {
-  const chapters = (await loadAlbumChapters(album.id, db)).filter((c) => c.titlePage);
+  const chapters = (await loadAlbumChapters(album.collectionId, album.id, db)).filter((c) => c.titlePage);
   if (chapters.length === 0) return 0;
   const existing = await db.albumFreePage.findMany({
     where: { albumId: album.id, chapterId: { in: chapters.map((c) => c.id) } },
@@ -306,8 +315,8 @@ export async function ensureChapterTitlePages(
 
   const [areas, entries, allChapters] = await Promise.all([
     readCollectionAreas(album.collectionId),
-    loadChapterEntries(album.id, db),
-    loadAlbumChapters(album.id, db),
+    loadChapterEntries(album.collectionId, album.id, db),
+    loadAlbumChapters(album.collectionId, album.id, db),
   ]);
   const parentOf = chapterParentMap(areas);
   const yearsOf = new Map<string, (number | null)[]>();
@@ -375,7 +384,11 @@ export interface ChapterEntry extends CatalogOrdered {
  * An album's entries with the area each falls in: its issue's, or — for a checklist that spans
  * issues and so has none — the primary area of the first stamp it names. In the album's own order.
  */
-export async function loadChapterEntries(albumId: string, db: Db = prisma): Promise<ChapterEntry[]> {
+export async function loadChapterEntries(
+  collectionId: string,
+  albumId: string,
+  db: Db = collectionDb(collectionId)
+): Promise<ChapterEntry[]> {
   const rows = await db.albumEntry.findMany({
     where: { albumId },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
@@ -392,7 +405,7 @@ export async function loadChapterEntries(albumId: string, db: Db = prisma): Prom
     },
   });
   const spanning = rows.filter((row) => row.checklist.issue === null).map((row) => row.checklistId);
-  const areaOfChecklist = await spanningChecklistAreas(spanning, db);
+  const areaOfChecklist = await spanningChecklistAreas(collectionId, spanning, db);
   return rows.map((row) => ({
     id: row.id,
     sortOrder: row.sortOrder,
@@ -410,8 +423,9 @@ export async function loadChapterEntries(albumId: string, db: Db = prisma): Prom
  * stamp is what the collector reads it by. One query, and none for an album that has no such entry.
  */
 export async function spanningChecklistAreas(
+  collectionId: string,
   checklistIds: readonly string[],
-  db: Db = prisma
+  db: Db = collectionDb(collectionId)
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (checklistIds.length === 0) return out;

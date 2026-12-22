@@ -31,16 +31,16 @@ describe("the gap between a box and its label (#1420)", () => {
   let albumId: string;
 
   const livePage = async (id = albumId) => {
-    const plan = await planAlbum(userId, id);
+    const plan = await planAlbum(userId, collectionId, id);
     assert.ok(plan);
     const page = plan!.pages[0];
     assert.ok(page && page.layout.kind === "live", "a live sheet first");
     return { plan: plan!, layout: page.layout as Extract<typeof page.layout, { kind: "live" }> };
   };
   const setGap = async (labelGapMm: number) => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.ok(album);
-    await updateAlbumPreset(userId, albumId, { ...albumRenderPreset(album!), labelGapMm });
+    await updateAlbumPreset(userId, collectionId, albumId, { ...albumRenderPreset(album!), labelGapMm });
   };
 
   before(async () => {
@@ -144,7 +144,7 @@ describe("the gap between a box and its label (#1420)", () => {
   });
 
   it("starts an album without a template with its labels on the box's edge", async () => {
-    assert.equal((await getAlbum(userId, albumId))?.labelGapMm, 0);
+    assert.equal((await getAlbum(userId, collectionId, albumId))?.labelGapMm, 0);
     const { layout } = await livePage();
     for (const box of layout.boxes) {
       assert.ok(box.label, "the default template labels its boxes below them");
@@ -166,7 +166,7 @@ describe("the gap between a box and its label (#1420)", () => {
       { name: "Polska airy", collectionAreaId: areaId, language: "en" },
       template.id
     );
-    assert.equal((await getAlbum(userId, copy))?.labelGapMm, 2.5);
+    assert.equal((await getAlbum(userId, collectionId, copy))?.labelGapMm, 2.5);
     const { layout } = await livePage(copy);
     for (const box of layout.boxes) assert.equal(box.label!.yMm, box.yMm + box.heightMm + 2.5);
     await prisma.album.delete({ where: { id: copy } });
@@ -185,7 +185,7 @@ describe("the gap between a box and its label (#1420)", () => {
       assert.equal(box.label!.yMm, before.boxes[i].label!.yMm + 3);
     }
 
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.ok(editor?.sheet);
     assert.deepEqual(
       editor!.sheet!.boxes.map((b) => b.label?.yMm),
@@ -220,21 +220,21 @@ describe("the gap between a box and its label (#1420)", () => {
 
   it("reports a printed card whose gap would now differ, and leaves the card alone", async () => {
     const overview = albumPlanOverview((await livePage()).plan);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.preset.labelGapMm, 0, "the card records the gap it was set with");
 
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     const wider = { ...albumRenderPreset(album!), labelGapMm: 2 };
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, wider), 1);
-    await updateAlbumPreset(userId, albumId, wider);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, wider), 1);
+    await updateAlbumPreset(userId, collectionId, albumId, wider);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(
       report.sheets[0].divergences.map((d) => d.detail),
       ["The album's Label gap (mm) has changed since this card was set."]
     );
-    const after = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const after = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.deepEqual(after?.page.boxes, snapshot?.page.boxes, "the card itself is untouched");
   });
 
@@ -247,15 +247,15 @@ describe("the gap between a box and its label (#1420)", () => {
       where: { id: row.id },
       data: { snapshot: { ...stored, preset: olderPreset } as Prisma.InputJsonObject },
     });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.preset.labelGapMm, 0);
 
     // The album is at 2 mm from the test above: the older card reports what a new one did, and
     // nothing at all once the album is back at 0.
-    let report = await getAlbumPrintedReport(userId, albumId);
+    let report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.equal(report.sheets[0].divergences.length, 1);
     await setGap(0);
-    report = await getAlbumPrintedReport(userId, albumId);
+    report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, []);
   });
 });

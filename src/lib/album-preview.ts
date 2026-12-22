@@ -246,10 +246,11 @@ export async function albumTemplateSamplePreview(
  */
 export async function albumTemplateAlbumPreview(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   preset: AlbumRenderPreset,
 ): Promise<AlbumTemplatePreview | null> {
-  const context = await albumPlanContext(ownerId, albumId, preset);
+  const context = await albumPlanContext(ownerId, collectionId, albumId, preset);
   if (!context) return null;
   const plan = planAlbumFrom(context);
   const shown = plan.pages

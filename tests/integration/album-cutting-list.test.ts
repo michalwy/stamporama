@@ -154,7 +154,7 @@ describe("the hawid cutting list (#770)", () => {
       { name: "Polska", collectionAreaId: areaId, language: "en" },
       null
     );
-    await gatherAlbumEntries(userId, albumId);
+    await gatherAlbumEntries(userId, collectionId, albumId);
 
     // ── A second album for the rule this list turns on: **one stamp on two checklists of one
     // issue** — basic and specialized (ADR-0031) — which an album gathers both of from the same
@@ -202,7 +202,7 @@ describe("the hawid cutting list (#770)", () => {
   });
 
   const cuttingList = async (id: string) => {
-    const result = await getAlbumCuttingList(userId, id);
+    const result = await getAlbumCuttingList(userId, collectionId, id);
     assert.ok(result);
     return result!;
   };
@@ -269,11 +269,12 @@ describe("the hawid cutting list (#770)", () => {
     const before = await cuttingList(twoListsAlbumId);
     assert.equal(before.list.toCut.byStrip.length, 1);
 
-    const plan = await planAlbum(userId, twoListsAlbumId);
+    const plan = await planAlbum(userId, collectionId, twoListsAlbumId);
     assert.ok(plan);
     const overview = albumPlanOverview(plan!);
     await markAlbumPagesPrinted(
       userId,
+      collectionId,
       twoListsAlbumId,
       overview.pages.map((_, i) => i + 1),
       overview.fingerprint

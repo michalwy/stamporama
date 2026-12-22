@@ -1107,7 +1107,7 @@ export function AlbumTemplatesPanel({ collectionId, initialTemplates }: AlbumTem
   function duplicate(template: AlbumTemplateData) {
     setActionState({ status: "idle" });
     startTransition(async () => {
-      const result = await duplicateAlbumTemplateAction(template.id);
+      const result = await duplicateAlbumTemplateAction(collectionId, template.id);
       setActionState(result);
       if (result.status === "success") handleSuccess(result);
     });
@@ -1227,7 +1227,7 @@ export function AlbumTemplatesPanel({ collectionId, initialTemplates }: AlbumTem
           <form
             ref={formRef}
             style={FORM_STYLE}
-            onSubmit={(e) => submitAction((fd) => updateAlbumTemplateAction(dialog.template.id, fd), e)}
+            onSubmit={(e) => submitAction((fd) => updateAlbumTemplateAction(collectionId, dialog.template.id, fd), e)}
           >
             <DialogBody>
               <AlbumPresetForm
@@ -1262,7 +1262,7 @@ export function AlbumTemplatesPanel({ collectionId, initialTemplates }: AlbumTem
           actionLabel="Delete"
           pendingLabel="Deleting…"
           onClose={closeDialog}
-          onConfirm={() => submitDelete(() => deleteAlbumTemplateAction(dialog.template.id))}
+          onConfirm={() => submitDelete(() => deleteAlbumTemplateAction(collectionId, dialog.template.id))}
           isPending={isPending}
           error={error}
         />

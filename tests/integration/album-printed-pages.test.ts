@@ -47,7 +47,7 @@ describe("printed album pages (#778)", () => {
 
   /** The album's plan, and the fingerprint the screen would send back with a position in it. */
   const listing = async (id = albumId) => {
-    const plan = await planAlbum(userId, id);
+    const plan = await planAlbum(userId, collectionId, id);
     assert.ok(plan);
     return { plan: plan!, overview: albumPlanOverview(plan!) };
   };
@@ -57,7 +57,7 @@ describe("printed album pages (#778)", () => {
     const live = overview.pages
       .map((p, i) => (p.printedPageId ? null : i + 1))
       .filter((n): n is number => n !== null);
-    await markAlbumPagesPrinted(userId, id, live, overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, id, live, overview.fingerprint);
   };
 
   before(async () => {
@@ -168,7 +168,7 @@ describe("printed album pages (#778)", () => {
       { name: "Polska", collectionAreaId: areaId, language: "en" },
       null
     );
-    await gatherAlbumEntries(userId, albumId);
+    await gatherAlbumEntries(userId, collectionId, albumId);
 
     // A second album for the split-block case: five souvenir sheets 180 × 80, one per row and two to
     // a card, so the checklist is far taller than a page and runs across **three** cards. Three, not
@@ -225,7 +225,7 @@ describe("printed album pages (#778)", () => {
       data: { stamps: { create: [{ stampId: s305, sortOrder: 2 }] } },
     });
     await assert.rejects(
-      () => markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint),
+      () => markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint),
       (err: unknown) =>
         err instanceof AlbumPrintError && /means something only against the plan/.test(err.message)
     );
@@ -234,11 +234,11 @@ describe("printed album pages (#778)", () => {
 
   it("stores everything that went onto the paper, and an index over it", async () => {
     const { overview } = await listing();
-    const { ranges } = await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    const { ranges } = await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     assert.deepEqual(ranges, ["PL 303-305"]);
 
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.ok(snapshot);
     assert.equal(snapshot!.range, "PL 303-305");
     assert.equal(snapshot!.language, "en");
@@ -274,7 +274,7 @@ describe("printed album pages (#778)", () => {
 
     // The album screen's row draws the card from its snapshot, and flags nothing on it (#1430):
     // what is on a card is on it.
-    const context = await albumPlanContext(userId, albumId);
+    const context = await albumPlanContext(userId, collectionId, albumId);
     const [card] = await albumSheetSummaries(context!, planAlbumFrom(context!));
     assert.equal(card.sketch?.boxes.length, 3);
     assert.ok(card.sketch!.boxes.every((b) => !b.flagged));
@@ -284,7 +284,7 @@ describe("printed album pages (#778)", () => {
   it("does not let a rename reach backwards into the card", async () => {
     await prisma.issue.update({ where: { id: issue1938 }, data: { name: "Ignacy Mościcki" } });
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     // Whatever the album's texts render to now, the card still reads what it read.
     assert.equal(snapshot!.range, "PL 303-305");
     assert.equal(snapshot!.page.boxes.length, 3);
@@ -299,7 +299,7 @@ describe("printed album pages (#778)", () => {
   it("says nothing about a card that still matches", async () => {
     // The rename above touches the issue's name, which this album's texts do not print — so there is
     // nothing for the report to say, and it says nothing.
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.equal(report.sheets.length, 1);
     assert.deepEqual(report.sheets[0].divergences, []);
   });
@@ -341,7 +341,7 @@ describe("printed album pages (#778)", () => {
     );
     assert.equal(liveStamps.includes(s306), false);
 
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(
       report.sheets[0].divergences.map((d) => d.kind),
       ["stamps"]
@@ -354,10 +354,10 @@ describe("printed album pages (#778)", () => {
   });
 
   it("gives the waiting stamps a continuation sheet of their own, filed after the card", async () => {
-    const entries = await getAlbumEntries(userId, albumId);
+    const entries = await getAlbumEntries(userId, collectionId, albumId);
     const entry = entries.find((e) => e.checklistName === "Mościcki set")!;
     const [card] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    await openAlbumContinuation(userId, entry.id, card.id);
+    await openAlbumContinuation(userId, collectionId, entry.id, card.id);
 
     const { plan, overview } = await listing();
     assert.equal(plan.pages[0].layout.kind, "printed");
@@ -373,17 +373,17 @@ describe("printed album pages (#778)", () => {
 
     // Answered, so the report stops repeating it: saying the same divergence on every read is how a
     // report stops being read.
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, []);
     assert.equal(report.sheets[0].entries[0].continuationOpen, true);
 
     // And marking it printed clears the flag — the choice is per divergence, not a setting.
-    await markAlbumPagesPrinted(userId, albumId, [2], overview.fingerprint);
-    const after = await getAlbumEntries(userId, albumId);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [2], overview.fingerprint);
+    const after = await getAlbumEntries(userId, collectionId, albumId);
     assert.equal(after.find((e) => e.id === entry.id)!.continuesPrintedPageId, null);
 
     // Two cards now, and neither reports the other's stamps as missing from it.
-    const settled = await getAlbumPrintedReport(userId, albumId);
+    const settled = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.equal(settled.sheets.length, 2);
     assert.deepEqual(settled.sheets.flatMap((s) => s.divergences), []);
     // The continuation is the checklist's second card, not a second first one.
@@ -403,13 +403,13 @@ describe("printed album pages (#778)", () => {
       where: { albumId },
       orderBy: { printedAt: "asc" },
     });
-    await unprintAlbumPage(userId, cards[1].id);
-    const entries = await getAlbumEntries(userId, albumId);
+    await unprintAlbumPage(userId, collectionId, cards[1].id);
+    const entries = await getAlbumEntries(userId, collectionId, albumId);
     const entry = entries.find((e) => e.checklistName === "Mościcki set")!;
-    await openAlbumContinuation(userId, entry.id, cards[0].id);
+    await openAlbumContinuation(userId, collectionId, entry.id, cards[0].id);
     assert.equal((await listing()).plan.pages.length, 3, "card, continuation, 1939");
 
-    await closeAlbumContinuation(userId, entry.id);
+    await closeAlbumContinuation(userId, collectionId, entry.id);
     const { plan } = await listing();
     assert.equal(plan.pages.length, 2, "card, 1939 — the waiting stamp has nowhere to go again");
   });
@@ -421,7 +421,7 @@ describe("printed album pages (#778)", () => {
     await prisma.checklistStamp.delete({
       where: { checklistId_stampId: { checklistId: link.checklistId, stampId: link.stampId } },
     });
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     const stamps = report.sheets[0].divergences.filter((d) => d.kind === "stamps");
     assert.equal(stamps.length, 2, "one gone, one with nowhere to go");
     assert.ok(stamps.some((d) => /no longer in the album/.test(d.detail)));
@@ -434,14 +434,14 @@ describe("printed album pages (#778)", () => {
 
   it("reports a stamp whose measured size has changed since the card was cut", async () => {
     await prisma.stamp.update({ where: { id: s303 }, data: { heightMm: 36 } });
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     const size = report.sheets[0].divergences.filter((d) => d.kind === "size");
     assert.equal(size.length, 1);
     assert.match(size[0].detail, /1 box would now be cut to a different size/);
 
     // The card itself is untouched: it is the height it was cut to.
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id)!;
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id)!;
     assert.equal(snapshot.page.boxes[0].box.strip?.heightMm, 29);
     await prisma.stamp.update({ where: { id: s303 }, data: { heightMm: 25 } });
   });
@@ -460,7 +460,7 @@ describe("printed album pages (#778)", () => {
         sizeBytes: 1024,
       },
     });
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     const kinds = report.sheets[0].divergences.map((d) => d.kind);
     assert.ok(kinds.includes("photo"));
     assert.equal(kinds[kinds.length - 1], "photo", "a picture never crowds out a rename");
@@ -470,14 +470,14 @@ describe("printed album pages (#778)", () => {
 
   it("says what un-printing will throw away before it does it", async () => {
     const [card] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const said = await describeAlbumUnprint(userId, card.id);
+    const said = await describeAlbumUnprint(userId, collectionId, card.id);
     assert.ok(said.some((line) => /cannot be recovered/.test(line)));
     assert.ok(said.some((line) => /re-planned from current data/.test(line)));
   });
 
   it("keeps the old card until the reprint is marked printed in its turn", async () => {
     const [card] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    await reprintAlbumPage(userId, card.id);
+    await reprintAlbumPage(userId, collectionId, card.id);
 
     // Back in the live plan, in full — including the stamp that had nowhere to go.
     const { plan } = await listing();
@@ -486,21 +486,21 @@ describe("printed album pages (#778)", () => {
     );
     assert.deepEqual(liveStamps.sort(), ["303", "304", "305", "306", "400"]);
     // And the old card is still on the report, saying a superseded sheet is in the binder.
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.equal(report.sheets.length, 1);
     assert.equal(report.sheets[0].reprinting, true);
     assert.equal(await prisma.albumPrintedPage.count({ where: { albumId } }), 1);
 
     // Changing one's mind costs nothing, because nothing was thrown away.
-    await cancelAlbumReprint(userId, card.id);
-    assert.equal((await getAlbumPrintedReport(userId, albumId)).sheets[0].reprinting, false);
+    await cancelAlbumReprint(userId, collectionId, card.id);
+    assert.equal((await getAlbumPrintedReport(userId, collectionId, albumId)).sheets[0].reprinting, false);
 
-    await reprintAlbumPage(userId, card.id);
+    await reprintAlbumPage(userId, collectionId, card.id);
     const again = await listing();
     const positions = again.overview.pages
       .map((p, i) => (p.printedPageId ? null : i + 1))
       .filter((n): n is number => n !== null);
-    await markAlbumPagesPrinted(userId, albumId, positions, again.overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, positions, again.overview.fingerprint);
 
     // Replaced only now: the superseded row is gone because every stamp it held is on a new card.
     const settled = await prisma.albumPrintedPage.findMany({ where: { albumId } });
@@ -513,7 +513,7 @@ describe("printed album pages (#778)", () => {
     // so the continuation's stamps are back in the parent block and the continuation must not survive
     // beside it — and cancelling has to put both back exactly as they were.
     for (const row of await prisma.albumPrintedPage.findMany({ where: { albumId } })) {
-      await unprintAlbumPage(userId, row.id);
+      await unprintAlbumPage(userId, collectionId, row.id);
     }
     const s307 = await prisma.stamp.create({
       data: {
@@ -540,18 +540,18 @@ describe("printed album pages (#778)", () => {
       data: { stamps: { create: [{ stampId: s307.id, sortOrder: 9 }] } },
     });
 
-    const entries = await getAlbumEntries(userId, albumId);
+    const entries = await getAlbumEntries(userId, collectionId, albumId);
     const entry = entries.find((e) => e.checklistName === "Mościcki set")!;
     const cards = await prisma.albumPrintedPage.findMany({ where: { albumId }, orderBy: { printedAt: "asc" } });
     const parent = cards.find((c) => c.range.startsWith("PL 303"))!;
-    await openAlbumContinuation(userId, entry.id, parent.id);
+    await openAlbumContinuation(userId, collectionId, entry.id, parent.id);
     assert.equal(
       (await listing()).plan.pages.filter((p) => p.layout.kind === "live").length,
       1,
       "the continuation is the one live sheet"
     );
 
-    await reprintAlbumPage(userId, parent.id);
+    await reprintAlbumPage(userId, collectionId, parent.id);
     const during = await listing();
     const liveBlocks = during.plan.pages.flatMap((p) =>
       p.layout.kind === "live" ? p.layout.blocks.filter((b) => b.entryId === entry.id) : []
@@ -564,18 +564,18 @@ describe("printed album pages (#778)", () => {
 
     // Nothing sweeps a reprint nobody has finished: the card is still reported as being in the binder.
     assert.equal(
-      (await getAlbumPrintedReport(userId, albumId)).sheets.find((sh) => sh.id === parent.id)?.reprinting,
+      (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.find((sh) => sh.id === parent.id)?.reprinting,
       true
     );
 
     // Cancelling restores exactly what was there, continuation included.
-    await cancelAlbumReprint(userId, parent.id);
-    const after = await getAlbumEntries(userId, albumId);
+    await cancelAlbumReprint(userId, collectionId, parent.id);
+    const after = await getAlbumEntries(userId, collectionId, albumId);
     assert.equal(after.find((e) => e.id === entry.id)!.continuesPrintedPageId, parent.id);
 
-    await closeAlbumContinuation(userId, entry.id);
+    await closeAlbumContinuation(userId, collectionId, entry.id);
     for (const row of await prisma.albumPrintedPage.findMany({ where: { albumId } })) {
-      await unprintAlbumPage(userId, row.id);
+      await unprintAlbumPage(userId, collectionId, row.id);
     }
     await markAll();
   });
@@ -593,7 +593,7 @@ describe("printed album pages (#778)", () => {
 
   it("un-printing returns the card's checklists to the live plan", async () => {
     for (const row of await prisma.albumPrintedPage.findMany({ where: { albumId } })) {
-      await unprintAlbumPage(userId, row.id);
+      await unprintAlbumPage(userId, collectionId, row.id);
     }
     const { plan } = await listing();
     assert.equal(
@@ -627,7 +627,7 @@ describe("printed album pages (#778)", () => {
       .filter((n): n is number => n !== null);
     assert.equal(carrying.length, 3);
 
-    const open = await getAlbumEditorData(userId, album, carrying[1]);
+    const open = await getAlbumEditorData(userId, collectionId, album, carrying[1]);
     assert.ok(open?.sheet);
     assert.equal(open.fingerprint, overview.fingerprint);
     assert.deepEqual(
@@ -637,7 +637,7 @@ describe("printed album pages (#778)", () => {
     const row = open.sheets[open.sheet.position - 1];
     assert.deepEqual(row.runWith, carrying);
 
-    const { cards } = await markAlbumPagesPrinted(userId, album, row.runWith, open.fingerprint);
+    const { cards } = await markAlbumPagesPrinted(userId, collectionId, album, row.runWith, open.fingerprint);
     assert.deepEqual(
       cards.map((c) => c.sheet),
       carrying
@@ -648,7 +648,7 @@ describe("printed album pages (#778)", () => {
     // first sheet, which the mark dropped and moved every sheet up one; since #1497 the series starts
     // under that year, and since #1498 a year alone would have stayed — the rule outlived its case.)
     const card = cards.find((c) => c.sheet === row.position)!;
-    const after = await getAlbumEditorData(userId, album, { printedPageId: card.id });
+    const after = await getAlbumEditorData(userId, collectionId, album, { printedPageId: card.id });
     assert.ok(after?.sheet);
     assert.equal(after.sheet.printedPageId, card.id);
     assert.equal(after.sheet.range, row.range);
@@ -716,11 +716,11 @@ describe("printed album pages (#778)", () => {
     );
     assert.deepEqual(overview.pages[1].runWith, [2], "the year's sheet is not in the series' run");
     assert.equal(overview.pages[1].yearSheetApart, 1);
-    const editor = await getAlbumEditorData(userId, album, 2);
+    const editor = await getAlbumEditorData(userId, collectionId, album, 2);
     assert.equal(editor?.sheets[1].yearSheetApart, 1, "and the editor says it too");
 
     // Marking the series does not mark the year, and the year's sheet stays in the plan, live.
-    await markAlbumPagesPrinted(userId, album, [2], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, album, [2], overview.fingerprint);
     ({ plan, overview } = await listing(album));
     assert.deepEqual(
       overview.pages.map((p) => [p.printedPageId === null, p.yearAlone]),
@@ -735,7 +735,7 @@ describe("printed album pages (#778)", () => {
     assert.equal((await renderAlbumPdf(plan, "1")).pageCount, 1);
 
     // Marked on its own, it is filed at the head of its chapter and the year is not printed again.
-    await markAlbumPagesPrinted(userId, album, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, album, [1], overview.fingerprint);
     ({ plan, overview } = await listing(album));
     assert.deepEqual(
       overview.pages.map((p) => [p.printedPageId !== null, p.yearAlone]),
@@ -748,18 +748,18 @@ describe("printed album pages (#778)", () => {
     const stored = await prisma.albumPrintedPage.findUniqueOrThrow({ where: { id: yearCard } });
     assert.equal(stored.chapterHeadingKey, "1941");
     assert.deepEqual(plan.printed.orphanedPageIds, [], "claimed by its chapter, not orphaned");
-    const report = await getAlbumPrintedReport(userId, album);
+    const report = await getAlbumPrintedReport(userId, collectionId, album);
     assert.deepEqual(report.sheets.flatMap((s) => s.divergences), [], "both cards still match");
     assert.deepEqual(
       report.sheets.map((s) => s.yearAlone ?? "").sort(),
       ["", "1941"],
       "the year's card is named by its year"
     );
-    assert.match((await describeAlbumUnprint(userId, yearCard)).join(" "), /year heading/);
+    assert.match((await describeAlbumUnprint(userId, collectionId, yearCard)).join(" "), /year heading/);
 
     // The series back in the live plan starts on fresh paper under the card that carries its year.
     const seriesCard = overview.pages[1].printedPageId!;
-    await unprintAlbumPage(userId, seriesCard);
+    await unprintAlbumPage(userId, collectionId, seriesCard);
     ({ plan } = await listing(album));
     assert.deepEqual(
       plan.pages.map((p) => p.layout.kind),
@@ -770,7 +770,7 @@ describe("printed album pages (#778)", () => {
 
     // A reprint of the year card puts the year back in the plan, and the old card stands until the
     // new year sheet is marked printed in its turn.
-    await reprintAlbumPage(userId, yearCard);
+    await reprintAlbumPage(userId, collectionId, yearCard);
     ({ plan, overview } = await listing(album));
     assert.deepEqual(
       overview.pages.map((p) => [p.printedPageId === null, p.yearAlone]),
@@ -779,13 +779,13 @@ describe("printed album pages (#778)", () => {
         [true, false],
       ]
     );
-    await markAlbumPagesPrinted(userId, album, [2], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, album, [2], overview.fingerprint);
     assert.ok(
       await prisma.albumPrintedPage.findUnique({ where: { id: yearCard } }),
       "marking the series is not the year's reprint"
     );
     ({ overview } = await listing(album));
-    await markAlbumPagesPrinted(userId, album, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, album, [1], overview.fingerprint);
     assert.equal(
       await prisma.albumPrintedPage.findUnique({ where: { id: yearCard } }),
       null,
@@ -824,13 +824,13 @@ describe("printed album pages (#778)", () => {
     assert.deepEqual(overview.pages[carrying[0] - 1].runWith, carrying);
 
     await assert.rejects(
-      () => markAlbumPagesPrinted(userId, bigAlbumId, [carrying[0]], overview.fingerprint),
+      () => markAlbumPagesPrinted(userId, collectionId, bigAlbumId, [carrying[0]], overview.fingerprint),
       (err: unknown) =>
         err instanceof AlbumPrintError &&
         new RegExp(`runs across sheets ${carrying.join(", ")}`).test(err.message)
     );
 
-    await markAlbumPagesPrinted(userId, bigAlbumId, carrying, overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, bigAlbumId, carrying, overview.fingerprint);
     const { plan } = await listing(bigAlbumId);
     assert.equal(
       plan.pages.filter((p) => p.layout.kind === "printed").length,
@@ -847,7 +847,7 @@ describe("printed album pages (#778)", () => {
     );
     // Three sheets, one card: they are joined by one block, so they are re-planned together and
     // none of them reports the others' stamps as missing from it.
-    const report = await getAlbumPrintedReport(userId, bigAlbumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, bigAlbumId);
     assert.equal(report.sheets.length, 3);
     assert.deepEqual(report.sheets.flatMap((s) => s.divergences), []);
   });
@@ -871,14 +871,14 @@ describe("printed album pages (#778)", () => {
         stamps: { create: [{ stampId: s303, sortOrder: 0 }] },
       },
     });
-    await gatherAlbumEntries(userId, album);
+    await gatherAlbumEntries(userId, collectionId, album);
     await prisma.albumEntry.deleteMany({
       where: { albumId: album, checklist: { issueId: { not: issue1938 } } },
     });
 
     const { overview } = await listing(album);
     assert.equal(overview.pages.length, 1, "both checklists fit one sheet");
-    await markAlbumPagesPrinted(userId, album, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, album, [1], overview.fingerprint);
 
     const rows = await prisma.albumPrintedPageStamp.findMany({
       where: { stampId: s303, printedPage: { albumId: album } },
@@ -898,7 +898,7 @@ describe("printed album pages (#778)", () => {
       true
     );
     await assert.rejects(
-      () => markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint),
+      () => markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint),
       (err: unknown) => err instanceof AlbumPrintError && /already printed/.test(err.message)
     );
   });

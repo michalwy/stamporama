@@ -29,7 +29,7 @@ export default async function AlbumDetailPage({ params }: AlbumPageProps) {
   // One read plans the whole album: entries, boxes and sheets all come out of it, and planning twice
   // would be two answers to a question that has one. The context is kept because the sheets' rows
   // (#1430) are drawn from it the way the page editor draws them.
-  const context = await albumPlanContext(session.user.id, albumId);
+  const context = await albumPlanContext(session.user.id, collection.id, albumId);
   if (!context || context.album.collectionId !== collection.id) notFound();
   const plan = planAlbumFrom(context);
 
@@ -44,10 +44,10 @@ export default async function AlbumDetailPage({ params }: AlbumPageProps) {
   // The album's chapters by area (#3262) are a fourth — what each holds, its prefix, and what it could
   // be split into, for the Sheets list's headings and the Chapters… dialog.
   const [printedReport, sheets, gathering, chapters] = await Promise.all([
-    getAlbumPrintedReport(session.user.id, albumId),
+    getAlbumPrintedReport(session.user.id, collection.id, albumId),
     albumSheetSummaries(context, plan),
-    getAlbumGathering(session.user.id, albumId, await readIncludeSpecialised(collection.id)),
-    getAlbumChapters(session.user.id, albumId),
+    getAlbumGathering(session.user.id, collection.id, albumId, await readIncludeSpecialised(collection.id)),
+    getAlbumChapters(session.user.id, collection.id, albumId),
   ]);
   if (!gathering || !chapters) notFound();
 

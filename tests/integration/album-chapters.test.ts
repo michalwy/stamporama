@@ -101,7 +101,7 @@ describe("album chapters by area (#3262)", () => {
   };
 
   const chapters = async (id = albumId) => {
-    const view = await getAlbumChapters(userId, id);
+    const view = await getAlbumChapters(userId, collectionId, id);
     assert.ok(view);
     return view;
   };
@@ -113,7 +113,7 @@ describe("album chapters by area (#3262)", () => {
 
   /** The album's sheets as the plan lists them: which chapter, what it is, and its name. */
   const sheets = async (id = albumId) => {
-    const plan = await planAlbum(userId, id);
+    const plan = await planAlbum(userId, collectionId, id);
     assert.ok(plan);
     const view = await chapters(id);
     const nameOf = new Map(view.chapters.map((c) => [c.id, c.name]));
@@ -126,7 +126,7 @@ describe("album chapters by area (#3262)", () => {
 
   /** The year headings the plan prints, in order, each with the chapter it is in. */
   const yearHeadings = async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     const view = await chapters();
     const nameOf = new Map(view.chapters.map((c) => [c.id, c.name]));
@@ -139,14 +139,14 @@ describe("album chapters by area (#3262)", () => {
 
   /** The album's entries in the order it prints them, as checklist names. */
   const printOrder = async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     return plan.entries.map((e) => e.checklistName);
   };
 
   /** What a chapter's title page says, text by text. */
   const titlePageTexts = async (chapterId: string) => {
-    const pages = (await getAlbumFreePages(userId, albumId)).filter((p) => p.chapterId === chapterId);
+    const pages = (await getAlbumFreePages(userId, collectionId, albumId)).filter((p) => p.chapterId === chapterId);
     return pages.map((page) => page.elements.flatMap((el) => (el.kind === "text" ? [el.text] : [])));
   };
 
@@ -309,11 +309,11 @@ describe("album chapters by area (#3262)", () => {
   });
 
   it("plans such an album by year under its one prefix, with no chapter on any sheet", async () => {
-    const plan = await planAlbum(userId, areaAlbumId);
+    const plan = await planAlbum(userId, collectionId, areaAlbumId);
     assert.ok(plan);
     assert.ok(plan.pages.every((page) => page.layout.section === undefined));
     assert.equal(plan.titlePageIds.size, 0);
-    assert.equal((await getAlbumFreePages(userId, areaAlbumId)).length, 0, "no title page is made");
+    assert.equal((await getAlbumFreePages(userId, collectionId, areaAlbumId)).length, 0, "no title page is made");
     // Catalog order across the whole area, one sheet per year — and Alsace's and Lorraine's 1-3
     // on one sheet, under the album's own prefix: what chapters are for.
     assert.deepEqual(await sheets(areaAlbumId), [
@@ -324,15 +324,15 @@ describe("album chapters by area (#3262)", () => {
   });
 
   it("plans and draws it exactly the same after Link, and gives it no chapters", async () => {
-    const before = await planAlbum(userId, areaAlbumId);
+    const before = await planAlbum(userId, collectionId, areaAlbumId);
     assert.ok(before);
     const drawnBefore = await pageContents((await renderAlbumPdf(before)).bytes);
 
-    await linkAlbumToGoal(userId, areaAlbumId, goalId);
+    await linkAlbumToGoal(userId, collectionId, areaAlbumId, goalId);
 
     assert.equal(await prisma.albumChapter.count({ where: { albumId: areaAlbumId } }), 0);
     assert.equal((await chapters(areaAlbumId)).explicit, false);
-    const after = await planAlbum(userId, areaAlbumId);
+    const after = await planAlbum(userId, collectionId, areaAlbumId);
     assert.ok(after);
     assert.deepEqual(
       JSON.parse(JSON.stringify(after.pages)),
@@ -389,7 +389,7 @@ describe("album chapters by area (#3262)", () => {
     assert.equal(view.outside, 0);
     assert.equal((await chapterNamed("Ukraine")).splitInto, 2, "itself and Alexanderstadt");
     assert.equal((await chapterNamed("Alsace")).splitInto, null);
-    await assert.rejects(() => getAlbumChapters(otherUserId, albumId), /access denied/i);
+    await assert.rejects(() => getAlbumChapters(otherUserId, collectionId, albumId), /access denied/i);
   });
 
   it("starts every chapter on a new sheet with its own title page, prefix and year headings", async () => {
@@ -442,15 +442,15 @@ describe("album chapters by area (#3262)", () => {
       ["Luxembourg", "1940–1941"],
     ]);
     // A title page is a bare sheet: no running head, no year heading, no footer.
-    const [page] = (await getAlbumFreePages(userId, albumId)).filter((p) => p.chapterId !== null);
+    const [page] = (await getAlbumFreePages(userId, collectionId, albumId)).filter((p) => p.chapterId !== null);
     assert.deepEqual(
       { title: page.printTitle, chapter: page.printChapter, footer: page.printFooter },
       { title: false, chapter: false, footer: false }
     );
     // Gathering again makes no second one.
-    await gatherAlbumEntries(userId, albumId);
+    await gatherAlbumEntries(userId, collectionId, albumId);
     assert.equal(
-      (await getAlbumFreePages(userId, albumId)).filter((p) => p.chapterId !== null).length,
+      (await getAlbumFreePages(userId, collectionId, albumId)).filter((p) => p.chapterId !== null).length,
       5
     );
   });
@@ -462,6 +462,7 @@ describe("album chapters by area (#3262)", () => {
     const order = ["Lorraine", "Luxembourg", "Alsace", "Ostland", "Ukraine"];
     await reorderAlbumChapters(
       userId,
+      collectionId,
       albumId,
       order.map((name) => view.chapters.find((c) => c.name === name)!.id)
     );
@@ -476,14 +477,15 @@ describe("album chapters by area (#3262)", () => {
       { chapter: "Luxembourg", sheet: "title page", year: "" },
     ]);
     await assert.rejects(
-      () => reorderAlbumChapters(userId, albumId, ["not-a-chapter"]),
+      () => reorderAlbumChapters(userId, collectionId, albumId, ["not-a-chapter"]),
       AlbumChapterError
     );
-    await assert.rejects(() => reorderAlbumChapters(otherUserId, albumId, []), /access denied/i);
+    await assert.rejects(() => reorderAlbumChapters(otherUserId, collectionId, albumId, []), /access denied/i);
 
     // Back to the goal's own order for the rest of the file.
     await reorderAlbumChapters(
       userId,
+      collectionId,
       albumId,
       ["Luxembourg", "Alsace", "Lorraine", "Ostland", "Ukraine"].map(
         (name) => view.chapters.find((c) => c.name === name)!.id
@@ -493,22 +495,22 @@ describe("album chapters by area (#3262)", () => {
 
   it("drops a chapter's title page from the plan under No title page, and keeps the page", async () => {
     const ostlandChapter = await chapterNamed("Ostland");
-    const [kept] = (await getAlbumFreePages(userId, albumId)).filter(
+    const [kept] = (await getAlbumFreePages(userId, collectionId, albumId)).filter(
       (p) => p.chapterId === ostlandChapter.id
     );
-    await setAlbumChapterTitlePage(userId, albumId, ostlandChapter.id, false);
+    await setAlbumChapterTitlePage(userId, collectionId, albumId, ostlandChapter.id, false);
     assert.deepEqual(
       (await sheets()).filter((s) => s.chapter === "Ostland"),
       [{ chapter: "Ostland", sheet: "DE-OS 1", year: "1941" }]
     );
     // The chapter still starts a sheet of its own.
     assert.equal((await chapterNamed("Ostland")).titlePage, false);
-    assert.ok((await getAlbumFreePages(userId, albumId)).some((p) => p.id === kept.id));
+    assert.ok((await getAlbumFreePages(userId, collectionId, albumId)).some((p) => p.id === kept.id));
 
-    await setAlbumChapterTitlePage(userId, albumId, ostlandChapter.id, true);
+    await setAlbumChapterTitlePage(userId, collectionId, albumId, ostlandChapter.id, true);
     assert.equal((await sheets()).filter((s) => s.chapter === "Ostland").length, 2);
     assert.deepEqual(
-      (await getAlbumFreePages(userId, albumId))
+      (await getAlbumFreePages(userId, collectionId, albumId))
         .filter((p) => p.chapterId === ostlandChapter.id)
         .map((p) => p.id),
       [kept.id],
@@ -518,35 +520,36 @@ describe("album chapters by area (#3262)", () => {
 
   it("turns the title page off when the collector removes or re-files the page itself", async () => {
     const chapter = await chapterNamed("Ostland");
-    const [page] = (await getAlbumFreePages(userId, albumId)).filter((p) => p.chapterId === chapter.id);
-    await deleteAlbumFreePage(userId, page.id);
+    const [page] = (await getAlbumFreePages(userId, collectionId, albumId)).filter((p) => p.chapterId === chapter.id);
+    await deleteAlbumFreePage(userId, collectionId, page.id);
     assert.equal((await chapterNamed("Ostland")).titlePage, false, "it is not made again behind their back");
-    await gatherAlbumEntries(userId, albumId);
+    await gatherAlbumEntries(userId, collectionId, albumId);
     assert.equal(
-      (await getAlbumFreePages(userId, albumId)).filter((p) => p.chapterId === chapter.id).length,
+      (await getAlbumFreePages(userId, collectionId, albumId)).filter((p) => p.chapterId === chapter.id).length,
       0
     );
 
     // Switched back on, the chapter is owed one and gets it; filed elsewhere, it is an ordinary page.
-    await setAlbumChapterTitlePage(userId, albumId, chapter.id, true);
-    const [made] = (await getAlbumFreePages(userId, albumId)).filter((p) => p.chapterId === chapter.id);
+    await setAlbumChapterTitlePage(userId, collectionId, albumId, chapter.id, true);
+    const [made] = (await getAlbumFreePages(userId, collectionId, albumId)).filter((p) => p.chapterId === chapter.id);
     assert.ok(made);
-    await updateAlbumFreePage(userId, made.id, { anchorAlbumEntryId: null, side: "after" });
-    const moved = (await getAlbumFreePages(userId, albumId)).find((p) => p.id === made.id);
+    await updateAlbumFreePage(userId, collectionId, made.id, { anchorAlbumEntryId: null, side: "after" });
+    const moved = (await getAlbumFreePages(userId, collectionId, albumId)).find((p) => p.id === made.id);
     assert.equal(moved?.chapterId, null);
     assert.equal((await chapterNamed("Ostland")).titlePage, false);
-    await deleteAlbumFreePage(userId, made.id);
-    await setAlbumChapterTitlePage(userId, albumId, chapter.id, true);
+    await deleteAlbumFreePage(userId, collectionId, made.id);
+    await setAlbumChapterTitlePage(userId, collectionId, albumId, chapter.id, true);
   });
 
   // ── Merge and split ──────────────────────────────────────────────────────────
 
   it("merges chapters into one that reads by year, with one title page naming both", async () => {
     // The collector has put Alsace's and Lorraine's entries area by area — as the chapters print.
-    const stored = await getAlbumEntries(userId, albumId);
+    const stored = await getAlbumEntries(userId, collectionId, albumId);
     const byName = new Map(stored.map((e) => [e.checklistName, e.id]));
     await reorderAlbumEntries(
       userId,
+      collectionId,
       albumId,
       (await printOrder()).map((name) => byName.get(name)!)
     );
@@ -554,10 +557,10 @@ describe("album chapters by area (#3262)", () => {
     const alsaceChapter = await chapterNamed("Alsace");
     const lorraineChapter = await chapterNamed("Lorraine");
     await assert.rejects(
-      () => mergeAlbumChapters(userId, albumId, [alsaceChapter.id]),
+      () => mergeAlbumChapters(userId, collectionId, albumId, [alsaceChapter.id]),
       AlbumChapterError
     );
-    await mergeAlbumChapters(userId, albumId, [lorraineChapter.id, alsaceChapter.id]);
+    await mergeAlbumChapters(userId, collectionId, albumId, [lorraineChapter.id, alsaceChapter.id]);
 
     const view = await chapters();
     assert.deepEqual(
@@ -596,7 +599,7 @@ describe("album chapters by area (#3262)", () => {
     );
     assert.deepEqual(await titlePageTexts(merged.id), [["Alzacja (Elsass)\nLorraine", "1940–1941"]]);
     assert.equal(
-      (await getAlbumFreePages(userId, albumId)).filter((p) => p.chapterId !== null).length,
+      (await getAlbumFreePages(userId, collectionId, albumId)).filter((p) => p.chapterId !== null).length,
       4,
       "the title pages of the chapters merged away went with them"
     );
@@ -604,7 +607,7 @@ describe("album chapters by area (#3262)", () => {
 
   it("splits a merged chapter back into its areas, each with its own title page again", async () => {
     const merged = await chapterNamed("Alsace + Lorraine");
-    await splitAlbumChapter(userId, albumId, merged.id);
+    await splitAlbumChapter(userId, collectionId, albumId, merged.id);
     assert.deepEqual(
       (await chapters()).chapters.map((c) => c.name),
       ["Luxembourg", "Alsace", "Lorraine", "Ostland", "Ukraine"]
@@ -633,18 +636,18 @@ describe("album chapters by area (#3262)", () => {
       })
     ).id;
     const ukraineChapter = await chapterNamed("Ukraine");
-    const [ownPage] = (await getAlbumFreePages(userId, albumId)).filter(
+    const [ownPage] = (await getAlbumFreePages(userId, collectionId, albumId)).filter(
       (p) => p.chapterId === ukraineChapter.id
     );
     assert.equal(ukraineChapter.splitInto, 3);
-    await splitAlbumChapter(userId, albumId, ukraineChapter.id);
+    await splitAlbumChapter(userId, collectionId, albumId, ukraineChapter.id);
 
     assert.deepEqual(
       (await chapters()).chapters.map((c) => `${c.name}: ${c.entries}`),
       ["Luxembourg: 2", "Alsace: 1", "Lorraine: 2", "Ostland: 1", "Ukraine: 1", "Alexanderstadt: 1", "Sarny: 0"]
     );
     assert.deepEqual(
-      (await getAlbumFreePages(userId, albumId))
+      (await getAlbumFreePages(userId, collectionId, albumId))
         .filter((p) => p.chapterId === ukraineChapter.id)
         .map((p) => p.id),
       [ownPage.id],
@@ -663,7 +666,7 @@ describe("album chapters by area (#3262)", () => {
     assert.ok(!(await sheets()).some((s) => s.chapter === "Sarny"));
     assert.equal((await titlePageTexts((await chapterNamed("Sarny")).id)).length, 0);
     const alsaceChapter = await chapterNamed("Alsace");
-    await assert.rejects(() => splitAlbumChapter(userId, albumId, alsaceChapter.id), AlbumChapterError);
+    await assert.rejects(() => splitAlbumChapter(userId, collectionId, albumId, alsaceChapter.id), AlbumChapterError);
   });
 
   it("refuses to delete an area a chapter is of, and lets it go once the chapter is removed", async () => {
@@ -671,7 +674,7 @@ describe("album chapters by area (#3262)", () => {
       () => deleteCollectionArea(userId, collectionId, sarny),
       /chapter of the album "Okupacja niemiecka"/
     );
-    await removeAlbumChapter(userId, albumId, (await chapterNamed("Sarny")).id);
+    await removeAlbumChapter(userId, collectionId, albumId, (await chapterNamed("Sarny")).id);
     await deleteCollectionArea(userId, collectionId, sarny);
     assert.equal(await prisma.collectionArea.count({ where: { id: sarny } }), 0);
   });
@@ -680,7 +683,7 @@ describe("album chapters by area (#3262)", () => {
 
   it("gathers a new checklist to the end of its chapter, not of the album", async () => {
     await series("Alsace 1942", alsace, 1942, ["4"]);
-    assert.equal(await gatherAlbumEntries(userId, albumId), 1);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, albumId), 1);
     assert.deepEqual(await printOrder(), [
       "Luxembourg 1940",
       "Luxembourg 1941",
@@ -698,10 +701,10 @@ describe("album chapters by area (#3262)", () => {
   });
 
   it("prints an entry no chapter holds after the last chapter, and can give it a chapter", async () => {
-    await addAlbumEntry(userId, albumId, checklists["Germany 1940"]);
+    await addAlbumEntry(userId, collectionId, albumId, checklists["Germany 1940"]);
     let view = await chapters();
     assert.equal(view.outside, 1);
-    const germanyEntry = (await getAlbumEntries(userId, albumId)).find(
+    const germanyEntry = (await getAlbumEntries(userId, collectionId, albumId)).find(
       (e) => e.checklistName === "Germany 1940"
     );
     assert.ok(germanyEntry);
@@ -711,7 +714,7 @@ describe("album chapters by area (#3262)", () => {
     // sheet of one area's stamps is (the album's own where they state none).
     assert.deepEqual(all[all.length - 1], { chapter: "", sheet: "DR-X 750", year: "1940" });
 
-    assert.equal(await addChaptersForOutsideEntries(userId, albumId), 1);
+    assert.equal(await addChaptersForOutsideEntries(userId, collectionId, albumId), 1);
     view = await chapters();
     assert.equal(view.outside, 0);
     assert.deepEqual(
@@ -722,13 +725,13 @@ describe("album chapters by area (#3262)", () => {
       { chapter: "Germany", sheet: "title page", year: "" },
       { chapter: "Germany", sheet: "DR-X 750", year: "1940" },
     ]);
-    assert.equal(await addChaptersForOutsideEntries(userId, albumId), 0);
+    assert.equal(await addChaptersForOutsideEntries(userId, collectionId, albumId), 0);
   });
 
   // ── Printed cards ────────────────────────────────────────────────────────────
 
   it("leaves a printed card as it was stored when the chapters change", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     const overview = albumPlanOverview(plan);
     const luxembourg = await chapterNamed("Luxembourg");
@@ -736,7 +739,7 @@ describe("album chapters by area (#3262)", () => {
       .map((page, i) => (page.section === luxembourg.id ? i + 1 : null))
       .filter((n): n is number => n !== null);
     assert.equal(positions.length, 3, "the title page and two sheets");
-    await markAlbumPagesPrinted(userId, albumId, positions, overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, positions, overview.fingerprint);
 
     const cards = await prisma.albumPrintedPage.findMany({
       where: { albumId },
@@ -748,6 +751,7 @@ describe("album chapters by area (#3262)", () => {
       ["", "DE-LU 1-2", "DE-LU 17"]
     );
     const snapshots = await getAlbumPageSnapshots(
+      collectionId,
       albumId,
       cards.map((c) => c.id)
     );
@@ -756,36 +760,37 @@ describe("album chapters by area (#3262)", () => {
     }
     const stored = JSON.stringify([...snapshots.entries()].sort());
     const matching = async () =>
-      (await getAlbumPrintedReport(userId, albumId)).sheets.map((s) => s.divergences.length);
+      (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.map((s) => s.divergences.length);
     assert.deepEqual(await matching(), [0, 0, 0]);
 
     // The title page is on a card: the chapter keeps it, and cannot be removed from under it.
     assert.equal((await chapterNamed("Luxembourg")).titlePageOnCard, true);
     await assert.rejects(
-      () => setAlbumChapterTitlePage(userId, albumId, luxembourg.id, false),
+      () => setAlbumChapterTitlePage(userId, collectionId, albumId, luxembourg.id, false),
       /printed card/
     );
-    await assert.rejects(() => removeAlbumChapter(userId, albumId, luxembourg.id), /printed card/);
+    await assert.rejects(() => removeAlbumChapter(userId, collectionId, albumId, luxembourg.id), /printed card/);
 
     // Reordered to the end and merged with another chapter, the cards are the cards they were.
     const view = await chapters();
-    await reorderAlbumChapters(userId, albumId, [
+    await reorderAlbumChapters(userId, collectionId, albumId, [
       ...view.chapters.filter((c) => c.id !== luxembourg.id).map((c) => c.id),
       luxembourg.id,
     ]);
     const ostlandChapter = await chapterNamed("Ostland");
-    await mergeAlbumChapters(userId, albumId, [ostlandChapter.id, luxembourg.id]);
+    await mergeAlbumChapters(userId, collectionId, albumId, [ostlandChapter.id, luxembourg.id]);
 
     const after = await getAlbumPageSnapshots(
+      collectionId,
       albumId,
       cards.map((c) => c.id)
     );
     assert.equal(JSON.stringify([...after.entries()].sort()), stored);
     const merged = await chapterNamed("Ostland + Luxembourg");
-    const pages = (await getAlbumFreePages(userId, albumId)).filter((p) => p.chapterId === merged.id);
+    const pages = (await getAlbumFreePages(userId, collectionId, albumId)).filter((p) => p.chapterId === merged.id);
     assert.equal(pages.length, 2, "the printed title page stays, beside the one made for the merged chapter");
     // All three cards are still in the plan, in the merged chapter.
-    const printedSheets = albumPlanOverview((await planAlbum(userId, albumId))!).pages.filter(
+    const printedSheets = albumPlanOverview((await planAlbum(userId, collectionId, albumId))!).pages.filter(
       (page) => page.printedPageId !== null
     );
     assert.equal(printedSheets.length, 3);
@@ -803,18 +808,18 @@ describe("album chapters by area (#3262)", () => {
       templateId
     );
     for (const chapter of (await chapters(scratchId)).chapters) {
-      await removeAlbumChapter(userId, scratchId, chapter.id);
+      await removeAlbumChapter(userId, collectionId, scratchId, chapter.id);
     }
     const view = await chapters(scratchId);
     assert.equal(view.explicit, false);
     assert.equal(view.chapters.length, 1);
-    assert.equal((await getAlbumFreePages(userId, scratchId)).length, 0, "its title pages went with them");
-    const plan = await planAlbum(userId, scratchId);
+    assert.equal((await getAlbumFreePages(userId, collectionId, scratchId)).length, 0, "its title pages went with them");
+    const plan = await planAlbum(userId, collectionId, scratchId);
     assert.ok(plan);
     assert.ok(plan.pages.every((page) => page.layout.section === undefined));
 
     // And split from there, it has chapters again — one per area under its own.
-    await splitAlbumChapter(userId, scratchId, ALBUM_OWN_CHAPTER);
+    await splitAlbumChapter(userId, collectionId, scratchId, ALBUM_OWN_CHAPTER);
     assert.deepEqual(
       (await chapters(scratchId)).chapters.map((c) => c.name),
       ["Luxembourg", "Alsace", "Lorraine", "Ostland", "Ukraine"]

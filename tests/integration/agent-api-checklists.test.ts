@@ -483,7 +483,7 @@ describe("checklists through the agent API (#1512)", () => {
   describe("deleting", () => {
     it("refuses a checklist an album prints, naming the album, and deletes nothing", async () => {
       const albumId = await createAlbum(userId, collectionId, { name: "Binder", collectionAreaId: polandId, language: "en" }, null);
-      await addAlbumEntry(userId, albumId, imperforateId);
+      await addAlbumEntry(userId, collectionId, albumId, imperforateId);
       const listed = await ok<ListResponse<AgentChecklist>>(token, "GET", "/checklists?name=Imperforate");
       assert.deepEqual(listed.items[0].albums, ["Binder"]);
       const err = await refused(token, "DELETE", `/checklists/${imperforateId}`);

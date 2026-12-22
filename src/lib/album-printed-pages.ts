@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { parseAlbumSnapshot, type AlbumPageSnapshot } from "./album-snapshot";
 
 // Printed album sheets (#778) — the **read** half.
@@ -81,8 +81,11 @@ export interface AlbumPrintedIndex {
  * say a superseded card is still in the binder. It is not excluded from `pages`, which is what makes
  * that possible.
  */
-export async function getAlbumPrintedIndex(albumId: string): Promise<AlbumPrintedIndex> {
-  const rows = await prisma.albumPrintedPage.findMany({
+export async function getAlbumPrintedIndex(
+  collectionId: string,
+  albumId: string
+): Promise<AlbumPrintedIndex> {
+  const rows = await collectionDb(collectionId).albumPrintedPage.findMany({
     where: { albumId },
     orderBy: [{ printedAt: "asc" }, { id: "asc" }],
     select: { id: true, range: true, printedAt: true, reprintingAt: true, chapterHeadingKey: true },
@@ -90,16 +93,16 @@ export async function getAlbumPrintedIndex(albumId: string): Promise<AlbumPrinte
   const pages = new Map(rows.map((r) => [r.id, r]));
 
   const [stamps, notes, freePages] = await Promise.all([
-    prisma.albumPrintedPageStamp.findMany({
+    collectionDb(collectionId).albumPrintedPageStamp.findMany({
       where: { printedPage: { albumId, reprintingAt: null } },
       orderBy: [{ part: "asc" }, { sortOrder: "asc" }],
       select: { albumPrintedPageId: true, stampId: true, albumEntryId: true, part: true },
     }),
-    prisma.albumTextBlock.findMany({
+    collectionDb(collectionId).albumTextBlock.findMany({
       where: { albumId, printedPage: { reprintingAt: null } },
       select: { id: true, printedPageId: true },
     }),
-    prisma.albumFreePage.findMany({
+    collectionDb(collectionId).albumFreePage.findMany({
       where: { albumId, printedPage: { reprintingAt: null } },
       select: { id: true, printedPageId: true },
     }),
@@ -177,13 +180,14 @@ export async function getAlbumPrintedIndex(albumId: string): Promise<AlbumPrinte
  * binder — the same shape every other read in this codebase takes with an id it did not resolve.
  */
 export async function getAlbumPageSnapshots(
+  collectionId: string,
   albumId: string,
   ids: readonly string[]
 ): Promise<Map<string, AlbumPageSnapshot>> {
   const out = new Map<string, AlbumPageSnapshot>();
   const wanted = [...new Set(ids)];
   if (wanted.length === 0) return out;
-  const rows = await prisma.albumPrintedPage.findMany({
+  const rows = await collectionDb(collectionId).albumPrintedPage.findMany({
     where: { albumId, id: { in: wanted } },
     select: { id: true, snapshot: true },
   });

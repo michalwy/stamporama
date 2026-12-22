@@ -176,7 +176,7 @@ describe("album PDF (#768)", () => {
       { name: "Polska", collectionAreaId: areaId, language: "pl" },
       template.id
     );
-    await gatherAlbumEntries(userId, albumId);
+    await gatherAlbumEntries(userId, collectionId, albumId);
   });
 
   after(async () => {
@@ -193,7 +193,7 @@ describe("album PDF (#768)", () => {
   });
 
   it("renders every live sheet of the album at true A4", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     const file = await renderAlbumPdf(plan!);
 
@@ -225,7 +225,7 @@ describe("album PDF (#768)", () => {
   });
 
   it("draws a mount at the millimetres the plan gave it", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const page = plan!.pages.find((p) => p.layout.kind === "live" && p.layout.boxes.length > 0)!;
     assert.ok(page.layout.kind === "live");
     const box = page.layout.boxes[0];
@@ -239,7 +239,7 @@ describe("album PDF (#768)", () => {
   });
 
   it("fits a photo inside its mount without cropping it", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const file = await renderAlbumPdf(plan!);
     // A 2:1 image in a 30 × 41 mm mount can only be 30 mm wide and 15 mm high. What is checked here
     // is that the document carries the image at all and that nothing was resampled to the mount:
@@ -257,7 +257,7 @@ describe("album PDF (#768)", () => {
   });
 
   it("embeds the faces it draws in rather than naming them", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const doc = await loadBack((await renderAlbumPdf(plan!)).bytes);
 
     const baseFonts: string[] = [];
@@ -283,7 +283,7 @@ describe("album PDF (#768)", () => {
   });
 
   it("renders one sheet on its own, and names the file after it", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan!.pages.length >= 2, "the fixture has more than one sheet to choose from");
     const file = await renderAlbumPdf(plan!, "2");
     assert.equal(file.pageCount, 1);
@@ -295,7 +295,7 @@ describe("album PDF (#768)", () => {
    *  the album numbers it instead so a checklist running to four cards can be put in order on a
    *  desk. What the plan owes the renderer is the ordinal, and this is where the two meet. */
   it("numbers the sheets of a checklist too tall for one", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const parts = plan!.pages
       .filter((p) => p.layout.kind === "live")
       .flatMap((p) => (p.layout.kind === "live" ? p.layout.blocks : []))
@@ -318,7 +318,7 @@ describe("album PDF (#768)", () => {
   });
 
   it("refuses a sheet the album does not have rather than printing nothing", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     await assert.rejects(() => renderAlbumPdf(plan!, "99"), AlbumPdfError);
   });
 });

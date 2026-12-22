@@ -222,7 +222,7 @@ describe("checklists spanning issues (#1416)", () => {
       { name: "Binder", collectionAreaId: plAreaId, language: "en" },
       null
     );
-    await addAlbumEntry(userId, albumId, spanningId);
+    await addAlbumEntry(userId, collectionId, albumId, spanningId);
     assert.deepEqual(await getChecklistUsage(userId, collectionId, spanningId), {
       albums: [{ id: albumId, name: "Binder" }],
     });

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { readGoalAlbumRows, type GoalAlbumRow } from "./album-goal";
 import { albumPlanOverview, planAlbum } from "./album-plan";
 import { goalFilterPositions } from "./collecting-goal-reads";
@@ -17,15 +17,14 @@ import { goalFilterPositions } from "./collecting-goal-reads";
 // derivation and exists nowhere else (ADR-0045 §3) — so they are planned per album, and asked for
 // apart so the card does not wait on them.
 
-/** The goal's collection, authorized for its owner. */
-async function resolveOwnedGoal(ownerId: string, goalId: string): Promise<string> {
-  const goal = await prisma.collectingGoal.findUnique({
-    where: { id: goalId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
+/** The goal, of this collection, with the collection the caller's own. */
+async function assertGoalOwner(ownerId: string, collectionId: string, goalId: string): Promise<void> {
+  const goal = await collectionDb(collectionId).collectingGoal.findUnique({
+    where: { id: goalId, collectionId },
+    select: { collection: { select: { ownerId: true } } },
   });
   if (!goal) throw new Error("Collecting goal not found.");
   if (goal.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
-  return goal.collectionId;
 }
 
 /** What the goal page's Albums card shows before any sheet is planned. */
@@ -41,8 +40,12 @@ export interface GoalAlbums {
 
 /** The albums made from a goal and the goal's stamps in none of them. A paused goal answers like
  *  any other: pausing changes nothing about an album. */
-export async function getGoalAlbums(ownerId: string, goalId: string): Promise<GoalAlbums> {
-  const collectionId = await resolveOwnedGoal(ownerId, goalId);
+export async function getGoalAlbums(
+  ownerId: string,
+  collectionId: string,
+  goalId: string
+): Promise<GoalAlbums> {
+  await assertGoalOwner(ownerId, collectionId, goalId);
   const albums = (await readGoalAlbumRows(collectionId, goalId)) ?? [];
   if (albums.length === 0) return { albums, stampsInNoAlbum: 0 };
   const positions = await goalFilterPositions(collectionId, { goalId, status: "any", noAlbum: true });
@@ -63,15 +66,16 @@ export interface GoalAlbumSheets {
  */
 export async function getGoalAlbumSheets(
   ownerId: string,
+  collectionId: string,
   goalId: string
 ): Promise<Record<string, GoalAlbumSheets>> {
-  const collectionId = await resolveOwnedGoal(ownerId, goalId);
-  const albums = await prisma.album.findMany({
+  await assertGoalOwner(ownerId, collectionId, goalId);
+  const albums = await collectionDb(collectionId).album.findMany({
     where: { collectionId, goalId },
     select: { id: true },
   });
   const planned = await Promise.all(
-    albums.map(async ({ id }) => [id, await getAlbumSheetCounts(ownerId, id)] as const)
+    albums.map(async ({ id }) => [id, await getAlbumSheetCounts(ownerId, collectionId, id)] as const)
   );
   return Object.fromEntries(planned);
 }
@@ -81,8 +85,12 @@ export async function getGoalAlbumSheets(
  * it. The one count behind the goal page's card and the assistant's `list_albums` (#3264), so
  * neither can disagree with the album.
  */
-export async function getAlbumSheetCounts(ownerId: string, albumId: string): Promise<GoalAlbumSheets> {
-  const plan = await planAlbum(ownerId, albumId);
+export async function getAlbumSheetCounts(
+  ownerId: string,
+  collectionId: string,
+  albumId: string
+): Promise<GoalAlbumSheets> {
+  const plan = await planAlbum(ownerId, collectionId, albumId);
   const pages = plan ? albumPlanOverview(plan).pages : [];
   return { sheets: pages.length, printed: pages.filter((page) => page.printedPageId !== null).length };
 }

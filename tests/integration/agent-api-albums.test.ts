@@ -95,10 +95,10 @@ describe("the album reads of the agent API (#3264)", () => {
   /** What the album's own screen reads: the Entries tab, the plan and the Chapters… dialog. */
   const screenOf = async (albumId: string, includeSpecialised = false) => {
     const [gathering, plan, chapters, entries] = await Promise.all([
-      getAlbumGathering(userId, albumId, includeSpecialised),
-      planAlbum(userId, albumId),
-      getAlbumChapters(userId, albumId),
-      getAlbumEntries(userId, albumId),
+      getAlbumGathering(userId, context.collectionId, albumId, includeSpecialised),
+      planAlbum(userId, context.collectionId, albumId),
+      getAlbumChapters(userId, context.collectionId, albumId),
+      getAlbumEntries(userId, context.collectionId, albumId),
     ]);
     assert.ok(gathering && plan && chapters);
     const overview = albumPlanOverview(plan);
@@ -251,7 +251,7 @@ describe("the album reads of the agent API (#3264)", () => {
 
     // A merged chapter names every area it holds.
     const chapterIds = screen.chapters.chapters.map((chapter) => chapter.id);
-    await mergeAlbumChapters(userId, occupied, chapterIds);
+    await mergeAlbumChapters(userId, context.collectionId, occupied, chapterIds);
     const merged = await rowOf(occupied);
     assert.deepEqual(merged.chapters.map((chapter) => [chapter.areas, chapter.entries, chapter.years]), [
       [["Alsace", "Lorraine"], 3, "1940–1941"],
@@ -276,11 +276,11 @@ describe("the album reads of the agent API (#3264)", () => {
     assert.equal((await rowOf(volume2)).waitingToGather, 0);
 
     // Volume 2's years move off its one entry: it is kept, outside the goal for this album.
-    await updateAlbum(userId, volume2, { name: "Polska 1935–1939", language: "pl", yearFrom: 1937, yearTo: 1939 });
+    await updateAlbum(userId, context.collectionId, volume2, { name: "Polska 1935–1939", language: "pl", yearFrom: 1937, yearTo: 1939 });
     const moved = await rowOf(volume2);
     assert.deepEqual([moved.yearFrom, moved.yearTo, moved.entries, moved.outsideGoal], [1937, 1939, 1, 1]);
     assert.equal(moved.outsideGoal, (await screenOf(volume2)).gathering.outsideEntryIds.length);
-    await updateAlbum(userId, volume2, { name: "Polska 1935–1939", language: "pl", yearFrom: 1935, yearTo: 1939 });
+    await updateAlbum(userId, context.collectionId, volume2, { name: "Polska 1935–1939", language: "pl", yearFrom: 1935, yearTo: 1939 });
   });
 
   it("reads include_specialised for an album with no goal only", async () => {
@@ -300,7 +300,7 @@ describe("the album reads of the agent API (#3264)", () => {
     }
 
     const before = await screenOf(byArea);
-    await markAlbumPagesPrinted(userId, byArea, [1], before.overview.fingerprint);
+    await markAlbumPagesPrinted(userId, context.collectionId, byArea, [1], before.overview.fingerprint);
     const [row, screen] = [await rowOf(byArea), await screenOf(byArea)];
     assert.equal(row.printedSheets, 1);
     assert.deepEqual([row.liveSheets, row.printedSheets], [screen.live, screen.printed]);

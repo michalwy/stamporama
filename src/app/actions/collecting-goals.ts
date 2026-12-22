@@ -313,10 +313,13 @@ export async function getGoalLineBoardAction(
 
 /** The albums made from a goal, with what each is waiting for, and the goal's stamps in none of
  *  them (#3263) — the goal page's Albums card. Null when the goal is gone. */
-export async function getGoalAlbumsAction(goalId: string): Promise<GoalAlbums | null> {
+export async function getGoalAlbumsAction(
+  collectionId: string,
+  goalId: string
+): Promise<GoalAlbums | null> {
   const session = await getSession();
   try {
-    return await getGoalAlbums(session.user.id, goalId);
+    return await getGoalAlbums(session.user.id, collectionId, goalId);
   } catch {
     return null;
   }
@@ -325,11 +328,12 @@ export async function getGoalAlbumsAction(goalId: string): Promise<GoalAlbums | 
 /** The sheets of each of those albums (#3263), by album id — every album's own plan, so asked for
  *  apart from the card's counts. */
 export async function getGoalAlbumSheetsAction(
+  collectionId: string,
   goalId: string
 ): Promise<Record<string, GoalAlbumSheets> | null> {
   const session = await getSession();
   try {
-    return await getGoalAlbumSheets(session.user.id, goalId);
+    return await getGoalAlbumSheets(session.user.id, collectionId, goalId);
   } catch {
     return null;
   }

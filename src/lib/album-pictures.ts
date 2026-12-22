@@ -1,7 +1,7 @@
 import "server-only";
 import sharp, { type Metadata } from "sharp";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { albumPictureKey, getActiveStorage, getStorage } from "./storage";
 import { assertCollectionOwner } from "./platform-category";
 import {
@@ -129,7 +129,7 @@ export async function getAlbumPictures(
   collectionId: string
 ): Promise<AlbumPictureData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.albumPicture.findMany({
+  const rows = await collectionDb(collectionId).albumPicture.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: PICTURE_SELECT,
@@ -144,7 +144,7 @@ export async function resolveAlbumPictures(
 ): Promise<Map<string, AlbumPictureRef>> {
   const wanted = [...new Set(ids)];
   if (wanted.length === 0) return new Map();
-  const rows = await prisma.albumPicture.findMany({
+  const rows = await collectionDb(collectionId).albumPicture.findMany({
     where: { collectionId, id: { in: wanted } },
     select: PICTURE_SELECT,
   });
@@ -158,7 +158,7 @@ export async function getAlbumPictureForServing(
   collectionId: string,
   pictureId: string
 ): Promise<AlbumPictureRef | null> {
-  const row = await prisma.albumPicture.findFirst({
+  const row = await collectionDb(collectionId).albumPicture.findFirst({
     where: { id: pictureId, collectionId, collection: { ownerId } },
     select: PICTURE_SELECT,
   });
@@ -272,7 +272,10 @@ export async function uploadAlbumPicture(
     if (!widthPx || !heightPx) throw new AlbumPictureError("This picture states no size.");
   }
 
-  const taken = await prisma.albumPicture.findMany({ where: { collectionId }, select: { name: true } });
+  const taken = await collectionDb(collectionId).albumPicture.findMany({
+    where: { collectionId },
+    select: { name: true },
+  });
   const name = albumOrnamentName(
     fileName.replace(/\.(png|jpe?g)$/i, ""),
     new Set(taken.map((t) => t.name))
@@ -282,7 +285,7 @@ export async function uploadAlbumPicture(
   const extension = format === "svg" ? "svg" : format === "png" ? "png" : "jpg";
   // The id is made first so the files' keys can carry it; the row names them only once the bytes are
   // in, so a row never names a file that is not there.
-  const created = await prisma.$transaction(async (tx) => {
+  const created = await collectionDb(collectionId).$transaction(async (tx) => {
     const row = await tx.albumPicture.create({
       data: {
         collectionId,
@@ -306,7 +309,7 @@ export async function uploadAlbumPicture(
       await storage.put(rasterKey, raster.png, "image/png", "work");
     }
     return tx.albumPicture.update({
-      where: { id: row.id },
+      where: { id: row.id, collectionId },
       data: { storageKey: key, rasterKey },
       select: PICTURE_SELECT,
     });
@@ -315,13 +318,13 @@ export async function uploadAlbumPicture(
 }
 
 /** Where a picture is used, by name, for a refusal the collector can act on. */
-async function pictureUsers(pictureId: string): Promise<string[]> {
+async function pictureUsers(collectionId: string, pictureId: string): Promise<string[]> {
   const [pages, printed] = await Promise.all([
-    prisma.albumFreePageElement.findMany({
+    collectionDb(collectionId).albumFreePageElement.findMany({
       where: { pictureId },
       select: { freePage: { select: { album: { select: { name: true } } } } },
     }),
-    prisma.albumPrintedPagePicture.findMany({
+    collectionDb(collectionId).albumPrintedPagePicture.findMany({
       where: { pictureId },
       select: { printedPage: { select: { album: { select: { name: true } } } } },
     }),
@@ -335,14 +338,18 @@ async function pictureUsers(pictureId: string): Promise<string[]> {
 }
 
 /** Delete a picture and its files. Refused, naming the albums, while a page or a card prints it. */
-export async function deleteAlbumPicture(ownerId: string, pictureId: string): Promise<void> {
-  const row = await prisma.albumPicture.findUnique({
-    where: { id: pictureId },
-    select: { collectionId: true, storageKey: true, storageBackend: true, rasterKey: true },
+export async function deleteAlbumPicture(
+  ownerId: string,
+  collectionId: string,
+  pictureId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const row = await collectionDb(collectionId).albumPicture.findUnique({
+    where: { id: pictureId, collectionId },
+    select: { storageKey: true, storageBackend: true, rasterKey: true },
   });
   if (!row) throw new AlbumPictureError("That picture no longer exists.");
-  await assertCollectionOwner(ownerId, row.collectionId);
-  const users = await pictureUsers(pictureId);
+  const users = await pictureUsers(collectionId, pictureId);
   if (users.length > 0) {
     const named =
       users.length <= 3 ? users.join(", ") : `${users.slice(0, 3).join(", ")} and ${users.length - 3} more`;
@@ -350,7 +357,7 @@ export async function deleteAlbumPicture(ownerId: string, pictureId: string): Pr
       `This picture is on ${named}. Take it off the page first — a card in a binder keeps it for as long as the album knows about the card.`
     );
   }
-  await prisma.albumPicture.delete({ where: { id: pictureId } });
+  await collectionDb(collectionId).albumPicture.delete({ where: { id: pictureId, collectionId } });
   // The collector asked for these files to go, so they go; a failure leaves an orphan, never a row
   // pointing at nothing.
   for (const key of [row.storageKey, row.rasterKey]) {

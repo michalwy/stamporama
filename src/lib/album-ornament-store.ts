@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getActiveStorage, getStorage, ornamentKey } from "./storage";
 import { assertCollectionOwner } from "./platform-category";
 import {
@@ -43,7 +43,7 @@ export async function getAlbumOrnaments(
   collectionId: string
 ): Promise<AlbumOrnamentData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.albumOrnament.findMany({
+  const rows = await collectionDb(collectionId).albumOrnament.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: { id: true, name: true, drawing: true },
@@ -73,7 +73,7 @@ export async function uploadAlbumOrnament(
     throw err;
   }
 
-  const taken = await prisma.albumOrnament.findMany({
+  const taken = await collectionDb(collectionId).albumOrnament.findMany({
     where: { collectionId },
     select: { name: true },
   });
@@ -82,7 +82,7 @@ export async function uploadAlbumOrnament(
   // The id is made first so the file's key can carry it; the row is written only once the bytes are
   // in, so a row never names a file that is not there.
   const storage = getActiveStorage();
-  const row = await prisma.$transaction(async (tx) => {
+  const row = await collectionDb(collectionId).$transaction(async (tx) => {
     const created = await tx.albumOrnament.create({
       data: {
         collectionId,
@@ -96,7 +96,7 @@ export async function uploadAlbumOrnament(
     });
     const key = ornamentKey(collectionId, created.id);
     await storage.put(key, bytes, "image/svg+xml", "work");
-    await tx.albumOrnament.update({ where: { id: created.id }, data: { storageKey: key } });
+    await tx.albumOrnament.update({ where: { id: created.id, collectionId }, data: { storageKey: key } });
     return created;
   });
   return { id: row.id, name, drawing };
@@ -105,12 +105,12 @@ export async function uploadAlbumOrnament(
 /** Where a template or an album names the ornament, by name, for a refusal the collector can act on. */
 async function ornamentUsers(collectionId: string, ornamentId: string): Promise<string[]> {
   const [templates, albums] = await Promise.all([
-    prisma.albumTemplate.findMany({
+    collectionDb(collectionId).albumTemplate.findMany({
       where: { collectionId, frameOrnament: ornamentId },
       select: { name: true },
       orderBy: { name: "asc" },
     }),
-    prisma.album.findMany({
+    collectionDb(collectionId).album.findMany({
       where: { collectionId, frameOrnament: ornamentId },
       select: { name: true },
       orderBy: { name: "asc" },
@@ -124,21 +124,27 @@ async function ornamentUsers(collectionId: string, ornamentId: string): Promise<
 
 /** Delete an uploaded ornament and its file. Refused, naming them, while a template or an album
  *  uses it. */
-export async function deleteAlbumOrnament(ownerId: string, ornamentId: string): Promise<void> {
-  const row = await prisma.albumOrnament.findUnique({
-    where: { id: ornamentId },
-    select: { collectionId: true, storageKey: true, storageBackend: true },
+export async function deleteAlbumOrnament(
+  ownerId: string,
+  collectionId: string,
+  ornamentId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const row = await collectionDb(collectionId).albumOrnament.findUnique({
+    where: { id: ornamentId, collectionId },
+    select: { storageKey: true, storageBackend: true },
   });
   if (!row) throw new AlbumOrnamentError("That ornament no longer exists.");
-  await assertCollectionOwner(ownerId, row.collectionId);
-  const users = await ornamentUsers(row.collectionId, ornamentId);
+  const users = await ornamentUsers(collectionId, ornamentId);
   if (users.length > 0) {
     const named = users.length <= 3 ? users.join(", ") : `${users.slice(0, 3).join(", ")} and ${users.length - 3} more`;
     throw new AlbumOrnamentError(
       `This ornament is used by ${named}. Choose another frame there first — printed cards keep theirs either way.`
     );
   }
-  await prisma.albumOrnament.delete({ where: { id: ornamentId } });
+  await collectionDb(collectionId).albumOrnament.delete({
+    where: { id: ornamentId, collectionId },
+  });
   // The collector asked for this file to go, so it goes; a failure leaves an orphan, never a row
   // pointing at nothing.
   try {
@@ -162,7 +168,7 @@ export async function resolveAlbumFrameOrnament(
   const builtin = albumBuiltinOrnament(key);
   if (builtin) return builtin;
   if (!isAlbumUploadedOrnamentId(key)) return null;
-  const row = await prisma.albumOrnament.findFirst({
+  const row = await collectionDb(collectionId).albumOrnament.findFirst({
     where: { id: key, collectionId },
     select: { drawing: true },
   });
@@ -173,6 +179,8 @@ export async function resolveAlbumFrameOrnament(
  *  checked the value's shape; this is the half only the database can answer. */
 export async function assertAlbumFrameOrnament(collectionId: string, key: string): Promise<void> {
   if (!isAlbumUploadedOrnamentId(key)) return;
-  const found = await prisma.albumOrnament.count({ where: { id: key, collectionId } });
+  const found = await collectionDb(collectionId).albumOrnament.count({
+    where: { id: key, collectionId },
+  });
   if (found === 0) throw new AlbumOrnamentError("That corner ornament is no longer in the collection.");
 }

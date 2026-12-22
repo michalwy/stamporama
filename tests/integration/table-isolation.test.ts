@@ -125,9 +125,10 @@ describe("every policy works for a role it binds", () => {
   // set is the set's, a variant chosen for a listing and a picture on an offer are the offer's; a copy sold
   // is the sale line's, and a supply that goes with a parcel the sale's or the carrier's service's; the
   // condition a section begins with, a stamp wanted and a copy kept out of a trade are the trade's; a stamp
-  // in a lot is the lot's, and a condition it may be in the line's. That the other end is the same
-  // collection's is checked where the link is written, not here. What a link has to say besides its two
-  // ends comes last.
+  // in a lot is the lot's, and a condition it may be in the line's; a checklist in an album is the
+  // album's, an area of a chapter the chapter's, what is said of a stamp's box the entry's, a picture on a
+  // page the page's and what is on a printed card the card's. That the other end is the same collection's
+  // is checked where the link is written, not here. What a link has to say besides its two ends comes last.
   const links: readonly (readonly [string, string, string, string, string, Readonly<Record<string, string>>?])[] = [
     ["issue_tag", "tagId", "tag", "issueId", "issue"],
     ["stamp_tag", "tagId", "tag", "stampId", "stamp"],
@@ -167,6 +168,14 @@ describe("every policy works for a role it binds", () => {
     ["trade_copy_block", "tradeId", "trade", "itemId", "item", { id: "gen_random_uuid()" }],
     ["auction_lot_line", "auctionLotId", "auction_lot", "stampId", "stamp", { id: "gen_random_uuid()" }],
     ["auction_lot_line_condition", "auctionLotLineId", "auction_lot_line", "conditionId", "stamp_condition"],
+    ["album_entry", "albumId", "album", "checklistId", "checklist", { id: "gen_random_uuid()", sortOrder: "7" }],
+    ["album_entry_stamp_order", "albumEntryId", "album_entry", "stampId", "stamp", { sortOrder: "7" }],
+    ["album_box_adjustment", "albumEntryId", "album_entry", "stampId", "stamp"],
+    ["album_row_break", "albumEntryId", "album_entry", "stampId", "stamp"],
+    ["album_chapter_area", "chapterId", "album_chapter", "collectionAreaId", "collection_area"],
+    ["album_free_page_element", "freePageId", "album_free_page", "pictureId", "album_picture", { id: "gen_random_uuid()", kind: "'picture'", xMm: "7", yMm: "7", widthMm: "7" }],
+    ["album_printed_page_stamp", "albumPrintedPageId", "album_printed_page", "stampId", "stamp", { albumEntryId: "(select min(id) from album_entry)", sortOrder: "7" }],
+    ["album_printed_page_picture", "albumPrintedPageId", "album_printed_page", "pictureId", "album_picture"],
   ];
   for (const [table, parent, parentTable, end, endTable, more = {}] of links) {
     it(`holds for a link across two collections in ${table}`, async () => {

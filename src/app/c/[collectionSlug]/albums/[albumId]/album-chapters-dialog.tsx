@@ -82,11 +82,13 @@ function chapterFacts(chapter: AlbumChapterView): string {
 }
 
 export function AlbumChaptersDialog({
+  collectionId,
   albumId,
   albumName,
   chapters,
   onClose,
 }: {
+  collectionId: string;
   albumId: string;
   albumName: string;
   chapters: AlbumChaptersView;
@@ -129,6 +131,7 @@ export function AlbumChaptersDialog({
     setItems(next);
     run(() =>
       reorderAlbumChaptersAction(
+        collectionId,
         albumId,
         next.map((c) => c.id)
       )
@@ -178,7 +181,7 @@ export function AlbumChaptersDialog({
             : chapter.areaIds.length > 1
               ? "One chapter per area again, each with its own title page and prefix"
               : "Each area under it becomes a chapter with its own title page and prefix",
-        onSelect: () => run(() => splitAlbumChapterAction(albumId, chapter.id)),
+        onSelect: () => run(() => splitAlbumChapterAction(collectionId, albumId, chapter.id)),
       },
       {
         key: "remove",
@@ -192,7 +195,7 @@ export function AlbumChaptersDialog({
           : chapter.entries === 0
             ? "It holds no checklist"
             : `Its ${checklists(chapter.entries)} stay in the album, after the last chapter`,
-        onSelect: () => run(() => removeAlbumChapterAction(albumId, chapter.id)),
+        onSelect: () => run(() => removeAlbumChapterAction(collectionId, albumId, chapter.id)),
       },
     ];
   }
@@ -288,7 +291,7 @@ export function AlbumChaptersDialog({
                         disabled={isPending || (chapter.titlePage && chapter.titlePageOnCard)}
                         onChange={(e) => {
                           const on = e.target.checked;
-                          run(() => setAlbumChapterTitlePageAction(albumId, chapter.id, on));
+                          run(() => setAlbumChapterTitlePageAction(collectionId, albumId, chapter.id, on));
                         }}
                       />
                       Title page
@@ -299,7 +302,7 @@ export function AlbumChaptersDialog({
                     <button
                       type="button"
                       disabled={isPending}
-                      onClick={() => run(() => splitAlbumChapterAction(albumId, chapter.id))}
+                      onClick={() => run(() => splitAlbumChapterAction(collectionId, albumId, chapter.id))}
                       style={{ ...LINK_BTN, cursor: isPending ? "default" : "pointer" }}
                     >
                       Split into {chapter.splitInto} {chapter.splitInto === 1 ? "chapter" : "chapters"}
@@ -321,7 +324,7 @@ export function AlbumChaptersDialog({
             <button
               type="button"
               disabled={isPending}
-              onClick={() => run(() => addAlbumChaptersForOutsideAction(albumId))}
+              onClick={() => run(() => addAlbumChaptersForOutsideAction(collectionId, albumId))}
               style={{ ...LINK_BTN, cursor: isPending ? "default" : "pointer" }}
             >
               Make chapters for {chapters.outside === 1 ? "it" : "them"}
@@ -337,7 +340,7 @@ export function AlbumChaptersDialog({
               disabled={isPending || merging.length < 2}
               onClick={() =>
                 run(
-                  () => mergeAlbumChaptersAction(albumId, merging),
+                  () => mergeAlbumChaptersAction(collectionId, albumId, merging),
                   () => setPicked(new Set())
                 )
               }

@@ -55,13 +55,13 @@ describe("albums on collecting goals (#3261)", () => {
 
   /** The album's entries as checklist names, in the order the album reads in. */
   const entryNames = async (albumId: string) =>
-    (await getAlbumEntries(userId, albumId)).map((e) => e.checklistName);
+    (await getAlbumEntries(userId, collectionId, albumId)).map((e) => e.checklistName);
 
   /** The names of the entries marked *outside the goal*. */
   const outsideNames = async (albumId: string) => {
     const [gathering, entries] = await Promise.all([
-      getAlbumGathering(userId, albumId),
-      getAlbumEntries(userId, albumId),
+      getAlbumGathering(userId, collectionId, albumId),
+      getAlbumEntries(userId, collectionId, albumId),
     ]);
     assert.ok(gathering);
     const outside = new Set(gathering.outsideEntryIds);
@@ -244,7 +244,7 @@ describe("albums on collecting goals (#3261)", () => {
       { name: "Polska", collectionAreaId: poland, language: "en" },
       templateId
     );
-    const album = await getAlbum(userId, areaAlbumId);
+    const album = await getAlbum(userId, collectionId, areaAlbumId);
     assert.ok(album);
     assert.equal(album.goalId, null);
     assert.equal(album.yearFrom, null);
@@ -264,13 +264,13 @@ describe("albums on collecting goals (#3261)", () => {
       "GG 1941",
       "Due 1946",
     ]);
-    const gathering = await getAlbumGathering(userId, areaAlbumId);
+    const gathering = await getAlbumGathering(userId, collectionId, areaAlbumId);
     assert.ok(gathering);
     assert.equal(gathering.goal, null);
     assert.equal(gathering.waiting, 0);
     assert.deepEqual(gathering.outsideEntryIds, []);
     // The switch still decides what such an album is offered.
-    assert.equal((await getAlbumGathering(userId, areaAlbumId, true))?.waiting, 1);
+    assert.equal((await getAlbumGathering(userId, collectionId, areaAlbumId, true))?.waiting, 1);
   });
 
   it("refuses years the wrong way round and half a checklist choice in the database", async () => {
@@ -311,7 +311,7 @@ describe("albums on collecting goals (#3261)", () => {
       { name: "Poland to 1939", language: "en", goalId, collectionAreaId: germany },
       templateId
     );
-    const album = await getAlbum(userId, goalAlbumId);
+    const album = await getAlbum(userId, collectionId, goalAlbumId);
     assert.ok(album);
     assert.equal(album.goalId, goalId);
     // The deepest area holding both lines (Second Republic and Postage Due).
@@ -326,7 +326,7 @@ describe("albums on collecting goals (#3261)", () => {
       "Republic 1938",
       "Grosik",
     ]);
-    const gathering = await getAlbumGathering(userId, goalAlbumId);
+    const gathering = await getAlbumGathering(userId, collectionId, goalAlbumId);
     assert.ok(gathering);
     assert.equal(gathering.goal?.id, goalId);
     assert.equal(gathering.waiting, 0);
@@ -334,8 +334,8 @@ describe("albums on collecting goals (#3261)", () => {
   });
 
   it("does not read the per-browser switch for an album on a goal", async () => {
-    assert.equal((await getAlbumGathering(userId, goalAlbumId, true))?.waiting, 0);
-    assert.equal(await gatherAlbumEntries(userId, goalAlbumId, true), 0);
+    assert.equal((await getAlbumGathering(userId, collectionId, goalAlbumId, true))?.waiting, 0);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, goalAlbumId, true), 0);
   });
 
   it("narrows a volume to the album's own years", async () => {
@@ -350,14 +350,14 @@ describe("albums on collecting goals (#3261)", () => {
       { name: "Poland 1927–1939", language: "en", goalId, yearFrom: 1939, yearTo: 1927 },
       templateId
     );
-    const album = await getAlbum(userId, volumeId);
+    const album = await getAlbum(userId, collectionId, volumeId);
     assert.deepEqual([album?.yearFrom, album?.yearTo], [1927, 1939]);
     // *Grosik* names the goal's stamp of 1925 and a German one: no stamp of the goal in these years.
     assert.deepEqual(await entryNames(volumeId), ["Due 1930", "Republic 1938"]);
   });
 
   it("moves no entry when the album's years change, and marks what they leave out", async () => {
-    await updateAlbum(userId, volumeId, {
+    await updateAlbum(userId, collectionId, volumeId, {
       name: "Poland 1918–1926",
       language: "en",
       yearFrom: 1918,
@@ -365,25 +365,25 @@ describe("albums on collecting goals (#3261)", () => {
     });
     assert.deepEqual(await entryNames(volumeId), ["Due 1930", "Republic 1938"]);
     assert.deepEqual(await outsideNames(volumeId), ["Due 1930", "Republic 1938"]);
-    assert.equal((await getAlbumGathering(userId, volumeId))?.waiting, 2);
+    assert.equal((await getAlbumGathering(userId, collectionId, volumeId))?.waiting, 2);
 
     // Gathering is the collector's press, and only adds.
-    assert.equal(await gatherAlbumEntries(userId, volumeId), 2);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, volumeId), 2);
     assert.deepEqual(await entryNames(volumeId), ["Due 1930", "Republic 1938", "Republic 1925", "Grosik"]);
     assert.deepEqual(await outsideNames(volumeId), ["Due 1930", "Republic 1938"]);
   });
 
   it("stores no years on an album with no goal", async () => {
-    await updateAlbum(userId, areaAlbumId, { name: "Polska", language: "en", yearFrom: 1918, yearTo: 1939 });
-    const album = await getAlbum(userId, areaAlbumId);
+    await updateAlbum(userId, collectionId, areaAlbumId, { name: "Polska", language: "en", yearFrom: 1918, yearTo: 1939 });
+    const album = await getAlbum(userId, collectionId, areaAlbumId);
     assert.deepEqual([album?.yearFrom, album?.yearTo], [null, null]);
   });
 
   it("lets the album count checklist kinds of its own", async () => {
-    await setAlbumChecklistKinds(userId, goalAlbumId, ["standard", "specialised"]);
-    assert.deepEqual((await getAlbum(userId, goalAlbumId))?.checklistKinds, ["standard", "specialised"]);
-    assert.equal((await getAlbumGathering(userId, goalAlbumId))?.waiting, 1);
-    assert.equal(await gatherAlbumEntries(userId, goalAlbumId), 1);
+    await setAlbumChecklistKinds(userId, collectionId, goalAlbumId, ["standard", "specialised"]);
+    assert.deepEqual((await getAlbum(userId, collectionId, goalAlbumId))?.checklistKinds, ["standard", "specialised"]);
+    assert.equal((await getAlbumGathering(userId, collectionId, goalAlbumId))?.waiting, 1);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, goalAlbumId), 1);
     assert.deepEqual(await entryNames(goalAlbumId), [
       "Republic 1925",
       "Due 1930",
@@ -393,27 +393,27 @@ describe("albums on collecting goals (#3261)", () => {
     ]);
 
     // Back to the goal's kinds: the specialised entry stays, marked, and nothing is removed.
-    await setAlbumChecklistKinds(userId, goalAlbumId, null);
-    assert.equal((await getAlbum(userId, goalAlbumId))?.checklistKinds, null);
+    await setAlbumChecklistKinds(userId, collectionId, goalAlbumId, null);
+    assert.equal((await getAlbum(userId, collectionId, goalAlbumId))?.checklistKinds, null);
     assert.deepEqual(await outsideNames(goalAlbumId), ["Republic 1925 colours"]);
     assert.equal((await entryNames(goalAlbumId)).length, 5);
 
     // Specialised only: every standard entry is outside, and stays.
-    await setAlbumChecklistKinds(userId, goalAlbumId, ["specialised"]);
+    await setAlbumChecklistKinds(userId, collectionId, goalAlbumId, ["specialised"]);
     assert.deepEqual(await outsideNames(goalAlbumId), [
       "Republic 1925",
       "Due 1930",
       "Republic 1938",
       "Grosik",
     ]);
-    await setAlbumChecklistKinds(userId, goalAlbumId, null);
+    await setAlbumChecklistKinds(userId, collectionId, goalAlbumId, null);
   });
 
   it("refuses a checklist choice that names no kind, or an album with no goal", async () => {
-    await assert.rejects(() => setAlbumChecklistKinds(userId, goalAlbumId, []), GoalScopeError);
-    await assert.rejects(() => setAlbumChecklistKinds(userId, areaAlbumId, ["standard"]), AlbumGoalError);
+    await assert.rejects(() => setAlbumChecklistKinds(userId, collectionId, goalAlbumId, []), GoalScopeError);
+    await assert.rejects(() => setAlbumChecklistKinds(userId, collectionId, areaAlbumId, ["standard"]), AlbumGoalError);
     await assert.rejects(
-      () => setAlbumChecklistKinds(otherUserId, goalAlbumId, ["standard"]),
+      () => setAlbumChecklistKinds(otherUserId, collectionId, goalAlbumId, ["standard"]),
       /access denied/i
     );
   });
@@ -431,12 +431,12 @@ describe("albums on collecting goals (#3261)", () => {
       })
     );
     const before = await entryNames(goalAlbumId);
-    const gathering = await getAlbumGathering(userId, goalAlbumId);
+    const gathering = await getAlbumGathering(userId, collectionId, goalAlbumId);
     assert.equal(gathering?.waiting, 1);
     assert.deepEqual(await outsideNames(goalAlbumId), ["Due 1930", "Republic 1925 colours"]);
     assert.deepEqual(await entryNames(goalAlbumId), before);
 
-    assert.equal(await gatherAlbumEntries(userId, goalAlbumId), 1);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, goalAlbumId), 1);
     assert.deepEqual(await entryNames(goalAlbumId), [...before, "GG 1941"]);
     assert.deepEqual(await outsideNames(goalAlbumId), ["Due 1930", "Republic 1925 colours"]);
   });
@@ -463,14 +463,14 @@ describe("albums on collecting goals (#3261)", () => {
     // *Due 1946* is the goal's now; *GG 1941* is excepted; the specialised checklist of a Second
     // Republic stamp counts by its line.
     assert.deepEqual(await outsideNames(goalAlbumId), ["GG 1941"]);
-    assert.equal((await getAlbumGathering(userId, goalAlbumId))?.waiting, 1);
-    assert.equal(await gatherAlbumEntries(userId, goalAlbumId), 1);
+    assert.equal((await getAlbumGathering(userId, collectionId, goalAlbumId))?.waiting, 1);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, goalAlbumId), 1);
     assert.equal((await entryNames(goalAlbumId)).at(-1), "Due 1946");
   });
 
   it("gathers the same whether the goal is paused or not", async () => {
     await setCollectingGoalPaused(userId, collectionId, goalId, true);
-    const gathering = await getAlbumGathering(userId, goalAlbumId);
+    const gathering = await getAlbumGathering(userId, collectionId, goalAlbumId);
     assert.equal(gathering?.goal?.id, goalId);
     assert.equal(gathering?.waiting, 0);
     assert.deepEqual(await outsideNames(goalAlbumId), ["GG 1941"]);
@@ -529,7 +529,7 @@ describe("albums on collecting goals (#3261)", () => {
       })
     );
     await assert.rejects(
-      () => linkAlbumToGoal(userId, areaAlbumId, part),
+      () => linkAlbumToGoal(userId, collectionId, areaAlbumId, part),
       (err: unknown) => err instanceof AlbumGoalError && /does not cover/.test(err.message)
     );
     const foreign = await prisma.collectingGoal.findFirstOrThrow({
@@ -537,22 +537,23 @@ describe("albums on collecting goals (#3261)", () => {
       select: { id: true },
     });
     await assert.rejects(
-      () => linkAlbumToGoal(userId, areaAlbumId, foreign.id),
+      () => linkAlbumToGoal(userId, collectionId, areaAlbumId, foreign.id),
       (err: unknown) => err instanceof AlbumGoalError && /not found/.test(err.message)
     );
-    await assert.rejects(() => linkAlbumToGoal(otherUserId, areaAlbumId, goalId), /access denied/i);
-    assert.equal((await getAlbum(userId, areaAlbumId))?.goalId, null);
+    await assert.rejects(() => linkAlbumToGoal(otherUserId, collectionId, areaAlbumId, goalId), /access denied/i);
+    assert.equal((await getAlbum(userId, collectionId, areaAlbumId))?.goalId, null);
     await deleteCollectingGoal(userId, collectionId, part);
   });
 
   it("links an album by adding only what it lacks, and leaves every printed card as stored", async () => {
     // Everything the album holds goes onto paper first.
-    const plan = await planAlbum(userId, areaAlbumId);
+    const plan = await planAlbum(userId, collectionId, areaAlbumId);
     assert.ok(plan);
     const overview = albumPlanOverview(plan);
     assert.ok(overview.pages.length > 0);
     await markAlbumPagesPrinted(
       userId,
+      collectionId,
       areaAlbumId,
       overview.pages.map((_, i) => i + 1),
       overview.fingerprint
@@ -565,19 +566,19 @@ describe("albums on collecting goals (#3261)", () => {
       });
     const cardsBefore = await cards();
     assert.ok(cardsBefore.length > 0);
-    const entriesBefore = await getAlbumEntries(userId, areaAlbumId);
+    const entriesBefore = await getAlbumEntries(userId, collectionId, areaAlbumId);
 
     // The goal names two checklists the album lacks: the specialised one of the Second Republic
     // (its line counts them) and the one spanning issues, which an area could never gather.
-    assert.equal(await linkAlbumToGoal(userId, areaAlbumId, goalId), 2);
+    assert.equal(await linkAlbumToGoal(userId, collectionId, areaAlbumId, goalId), 2);
 
-    const album = await getAlbum(userId, areaAlbumId);
+    const album = await getAlbum(userId, collectionId, areaAlbumId);
     assert.equal(album?.goalId, goalId);
     assert.equal(album?.collectionAreaId, poland);
     assert.deepEqual([album?.yearFrom, album?.yearTo, album?.checklistKinds], [null, null, null]);
 
     // Every entry it had, in the order it had them, with the new ones after.
-    const entriesAfter = await getAlbumEntries(userId, areaAlbumId);
+    const entriesAfter = await getAlbumEntries(userId, collectionId, areaAlbumId);
     assert.deepEqual(
       entriesAfter.slice(0, entriesBefore.length).map((e) => e.id),
       entriesBefore.map((e) => e.id)
@@ -594,7 +595,7 @@ describe("albums on collecting goals (#3261)", () => {
 
   it("refuses to link an album that is already on a goal", async () => {
     await assert.rejects(
-      () => linkAlbumToGoal(userId, areaAlbumId, goalId),
+      () => linkAlbumToGoal(userId, collectionId, areaAlbumId, goalId),
       (err: unknown) => err instanceof AlbumGoalError && /already/.test(err.message)
     );
   });
@@ -603,14 +604,14 @@ describe("albums on collecting goals (#3261)", () => {
 
   it("unlinks its albums when a goal is deleted, keeping every entry", async () => {
     const before = await entryNames(goalAlbumId);
-    await updateAlbum(userId, goalAlbumId, { name: "Poland to 1939", language: "en", yearFrom: 1918, yearTo: 1939 });
+    await updateAlbum(userId, collectionId, goalAlbumId, { name: "Poland to 1939", language: "en", yearFrom: 1918, yearTo: 1939 });
     await deleteCollectingGoal(userId, collectionId, goalId);
 
-    const album = await getAlbum(userId, goalAlbumId);
+    const album = await getAlbum(userId, collectionId, goalAlbumId);
     assert.equal(album?.goalId, null);
     assert.equal(album?.collectionAreaId, poland);
     assert.deepEqual(await entryNames(goalAlbumId), before);
-    const gathering = await getAlbumGathering(userId, goalAlbumId);
+    const gathering = await getAlbumGathering(userId, collectionId, goalAlbumId);
     assert.equal(gathering?.goal, null);
     assert.deepEqual(gathering?.outsideEntryIds, []);
     // The list no longer reads the years of a goal that is gone.
@@ -619,7 +620,7 @@ describe("albums on collecting goals (#3261)", () => {
 
     // It gathers from its area again: the one checklist of Poland it does not hold yet.
     assert.equal(gathering?.waiting, 1);
-    assert.equal(await gatherAlbumEntries(userId, goalAlbumId), 1);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, goalAlbumId), 1);
     assert.equal((await entryNames(goalAlbumId)).at(-1), "Republic 1938 unfilled");
   });
 
@@ -649,8 +650,8 @@ describe("albums on collecting goals (#3261)", () => {
     await assert.rejects(() => prisma.collectionArea.delete({ where: { id: lonely } }));
     assert.equal(await prisma.album.count({ where: { collectionAreaId: lonely } }), 2);
 
-    await deleteAlbum(userId, first);
-    await deleteAlbum(userId, second);
+    await deleteAlbum(userId, collectionId, first);
+    await deleteAlbum(userId, collectionId, second);
     await deleteCollectionArea(userId, collectionId, lonely);
     assert.equal(await prisma.collectionArea.count({ where: { id: lonely } }), 0);
   });

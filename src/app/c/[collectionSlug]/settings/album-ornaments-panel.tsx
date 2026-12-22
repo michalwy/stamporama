@@ -290,7 +290,7 @@ export function AlbumOrnamentsPanel({ collectionId }: { collectionId: string }) 
                     first.
                   </>
                 ),
-                run: () => deleteAlbumOrnamentAction(current.id),
+                run: () => deleteAlbumOrnamentAction(collectionId, current.id),
                 onDone: () => {
                   sel.cleared();
                   void queryClient.invalidateQueries({ queryKey: ORNAMENTS_KEY(collectionId) });

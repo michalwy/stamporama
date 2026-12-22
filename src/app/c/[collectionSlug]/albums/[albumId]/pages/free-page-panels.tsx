@@ -660,7 +660,7 @@ export function PicturePickerDialog({
   function confirmDelete(picture: AlbumPictureData) {
     setDeleteError(null);
     startTransition(async () => {
-      const result = await deleteAlbumPictureAction(picture.id);
+      const result = await deleteAlbumPictureAction(collectionId, picture.id);
       if (result.status === "error") {
         setDeleteError(result.message);
         return;

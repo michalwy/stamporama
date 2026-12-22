@@ -66,7 +66,7 @@ const LINK: CSSProperties = { color: "var(--color-accent)", textDecoration: "non
 function useGoalAlbums(collectionId: string, goalId: string) {
   return useQuery({
     queryKey: [...collectingGoalsKey(collectionId), "albums", goalId],
-    queryFn: () => getGoalAlbumsAction(goalId),
+    queryFn: () => getGoalAlbumsAction(collectionId, goalId),
     staleTime: 0,
   });
 }
@@ -74,7 +74,7 @@ function useGoalAlbums(collectionId: string, goalId: string) {
 function useGoalAlbumSheets(collectionId: string, goalId: string, enabled: boolean) {
   return useQuery({
     queryKey: [...collectingGoalsKey(collectionId), "albums", goalId, "sheets"],
-    queryFn: () => getGoalAlbumSheetsAction(goalId),
+    queryFn: () => getGoalAlbumSheetsAction(collectionId, goalId),
     enabled,
     staleTime: 0,
   });
