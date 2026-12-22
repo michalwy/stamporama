@@ -3,7 +3,7 @@
 ## Status
 
 Accepted. The owner accepted the way described here on 2026-12-22, after a 20 MB photo had stopped the app
-twice over (#3573). Decisions 1 to 4 are implemented in #3577, decision 5 is #3578, decision 6 is #3579. How
+twice over (#3573). Decisions 1 to 4 are implemented in #3577, decision 5 in #3578, decision 6 is #3579. How
 each is built was chosen in those issues without the owner. Amends ADR-0011 (how an upload is processed) and
 ADR-0033 (where a card is cut).
 
@@ -59,9 +59,33 @@ made once and a photo is kept once, however often the work is done.
 
 ### 5. Looking closely at a scan reads pieces of it (#3578)
 
-Zooming into a card scan decodes the scan for every view. Its preparation will also store it in pieces, and a
-view will be put together from the few it shows. Tiles are still cut from the original, which is not
-compressed a second time.
+Zooming into a card scan decoded the scan for every view. Its preparation now also stores it in pieces, squares
+of 2048 pixels at the scan's full size, and a view is put together from the few it shows. Tiles are still cut
+from the original: the pieces are JPEGs, compressed a second time, good for looking and not for keeping.
+
+- **The row says whether a scan has pieces** (`scan_sheet.piecesBytes`, `piecesOrientation`), so that whoever
+  moves, counts or checks its files knows them without asking storage. A scan without them is read as before:
+  one from before this, one with transparent parts, which a JPEG cannot show, and one whose pieces the server
+  had no memory to make.
+- **They are cut in the frame the file stores**, not upright. Turning a large scan upright holds all of it in
+  memory (#3573), and a region is turned after it is taken as it always was.
+- **They go when the scan goes.** A scan's files are deleted by its prefix, not from a list of their names.
+
+A few pictures are still read whole in a request, and stay there:
+
+| What | Its limit |
+|---|---|
+| A file attached to a conversation or a sale, for its thumbnail | 67 megapixels |
+| A picture sent with feedback, made smaller for an agent | 10 MB, 67 megapixels |
+| An album picture whose file says it lies on its side | 25 MB |
+| A photo for the AI: a stamp to identify | 15 MB |
+| A photo for the AI: a certificate | 10 MB |
+| A photo for the AI: an auction lot | 5 MB each |
+
+Each is one picture somebody sends now and then, nearly always a phone's photo, which is read in strips and
+needs next to no memory. The rare one that has to be held whole waits its turn and is refused where it does not
+fit (#3573). A job for each would mean storing the file, waiting for it and sweeping it, to protect the pages
+from something that does not threaten them.
 
 ### 6. The file goes from the browser to storage where the storage can take it (#3579)
 
@@ -83,8 +107,10 @@ storage only. They work on all of them here; what differs is who carries the byt
   pages.
 - An uploaded photo is written to storage and read back once more than before.
 - Work somebody asked for and then closed the page on is done all the same.
-- The pictures that are still read in a request are small or few: a conversation's or a sale's attachments,
-  album pictures, what is sent to the AI. #3578 says what becomes of them.
+- A card scan takes more room in storage: about as much again as a JPEG of it, less beside a PNG. The storage
+  total counts it.
+- Scans already there are not cut into pieces afterwards. It would mean reading every one of them again, and
+  most are finished with.
 
 ## Alternatives
 

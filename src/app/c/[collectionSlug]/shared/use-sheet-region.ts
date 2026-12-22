@@ -23,11 +23,11 @@ import { turnedSize, unturnBox, type QuarterTurn } from "@/lib/tile-turn";
  *
  * Three rules, each learned the hard way:
  *
- * - **Debounced, including the clearing.** Each region costs a full decode of a 30 Mpx original
- *   server-side, so a pan must not ask for one per frame — this, plus the grid `regionRequest`
- *   snaps to, keeps a drag across a card to a handful of fetches. Dropping back below the
- *   threshold waits out the same delay, so a wheel spun past it and back does not blink the detail
- *   away and fetch it again.
+ * - **Debounced, including the clearing.** Each region is put together server-side, for a scan
+ *   without pieces (#3578) by a full decode of the original, so a pan must not ask for one per frame
+ *   — this, plus the grid `regionRequest` snaps to, keeps a drag across a card to a handful of
+ *   fetches. Dropping back below the threshold waits out the same delay, so a wheel spun past it and
+ *   back does not blink the detail away and fetch it again.
  * - **Preloaded, never swapped into a live `<img>`.** Setting `src` blanks the element while the
  *   next image decodes, which at 8× would flash the picture away exactly when the collector is
  *   looking hardest at it. A repeat comes from the browser's cache: the route marks these

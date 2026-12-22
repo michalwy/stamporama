@@ -1,7 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import sharp from "sharp";
-import { cutSheet, extractSheetRegion, stripsOf } from "../../src/lib/photos/sheet";
+import { cutSheet, extractSheetRegion, stripsOf, withSheetPieces } from "../../src/lib/photos/sheet";
 
 /** A card with one distinctly coloured patch on it, so a crop can be checked by its colour rather
  * than by trusting the numbers that produced it. */
@@ -100,6 +104,84 @@ describe("cutting a sheet with an EXIF orientation (#3573)", () => {
       const region = await extractSheetRegion(await orientedCard(orientation), { x: 20, y: 20, w: 100, h: 60 }, 30, 90);
       assert.deepEqual([region.width, region.height], [30, 50], `orientation ${orientation}`);
     }
+  });
+});
+
+describe("a sheet in pieces (#3578)", () => {
+  /** Several pieces each way, and fine enough that a picture two pixels off is seen to be. */
+  const W = 4500;
+  const H = 2500;
+  const scan = async (orientation = 1) =>
+    sharp(
+      await sharp({
+        create: { width: W / 20, height: H / 20, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 60 } },
+      })
+        .png()
+        .toBuffer()
+    )
+      .resize(W, H, { fit: "fill" })
+      .withMetadata({ orientation })
+      .jpeg({ quality: 95 })
+      .toBuffer();
+
+  const inPieces = async (input: Buffer) => {
+    const dir = path.join(await mkdtemp(path.join(tmpdir(), "pieces-test-")), "made");
+    const made = await withSheetPieces(input, dir, async ({ paths, ...rest }) => ({
+      ...rest,
+      files: await Promise.all(paths.map((file) => readFile(file))),
+    }));
+    assert.equal(existsSync(dir), false, "the files go with the call");
+    return made;
+  };
+
+  /** The mean difference of two pictures of one size, in levels of 255. */
+  const apart = async (a: Buffer, b: Buffer) => {
+    const [x, y] = await Promise.all([a, b].map((p) => sharp(p).raw().toBuffer({ resolveWithObject: true })));
+    assert.deepEqual([x.info.width, x.info.height], [y.info.width, y.info.height]);
+    return x.data.reduce((sum, v, i) => sum + Math.abs(v - y.data[i]), 0) / x.data.length;
+  };
+
+  for (const orientation of [1, 3, 6, 7]) {
+    it(`shows the same place at the same scale as the original, at orientation ${orientation}`, async () => {
+      const original = await scan(orientation);
+      const made = await inPieces(original);
+      assert.ok(made);
+      assert.equal(made.files.length, 6);
+      assert.equal(made.sizeBytes, made.files.reduce((sum, f) => sum + f.byteLength, 0));
+      const [width, height] = orientation >= 5 ? [H, W] : [W, H];
+      const read: number[] = [];
+      const pieces = {
+        width,
+        height,
+        orientation: made.orientation,
+        read: async (i: number) => (read.push(i), made.files[i]),
+      };
+      for (const [box, rw, most] of [
+        // Inside one piece, across the corner of four, the far corner, and the whole.
+        [{ x: 100, y: 120, w: 300, h: 200 }, 300, 1],
+        [{ x: 1900, y: 1950, w: 400, h: 300 }, 200, 4],
+        [{ x: width - 301, y: height - 201, w: 301, h: 201 }, 150, 1],
+        [{ x: 0, y: 0, w: width, h: height }, 500, 6],
+      ] as const) {
+        for (const turn of [0, 90] as const) {
+          read.length = 0;
+          const from = await extractSheetRegion(original, box, rw, turn);
+          const put = await extractSheetRegion(pieces, box, rw, turn);
+          const difference = await apart(from.buffer, put.buffer);
+          // Two pixels aside would be about six levels.
+          assert.ok(difference < 3, `${JSON.stringify(box)} turned ${turn}: ${difference} levels apart`);
+          assert.ok(read.length <= most, `read ${read.length} pieces`);
+        }
+      }
+    });
+  }
+
+  it("makes none of a sheet one can see through, and takes no notice of an alpha channel that hides nothing", async () => {
+    const plain = { width: 60, height: 40, channels: 4 } as const;
+    const clear = await sharp({ create: { ...plain, background: { r: 9, g: 9, b: 9, alpha: 0.5 } } }).png().toBuffer();
+    assert.equal(await inPieces(clear), null);
+    const solid = await sharp({ create: { ...plain, background: { r: 9, g: 9, b: 9, alpha: 1 } } }).png().toBuffer();
+    assert.equal((await inPieces(solid))?.files.length, 1);
   });
 });
 

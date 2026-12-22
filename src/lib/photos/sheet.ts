@@ -1,6 +1,8 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import sharp, { type Metadata, type Sharp } from "sharp";
+import { mkdir, rm, stat } from "node:fs/promises";
+import path from "node:path";
+import sharp, { type Sharp } from "sharp";
+import { SHEET_PIECE_EDGE, SHEET_PIECE_MIME } from "../storage/keys";
 import type { StorageInput } from "../storage/types";
 import {
   encodeVariants,
@@ -117,6 +119,57 @@ export async function prepareSheet(
   };
 }
 
+/** A sheet in pieces, as files that last as long as the call that made them. */
+export interface SheetPieceFiles {
+  /** One path for each piece, in the order `sheetPieceKey` counts them. */
+  paths: string[];
+  sizeBytes: number;
+  /** How the frame they were cut in stands to the upright sheet: the scan's EXIF orientation. */
+  orientation: number;
+}
+
+/**
+ * Save a sheet once more in squares of {@link SHEET_PIECE_EDGE} (#3578), at its full size, so that
+ * looking at a corner of it reads a corner. They are written to `dir`, a directory of their own that is
+ * gone once `store` is done with them.
+ *
+ * **They are for looking, never for cutting**: they are compressed a second time, and a tile comes
+ * from the original.
+ *
+ * Cut in the frame the file stores, since turning the sheet first would hold it whole (#3573). A sheet
+ * with parts one can see through has no pieces, JPEG having no such thing, and answers null.
+ */
+export async function withSheetPieces<T>(
+  input: SheetSource,
+  dir: string,
+  store: (pieces: SheetPieceFiles) => Promise<T>
+): Promise<T | null> {
+  const open = () => sharp(Buffer.isBuffer(input) ? input : input.path, { failOn: "error" });
+  const meta = await open().metadata();
+  if (meta.hasAlpha && !(await readInRoom(meta, () => open().stats())).isOpaque) return null;
+
+  try {
+    await mkdir(dir, { recursive: true });
+    await readInRoom(meta, () =>
+      open()
+        .removeAlpha()
+        .jpeg({ quality: 90, chromaSubsampling: "4:4:4" })
+        .tile({ size: SHEET_PIECE_EDGE, overlap: 0, depth: "one", layout: "dz" })
+        .toFile(path.join(dir, "sheet.dz"))
+    );
+    const columns = Math.ceil(meta.width / SHEET_PIECE_EDGE);
+    const rows = Math.ceil(meta.height / SHEET_PIECE_EDGE);
+    const paths = Array.from({ length: rows * columns }, (_, i) =>
+      path.join(dir, "sheet_files", "0", `${i % columns}_${Math.floor(i / columns)}.jpeg`)
+    );
+    let sizeBytes = 0;
+    for (const file of paths) sizeBytes += (await stat(file)).size;
+    return await store({ paths, sizeBytes, orientation: meta.orientation ?? 1 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * Cut a sheet into crops and give each one its `full` and `thumb`.
  *
@@ -146,13 +199,13 @@ export async function cutSheet(
 ): Promise<ProcessedImage[]> {
   if (boxes.length === 0) return [];
 
-  const { meta, mime } = await sheetHeader(original);
+  const sheet = await openOriginal(original);
 
   const crops = new Array<ProcessedImage>(boxes.length);
   for (const { area, members } of stripsOf(boxes)) {
     // A box alone is shrunk as it is read, so one that covers the whole sheet is never held at the
     // sheet's own size.
-    const strip = await readBox(original, meta, area, members.length === 1 ? shrinkToFull : undefined);
+    const strip = await readBox(sheet, area, members.length === 1 ? shrinkToFull : undefined);
     for (const i of members) {
       const b = boxes[i];
       const crop =
@@ -169,7 +222,7 @@ export async function cutSheet(
               )
             );
       crops[i] = {
-        ...(await encodeVariants(await turned(crop, turn), mime)),
+        ...(await encodeVariants(await turned(crop, turn), sheet.mime)),
         original: turnedSize({ width: b.w, height: b.h }, turn),
       };
     }
@@ -203,7 +256,19 @@ function around(a: Box, b: Box): Box {
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
 
-async function sheetHeader(original: Buffer): Promise<{ meta: Metadata; mime: AcceptedMime }> {
+/** A sheet that boxes can be read from: its original, or its pieces. */
+interface OpenSheet {
+  mime: AcceptedMime;
+  /** The upright size. */
+  width: number;
+  height: number;
+  /** The EXIF orientation of the frame it is stored in. */
+  orientation: number;
+  /** Read one box of the stored frame, `shape` being what is done to it on the way. */
+  take(stored: Box, shape: (pipeline: Sharp) => Sharp): Promise<Pixels>;
+}
+
+async function openOriginal(original: Buffer): Promise<OpenSheet> {
   const meta = await sharp(original, { failOn: "error" }).metadata();
   const mime = mimeOf(meta.format);
   if (!mime) {
@@ -211,7 +276,57 @@ async function sheetHeader(original: Buffer): Promise<{ meta: Metadata; mime: Ac
       `Unsupported or corrupt image (format: ${meta.format ?? "unknown"})`
     );
   }
-  return { meta, mime };
+  return {
+    mime,
+    ...orientedSize(meta, meta),
+    orientation: meta.orientation ?? 1,
+    take: (stored, shape) =>
+      readInRoom(meta, () => pixelsOf(shape(sharp(original, { failOn: "error" }).extract(rectOf(stored))))),
+  };
+}
+
+/** A sheet's stored pieces ({@link withSheetPieces}), and how to read one. */
+export interface SheetPieces {
+  /** The upright size of the sheet. */
+  width: number;
+  height: number;
+  orientation: number;
+  read(index: number): Promise<Buffer>;
+}
+
+function openPieces(pieces: SheetPieces): OpenSheet {
+  const { width, height, orientation, read } = pieces;
+  const edge = SHEET_PIECE_EDGE;
+  const columns = Math.ceil((orientation >= 5 ? height : width) / edge);
+  return {
+    mime: SHEET_PIECE_MIME,
+    width,
+    height,
+    orientation,
+    async take(stored, shape) {
+      const left = Math.floor(stored.x / edge);
+      const top = Math.floor(stored.y / edge);
+      const across = Math.floor((stored.x + stored.w - 1) / edge) - left + 1;
+      const down = Math.floor((stored.y + stored.h - 1) / edge) - top + 1;
+      const needed = await Promise.all(
+        Array.from({ length: across * down }, (_, i) =>
+          read((top + Math.floor(i / across)) * columns + left + (i % across))
+        )
+      );
+      // Put side by side as they are read, so what is held is a strip and never the whole region.
+      const joined =
+        needed.length === 1
+          ? sharp(needed[0], { failOn: "error" })
+          : sharp(needed, { failOn: "error", join: { across } });
+      return pixelsOf(
+        shape(joined.extract(rectOf({ ...stored, x: stored.x - left * edge, y: stored.y - top * edge })))
+      );
+    },
+  };
+}
+
+function rectOf(box: Box) {
+  return { left: box.x, top: box.y, width: box.w, height: box.h };
 }
 
 /**
@@ -221,26 +336,13 @@ async function sheetHeader(original: Buffer): Promise<{ meta: Metadata; mime: Ac
  * first makes `sharp` hold the whole decoded sheet to turn it (#3573).
  */
 async function readBox(
-  original: Buffer,
-  meta: Metadata,
+  sheet: OpenSheet,
   box: Box,
   shrink: (pipeline: Sharp, sideways: boolean) => Sharp = (pipeline) => pipeline
 ): Promise<Pixels> {
-  const orientation = meta.orientation ?? 1;
-  const sheet = orientedSize(meta, { width: box.x + box.w, height: box.y + box.h });
-  const stored = storedBox(box, sheet, orientation);
-  const taken = await readInRoom(meta, () =>
-    pixelsOf(
-      shrink(
-        sharp(original, { failOn: "error" }).extract({
-          left: stored.x,
-          top: stored.y,
-          width: stored.w,
-          height: stored.h,
-        }),
-        orientation >= 5
-      )
-    )
+  const { orientation } = sheet;
+  const taken = await sheet.take(storedBox(box, sheet, orientation), (pipeline) =>
+    shrink(pipeline, orientation >= 5)
   );
   if (orientation < 2 || orientation > 8) return taken;
   // A mirror comes before the turn in `sharp`, which is also how the two are put together here.
@@ -298,40 +400,40 @@ async function turned(pixels: Pixels, turn: QuarterTurn): Promise<Pixels> {
  * view alone magnifies a threefold downscale: a larger blur rather than more stamp. And the review
  * exists to catch the quietest error there is — a box clipping a stamp's perforation by a few
  * pixels — which at fit-to-window on a whole card is invisible. So past that point the visible
- * region comes from the retained original. The bytes are already kept; this is what they are kept
- * for.
+ * region comes from the scan at its full size: from its pieces (#3578), and from the retained original
+ * where it has none.
  *
- * This is the same `readBox` the cut itself uses, on the same untouched bytes, so a region and a crop of the same box are the same pixels. The one difference is
- * that this one **is** resized — to the pixels the screen has and no more, since the point is what
- * the collector can see, not what the file holds.
+ * This is the same `readBox` the cut itself uses, so a region and a crop of the same box show the same
+ * place. The one difference is that this one **is** resized — to the pixels the screen has and no more,
+ * since the point is what the collector can see, not what the file holds.
  *
  * `turn` is the tile's quarter-turn (#1006): the box is still the sheet's, and the region is turned
  * after it is taken so it lands in the frame the viewer draws the tile in. `renderWidth` is the width
  * of the **turned** region, which is the width the screen has room for.
  */
 export async function extractSheetRegion(
-  original: Buffer,
+  from: Buffer | SheetPieces,
   box: Box,
   renderWidth: number,
   turn: QuarterTurn = 0
 ): Promise<{ buffer: Buffer; mime: AcceptedMime; width: number; height: number }> {
-  const { meta, mime } = await sheetHeader(original);
+  const sheet = Buffer.isBuffer(from) ? await openOriginal(from) : openPieces(from);
 
   const turnedWidth = isSideways(turn) ? box.h : box.w;
   const width = Math.min(renderWidth, turnedWidth);
   // Shrunk as it is read, so the region is never held at the sheet's own size; along the side that
   // becomes the width once the orientation and the turn are applied.
-  const region = await readBox(original, meta, box, (pipeline, storedSideways) =>
+  const region = await readBox(sheet, box, (pipeline, storedSideways) =>
     storedSideways !== isSideways(turn)
       ? pipeline.resize(null, width, { withoutEnlargement: true })
       : pipeline.resize(width, null, { withoutEnlargement: true })
   );
   const upright = await turned(region, turn);
   const out = await sharp(upright.data, { raw: upright.raw })
-    .toFormat(formatFor(mime))
+    .toFormat(formatFor(sheet.mime))
     .toBuffer({ resolveWithObject: true });
 
-  return { buffer: out.data, mime, width: out.info.width, height: out.info.height };
+  return { buffer: out.data, mime: sheet.mime, width: out.info.width, height: out.info.height };
 }
 
 function mimeOf(format: string | undefined): AcceptedMime | null {

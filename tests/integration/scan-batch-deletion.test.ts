@@ -18,7 +18,7 @@ import {
   uploadSheet,
 } from "../../src/lib/scan-sheets";
 import { discardTile, identifyTileAsNewCopy, parkTile } from "../../src/lib/scan-tiles";
-import { getStorage, variantKey, sheetVariantKey } from "../../src/lib/storage";
+import { getStorage, variantKey } from "../../src/lib/storage";
 import type { Box } from "../../src/lib/scan-boxes";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-scan-delete-"));
@@ -105,16 +105,9 @@ describe("deleting a worked-through card scan (#1218)", () => {
     }
   }
 
-  async function sheetOriginalExists(sheet: {
-    storageBackend: string;
-    storageKey: string;
-    mime: string;
-  }): Promise<boolean> {
-    return exists(
-      sheet.storageBackend,
-      sheetVariantKey(sheet.storageKey, "original", sheet.mime),
-      sheet.mime
-    );
+  /** Whether storage holds any file of this sheet: the original, the view, or a piece (#3578). */
+  async function sheetFilesExist(sheet: { storageBackend: string; storageKey: string }): Promise<boolean> {
+    return (await getStorage(sheet.storageBackend).usage(sheet.storageKey)).objects > 0;
   }
 
   async function photoFullExists(photo: {
@@ -201,7 +194,7 @@ describe("deleting a worked-through card scan (#1218)", () => {
     // The card is gone: rows and bytes, the discarded tile's included.
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), 0);
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 0);
-    assert.equal(await sheetOriginalExists(sheet), false);
+    assert.equal(await sheetFilesExist(sheet), false);
     for (const p of discardPhotos) assert.equal(await photoFullExists(p), false);
     assert.equal((await listScans(userId, { collectionId, purchaseId })).batches.length, 0);
 
@@ -232,7 +225,7 @@ describe("deleting a worked-through card scan (#1218)", () => {
     );
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 2);
     const sheet = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheetId } });
-    assert.equal(await sheetOriginalExists(sheet), true, "a refusal destroys no scan");
+    assert.equal(await sheetFilesExist(sheet), true, "a refusal destroys no scan");
   });
 
   it("refuses a card with copies while a tile is parked (#597)", async () => {

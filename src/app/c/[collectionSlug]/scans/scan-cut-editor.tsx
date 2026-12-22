@@ -97,8 +97,8 @@ import {
  *
  * And zooming alone would not be enough. The image on screen is the `view` derivative, capped at
  * 2500 px against a 600 dpi card's ~7000, so magnifying it shows a larger blur rather than more
- * stamp. Past the view's own scale the visible region is therefore fetched from the **retained
- * original** and drawn over it (`detail` below). The view stays underneath at every zoom, so a
+ * stamp. Past the view's own scale the visible region is therefore fetched from the **scan
+ * at its full size** and drawn over it (`detail` below). The view stays underneath at every zoom, so a
  * region still in flight is a soft edge rather than a blank card.
  *
  * The transform is a view transform and nothing more: every box is whole sheet pixels at every
