@@ -38,6 +38,9 @@ import type {
 // a stamp's two copy counts are never summed, the collection's default subtype is dropped, and no
 // valuation total ever travels without the counts that say how much of the collection is behind it.
 
+// CI sets an address of its own; a photo link carries whichever the instance has (#3498).
+process.env.BETTER_AUTH_URL = "https://stamps.example";
+
 const CATALOG = [
   { label: "Mi·PL 200", isPrimary: true },
   { label: "Fi·PL 187", isPrimary: false },
@@ -118,7 +121,7 @@ describe("a stamp a search matched", () => {
   });
 
   it("hands back a photo link and never bytes", () => {
-    assert.equal(row.photoUrl, "/api/collections/col1/photos/p1/thumb");
+    assert.equal(row.photoUrl, "https://stamps.example/api/collections/col1/photos/p1/thumb");
     assert.equal(searchStamp("col1", { ...SEARCH_STAMP, photoId: null }).photoUrl, undefined);
   });
 
@@ -343,8 +346,8 @@ describe("one stamp in full", () => {
 
   it("links each photo and never inlines one", () => {
     assert.deepEqual(row.photoUrls, [
-      "/api/collections/col1/photos/p1/full",
-      "/api/collections/col1/photos/p2/full",
+      "https://stamps.example/api/collections/col1/photos/p1/full",
+      "https://stamps.example/api/collections/col1/photos/p2/full",
     ]);
   });
 

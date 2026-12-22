@@ -49,9 +49,8 @@ export async function loadCollectionHeader(
 /**
  * Where a record lives in the app, relative to this instance.
  *
- * **Relative on purpose**, `agentPhotoUrl`'s own reasoning (#706): the agent reached this instance
- * at some origin and can resolve against it, and the app has no configured public base URL to state
- * instead — inventing one out of a request header would be a header the caller controls.
+ * **Relative on purpose** (#706): it says where the record is in the app, and nothing fetches it. A
+ * link to bytes is another matter and carries the instance's address (`agentPhotoUrl`, #3498).
  *
  * The slug comes off the **authorized** collection rather than out of anything the caller sent,
  * which is `resolveQuickJump`'s rule: this is an address somebody is about to follow, and the only

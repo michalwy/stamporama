@@ -73,8 +73,10 @@ async function ok<T>(token: string, method: Method, pathname: string, body?: unk
 
 /** Fetch a file the way an agent does: the entry's `url`, with its own token. */
 async function fetchFile(token: string, url: string): Promise<Response> {
-  const [, , , collectionId, , attachmentId] = url.split("/");
-  return serveAttachment(new NextRequest(`http://localhost${url}`, { headers: { authorization: `Bearer ${token}` } }), {
+  // An answer's link carries the instance's address where one is configured, as CI does (#3498).
+  const address = new URL(url, "http://localhost");
+  const [, , , collectionId, , attachmentId] = address.pathname.split("/");
+  return serveAttachment(new NextRequest(address, { headers: { authorization: `Bearer ${token}` } }), {
     params: Promise.resolve({ collectionId: decodeURIComponent(collectionId), attachmentId: decodeURIComponent(attachmentId) }),
   });
 }

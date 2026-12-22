@@ -904,7 +904,7 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 |---|---|---|
 | `DATABASE_URL` | yes | PostgreSQL connection string |
 | `BETTER_AUTH_SECRET` | yes | Random secret for auth session signing (generate with `openssl rand -base64 32`) |
-| `BETTER_AUTH_URL` | yes | Public base URL of the app (e.g. `http://localhost:3000`). Also the base of the `{offerUrl}` listing-template token (#415/#416) — the only place the app writes an absolute link to itself |
+| `BETTER_AUTH_URL` | yes | Public base URL of the app (e.g. `http://localhost:3000`). Also the base of every absolute link the app writes to itself: the `{offerUrl}` listing-template token (#415/#416), the one-time file links (#3107) and the photo and attachment links the assistant reads (#3498) |
 | `STAMPORAMA_ALLOW_REGISTRATION` | no | `true` lets anyone who reaches the instance create an account. Off by default: only the first account can be created (#2713). Since #2719 it is the **default** only — once an administrator has used the switch at `/admin`, that setting decides |
 | `FEEDBACK_NOTIFY_URL`, `FEEDBACK_NOTIFY_TOKEN` | no | A claude.ai routine's API trigger and its token: fired with an empty `{}` body after a feedback report is stored, at most once per 30 s, never blocking the report (#2721). Both or nothing |
 | `ADMIN_EMAILS` | no | Comma-separated email addresses of the instance's administrators — who may open `/admin` and use the admin MCP tools; trimmed, case-insensitive. Unset: nobody (#2729) |
