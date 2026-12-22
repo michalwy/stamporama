@@ -5,11 +5,12 @@
 // never pulled into the Edge bundle. A `!== "nodejs"` early-return inside the entry did NOT
 // achieve that elimination, which is why webpack failed to resolve `stream` for the Edge target.
 //
-// Starts the in-process background work: the list below is every job, each a periodic job, a queue
+// Starts the background work: the list below is every job, each a periodic job, a queue
 // worker or a boot job of the registry in `src/lib/platform/jobs.ts` (#3314; ADR-0018). The registry
 // writes each shape once (timers, `unref`, hot-reload safety, no overlapping passes, requeue at
 // start, `kick`) and is where job timing is recorded (#3315). All of it reuses the app's own database
-// and storage clients, so there is no separate compose service.
+// and storage clients, so one process is enough; the worker (`worker.ts`, #3459) runs the same list in a
+// process that serves nothing.
 //
 // **The list runs in one process at a time, the one that holds the lease `background-work`** (#3450;
 // ADR-0094 decision 6), and starts when this process gains it. One process alone gets it as it
@@ -456,12 +457,11 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
   aiBatchWorker,
 ];
 
-let started = false;
-
-export async function start(): Promise<void> {
-  if (started) return;
-  started = true;
-
+/**
+ * Start this process's background work: what a process that works does as it starts, whether it serves
+ * requests too (`start`, below) or not (`worker.ts`). Whoever calls it sees to the stop.
+ */
+export async function startBackgroundWork(): Promise<void> {
   // The one place the process-wide listener limit is raised (#1137). First, and before
   // `logStorageStartup()` below, because that probe is already the GCS download path whose nested
   // `pipeline()` calls produce the warning. The number, what it costs and when to revisit it are
@@ -476,14 +476,24 @@ export async function start(): Promise<void> {
 
   // Every run of every job is written down (#3315): the registry times it, this records it.
   setJobRunRecorder(recordJobRun);
+  await startBackgroundJobs(BACKGROUND_JOBS, {
+    store: leaseStore(BACKGROUND_WORK_LEASE),
+    wakeups: databaseWakeups(),
+  });
+}
+
+let started = false;
+
+/** What Next.js runs as the server starts (`instrumentation.ts`). */
+export async function start(): Promise<void> {
+  if (started) return;
+  started = true;
+
   // A stop gives the jobs in hand a moment, puts the rest back in their queues (#3447) and gives the
   // lease back. Not under `next dev`, which stops and starts its server over and over: there the lease
   // ends by itself, so a restarted dev server begins its background work up to 30 seconds later.
   if (process.env.NODE_ENV === "production") {
     stopBeforeExit("SIGTERM", () => stopBackgroundJobs(STOP_JOBS_WITHIN_MS));
   }
-  await startBackgroundJobs(BACKGROUND_JOBS, {
-    store: leaseStore(BACKGROUND_WORK_LEASE),
-    wakeups: databaseWakeups(),
-  });
+  await startBackgroundWork();
 }

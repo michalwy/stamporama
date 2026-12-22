@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { databasePoolSize } from "./platform/process-settings";
 import { trimWriteArgs, WRITING_OPERATIONS } from "./prisma-text-trim";
 
 /** Where the database is. For the one connection that is not Prisma's (`platform/wakeups.ts`). */
@@ -21,7 +22,7 @@ export const databaseUrl =
 // `Integration tests` job from **10 min 03 s to 3 min 31 s**. The eight files that were already
 // fast were exactly the eight that either never opened the database or happened to call
 // `prisma.$disconnect()` in an `after` hook.
-const adapter = new PrismaPg({ connectionString: databaseUrl, allowExitOnIdle: true });
+const adapter = new PrismaPg({ connectionString: databaseUrl, allowExitOnIdle: true, max: databasePoolSize() });
 
 /**
  * Every write, with the whitespace around the text it carries removed (#1357).
@@ -58,9 +59,10 @@ const globalForPrisma = globalThis as unknown as {
   prisma?: Db;
 };
 
-export const prisma: Db = globalForPrisma.prisma ?? withTextTrim(new PrismaClient({ adapter }));
-
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+// One client, and so one pool, for the whole process (#3459). The build has this module three times, for
+// pages, for server actions and for what runs at the start, and each would open a pool of its own; under
+// `next dev` every reload would add one.
+export const prisma: Db = (globalForPrisma.prisma ??= withTextTrim(new PrismaClient({ adapter })));
 
 /**
  * The client inside `prisma.$transaction(…)`: the same surface minus the calls a transaction has no

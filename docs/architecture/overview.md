@@ -10,6 +10,7 @@ Stamporama uses separate Docker Compose files for local development and self-hos
 | `docker-compose.dev.yml` | Hot-reload overlay, source mounted | `docker compose -f docker-compose.yml -f docker-compose.dev.yml up` |
 | `docker-compose.prod.yml` | Self-hosted production: prebuilt GHCR image, external DB | `docker compose -f docker-compose.prod.yml up -d` |
 | `docker-compose.network.yml` | Optional overlay: connect app to a shared Docker network for DB access | combined with `docker-compose.prod.yml` via `COMPOSE_FILE` |
+| `docker-compose.worker.yml` | Optional overlay: the background work in a container of its own (#3459) | combined with `docker-compose.prod.yml` via `COMPOSE_FILE` |
 | `docker-compose.e2e.yml` | Isolated PostgreSQL on port 5433 for integration tests | started by `pnpm test:integration` |
 
 The `COMPOSE_FILE` variable in `.env` sets the active file list so operators can run bare `docker compose` commands without specifying `-f` flags.
@@ -73,7 +74,7 @@ finishes the requests in hand and exits. The job registry stops beside it
 to 20 seconds, a queue job still running goes back to its queue, and the lease on background work is
 given back. `src/lib/platform/shutdown.ts`
 holds the exit until that is done. The compose files allow the container 30 seconds
-(`stop_grace_period`). A killed process does none of this; the requeue when a process next gains the
+(`stop_grace_period`), and 40 to a separate worker, whose jobs get 30. A killed process does none of this; the requeue when a process next gains the
 lease recovers its jobs. A compose file that still says `pnpm start` works as before, without the clean stop.
 
 ### Background work in one process at a time (ADR-0094)
@@ -89,6 +90,13 @@ registry that starts the job list when the lease is gained and pauses it when it
 - A process alone gets the lease as it starts. After a clean stop the next one has it within two
   seconds, after a kill within 30; requests are served all the while.
 - With `STAMPORAMA_BACKGROUND_JOBS=off` a process never asks for it.
+- **A process that does nothing else** is a command of the same image, `node build/worker.mjs` (#3459). It
+  runs the same job list (`startBackgroundWork` in `src/instrumentation-node.ts`) without a web server,
+  answers the two health addresses on a port of its own (`STAMPORAMA_WORKER_PORT`), and is ready whether
+  or not it holds the lease, so the next one can start before the last one stops. `src/worker.ts` is the
+  command; `scripts/build-worker.ts` bundles it as the last step of `pnpm build`.
+  `docker-compose.worker.yml` runs it beside an `app` that is `off`. By default there is one container,
+  which does both.
 - **Files the processes hand each other**: the parts of a card scan on its way in. With a remote storage
   backend, a process that is `off` puts them in storage, where the one that prepares the scan reads them
   (#3455). In every other arrangement they stay on local disk, so several processes that all do
@@ -199,7 +207,7 @@ Only `base` names an image; every other stage derives from it, `runner` included
 deliberately not repeated here — a second copy of it is what let this table go on saying
 `node:22-alpine` through the move to Node 24 (#1058).
 
-The runner stage ships the full `node_modules` (not Next.js standalone output), so the server and the package's scripts run without re-installing. `pnpm-workspace.yaml` is copied to the runner as a safety net for the build-scripts allowlist.
+The runner stage ships the full `node_modules` (not Next.js standalone output), so the server, the worker and the package's scripts run without re-installing. `pnpm-workspace.yaml` is copied to the runner as a safety net for the build-scripts allowlist.
 
 The `STAMPORAMA_VERSION` build argument is baked into the image and exposed at runtime via `process.env.STAMPORAMA_VERSION`. The `getAppVersion()` function in `src/lib/version.ts` reads it.
 
@@ -228,7 +236,7 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 
 **Config:** `prisma.config.ts` — loads `DATABASE_URL` from the environment (via dotenv), sets schema and migrations paths.
 
-**Client singleton:** `src/lib/db.ts` — exports `prisma`, a `PrismaClient` instance initialized with the `PrismaPg` adapter and **extended** with one `query` extension over `$allModels` that removes the whitespace around every string a write carries (#1357, ADR-0055). Uses `globalThis` caching to avoid exhausting connections during Next.js hot-reload. Because the client is extended, `PrismaClient` and `Prisma.TransactionClient` no longer name its type: the file also exports **`Db`** and **`DbTransaction`**, which is what a helper taking a client or a transaction declares.
+**Client singleton:** `src/lib/db.ts` — exports `prisma`, a `PrismaClient` instance initialized with the `PrismaPg` adapter and **extended** with one `query` extension over `$allModels` that removes the whitespace around every string a write carries (#1357, ADR-0055). The client is kept on `globalThis`, in production too (#3459): Next.js compiles the module separately for pages, server actions and the instrumentation, and each copy would otherwise open a pool of its own. So a process has one pool, of `STAMPORAMA_DATABASE_POOL_SIZE` connections. Because the client is extended, `PrismaClient` and `Prisma.TransactionClient` no longer name its type: the file also exports **`Db`** and **`DbTransaction`**, which is what a helper taking a client or a transaction declares.
 
 ## Module map
 
@@ -966,6 +974,9 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `STAMPORAMA_ALLOW_REGISTRATION` | no | `true` lets anyone who reaches the instance create an account. Off by default: only the first account can be created (#2713). Since #2719 it is the **default** only — once an administrator has used the switch at `/admin`, that setting decides |
 | `FEEDBACK_NOTIFY_URL`, `FEEDBACK_NOTIFY_TOKEN` | no | A claude.ai routine's API trigger and its token: fired with an empty `{}` body after a feedback report is stored, at most once per 30 s, never blocking the report (#2721). Both or nothing |
 | `ADMIN_EMAILS` | no | Comma-separated email addresses of the instance's administrators — who may open `/admin` and use the admin MCP tools; trimmed, case-insensitive. Unset: nobody (#2729) |
+| `STAMPORAMA_BACKGROUND_JOBS` | no | `off` keeps a process out of the background work, which another one then has to do (#3314, #3450). Unset or `on`: it does it when it holds the lease. `node build/worker.mjs` always does |
+| `STAMPORAMA_WORKER_PORT` | no | The port the worker answers its health addresses on (#3459; default `3001`) |
+| `STAMPORAMA_DATABASE_POOL_SIZE` | no | How many database connections one process may have open at once (#3459; default `10`). The process that does the background work has one more, which it listens on |
 | `POSTGRES_PASSWORD` | yes (db) | Password for the `stamporama` database user |
 | `TAG` | prod only | Image tag to pull (default: `latest`) |
 | `STAMPORAMA_VERSION` | build-time | Baked into the image; set by CI from the git tag |

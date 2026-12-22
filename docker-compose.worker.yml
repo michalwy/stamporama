@@ -1,0 +1,55 @@
+# Optional overlay — the background work in a container of its own, `worker`, and none of it in `app` (#3459).
+# Without this file one container does both, and that is enough for most installations: when it is not is in
+# README.md, "Background work in a container of its own".
+#
+# Enable it by adding this file to COMPOSE_FILE in .env, for example:
+#
+#   COMPOSE_FILE=docker-compose.prod.yml:docker-compose.worker.yml
+#
+# It goes with docker-compose.network.yml and with the installer's docker-compose.gcs.yml, in any order.
+# An overlay of your own that gives `app` a host name or a DATABASE_URL has to give it to `worker` too.
+#
+# TAG must name a version that has the worker, and both containers must be the same one.
+
+services:
+  app:
+    environment:
+      # Work it queues starts at once in `worker`.
+      STAMPORAMA_BACKGROUND_JOBS: "off"
+
+  worker:
+    image: ghcr.io/michalwy/stamporama:${TAG:-latest}
+    # `node` itself, so it receives the SIGTERM of a stop. It gives the job in hand up to 30 seconds and
+    # puts what is left back in its queue; the grace period is what Docker allows for that.
+    command: node build/worker.mjs
+    stop_grace_period: 40s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    # Everything mounted in `app`: the files the two share under /data, and the key of the cloud storage
+    # where docker-compose.gcs.yml mounts one.
+    volumes_from:
+      - app
+    networks:
+      - default
+      - db
+    restart: unless-stopped
+    # Healthy once the database answers and has every migration of this version, whether or not it is the
+    # process that does the work at the moment.
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://localhost:' + (process.env.STAMPORAMA_WORKER_PORT || 3001) + '/api/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+networks:
+  # The database's network where docker-compose.network.yml says which that is. Without that overlay it is
+  # an empty network of this project's own, and `worker` reaches the database as `app` does.
+  db: {}

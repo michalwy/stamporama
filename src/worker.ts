@@ -1,0 +1,50 @@
+// The worker: the background work without the web server (#3459; ADR-0094 decision 5). The image runs it
+// as `node build/worker.mjs`, which `scripts/build-worker.ts` makes of this file.
+//
+// It is the app's own job list under the app's own lease, and nothing about the work is different here.
+// What a web server would bring along is below: the two health addresses, on a port of their own, the
+// stop, and not dying of an error nobody caught.
+//
+// **Ready says that it could work, not that it does**: another process may hold the lease. So a new
+// worker can start, and be counted as started, before the old one has stopped.
+
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { startBackgroundWork } from "./instrumentation-node";
+import { isReady } from "./lib/platform/health";
+import { healthServer } from "./lib/platform/health-server";
+import { BACKGROUND_JOBS_ENV, stopBackgroundJobs } from "./lib/platform/jobs";
+import { workerPort } from "./lib/platform/process-settings";
+import { STOP_WORKER_JOBS_WITHIN_MS } from "./lib/platform/shutdown";
+
+async function main(): Promise<void> {
+  // The command says what this process is for. The setting may come from an environment it shares with
+  // the processes that serve, and there it is `off`.
+  process.env[BACKGROUND_JOBS_ENV] = "on";
+
+  // As in the server, where Next.js does it: a stray rejection in one job is logged, and the others go on.
+  process.on("uncaughtException", (err) => console.error("[worker] uncaught exception", err));
+  process.on("unhandledRejection", (err) => console.error("[worker] unhandled rejection", err));
+
+  let stopping = false;
+  const stop = async (signal: NodeJS.Signals) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`[worker] stopping on ${signal}`);
+    await stopBackgroundJobs(STOP_WORKER_JOBS_WITHIN_MS);
+    process.exit(0);
+  };
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+
+  const server = healthServer(isReady).listen(workerPort());
+  await once(server, "listening"); // or throws: the port may be taken
+  console.log(`[worker] health addresses on port ${(server.address() as AddressInfo).port}`);
+
+  await startBackgroundWork();
+}
+
+main().catch((err) => {
+  console.error("[worker] could not start", err);
+  process.exit(1);
+});

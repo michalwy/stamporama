@@ -5,7 +5,7 @@
 Accepted (#3442), not implemented yet: the issues of the milestone *Several copies and updates
 without a stop* carry it out, one step at a time, and each names the decision below it implements.
 Until they land, ADR-0018's assumption of a single instance stands. Implemented so far: decisions 2, 3
-and 4 (#3447), the lease of decision 6 (#3450), decision 7 (#3454), decision 8 (*Read it now* for
+and 4 (#3447), decisions 5 and 12 (#3459), the lease of decision 6 (#3450), decision 7 (#3454), decision 8 (*Read it now* for
 Delcampe's categories in #3453, the three kinds of AI work in #3452) and decision 9 (the rate limits in #3449, the lock on refreshing a token
 in #3445, progress and Allegro connections being made in #3451).
 

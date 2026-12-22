@@ -342,6 +342,14 @@ describe("startBackgroundJobs", () => {
     assert.match(String(log.mock.calls[0]?.arguments[0]), /background work is off/);
   });
 
+  it("takes no lease in a process that was told to stop while it was starting", async () => {
+    const table = new FakeLeaseTable();
+    await stopBackgroundJobs(1_000);
+    await startBackgroundJobs([], { store: table.store("me") });
+    await settle();
+    assert.equal(table.asked.take, 0);
+  });
+
   it("refuses two jobs with one id", async () => {
     const job = () => bootJob({ id: "same", tag: "t", failure: "f", wait: true, run: async () => {} });
     await assert.rejects(startBackgroundJobs([job(), job()]), /share the id "same"/);

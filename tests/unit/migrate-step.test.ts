@@ -92,7 +92,7 @@ case "$*" in
 esac
 `,
     );
-    writeFileSync(join(dir, "curl"), "#!/bin/sh\nexit 0\n");
+    writeFileSync(join(dir, "curl"), `#!/bin/sh\necho "curl $*" >>"${dir}/calls"\n`);
     for (const file of ["docker", "curl"]) chmodSync(join(dir, file), 0o755);
   });
   after(() => rmSync(dir, { recursive: true, force: true }));
@@ -112,13 +112,24 @@ esac
       },
     });
     const calls = readFileSync(join(dir, "calls"), "utf8").split("\n");
-    return { ...result, steps: calls.filter((call) => /^compose (pull|run|up)/.test(call)) };
+    return {
+      ...result,
+      steps: calls.filter((call) => /^compose (pull|run|up)/.test(call)),
+      fetched: calls.flatMap((call) => /^curl .* (docker-compose\.\w+\.yml)$/.exec(call)?.[1] ?? []),
+    };
   }
 
   it("pulls, migrates, then replaces the app", () => {
     const { status, steps, stderr } = update();
     assert.equal(status, 0, stderr);
     assert.deepEqual(steps, ["compose pull", "compose run --rm -T migrate", "compose up -d"]);
+  });
+
+  it("fetches the worker's overlay where it is in use, and only there (#3459)", () => {
+    const always = ["docker-compose.prod.yml", "docker-compose.network.yml"];
+    assert.deepEqual(update().fetched, always);
+    const env = 'COMPOSE_FILE="docker-compose.prod.yml:docker-compose.worker.yml"\n';
+    assert.deepEqual(update({ env }).fetched, [...always, "docker-compose.worker.yml"]);
   });
 
   it("stops at a failed migration and says that the old version still runs", () => {

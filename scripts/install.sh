@@ -356,6 +356,16 @@ main() {
     cp "${ENV_EXAMPLE}" .env
   fi
 
+  # The background work in a container of its own (#3459) is not offered here, and kept where somebody
+  # has added it: the steps below write the COMPOSE_FILE list anew.
+  local has_worker=0
+  case "$(get_env COMPOSE_FILE)" in *docker-compose.worker.yml*)
+    has_worker=1
+    info "Downloading docker-compose.worker.yml"
+    download "${RAW_BASE}/docker-compose.worker.yml" "docker-compose.worker.yml"
+    ;;
+  esac
+
   # Default for a question: current .env value when reconfiguring, else the fallback.
   dflt() {
     local existing=""
@@ -396,6 +406,7 @@ main() {
     set_env COMPOSE_FILE "docker-compose.prod.yml"
     db_hint="If PostgreSQL runs on this host outside Docker, use host.docker.internal as the host."
   fi
+  [ "$has_worker" -eq 0 ] || add_compose_overlay "docker-compose.worker.yml"
 
   ui_prompt database_url "External DATABASE_URL
 

@@ -548,6 +548,8 @@ export async function startBackgroundJobs(
     if (ids.has(job.id)) throw new Error(`Two background jobs share the id "${job.id}".`);
     ids.add(job.id);
   }
+  // Told to stop while it was still starting: a lease taken now would not be given back.
+  if (stopping()) return;
   globalForJobs.backgroundJobsQueues = new Map(
     jobs.flatMap((job) => (job.kind === "queue" ? [[job.id, job] as const] : []))
   );

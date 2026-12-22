@@ -5,6 +5,9 @@
 #
 #   SMOKE_COMPOSE_FILE=<path>   another compose file than this checkout's, such as the previous release's
 #   SMOKE_NETWORK=1             with docker-compose.network.yml, the database on a network of its own
+#   SMOKE_WORKER=1              with docker-compose.worker.yml, the background work in a container of its own
+#   SMOKE_READ_ONLY=1           as an ordinary user on a read-only file system, with only the data directory
+#                               and `.next/cache` to write to
 #
 # The image is run with docker-compose.prod.yml itself — its commands and its health check — against
 # an empty PostgreSQL in the same compose project, so what is tested is what an installation runs:
@@ -12,8 +15,9 @@
 # `next start`. It passes when the container is healthy, has not restarted, and the app's
 # process belongs to `node`. Then it is stopped (#3447): the server must end by itself within
 # SMOKE_STOP_WITHIN seconds (default 10; it has nothing in hand), rather than be killed once the
-# compose file's grace period is over. On a failure the container's log is printed; it holds nothing but this
-# throwaway instance's own output.
+# compose file's grace period is over. With a worker both containers have to pass all of it, and the
+# background work has to be in the worker and nowhere else (#3459). On a failure the containers' logs
+# are printed; they hold nothing but this throwaway instance's own output.
 #
 # The release build runs it after pushing an image by digest and before the version tag is put on
 # it. Locally: build the image (`docker build -t stamporama:local .`) and pass that name.
@@ -34,7 +38,12 @@ timeout_s="${SMOKE_TIMEOUT:-240}"
 
 files=(-f "$work/docker-compose.prod.yml")
 [ -z "${SMOKE_NETWORK:-}" ] || files+=(-f "$work/docker-compose.network.yml")
+[ -z "${SMOKE_WORKER:-}" ] || files+=(-f "$work/docker-compose.worker.yml")
 files+=(-f "$work/smoke.yml")
+[ -z "${SMOKE_READ_ONLY:-}" ] || files+=(-f "$work/read-only.yml")
+
+services=(app)
+[ -z "${SMOKE_WORKER:-}" ] || services+=(worker)
 
 compose() {
   TAG="$tag" STAMPORAMA_DB_NETWORK="$project-db" STAMPORAMA_HTTP_PORT="${SMOKE_HTTP_PORT:-39417}" \
@@ -51,7 +60,7 @@ cleanup() {
 trap cleanup EXIT
 
 cp "$file" "$work/docker-compose.prod.yml"
-cp "$root/docker-compose.network.yml" "$work/docker-compose.network.yml"
+cp "$root/docker-compose.network.yml" "$root/docker-compose.worker.yml" "$work/"
 cat >"$work/smoke.yml" <<'YAML'
 services:
   db:
@@ -84,6 +93,24 @@ if grep -q '^  migrate:$' "$file"; then
         condition: service_healthy
 YAML
 fi
+if [ -n "${SMOKE_WORKER:-}" ]; then
+  cat >>"$work/smoke.yml" <<'YAML'
+  worker:
+    restart: "no"
+    healthcheck:
+      interval: 5s
+      start_period: 5s
+YAML
+fi
+# Without root the entrypoint neither hands over the data directory nor changes the user. The volume
+# starts as the image's own /data, which is `node`'s.
+if [ -n "${SMOKE_READ_ONLY:-}" ]; then
+  echo "services:" >"$work/read-only.yml"
+  for service in migrate "${services[@]}"; do
+    printf '  %s:\n    user: "1000:1000"\n    read_only: true\n' "$service" >>"$work/read-only.yml"
+    [ "$service" != app ] || printf '    tmpfs: ["/app/.next/cache:uid=1000,gid=1000"]\n' >>"$work/read-only.yml"
+  done
+fi
 # With the overlay the database is on the external network alone, so whatever is not attached to it
 # cannot reach it.
 if [ -n "${SMOKE_NETWORK:-}" ]; then
@@ -107,41 +134,57 @@ fail() {
   exit 1
 }
 
-echo "smoke: starting $image with docker-compose.prod.yml"
+arrangement="docker-compose.prod.yml${SMOKE_NETWORK:+, network}${SMOKE_WORKER:+, worker}${SMOKE_READ_ONLY:+, read-only}"
+echo "smoke: starting $image ($arrangement)"
 compose up -d --quiet-pull || fail "docker compose up failed."
 
-container="$(compose ps -a -q app)"
-[ -n "$container" ] || fail "the app container was not created."
-
 deadline=$((SECONDS + timeout_s))
-while :; do
-  read -r state health restarts < <(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}' "$container")
-  [ "$restarts" = "0" ] || fail "the container restarted."
-  [ "$state" = "running" ] || fail "the container stopped (state $state)."
-  [ "$health" != "healthy" ] || break
-  [ "$SECONDS" -lt "$deadline" ] || fail "the container was not healthy after ${timeout_s}s (health $health)."
-  sleep 3
+for service in "${services[@]}"; do
+  container="$(compose ps -a -q "$service")"
+  [ -n "$container" ] || fail "the $service container was not created."
+  while :; do
+    read -r state health restarts < <(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}' "$container")
+    [ "$restarts" = "0" ] || fail "the $service container restarted."
+    [ "$state" = "running" ] || fail "the $service container stopped (state $state)."
+    [ "$health" != "healthy" ] || break
+    [ "$SECONDS" -lt "$deadline" ] || fail "the $service container was not healthy after ${timeout_s}s (health $health)."
+    sleep 3
+  done
+
+  # Nothing of it may run as root (#2745): every process belongs to `node`. Compared by number, because
+  # `docker top` names users from the host's passwd, not the image's.
+  node_uid="$(docker exec "$container" id -u node)"
+  uids="$(docker top "$container" -eo pid,uid,args | awk 'NR > 1 && /next|worker/ { print $2 }' | sort -u | tr '\n' ' ')"
+  [ "$uids" = "$node_uid " ] || fail "the $service process should belong to node (uid $node_uid), found uid: ${uids:-no process}"
 done
 
-# The app must not run as root (#2745): every Next.js server process belongs to `node`. Compared
-# by number, because `docker top` names users from the host's passwd, not the image's.
-node_uid="$(docker exec "$container" id -u node)"
-uids="$(docker top "$container" -eo pid,uid,args | awk 'NR > 1 && /next/ { print $2 }' | sort -u | tr '\n' ' ')"
-[ "$uids" = "$node_uid " ] || fail "the app's process should belong to node (uid $node_uid), found uid: ${uids:-no process}"
-
 echo "smoke: healthy, no restarts, running as node"
+
+# Which process does the background work (#3459). A compose file or an image from before the worker does it
+# in the app and is not asked.
+if [ -n "${SMOKE_WORKER:-}" ]; then
+  at_work='this process does the background work'
+  until [[ "$(compose logs --no-color worker)" == *"$at_work"* ]]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the worker did not take up the background work."
+    sleep 1
+  done
+  [[ "$(compose logs --no-color app)" != *"$at_work"* ]] || fail "the app does background work beside the worker."
+  echo "smoke: the background work is the worker's"
+fi
 
 # A release's file from before #3447 starts the server through `pnpm`, which keeps the signal from it.
 grep -q '^    stop_grace_period:' "$file" || { echo "smoke: this compose file has no clean stop, so none is checked"; exit 0; }
 
 # The stop (#3447). 143 is a process that ended itself on SIGTERM; 137 is one that was killed.
 stop_within="${SMOKE_STOP_WITHIN:-10}"
-stop_began="$(date +%s%N)"
-compose stop app >/dev/null 2>&1 || fail "docker compose stop failed."
-stop_ms=$((($(date +%s%N) - stop_began) / 1000000))
-exit_code="$(docker inspect -f '{{.State.ExitCode}}' "$container")"
-[ "$exit_code" != "137" ] || fail "the container did not stop by itself and was killed after ${stop_ms} ms."
-[ "$exit_code" = "143" ] || [ "$exit_code" = "0" ] || fail "the container stopped with exit code $exit_code."
-[ "$stop_ms" -le "$((stop_within * 1000))" ] || fail "the container took ${stop_ms} ms to stop; at most ${stop_within} s expected."
-
-echo "smoke: stopped by itself in ${stop_ms} ms (exit code $exit_code)"
+for service in "${services[@]}"; do
+  container="$(compose ps -a -q "$service")"
+  stop_began="$(date +%s%N)"
+  compose stop "$service" >/dev/null 2>&1 || fail "docker compose stop $service failed."
+  stop_ms=$((($(date +%s%N) - stop_began) / 1000000))
+  exit_code="$(docker inspect -f '{{.State.ExitCode}}' "$container")"
+  [ "$exit_code" != "137" ] || fail "the $service container did not stop by itself and was killed after ${stop_ms} ms."
+  [ "$exit_code" = "143" ] || [ "$exit_code" = "0" ] || fail "the $service container stopped with exit code $exit_code."
+  [ "$stop_ms" -le "$((stop_within * 1000))" ] || fail "the $service container took ${stop_ms} ms to stop; at most ${stop_within} s expected."
+  echo "smoke: $service stopped by itself in ${stop_ms} ms (exit code $exit_code)"
+done

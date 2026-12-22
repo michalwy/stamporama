@@ -20,6 +20,9 @@
  */
 export const STOP_JOBS_WITHIN_MS = 20_000;
 
+/** The same in the worker, which has no requests to finish and is allowed 40 seconds (#3459). */
+export const STOP_WORKER_JOBS_WITHIN_MS = 30_000;
+
 type StoppingProcess = Pick<NodeJS.Process, "once"> & { exit: NodeJS.Process["exit"] };
 
 /** Do `work` once when `signal` arrives, and hold the process's exit until it is done. */
