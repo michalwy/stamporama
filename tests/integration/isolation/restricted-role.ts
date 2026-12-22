@@ -2,14 +2,18 @@
 //
 // The app still connects as the owner of the tables, whom no policy binds, so a test that wants to
 // see a policy work connects as a role like the one the app will have: it reads and writes rows, owns
-// nothing and changes no table. The rights are the ones the step that makes the app's role will give
-// (#3474), and one of them is easy to miss: **the right to connect to the database**. PostgreSQL gives
-// it to everybody until an installation takes it back, so it is taken back here and given by name.
+// nothing and changes no table. In a database as an installation has it, the role is the one `pnpm migrate`
+// makes (#3474), so what the app can do there is what it will be able to do as that role. A database made
+// from the migrations' SQL alone has no migrating role, and there it is made by hand with the same rights.
+// One of them is easy to miss: **the right to connect to the database**. PostgreSQL gives it to everybody
+// until an installation takes it back, so it is taken back here and given by name.
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
 import { Client } from "pg";
+import { prepareAppRole } from "../../../scripts/migrate/app-role";
+import { appRoleAccess } from "../../../src/lib/platform/app-role";
 
 export interface RestrictedRole {
   /** Quoted, as SQL wants it. */
@@ -59,7 +63,7 @@ export interface MigratedDatabase {
 
 /**
  * A database as an installation has it: made for an account that is **no superuser** and brought up to
- * date by `prisma migrate deploy` as that account, with the restricted role beside it.
+ * date as that account by the two parts of `pnpm migrate`, the migrations and the app's own role.
  */
 export async function createMigratedDatabase(name: string): Promise<MigratedDatabase> {
   const base = process.env.DATABASE_URL;
@@ -69,8 +73,9 @@ export async function createMigratedDatabase(name: string): Promise<MigratedData
   const password = randomBytes(16).toString("hex");
   const server = new Client({ connectionString: base });
   await server.connect();
-  await server.query(`create role ${account} login password '${password}' nosuperuser nobypassrls nocreatedb nocreaterole`);
+  await server.query(`create role ${account} login password '${password}' nosuperuser nobypassrls nocreatedb createrole`);
   await server.query(`create database ${quote(database)} owner ${account}`);
+  await server.query(`revoke connect on database ${quote(database)} from public`);
 
   const url = new URL(base);
   url.pathname = `/${database}`;
@@ -81,9 +86,20 @@ export async function createMigratedDatabase(name: string): Promise<MigratedData
     env: { ...process.env, DATABASE_URL: asAccount.toString() },
   });
 
+  const env = { DATABASE_URL: asAccount.toString() };
+  const { outcome, lines } = await prepareAppRole(env);
+  if (outcome !== "ready") throw new Error(lines.join("\n"));
+  const access = appRoleAccess(env);
+
   const client = new Client({ connectionString: url.toString() });
   await client.connect();
-  const role = await createRestrictedRole(client, url.toString());
+  const role: RestrictedRole = {
+    name: quote(access.role),
+    url: access.url,
+    async drop(server) {
+      await server.query(`drop role if exists ${quote(access.role)}`);
+    },
+  };
   return {
     client,
     role,

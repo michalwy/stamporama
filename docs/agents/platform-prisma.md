@@ -131,6 +131,20 @@ breaks nothing today and shows in the tests that connect as a restricted role.
 - **Work found across collections is done for one.** `instanceTaskDb("background_work")` says which
   message is next; claiming, sending and marking it goes through `collectionDb` (`mail/messages.ts`).
 
+**The app's own role** (#3474, ADR-0095 decision 7) is made and checked by `pnpm migrate`
+(`scripts/migrate/app-role.ts`), after the migrations; which role it is, and how to connect as it, is worked
+out in `src/lib/platform/app-role.ts` and nowhere else.
+
+- **A migration does nothing for it.** A new table is the role's through the default rights the step sets,
+  and a table another account made through the next run. A sequence (`serial`) is not covered, and there
+  is none: a migration that brings the first has to extend the step.
+- **The step asks before it gives**, so a second run writes nothing, and it changes the password only of a
+  role that carries its mark, a comment on the role. Whoever adds a right adds the question with it.
+- **Nothing the step says or sends holds a password**: a statement carries the SCRAM verifier, and an error
+  is reported by its message alone.
+- **A refused role stops the update only where the installation chose it** (`STAMPORAMA_APP_DATABASE_ROLE`,
+  `STAMPORAMA_APP_DATABASE_URL`). One that set nothing is updated without the role.
+
 **A migration that adds a table brings its protection**, in the same file:
 
 - the policy, written as below, and a row for each of the two collections in
@@ -183,3 +197,5 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
 - `tests/integration/database-handles.test.ts` runs the handles and the moved code on a database whose
   owner is no superuser and to which nobody else may connect.
 - `tests/unit/table-isolation-lists.test.ts` holds the lists against the source and the migrations.
+- `tests/integration/app-role.test.ts` runs the step that makes the app's role, and every kind of role it
+  refuses.

@@ -3,8 +3,8 @@
 ## Status
 
 Accepted (#3442). The issues of the milestone *Collection isolation in the database* carry it out: the
-suite at the app's edge (#3461) and the handles, the direct test and the first five tables (#3462) are
-there. Until the last of them lands, the app connects as it does today and the policies bind nobody but
+suite at the app's edge (#3461), the handles, the direct test and the first five tables (#3462), and the
+step that makes the app's role (#3474) are there. Until the last of them lands, the app connects as it does today and the policies bind nobody but
 other roles.
 
 The owner decided on 2026-12-21 that the database itself keeps one collection's data from another
@@ -153,6 +153,16 @@ lets every role connect until an installation takes that back (`REVOKE CONNECT â
 one that has, a role without a right of its own is refused at the door. Only the database's owner or a
 superuser can give it; where the migrating role is neither, the step says so and names the statement. It
 belongs to the step and not to a migration, because a migration would have to name the role.
+
+**How the step works** (#3474). It marks a role it makes with a comment, and changes the password of no
+other, so a role that happens to have the name keeps its own. It refuses a role that is a superuser, has
+`BYPASSRLS`, may create roles or databases or replicate, owns a table, is a member of one that does, or is
+used by another database of the server. Then it gives what is missing, connects as the role and checks
+both what it may do and what it may not. **What it refuses stops the update only when the installation
+chose the role**; one that set nothing is updated as before and told. The password reaches the server
+as a SCRAM verifier, so no log of statements holds it, and where `DATABASE_URL` has no password there is
+nothing to work one out from, and the role has to be made by hand. To a role made by hand the step gives
+the rights too, since it is the owner's to give them.
 
 The app's role may read Prisma's `_prisma_migrations` and not write it: whether the app is ready is
 answered from it.
