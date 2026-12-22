@@ -199,19 +199,16 @@ describe("a queue that several processes take jobs from (#3534)", () => {
 
   it("gives up a job that has stopped three processes", async () => {
     const { collectionIds, start } = await setUp([0], { slots: { any: 1 }, lane: { any: 1 } }, SOON_OVER);
-    const [deadly] = await waitingJobs(collectionIds[0], 1);
+    const [deadly, next] = await waitingJobs(collectionIds[0], 2);
     for (let n = 1; n <= 3; n += 1) {
       const worker = start();
       await until(`it is begun for the ${n}. time`, () => worker.begun().length === 1);
-      assert.deepEqual(worker.begun(), [deadly]);
+      assert.deepEqual(worker.begun(), [deadly], "the next one does not overtake it");
       await worker.end();
     }
-    // Only now: the lane is free once the claim has ended, a poll before the job is seen to be nobody's.
-    const [next] = await waitingJobs(collectionIds[0], 1);
     const worker = start();
     await until("the next job begins", () => worker.begun().length === 1);
     assert.deepEqual(worker.begun(), [next]);
-    await until("the first is given up", async () => (await statusOf(deadly)) !== "reading");
     const row = await prisma.aiPhotoRead.findUniqueOrThrow({ where: { id: deadly } });
     assert.deepEqual([row.status, row.attempts], ["failed", 3]);
     assert.ok(row.message && row.finishedAt);

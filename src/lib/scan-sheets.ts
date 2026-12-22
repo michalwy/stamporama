@@ -3036,8 +3036,8 @@ export interface ScansData {
   backTurnover: BackTurnover;
 }
 
-/** An order's scans on their way to being cards, with each waiting one's place in the instance's
- * queue. Read with the batches so the card being prepared and the card it becomes can never be
+/** An order's scans on their way to being cards, with each waiting one's place in the
+ * collection's queue. Read with the batches so the card being prepared and the card it becomes can never be
  * drawn from two different moments. */
 async function listScanUploadCards(
   collectionId: string,
@@ -3068,9 +3068,9 @@ async function listScanUploadCards(
       },
       orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
     }),
-    // The places are counted over the queue of the whole instance.
-    instanceTaskDb("background_work").scanUpload.findMany({
-      where: { status: { in: ["queued", "preparing"] } },
+    // The places are counted over the whole collection's queue, its other orders included.
+    collectionDb(collectionId).scanUpload.findMany({
+      where: { collectionId, status: { in: ["queued", "preparing"] } },
       select: { id: true, status: true, queuedAt: true },
     }),
   ]);

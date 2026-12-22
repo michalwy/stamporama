@@ -1,5 +1,5 @@
 import "server-only";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import { intakeDocumentRef } from "./purchase-kind";
 import {
   asScanUploadStatus,
@@ -90,37 +90,32 @@ export interface ScanInPreparation {
   title: string;
   purchaseId: string;
   documentName: string;
-  /** How many scans of any collection are prepared before this one, while it waits its turn. */
+  /** How many of the collection's scans are prepared before this one, while it waits its turn. */
   ahead: number | null;
 }
 
 /** Every scan of the collection waiting its turn to be prepared or being prepared, in the queue's
- * order. The places are counted over the instance's queue, as the section's cards count them. */
+ * order, each with its place in it, as the section's cards count them. */
 export async function scansInPreparation(
   ownerId: string,
   collectionId: string
 ): Promise<ScanInPreparation[]> {
   await assertOwner(ownerId, collectionId);
-  const [rows, queue] = await Promise.all([
-    collectionDb(collectionId).scanUpload.findMany({
-      where: { collectionId, status: { in: ["queued", "preparing"] } },
-      orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        status: true,
-        side: true,
-        batchNo: true,
-        label: true,
-        purchaseId: true,
-        purchase: { select: { kind: true, purchaseNo: true } },
-      },
-    }),
-    instanceTaskDb("background_work").scanUpload.findMany({
-      where: { status: { in: ["queued", "preparing"] } },
-      select: { id: true, status: true, queuedAt: true },
-    }),
-  ]);
-  const ahead = queueAhead(queue.map((q) => ({ ...q, status: asScanUploadStatus(q.status) })));
+  const rows = await collectionDb(collectionId).scanUpload.findMany({
+    where: { collectionId, status: { in: ["queued", "preparing"] } },
+    orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      status: true,
+      queuedAt: true,
+      side: true,
+      batchNo: true,
+      label: true,
+      purchaseId: true,
+      purchase: { select: { kind: true, purchaseNo: true } },
+    },
+  });
+  const ahead = queueAhead(rows.map((q) => ({ ...q, status: asScanUploadStatus(q.status) })));
   return rows.map((row) => ({
     id: row.id,
     status: row.status === "preparing" ? "preparing" : "queued",

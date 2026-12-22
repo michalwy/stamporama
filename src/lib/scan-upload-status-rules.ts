@@ -188,8 +188,8 @@ export interface ScanUploadCard extends ScanUploadState {
   /** While `duplicate` (#3273): the scan this one looks like — where it went and when — or null if
    * that batch has since been deleted. */
   duplicateOf?: ScanDuplicateOf | null;
-  /** How many scans — of any collection on the instance — will be prepared before this one, while
-   * it waits its turn; null otherwise. */
+  /** How many of the collection's scans will be prepared before this one, while it waits its turn; null
+   * otherwise. */
   ahead: number | null;
 }
 
@@ -216,9 +216,10 @@ export function duplicateOfText(d: ScanDuplicateOf | null | undefined, uploadedO
 }
 
 /**
- * How many scans are before each waiting one in the instance's queue: the one being prepared, then
- * every scan that joined the queue earlier. The queue is the instance's and not the order's, because
- * one worker prepares every collection's scans in turn.
+ * How many scans are before each waiting one in its collection's queue: the one being prepared, then
+ * every scan that joined the queue earlier. The collection's and not the order's, because a collection's
+ * scans are prepared one after another; and not the installation's, because another person's are not
+ * before it (#3535): people take turns, and with several workers they do not wait for each other.
  */
 export function queueAhead(
   queue: readonly { id: string; status: ScanUploadStatus; queuedAt: Date | string | null }[]

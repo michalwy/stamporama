@@ -102,7 +102,9 @@ as before.
 
 The place in a lane is counted in the claim's transaction, under a lock on the queue's jobs of that
 collection. It ends with the transaction and is tried, not waited for: a process that stands still in the
-middle of a claim holds up those jobs and nothing else.
+middle of a claim holds up those jobs and nothing else. A job whose claim has ended keeps its place until it
+is back in its queue, so that the next one of the lane never overtakes it: card scans are numbered in the
+order they came (added with #3535, which found it).
 
 ### 4. People take turns
 

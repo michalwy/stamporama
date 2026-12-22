@@ -2,21 +2,24 @@ import { conditionQueue } from "../../../src/lib/ai-suggestions/condition-check"
 import { photoReadQueue, type ClaimedPhotoRead } from "../../../src/lib/ai-suggestions/photo-identify";
 import { suggestionQueue } from "../../../src/lib/ai-suggestions/worker";
 import { prisma } from "../../../src/lib/db";
+import { scanUploadQueue } from "../../../src/lib/scan-upload-worker";
 import { startBackgroundJobs, stopBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
 import { backgroundWorkLeases } from "../../../src/lib/platform/leases";
 import { setClaimTimes, sharedQueue, type Places, type SharedQueueSpec } from "../../../src/lib/platform/shared-queue";
 import { reachProviderAt } from "./ai-provider";
 
-// One of several processes that take jobs from shared queues (#3534, #3536), as `shared-queue.test.ts` and
-// `ai-reads-in-parallel.test.ts` start them: the app's own registry, leases and claims, narrowed to the
+// One of several processes that take jobs from shared queues (#3534 to #3536), as `shared-queue.test.ts`,
+// `ai-reads-in-parallel.test.ts` and `scan-uploads-in-parallel.test.ts` start them: the app's own registry, leases and claims, narrowed to the
 // test's collections, and looking all the time where the app takes seconds.
 
 export interface SharedQueueProcessOptions {
   lease: string;
   times: LeaseTimes;
   collectionIds: string[];
-  /** The AI's reads, as they are, with the provider at this address. */
+  /** The card scans to prepare, as they are. */
+  scans?: true;
+  /** Or the AI's reads, as they are, with the provider at this address. */
   providerUrl?: string;
   /**
    * Or jobs that do nothing but take their time: rows of `ai_photo_read`, with places of the test's own.
@@ -68,13 +71,15 @@ const jobs = ({ slots, lane, takesMs }: NonNullable<SharedQueueProcessOptions["j
 });
 
 if (options.providerUrl) reachProviderAt(options.providerUrl);
-const queues = options.jobs
-  ? [sharedQueue({ ...jobs(options.jobs), pollEveryMs }, only)]
-  : [
-      sharedQueue({ ...suggestionQueue, onPoll: undefined, pollEveryMs }, only),
-      sharedQueue({ ...conditionQueue, onPoll: undefined, pollEveryMs }, only),
-      sharedQueue({ ...photoReadQueue, pollEveryMs }, only),
-    ];
+const queues = () => {
+  if (options.jobs) return [sharedQueue({ ...jobs(options.jobs), pollEveryMs }, only)];
+  if (options.scans) return [sharedQueue({ ...scanUploadQueue, pollEveryMs }, only)];
+  return [
+    sharedQueue({ ...suggestionQueue, onPoll: undefined, pollEveryMs }, only),
+    sharedQueue({ ...conditionQueue, onPoll: undefined, pollEveryMs }, only),
+    sharedQueue({ ...photoReadQueue, pollEveryMs }, only),
+  ];
+};
 
 process.once("SIGTERM", () => {
   void stopBackgroundJobs(200).then(() => {
@@ -86,7 +91,7 @@ process.once("SIGTERM", () => {
 // The test is gone, and nobody would stop this process any more.
 process.once("disconnect", () => process.exit(0));
 
-void startBackgroundJobs(queues, {
+void startBackgroundJobs(queues(), {
   ...backgroundWorkLeases(options.lease, { lastsMs: options.times.lastsMs }),
   times: options.times,
 });

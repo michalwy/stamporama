@@ -97,6 +97,19 @@ export async function tryRemoveParts(place: PartsPlace): Promise<boolean> {
 
 const JOINED = "scan";
 
+/** The parts are on another machine's disk, or gone. Any process that works may prepare a scan, so all
+ * of them must reach its parts; the scan says so, and what to set. */
+export class PartsNotHereError extends Error {
+  constructor() {
+    super(
+      "The pieces of this scan are not in the data directory of the process that prepares it. " +
+        "All processes need the same STAMPORAMA_DATA_DIR, or photos in cloud storage and " +
+        "STAMPORAMA_BACKGROUND_JOBS=off for those that serve pages. Set that and try again."
+    );
+    this.name = "PartsNotHereError";
+  }
+}
+
 /** How many parts are read from storage at once. A 200 MB card is 400 of them, each a round trip. */
 const PARTS_READ_AT_ONCE = 8;
 
@@ -148,7 +161,10 @@ async function joinFromDisk(
     for (let i = 0; i < chunks; i++) {
       yield* createReadStream(partPath(id, i));
     }
-  }, createWriteStream(joined));
+  }, createWriteStream(joined)).catch((err: NodeJS.ErrnoException) => {
+    // Received by a process that keeps its files elsewhere (#3535).
+    throw err.code === "ENOENT" ? new PartsNotHereError() : err;
+  });
 }
 
 /** Each part goes straight to its own place in the file, a few at a time, so the wait for storage is

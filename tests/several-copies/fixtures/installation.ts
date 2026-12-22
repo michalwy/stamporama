@@ -230,21 +230,32 @@ export class Installation {
   }
 }
 
-/** Somebody signed in who may use any copy, with a collection `c` and in it a purchase `p`. */
+/** Somebody signed in who may use any copy, with a collection of their own, `c` unless said otherwise,
+ *  and in it a purchase. */
 export class Collector {
-  private constructor(readonly cookie: string) {}
+  private constructor(
+    readonly cookie: string,
+    private readonly collection: string
+  ) {}
 
-  static async signUp(installation: Installation, copy: Copy): Promise<Collector> {
+  static async signUp(installation: Installation, copy: Copy, collection = "c"): Promise<Collector> {
+    const email = `collector-${collection}@example.com`;
     const response = await copy.ask("/api/auth/sign-up/email", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "collector@example.com", password: "a-long-password", name: "Collector" }),
+      body: JSON.stringify({ email, password: "a-long-password", name: "Collector" }),
     });
     assert.equal(response.status, 200, await response.clone().text());
     const { db } = installation;
-    await db.query(`insert into collection (id, slug, name, "baseCurrency", "ownerId") select 'c', 'c', 'C', 'PLN', id from "user"`);
-    await db.query(`insert into purchase (id, "collectionId", "purchaseNo", "purchasedAt", currency) values ('p', 'c', 1, now(), 'PLN')`);
-    return new Collector(response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; "));
+    await db.query(
+      `insert into collection (id, slug, name, "baseCurrency", "ownerId") select $1, $1, upper($1), 'PLN', id from "user" where email = $2`,
+      [collection, email]
+    );
+    await db.query(
+      `insert into purchase (id, "collectionId", "purchaseNo", "purchasedAt", currency) values ('p-' || $1, $1, 1, now(), 'PLN')`,
+      [collection]
+    );
+    return new Collector(response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; "), collection);
   }
 
   ask(copy: Copy, address: string, { headers, ...init }: Asked = {}) {
@@ -269,14 +280,14 @@ export class Collector {
       .toBuffer();
     const { id, chunkBytes } = await this.json<{ id: string; chunkBytes: number }>(
       next(),
-      "/api/collections/c/purchases/p/scan-sheets/uploads",
+      `/api/collections/${this.collection}/purchases/p-${this.collection}/scan-sheets/uploads`,
       {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ mime: "image/jpeg", side: "front", totalBytes: bytes.length }),
       }
     );
-    const upload = `/api/collections/c/scan-sheets/uploads/${id}`;
+    const upload = `/api/collections/${this.collection}/scan-sheets/uploads/${id}`;
     const parts = Math.ceil(bytes.length / chunkBytes);
     for (let i = 0; i < parts; i++) {
       const part = new Uint8Array(bytes.subarray(i * chunkBytes, (i + 1) * chunkBytes));

@@ -18,10 +18,11 @@ import {
   openScanUpload,
   prepareScanUpload,
   receiveScanChunk,
-  requeueStalledScanUploads,
   retryScanUpload,
   ScanTakenOverError,
 } from "../../src/lib/scan-uploads";
+import { scanUploadQueue } from "../../src/lib/scan-upload-worker";
+import { putJobsBack } from "./fixtures/queue-by-hand";
 import { getStorage, sheetVariantKey } from "../../src/lib/storage";
 import { inAnotherProcess } from "./fixtures/in-another-process";
 import { installBucket } from "./fixtures/shared-bucket";
@@ -268,6 +269,19 @@ describe("the parts of a card scan (#3455)", () => {
     });
   });
 
+  it("says what to set when a process cannot reach the parts of the scan it prepares (#3535)", async () => {
+    // This one works too, so it keeps the parts on its own disk; the other has the scan to prepare.
+    arrange(ONE_PROCESS_REMOTE);
+    const opened = await sendWhole();
+    assert.equal(await prepare(APART_REMOTE, opened.id), null);
+    assert.match((await row(opened.id))?.error ?? "", /need the same STAMPORAMA_DATA_DIR.*STAMPORAMA_BACKGROUND_JOBS=off/);
+    assert.equal(await onDisk(THERE, opened.id), null);
+    await retryScanUpload(userId, collectionId, opened.id);
+    await claim(opened.id);
+    assert.ok(await prepare(ONE_PROCESS_REMOTE, opened.id), "nothing of it is lost");
+    await assertNothingLeft(opened.id);
+  });
+
   describe("in storage, when something goes wrong", () => {
     before(() => arrange(APART_REMOTE));
 
@@ -333,7 +347,7 @@ describe("the parts of a card scan (#3455)", () => {
       const before = await sheets();
       // This one stands still while it stores the sheet; the other prepares the scan meanwhile.
       bucket.beforeNextPut = async () => {
-        assert.equal(await requeueStalledScanUploads({ id: opened.id }), 1);
+        assert.equal(await putJobsBack(scanUploadQueue, { job: opened.id }), 1);
         await claim(opened.id);
         assert.ok(await prepare(APART_REMOTE, opened.id));
       };
