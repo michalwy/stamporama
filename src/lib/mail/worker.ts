@@ -1,44 +1,50 @@
 import "server-only";
-import { instanceTaskDb } from "../db-handles";
-import { queueWorker } from "../platform/jobs";
-import type { MailProvider } from "./provider";
+import { collectionDb, instanceTaskDb } from "../db-handles";
+import { sharedQueue, type SharedQueueSpec } from "../platform/shared-queue";
 import {
   activeMailProvider,
   attemptMail,
-  claimNextDueMail,
+  collectionsWithDueMail,
   enqueueMail,
-  requeueStalledMail,
+  giveUpMail,
+  isBeingSent,
+  mailBeingSent,
+  putMailBack,
+  takeNextMail,
   type QueuedMail,
 } from "./messages";
 
 /**
- * In-process worker sending queued mail (#1372; ADR-0018, ADR-0060).
+ * Sending queued mail (#1372; ADR-0018, ADR-0060): the queue is `mail_message`, and every process that
+ * does background work takes messages from it (#3538, `platform/shared-queue.ts`).
  *
- * The same shape as the offer photo worker: the queue is a table, the worker a queue worker of
- * the job registry (`platform/jobs.ts`) listed in `instrumentation-node.ts`, one message at a
- * time. What it adds is **time**: a failed attempt goes back into the queue with a later
- * `nextAttemptAt`, so the poll is also what brings a retry round when it falls due. On an instance
- * with no provider the pass does nothing and queued rows wait — `enqueueMail` writes none there in the first place.
+ * **One message at a time in the whole installation** (ADR-0097 decision 3): all of it goes through one
+ * account at the provider, whoever it is for.
+ *
+ * What this queue adds is **time**: a failed attempt goes back into the queue with a later
+ * `nextAttemptAt`, so the poll is also what brings a retry round when it falls due. In a process with no
+ * provider nothing is taken and queued rows wait — `enqueueMail` writes none there in the first place.
  */
 
-export const mailWorker = queueWorker<{ mail: QueuedMail; provider: MailProvider }>({
+export const mailQueue: SharedQueueSpec<QueuedMail> = {
   id: "mail-worker",
   tag: "mail",
   pollEveryMs: 15_000,
-  async requeueStalled() {
-    const requeued = await requeueStalledMail();
-    if (requeued > 0) console.log(`[mail] requeued ${requeued} message(s) left mid-send by a restart`);
-  },
-  giveBack: async ({ mail }) => void (await requeueStalledMail({ id: mail.id })),
-  // Nothing is claimed on an instance with no provider: queued rows wait.
-  async claim() {
-    const provider = activeMailProvider();
-    if (!provider) return null;
-    const mail = await claimNextDueMail();
-    return mail ? { mail, provider } : null;
-  },
+  slots: { any: 1 },
+  lane: { any: 1, of: "installation" },
+  acting: collectionDb,
+  waiting: async (only) => (activeMailProvider() ? collectionsWithDueMail(only) : []),
+  take: (tx, collectionId, { now }) => takeNextMail(tx, collectionId, now),
+  idOf: ({ id }) => id,
+  goesOn: isBeingSent,
+  running: async (only) => (await mailBeingSent(only)).map(({ id, collectionId }) => ({ job: id, collectionId })),
+  putBack: putMailBack,
+  giveUp: giveUpMail,
   // An attempt that did not send counts as a failed run in the job's timing (#3315).
-  async run({ mail, provider }) {
+  async run(mail, held) {
+    const provider = activeMailProvider();
+    // Its claim has ended, or ends now: the message goes back in the queue by that.
+    if (!provider || !held()) return;
     const outcome = await attemptMail(mail, provider);
     if (outcome === "failed") {
       console.error(`[mail] message ${mail.id} could not be delivered; giving up`);
@@ -47,7 +53,9 @@ export const mailWorker = queueWorker<{ mail: QueuedMail; provider: MailProvider
     if (outcome === "retry") return { failed: "Not delivered; will try again." };
   },
   queueDepth: () => instanceTaskDb("background_work").mailMessage.count({ where: { status: "queued" } }),
-});
+};
+
+export const mailWorker = sharedQueue(mailQueue);
 
 /** Nudge the worker after queuing, so a message goes now rather than on the next poll. */
 export function kickMailWorker(): void {

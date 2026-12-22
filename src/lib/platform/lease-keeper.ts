@@ -1,6 +1,6 @@
-// Holding a lease: how a process comes to do background work (#3450; ADR-0094 decision 6). Two leases
-// decide it (`jobs.ts`): one that the processes of one kind hold together, and one that a single process
-// holds, which is worth something only under the first (#3533; ADR-0097 decision 7).
+// Holding a lease: how a process comes to do background work (#3450; ADR-0094 decision 6). The processes
+// that do it hold one together, which keeps out versions they must not work beside (#3533; ADR-0097
+// decision 7).
 //
 // A lease is a row that says who holds it, in which term, and until when by the database's clock
 // (`leases.ts`). This file is the other half: asking for it, renewing it, noticing that it is gone and
@@ -12,10 +12,9 @@
 // has lost the database, or that stood still for a minute and does not know it yet: `held()` compares
 // clocks when it is asked, and does not wait for a timer to fire.
 //
-// **It asks again only when nothing it began is still going**, because whoever gains the lease puts
-// `running` jobs back in their queues, and its own must not be among them.
+// **It asks again only when whoever holds it says that it may** (`lost`).
 //
-// `takeLease`, at the end, is the small sibling: a lease for one piece of work and no longer (#3453).
+// `askForLease`, at the end, is the small sibling: a lease for one piece of work and no longer (#3453).
 // The many claims on queued jobs are renewed together, by `claim-keeper.ts`.
 //
 // Pure on purpose, no imports, like `jobs.ts`: the store is a parameter.
@@ -59,8 +58,6 @@ export interface LeaseWords {
 export interface LeaseKeeper {
   /** Does this process hold the lease now, with time to spare? */
   held(): boolean;
-  /** Which time it is that this process holds it, counted from 1; null while it does not. */
-  holding(): number | null;
   /** Ask and renew no more, and give the lease back if it is held. Never rejects. */
   stop(): Promise<void>;
 }
@@ -100,21 +97,15 @@ export async function answeredWithin<T>(ms: number, answer: Promise<T>): Promise
 
 /**
  * Keep asking for the lease, and hold it for as long as possible. `gained` is called each time this
- * process gets it; `lost` when it no longer has it, and is waited for before it is asked for again:
- * it resolves once nothing begun under the lease is still going.
+ * process gets it; `lost` when it no longer has it, and is waited for before it is asked for again.
  *
  * `ready` is asked first, and nothing else is until it has once answered yes: a process may be started
  * before the database has what its version needs, and must not take the work from one that can do it.
- *
- * `under` is a lease without which this one is worth nothing: it is not asked for while the other is not
- * held, and it is lost with the other, at once and also when the other has been regained since. Whoever
- * had that meanwhile may have done anything with the work.
  */
 export function keepLease({
   store,
   words,
   ready = async () => true,
-  under,
   gained,
   lost,
   times = LEASE_TIMES,
@@ -122,7 +113,6 @@ export function keepLease({
   store: LeaseStore;
   words: LeaseWords;
   ready?: () => Promise<boolean>;
-  under?: Pick<LeaseKeeper, "holding">;
   gained: () => void;
   lost: () => Promise<void>;
   times?: LeaseTimes;
@@ -130,9 +120,6 @@ export function keepLease({
   let term: number | null = null;
   /** When the question was asked whose answer is the lease as it stands. */
   let grantedAt: Moment = now();
-  let timesGained = 0;
-  /** Which holding of `under` this lease was taken in. */
-  let takenUnder: number | null = null;
   let stopped = false;
   let wake = () => {};
   /** Said once, not every two seconds for as long as it lasts. */
@@ -140,7 +127,7 @@ export function keepLease({
   let saidTrouble = false;
 
   const leftMs = () => times.lastsMs - times.stopBeforeEndMs - msSince(grantedAt);
-  const held = () => term !== null && leftMs() > 0 && (!under || under.holding() === takenUnder);
+  const held = () => term !== null && leftMs() > 0;
 
   const pause = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -182,11 +169,6 @@ export function keepLease({
     while (!stopped && !(await ready())) await pause(times.askEveryMs);
     while (!stopped) {
       let waitMs = times.askEveryMs;
-      takenUnder = under?.holding() ?? null;
-      if (under && takenUnder === null) {
-        await pause(waitMs);
-        continue;
-      }
       const asked = now();
       try {
         const answer = await answeredWithin(times.lastsMs, store.take());
@@ -199,7 +181,6 @@ export function keepLease({
           if (held()) {
             console.log(`[jobs] ${words.gained} (term ${term})`);
             saidWaiting = false;
-            timesGained += 1;
             gained();
             if (!(await lostWhileHolding(term))) return;
             console.warn(`[jobs] ${words.lease} is lost: this process claims nothing until it has it again`);
@@ -227,7 +208,6 @@ export function keepLease({
 
   return {
     held,
-    holding: () => (held() ? timesGained : null),
     async stop() {
       stopped = true;
       wake();
@@ -253,15 +233,24 @@ export interface HeldLease {
   release(): Promise<void>;
 }
 
-/**
- * Take a lease for one piece of work and keep it renewed until it is released; null when it is somebody
- * else's (#3453). For work that must not be done twice at once, whoever begins it. Once lost it is not
- * asked for again: the work ends without its result, and whoever has the lease now does it afresh.
- */
+/** `askForLease`, or null when it is somebody else's. */
 export async function takeLease(store: LeaseStore, times: LeaseTimes = LEASE_TIMES): Promise<HeldLease | null> {
+  const answer = await askForLease(store, times);
+  return "held" in answer ? answer : null;
+}
+
+/**
+ * Take a lease for one piece of work and keep it renewed until it is released, or say how long it is
+ * somebody else's (#3453). For work that must not be done twice at once, whoever begins it. Once lost it
+ * is not asked for again: the work ends without its result, and whoever has the lease now does it afresh.
+ */
+export async function askForLease(
+  store: LeaseStore,
+  times: LeaseTimes = LEASE_TIMES
+): Promise<HeldLease | { heldForMs: number }> {
   let grantedAt = now();
   const answer = await answeredWithin(times.lastsMs, store.take());
-  if (!("term" in answer)) return null;
+  if (!("term" in answer)) return answer;
   const { term } = answer;
   let over = false;
   let asking = false;

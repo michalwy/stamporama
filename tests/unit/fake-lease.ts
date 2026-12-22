@@ -1,5 +1,6 @@
 import { mock } from "node:test";
-import type { LeaseStore } from "../../src/lib/platform/lease-keeper";
+import type { WhenDue } from "../../src/lib/platform/jobs";
+import { LEASE_TIMES, type LeaseStore } from "../../src/lib/platform/lease-keeper";
 
 // A lease in memory for the unit suite (#3450), with the rules `leases.ts` writes in SQL and `Date` as the
 // database's clock. Its SQL is proved against PostgreSQL in
@@ -77,10 +78,29 @@ export class FakeLeaseTable {
   }
 }
 
-/** The two leases of the background work for one process (#3533): `table` for the single one, and a
- * shared one that nothing disturbs unless the test names it. */
-export function workLeases(table: FakeLeaseTable, process: string, shared = new FakeLeaseTable()) {
-  return { shared: shared.sharedStore(process), single: table.store(process) };
+/** The leases on passes in memory (#3538), with the rules of `when-due.ts`, which is proved against
+ * PostgreSQL in `tests/integration/when-due.test.ts`. */
+export class FakePasses {
+  /** Until when each is somebody's, or not due. */
+  readonly until = new Map<string, number>();
+  asked = 0;
+
+  whenDue: WhenDue = async (id, everyMs, work) => {
+    this.asked += 1;
+    const begun = Date.now();
+    const heldForMs = (this.until.get(id) ?? 0) - begun;
+    if (heldForMs > 0) return { heldForMs: heldForMs === Infinity ? LEASE_TIMES.lastsMs : heldForMs };
+    this.until.set(id, Infinity);
+    await work();
+    this.until.set(id, begun + everyMs);
+    return "done";
+  };
+}
+
+/** How one process shares the background work: the lease in `table`, held together with others of its
+ * version, and the passes. */
+export function sharing(table: FakeLeaseTable, process: string, passes = new FakePasses()) {
+  return { lease: table.sharedStore(process), whenDue: passes.whenDue };
 }
 
 /** Let every settled promise's callbacks run. */

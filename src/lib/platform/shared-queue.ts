@@ -18,8 +18,8 @@ import { inTurn, type Hands, type Waiting } from "./turns";
 //   back in its queue. Each claim has a holder of its own, so whatever is conditional on it is
 //   conditional on this very claim. Its `term` counts how often the job was taken since it last ended
 //   properly;
-// - **lanes**: at most so many jobs of a collection in hand in all processes, counted in the claim's
-//   transaction, under a lock that is tried and never waited for. A job keeps its place when its claim
+// - **lanes**: at most so many jobs of a collection, or of the installation, in hand in all processes,
+//   counted in the claim's transaction, under a lock that is tried and never waited for. A job keeps its place when its claim
 //   ends, until it is back in its queue (#3535): the next one of the lane never overtakes it;
 // - **turns** (`turns.ts`): whose job is next.
 //
@@ -31,6 +31,11 @@ import { inTurn, type Hands, type Waiting } from "./turns";
 export interface Places {
   any: number;
   asked?: number;
+}
+
+export interface Lane extends Places {
+  /** Whose jobs share it: a collection's, unless it says the installation's. */
+  of?: "installation";
 }
 
 /** Which jobs a queue looks at: a test's own, in a database it shares with other tests. */
@@ -56,7 +61,7 @@ export interface JobsOf<T> {
   waiting(only: Narrowing): Promise<Waiting[]>;
   /**
    * Take the collection's next job: mark it as running, on condition that it still waits, and answer
-   * it. Null when there is none. Nobody else takes one of this collection meanwhile.
+   * it. Null when there is none. Nobody else takes one of its lane meanwhile.
    */
   take(tx: DbTransaction, collectionId: string, taking: Taking): Promise<T | null>;
   /** The job's id, which is the last part of its claim's name. */
@@ -81,10 +86,10 @@ export interface SharedQueueSpec<T> extends JobsOf<T> {
   pollEveryMs: number;
   /** Jobs at a time in one process. */
   slots: Places;
-  /** Jobs at a time in one collection, in all processes together. Without it, as many as they have slots:
-   * what must not run beside what is then for `take` to see from the rows, which say *running* until a
-   * dead process's job is put back. */
-  lane?: Places;
+  /** Jobs at a time in one collection, or in the whole installation, in all processes together. Without it,
+   * as many as they have slots: what must not run beside what is then for `take` to see from the rows,
+   * which say *running* until a dead process's job is put back. */
+  lane?: Lane;
   /** Runs a transaction that acts for one collection. Until a module acts through the handles, its
    * queue uses `prisma`. */
   acting?: (collectionId: string) => Transactions;
@@ -150,10 +155,11 @@ function rowIsLocked(err: unknown): boolean {
 }
 
 export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): QueueWorker<Claimed<T>> {
-  const lane = spec.lane ?? { any: Infinity };
+  const lane: Lane = spec.lane ?? { any: Infinity };
   const most = (places: Places, asked: boolean) => places.any + (asked ? (places.asked ?? 0) : 0);
   const ofQueue = `job/${spec.id}/`;
   const ofCollection = (collectionId: string) => `${ofQueue}${collectionId}/`;
+  const ofLane = (collectionId: string) => (lane.of === "installation" ? ofQueue : ofCollection(collectionId));
   const looksAt = (name: string) => !only.collectionId || only.collectionId.in.includes(collectionOf(name));
   const acting = (collectionId: string): Transactions => spec.acting?.(collectionId) ?? prisma;
   const collectionOf = (name: string) => name.split("/")[2];
@@ -179,7 +185,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
   /** Take a job of one collection, or say why there is none: its lane is full or it has no more, or
    * somebody else is taking one there at this moment. */
   async function takeIn(collectionId: string, askedOnly: boolean): Promise<Claimed<T> | "none" | "busy"> {
-    const prefix = ofCollection(collectionId);
+    const beside = ofLane(collectionId);
     const { lastsMs } = times();
     const holder = newHolder();
     const asked = now();
@@ -187,15 +193,15 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     try {
       taken = await acting(collectionId).$transaction(async (tx) => {
         const [lock] = await tx.$queryRaw<{ taken: boolean }[]>`
-          SELECT pg_try_advisory_xact_lock(hashtextextended(${prefix}, 0)) AS "taken",
+          SELECT pg_try_advisory_xact_lock(hashtextextended(${beside}, 0)) AS "taken",
                  set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
         if (!lock.taken) return "busy";
         const [{ inHand }] = await tx.$queryRaw<{ inHand: number }[]>`
-          SELECT count(*)::int AS "inHand" FROM "lease" WHERE starts_with("name", ${prefix}) AND "holder" <> ${RETURNED}`;
+          SELECT count(*)::int AS "inHand" FROM "lease" WHERE starts_with("name", ${beside}) AND "holder" <> ${RETURNED}`;
         if (inHand >= most(lane, true)) return "none";
         const job = await spec.take(tx, collectionId, { askedOnly: askedOnly || inHand >= lane.any, now: new Date() });
         if (job === null) return "none";
-        const name = prefix + spec.idOf(job);
+        const name = ofCollection(collectionId) + spec.idOf(job);
         // A claim that still runs is one whose job was queued afresh in the middle of its run. That run
         // finds its row changed and writes nothing, and it did not die, so the count begins anew.
         await tx.$executeRaw`
@@ -219,8 +225,10 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       const waiting = (await spec.waiting(only)).filter((row) => row.asked || !askedOnly);
       if (waiting.length === 0) return null;
       let busy = false;
-      for (const next of inTurn(waiting, await hands(waiting), served)) {
-        if (next.inHand >= most(lane, next.asked)) continue;
+      const holding = await hands(waiting);
+      const everywhere = holding.reduce((sum, { inHand }) => sum + inHand, 0);
+      for (const next of inTurn(waiting, holding, served)) {
+        if ((lane.of === "installation" ? everywhere : next.inHand) >= most(lane, next.asked)) continue;
         const taken = await takeIn(next.collectionId, askedOnly);
         if (taken === "busy") busy = true;
         else if (taken !== "none") {
@@ -304,8 +312,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     tag: spec.tag,
     pollEveryMs: spec.pollEveryMs,
     concurrency: most(spec.slots, true),
-    shared: true,
-    async requeueStalled() {
+    async putInOrder() {
       await putBackEnded();
       await putBackUnclaimed();
       await forgetReturned();

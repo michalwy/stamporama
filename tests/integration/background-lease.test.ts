@@ -2,15 +2,16 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { keepLease, type LeaseKeeper, type LeaseTimes } from "../../src/lib/platform/lease-keeper";
-import { backgroundWorkLeases, leaseStore } from "../../src/lib/platform/leases";
+import { backgroundWorkLease, leaseStore } from "../../src/lib/platform/leases";
+import type { BackgroundProcessOptions } from "./fixtures/background-process";
 import { cuttableDatabase, until, wait, Worker } from "./fixtures/background-workers";
 
-// The two leases of the background work (#3450, #3533; ADR-0094 decision 6, ADR-0097 decision 7), with
-// what only a database and real processes can prove: that of several asking at once one gets a lease, that
-// the ones that share the work hold theirs together and keep an older version out, and that two processes
-// on one database hand the work over when the one that has it is killed, stopped, standing still or cut
-// off from the database. The rules in between, on a clock of their own, are the unit suite's
-// (`lease-keeper.test.ts`, `background-jobs.test.ts`).
+// The lease of the background work (#3450, #3533; ADR-0094 decision 6, ADR-0097 decision 7) and the work
+// that processes share under it (#3538), with what only a database and real processes can prove: that of
+// several asking at once one gets a lease, that the ones that share the work hold theirs together and keep an
+// older version out, and that a mail queue and a scheduled pass go on, each thing done once, when one of two
+// processes is killed, stopped, standing still or cut off from the database. The rules in between, on a
+// clock of their own, are the unit suite's (`lease-keeper.test.ts`, `background-jobs.test.ts`).
 
 const stamp = `${Date.now()}-${process.pid}`;
 
@@ -78,7 +79,7 @@ describe("a lease in the database (#3450)", () => {
 describe("a lease that processes hold together (#3533)", () => {
   /** One process's way to the shared lease. */
   const sharing = (name: string, process: string, generation = 1, lastsMs = 60_000) =>
-    backgroundWorkLeases(name, { process, generation, lastsMs }).shared;
+    backgroundWorkLease(name, { process, generation, lastsMs });
   const present = async (name: string) =>
     (await prisma.lease.findMany({ where: { name: { startsWith: `${name}/` } }, orderBy: { name: "asc" } })).map((row) =>
       row.name.slice(name.length)
@@ -176,7 +177,10 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
   const TIMES: LeaseTimes = { lastsMs: 3_000, renewEveryMs: 800, askEveryMs: 100, stopBeforeEndMs: 700 };
 
   /** A collection with its own mail queue and its own lease, and processes to work it. */
-  async function setUp(what: string, { times = TIMES, sendMs = 30 } = {}) {
+  async function setUp(
+    what: string,
+    { times = TIMES, sendMs = 30, pass }: Partial<Pick<BackgroundProcessOptions, "times" | "sendMs" | "pass">> = {}
+  ) {
     const collection = await prisma.collection.create({
       data: { slug: `lease-${what}-${stamp}`, name: what, baseCurrency: "EUR", ownerId: userId },
     });
@@ -184,8 +188,7 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
     const lease = leaseName(what);
     return {
       lease,
-      /** The row of the lease of the one that does the work. */
-      single: () => leaseRow(`${lease}/single`),
+      claimOn: (id: string) => leaseRow(`job/mail-worker/${collectionId}/${id}`),
       async queue(count: number): Promise<string[]> {
         const rows = await prisma.mailMessage.createManyAndReturn({
           data: Array.from({ length: count }, (_, i) => ({ collectionId, subject: `m${i}`, text: "t" })),
@@ -196,111 +199,158 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
       statuses: async () =>
         (await prisma.mailMessage.findMany({ where: { collectionId }, select: { status: true } })).map((r) => r.status),
       start(databaseUrl?: string): Worker {
-        const worker = new Worker({ lease, times, collectionId, sendMs }, { databaseUrl });
+        const worker = new Worker({ lease, times, collectionId, sendMs, pass }, { databaseUrl });
         workers.push(worker);
         return worker;
       },
     };
   }
+  type Setup = Awaited<ReturnType<typeof setUp>>;
 
-  /** Start one, and a second once the first has the lease. */
-  async function startTwo(setup: Awaited<ReturnType<typeof setUp>>, firstDatabaseUrl?: string): Promise<[Worker, Worker]> {
+  /** Start two, the second once the first works. */
+  async function startTwo(setup: Setup, firstDatabaseUrl?: string): Promise<[Worker, Worker]> {
     const first = setup.start(firstDatabaseUrl);
-    await until("the first process gains the lease", () => first.has("gained"));
-    return [first, setup.start()];
+    await until("the first process works", () => first.has("works"));
+    const second = setup.start();
+    await until("the second works too", () => second.has("worked"));
+    return [first, second];
   }
 
-  it("lets one of two that start together do all the work", async () => {
-    const setup = await setUp("two-at-once", { sendMs: 100 });
-    const ids = await setup.queue(12);
-    const [a, b] = [setup.start(), setup.start()];
-    await until("every message is sent", async () => (await setup.statuses()).every((status) => status === "sent"));
-    // Longer than a lease lasts, so the other one had every chance to look.
+  const allSent = (setup: Setup) => async () => (await setup.statuses()).every((status) => status === "sent");
+  const ids = (of: Worker[]) => of.flatMap((one) => one.sends().map((send) => send.id));
+
+  /** Were the stretches between two events ever going on in two processes at once? */
+  function oneAtATime(of: Worker[], begins: string, ends: string): void {
+    const spans = of.flatMap((one) => {
+      const at = (what: string) => one.events.flatMap((e) => (e.event === what && "at" in e ? [e.at] : []));
+      const over = at(ends);
+      return at(begins).map((from, i) => ({ from, to: over[i] ?? Infinity }));
+    });
+    spans.sort((a, b) => a.from - b.from);
+    for (const [i, { from }] of spans.entries()) if (i > 0) assert.ok(from >= spans[i - 1].to, `${begins}: two at once`);
+  }
+
+  it("sends each message once, one at a time, whichever of two that start together takes it", async () => {
+    const setup = await setUp("two-at-once", { sendMs: 60 });
+    const queued = await setup.queue(12);
+    const both = [setup.start(), setup.start()];
+    await until("every message is sent", allSent(setup));
+    // Longer than a lease lasts, so each had every chance to take what the other did.
     await wait(TIMES.lastsMs + 500);
-    const more = await setup.queue(3);
-    await until("three more are sent", async () => (await setup.statuses()).every((status) => status === "sent"));
-    const [worked, waited] = a.has("gained") ? [a, b] : [b, a];
-    assert.deepEqual(worked.sends().map((send) => send.id).sort(), [...ids, ...more].sort(), "each once");
-    assert.deepEqual(waited.events, []);
-    assert.equal((await setup.single()).term, 1);
+    queued.push(...(await setup.queue(3)));
+    await until("three more are sent", allSent(setup));
+    assert.deepEqual(ids(both).sort(), queued.sort(), "each once");
+    oneAtATime(both, "sending", "attempted");
+    // Both begin with what is done once by each, in turn. On a busy machine one may lose its few seconds of
+    // the lease, and begin again.
+    assert.ok(both.every((one) => one.has("worked")));
+    oneAtATime(both, "works", "worked");
   });
 
-  it("hands over from a process that was killed when its time is up, with the job it had in hand", async () => {
-    const setup = await setUp("killed", { sendMs: 400 });
-    const [id] = await setup.queue(1);
+  it("makes a scheduled pass once per interval, and again after the one at it was killed (#3538)", async () => {
+    const setup = await setUp("passes", { pass: { everyMs: 1_500, takesMs: 400 } });
     const [a, b] = await startTwo(setup);
-    await until("the message is with the provider", () => a.sends().length === 1);
-    a.signal("SIGKILL");
-    await a.exited();
-    const { endsAt } = await setup.single();
-    await until("the other process gains the lease", () => b.has("gained"));
+    const begun = () => [a, b].flatMap((one) => one.events.flatMap((e) => (e.event === "pass" ? [e.at] : []))).sort((x, y) => x - y);
+    await until("a few were made", () => begun().length >= 4);
+    // Two that each made their own would be half an interval apart at the most, every other time. How long
+    // a process took to be told that a pass is due is in these figures too, so they are not exact.
+    for (const [i, at] of begun().entries()) {
+      if (i > 0) assert.ok(at - begun()[i - 1] > 750, "not before it is due");
+    }
+    oneAtATime([a, b], "pass", "passed");
+
+    const atIt = () => [a, b].find((one) => one.events.filter((e) => e.event === "pass").length > one.events.filter((e) => e.event === "passed").length);
+    await until("one is at it", () => atIt() !== undefined);
+    const killed = atIt()!;
+    killed.signal("SIGKILL");
+    await killed.exited();
+    const { endsAt } = await leaseRow(`pass/${setup.lease}/pass`);
+    const before = begun().length;
+    await until("the other begins it again", () => begun().length > before);
+    const [{ now }] = await prisma.$queryRaw<{ now: Date }[]>`SELECT now()::timestamptz AS now`;
+    assert.ok(now >= endsAt && now.getTime() - endsAt.getTime() < 5_000, "when the killed one's time is up");
+  });
+
+  it("sends a killed process's message in the other, when its claim ends and under the name it had", async () => {
+    const setup = await setUp("killed", { sendMs: 400 });
+    const [a, b] = await startTwo(setup);
+    const [id] = await setup.queue(1);
+    await until("the message is with the provider", () => ids([a, b]).length === 1);
+    const [killed, other] = a.sends().length ? [a, b] : [b, a];
+    killed.signal("SIGKILL");
+    await killed.exited();
+    const { endsAt } = await setup.claimOn(id);
+    await until("the other process has it", () => other.sends().length === 1);
     const [{ now }] = await prisma.$queryRaw<{ now: Date }[]>`SELECT now()::timestamptz AS now`;
     assert.ok(now >= endsAt, "not while the killed one's time ran");
-    assert.ok(now.getTime() - endsAt.getTime() < 3_000, "and soon after");
-    await until("the message is sent", async () => (await setup.statuses())[0] === "sent");
-    assert.deepEqual(b.events[0], { event: "gained", requeued: 1 });
-    assert.deepEqual(b.sends(), [{ event: "sending", id, key: a.sends()[0].key }], "under the name it had");
+    assert.ok(now.getTime() - endsAt.getTime() < 5_000, "and soon after");
+    await until("the message is sent", allSent(setup));
+    assert.equal(other.sends()[0].key, killed.sends()[0].key);
   });
 
-  it("hands over at once from a process that stops cleanly, with the job it could not finish", async () => {
-    // A lease that lasts far longer than the test may take: only one given back is free in time.
+  it("hands over at once what a process that stops cleanly could not finish", async () => {
+    // A lease that lasts far longer than the test may take: only what is given back is free in time.
     const setup = await setUp("stopped", { times: { ...TIMES, lastsMs: 120_000 }, sendMs: 2_000 });
-    const [id] = await setup.queue(1);
     const [a, b] = await startTwo(setup);
-    await until("the message is with the provider", () => a.sends().length === 1);
-    a.signal("SIGTERM");
-    await until("the first process has stopped", () => a.has("stopped"));
+    await setup.queue(1);
+    await until("the message is with the provider", () => ids([a, b]).length === 1);
+    const [stops, other] = a.sends().length ? [a, b] : [b, a];
+    stops.signal("SIGTERM");
+    await until("the first process has stopped", () => stops.has("stopped"));
     const stoppedAt = Date.now();
-    await until("the other process gains the lease", () => b.has("gained"));
+    await until("the other process has it", () => other.sends().length === 1);
     assert.ok(Date.now() - stoppedAt < 5_000);
-    await until("the message is sent", async () => (await setup.statuses())[0] === "sent");
-    assert.deepEqual(b.sends(), [{ event: "sending", id, key: a.sends()[0].key }]);
+    await until("the message is sent", allSent(setup));
+    assert.equal(other.sends()[0].key, stops.sends()[0].key);
   });
 
-  it("claims nothing on waking from standing still, while the other process works", async () => {
-    const setup = await setUp("stalled", { sendMs: 250 });
+  it("does nothing twice when it wakes from standing still, and takes its share again", async () => {
+    const setup = await setUp("stalled", { sendMs: 100 });
     const [a, b] = await startTwo(setup);
     a.signal("SIGSTOP");
-    await until("the other process gains the lease", () => b.has("gained"));
-    const ids = await setup.queue(12);
-    await until("the other process works", () => b.sends().length > 0);
+    await wait(TIMES.lastsMs + 500);
+    const queued = await setup.queue(12);
+    await until("the other process works", () => b.sends().length > 2);
+    const begun = () => a.events.filter((e) => e.event === "works").length;
+    const before = begun();
     // It wakes to a queue full of messages and timers long due.
     a.signal("SIGCONT");
-    await until("every message is sent", async () => (await setup.statuses()).every((status) => status === "sent"));
-    assert.deepEqual(a.sends(), []);
-    assert.deepEqual(b.sends().map((send) => send.id).sort(), ids.sort(), "each once");
+    await until("every message is sent", allSent(setup));
+    assert.deepEqual(ids([a, b]).sort(), queued.sort(), "each once");
+    oneAtATime([a, b], "sending", "attempted");
 
-    // And it is there to take over in its turn.
+    await until("it shares the work again", () => begun() > before);
     b.signal("SIGTERM");
-    await until("the first process gains it again", () => a.events.filter((e) => e.event === "gained").length === 2);
+    await until("the other has stopped", () => b.has("stopped"));
+    const [id] = await setup.queue(1);
+    await until("it works", () => ids([a]).includes(id));
   });
 
-  it("stops while the database is away from it, and the one that still has it carries on", async () => {
+  it("takes nothing while the database is away from it, and the one that still has it carries on", async () => {
     const setup = await setUp("cut-off", { sendMs: 250 });
     const line = await cuttableDatabase();
     try {
-      const [a, b] = await startTwo(setup, line.url);
+      const a = setup.start(line.url);
+      await until("the first process works", () => a.has("works"));
       const first = await setup.queue(1);
-      await until("the first process works", () => a.sends().length === 1);
+      await until("it has a message", () => a.sends().length === 1);
+      const b = setup.start();
       line.cut();
-      await until("the other process gains the lease", () => b.has("gained"));
-      const ids = await setup.queue(12);
+      const queued = await setup.queue(12);
       await until("the other process works", () => b.sends().length > 1);
-      // Back on the line in the middle of it, it waits.
-      line.mend();
-      await until("every message is sent", async () => (await setup.statuses()).every((status) => status === "sent"));
-      await wait(500);
       assert.deepEqual(a.sends().map((send) => send.id), first, "nothing after it lost the database");
-      const sent = b.sends().map((send) => send.id);
-      assert.deepEqual(sent.filter((id) => ids.includes(id)).sort(), ids.sort(), "each once");
+      line.mend();
+      await until("every message is sent", allSent(setup));
+      await wait(500);
+      assert.deepEqual(ids([a, b]).filter((id) => queued.includes(id)).sort(), queued.sort(), "each once");
       // What the first had with the provider when the line went is repeated under its own name.
       const again = b.sends().filter((send) => first.includes(send.id));
       assert.deepEqual(again.map((send) => send.key), again.length ? [a.sends()[0].key] : []);
 
       b.signal("SIGTERM");
-      await until("the first process gains it again", () => a.events.filter((e) => e.event === "gained").length === 2);
-      await setup.queue(1);
-      await until("and works", () => a.sends().length === 2);
+      await until("the other has stopped", () => b.has("stopped"));
+      const [id] = await setup.queue(1);
+      await until("it works again", () => ids([a]).includes(id));
     } finally {
       line.close();
     }
@@ -328,7 +378,6 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
     const older = olderVersion(setup.lease, times);
     a.signal("SIGTERM");
     await until("the first process has stopped", () => a.has("stopped"));
-    await until("the other has the work", () => b.has("gained"));
     await wait(5 * TIMES.askEveryMs);
     assert.equal(older.held(), false);
     b.signal("SIGTERM");

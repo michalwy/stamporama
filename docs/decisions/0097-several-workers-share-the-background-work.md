@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted (#3531). The issues of the milestone *Several workers at once* implement it, one kind of work at a
-time (*In steps*, below), and `docs/agents/storage-and-jobs.md` says how far they have got. For what has
-not moved, ADR-0094 decision 6 describes the app.
+Accepted (#3531) and implemented step by step, by the issues of the milestone *Several workers at once*:
+decisions 1 to 5 and 7 to 9 in #3533 to #3537, 6 and the end of the second lease in #3538. What is left is
+Allegro connection by connection (decision 6, #3539) and the number for an autoscaler (decision 10, #3540).
 
 The owner decided on 2026-12-22 that several workers of one installation work at the same time, and that
 this is done now: one person must not hold up another, an autoscaler has to be able to help by adding
@@ -132,15 +132,24 @@ lanes of the installation are two limits, and both hold.
 
 ### 6. A scheduled pass belongs to whoever takes it when it is due
 
-A pass has a lease of its own. Every working process looks every 30 seconds for passes whose lease has
-ended, and the one that gets it runs the pass, renewing meanwhile. At the end it sets the lease's end to
-the time the pass is **next due**, counted from its start. So a pass runs once per interval however many
-processes there are, different passes run in different processes, one whose process died is begun again
-half a minute later, and a restart no longer repeats an hourly pass that has just run.
+A pass has a lease of its own. Every working process asks for it, and the one that gets it runs the pass,
+renewing meanwhile. At the end it sets the lease's end to the time the pass is **next due**, counted from
+its start. So a pass runs once per interval however many processes there are, different passes run in
+different processes, one whose process died is begun again half a minute later, and a restart no longer
+repeats an hourly pass that has just run.
+
+*As built (#3538): a process that is told no asks again when the lease ends, not every 30 seconds. A pass is
+then on time, also one that is due every minute, and a process that has nothing to do asks twice per pass
+and interval. A pass that took longer than its interval lets the turns go by that it took, as it did when
+one process's timer made it.*
 
 **The one-time passes** take a lease in turn: a process that finds one taken waits for it and then runs it
 itself, which is one query when nothing is missing. It takes no jobs before those that are waited for
 today are done.
+
+*As built (#3538): **mail** is a shared queue whose lane is the installation's and holds one, and people take
+turns in it. Delcampe's pass on request needs no claim: its own lease (#3453) keeps it to one, whichever
+process takes it.*
 
 **Allegro is read one connection at a time, and different connections side by side.** Its two passes go
 through the collections one after another today, so somebody's long list of orders holds up everybody
@@ -170,7 +179,8 @@ begins to share the work, as today.
 ### 8. A stop hands back the jobs, and there is no work to hand over
 
 A process told to stop takes no more jobs, finishes what it has within the time of ADR-0094 decision 4,
-puts the rest back conditional on its own claims, and deletes them. The others take those at once. After a
+puts the rest back conditional on its own claims, and deletes them. It tells the others of each job that
+is done or back, so they take those at once, and what had waited for their lane. After a
 kill the claims end by themselves, within 30 seconds, and nothing else waits meanwhile. Removing a worker
 is therefore safe at any moment.
 
@@ -209,8 +219,8 @@ after a kill. The cost is one or two small statements every ten seconds.
 ### In steps
 
 The mechanism comes first, with the AI's live reads on it. **What has not moved yet stays with one process**, under a
-second lease that one of the sharing processes holds and that works as `background-work` does today. Each
-later step moves a queue or the passes, and the last of them removes that lease. Each step raises the
+second lease that one of the sharing processes holds and that works as `background-work` did. Each
+later step moves a queue or the passes, and #3538, the last of them, removed that lease. Each step raises the
 generation, so no version meets another that moved less.
 
 None of the steps needs a migration.

@@ -63,8 +63,8 @@ describe("the restricted role", () => {
     const { checkReadiness } = await import("../../src/lib/platform/health");
     assert.deepEqual(await checkReadiness(), { ready: true });
 
-    const { backgroundWorkLeases, leaseStore } = await import("../../src/lib/platform/leases");
-    const { shared } = backgroundWorkLeases("made-up-together");
+    const { backgroundWorkLease, leaseStore } = await import("../../src/lib/platform/leases");
+    const shared = backgroundWorkLease("made-up-together");
     const joined = await shared.take();
     assert.ok("term" in joined);
     assert.equal(await shared.renew(joined.term), true);
@@ -344,10 +344,13 @@ describe("the code that says whom it acts for", () => {
         return { id: `sent-${sent.length}` };
       },
     };
-    const first = await mail.claimNextDueMail();
-    assert.ok(first);
-    assert.equal(await mail.requeueStalledMail(), 1, "one left behind by a process that stopped");
-    for (let next = await mail.claimNextDueMail(); next; next = await mail.claimNextDueMail()) {
+    const { mailQueue } = await import("../../src/lib/mail/worker");
+    const { putJobsBack, takeJob } = await import("./fixtures/queue-by-hand");
+    assert.ok(await takeJob(mailQueue, mine));
+    assert.equal(await putJobsBack(mailQueue, {}), 1, "one left behind by a process that stopped");
+    for (const { collectionId } of await mailQueue.waiting({})) {
+      const next = await takeJob(mailQueue, collectionId);
+      assert.ok(next);
       assert.equal(await mail.attemptMail(next, provider), "sent");
     }
     assert.deepEqual(sent.sort(), [other, own].map(({ userId }) => `${userId}@example.com`));

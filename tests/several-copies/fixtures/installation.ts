@@ -80,7 +80,7 @@ export class Copy {
     return this;
   }
 
-  hasTheWork = () => this.log.includes("this process does the background work");
+  hasTheWork = () => this.log.includes("this process does background work");
 
   get ended(): boolean {
     return this.child.exitCode !== null || this.child.signalCode !== null;

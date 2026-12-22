@@ -2,9 +2,9 @@ import { refreshDelcampeCategories } from "../../../src/lib/delcampe-category-ca
 import { askForDelcampePass } from "../../../src/lib/delcampe-category-pass";
 import { delcampeCategoryWorker } from "../../../src/lib/delcampe-category-worker";
 import { startBackgroundJobs } from "../../../src/lib/platform/jobs";
-import { backgroundWorkLeases } from "../../../src/lib/platform/leases";
 import { databaseWakeups } from "../../../src/lib/platform/wakeups";
 import { categoryPages } from "./delcampe-pages";
+import { ownLeases } from "./own-leases";
 
 // One process of an installation that lists on Delcampe (#3453), as `delcampe-category-pass.test.ts`
 // starts it: the app's own worker for *Read it now*, with a Delcampe of a few pages in place of the
@@ -41,6 +41,6 @@ process.on("message", async (what) => {
 process.once("disconnect", () => process.exit(0));
 
 void startBackgroundJobs([delcampeCategoryWorker], {
-  ...backgroundWorkLeases(lease),
+  ...ownLeases(lease),
   wakeups: databaseWakeups({ channel }),
 }).then(() => say({ event: "ready" }));

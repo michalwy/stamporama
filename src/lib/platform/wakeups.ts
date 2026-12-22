@@ -3,9 +3,9 @@ import { Client } from "pg";
 import { databaseUrl, prisma } from "../db";
 import type { Wakeups } from "./jobs";
 
-// How a process that queued work wakes the one that does it (#3454; ADR-0094 decision 7): a PostgreSQL
+// How a process that queued work wakes those that do it (#3454; ADR-0094 decision 7): a PostgreSQL
 // notification that carries the queue's id and nothing else. The queue is still the table, and the
-// worker's poll is still what guarantees that the work is found, so everything here may fail.
+// workers' poll is still what guarantees that the work is found, so everything here may fail.
 //
 // Sending takes the app's own connections. Listening needs one that stays open, outside Prisma's pool,
 // and every process that shares the background work opens one (#3533). A connection pooler that hands a

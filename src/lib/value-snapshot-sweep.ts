@@ -3,7 +3,7 @@ import { periodicJob } from "./platform/jobs";
 import { recordValueSnapshots } from "./value-snapshots";
 
 // The periodic pass behind the daily value snapshots (#652), listed in `instrumentation-node.ts`:
-// once shortly after boot, then hourly. Hourly rather than daily so a day's row is written even when
+// hourly, by whichever process asks first. Hourly rather than daily so a day's row is written even when
 // the app runs for only part of it, and so the row that stands for a day is the last pass of that day;
 // each pass after the first only updates it (`recordCollectionValueSnapshot` is idempotent per day).
 // The registry (`platform/jobs.ts`) keeps a slow pass from being overlapped by the next tick.

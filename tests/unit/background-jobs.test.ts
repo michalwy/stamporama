@@ -16,7 +16,7 @@ import {
 } from "../../src/lib/platform/jobs";
 import { clipJobError, formatJobDuration, JOB_ERROR_MAX } from "../../src/lib/platform/job-timing-rules";
 import { LEASE_TIMES } from "../../src/lib/platform/lease-keeper";
-import { deferred, FakeLeaseTable, pass, settle, workLeases } from "./fake-lease";
+import { deferred, FakeLeaseTable, FakePasses, pass, settle, sharing } from "./fake-lease";
 
 // The background job registry (#3314): the three shapes every job in `instrumentation-node.ts` uses,
 // and the one setting that turns them all off in a process.
@@ -144,8 +144,8 @@ describe("queueWorker", () => {
       tag: "test",
       pollEveryMs: 5_000,
       concurrency,
-      requeueStalled: async () => {
-        order.push("requeue");
+      putInOrder: async () => {
+        order.push("in order");
       },
       giveBack: async () => {},
       claim: async (running) => {
@@ -165,12 +165,12 @@ describe("queueWorker", () => {
     return { worker, done, inFlight, claims, order, peak: () => peak };
   }
 
-  it("requeues at start, then drains the queue one job at a time, in order", async () => {
+  it("is put in order at start, then drained one job at a time, oldest first", async () => {
     mock.timers.enable({ apis: ["setInterval"] });
     const q = fakeQueue(["a", "b", "c"]);
     await q.worker.start();
     await settle();
-    assert.deepEqual(q.order, ["requeue", "first claim"]);
+    assert.deepEqual(q.order, ["in order", "first claim"]);
     for (const job of ["a", "b", "c"]) {
       await settle();
       assert.deepEqual([...q.inFlight.keys()], [job]);
@@ -204,7 +204,6 @@ describe("queueWorker", () => {
       id: "test-kick",
       tag: "test",
       pollEveryMs: 5_000,
-      requeueStalled: async () => {},
       giveBack: async () => {},
       claim: async () => jobs.shift() ?? null,
       run: async (job) => {
@@ -231,7 +230,6 @@ describe("queueWorker", () => {
       id: "test-kick-during-claim",
       tag: "test",
       pollEveryMs: 60_000,
-      requeueStalled: async () => {},
       giveBack: async () => {},
       claim: async () => {
         claims += 1;
@@ -266,8 +264,8 @@ describe("queueWorker", () => {
       id: "test-throws",
       tag: "test",
       pollEveryMs: 5_000,
-      requeueStalled: async () => {
-        throw new Error("requeue");
+      putInOrder: async () => {
+        throw new Error("in order");
       },
       giveBack: async () => {},
       claim: async () => {
@@ -290,7 +288,7 @@ describe("queueWorker", () => {
     assert.deepEqual(ran, ["good"]);
     assert.deepEqual(
       error.mock.calls.map((c) => c.arguments[0]),
-      ["[test] requeue at start failed", "[test] worker pass failed", "[test] job failed"]
+      ["[test] putting the queue in order failed", "[test] worker pass failed", "[test] job failed"]
     );
   });
 
@@ -301,7 +299,6 @@ describe("queueWorker", () => {
       id: "test-onpoll",
       tag: "test",
       pollEveryMs: 1_000,
-      requeueStalled: async () => {},
       giveBack: async () => {},
       claim: async () => null,
       run: async () => {},
@@ -355,7 +352,6 @@ describe("startBackgroundJobs", () => {
       id: "test-off",
       tag: "test",
       pollEveryMs: 1_000,
-      requeueStalled: async () => {},
       giveBack: async () => {},
       claim: async () => {
         claimed += 1;
@@ -379,7 +375,7 @@ describe("startBackgroundJobs", () => {
   it("takes no lease in a process that was told to stop while it was starting", async () => {
     const table = new FakeLeaseTable();
     await stopBackgroundJobs(1_000);
-    await startBackgroundJobs([], workLeases(table, "me"));
+    await startBackgroundJobs([], sharing(table, "me"));
     await settle();
     assert.equal(table.asked.take, 0);
   });
@@ -400,7 +396,6 @@ describe("stopBackgroundJobs (#3447)", () => {
       tag: "test",
       pollEveryMs: 5_000,
       concurrency: options.concurrency,
-      requeueStalled: async () => {},
       claim: async () => {
         const job = jobs.shift() ?? null;
         if (job !== null) await options.claimGate;
@@ -483,14 +478,13 @@ describe("stopBackgroundJobs (#3447)", () => {
     assert.equal(runs, 1);
   });
 
-  it("does not wait on a queue it cannot reach: the requeue at the next start is the guarantee", async () => {
+  it("does not wait on a queue it cannot reach: that its claims end is the guarantee", async () => {
     mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
     const jobs = ["a"];
     const worker = queueWorker<string>({
       id: "stop-database-away",
       tag: "test",
       pollEveryMs: 5_000,
-      requeueStalled: async () => {},
       claim: async () => jobs.shift() ?? null,
       giveBack: () => new Promise<void>(() => {}),
       run: () => new Promise<void>(() => {}),
@@ -520,7 +514,7 @@ describe("stopBackgroundJobs (#3447)", () => {
   });
 });
 
-describe("background work under its leases (#3450, #3533)", () => {
+describe("background work that processes share (#3450, #3533, #3538)", () => {
   const { lastsMs, askEveryMs } = LEASE_TIMES;
 
   /** One job of every shape, and what they did. */
@@ -550,7 +544,7 @@ describe("background work under its leases (#3450, #3533)", () => {
         id: "l-queue",
         tag: "test",
         pollEveryMs: 1_000,
-        requeueStalled: async () => void did.push("requeue"),
+        putInOrder: async () => void did.push("in order"),
         giveBack: async (job) => {
           did.push(`back ${job}`);
           queue.unshift(job);
@@ -584,7 +578,7 @@ describe("background work under its leases (#3450, #3533)", () => {
     const table = new FakeLeaseTable();
     await table.store("other").take();
     const { jobs, did, queue, kick } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, workLeases(table, "me"));
+    await startBackgroundJobs(jobs, sharing(table, "me"));
     await pass(lastsMs - 1_000);
     kick();
     await settle();
@@ -592,31 +586,30 @@ describe("background work under its leases (#3450, #3533)", () => {
     assert.deepEqual(queue, ["a"]);
     did.length = 0;
     await pass(1_000);
-    assert.deepEqual(did.filter((what) => what !== "each"), ["boot", "requeue", "run a"]);
+    assert.deepEqual(did.filter((what) => what !== "each"), ["boot", "in order", "run a"]);
   });
 
   it("claims nothing for a kick that comes before the queue was put in order", async () => {
-    // Requests are served while the list starts, and the requeue would put a job claimed by then back
-    // in the queue in the middle of its run.
+    // Requests are served while the list starts, and a one-time pass may still be under way.
     const table = new FakeLeaseTable();
     const boot = deferred();
-    const requeue = deferred();
+    const order = deferred();
     const did: string[] = [];
     const queue = ["a"];
     const worker = queueWorker<string>({
       id: "l-early",
       tag: "test",
       pollEveryMs: 1_000,
-      requeueStalled: async () => {
-        await requeue.promise;
-        did.push("requeue");
+      putInOrder: async () => {
+        await order.promise;
+        did.push("in order");
       },
       giveBack: async () => {},
       claim: async () => queue.shift() ?? null,
       run: async (job) => void did.push(`run ${job}`),
     });
     const first = bootJob({ id: "l-first", tag: "test", failure: "f", wait: true, run: () => boot.promise });
-    await startBackgroundJobs([first, worker], workLeases(table, "me"));
+    await startBackgroundJobs([first, worker], sharing(table, "me"));
     await settle();
     worker.kick();
     await settle();
@@ -625,16 +618,16 @@ describe("background work under its leases (#3450, #3533)", () => {
     worker.kick();
     await settle();
     assert.deepEqual(did, []);
-    requeue.resolve();
+    order.resolve();
     await settle();
-    assert.deepEqual(did, ["requeue", "run a"]);
+    assert.deepEqual(did, ["in order", "run a"]);
   });
 
   it("does what every process does for itself, and never asks for the lease, with background work off", async () => {
     process.env[BACKGROUND_JOBS_ENV] = "off";
     const table = new FakeLeaseTable();
     const { jobs, did, kick } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, workLeases(table, "me"));
+    await startBackgroundJobs(jobs, sharing(table, "me"));
     kick();
     await pass(60_000);
     assert.deepEqual([...new Set(did)], ["each"]);
@@ -644,9 +637,9 @@ describe("background work under its leases (#3450, #3533)", () => {
   it("claims nothing and begins no pass once the lease is lost, and starts afresh when it is regained", async () => {
     const table = new FakeLeaseTable();
     const { jobs, did, queue, kick, finish } = jobsOf(["a", "b"]);
-    await startBackgroundJobs(jobs, workLeases(table, "me"));
+    await startBackgroundJobs(jobs, sharing(table, "me"));
     await pass(5_000);
-    assert.deepEqual(did, ["boot", "requeue", "run a", "each", "pass"]);
+    assert.deepEqual(did, ["boot", "in order", "run a", "each", "pass"]);
     takenBy(table, "other");
     await pass(LEASE_TIMES.renewEveryMs);
     did.length = 0;
@@ -658,13 +651,13 @@ describe("background work under its leases (#3450, #3533)", () => {
     did.length = 0;
     // The other process is gone, and its time runs out.
     await pass(1_000 + askEveryMs);
-    assert.deepEqual(did.filter((what) => what !== "each"), ["boot", "requeue", "run b", "pass"]);
+    assert.deepEqual(did.filter((what) => what !== "each"), ["boot", "in order", "run b", "pass"]);
   });
 
   it("claims nothing on waking from standing still, though its timers are all due", async () => {
     const table = new FakeLeaseTable();
     const { jobs, did, queue, kick } = jobsOf();
-    await startBackgroundJobs(jobs, workLeases(table, "me"));
+    await startBackgroundJobs(jobs, sharing(table, "me"));
     await pass(5_000);
     did.length = 0;
     queue.push("a");
@@ -689,7 +682,6 @@ describe("background work under its leases (#3450, #3533)", () => {
       id: "l-late",
       tag: "test",
       pollEveryMs: 100_000,
-      requeueStalled: async () => {},
       giveBack: async (job) => void did.push(`back ${job}`),
       claim: async () => {
         claims += 1;
@@ -699,7 +691,7 @@ describe("background work under its leases (#3450, #3533)", () => {
       },
       run: async (job) => void did.push(`run ${job}`),
     });
-    await startBackgroundJobs([worker], workLeases(table, "me"));
+    await startBackgroundJobs([worker], sharing(table, "me"));
     await settle();
     takenBy(table, "other");
     await pass(LEASE_TIMES.renewEveryMs);
@@ -708,32 +700,20 @@ describe("background work under its leases (#3450, #3533)", () => {
     assert.deepEqual(did, ["back a"]);
   });
 
-  it("asks for the lease again only once its own job is done", async () => {
+  it("is back at work as soon as the lease is free, with a job of its own still in hand", async () => {
     const table = new FakeLeaseTable();
-    const { jobs, did, finish } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, workLeases(table, "me"));
+    const { jobs, did, queue } = jobsOf(["a"]);
+    await startBackgroundJobs(jobs, sharing(table, "me"));
     await pass(1_000);
-    // Lost and free again at once: only its own job in hand keeps it from being regained.
-    table.row = { ...table.row!, term: 99, endsAt: Date.now() };
+    takenBy(table, "other");
+    await pass(LEASE_TIMES.renewEveryMs);
     did.length = 0;
-    await pass(30_000);
-    assert.ok(!did.includes("requeue"), "its own running job is not put back in the queue");
-    finish("a");
-    await settle();
-    assert.ok(did.includes("requeue"));
-  });
-
-  it("starts working again a minute after a loss though a job of its own never ends", async () => {
-    const table = new FakeLeaseTable();
-    const { jobs, did } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, workLeases(table, "me"));
-    await pass(1_000);
-    table.row = { ...table.row!, term: 99, endsAt: Date.now() };
-    did.length = 0;
-    await pass(60_000);
-    assert.ok(!did.includes("requeue"));
-    await pass(LEASE_TIMES.renewEveryMs + 1_000);
-    assert.ok(did.includes("requeue"));
+    queue.push("b");
+    table.row!.endsAt = Date.now();
+    await pass(askEveryMs);
+    // Its claim is its own, so nobody puts it back for want of this lease, and it counts as in hand.
+    assert.deepEqual(did.filter((what) => what !== "each"), ["boot", "in order"]);
+    assert.deepEqual(queue, ["b"]);
   });
 
   /** Processes that reach each other, and what was sent. Each listens under its own name. */
@@ -751,35 +731,31 @@ describe("background work under its leases (#3450, #3533)", () => {
     return { of, sent, listening };
   }
 
-  it("wakes the process that does the work, from one that waits and from one with it off (#3454)", async () => {
+  it("wakes the processes that work, from one that waits and from one with it off (#3454)", async () => {
     for (const setting of ["on", "off"]) {
       stopBackgroundJobsForTests();
       process.env[BACKGROUND_JOBS_ENV] = setting;
       const table = new FakeLeaseTable();
-      await table.store("other").take();
+      await table.store("older").take();
       const { of, sent, listening } = fakeWakeups();
       const { jobs, kick, queue } = jobsOf(["a"]);
-      await startBackgroundJobs(jobs, { ...workLeases(table, "me"), wakeups: of("me") });
+      await startBackgroundJobs(jobs, { ...sharing(table, "me"), wakeups: of("me") });
       await settle();
       kick();
       kickQueue("l-queue");
       kickQueue("no such queue");
       await settle();
       assert.deepEqual(sent, ["me l-queue", "me l-queue"], setting);
-      // One that waits for the single lease hears the wakes too, and leaves the queue alone (#3533).
-      assert.equal(listening.size, setting === "on" ? 1 : 0);
-      for (const woken of ["l-queue", null]) listening.get("me")?.(woken);
-      await settle();
+      assert.equal(listening.size, 0, "it would leave the queue alone anyway");
       assert.deepEqual(queue, ["a"]);
-      assert.equal(sent.length, 2, "a wake is not passed on");
     }
   });
 
-  it("drains the queue it is woken for well before the poll, and sends nothing itself (#3454)", async () => {
+  it("looks at the queue on a kick and tells the others, and does not pass on what it is told (#3454)", async () => {
     const table = new FakeLeaseTable();
     const { of, sent, listening } = fakeWakeups();
-    const { jobs, did, queue, kick } = jobsOf();
-    await startBackgroundJobs(jobs, { ...workLeases(table, "me"), wakeups: of("me") });
+    const { jobs, did, queue, kick, finish } = jobsOf();
+    await startBackgroundJobs(jobs, { ...sharing(table, "me"), wakeups: of("me") });
     await settle();
     did.length = 0;
     queue.push("a");
@@ -788,17 +764,40 @@ describe("background work under its leases (#3450, #3533)", () => {
     assert.deepEqual(did, []);
     listening.get("me")!("l-queue");
     await settle();
-    assert.deepEqual(did, ["run a"]);
+    assert.deepEqual(did, ["run a"], "well before the poll");
+    assert.deepEqual(sent, []);
+    finish("a");
+    await settle();
+    queue.push("b");
     kick();
     await settle();
-    assert.deepEqual(sent, []);
+    assert.deepEqual(did, ["run a", "run b"]);
+    assert.deepEqual(sent, ["me l-queue"]);
+  });
+
+  it("tells the others as it stops that a job is done or back, for one may have waited for it (#3538)", async () => {
+    for (const ends of [true, false]) {
+      stopBackgroundJobsForTests();
+      const table = new FakeLeaseTable();
+      const { of, sent } = fakeWakeups();
+      const { jobs, finish } = jobsOf(["a", "b"]);
+      await startBackgroundJobs(jobs, { ...sharing(table, "me"), wakeups: of("me") });
+      await settle();
+      const stopped = stopBackgroundJobs(5_000);
+      await settle();
+      assert.deepEqual(sent, []);
+      if (ends) finish("a");
+      else await pass(5_000);
+      assert.deepEqual(await stopped, ends ? { finished: 1, givenBack: 0 } : { finished: 0, givenBack: 1 });
+      assert.deepEqual(sent, ["me l-queue"]);
+    }
   });
 
   it("looks at every queue when wakes may have been missed (#3454)", async () => {
     const table = new FakeLeaseTable();
     const { of, listening } = fakeWakeups();
     const { jobs, did, queue } = jobsOf();
-    await startBackgroundJobs(jobs, { ...workLeases(table, "me"), wakeups: of("me") });
+    await startBackgroundJobs(jobs, { ...sharing(table, "me"), wakeups: of("me") });
     await settle();
     did.length = 0;
     queue.push("a");
@@ -807,11 +806,11 @@ describe("background work under its leases (#3450, #3533)", () => {
     assert.deepEqual(did, ["run a"]);
   });
 
-  it("listens for as long as it shares the work, and never passes a wake on (#3454, #3533)", async () => {
-    const [table, shared] = [new FakeLeaseTable(), new FakeLeaseTable()];
+  it("listens for as long as it shares the work (#3454, #3533)", async () => {
+    const table = new FakeLeaseTable();
     const { of, sent, listening } = fakeWakeups();
     const { jobs, did, queue } = jobsOf();
-    await startBackgroundJobs(jobs, { ...workLeases(table, "me", shared), wakeups: of("me") });
+    await startBackgroundJobs(jobs, { ...sharing(table, "me"), wakeups: of("me") });
     await pass(5_000);
     const woken = listening.get("me")!;
     // It stood still, and does not know yet that its time is up.
@@ -825,14 +824,11 @@ describe("background work under its leases (#3450, #3533)", () => {
     clock.mock.restore();
     queue.length = 0;
 
-    takenBy(table, "other");
-    await pass(LEASE_TIMES.renewEveryMs);
-    assert.equal(listening.size, 1, "it still shares the work, though another does the list");
-    takenBy(shared, "an older version");
+    takenBy(table, "an older version");
     await pass(LEASE_TIMES.renewEveryMs);
     assert.equal(listening.size, 0);
     await pass(lastsMs + askEveryMs);
-    assert.equal(listening.size, 1, "and again once it is regained");
+    assert.equal(listening.size, 1, "again once it is regained");
     const stopped = stopBackgroundJobs(0);
     assert.equal(listening.size, 0);
     await pass(5_000);
@@ -850,185 +846,175 @@ describe("background work under its leases (#3450, #3533)", () => {
       },
       listen: () => () => {},
     };
-    await startBackgroundJobs(jobs, { ...workLeases(table, "me"), wakeups });
+    await startBackgroundJobs(jobs, { ...sharing(table, "me"), wakeups });
     await settle();
     kick();
     await settle();
     assert.match(String(warn.mock.calls[0]?.arguments[0]), /waking the processes that work l-queue failed/);
   });
 
-  it("leaves everything to an older version for as long as that one works (#3533)", async () => {
-    const [table, shared] = [new FakeLeaseTable(), new FakeLeaseTable()];
-    await shared.store("older").take();
-    const { of, listening } = fakeWakeups();
-    const { jobs, did, queue, kick } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, { ...workLeases(table, "me", shared), wakeups: of("me") });
-    await pass(lastsMs - 1_000);
-    kick();
-    await settle();
-    assert.deepEqual([...new Set(did)], ["each"]);
-    assert.deepEqual([queue, table.asked.take, listening.size], [["a"], 0, 0]);
-    await pass(1_000 + askEveryMs);
-    assert.ok(did.includes("run a"));
-  });
-
-  it("claims nothing once the shared lease is lost, and starts afresh when both are regained (#3533)", async () => {
-    const [table, shared] = [new FakeLeaseTable(), new FakeLeaseTable()];
-    const { jobs, did, queue, kick, finish } = jobsOf(["a", "b"]);
-    await startBackgroundJobs(jobs, workLeases(table, "me", shared));
-    await pass(5_000);
-    takenBy(shared, "older");
-    await pass(LEASE_TIMES.renewEveryMs);
-    did.length = 0;
-    finish("a");
-    kick();
-    await pass(lastsMs - LEASE_TIMES.renewEveryMs - 1_000);
-    assert.deepEqual([...new Set(did)], ["each"]);
-    assert.deepEqual(queue, ["b"]);
-    did.length = 0;
-    await pass(1_000 + 2 * askEveryMs);
-    assert.deepEqual(did.filter((what) => what !== "each"), ["boot", "requeue", "run b", "pass"]);
-  });
-
-  it("gives the leases back when it stops, after what was in hand and not before", async () => {
-    const [table, shared] = [new FakeLeaseTable(), new FakeLeaseTable()];
+  it("gives the lease back when it stops, after what was in hand and not before", async () => {
+    const table = new FakeLeaseTable();
     const { jobs, did, finish } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, workLeases(table, "me", shared));
+    await startBackgroundJobs(jobs, sharing(table, "me"));
     await settle();
     const stopped = stopBackgroundJobs(20_000);
     await pass(15_000);
-    const held = () => [table.heldBy(), shared.heldBy()];
-    assert.deepEqual(held(), ["me", "shared:1"], "renewed while its job runs, though it claims nothing more");
+    assert.equal(table.heldBy(), "shared:1", "renewed while its job runs, though it claims nothing more");
     finish("a");
     assert.deepEqual(await stopped, { finished: 1, givenBack: 0 });
-    assert.deepEqual(held(), [null, null]);
+    assert.equal(table.heldBy(), null);
     assert.ok(!did.includes("back a"));
   });
 
-  it("puts a job back when it stops, unless the lease is lost: then it is another process's", async () => {
+  it("puts a job back when it stops, with the lease or without it: that is for the job's own claim to say", async () => {
     for (const lost of [false, true]) {
       stopBackgroundJobsForTests();
       const table = new FakeLeaseTable();
       const { jobs, did } = jobsOf(["a"]);
-      await startBackgroundJobs(jobs, workLeases(table, "me"));
+      await startBackgroundJobs(jobs, sharing(table, "me"));
       await settle();
       if (lost) takenBy(table, "other");
       if (lost) await pass(LEASE_TIMES.renewEveryMs);
       const stopping = stopBackgroundJobs(1_000);
       await pass(4_000);
-      assert.deepEqual(await stopping, { finished: 0, givenBack: lost ? 0 : 1 });
-      assert.equal(did.includes("back a"), !lost);
+      assert.deepEqual(await stopping, { finished: 0, givenBack: 1 });
+      assert.ok(did.includes("back a"));
     }
   });
 });
 
-describe("a queue that every working process works (#3534)", () => {
-  const { lastsMs, renewEveryMs } = LEASE_TIMES;
+describe("a pass that any of the processes makes (#3538)", () => {
+  const MINUTE = 60_000;
+  const start = 1_000_000;
 
-  /** A shared queue beside one that a single process works, and what both did. */
-  function twoQueues() {
-    const did: string[] = [];
-    const waiting: Record<string, string[]> = { shared: [], single: [] };
-    const inHand = new Map<string, () => void>();
-    const jobs = (["single", "shared"] as const).map((kind) =>
-      queueWorker<string>({
-        id: `s-${kind}`,
+  beforeEach(() => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start });
+  });
+
+  /** Processes that make one pass between them: jobs of one process here, each asking for the same. */
+  function processes(firstRuns: number[], everyMs: number, takesMs = 0) {
+    const passes = new FakePasses();
+    const made: { by: number; atMs: number }[] = [];
+    const jobs = firstRuns.map((firstRunAfterMs, by) =>
+      periodicJob({
+        id: `p-${by}`,
         tag: "test",
-        pollEveryMs: 100_000,
-        shared: kind === "shared",
-        requeueStalled: async () => void did.push(`${kind} in order`),
-        giveBack: async (job) => void did.push(`back ${job}`),
-        claim: async () => waiting[kind].shift() ?? null,
-        run: async (job) => {
-          did.push(`run ${job}`);
-          const { promise, resolve } = deferred();
-          inHand.set(job, resolve);
-          await promise;
+        firstRunAfterMs,
+        everyMs,
+        failure: "failed",
+        async run() {
+          made.push({ by, atMs: Date.now() - start });
+          if (takesMs) await new Promise((resolve) => setTimeout(resolve, takesMs));
         },
       })
     );
-    return { jobs, did, waiting, finish: (job: string) => inHand.get(job)!() };
+    const { whenDue } = passes;
+    passes.whenDue = (_id, every, work) => whenDue("pass", every, work);
+    return { passes, made, begin: () => startBackgroundJobs(jobs, sharing(new FakeLeaseTable(), "me", passes)) };
   }
 
-  const lose = (table: FakeLeaseTable) => {
-    table.row = { holder: "older", term: table.row!.term + 1, endsAt: Date.now() + lastsMs };
-  };
-
-  beforeEach(() => {
-    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  it("is made once per interval by three processes whose timers disagree", async () => {
+    const { passes, made, begin } = processes([7_000, 1_000, 40_000], 2 * MINUTE);
+    await begin();
+    await pass(21 * MINUTE);
+    const at = made.map(({ atMs }) => atMs);
+    assert.equal(at.length, 11);
+    for (const [i, ms] of at.entries()) assert.ok(Math.abs(ms - (1_000 + i * 2 * MINUTE)) < 1_000, `${ms}`);
+    // Each asks when it is due, and not every half minute.
+    assert.ok(passes.asked < 80, `asked ${passes.asked} times`);
   });
 
-  it("is worked by a process that waits for the single lease", async () => {
-    const single = new FakeLeaseTable();
-    await single.store("other").take();
-    const { jobs, did, waiting } = twoQueues();
-    waiting.shared.push("a");
-    waiting.single.push("b");
-    await startBackgroundJobs(jobs, workLeases(single, "me"));
-    await settle();
-    assert.deepEqual(did, ["shared in order", "run a"]);
-    assert.deepEqual(waiting.single, ["b"]);
-  });
+  it("is made by another when the one at it is gone, and is not when that one only takes long", async () => {
+    const slow = processes([1_000, 2_000], 2 * MINUTE, 90_000);
+    await slow.begin();
+    await pass(100_000);
+    assert.deepEqual(slow.made.map(({ by }) => by), [0]);
 
-  it("is looked at here on a kick, and the others are told", async () => {
-    const { jobs, did, waiting } = twoQueues();
-    const sent: string[] = [];
-    const wakeups: Wakeups = { send: async (queue) => void sent.push(queue), listen: () => () => {} };
-    await startBackgroundJobs(jobs, { ...workLeases(new FakeLeaseTable(), "me"), wakeups });
-    await settle();
-    waiting.shared.push("a");
-    waiting.single.push("b");
-    kickQueue("s-shared");
-    kickQueue("s-single");
-    await settle();
-    assert.deepEqual(did.slice(2), ["run a", "run b"]);
-    assert.deepEqual(sent, ["s-shared"]);
-  });
-
-  it("goes on when the single lease is lost, and does not keep this process from asking for that again", async () => {
-    const single = new FakeLeaseTable();
-    const { jobs, did, waiting } = twoQueues();
-    waiting.shared.push("a");
-    await startBackgroundJobs(jobs, workLeases(single, "me"));
-    await settle();
-    single.row = { ...single.row!, term: 99, endsAt: Date.now() };
-    did.length = 0;
-    await pass(renewEveryMs + 1_000);
-    assert.deepEqual(did, ["single in order"], "regained with a shared job in hand, which nobody puts back");
-    waiting.shared.push("b");
-    kickQueue("s-shared");
-    await settle();
-    assert.deepEqual(did, ["single in order"], "one at a time");
-  });
-
-  it("takes nothing once the shared lease is lost, and is put in order again when it is regained", async () => {
-    const shared = new FakeLeaseTable();
-    const { jobs, did, waiting, finish } = twoQueues();
-    waiting.shared.push("a", "b");
-    await startBackgroundJobs(jobs, workLeases(new FakeLeaseTable(), "me", shared));
-    await settle();
-    lose(shared);
-    await pass(renewEveryMs);
-    did.length = 0;
-    finish("a");
-    kickQueue("s-shared");
-    await pass(lastsMs - renewEveryMs - 1_000);
-    assert.deepEqual(did, []);
-    await pass(5_000);
-    assert.deepEqual(did.filter((what) => what !== "single in order"), ["shared in order", "run b"]);
-  });
-
-  it("has its jobs given back at a stop by a process without the single lease, each on its own claim", async () => {
-    const single = new FakeLeaseTable();
-    await single.store("other").take();
-    const { jobs, did, waiting } = twoQueues();
-    waiting.shared.push("a");
-    await startBackgroundJobs(jobs, workLeases(single, "me"));
-    await settle();
-    const stopped = stopBackgroundJobs(1_000);
+    stopBackgroundJobsForTests();
+    const { passes, made, begin } = processes([1_000], 2 * MINUTE);
+    // Somebody was killed at it, and its lease has twenty seconds left.
+    passes.until.set("pass", Date.now() + 20_000);
+    await begin();
+    await pass(19_500);
+    assert.deepEqual(made, []);
     await pass(1_000);
-    assert.deepEqual(await stopped, { finished: 0, givenBack: 1 });
-    assert.equal(did.at(-1), "back a");
+    assert.equal(made.length, 1);
+  });
+
+  it("is not made again because a process is new", async () => {
+    const { passes, made, begin } = processes([1_000], 60 * MINUTE);
+    passes.until.set("pass", Date.now() + 10 * MINUTE);
+    await begin();
+    await pass(10 * MINUTE - 500);
+    assert.deepEqual(made, []);
+    await pass(1_000);
+    assert.equal(made.length, 1);
+    assert.ok(passes.asked <= 4);
+  });
+
+  it("is asked for again when the database could not say", async () => {
+    const error = mock.method(console, "error", () => {});
+    const { passes, made, begin } = processes([1_000], 60 * MINUTE);
+    const { whenDue } = passes;
+    let away = true;
+    passes.whenDue = async (...asked) => {
+      if (away) throw new Error("no database");
+      return whenDue(...asked);
+    };
+    await begin();
+    await pass(5_000);
+    assert.match(String(error.mock.calls[0]?.arguments[0]), /asking whether p-0 is due failed/);
+    away = false;
+    await pass(30_000);
+    assert.equal(made.length, 1);
+  });
+
+  it("is left to another process when the stop came while it was asked for", async () => {
+    const { passes, made, begin } = processes([1_000], 60 * MINUTE);
+    const { whenDue } = passes;
+    const answer = deferred();
+    passes.whenDue = async (...asked) => {
+      await answer.promise;
+      return whenDue(...asked);
+    };
+    await begin();
+    await pass(2_000);
+    const stopped = stopBackgroundJobs(1_000);
+    answer.resolve();
+    await pass(1_000);
+    assert.deepEqual(await stopped, { finished: 0, givenBack: 0 });
+    assert.deepEqual(made, []);
+    assert.equal(passes.until.get("pass"), Infinity, "taken, and so another's once this process is gone");
+  });
+
+  it("comes in turn where it is a one-time pass, and what waits for it waits for the others' too", async () => {
+    const passes = new FakePasses();
+    const did: string[] = [];
+    const jobs = [
+      bootJob({ id: "t-waits", tag: "test", failure: "f", wait: true, run: async () => void did.push("waited for") }),
+      bootJob({ id: "t-beside", tag: "test", failure: "f", wait: false, run: async () => void did.push("beside") }),
+      queueWorker<string>({
+        id: "t-queue",
+        tag: "test",
+        pollEveryMs: 1_000,
+        putInOrder: async () => void did.push("queue"),
+        giveBack: async () => {},
+        claim: async () => null,
+        run: async () => {},
+      }),
+    ];
+    // Another process is at both.
+    passes.until.set("t-waits", Infinity).set("t-beside", Infinity);
+    await startBackgroundJobs(jobs, sharing(new FakeLeaseTable(), "me", passes));
+    await pass(MINUTE);
+    assert.deepEqual(did, []);
+    passes.until.set("t-waits", 0);
+    await pass(2_000);
+    assert.deepEqual(did, ["waited for", "queue"], "after the other, and then the jobs");
+    passes.until.set("t-beside", 0);
+    await pass(2_000);
+    assert.deepEqual(did, ["waited for", "queue", "beside"]);
   });
 });
 
@@ -1044,7 +1030,6 @@ describe("job timing (#3315)", () => {
       id: "timed-queue",
       tag: "test",
       pollEveryMs: 60_000,
-      requeueStalled: async () => {},
       giveBack: async () => {},
       claim: async () => queue.shift() ?? null,
       run: async (job) => {
@@ -1109,7 +1094,6 @@ describe("job timing (#3315)", () => {
       id: "no-depth",
       tag: "test",
       pollEveryMs: 1_000,
-      requeueStalled: async () => {},
       giveBack: async () => {},
       claim: async () => null,
       run: async () => {},

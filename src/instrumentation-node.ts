@@ -7,22 +7,20 @@
 //
 // Starts the background work: the list below is every job, each a periodic job, a queue
 // worker or a boot job of the registry in `src/lib/platform/jobs.ts` (#3314; ADR-0018). The registry
-// writes each shape once (timers, `unref`, hot-reload safety, no overlapping passes, requeue at
-// start, `kick`) and is where job timing is recorded (#3315). All of it reuses the app's own database
-// and storage clients, so one process is enough; the worker (`worker.ts`, #3459) runs the same list in a
-// process that serves nothing.
+// writes each shape once (timers, `unref`, hot-reload safety, no overlapping passes, `kick`) and is where
+// job timing is recorded (#3315). All of it reuses the app's own database and storage clients, so one
+// process is enough; the worker (`worker.ts`, #3459) runs the same list in a process that serves nothing.
 //
-// **The list runs in one process at a time** (#3450; ADR-0094 decision 6): of the processes that hold
-// the lease `background-work` together, the one that also holds `background-work/single` (#3533, ADR-0097
-// decision 7; `platform/leases.ts`). It starts when this process gains that. One process alone gets both
-// as it starts; after a kill it waits for its predecessor's to end, 30 seconds at most, and serves
-// requests meanwhile. `STAMPORAMA_BACKGROUND_JOBS=off` never asks for either. Two jobs are about the
-// process and not the installation, and run in every one: they say `everyProcess`. Work queued in a
-// process that does not run the list wakes the one that does with a database notification (#3454,
+// **Every process that works runs the whole list** (#3538; ADR-0097), and they share what is in it: a
+// queued job is claimed by one of them, a pass is made by whichever asks first when it is due. They hold
+// one lease together, `background-work` (`platform/leases.ts`), and start when they gain it: at once,
+// unless a version that must not work beside them has it. `STAMPORAMA_BACKGROUND_JOBS=off` never asks for
+// it. Two jobs are about the process and not the installation, and run in every one: they say
+// `everyProcess`. Work queued in one process wakes the others with a database notification (#3454,
 // `platform/wakeups.ts`).
 //
-// The jobs start in list order. The periodic jobs' first runs are offset from each other so a start
-// does not run them all at once.
+// The jobs start in list order. The periodic jobs are asked for at different moments after a start, so
+// that those which are due then do not all begin at once.
 
 import { raiseDefaultMaxListeners } from "@/lib/max-listeners-rules";
 import {
@@ -34,7 +32,8 @@ import {
   type BackgroundJob,
 } from "@/lib/platform/jobs";
 import { isReady } from "@/lib/platform/health";
-import { backgroundWorkLeases } from "@/lib/platform/leases";
+import { backgroundWorkLease } from "@/lib/platform/leases";
+import { whenDue } from "@/lib/platform/when-due";
 import { databaseWakeups } from "@/lib/platform/wakeups";
 import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
 import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "@/lib/platform/shutdown";
@@ -88,11 +87,12 @@ const DAILY_MS = 24 * 60 * 60 * 1000;
 const PER_COLLECTION = "collections may set their own period in Settings";
 
 const BACKGROUND_JOBS: readonly BackgroundJob[] = [
-  // ── Once, when the lease is gained ──
+  // ── Once, when a process begins to work ──
   //
   // Beside the requests, not before them: the server answers while these run, and another process
   // may have been serving all along. So whatever one of them fills in, the code reads correctly while
-  // it is still missing. Those that `wait` are done before the jobs after them begin.
+  // it is still missing. One process at a time, and each in its turn. Those that `wait` are done before
+  // the jobs after them begin.
 
   // The Facebook post freeze (#1800): every Facebook offer that has gone up and carries no snapshot
   // of its post text is frozen with the text it shows now. The text needs the display title and
@@ -479,7 +479,8 @@ export async function startBackgroundWork(): Promise<void> {
   // Every run of every job is written down (#3315): the registry times it, this records it.
   setJobRunRecorder(recordJobRun);
   await startBackgroundJobs(BACKGROUND_JOBS, {
-    ...backgroundWorkLeases(),
+    lease: backgroundWorkLease(),
+    whenDue,
     // Not before the migrations of this version have run: until then the work is the old version's.
     ready: isReady,
     wakeups: databaseWakeups(),
