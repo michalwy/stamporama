@@ -2,12 +2,10 @@
 
 ## Status
 
-Accepted (#3442), not implemented yet: the issues of the milestone *Several copies and updates
-without a stop* carry it out, one step at a time, and each names the decision below it implements.
-Until they land, ADR-0018's assumption of a single instance stands. Implemented so far: decisions 2, 3
-and 4 (#3447), decisions 5 and 12 (#3459), the lease of decision 6 (#3450), decision 7 (#3454), decision 8 (*Read it now* for
-Delcampe's categories in #3453, the three kinds of AI work in #3452) and decision 9 (the rate limits in #3449, the lock on refreshing a token
-in #3445, progress and Allegro connections being made in #3451).
+Accepted (#3442) and implemented, by the issues of the milestone *Several copies and updates without a
+stop*: decision 1 in #3448, 2 to 4 in #3447, 5 and 12 in #3459, 6 in #3450, 7 in #3454, 8 in #3452 and
+#3453, 9 in #3445, #3449 and #3451, 10 in #3455, 11 in #3456, 13 in #3446 and 14 in #3458. #3460 runs it
+all together (*Tested together*, below).
 
 The owner decided on 2026-12-21 that what assumes one process is dealt with first, that updates keep
 downtime to a minimum, that migrations are a step of their own rather than part of the start, that
@@ -18,7 +16,7 @@ ADR-0018 (decisions 2, 3 and 6, and its consequence on replicas) and ADR-0011 (d
 ## Context
 
 An installation runs one process, which serves requests and does the background work. Updating it
-means stopping it and starting the new version. This is what ties the app to one process, read from
+means stopping it and starting the new version. This is what tied the app to one process, read from
 the code on 2026-12-21:
 
 - **The start migrates.** The compose file's command is
@@ -106,6 +104,8 @@ back.
 - `running` rows go back to `queued` **when a process gains the lease**, never at a plain start.
 - A holder that cannot renew stops claiming before its time ends. It asks for the lease again only
   when it has no job in hand.
+- A process that is not ready (decision 3) does not ask for it. A new version started before its
+  migrations have run would otherwise take the work from the old one and fail at it (#3460).
 - A one-time pass at the start therefore runs in one process, and another copy may serve requests
   before it has finished. Code has to accept a row such a pass has not reached yet (decision 13).
 
@@ -222,6 +222,14 @@ navigation instead of mixing the two. A form or a button on such a page can stil
 server no longer knows. That gets one clear message, that Stamporama was updated and the page needs
 reloading, instead of a general failure, and what was typed stays on the screen.
 
+### 15. Tested together
+
+Each part has tests of its own. That they hold together is tested on the built app, in processes started
+by the commands an installation uses (`tests/several-copies/`, #3460): two that serve and two workers on
+one database, requests sent to either; a worker killed in the middle of a job; every copy replaced in turn
+under load; and this version beside the previous release's published image, before, during and after the
+migrations. It runs in CI with a time limit of its own, and the required integration check counts it.
+
 ## Consequences
 
 - With one container, an update's downtime becomes the new version's start: migrations run while the
@@ -232,8 +240,6 @@ reloading, instead of a general failure, and what was typed stays on the screen.
   notes say what changes and that the old command still works.
 - Requests under a rate limit write a row. The public pages and their photos are the busiest of them,
   and the pull request that moves the counters measures the cost.
-- Two copies and two workers against one database are tested together, a kill in the middle of a job
-  included.
 - Several workers sharing the queues at once stay possible later: the claim is already a conditional
   update, and what would be missing is a lease per job instead of one for all.
 
