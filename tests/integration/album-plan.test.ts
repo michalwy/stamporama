@@ -196,7 +196,7 @@ describe("album plan (#767)", () => {
   });
 
   it("copies the template's values onto the album and links back to nothing", async () => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.ok(album);
     assert.equal(album!.pageWidthMm, DEFAULT_ALBUM_PRESET.pageWidthMm);
     assert.equal(album!.checklistTemplate, DEFAULT_ALBUM_PRESET.checklistTemplate);
@@ -215,13 +215,13 @@ describe("album plan (#767)", () => {
       where: { id: templateId },
       data: { pageWidthMm: 148, checklistTemplate: "{checklistName}" },
     });
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.equal(album!.pageWidthMm, DEFAULT_ALBUM_PRESET.pageWidthMm);
     assert.equal(album!.checklistTemplate, DEFAULT_ALBUM_PRESET.checklistTemplate);
   });
 
   it("gathers the area's subtree in catalog order, and only issue-anchored checklists", async () => {
-    const entries = await getAlbumEntries(userId, albumId);
+    const entries = await getAlbumEntries(userId, collectionId, albumId);
     assert.deepEqual(
       entries.map((e) => e.checklistId),
       [checklist1938, checklist1939],
@@ -234,13 +234,13 @@ describe("album plan (#767)", () => {
   });
 
   it("gathers additively and reports how many it added", async () => {
-    assert.equal(await gatherAlbumEntries(userId, albumId), 0, "nothing new to find");
-    await addAlbumEntry(userId, albumId, spanningChecklist);
-    const entries = await getAlbumEntries(userId, albumId);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, albumId), 0, "nothing new to find");
+    await addAlbumEntry(userId, collectionId, albumId, spanningChecklist);
+    const entries = await getAlbumEntries(userId, collectionId, albumId);
     assert.equal(entries.length, 3);
     // A hand-added entry survives a gather: an entry is a decision about a card, not a stale row.
-    assert.equal(await gatherAlbumEntries(userId, albumId), 0);
-    assert.equal((await getAlbumEntries(userId, albumId)).length, 3);
+    assert.equal(await gatherAlbumEntries(userId, collectionId, albumId), 0);
+    assert.equal((await getAlbumEntries(userId, collectionId, albumId)).length, 3);
   });
 
   it("refuses a second album of the same name in its own words", async () => {
@@ -257,7 +257,7 @@ describe("album plan (#767)", () => {
   });
 
   it("names a page by its catalog range, prefixed by the area", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     const first = plan!.pages[0];
     // Both endpoints in full. The one place the album does not use `formatCatalogRange`'s
@@ -269,7 +269,7 @@ describe("album plan (#767)", () => {
   });
 
   it("starts a page per chapter, headed by the year", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const live = plan!.pages.filter((p) => p.layout.kind === "live");
     assert.ok(live.length >= 2, "1938 and 1939 are two chapters, so two pages at least");
     const chapters = live.map((p) =>
@@ -280,7 +280,7 @@ describe("album plan (#767)", () => {
   });
 
   it("inherits a size from a checklist neighbour, and says it did", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const boxes = plan!.pages.flatMap((p) =>
       p.layout.kind === "live" ? p.layout.boxes.map((b) => b.box) : []
     );
@@ -293,7 +293,7 @@ describe("album plan (#767)", () => {
   });
 
   it("boxes a 32 mm stamp out of the 40 mm packet, and draws it at the strip's own height", async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     const boxes = plan!.pages.flatMap((p) =>
       p.layout.kind === "live" ? p.layout.boxes.map((b) => b.box) : []
     );
@@ -307,10 +307,10 @@ describe("album plan (#767)", () => {
   });
 
   it("prints the entries in the album's own order once it has one", async () => {
-    const before = await getAlbumEntries(userId, albumId);
+    const before = await getAlbumEntries(userId, collectionId, albumId);
     const reversed = [...before].reverse().map((e) => e.id);
-    await reorderAlbumEntries(userId, albumId, reversed);
-    const after = await getAlbumEntries(userId, albumId);
+    await reorderAlbumEntries(userId, collectionId, albumId, reversed);
+    const after = await getAlbumEntries(userId, collectionId, albumId);
     assert.deepEqual(
       after.map((e) => e.id),
       reversed
@@ -321,17 +321,17 @@ describe("album plan (#767)", () => {
       "densely renumbered"
     );
     // Put it back so the later cases read against the catalog order.
-    await reorderAlbumEntries(userId, albumId, before.map((e) => e.id));
+    await reorderAlbumEntries(userId, collectionId, albumId, before.map((e) => e.id));
   });
 
   it("overrides the checklist's stamp order for this album only", async () => {
-    const entries = await getAlbumEntries(userId, albumId);
+    const entries = await getAlbumEntries(userId, collectionId, albumId);
     const entry = entries.find((e) => e.checklistId === checklist1938)!;
     assert.equal(entry.ordersItsOwn, false);
     assert.deepEqual(entry.stampIds, [s303, s304, s309]);
 
-    await setAlbumEntryStampOrder(userId, entry.id, [s309, s303, s304]);
-    const overridden = (await getAlbumEntries(userId, albumId)).find(
+    await setAlbumEntryStampOrder(userId, collectionId, entry.id, [s309, s303, s304]);
+    const overridden = (await getAlbumEntries(userId, collectionId, albumId)).find(
       (e) => e.checklistId === checklist1938
     )!;
     assert.equal(overridden.ordersItsOwn, true);
@@ -346,8 +346,8 @@ describe("album plan (#767)", () => {
     });
     assert.deepEqual(rows.map((r) => r.stampId), [s303, s304, s309]);
 
-    await clearAlbumEntryStampOrder(userId, entry.id);
-    const reset = (await getAlbumEntries(userId, albumId)).find(
+    await clearAlbumEntryStampOrder(userId, collectionId, entry.id);
+    const reset = (await getAlbumEntries(userId, collectionId, albumId)).find(
       (e) => e.checklistId === checklist1938
     )!;
     assert.equal(reset.ordersItsOwn, false);
@@ -355,12 +355,12 @@ describe("album plan (#767)", () => {
   });
 
   it("starts a new row at a stamp by hand, and keeps it there when the checklist changes (#1214)", async () => {
-    const entry = (await getAlbumEntries(userId, albumId)).find(
+    const entry = (await getAlbumEntries(userId, collectionId, albumId)).find(
       (e) => e.checklistId === checklist1938
     )!;
     /** Each stamp's row on the plan, as the top of the band it landed in. */
     const rowOf = async () => {
-      const plan = await planAlbum(userId, albumId);
+      const plan = await planAlbum(userId, collectionId, albumId);
       const tops = new Map<string, number>();
       for (const page of plan!.pages) {
         if (page.layout.kind !== "live") continue;
@@ -373,11 +373,11 @@ describe("album plan (#767)", () => {
     let rows = await rowOf();
     assert.equal(rows.get(s303), rows.get(s309));
 
-    await setAlbumRowBreak(userId, entry.id, s309, true);
+    await setAlbumRowBreak(userId, collectionId, entry.id, s309, true);
     // Twice is still one break: presence is the statement.
-    await setAlbumRowBreak(userId, entry.id, s309, true);
+    await setAlbumRowBreak(userId, collectionId, entry.id, s309, true);
     assert.deepEqual(
-      (await getAlbumEntries(userId, albumId)).find((e) => e.id === entry.id)!.rowBreaks,
+      (await getAlbumEntries(userId, collectionId, albumId)).find((e) => e.id === entry.id)!.rowBreaks,
       [s309]
     );
     rows = await rowOf();
@@ -396,9 +396,9 @@ describe("album plan (#767)", () => {
     });
 
     // A stamp on another checklist has no box on this entry to break in front of.
-    await assert.rejects(setAlbumRowBreak(userId, entry.id, s400, true));
+    await assert.rejects(setAlbumRowBreak(userId, collectionId, entry.id, s400, true));
 
-    await setAlbumRowBreak(userId, entry.id, s309, false);
+    await setAlbumRowBreak(userId, collectionId, entry.id, s309, false);
     rows = await rowOf();
     assert.equal(rows.get(s303), rows.get(s309));
     assert.equal(await prisma.albumRowBreak.count({ where: { albumEntryId: entry.id } }), 0);
@@ -406,8 +406,8 @@ describe("album plan (#767)", () => {
 
   it("re-plans from current data, so a stamp joining a checklist lands on its page", async () => {
     // A live page is a derivation, never stored, so the same read twice is the same plan twice.
-    const first = await planAlbum(userId, albumId);
-    const again = await planAlbum(userId, albumId);
+    const first = await planAlbum(userId, collectionId, albumId);
+    const again = await planAlbum(userId, collectionId, albumId);
     assert.deepEqual(
       first!.pages.map((p) => p.range),
       again!.pages.map((p) => p.range)
@@ -433,7 +433,7 @@ describe("album plan (#767)", () => {
     });
 
     // Nothing was refreshed and nothing was stored: the next read simply plans the new stamp in.
-    const after = await planAlbum(userId, albumId);
+    const after = await planAlbum(userId, collectionId, albumId);
     const boxes = after!.pages.flatMap((p) =>
       p.layout.kind === "live" ? p.layout.boxes.map((b) => b.box.stampId) : []
     );

@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   getAlbum,
   getAlbumEntries,
@@ -177,17 +177,38 @@ export interface AlbumPlanResult {
  *  #1215) or the name (#1311). Nothing is written; see {@link albumPlanContext}. */
 export type AlbumPlanOverride = Partial<AlbumRenderPreset> & { name?: string };
 
-const PLAN_STAMP_SELECT = {
-  ...TITLE_COPY_STAMP_SELECT,
-  ...STAMP_SIZE_SELECT,
-  primaryCatalogSortKey: true,
-} satisfies Prisma.StampSelect;
+const { color, watermark, paper, printing, issueFormat, variants, ...PLAN_STAMP_NAMING } = TITLE_COPY_STAMP_SELECT;
+
+/** A plan's stamps in two halves: a large album has thousands of them, and Prisma reads the relations
+ *  of one select one after another on a transaction's one connection, so two transactions share them. */
+const PLAN_STAMP_SELECTS = {
+  naming: { ...PLAN_STAMP_NAMING, ...STAMP_SIZE_SELECT, primaryCatalogSortKey: true },
+  attributes: { id: true, color, watermark, paper, printing, issueFormat, variants },
+} satisfies Record<string, Prisma.StampSelect>;
 
 type PlanStampRow = TitleCopyStampRow & {
   widthMm: Prisma.Decimal | null;
   heightMm: Prisma.Decimal | null;
   primaryCatalogSortKey: string | null;
 };
+
+/** The collection's stamps among `stampIds`, by id, with everything a plan prints of one. */
+async function readPlanStamps(collectionId: string, stampIds: readonly string[]): Promise<Map<string, PlanStampRow>> {
+  if (stampIds.length === 0) return new Map();
+  const where = { id: { in: [...stampIds] }, collectionId };
+  const { stamp } = collectionDb(collectionId);
+  const [named, described] = await Promise.all([
+    stamp.findMany({ where, select: PLAN_STAMP_SELECTS.naming }),
+    stamp.findMany({ where, select: PLAN_STAMP_SELECTS.attributes }),
+  ]);
+  const attributes = new Map(described.map((row) => [row.id, row]));
+  const rows = new Map<string, PlanStampRow>();
+  for (const row of named) {
+    const its = attributes.get(row.id);
+    if (its) rows.set(row.id, { ...row, ...its });
+  }
+  return rows;
+}
 
 /** The stamp's number in the album's own catalogue — the area's primary vendor — and the prefix the
  *  page range is written under. Both come from the shared area-vendor resolution, so a box label and
@@ -326,10 +347,11 @@ export interface AlbumPlanContext {
 
 export async function albumPlanContext(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   override: AlbumPlanOverride | null = null
 ): Promise<AlbumPlanContext | null> {
-  const row = await getAlbum(ownerId, albumId);
+  const row = await getAlbum(ownerId, collectionId, albumId);
   if (!row) return null;
   // The album's own values, unless a caller is asking *what would this album look like under that
   // preset* — the preview (#795, #1215) and the divergence count before a save (#1215) — or under
@@ -342,19 +364,21 @@ export async function albumPlanContext(
   // never produce.
   const album: AlbumData = override ? { ...row, ...override } : row;
   const [storedEntries, textBlocks, freePages, chapters] = await Promise.all([
-    getAlbumEntries(ownerId, albumId),
-    getAlbumTextBlocks(ownerId, albumId),
-    getAlbumFreePages(ownerId, albumId),
-    loadAlbumChapters(albumId),
+    getAlbumEntries(ownerId, collectionId, albumId),
+    getAlbumTextBlocks(ownerId, collectionId, albumId),
+    getAlbumFreePages(ownerId, collectionId, albumId),
+    loadAlbumChapters(collectionId, albumId),
   ]);
 
-  const [stock, areas, issuePrefixes, toCopy, printed, collection, frameOrnament, pictures] = await Promise.all([
+  const stampIds = [...new Set(storedEntries.flatMap((e) => e.stampIds))];
+  const [byId, stock, areas, issuePrefixes, toCopy, printed, collection, frameOrnament, pictures] = await Promise.all([
+    readPlanStamps(collectionId, stampIds),
     getHawidStrips(ownerId, album.collectionId),
     getCollectionAreas(ownerId, album.collectionId),
     loadIssuePrefixMap(album.collectionId),
     makeTitleCopyMapper(ownerId, album.collectionId, album.language),
-    getAlbumPrintedIndex(albumId),
-    prisma.collection.findUnique({
+    getAlbumPrintedIndex(collectionId, albumId),
+    collectionDb(collectionId).collection.findUnique({
       where: { id: album.collectionId },
       select: { defaultLanguage: true },
     }),
@@ -400,15 +424,6 @@ export async function albumPlanContext(
       language
     );
   const printModes = albumEffectivePrintModes(entries);
-
-  const stampIds = [...new Set(entries.flatMap((e) => e.stampIds))];
-  const rows = stampIds.length
-    ? await prisma.stamp.findMany({
-        where: { id: { in: stampIds } },
-        select: PLAN_STAMP_SELECT,
-      })
-    : [];
-  const byId = new Map<string, PlanStampRow>(rows.map((r) => [r.id, r as PlanStampRow]));
 
   // One `TitleTemplateCopy` per stamp, resolved in the album's language through the very mapper an
   // offer title uses — a box label and a listing title must name a stamp the same way.
@@ -716,8 +731,12 @@ export function albumYearKey(entry: { year: number | null }): string {
  * that quietly re-sorts what the collector arranged is a layout they cannot predict, and this one is
  * printed.
  */
-export async function planAlbum(ownerId: string, albumId: string): Promise<AlbumPlanResult | null> {
-  const context = await albumPlanContext(ownerId, albumId);
+export async function planAlbum(
+  ownerId: string,
+  collectionId: string,
+  albumId: string
+): Promise<AlbumPlanResult | null> {
+  const context = await albumPlanContext(ownerId, collectionId, albumId);
   return context ? planAlbumFrom(context) : null;
 }
 

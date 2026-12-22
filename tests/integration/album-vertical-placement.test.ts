@@ -43,7 +43,7 @@ describe("the vertical placement of an album page (#1419)", () => {
   let albumId: string;
 
   const livePage = async (id = albumId, position = 0) => {
-    const plan = await planAlbum(userId, id);
+    const plan = await planAlbum(userId, collectionId, id);
     assert.ok(plan);
     const page = plan!.pages[position];
     assert.ok(page && page.layout.kind === "live", "a live sheet at that position");
@@ -51,9 +51,9 @@ describe("the vertical placement of an album page (#1419)", () => {
   };
   const boxTops = async (id = albumId) => (await livePage(id)).layout.boxes.map((b) => b.yMm);
   const setPlacement = async (verticalPlacement: AlbumVerticalPlacement, id = albumId) => {
-    const album = await getAlbum(userId, id);
+    const album = await getAlbum(userId, collectionId, id);
     assert.ok(album);
-    await updateAlbumPreset(userId, id, { ...albumRenderPreset(album!), verticalPlacement });
+    await updateAlbumPreset(userId, collectionId, id, { ...albumRenderPreset(album!), verticalPlacement });
   };
 
   before(async () => {
@@ -169,7 +169,7 @@ describe("the vertical placement of an album page (#1419)", () => {
   });
 
   it("starts an album without a template at the top, as every page before it was", async () => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.equal(album?.verticalPlacement, "top");
     const { layout } = await livePage();
     assert.equal(layout.placement, "top");
@@ -189,7 +189,7 @@ describe("the vertical placement of an album page (#1419)", () => {
       { name: "Polska centred", collectionAreaId: areaId, language: "en" },
       template.id
     );
-    assert.equal((await getAlbum(userId, copy))?.verticalPlacement, "center");
+    assert.equal((await getAlbum(userId, collectionId, copy))?.verticalPlacement, "center");
     assert.equal((await livePage(copy)).layout.placement, "center");
     await prisma.album.delete({ where: { id: copy } });
   });
@@ -225,17 +225,17 @@ describe("the vertical placement of an album page (#1419)", () => {
   });
 
   it("keeps a page's own placement on the block that opens it, and takes it back with null", async () => {
-    const [first] = await getAlbumEntries(userId, albumId);
-    await setAlbumEntryLayout(userId, first.id, { pagePlacement: "center" });
-    assert.equal((await getAlbumEntries(userId, albumId))[0].pagePlacement, "center");
+    const [first] = await getAlbumEntries(userId, collectionId, albumId);
+    await setAlbumEntryLayout(userId, collectionId, first.id, { pagePlacement: "center" });
+    assert.equal((await getAlbumEntries(userId, collectionId, albumId))[0].pagePlacement, "center");
     assert.equal((await livePage()).layout.placement, "center");
 
     // Setting another correction does not touch it.
-    await setAlbumEntryLayout(userId, first.id, { spaceAfterMm: 0 });
-    assert.equal((await getAlbumEntries(userId, albumId))[0].pagePlacement, "center");
+    await setAlbumEntryLayout(userId, collectionId, first.id, { spaceAfterMm: 0 });
+    assert.equal((await getAlbumEntries(userId, collectionId, albumId))[0].pagePlacement, "center");
 
-    await setAlbumEntryLayout(userId, first.id, { pagePlacement: null });
-    assert.equal((await getAlbumEntries(userId, albumId))[0].pagePlacement, null);
+    await setAlbumEntryLayout(userId, collectionId, first.id, { pagePlacement: null });
+    assert.equal((await getAlbumEntries(userId, collectionId, albumId))[0].pagePlacement, null);
     assert.equal((await livePage()).layout.placement, "top");
   });
 
@@ -243,7 +243,7 @@ describe("the vertical placement of an album page (#1419)", () => {
     await setPlacement("center-justify");
     const { plan, layout } = await livePage();
 
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.ok(editor?.sheet);
     assert.deepEqual(
       editor!.sheet!.boxes.map((b) => b.yMm),
@@ -282,33 +282,33 @@ describe("the vertical placement of an album page (#1419)", () => {
 
   it("reports a printed card whose placement would now differ, and only then", async () => {
     const overview = albumPlanOverview((await livePage()).plan);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.page.placement, "top", "the card records how it was placed");
 
     // The album moves to centred: the card was set at the top, and says so — and #1215's count says
     // so before the save.
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     const centred = { ...albumRenderPreset(album!), verticalPlacement: "center" as const };
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, centred), 1);
-    await updateAlbumPreset(userId, albumId, centred);
-    let report = await getAlbumPrintedReport(userId, albumId);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, centred), 1);
+    await updateAlbumPreset(userId, collectionId, albumId, centred);
+    let report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(
       report.sheets[0].divergences.map((d) => d.detail),
       ["The card's content would now be placed centred; the card's is at the top."]
     );
     // The card itself is untouched.
-    const after = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const after = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.deepEqual(after?.page.boxes, snapshot?.page.boxes);
 
     // The block that opens the card asks for the top: the card would be placed as it is, and the
     // report has nothing to say, although the album's own value still differs from the card's.
-    const [first] = await getAlbumEntries(userId, albumId);
-    await setAlbumEntryLayout(userId, first.id, { pagePlacement: "top" });
-    report = await getAlbumPrintedReport(userId, albumId);
+    const [first] = await getAlbumEntries(userId, collectionId, albumId);
+    await setAlbumEntryLayout(userId, collectionId, first.id, { pagePlacement: "top" });
+    report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, []);
-    await setAlbumEntryLayout(userId, first.id, { pagePlacement: null });
+    await setAlbumEntryLayout(userId, collectionId, first.id, { pagePlacement: null });
   });
 
   it("reads a card stored before placement existed as placed at the top", async () => {
@@ -324,15 +324,15 @@ describe("the vertical placement of an album page (#1419)", () => {
         snapshot: { ...stored, preset: olderPreset, page: olderPage } as Prisma.InputJsonObject,
       },
     });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.page.placement, "top");
     assert.equal(snapshot?.preset.verticalPlacement, "top");
 
     // The album is centred from the test above: the older card reports exactly what a new one did.
-    let report = await getAlbumPrintedReport(userId, albumId);
+    let report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.equal(report.sheets[0].divergences.length, 1);
     await setPlacement("top");
-    report = await getAlbumPrintedReport(userId, albumId);
+    report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, [], "and nothing at all once it is back at the top");
   });
 });

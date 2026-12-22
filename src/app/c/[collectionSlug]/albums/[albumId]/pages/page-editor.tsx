@@ -250,7 +250,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     if (!sheetRow) return;
     setMarkError(null);
     startTransition(async () => {
-      const result = await markAlbumPagesPrintedAction(album.id, sheetRow.runWith, data.fingerprint);
+      const result = await markAlbumPagesPrintedAction(album.collectionId, album.id, sheetRow.runWith, data.fingerprint);
       if (result.status === "error") {
         setMarkError(result.message);
         return;
@@ -329,7 +329,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
       const form = new FormData();
       form.set("boxGapXMm", x);
       form.set("boxGapYMm", y);
-      const result = await updateAlbumBoxGapsAction(album.id, form, acknowledged);
+      const result = await updateAlbumBoxGapsAction(album.collectionId, album.id, form, acknowledged);
       if (result.status === "confirm") {
         setGapConfirm({ diverging: result.diverging, x, y });
         return;
@@ -360,7 +360,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     setError(null);
     setPhotosShown(on);
     startTransition(async () => {
-      const result = await updateAlbumPrintPhotosAction(album.id, on, acknowledged);
+      const result = await updateAlbumPrintPhotosAction(album.collectionId, album.id, on, acknowledged);
       if (result.status === "confirm") {
         setPhotoConfirm({ diverging: result.diverging, on });
         return;
@@ -394,8 +394,8 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     form.set("pagePlacement", value);
     run(() =>
       opener.kind === "text"
-        ? updateAlbumTextBlockAction(opener.id, form)
-        : setAlbumEntryLayoutAction(opener.id, form)
+        ? updateAlbumTextBlockAction(album.collectionId, opener.id, form)
+        : setAlbumEntryLayoutAction(album.collectionId, opener.id, form)
     );
   }
 
@@ -451,7 +451,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     form.set("yMm", String(mm(content.yMm + (kind === "heading" ? 40 : 80))));
     form.set("widthMm", String(widthMm));
     runCreate(
-      () => addAlbumFreeElementAction(free.id, form),
+      () => addAlbumFreeElementAction(album.collectionId, free.id, form),
       (id) => setSelection({ kind: "element", id })
     );
   }
@@ -465,7 +465,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     if (replace) {
       const form = new FormData();
       form.set("pictureId", picture.id);
-      run(() => updateAlbumFreeElementAction(replace, form));
+      run(() => updateAlbumFreeElementAction(album.collectionId, replace, form));
       return;
     }
     const widthMm = Math.min(60, sheet.content.widthMm);
@@ -476,7 +476,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     form.set("yMm", String(mm(sheet.content.yMm + 20)));
     form.set("widthMm", String(widthMm));
     runCreate(
-      () => addAlbumFreeElementAction(free.id, form),
+      () => addAlbumFreeElementAction(album.collectionId, free.id, form),
       (id) => setSelection({ kind: "element", id })
     );
   }
@@ -543,8 +543,8 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     else form.set("spaceAfterMm", String(mm(value.spaceAfterMm)));
     run(() =>
       block.kind === "text"
-        ? updateAlbumTextBlockAction(block.id, form)
-        : setAlbumEntryLayoutAction(block.id, form)
+        ? updateAlbumTextBlockAction(album.collectionId, block.id, form)
+        : setAlbumEntryLayoutAction(album.collectionId, block.id, form)
     );
   }
 
@@ -552,13 +552,13 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     const form = new FormData();
     form.set("widthDeltaMm", String(mm(widthDeltaMm)));
     form.set("heightDeltaMm", String(mm(heightDeltaMm)));
-    run(() => setAlbumBoxAdjustmentAction(box.entryId, box.stampId, form));
+    run(() => setAlbumBoxAdjustmentAction(album.collectionId, box.entryId, box.stampId, form));
   }
 
   /** Start a new row at a box, or stop (#1214) — from the canvas's tab or the panel's checkbox, one
    *  write either way. */
   function commitRowBreak(entryId: string, stampId: string, on: boolean) {
-    run(() => setAlbumRowBreakAction(entryId, stampId, on));
+    run(() => setAlbumRowBreakAction(album.collectionId, entryId, stampId, on));
   }
 
   /** Start a block on its own line rather than beside the one before it, or stop (#1421) — from the
@@ -569,8 +569,8 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     form.set("bandBreakBefore", on ? "true" : "false");
     run(() =>
       block.kind === "text"
-        ? updateAlbumTextBlockAction(block.id, form)
-        : setAlbumEntryLayoutAction(block.id, form)
+        ? updateAlbumTextBlockAction(album.collectionId, block.id, form)
+        : setAlbumEntryLayoutAction(album.collectionId, block.id, form)
     );
   }
 
@@ -590,7 +590,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
     if (!entry) return;
     const next = insertBefore(entry.stampIds, fromStampId, toStampId);
     if (!next) return;
-    run(() => setAlbumEntryStampOrderAction(blockId, next));
+    run(() => setAlbumEntryStampOrderAction(album.collectionId, blockId, next));
   }
 
   /**
@@ -629,6 +629,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
           if (!next) return;
           run(() =>
             reorderAlbumTextBlocksAction(
+              album.collectionId,
               album.id,
               note.anchorAlbumEntryId,
               note.side,
@@ -640,7 +641,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
         const form = new FormData();
         form.set("anchorAlbumEntryId", ontoNote.anchorAlbumEntryId ?? "");
         form.set("side", ontoNote.side);
-        run(() => updateAlbumTextBlockAction(note.id, form));
+        run(() => updateAlbumTextBlockAction(album.collectionId, note.id, form));
         return;
       }
       const onto = data.entries.find((e) => e.id === toBlockId);
@@ -648,12 +649,12 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
       const form = new FormData();
       form.set("anchorAlbumEntryId", onto.id);
       form.set("side", "before");
-      run(() => updateAlbumTextBlockAction(note.id, form));
+      run(() => updateAlbumTextBlockAction(album.collectionId, note.id, form));
       return;
     }
     const next = insertBefore(data.entries.map((e) => e.id), fromBlockId, toBlockId);
     if (!next) return;
-    run(() => reorderAlbumEntriesAction(album.id, next));
+    run(() => reorderAlbumEntriesAction(album.collectionId, album.id, next));
   }
 
   return (
@@ -822,6 +823,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
       )}
       {data.nameSuggestion && (
         <AlbumNameSuggestion
+          collectionId={album.collectionId}
           albumId={album.id}
           name={album.name}
           suggestion={data.nameSuggestion}
@@ -949,7 +951,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
                   } else {
                     form.set("widthMm", String(Math.max(1, mm(el.widthMm + d.dxMm))));
                   }
-                  run(() => updateAlbumFreeElementAction(el.id, form));
+                  run(() => updateAlbumFreeElementAction(album.collectionId, el.id, form));
                   return;
                 }
                 if (d.kind === "space" || d.kind === "spaceAfter") {
@@ -1005,12 +1007,12 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
                 }
                 onSave={(form) => {
                   setPreview(null);
-                  run(() => updateAlbumFreeElementAction(selectedElement.id, form));
+                  run(() => updateAlbumFreeElementAction(album.collectionId, selectedElement.id, form));
                 }}
-                onRestack={(to) => run(() => restackAlbumFreeElementAction(selectedElement.id, to))}
+                onRestack={(to) => run(() => restackAlbumFreeElementAction(album.collectionId, selectedElement.id, to))}
                 onDelete={() => {
                   setSelection(null);
-                  run(() => deleteAlbumFreeElementAction(selectedElement.id));
+                  run(() => deleteAlbumFreeElementAction(album.collectionId, selectedElement.id));
                 }}
                 onReplacePicture={() => setPicking({ replace: selectedElement.id })}
                 onDone={() => setSelection(null)}
@@ -1022,7 +1024,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
                 anchors={anchorChoices}
                 siblings={freeSiblings.length}
                 disabled={isPending}
-                onSave={(form) => run(() => updateAlbumFreePageAction(sheet.free!.id, form))}
+                onSave={(form) => run(() => updateAlbumFreePageAction(album.collectionId, sheet.free!.id, form))}
                 onAddText={addFreeText}
                 onAddPicture={() => setPicking({ replace: null })}
                 onMove={(by) => {
@@ -1033,10 +1035,10 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
                   const next = freeSiblings.filter((id) => id !== own.id);
                   next.splice(to, 0, own.id);
                   run(() =>
-                    reorderAlbumFreePagesAction(album.id, own.anchorAlbumEntryId, own.side, next)
+                    reorderAlbumFreePagesAction(album.collectionId, album.id, own.anchorAlbumEntryId, own.side, next)
                   );
                 }}
-                onDelete={() => run(() => deleteAlbumFreePageAction(sheet.free!.id))}
+                onDelete={() => run(() => deleteAlbumFreePageAction(album.collectionId, sheet.free!.id))}
               />
             ) : selectedBoxes.length > 1 ? (
               <BoxesPanel
@@ -1091,8 +1093,8 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
                   setPreview(null);
                   run(() =>
                     selectedBlock.kind === "text"
-                      ? updateAlbumTextBlockAction(selectedBlock.id, form)
-                      : setAlbumEntryLayoutAction(selectedBlock.id, form)
+                      ? updateAlbumTextBlockAction(album.collectionId, selectedBlock.id, form)
+                      : setAlbumEntryLayoutAction(album.collectionId, selectedBlock.id, form)
                   );
                 }}
                 onBandBreak={(on) => commitBandBreak(selectedBlock, on)}
@@ -1100,13 +1102,13 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
                   // One field, for `commitSpace`'s reason; blank follows the default again (#1509).
                   const form = new FormData();
                   form.set("printMode", mode ?? "");
-                  run(() => setAlbumEntryLayoutAction(selectedBlock.id, form));
+                  run(() => setAlbumEntryLayoutAction(album.collectionId, selectedBlock.id, form));
                 }}
                 onClearStampOrder={() =>
-                  run(() => clearAlbumEntryStampOrderAction(selectedBlock.id))
+                  run(() => clearAlbumEntryStampOrderAction(album.collectionId, selectedBlock.id))
                 }
-                onClearBoxes={() => run(() => clearAlbumBoxAdjustmentsAction(selectedBlock.id))}
-                onDelete={() => run(() => deleteAlbumTextBlockAction(selectedBlock.id))}
+                onClearBoxes={() => run(() => clearAlbumBoxAdjustmentsAction(album.collectionId, selectedBlock.id))}
+                onDelete={() => run(() => deleteAlbumTextBlockAction(album.collectionId, selectedBlock.id))}
                 onApplySize={
                   selectedBlock.kind === "entry"
                     ? () => {
@@ -1131,7 +1133,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
                   if (at === -1 || to < 0 || to >= order.length) return;
                   const next = order.filter((id) => id !== selectedBlock.id);
                   next.splice(to, 0, selectedBlock.id);
-                  run(() => reorderAlbumEntriesAction(album.id, next));
+                  run(() => reorderAlbumEntriesAction(album.collectionId, album.id, next));
                 }}
               />
             ) : (
@@ -1206,7 +1208,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
           onClose={() => !isPending && setAddingPage(false)}
           onSubmit={(form) =>
             runCreate(
-              () => addAlbumFreePageAction(album.id, form),
+              () => addAlbumFreePageAction(album.collectionId, album.id, form),
               (id) => {
                 setAddingPage(false);
                 setSelection(null);
@@ -1234,7 +1236,7 @@ export function AlbumPageEditor({ collectionSlug, data }: AlbumPageEditorProps) 
           isPending={isPending}
           error={error ?? undefined}
           onClose={() => !isPending && setAddingNote(false)}
-          onSubmit={(form) => run(() => addAlbumTextBlockAction(album.id, form))}
+          onSubmit={(form) => run(() => addAlbumTextBlockAction(album.collectionId, album.id, form))}
         />
       )}
 

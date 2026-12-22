@@ -66,8 +66,8 @@ describe("album template duplicate and read (#1474)", () => {
   });
 
   it("copies every value under the first free (copy) name, and counts on", async () => {
-    const firstId = await duplicateAlbumTemplate(userId, sourceId);
-    const secondId = await duplicateAlbumTemplate(userId, sourceId);
+    const firstId = await duplicateAlbumTemplate(userId, collectionId, sourceId);
+    const secondId = await duplicateAlbumTemplate(userId, collectionId, sourceId);
     const first = await getAlbumTemplate(userId, collectionId, firstId);
     const second = await getAlbumTemplate(userId, collectionId, secondId);
     assert.equal(first?.name, "Polska A4 (copy)");
@@ -76,7 +76,7 @@ describe("album template duplicate and read (#1474)", () => {
   });
 
   it("leaves the source alone when the copy is edited", async () => {
-    const copyId = await duplicateAlbumTemplate(userId, sourceId);
+    const copyId = await duplicateAlbumTemplate(userId, collectionId, sourceId);
     await prisma.albumTemplate.update({ where: { id: copyId }, data: { marginLeftMm: 5 } });
     const source = await getAlbumTemplate(userId, collectionId, sourceId);
     assert.equal(source?.marginLeftMm, 22);

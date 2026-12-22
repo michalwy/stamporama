@@ -691,7 +691,7 @@ describe("translation languages derived from albums (#777)", () => {
     assert.deepEqual(await getCollectionTitleLanguages(userId, collectionId), ["da", "pl"]);
 
     // An album agreeing with a platform adds nothing: a set, not a list.
-    await updateAlbum(userId, english, { name: "England", language: "pl" });
+    await updateAlbum(userId, collectionId, english, { name: "England", language: "pl" });
     assert.deepEqual(await getCollectionTitleLanguages(userId, collectionId), ["da", "pl"]);
 
     // A derivation, so it runs backwards: the second Danish album keeps the language alive, and
@@ -702,9 +702,9 @@ describe("translation languages derived from albums (#777)", () => {
       { name: "Danmark II", collectionAreaId: areaId, language: "da" },
       null
     );
-    await deleteAlbum(userId, danish);
+    await deleteAlbum(userId, collectionId, danish);
     assert.deepEqual(await getCollectionTitleLanguages(userId, collectionId), ["da", "pl"]);
-    await deleteAlbum(userId, danish2);
+    await deleteAlbum(userId, collectionId, danish2);
     assert.deepEqual(await getCollectionTitleLanguages(userId, collectionId), ["pl"]);
   });
 
@@ -719,7 +719,7 @@ describe("translation languages derived from albums (#777)", () => {
     await setCollectionDefaultLanguage(userId, collectionId, "de");
     assert.deepEqual(await getCollectionTitleLanguages(userId, collectionId), ["pl"]);
     await setCollectionDefaultLanguage(userId, collectionId, "en");
-    await deleteAlbum(userId, album);
+    await deleteAlbum(userId, collectionId, album);
   });
 });
 

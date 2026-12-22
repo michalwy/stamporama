@@ -60,9 +60,9 @@ export async function readAlbums(
   const items: AgentAlbum[] = [];
   for (const album of page) {
     const [chapters, gathering, sheets] = await Promise.all([
-      getAlbumChapters(context.ownerId, album.id),
-      getAlbumGathering(context.ownerId, album.id, includeSpecialised),
-      getAlbumSheetCounts(context.ownerId, album.id),
+      getAlbumChapters(context.ownerId, context.collectionId, album.id),
+      getAlbumGathering(context.ownerId, context.collectionId, album.id, includeSpecialised),
+      getAlbumSheetCounts(context.ownerId, context.collectionId, album.id),
     ]);
     items.push(
       albumRow(

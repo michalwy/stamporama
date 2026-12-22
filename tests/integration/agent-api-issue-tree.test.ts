@@ -353,7 +353,7 @@ describe("a stamp between issues, and deleting a base stamp or an empty issue, t
       const albumId = await createAlbum(userId, collectionId, { name: "Binder", collectionAreaId: areaId, language: "en" }, null);
       const printed = await newIssue("Printed");
       const set = await checklist(printed, "Printed", []);
-      await addAlbumEntry(userId, albumId, set);
+      await addAlbumEntry(userId, collectionId, albumId, set);
       assert.match((await refused(token, "DELETE", `/issues/${printed}`)).error.message, /"Printed" is printed in "Binder"/);
 
       assert.equal((await refused(readOnlyToken, "DELETE", `/issues/${printed}`)).status, 403);

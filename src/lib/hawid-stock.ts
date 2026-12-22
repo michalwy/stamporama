@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { type HawidStripInput } from "./hawid";
 
 // The collection's hawid stock (#765) — `ref-card-templates.ts`'s shape, with `StampFormat`'s
@@ -14,7 +14,7 @@ import { type HawidStripInput } from "./hawid";
 // The rule itself lives in `hawid.ts` and knows nothing about this file.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -23,13 +23,13 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolveStripCollection(stripId: string): Promise<string> {
-  const strip = await prisma.hawidStrip.findUnique({
-    where: { id: stripId },
-    select: { collectionId: true },
+/** The row, of this collection, with the collection the caller's own. */
+async function assertStripOwner(ownerId: string, collectionId: string, stripId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const found = await collectionDb(collectionId).hawidStrip.count({
+    where: { id: stripId, collectionId },
   });
-  if (!strip) throw new Error("Hawid strip not found.");
-  return strip.collectionId;
+  if (found === 0) throw new Error("Hawid strip not found.");
 }
 
 /** Raised on the `(collectionId, heightMm, label)` index, `NULLS NOT DISTINCT` (#796). Its own error
@@ -69,7 +69,7 @@ export async function getHawidStrips(
   collectionId: string
 ): Promise<HawidStripData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.hawidStrip.findMany({
+  return collectionDb(collectionId).hawidStrip.findMany({
     where: { collectionId },
     orderBy: { sortOrder: "asc" },
     select: STRIP_SELECT,
@@ -89,13 +89,13 @@ export async function createHawidStrip(
   data: HawidStripInput
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const last = await prisma.hawidStrip.findFirst({
+  const last = await collectionDb(collectionId).hawidStrip.findFirst({
     where: { collectionId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
   try {
-    await prisma.hawidStrip.create({
+    await collectionDb(collectionId).hawidStrip.create({
       data: { collectionId, ...data, sortOrder: last ? last.sortOrder + 1 : 0 },
     });
   } catch (err) {
@@ -105,13 +105,16 @@ export async function createHawidStrip(
 
 export async function updateHawidStrip(
   ownerId: string,
+  collectionId: string,
   stripId: string,
   data: HawidStripInput
 ): Promise<void> {
-  const collectionId = await resolveStripCollection(stripId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertStripOwner(ownerId, collectionId, stripId);
   try {
-    await prisma.hawidStrip.update({ where: { id: stripId }, data });
+    await collectionDb(collectionId).hawidStrip.update({
+      where: { id: stripId, collectionId },
+      data,
+    });
   } catch (err) {
     rethrowStripClash(err, data);
   }
@@ -120,10 +123,13 @@ export async function updateHawidStrip(
 /** Deletes a strip. Nothing points at one — a box is planned from the stock at read time and holds
  *  no reference — so there is no in-use check to make. What it changes is the *next* plan: a page
  *  already printed is paper, and a page already frozen (#767) keeps the plan it was frozen with. */
-export async function deleteHawidStrip(ownerId: string, stripId: string): Promise<void> {
-  const collectionId = await resolveStripCollection(stripId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.hawidStrip.delete({ where: { id: stripId } });
+export async function deleteHawidStrip(
+  ownerId: string,
+  collectionId: string,
+  stripId: string
+): Promise<void> {
+  await assertStripOwner(ownerId, collectionId, stripId);
+  await collectionDb(collectionId).hawidStrip.delete({ where: { id: stripId, collectionId } });
 }
 
 /** Persists a new order. `orderedIds` must be exactly the collection's strips; `sortOrder` is
@@ -134,7 +140,7 @@ export async function reorderHawidStrips(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.hawidStrip.findMany({
+  const existing = await collectionDb(collectionId).hawidStrip.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -142,7 +148,9 @@ export async function reorderHawidStrips(
   if (orderedIds.length !== existingIds.size || !orderedIds.every((id) => existingIds.has(id))) {
     throw new Error("Reorder list does not match the collection's hawid stock.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) => prisma.hawidStrip.update({ where: { id }, data: { sortOrder: i } }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.hawidStrip.update({ where: { id, collectionId }, data: { sortOrder: i } });
+    }
+  });
 }

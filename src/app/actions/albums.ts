@@ -195,6 +195,7 @@ export async function createAlbumAction(
 }
 
 export async function updateAlbumAction(
+  collectionId: string,
   albumId: string,
   formData: FormData
 ): Promise<AlbumActionState> {
@@ -206,7 +207,7 @@ export async function updateAlbumAction(
   const years = input.years === null ? {} : parseScopeYears(input.years);
   if (!years) return { status: "error", message: ALBUM_YEARS_HELP };
   try {
-    await updateAlbum(session.user.id, albumId, {
+    await updateAlbum(session.user.id, collectionId, albumId, {
       name: input.name,
       language: input.language,
       ...years,
@@ -239,10 +240,14 @@ export async function countAlbumGoalChecklistsAction(
  * Link an album still gathering from its area to a goal covering that area (#3261) — the
  * collector's own press, per album. It only adds: the checklists the goal names and the album lacks.
  */
-export async function linkAlbumToGoalAction(albumId: string, goalId: string): Promise<AlbumActionState> {
+export async function linkAlbumToGoalAction(
+  collectionId: string,
+  albumId: string,
+  goalId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    const added = await linkAlbumToGoal(session.user.id, albumId, goalId);
+    const added = await linkAlbumToGoal(session.user.id, collectionId, albumId, goalId);
     return {
       status: "success",
       message:
@@ -257,13 +262,14 @@ export async function linkAlbumToGoalAction(albumId: string, goalId: string): Pr
 
 /** The album's own choice of checklist kinds, or *as the goal* (#3261). Moves no entry. */
 export async function setAlbumChecklistKindsAction(
+  collectionId: string,
   albumId: string,
   choice: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   if (!isAlbumKindChoice(choice)) return { status: "error", message: "Unknown checklist choice." };
   try {
-    await setAlbumChecklistKinds(session.user.id, albumId, albumChoiceKinds(choice));
+    await setAlbumChecklistKinds(session.user.id, collectionId, albumId, albumChoiceKinds(choice));
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the checklist choice. Please try again.");
@@ -290,6 +296,7 @@ export type AlbumPresetActionState =
  * would have refused.
  */
 export async function updateAlbumPresetAction(
+  collectionId: string,
   albumId: string,
   formData: FormData,
   acknowledgedDiverging: number | null
@@ -298,11 +305,11 @@ export async function updateAlbumPresetAction(
   const parsed = parseAlbumRenderPreset(readAlbumPresetFields(formData));
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    const diverging = await countAlbumPresetDivergence(session.user.id, albumId, parsed.value);
+    const diverging = await countAlbumPresetDivergence(session.user.id, collectionId, albumId, parsed.value);
     if (diverging > 0 && acknowledgedDiverging !== diverging) {
       return { status: "confirm", diverging };
     }
-    await updateAlbumPreset(session.user.id, albumId, parsed.value);
+    await updateAlbumPreset(session.user.id, collectionId, albumId, parsed.value);
     return { status: "success", message: savedToAlbumMessage(diverging) };
   } catch (err) {
     return toErrorState(err, "Failed to save the album's values. Please try again.");
@@ -327,6 +334,7 @@ function savedToAlbumMessage(diverging: number): string {
  * substituted, and taken again here rather than trusted.
  */
 export async function updateAlbumBoxGapsAction(
+  collectionId: string,
   albumId: string,
   formData: FormData,
   acknowledgedDiverging: number | null
@@ -338,16 +346,16 @@ export async function updateAlbumBoxGapsAction(
   });
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    const album = await getAlbum(session.user.id, albumId);
+    const album = await getAlbum(session.user.id, collectionId, albumId);
     if (!album) return { status: "error", message: "This album no longer exists." };
-    const diverging = await countAlbumPresetDivergence(session.user.id, albumId, {
+    const diverging = await countAlbumPresetDivergence(session.user.id, collectionId, albumId, {
       ...albumRenderPreset(album),
       ...parsed.value,
     });
     if (diverging > 0 && acknowledgedDiverging !== diverging) {
       return { status: "confirm", diverging };
     }
-    await updateAlbumBoxGaps(session.user.id, albumId, parsed.value);
+    await updateAlbumBoxGaps(session.user.id, collectionId, albumId, parsed.value);
     return { status: "success", message: savedToAlbumMessage(diverging) };
   } catch (err) {
     return toErrorState(err, "Failed to save the spacing. Please try again.");
@@ -363,22 +371,23 @@ export async function updateAlbumBoxGapsAction(
  * this one substituted, and taken again here rather than trusted.
  */
 export async function updateAlbumPrintPhotosAction(
+  collectionId: string,
   albumId: string,
   printPhotos: boolean,
   acknowledgedDiverging: number | null
 ): Promise<AlbumPresetActionState> {
   const session = await getSession();
   try {
-    const album = await getAlbum(session.user.id, albumId);
+    const album = await getAlbum(session.user.id, collectionId, albumId);
     if (!album) return { status: "error", message: "This album no longer exists." };
-    const diverging = await countAlbumPresetDivergence(session.user.id, albumId, {
+    const diverging = await countAlbumPresetDivergence(session.user.id, collectionId, albumId, {
       ...albumRenderPreset(album),
       printPhotos,
     });
     if (diverging > 0 && acknowledgedDiverging !== diverging) {
       return { status: "confirm", diverging };
     }
-    await updateAlbumPrintPhotos(session.user.id, albumId, printPhotos);
+    await updateAlbumPrintPhotos(session.user.id, collectionId, albumId, printPhotos);
     return { status: "success", message: savedToAlbumMessage(diverging) };
   } catch (err) {
     return toErrorState(err, "Failed to save the photo setting. Please try again.");
@@ -397,13 +406,14 @@ export async function updateAlbumPrintPhotosAction(
  * trusted.
  */
 export async function acceptAlbumNameSuggestionAction(
+  collectionId: string,
   albumId: string,
   suggestion: string,
   acknowledgedDiverging: number | null
 ): Promise<AlbumPresetActionState> {
   const session = await getSession();
   try {
-    const context = await albumPlanContext(session.user.id, albumId);
+    const context = await albumPlanContext(session.user.id, collectionId, albumId);
     if (!context) return { status: "error", message: "This album no longer exists." };
     const offered = context.nameState.suggestion;
     if (!offered || offered !== suggestion.trim()) {
@@ -412,11 +422,11 @@ export async function acceptAlbumNameSuggestionAction(
         message: "This album is no longer offered that name. Reload to see where it stands.",
       };
     }
-    const diverging = await countAlbumRenameDivergence(session.user.id, albumId, offered);
+    const diverging = await countAlbumRenameDivergence(session.user.id, collectionId, albumId, offered);
     if (diverging > 0 && acknowledgedDiverging !== diverging) {
       return { status: "confirm", diverging };
     }
-    await renameAlbum(session.user.id, albumId, offered);
+    await renameAlbum(session.user.id, collectionId, albumId, offered);
     return {
       status: "success",
       message:
@@ -434,12 +444,13 @@ export async function acceptAlbumNameSuggestionAction(
 /** Keep the album's name and stop offering this translation of it (#1311). A different translation,
  *  written later, is offered again. */
 export async function dismissAlbumNameSuggestionAction(
+  collectionId: string,
   albumId: string,
   suggestion: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await dismissAlbumNameSuggestion(session.user.id, albumId, suggestion);
+    await dismissAlbumNameSuggestion(session.user.id, collectionId, albumId, suggestion);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to keep the name. Please try again.");
@@ -449,22 +460,26 @@ export async function dismissAlbumNameSuggestionAction(
 /** Re-seed the album's render values from a template — a **copy**, again (#308): nothing links back,
  *  and the album stays free to be edited away from where it started. */
 export async function reseedAlbumAction(
+  collectionId: string,
   albumId: string,
   templateId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await reseedAlbumFromTemplate(session.user.id, albumId, templateId);
+    await reseedAlbumFromTemplate(session.user.id, collectionId, albumId, templateId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to apply the template. Please try again." };
   }
 }
 
-export async function deleteAlbumAction(albumId: string): Promise<AlbumActionState> {
+export async function deleteAlbumAction(
+  collectionId: string,
+  albumId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await deleteAlbum(session.user.id, albumId);
+    await deleteAlbum(session.user.id, collectionId, albumId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete the album. Please try again." };
@@ -474,15 +489,16 @@ export async function deleteAlbumAction(albumId: string): Promise<AlbumActionSta
 /** Pick up checklists the album's goal — or, with none, its area — names since the album was made.
  *  Additive: nothing an entry says is removed, because an entry is a decision about a card. */
 export async function gatherAlbumEntriesAction(
-  albumId: string,
   /** The album's collection, whose specialised-checklists switch decides what an album with no goal
    *  gathers (#1617); an album on a goal counts by the kinds stored (#3261). */
-  collectionId: string
+  collectionId: string,
+  albumId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
     const added = await gatherAlbumEntries(
       session.user.id,
+      collectionId,
       albumId,
       await readIncludeSpecialised(collectionId)
     );
@@ -501,22 +517,26 @@ export async function gatherAlbumEntriesAction(
 }
 
 export async function addAlbumEntryAction(
+  collectionId: string,
   albumId: string,
   checklistId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await addAlbumEntry(session.user.id, albumId, checklistId);
+    await addAlbumEntry(session.user.id, collectionId, albumId, checklistId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to add the checklist. Please try again." };
   }
 }
 
-export async function removeAlbumEntryAction(entryId: string): Promise<AlbumActionState> {
+export async function removeAlbumEntryAction(
+  collectionId: string,
+  entryId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await removeAlbumEntry(session.user.id, entryId);
+    await removeAlbumEntry(session.user.id, collectionId, entryId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to remove the entry. Please try again." };
@@ -524,12 +544,13 @@ export async function removeAlbumEntryAction(entryId: string): Promise<AlbumActi
 }
 
 export async function reorderAlbumEntriesAction(
+  collectionId: string,
   albumId: string,
   orderedIds: string[]
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await reorderAlbumEntries(session.user.id, albumId, orderedIds);
+    await reorderAlbumEntries(session.user.id, collectionId, albumId, orderedIds);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to reorder the entries. Please try again." };
@@ -542,12 +563,13 @@ export async function reorderAlbumEntriesAction(
 
 /** Store the order the chapters were dragged into. */
 export async function reorderAlbumChaptersAction(
+  collectionId: string,
   albumId: string,
   orderedIds: string[]
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await reorderAlbumChapters(session.user.id, albumId, orderedIds);
+    await reorderAlbumChapters(session.user.id, collectionId, albumId, orderedIds);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to reorder the chapters. Please try again.");
@@ -556,12 +578,13 @@ export async function reorderAlbumChaptersAction(
 
 /** Merge the chosen chapters into one, which then reads by year. */
 export async function mergeAlbumChaptersAction(
+  collectionId: string,
   albumId: string,
   chapterIds: string[]
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await mergeAlbumChapters(session.user.id, albumId, chapterIds);
+    await mergeAlbumChapters(session.user.id, collectionId, albumId, chapterIds);
     return { status: "success", message: "Chapters merged. The merged chapter reads by year." };
   } catch (err) {
     return toErrorState(err, "Failed to merge the chapters. Please try again.");
@@ -570,12 +593,13 @@ export async function mergeAlbumChaptersAction(
 
 /** Split a chapter into its areas, or into the areas under its one area. */
 export async function splitAlbumChapterAction(
+  collectionId: string,
   albumId: string,
   chapterId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await splitAlbumChapter(session.user.id, albumId, chapterId);
+    await splitAlbumChapter(session.user.id, collectionId, albumId, chapterId);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to split the chapter. Please try again.");
@@ -584,13 +608,14 @@ export async function splitAlbumChapterAction(
 
 /** A chapter's title page, on or off (*No title page*). */
 export async function setAlbumChapterTitlePageAction(
+  collectionId: string,
   albumId: string,
   chapterId: string,
   titlePage: boolean
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await setAlbumChapterTitlePage(session.user.id, albumId, chapterId, titlePage);
+    await setAlbumChapterTitlePage(session.user.id, collectionId, albumId, chapterId, titlePage);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to change the title page. Please try again.");
@@ -599,12 +624,13 @@ export async function setAlbumChapterTitlePageAction(
 
 /** Remove a chapter; its checklists stay in the album, in no chapter. */
 export async function removeAlbumChapterAction(
+  collectionId: string,
   albumId: string,
   chapterId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await removeAlbumChapter(session.user.id, albumId, chapterId);
+    await removeAlbumChapter(session.user.id, collectionId, albumId, chapterId);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to remove the chapter. Please try again.");
@@ -612,10 +638,13 @@ export async function removeAlbumChapterAction(
 }
 
 /** Give the checklists no chapter holds chapters of their own, one per area. */
-export async function addAlbumChaptersForOutsideAction(albumId: string): Promise<AlbumActionState> {
+export async function addAlbumChaptersForOutsideAction(
+  collectionId: string,
+  albumId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    const added = await addChaptersForOutsideEntries(session.user.id, albumId);
+    const added = await addChaptersForOutsideEntries(session.user.id, collectionId, albumId);
     return {
       status: "success",
       message: added === 1 ? "One chapter added." : `${added} chapters added.`,
@@ -627,12 +656,13 @@ export async function addAlbumChaptersForOutsideAction(albumId: string): Promise
 
 /** Give one entry an order of its own. Written whole — a partial override cannot define an order. */
 export async function setAlbumEntryStampOrderAction(
+  collectionId: string,
   entryId: string,
   orderedStampIds: string[]
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await setAlbumEntryStampOrder(session.user.id, entryId, orderedStampIds);
+    await setAlbumEntryStampOrder(session.user.id, collectionId, entryId, orderedStampIds);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to save the order. Please try again." };
@@ -641,20 +671,24 @@ export async function setAlbumEntryStampOrderAction(
 
 /** Return an entry to the checklist's own order (#764). Deleting the rows *is* the reset. */
 export async function clearAlbumEntryStampOrderAction(
+  collectionId: string,
   entryId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await clearAlbumEntryStampOrder(session.user.id, entryId);
+    await clearAlbumEntryStampOrder(session.user.id, collectionId, entryId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to reset the order. Please try again." };
   }
 }
 
-export async function getAlbumEntriesAction(albumId: string): Promise<AlbumEntryData[]> {
+export async function getAlbumEntriesAction(
+  collectionId: string,
+  albumId: string
+): Promise<AlbumEntryData[]> {
   const session = await getSession();
-  return getAlbumEntries(session.user.id, albumId);
+  return getAlbumEntries(session.user.id, collectionId, albumId);
 }
 
 // -- Printed sheets (#778) ----------------------------------------------------
@@ -670,6 +704,7 @@ export async function getAlbumEntriesAction(albumId: string): Promise<AlbumEntry
  * that has moved since is refused rather than frozen at the wrong places.
  */
 export async function markAlbumPagesPrintedAction(
+  collectionId: string,
   albumId: string,
   sheets: number[],
   fingerprint: string
@@ -678,6 +713,7 @@ export async function markAlbumPagesPrintedAction(
   try {
     const { ranges, cards } = await markAlbumPagesPrinted(
       session.user.id,
+      collectionId,
       albumId,
       sheets,
       fingerprint
@@ -696,19 +732,25 @@ export async function markAlbumPagesPrintedAction(
 }
 
 /** What un-printing will throw away, said **before** it is done. */
-export async function describeAlbumUnprintAction(printedPageId: string): Promise<string[]> {
+export async function describeAlbumUnprintAction(
+  collectionId: string,
+  printedPageId: string
+): Promise<string[]> {
   const session = await getSession();
   try {
-    return await describeAlbumUnprint(session.user.id, printedPageId);
+    return await describeAlbumUnprint(session.user.id, collectionId, printedPageId);
   } catch {
     return ["This sheet cannot be read; un-printing it will discard whatever it holds."];
   }
 }
 
-export async function unprintAlbumPageAction(printedPageId: string): Promise<AlbumActionState> {
+export async function unprintAlbumPageAction(
+  collectionId: string,
+  printedPageId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await unprintAlbumPage(session.user.id, printedPageId);
+    await unprintAlbumPage(session.user.id, collectionId, printedPageId);
     return { status: "success", message: "The stored sheet is gone; its checklists are back in the plan." };
   } catch (err) {
     return toErrorState(err, "Failed to un-print the sheet. Please try again.");
@@ -716,10 +758,13 @@ export async function unprintAlbumPageAction(printedPageId: string): Promise<Alb
 }
 
 /** Answer a divergence with a reprint. Takes the card's **own identity**, never a position. */
-export async function reprintAlbumPageAction(printedPageId: string): Promise<AlbumActionState> {
+export async function reprintAlbumPageAction(
+  collectionId: string,
+  printedPageId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await reprintAlbumPage(session.user.id, printedPageId);
+    await reprintAlbumPage(session.user.id, collectionId, printedPageId);
     return {
       status: "success",
       message:
@@ -731,10 +776,13 @@ export async function reprintAlbumPageAction(printedPageId: string): Promise<Alb
   }
 }
 
-export async function cancelAlbumReprintAction(printedPageId: string): Promise<AlbumActionState> {
+export async function cancelAlbumReprintAction(
+  collectionId: string,
+  printedPageId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await cancelAlbumReprint(session.user.id, printedPageId);
+    await cancelAlbumReprint(session.user.id, collectionId, printedPageId);
     return { status: "success", message: "The card in the binder stands; nothing was discarded." };
   } catch (err) {
     return toErrorState(err, "Failed to cancel the reprint. Please try again.");
@@ -743,12 +791,13 @@ export async function cancelAlbumReprintAction(printedPageId: string): Promise<A
 
 /** Answer a divergence with a continuation page: the stamps on no sheet yet get one of their own. */
 export async function openAlbumContinuationAction(
+  collectionId: string,
   entryId: string,
   printedPageId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await openAlbumContinuation(session.user.id, entryId, printedPageId);
+    await openAlbumContinuation(session.user.id, collectionId, entryId, printedPageId);
     return {
       status: "success",
       message: "A continuation sheet is now in the plan, filed after the card it continues.",
@@ -758,10 +807,13 @@ export async function openAlbumContinuationAction(
   }
 }
 
-export async function closeAlbumContinuationAction(entryId: string): Promise<AlbumActionState> {
+export async function closeAlbumContinuationAction(
+  collectionId: string,
+  entryId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await closeAlbumContinuation(session.user.id, entryId);
+    await closeAlbumContinuation(session.user.id, collectionId, entryId);
     return { status: "success", message: "The continuation is withdrawn." };
   } catch (err) {
     return toErrorState(err, "Failed to withdraw the continuation. Please try again.");
@@ -839,6 +891,7 @@ function readBlockLayout(
 /** Space before, space after, where a page may break above one checklist, and how it prints relative
  *  to its issue (#1509). */
 export async function setAlbumEntryLayoutAction(
+  collectionId: string,
   entryId: string,
   formData: FormData
 ): Promise<AlbumActionState> {
@@ -853,7 +906,7 @@ export async function setAlbumEntryLayoutAction(
     return { status: "error", message: "That is not a way a checklist can be printed." };
   }
   try {
-    await setAlbumEntryLayout(session.user.id, entryId, {
+    await setAlbumEntryLayout(session.user.id, collectionId, entryId, {
       ...layout.value,
       ...(modeRaw === null ? {} : { printMode }),
     });
@@ -872,6 +925,7 @@ export async function setAlbumEntryLayoutAction(
  * has is a page that disagrees with the hawid on the desk.
  */
 export async function setAlbumBoxAdjustmentAction(
+  collectionId: string,
   entryId: string,
   stampId: string,
   formData: FormData
@@ -892,7 +946,7 @@ export async function setAlbumBoxAdjustmentAction(
   );
   if (!height.ok) return { status: "error", message: height.message };
   try {
-    await setAlbumBoxAdjustment(session.user.id, entryId, stampId, {
+    await setAlbumBoxAdjustment(session.user.id, collectionId, entryId, stampId, {
       widthDeltaMm: width.value,
       heightDeltaMm: height.value,
     });
@@ -905,13 +959,14 @@ export async function setAlbumBoxAdjustmentAction(
 /** Start a new row of boxes at one stamp, or take the break back (#1214). A break is on the box, so
  *  it stays in front of this stamp however the rest of the checklist changes. */
 export async function setAlbumRowBreakAction(
+  collectionId: string,
   entryId: string,
   stampId: string,
   on: boolean
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await setAlbumRowBreak(session.user.id, entryId, stampId, on);
+    await setAlbumRowBreak(session.user.id, collectionId, entryId, stampId, on);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Could not change where that row breaks.");
@@ -919,11 +974,12 @@ export async function setAlbumRowBreakAction(
 }
 
 export async function clearAlbumBoxAdjustmentsAction(
+  collectionId: string,
   entryId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await clearAlbumBoxAdjustments(session.user.id, entryId);
+    await clearAlbumBoxAdjustments(session.user.id, collectionId, entryId);
     return { status: "success", message: "Every box on that checklist is back to its cut size." };
   } catch (err) {
     return toErrorState(err, "Could not undo those corrections.");
@@ -933,6 +989,7 @@ export async function clearAlbumBoxAdjustmentsAction(
 // ── The collector's own notes (#769) ─────────────────────────────────────────
 
 export async function addAlbumTextBlockAction(
+  collectionId: string,
   albumId: string,
   formData: FormData
 ): Promise<AlbumActionState> {
@@ -941,7 +998,7 @@ export async function addAlbumTextBlockAction(
   const text = ((formData.get("text") as string | null) ?? "").trim();
   if (!text) return { status: "error", message: "A note needs something in it." };
   try {
-    await addAlbumTextBlock(session.user.id, albumId, {
+    await addAlbumTextBlock(session.user.id, collectionId, albumId, {
       anchorAlbumEntryId: anchor || null,
       side: asAlbumTextBlockSide(((formData.get("side") as string | null) ?? "").trim()),
       role: asAlbumTextRole(((formData.get("role") as string | null) ?? "").trim()),
@@ -954,6 +1011,7 @@ export async function addAlbumTextBlockAction(
 }
 
 export async function updateAlbumTextBlockAction(
+  collectionId: string,
   textBlockId: string,
   formData: FormData
 ): Promise<AlbumActionState> {
@@ -968,7 +1026,7 @@ export async function updateAlbumTextBlockAction(
     return { status: "error", message: "A note needs something in it." };
   }
   try {
-    await updateAlbumTextBlock(session.user.id, textBlockId, {
+    await updateAlbumTextBlock(session.user.id, collectionId, textBlockId, {
       ...layout.value,
       ...(text === null ? {} : { text: text.trim() }),
       ...(role === null ? {} : { role: asAlbumTextRole(role.trim()) }),
@@ -982,11 +1040,12 @@ export async function updateAlbumTextBlockAction(
 }
 
 export async function deleteAlbumTextBlockAction(
+  collectionId: string,
   textBlockId: string
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await deleteAlbumTextBlock(session.user.id, textBlockId);
+    await deleteAlbumTextBlock(session.user.id, collectionId, textBlockId);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Could not remove that note.");
@@ -994,6 +1053,7 @@ export async function deleteAlbumTextBlockAction(
 }
 
 export async function reorderAlbumTextBlocksAction(
+  collectionId: string,
   albumId: string,
   anchorAlbumEntryId: string | null,
   side: string,
@@ -1003,6 +1063,7 @@ export async function reorderAlbumTextBlocksAction(
   try {
     await reorderAlbumTextBlocks(
       session.user.id,
+      collectionId,
       albumId,
       anchorAlbumEntryId,
       asAlbumTextBlockSide(side),
@@ -1024,13 +1085,14 @@ export async function reorderAlbumTextBlocksAction(
 export type AlbumFreePageCreatedState = AlbumActionState | { status: "created"; id: string };
 
 export async function addAlbumFreePageAction(
+  collectionId: string,
   albumId: string,
   formData: FormData
 ): Promise<AlbumFreePageCreatedState> {
   const session = await getSession();
   const anchor = ((formData.get("anchorAlbumEntryId") as string | null) ?? "").trim();
   try {
-    const id = await addAlbumFreePage(session.user.id, albumId, {
+    const id = await addAlbumFreePage(session.user.id, collectionId, albumId, {
       anchorAlbumEntryId: anchor || null,
       side: asAlbumTextBlockSide(((formData.get("side") as string | null) ?? "").trim()),
     });
@@ -1042,6 +1104,7 @@ export async function addAlbumFreePageAction(
 
 /** Re-file a free page, or switch one of the frame's heads on it. Only the fields sent change. */
 export async function updateAlbumFreePageAction(
+  collectionId: string,
   freePageId: string,
   formData: FormData
 ): Promise<AlbumActionState> {
@@ -1054,7 +1117,7 @@ export async function updateAlbumFreePageAction(
   const anchor = raw("anchorAlbumEntryId");
   const side = raw("side");
   try {
-    await updateAlbumFreePage(session.user.id, freePageId, {
+    await updateAlbumFreePage(session.user.id, collectionId, freePageId, {
       ...(anchor === null ? {} : { anchorAlbumEntryId: anchor.trim() || null }),
       ...(side === null ? {} : { side: asAlbumTextBlockSide(side.trim()) }),
       printTitle: flag("printTitle"),
@@ -1067,10 +1130,13 @@ export async function updateAlbumFreePageAction(
   }
 }
 
-export async function deleteAlbumFreePageAction(freePageId: string): Promise<AlbumActionState> {
+export async function deleteAlbumFreePageAction(
+  collectionId: string,
+  freePageId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await deleteAlbumFreePage(session.user.id, freePageId);
+    await deleteAlbumFreePage(session.user.id, collectionId, freePageId);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Could not remove that page.");
@@ -1078,6 +1144,7 @@ export async function deleteAlbumFreePageAction(freePageId: string): Promise<Alb
 }
 
 export async function reorderAlbumFreePagesAction(
+  collectionId: string,
   albumId: string,
   anchorAlbumEntryId: string | null,
   side: string,
@@ -1087,6 +1154,7 @@ export async function reorderAlbumFreePagesAction(
   try {
     await reorderAlbumFreePages(
       session.user.id,
+      collectionId,
       albumId,
       anchorAlbumEntryId,
       asAlbumTextBlockSide(side),
@@ -1140,6 +1208,7 @@ function readFreeElement(
 /** Put a picture or a text on a free page. Every field is required here: a new element has to be
  *  somewhere, at some width. */
 export async function addAlbumFreeElementAction(
+  collectionId: string,
   freePageId: string,
   formData: FormData
 ): Promise<AlbumFreePageCreatedState> {
@@ -1155,7 +1224,7 @@ export async function addAlbumFreeElementAction(
   if (kind === "text" && !v.text) return { status: "error", message: "A text needs something in it." };
   if (kind === "picture" && !v.pictureId) return { status: "error", message: "Choose a picture." };
   try {
-    const id = await addAlbumFreePageElement(session.user.id, freePageId, {
+    const id = await addAlbumFreePageElement(session.user.id, collectionId, freePageId, {
       kind,
       xMm: v.xMm,
       yMm: v.yMm,
@@ -1173,6 +1242,7 @@ export async function addAlbumFreeElementAction(
 }
 
 export async function updateAlbumFreeElementAction(
+  collectionId: string,
   elementId: string,
   formData: FormData
 ): Promise<AlbumActionState> {
@@ -1183,17 +1253,20 @@ export async function updateAlbumFreeElementAction(
     return { status: "error", message: "A text needs something in it — remove it instead." };
   }
   try {
-    await updateAlbumFreePageElement(session.user.id, elementId, read.value);
+    await updateAlbumFreePageElement(session.user.id, collectionId, elementId, read.value);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Could not change that.");
   }
 }
 
-export async function deleteAlbumFreeElementAction(elementId: string): Promise<AlbumActionState> {
+export async function deleteAlbumFreeElementAction(
+  collectionId: string,
+  elementId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await deleteAlbumFreePageElement(session.user.id, elementId);
+    await deleteAlbumFreePageElement(session.user.id, collectionId, elementId);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Could not take that off the page.");
@@ -1201,12 +1274,13 @@ export async function deleteAlbumFreeElementAction(elementId: string): Promise<A
 }
 
 export async function restackAlbumFreeElementAction(
+  collectionId: string,
   elementId: string,
   to: "front" | "back"
 ): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await restackAlbumFreePageElement(session.user.id, elementId, to === "back" ? "back" : "front");
+    await restackAlbumFreePageElement(session.user.id, collectionId, elementId, to === "back" ? "back" : "front");
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Could not change the drawing order.");
@@ -1215,10 +1289,13 @@ export async function restackAlbumFreeElementAction(
 
 /** Delete a picture from the collection's library. Refused, naming them, while a page or a card
  *  prints it. */
-export async function deleteAlbumPictureAction(pictureId: string): Promise<AlbumActionState> {
+export async function deleteAlbumPictureAction(
+  collectionId: string,
+  pictureId: string
+): Promise<AlbumActionState> {
   const session = await getSession();
   try {
-    await deleteAlbumPicture(session.user.id, pictureId);
+    await deleteAlbumPicture(session.user.id, collectionId, pictureId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof AlbumPictureError) return { status: "error", message: err.message };

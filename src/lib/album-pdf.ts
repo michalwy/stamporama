@@ -461,6 +461,7 @@ export async function renderAlbumPdf(
   // same card. Read here rather than in `planAlbum`, which lists a few hundred sheets and would
   // otherwise load a page of geometry for every one of them to show a list.
   const snapshots = await getAlbumPageSnapshots(
+    album.collectionId,
     album.id,
     selected.flatMap((p) => (p.layout.kind === "printed" ? [p.layout.printedPageId] : []))
   );
@@ -687,7 +688,7 @@ async function loadImages(
     }
   }
   if (photoIds.length > 0) {
-    for (const [photoId, ref] of await getAlbumPhotosByIds(photoIds)) {
+    for (const [photoId, ref] of await getAlbumPhotosByIds(album.collectionId, photoIds)) {
       wanted.set(`photo:${photoId}`, ref);
     }
   }

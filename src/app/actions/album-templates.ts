@@ -97,6 +97,7 @@ export async function createAlbumTemplateAction(
 }
 
 export async function updateAlbumTemplateAction(
+  collectionId: string,
   templateId: string,
   formData: FormData
 ): Promise<AlbumTemplateActionState> {
@@ -104,7 +105,7 @@ export async function updateAlbumTemplateAction(
   const parsed = readForm(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateAlbumTemplate(session.user.id, templateId, parsed.value);
+    await updateAlbumTemplate(session.user.id, collectionId, templateId, parsed.value);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the template. Please try again.");
@@ -112,11 +113,12 @@ export async function updateAlbumTemplateAction(
 }
 
 export async function deleteAlbumTemplateAction(
+  collectionId: string,
   templateId: string
 ): Promise<AlbumTemplateActionState> {
   const session = await getSession();
   try {
-    await deleteAlbumTemplate(session.user.id, templateId);
+    await deleteAlbumTemplate(session.user.id, collectionId, templateId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete the template. Please try again." };
@@ -125,11 +127,12 @@ export async function deleteAlbumTemplateAction(
 
 /** A copy of the template under a *(copy)* name, every value carried over (#1474). */
 export async function duplicateAlbumTemplateAction(
+  collectionId: string,
   templateId: string
 ): Promise<AlbumTemplateActionState> {
   const session = await getSession();
   try {
-    const id = await duplicateAlbumTemplate(session.user.id, templateId);
+    const id = await duplicateAlbumTemplate(session.user.id, collectionId, templateId);
     return { status: "success", id };
   } catch (err) {
     return toErrorState(err, "Failed to duplicate the template. Please try again.");
@@ -147,11 +150,12 @@ export async function getAlbumOrnamentsAction(collectionId: string): Promise<Alb
 }
 
 export async function deleteAlbumOrnamentAction(
+  collectionId: string,
   ornamentId: string
 ): Promise<AlbumTemplateActionState> {
   const session = await getSession();
   try {
-    await deleteAlbumOrnament(session.user.id, ornamentId);
+    await deleteAlbumOrnament(session.user.id, collectionId, ornamentId);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to delete the ornament. Please try again.");
@@ -196,7 +200,7 @@ async function planPreview(
   source: AlbumPreviewSource
 ): Promise<AlbumPreviewResult> {
   if (source.kind === "album") {
-    const preview = await albumTemplateAlbumPreview(userId, source.albumId, preset);
+    const preview = await albumTemplateAlbumPreview(userId, collectionId, source.albumId, preset);
     if (!preview) {
       return { status: "invalid", message: "That album is no longer available." };
     }

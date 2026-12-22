@@ -67,16 +67,16 @@ describe("the page footer placed on its own (#1457)", () => {
   let albumId: string;
 
   const livePage = async (id = albumId) => {
-    const plan = await planAlbum(userId, id);
+    const plan = await planAlbum(userId, collectionId, id);
     assert.ok(plan);
     const page = plan!.pages[0];
     assert.ok(page && page.layout.kind === "live", "a live sheet first");
     return { plan: plan!, layout: page.layout as Extract<typeof page.layout, { kind: "live" }> };
   };
   const setPreset = async (values: Partial<AlbumRenderPreset>) => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.ok(album);
-    await updateAlbumPreset(userId, albumId, { ...albumRenderPreset(album!), ...values });
+    await updateAlbumPreset(userId, collectionId, albumId, { ...albumRenderPreset(album!), ...values });
   };
 
   before(async () => {
@@ -180,7 +180,7 @@ describe("the page footer placed on its own (#1457)", () => {
   });
 
   it("starts an album with the footer inside the frame, its foot on the bottom margin as before", async () => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.equal(album?.footerPlacement, "inside-frame");
     assert.equal(album?.footerOffsetMm, DEFAULT_ALBUM_PRESET.footerOffsetMm);
     assert.equal(album?.footerFrameGapMm, 5);
@@ -206,7 +206,7 @@ describe("the page footer placed on its own (#1457)", () => {
       { name: "Polska classic", collectionAreaId: areaId, language: "en" },
       template.id
     );
-    const album = await getAlbum(userId, copy);
+    const album = await getAlbum(userId, collectionId, copy);
     assert.equal(album?.footerPlacement, "below-frame");
     assert.equal(album?.footerOffsetMm, 1.5);
     assert.equal(album?.footerFrameGapMm, 3);
@@ -216,7 +216,7 @@ describe("the page footer placed on its own (#1457)", () => {
   it("prints the footer below the frame and leaves the content area to the margins", async () => {
     await setPreset({ footerPlacement: "below-frame", footerOffsetMm: 1 });
     const { plan, layout } = await livePage();
-    const album = (await getAlbum(userId, albumId))!;
+    const album = (await getAlbum(userId, collectionId, albumId))!;
     const footer = layout.footer!;
     assert.ok(
       Math.abs(footer.yMm - (album.pageHeightMm - albumFrameOuterEdgeMm(album) + 1)) <= 0.05,
@@ -233,7 +233,7 @@ describe("the page footer placed on its own (#1457)", () => {
   it("sets the footer into the bottom line, and breaks the rule alike on the canvas and in the PDF", async () => {
     await setPreset({ footerPlacement: "in-frame" });
     const { plan } = await livePage();
-    const album = (await getAlbum(userId, albumId))!;
+    const album = (await getAlbum(userId, collectionId, albumId))!;
     const footer = plan.pages[0].footer!;
     assert.ok(
       Math.abs(footer.yMm + footer.heightMm / 2 - (album.pageHeightMm - albumFrameCentreMm(album))) <= 0.05,
@@ -243,7 +243,7 @@ describe("the page footer placed on its own (#1457)", () => {
     assert.ok(footer.widthMm < 40, `as wide as its text, not the content: ${footer.widthMm}`);
     assert.deepEqual(footer.lines, ["PL 234-235"]);
 
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.equal(editor!.sheet!.footer?.xMm, footer.xMm);
     assert.equal(editor!.sheet!.footer?.widthMm, footer.widthMm);
 
@@ -276,7 +276,7 @@ describe("the page footer placed on its own (#1457)", () => {
   it("keeps the content clear of a footer inside the frame that reaches above the margin", async () => {
     await setPreset({ footerPlacement: "inside-frame", footerOffsetMm: 8 });
     const { layout } = await livePage();
-    const album = (await getAlbum(userId, albumId))!;
+    const album = (await getAlbum(userId, collectionId, albumId))!;
     const footer = layout.footer!;
     assert.ok(
       Math.abs(footer.yMm + footer.heightMm - (album.pageHeightMm - albumFrameInnerEdgeMm(album) - 8)) <= 0.05
@@ -287,26 +287,26 @@ describe("the page footer placed on its own (#1457)", () => {
   it("reports a printed card set before the change, and leaves the card alone", async () => {
     await setPreset({ footerPlacement: "inside-frame", footerOffsetMm: DEFAULT_ALBUM_PRESET.footerOffsetMm });
     const overview = albumPlanOverview((await livePage()).plan);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.preset.footerPlacement, "inside-frame", "the card records where its footer was");
 
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     const inFrame = { ...albumRenderPreset(album!), footerPlacement: "in-frame" as const };
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, inFrame), 1);
-    await updateAlbumPreset(userId, albumId, inFrame);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, inFrame), 1);
+    await updateAlbumPreset(userId, collectionId, albumId, inFrame);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(
       report.sheets[0].divergences.map((d) => d.detail),
       ["The album's Footer placement has changed since this card was set."]
     );
-    const after = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const after = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.deepEqual(after?.page, snapshot?.page, "the card itself is untouched");
     assert.deepEqual(after?.footer, snapshot?.footer, "and its footer where it was printed");
 
     // Reprinted, it is drawn from its own preset: the bottom rule whole.
-    const plan = (await planAlbum(userId, albumId))!;
+    const plan = (await planAlbum(userId, collectionId, albumId))!;
     const segments = await pdfSegments(plan);
     const y = DEFAULT_ALBUM_PRESET.borderInsetMm * MM_TO_PT;
     const along = segments.filter((s) => Math.abs(s.y1 - y) < 0.01 && Math.abs(s.y2 - y) < 0.01);
@@ -328,11 +328,11 @@ describe("the page footer placed on its own (#1457)", () => {
       where: { id: row.id },
       data: { snapshot: { ...stored, preset: olderPreset } as Prisma.InputJsonObject },
     });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.preset.footerPlacement, "inside-frame");
     assert.equal(snapshot?.preset.footerOffsetMm, DEFAULT_ALBUM_PRESET.footerOffsetMm);
     assert.equal(snapshot?.preset.footerFrameGapMm, 5);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, []);
   });
 });

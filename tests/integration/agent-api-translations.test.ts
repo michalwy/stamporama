@@ -322,7 +322,7 @@ describe("find_missing_translations and set_translations (#1452)", () => {
 
     it("narrows to an album, listing exactly what its unprinted pages would print untranslated", async () => {
       const rows = await allMissing(`language=pl&album=Polska`);
-      const editor = await albumTranslationGaps(userId, albumId);
+      const editor = await albumTranslationGaps(userId, collectionId, albumId);
       assert.ok(editor && editor.gaps.length > 0);
       assert.deepEqual(
         rows.map((row) => row.key),
@@ -449,11 +449,11 @@ describe("find_missing_translations and set_translations (#1452)", () => {
   });
 
   it("leaves a printed card as it was, and the card reports the new wording", async () => {
-    const overview = albumPlanOverview((await planAlbum(userId, albumId))!);
+    const overview = albumPlanOverview((await planAlbum(userId, collectionId, albumId))!);
     assert.ok(overview.pages.length > 0);
-    await markAlbumPagesPrinted(userId, albumId, overview.pages.map((_, i) => i + 1), overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, overview.pages.map((_, i) => i + 1), overview.fingerprint);
     assert.deepEqual(
-      (await getAlbumPrintedReport(userId, albumId)).sheets.flatMap((sheet) => sheet.divergences),
+      (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.flatMap((sheet) => sheet.divergences),
       []
     );
     assert.equal(
@@ -464,7 +464,7 @@ describe("find_missing_translations and set_translations (#1452)", () => {
 
     await write(token, { language: "pl", translations: [`${key("stamp", "name", mercury)}: Merkury`] });
 
-    const divergences = (await getAlbumPrintedReport(userId, albumId)).sheets.flatMap((sheet) => sheet.divergences);
+    const divergences = (await getAlbumPrintedReport(userId, collectionId, albumId)).sheets.flatMap((sheet) => sheet.divergences);
     assert.ok(
       // The card still carries `Mercury`: the report compares it with what would print now.
       divergences.some((d) => d.kind === "text" && /box label reads differently/.test(d.detail)),

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getStorage, variantKey } from "./storage";
 
 // One picture per box (#768): which photo an album prints inside a mount, and its bytes.
@@ -84,7 +84,7 @@ export async function resolveAlbumPhotos(
     height: true,
   } as const;
 
-  const stampPhotos = await prisma.photo.findMany({
+  const stampPhotos = await collectionDb(collectionId).photo.findMany({
     where: { stampId: { in: ids } },
     select,
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
@@ -106,7 +106,7 @@ export async function resolveAlbumPhotos(
   // collection is that most of them do have one, and the second query then covers the remainder.
   const withoutOwn = ids.filter((id) => !best.has(id));
   if (withoutOwn.length > 0) {
-    const copyPhotos = await prisma.photo.findMany({
+    const copyPhotos = await collectionDb(collectionId).photo.findMany({
       where: {
         item: { collectionId, stampId: { in: withoutOwn } },
       },
@@ -170,12 +170,13 @@ export async function readAlbumPhotoBytes(photo: AlbumPhotoRef): Promise<AlbumPh
  * exactly as an unreadable one does.
  */
 export async function getAlbumPhotosByIds(
+  collectionId: string,
   ids: readonly string[]
 ): Promise<Map<string, AlbumPhotoRef>> {
   const out = new Map<string, AlbumPhotoRef>();
   const wanted = [...new Set(ids)];
   if (wanted.length === 0) return out;
-  const rows = await prisma.photo.findMany({
+  const rows = await collectionDb(collectionId).photo.findMany({
     where: { id: { in: wanted } },
     select: {
       id: true,

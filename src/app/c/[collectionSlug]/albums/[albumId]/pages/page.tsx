@@ -43,6 +43,7 @@ export default async function AlbumPageEditorPage({
   const requested = Number.parseInt(sheet ?? "", 10);
   const data = await getAlbumEditorData(
     session.user.id,
+    collection.id,
     albumId,
     Number.isFinite(requested)
       ? requested

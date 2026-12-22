@@ -334,7 +334,7 @@ export function ChecklistsPanel({
           isPending={isPending}
           error={error}
           onClose={close}
-          onAdd={(albumId) => run(() => addAlbumEntryAction(albumId, dialog.checklist.id), () => {})}
+          onAdd={(albumId) => run(() => addAlbumEntryAction(collectionId, albumId, dialog.checklist.id), () => {})}
         />
       )}
 

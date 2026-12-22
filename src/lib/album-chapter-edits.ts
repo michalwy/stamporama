@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getAlbum, makeOwedTitlePages } from "./albums";
 import { readCollectionAreas } from "./areas";
 import { buildAreaVendorMaps } from "./area-vendor";
@@ -46,17 +46,18 @@ export type { AlbumChapterView, AlbumChaptersView };
 /** The album's chapters, each with what it holds. Null when the album is not the owner's. */
 export async function getAlbumChapters(
   ownerId: string,
+  collectionId: string,
   albumId: string
 ): Promise<AlbumChaptersView | null> {
-  const album = await getAlbum(ownerId, albumId);
+  const album = await getAlbum(ownerId, collectionId, albumId);
   if (!album) return null;
   const [chapters, areas, issuePrefixes, entries, withIssues, titlePages] = await Promise.all([
-    loadAlbumChapters(albumId),
-    readCollectionAreas(album.collectionId),
-    loadIssuePrefixMap(album.collectionId),
-    loadChapterEntries(albumId),
-    areasWithIssues(album.collectionId),
-    prisma.albumFreePage.findMany({
+    loadAlbumChapters(collectionId, albumId),
+    readCollectionAreas(collectionId),
+    loadIssuePrefixMap(collectionId),
+    loadChapterEntries(collectionId, albumId),
+    areasWithIssues(collectionId),
+    collectionDb(collectionId).albumFreePage.findMany({
       where: { albumId, chapterId: { not: null } },
       select: { chapterId: true, printedPageId: true },
     }),
@@ -114,27 +115,30 @@ export async function getAlbumChapters(
 }
 
 /** The album, authorized, with its chapters as they stand. */
-async function ownedChapters(ownerId: string, albumId: string) {
-  const album = await getAlbum(ownerId, albumId);
+async function ownedChapters(ownerId: string, collectionId: string, albumId: string) {
+  const album = await getAlbum(ownerId, collectionId, albumId);
   if (!album) throw new Error("Album not found.");
-  return { album, chapters: await loadAlbumChapters(albumId) };
+  return { album, chapters: await loadAlbumChapters(collectionId, albumId) };
 }
 
 /** Store the order the collector dragged the chapters into. A title page is anchored to its chapter,
  *  so it goes where the chapter goes. */
 export async function reorderAlbumChapters(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   orderedIds: readonly string[]
 ): Promise<void> {
-  const { chapters } = await ownedChapters(ownerId, albumId);
+  const { chapters } = await ownedChapters(ownerId, collectionId, albumId);
   const order = chapterOrder(
     chapters.map((c) => c.id),
     orderedIds
   );
-  await prisma.$transaction(
-    order.map((id, i) => prisma.albumChapter.update({ where: { id }, data: { sortOrder: i } }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of order.entries()) {
+      await tx.albumChapter.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }
 
 /**
@@ -149,10 +153,11 @@ export async function reorderAlbumChapters(
  */
 export async function mergeAlbumChapters(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   chapterIds: readonly string[]
 ): Promise<void> {
-  const { album, chapters } = await ownedChapters(ownerId, albumId);
+  const { chapters } = await ownedChapters(ownerId, collectionId, albumId);
   const asked = new Set(chapterIds);
   const merged = chapters.filter((c) => asked.has(c.id));
   if (merged.length !== asked.size) throw new AlbumChapterError("That chapter is not in this album.");
@@ -161,8 +166,8 @@ export async function mergeAlbumChapters(
   const areaIds = [...new Set(merged.flatMap((c) => c.areaIds))];
 
   const [areas, entries] = await Promise.all([
-    readCollectionAreas(album.collectionId),
-    loadChapterEntries(albumId),
+    readCollectionAreas(collectionId),
+    loadChapterEntries(collectionId, albumId),
   ]);
   const parentOf = chapterParentMap(areas);
   const order = mergedChapterEntryOrder(entries, (entry) => {
@@ -170,7 +175,7 @@ export async function mergeAlbumChapters(
     return chapterId !== null && asked.has(chapterId);
   });
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const ids = merged.map((c) => c.id);
     await tx.albumFreePage.deleteMany({ where: { chapterId: { in: ids }, printedPageId: null } });
     await tx.albumFreePage.updateMany({ where: { chapterId: { in: ids } }, data: { chapterId: into.id } });
@@ -192,7 +197,7 @@ export async function mergeAlbumChapters(
       await tx.albumEntry.update({ where: { id }, data: { sortOrder: places[i] } });
     }
   });
-  await makeOwedTitlePages(albumId, new Set([into.id]));
+  await makeOwedTitlePages(collectionId, albumId, new Set([into.id]));
 }
 
 /**
@@ -206,13 +211,14 @@ export async function mergeAlbumChapters(
  */
 export async function splitAlbumChapter(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   chapterId: string
 ): Promise<void> {
-  const { album, chapters } = await ownedChapters(ownerId, albumId);
+  const { album, chapters } = await ownedChapters(ownerId, collectionId, albumId);
   const [areas, withIssues] = await Promise.all([
-    readCollectionAreas(album.collectionId),
-    areasWithIssues(album.collectionId),
+    readCollectionAreas(collectionId),
+    areasWithIssues(collectionId),
   ]);
   const nothing = "There is no area under this chapter's to split it into.";
 
@@ -220,8 +226,8 @@ export async function splitAlbumChapter(
     if (chapterId !== ALBUM_OWN_CHAPTER) throw new AlbumChapterError("That chapter is not in this album.");
     const groups = splitChapterAreas({ areaIds: [album.collectionAreaId] }, areas, withIssues, new Set());
     if (!groups) throw new AlbumChapterError(nothing);
-    await prisma.$transaction((tx) => appendAlbumChapters(tx, albumId, groups));
-    await makeOwedTitlePages(albumId);
+    await collectionDb(collectionId).$transaction((tx) => appendAlbumChapters(tx, albumId, groups));
+    await makeOwedTitlePages(collectionId, albumId);
     return;
   }
 
@@ -234,7 +240,7 @@ export async function splitAlbumChapter(
   const [kept, ...added] = groups;
   const same = kept.length === chapter.areaIds.length && kept.every((id) => chapter.areaIds.includes(id));
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     if (!same) {
       await tx.albumChapterArea.deleteMany({ where: { chapterId } });
       await tx.albumChapterArea.createMany({
@@ -255,7 +261,7 @@ export async function splitAlbumChapter(
       await tx.albumChapter.update({ where: { id }, data: { sortOrder: i } });
     }
   });
-  await makeOwedTitlePages(albumId, same ? new Set() : new Set([chapterId]));
+  await makeOwedTitlePages(collectionId, albumId, same ? new Set() : new Set([chapterId]));
 }
 
 /**
@@ -268,16 +274,17 @@ export async function splitAlbumChapter(
  */
 export async function setAlbumChapterTitlePage(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   chapterId: string,
   titlePage: boolean
 ): Promise<void> {
-  const { chapters } = await ownedChapters(ownerId, albumId);
+  const { chapters } = await ownedChapters(ownerId, collectionId, albumId);
   if (!chapters.some((c) => c.id === chapterId)) {
     throw new AlbumChapterError("That chapter is not in this album.");
   }
   if (!titlePage) {
-    const onCard = await prisma.albumFreePage.count({
+    const onCard = await collectionDb(collectionId).albumFreePage.count({
       where: { chapterId, printedPageId: { not: null } },
     });
     if (onCard > 0) {
@@ -287,8 +294,11 @@ export async function setAlbumChapterTitlePage(
       );
     }
   }
-  await prisma.albumChapter.update({ where: { id: chapterId }, data: { titlePage } });
-  if (titlePage) await makeOwedTitlePages(albumId);
+  await collectionDb(collectionId).albumChapter.update({
+    where: { id: chapterId },
+    data: { titlePage },
+  });
+  if (titlePage) await makeOwedTitlePages(collectionId, albumId);
 }
 
 /**
@@ -302,14 +312,15 @@ export async function setAlbumChapterTitlePage(
  */
 export async function removeAlbumChapter(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   chapterId: string
 ): Promise<void> {
-  const { chapters } = await ownedChapters(ownerId, albumId);
+  const { chapters } = await ownedChapters(ownerId, collectionId, albumId);
   if (!chapters.some((c) => c.id === chapterId)) {
     throw new AlbumChapterError("That chapter is not in this album.");
   }
-  const onCard = await prisma.albumFreePage.count({
+  const onCard = await collectionDb(collectionId).albumFreePage.count({
     where: { chapterId, printedPageId: { not: null } },
   });
   if (onCard > 0) {
@@ -318,7 +329,7 @@ export async function removeAlbumChapter(
         "from Printed cards first."
     );
   }
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.albumFreePage.deleteMany({ where: { chapterId } });
     await tx.albumChapter.delete({ where: { id: chapterId } });
   });
@@ -331,12 +342,16 @@ export async function removeAlbumChapter(
  *
  * Returns how many chapters were added.
  */
-export async function addChaptersForOutsideEntries(ownerId: string, albumId: string): Promise<number> {
-  const { album, chapters } = await ownedChapters(ownerId, albumId);
+export async function addChaptersForOutsideEntries(
+  ownerId: string,
+  collectionId: string,
+  albumId: string
+): Promise<number> {
+  const { chapters } = await ownedChapters(ownerId, collectionId, albumId);
   if (chapters.length === 0) return 0;
   const [areas, entries] = await Promise.all([
-    readCollectionAreas(album.collectionId),
-    loadChapterEntries(albumId),
+    readCollectionAreas(collectionId),
+    loadChapterEntries(collectionId, albumId),
   ]);
   const parentOf = chapterParentMap(areas);
   const areaIds: string[] = [];
@@ -345,7 +360,7 @@ export async function addChaptersForOutsideEntries(ownerId: string, albumId: str
     if (chapterOfArea(chapters, entry.areaId, parentOf) === null) areaIds.push(entry.areaId);
   }
   if (areaIds.length === 0) return 0;
-  await prisma.$transaction((tx) =>
+  await collectionDb(collectionId).$transaction((tx) =>
     appendAlbumChapters(
       tx,
       albumId,
@@ -353,6 +368,6 @@ export async function addChaptersForOutsideEntries(ownerId: string, albumId: str
       chapters.length
     )
   );
-  await makeOwedTitlePages(albumId);
+  await makeOwedTitlePages(collectionId, albumId);
   return areaIds.length;
 }

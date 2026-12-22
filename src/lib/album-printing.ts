@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { Prisma } from "@/generated/prisma/client";
 import {
   albumFreePageBlock,
@@ -108,11 +109,12 @@ export interface AlbumMarkPrintedResult {
  */
 export async function markAlbumPagesPrinted(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   sheets: readonly number[],
   fingerprint: string
 ): Promise<AlbumMarkPrintedResult> {
-  const plan = await planAlbum(ownerId, albumId);
+  const plan = await planAlbum(ownerId, collectionId, albumId);
   if (!plan) throw new AlbumPrintError("Album not found.");
 
   if (albumPlanFingerprint(albumPlanPrint(plan.pages)) !== fingerprint) {
@@ -214,7 +216,7 @@ export async function markAlbumPagesPrinted(
     .map((e) => e.id);
 
   const cards: AlbumMarkPrintedResult["cards"] = [];
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     for (const [i, write] of writes.entries()) {
       const created = await tx.albumPrintedPage.create({
         data: {
@@ -377,10 +379,11 @@ function snapshotPlacedBox(
 
 async function requirePrintedPage(
   ownerId: string,
+  collectionId: string,
   printedPageId: string
 ): Promise<{ albumId: string; row: AlbumPrintedPageRow }> {
-  const row = await prisma.albumPrintedPage.findUnique({
-    where: { id: printedPageId },
+  const row = await collectionDb(collectionId).albumPrintedPage.findUnique({
+    where: { id: printedPageId, album: { collectionId } },
     select: {
       id: true,
       range: true,
@@ -415,10 +418,11 @@ async function requirePrintedPage(
  */
 export async function describeAlbumUnprint(
   ownerId: string,
+  collectionId: string,
   printedPageId: string
 ): Promise<string[]> {
-  const { albumId, row } = await requirePrintedPage(ownerId, printedPageId);
-  const snapshots = await getAlbumPageSnapshots(albumId, [printedPageId]);
+  const { albumId, row } = await requirePrintedPage(ownerId, collectionId, printedPageId);
+  const snapshots = await getAlbumPageSnapshots(collectionId, albumId, [printedPageId]);
   const snapshot = snapshots.get(printedPageId);
   const said: string[] = [];
   if (!snapshot) return ["This sheet's stored contents cannot be read; un-printing will discard it."];
@@ -467,11 +471,15 @@ export async function describeAlbumUnprint(
 }
 
 /** Throw the snapshot away and return the sheet's content to the live plan. */
-export async function unprintAlbumPage(ownerId: string, printedPageId: string): Promise<void> {
-  await requirePrintedPage(ownerId, printedPageId);
+export async function unprintAlbumPage(
+  ownerId: string,
+  collectionId: string,
+  printedPageId: string
+): Promise<void> {
+  await requirePrintedPage(ownerId, collectionId, printedPageId);
   // The index rows cascade, and so does any open continuation that was answering this sheet: with
   // the card gone there is nothing for a continuation to continue.
-  await prisma.albumPrintedPage.delete({ where: { id: printedPageId } });
+  await collectionDb(collectionId).albumPrintedPage.delete({ where: { id: printedPageId } });
 }
 
 /**
@@ -491,8 +499,12 @@ export async function unprintAlbumPage(ownerId: string, printedPageId: string): 
  * sweeps it, nothing escalates, and "I will get to it" is a legitimate answer for years. That is the
  * same rule as the report itself, which states a divergence once and then leaves it alone.
  */
-export async function reprintAlbumPage(ownerId: string, printedPageId: string): Promise<void> {
-  const { row } = await requirePrintedPage(ownerId, printedPageId);
+export async function reprintAlbumPage(
+  ownerId: string,
+  collectionId: string,
+  printedPageId: string
+): Promise<void> {
+  const { row } = await requirePrintedPage(ownerId, collectionId, printedPageId);
   if (row.reprintingAt) return;
   // An **open continuation on this card folds away with it**, and it does so by construction rather
   // than by a rule here: a reprint takes the card out of the printed index, so the entry plans live
@@ -501,7 +513,7 @@ export async function reprintAlbumPage(ownerId: string, printedPageId: string): 
   // state that was there before, and finishing it clears the flag with every other continuation the
   // new sheets answer. What must not happen is the continuation surviving beside a re-planned parent
   // as a second card claiming the same stamps, and it cannot.
-  await prisma.albumPrintedPage.update({
+  await collectionDb(collectionId).albumPrintedPage.update({
     where: { id: printedPageId },
     data: { reprintingAt: new Date() },
   });
@@ -509,9 +521,13 @@ export async function reprintAlbumPage(ownerId: string, printedPageId: string): 
 
 /** Change one's mind: the card in the binder stands after all, and its content leaves the live plan
  *  again. Nothing was thrown away, so nothing has to be rebuilt. */
-export async function cancelAlbumReprint(ownerId: string, printedPageId: string): Promise<void> {
-  await requirePrintedPage(ownerId, printedPageId);
-  await prisma.albumPrintedPage.update({
+export async function cancelAlbumReprint(
+  ownerId: string,
+  collectionId: string,
+  printedPageId: string
+): Promise<void> {
+  await requirePrintedPage(ownerId, collectionId, printedPageId);
+  await collectionDb(collectionId).albumPrintedPage.update({
     where: { id: printedPageId },
     data: { reprintingAt: null },
   });
@@ -529,18 +545,19 @@ export async function cancelAlbumReprint(ownerId: string, printedPageId: string)
  */
 export async function openAlbumContinuation(
   ownerId: string,
+  collectionId: string,
   entryId: string,
   printedPageId: string
 ): Promise<void> {
-  const { albumId } = await requirePrintedPage(ownerId, printedPageId);
-  const entry = await prisma.albumEntry.findUnique({
+  const { albumId } = await requirePrintedPage(ownerId, collectionId, printedPageId);
+  const entry = await collectionDb(collectionId).albumEntry.findUnique({
     where: { id: entryId },
     select: { albumId: true },
   });
   if (!entry || entry.albumId !== albumId) {
     throw new AlbumPrintError("That checklist is not in this album.");
   }
-  await prisma.albumEntry.update({
+  await collectionDb(collectionId).albumEntry.update({
     where: { id: entryId },
     data: { continuesPrintedPageId: printedPageId },
   });
@@ -548,15 +565,19 @@ export async function openAlbumContinuation(
 
 /** Withdraw a continuation that has not been printed: the waiting stamps go back to appearing
  *  nowhere, which is the honest state until the collector answers again. */
-export async function closeAlbumContinuation(ownerId: string, entryId: string): Promise<void> {
-  const entry = await prisma.albumEntry.findUnique({
-    where: { id: entryId },
+export async function closeAlbumContinuation(
+  ownerId: string,
+  collectionId: string,
+  entryId: string
+): Promise<void> {
+  const entry = await collectionDb(collectionId).albumEntry.findUnique({
+    where: { id: entryId, album: { collectionId } },
     select: { album: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!entry || entry.album.collection.ownerId !== ownerId) {
     throw new AlbumPrintError("Album entry not found.");
   }
-  await prisma.albumEntry.update({
+  await collectionDb(collectionId).albumEntry.update({
     where: { id: entryId },
     data: { continuesPrintedPageId: null },
   });
@@ -604,18 +625,19 @@ export interface AlbumPrintedReport {
  */
 export async function getAlbumPrintedReport(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   /** The report the album *would* give under these values, for the count shown before an album's
    *  own template values are saved (#1215) or before it takes the name it was offered (#1311).
    *  Nothing is written; see `albumPlanContext`. */
   override: AlbumPlanOverride | null = null
 ): Promise<AlbumPrintedReport> {
-  const context = await albumPlanContext(ownerId, albumId, override);
+  const context = await albumPlanContext(ownerId, collectionId, albumId, override);
   if (!context) throw new AlbumPrintError("Album not found.");
   const { printed, entries } = context;
   if (printed.pages.size === 0) return { sheets: [] };
 
-  const snapshots = await getAlbumPageSnapshots(albumId, [...printed.pages.keys()]);
+  const snapshots = await getAlbumPageSnapshots(collectionId, albumId, [...printed.pages.keys()]);
   const photos = await resolveAlbumPhotos(
     context.album.collectionId,
     entries.flatMap((e) => e.stampIds)
@@ -734,12 +756,13 @@ export async function getAlbumPrintedReport(
  */
 export async function countAlbumPresetDivergence(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   preset: AlbumRenderPreset
 ): Promise<number> {
   const [now, after] = await Promise.all([
-    getAlbumPrintedReport(ownerId, albumId),
-    getAlbumPrintedReport(ownerId, albumId, preset),
+    getAlbumPrintedReport(ownerId, collectionId, albumId),
+    getAlbumPrintedReport(ownerId, collectionId, albumId, preset),
   ]);
   return countNewlyDivergingSheets(now.sheets, after.sheets);
 }
@@ -751,12 +774,13 @@ export async function countAlbumPresetDivergence(
  */
 export async function countAlbumRenameDivergence(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   name: string
 ): Promise<number> {
   const [now, after] = await Promise.all([
-    getAlbumPrintedReport(ownerId, albumId),
-    getAlbumPrintedReport(ownerId, albumId, { name }),
+    getAlbumPrintedReport(ownerId, collectionId, albumId),
+    getAlbumPrintedReport(ownerId, collectionId, albumId, { name }),
   ]);
   return countNewlyDivergingSheets(now.sheets, after.sheets);
 }

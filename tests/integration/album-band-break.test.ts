@@ -36,14 +36,14 @@ describe("a series started on its own line (#1421)", () => {
   let areaId: string;
 
   const livePage = async () => {
-    const plan = await planAlbum(userId, albumId);
+    const plan = await planAlbum(userId, collectionId, albumId);
     assert.ok(plan);
     const page = plan!.pages[0];
     assert.ok(page && page.layout.kind === "live", "a live first sheet");
     return { plan: plan!, layout: page.layout as Extract<typeof page.layout, { kind: "live" }> };
   };
   const headingTops = async () => (await livePage()).layout.headings.map((h) => h.yMm);
-  const secondEntry = async () => (await getAlbumEntries(userId, albumId))[1];
+  const secondEntry = async () => (await getAlbumEntries(userId, collectionId, albumId))[1];
 
   before(async () => {
     userId = `test-user-bandbreak-${ts}`;
@@ -158,7 +158,7 @@ describe("a series started on its own line (#1421)", () => {
   it("pairs the two series, and offers the line only on the one beside another", async () => {
     const [a, b] = await headingTops();
     assert.equal(a, b, "side by side");
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     const blocks = editor!.sheet!.blocks;
     assert.deepEqual(
       blocks.map((block) => block.bandBreakable),
@@ -170,28 +170,28 @@ describe("a series started on its own line (#1421)", () => {
 
   it("puts the second series below the first, on the same sheet, and sets it back", async () => {
     const entry = await secondEntry();
-    await setAlbumEntryLayout(userId, entry.id, { bandBreakBefore: true });
+    await setAlbumEntryLayout(userId, collectionId, entry.id, { bandBreakBefore: true });
     assert.equal((await secondEntry()).bandBreakBefore, true);
     const { plan, layout } = await livePage();
     assert.equal(plan.pages.length, 1, "a line, not a page");
     assert.ok(layout.headings[1].yMm > layout.headings[0].yMm, "below, not beside");
 
     // Still offered, now set, so it can be taken back from where it was set.
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.equal(editor!.sheet!.blocks[1].bandBreakable, true);
     assert.equal(editor!.sheet!.blocks[1].correction?.bandBreakBefore, true);
 
     // Another correction on the block leaves it alone.
-    await setAlbumEntryLayout(userId, entry.id, { spaceBeforeMm: 0 });
+    await setAlbumEntryLayout(userId, collectionId, entry.id, { spaceBeforeMm: 0 });
     assert.equal((await secondEntry()).bandBreakBefore, true);
 
-    await setAlbumEntryLayout(userId, entry.id, { bandBreakBefore: false });
+    await setAlbumEntryLayout(userId, collectionId, entry.id, { bandBreakBefore: false });
     const [a, b] = await headingTops();
     assert.equal(a, b, "beside again");
   });
 
   it("stays with the series when the content around it changes", async () => {
-    await setAlbumEntryLayout(userId, (await secondEntry()).id, { bandBreakBefore: true });
+    await setAlbumEntryLayout(userId, collectionId, (await secondEntry()).id, { bandBreakBefore: true });
     const stampId = await createStamp("304a");
     await prisma.checklistStamp.create({
       data: { checklistId: firstChecklistId, stampId, sortOrder: 2 },
@@ -203,7 +203,7 @@ describe("a series started on its own line (#1421)", () => {
 
   it("draws the same page on the canvas and in the PDF", async () => {
     const { plan, layout } = await livePage();
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.deepEqual(
       editor!.sheet!.boxes.map((b) => [b.xMm, b.yMm]),
       layout.boxes.map((b) => [b.xMm, b.yMm])
@@ -235,41 +235,41 @@ describe("a series started on its own line (#1421)", () => {
   });
 
   it("carries the same setting on a note", async () => {
-    const [first] = await getAlbumEntries(userId, albumId);
-    const noteId = await addAlbumTextBlock(userId, albumId, {
+    const [first] = await getAlbumEntries(userId, collectionId, albumId);
+    const noteId = await addAlbumTextBlock(userId, collectionId, albumId, {
       anchorAlbumEntryId: first.id,
       side: "after",
       role: "label",
       text: "Perforated 12½",
     });
-    await updateAlbumTextBlock(userId, noteId, { bandBreakBefore: true });
-    const note = (await getAlbumTextBlocks(userId, albumId)).find((n) => n.id === noteId);
+    await updateAlbumTextBlock(userId, collectionId, noteId, { bandBreakBefore: true });
+    const note = (await getAlbumTextBlocks(userId, collectionId, albumId)).find((n) => n.id === noteId);
     assert.equal(note?.bandBreakBefore, true);
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.equal(
       editor!.sheet!.blocks.find((b) => b.id === noteId)?.correction?.bandBreakBefore,
       true
     );
-    await deleteAlbumTextBlock(userId, noteId);
+    await deleteAlbumTextBlock(userId, collectionId, noteId);
   });
 
   it("leaves a printed card exactly as it was", async () => {
     const overview = albumPlanOverview((await livePage()).plan);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const before = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const before = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
 
-    await setAlbumEntryLayout(userId, (await secondEntry()).id, { bandBreakBefore: false });
+    await setAlbumEntryLayout(userId, collectionId, (await secondEntry()).id, { bandBreakBefore: false });
 
-    const after = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const after = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.deepEqual(after?.page, before?.page, "the card is a stored result");
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.equal(editor!.sheet!.readOnly, true);
     assert.ok(
       editor!.sheet!.blocks.every((b) => !b.bandBreakable),
       "nothing is offered on paper"
     );
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, [], "the same stamps, on the same card");
   });
 });

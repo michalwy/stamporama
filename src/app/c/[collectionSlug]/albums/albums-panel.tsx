@@ -693,7 +693,7 @@ export function AlbumsPanel({
         <DialogShell title={`Edit ${dialog.album.name}`} onClose={closeDialog}>
           <form
             style={FORM_STYLE}
-            onSubmit={(e) => submitAction((fd) => updateAlbumAction(dialog.album.id, fd), e)}
+            onSubmit={(e) => submitAction((fd) => updateAlbumAction(collectionId, dialog.album.id, fd), e)}
           >
             <DialogBody>
               <AlbumForm
@@ -730,7 +730,7 @@ export function AlbumsPanel({
                 setActionState({ status: "error", message: "Choose a template." });
                 return;
               }
-              submitPlain(() => reseedAlbumAction(dialog.album.id, templateId));
+              submitPlain(() => reseedAlbumAction(collectionId, dialog.album.id, templateId));
             }}
           >
             <DialogBody>
@@ -788,7 +788,7 @@ export function AlbumsPanel({
           error={error}
           isPending={isPending}
           onClose={closeDialog}
-          onConfirm={() => submitPlain(() => linkAlbumToGoalAction(dialog.album.id, dialog.goal.id))}
+          onConfirm={() => submitPlain(() => linkAlbumToGoalAction(collectionId, dialog.album.id, dialog.goal.id))}
         />
       )}
 
@@ -801,7 +801,7 @@ export function AlbumsPanel({
           error={error}
           isPending={isPending}
           onClose={closeDialog}
-          onConfirm={() => submitPlain(() => deleteAlbumAction(dialog.album.id))}
+          onConfirm={() => submitPlain(() => deleteAlbumAction(collectionId, dialog.album.id))}
         />
       )}
     </>

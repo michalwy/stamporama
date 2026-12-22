@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertAlbumFrameOrnament } from "./album-ornament-store";
 import { copyName } from "./template-copy-name";
 import {
@@ -27,7 +27,7 @@ import {
 // them; every decision about what is a valid preset lives there.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -36,13 +36,13 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolveTemplateCollection(templateId: string): Promise<string> {
-  const template = await prisma.albumTemplate.findUnique({
-    where: { id: templateId },
-    select: { collectionId: true },
+/** The row, of this collection, with the collection the caller's own. */
+async function assertTemplateOwner(ownerId: string, collectionId: string, templateId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const found = await collectionDb(collectionId).albumTemplate.count({
+    where: { id: templateId, collectionId },
   });
-  if (!template) throw new Error("Album template not found.");
-  return template.collectionId;
+  if (found === 0) throw new Error("Album template not found.");
 }
 
 /** Raised on `@@unique([collectionId, name])` — its own error rather than the generic "please try
@@ -143,7 +143,7 @@ export async function getAlbumTemplates(
   collectionId: string
 ): Promise<AlbumTemplateData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.albumTemplate.findMany({
+  const rows = await collectionDb(collectionId).albumTemplate.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: TEMPLATE_SELECT,
@@ -166,7 +166,7 @@ export async function getAlbumTemplate(
   templateId: string
 ): Promise<AlbumTemplateData | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.albumTemplate.findFirst({
+  const row = await collectionDb(collectionId).albumTemplate.findFirst({
     where: { id: templateId, collectionId },
     select: TEMPLATE_SELECT,
   });
@@ -182,7 +182,7 @@ export async function createAlbumTemplate(
   await assertCollectionOwner(ownerId, collectionId);
   await assertAlbumFrameOrnament(collectionId, data.frameOrnament);
   try {
-    const created = await prisma.albumTemplate.create({
+    const created = await collectionDb(collectionId).albumTemplate.create({
       data: { collectionId, ...data },
       select: { id: true },
     });
@@ -195,20 +195,23 @@ export async function createAlbumTemplate(
 /** A copy of a template under the first free *(copy)* name, answering the copy's id (#1474). Every
  *  value is carried over as stored — the ornament included, which is the collection's own and so
  *  still valid — and nothing links the two afterwards, the same rule an album's copy lives under. */
-export async function duplicateAlbumTemplate(ownerId: string, templateId: string): Promise<string> {
-  const collectionId = await resolveTemplateCollection(templateId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const source = await prisma.albumTemplate.findUniqueOrThrow({
-    where: { id: templateId },
+export async function duplicateAlbumTemplate(
+  ownerId: string,
+  collectionId: string,
+  templateId: string
+): Promise<string> {
+  await assertTemplateOwner(ownerId, collectionId, templateId);
+  const source = await collectionDb(collectionId).albumTemplate.findUniqueOrThrow({
+    where: { id: templateId, collectionId },
     select: TEMPLATE_SELECT,
   });
-  const siblings = await prisma.albumTemplate.findMany({
+  const siblings = await collectionDb(collectionId).albumTemplate.findMany({
     where: { collectionId },
     select: { name: true },
   });
   const copy = copyName(source.name, siblings.map((t) => t.name));
   try {
-    const created = await prisma.albumTemplate.create({
+    const created = await collectionDb(collectionId).albumTemplate.create({
       // The preset alone, through the one list of what a preset holds (#766) — never the row's own
       // id or timestamps.
       data: { collectionId, name: copy, ...albumRenderPreset(toData(source)) },
@@ -224,14 +227,17 @@ export async function duplicateAlbumTemplate(ownerId: string, templateId: string
  *  these values (#767), which is the rule this whole model exists under. */
 export async function updateAlbumTemplate(
   ownerId: string,
+  collectionId: string,
   templateId: string,
   data: AlbumTemplateInput
 ): Promise<void> {
-  const collectionId = await resolveTemplateCollection(templateId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertTemplateOwner(ownerId, collectionId, templateId);
   await assertAlbumFrameOrnament(collectionId, data.frameOrnament);
   try {
-    await prisma.albumTemplate.update({ where: { id: templateId }, data });
+    await collectionDb(collectionId).albumTemplate.update({
+      where: { id: templateId, collectionId },
+      data,
+    });
   } catch (err) {
     rethrowNameClash(err, data.name);
   }
@@ -239,8 +245,13 @@ export async function updateAlbumTemplate(
 
 /** Deletes a template. No in-use check, because nothing is ever in use: an album holds a copy, not
  *  a reference. */
-export async function deleteAlbumTemplate(ownerId: string, templateId: string): Promise<void> {
-  const collectionId = await resolveTemplateCollection(templateId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.albumTemplate.delete({ where: { id: templateId } });
+export async function deleteAlbumTemplate(
+  ownerId: string,
+  collectionId: string,
+  templateId: string
+): Promise<void> {
+  await assertTemplateOwner(ownerId, collectionId, templateId);
+  await collectionDb(collectionId).albumTemplate.delete({
+    where: { id: templateId, collectionId },
+  });
 }

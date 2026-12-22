@@ -1,7 +1,7 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertAlbumFrameOrnament } from "./album-ornament-store";
 import {
   ALBUM_SOURCE_SELECT,
@@ -74,7 +74,7 @@ import {
 // `album-plan.ts` is what feeds it from these rows, and this module only moves data.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -83,23 +83,28 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-/** Resolve an album to its collection, so every write can be authorized from the id alone. */
-async function resolveAlbumCollection(albumId: string): Promise<string> {
-  const row = await prisma.album.findUnique({
-    where: { id: albumId },
-    select: { collectionId: true },
+/** Refuses an album that is not the collection's, or whose collection is not the caller's. */
+async function assertAlbumOwner(ownerId: string, collectionId: string, albumId: string): Promise<void> {
+  const row = await collectionDb(collectionId).album.findUnique({
+    where: { id: albumId, collectionId },
+    select: { collection: { select: { ownerId: true } } },
   });
   if (!row) throw new Error("Album not found.");
-  return row.collectionId;
+  if (row.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
 }
 
-async function resolveEntryAlbum(entryId: string): Promise<{ albumId: string; collectionId: string }> {
-  const row = await prisma.albumEntry.findUnique({
-    where: { id: entryId },
-    select: { albumId: true, album: { select: { collectionId: true } } },
+async function requireEntryAlbum(
+  ownerId: string,
+  collectionId: string,
+  entryId: string
+): Promise<string> {
+  const row = await collectionDb(collectionId).albumEntry.findUnique({
+    where: { id: entryId, album: { collectionId } },
+    select: { albumId: true, album: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!row) throw new Error("Album entry not found.");
-  return { albumId: row.albumId, collectionId: row.album.collectionId };
+  if (row.album.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  return row.albumId;
 }
 
 /** Raised on `@@unique([collectionId, name])`. Its own error rather than a generic failed save
@@ -246,7 +251,7 @@ export interface AlbumSummary {
 
 export async function getAlbums(ownerId: string, collectionId: string): Promise<AlbumSummary[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.album.findMany({
+  const rows = await collectionDb(collectionId).album.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: {
@@ -280,10 +285,17 @@ export async function getAlbums(ownerId: string, collectionId: string): Promise<
   }));
 }
 
-export async function getAlbum(ownerId: string, albumId: string): Promise<AlbumData | null> {
-  const collectionId = await resolveAlbumCollection(albumId);
+/** One album of the caller's collection, or null when it is not one of its. */
+export async function getAlbum(
+  ownerId: string,
+  collectionId: string,
+  albumId: string
+): Promise<AlbumData | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.album.findUnique({ where: { id: albumId }, select: ALBUM_SELECT });
+  const row = await collectionDb(collectionId).album.findUnique({
+    where: { id: albumId, collectionId },
+    select: ALBUM_SELECT,
+  });
   return row ? toAlbumData(row) : null;
 }
 
@@ -339,7 +351,7 @@ async function resolveNewAlbumSource(
     return { collectionAreaId: goal.areaId, goalId: goal.id, ...years, chapterAreas };
   }
   const area = input.collectionAreaId
-    ? await prisma.collectionArea.findFirst({
+    ? await collectionDb(collectionId).collectionArea.findFirst({
         where: { id: input.collectionAreaId, collectionId },
         select: { id: true },
       })
@@ -373,7 +385,7 @@ export async function createAlbum(
 
   let preset: AlbumRenderPreset = DEFAULT_ALBUM_PRESET;
   if (templateId) {
-    const template = await prisma.albumTemplate.findFirst({
+    const template = await collectionDb(collectionId).albumTemplate.findFirst({
       where: { id: templateId, collectionId },
       select: PRESET_SELECT,
     });
@@ -391,7 +403,7 @@ export async function createAlbum(
 
   let albumId: string;
   try {
-    albumId = await prisma.$transaction(async (tx) => {
+    albumId = await collectionDb(collectionId).$transaction(async (tx) => {
       const created = await tx.album.create({
         data: {
           collectionId,
@@ -415,7 +427,7 @@ export async function createAlbum(
   }
 
   // The first gathering makes each chapter's title page too, once the chapter holds something.
-  await gatherAlbumEntries(ownerId, albumId, includeSpecialised);
+  await gatherAlbumEntries(ownerId, collectionId, albumId, includeSpecialised);
   return albumId;
 }
 
@@ -431,19 +443,22 @@ export async function createAlbum(
  *  with no goal are not stored — there is no goal for them to narrow. */
 export async function updateAlbum(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   input: Pick<AlbumInput, "name" | "language" | "yearFrom" | "yearTo">
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const album = await prisma.album.findUnique({ where: { id: albumId }, select: { goalId: true } });
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const album = await collectionDb(collectionId).album.findUnique({
+    where: { id: albumId, collectionId },
+    select: { goalId: true },
+  });
   const years =
     album?.goalId && (input.yearFrom !== undefined || input.yearTo !== undefined)
       ? normalizeAlbumYears(input.yearFrom ?? null, input.yearTo ?? null)
       : {};
   try {
-    await prisma.album.update({
-      where: { id: albumId },
+    await collectionDb(collectionId).album.update({
+      where: { id: albumId, collectionId },
       data: {
         name: input.name,
         language: normalizeLanguage(input.language) ?? input.language,
@@ -463,18 +478,21 @@ export async function updateAlbum(
  */
 export async function setAlbumChecklistKinds(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   kinds: readonly string[] | null
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const album = await prisma.album.findUnique({ where: { id: albumId }, select: { goalId: true } });
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const album = await collectionDb(collectionId).album.findUnique({
+    where: { id: albumId, collectionId },
+    select: { goalId: true },
+  });
   if (!album?.goalId) {
     throw new AlbumGoalError("Only an album made from a collecting goal has a checklist choice of its own.");
   }
   const chosen = kinds === null ? null : normalizeChecklistKinds(kinds);
-  await prisma.album.update({
-    where: { id: albumId },
+  await collectionDb(collectionId).album.update({
+    where: { id: albumId, collectionId },
     data: {
       countStandard: chosen === null ? null : chosen.includes("standard"),
       countSpecialised: chosen === null ? null : chosen.includes("specialised"),
@@ -495,21 +513,29 @@ export async function setAlbumChecklistKinds(
  *
  * Returns how many entries were added.
  */
-export async function linkAlbumToGoal(ownerId: string, albumId: string, goalId: string): Promise<number> {
-  const album = await prisma.album.findUnique({ where: { id: albumId }, select: ALBUM_SOURCE_SELECT });
+export async function linkAlbumToGoal(
+  ownerId: string,
+  collectionId: string,
+  albumId: string,
+  goalId: string
+): Promise<number> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const album = await collectionDb(collectionId).album.findUnique({
+    where: { id: albumId, collectionId },
+    select: ALBUM_SOURCE_SELECT,
+  });
   if (!album) throw new Error("Album not found.");
-  await assertCollectionOwner(ownerId, album.collectionId);
   if (album.goalId !== null) {
     throw new AlbumGoalError("This album already takes its contents from a collecting goal.");
   }
-  const covers = await goalCoversAlbumArea(album.collectionId, goalId, album.collectionAreaId);
+  const covers = await goalCoversAlbumArea(collectionId, goalId, album.collectionAreaId);
   if (covers === null) throw new AlbumGoalError("Collecting goal not found in this collection.");
   if (!covers) throw new AlbumGoalError("That goal does not cover this album's area.");
-  await prisma.album.update({
-    where: { id: albumId },
+  await collectionDb(collectionId).album.update({
+    where: { id: albumId, collectionId },
     data: { goalId, yearFrom: null, yearTo: null, countStandard: null, countSpecialised: null },
   });
-  return gatherAlbumEntries(ownerId, albumId);
+  return gatherAlbumEntries(ownerId, collectionId, albumId);
 }
 
 /**
@@ -520,13 +546,20 @@ export async function linkAlbumToGoal(ownerId: string, albumId: string, goalId: 
  * many printed cards it will make diverge, are the action's to establish before this runs; a printed
  * card keeps the running head it was printed with, and #778 reports the difference.
  */
-export async function renameAlbum(ownerId: string, albumId: string, name: string): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
+export async function renameAlbum(
+  ownerId: string,
+  collectionId: string,
+  albumId: string,
+  name: string
+): Promise<void> {
+  await assertAlbumOwner(ownerId, collectionId, albumId);
   const trimmed = name.trim();
   if (!trimmed) throw new Error("An album needs a name.");
   try {
-    await prisma.album.update({ where: { id: albumId }, data: { name: trimmed } });
+    await collectionDb(collectionId).album.update({
+      where: { id: albumId, collectionId },
+      data: { name: trimmed },
+    });
   } catch (err) {
     rethrowNameClash(err, trimmed);
   }
@@ -538,13 +571,13 @@ export async function renameAlbum(ownerId: string, albumId: string, name: string
  */
 export async function dismissAlbumNameSuggestion(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   suggestion: string
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.album.update({
-    where: { id: albumId },
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  await collectionDb(collectionId).album.update({
+    where: { id: albumId, collectionId },
     data: { dismissedNameSuggestion: suggestion.trim() || null },
   });
 }
@@ -553,17 +586,20 @@ export async function dismissAlbumNameSuggestion(
  *  and the album is free to be edited away from the template it came from. */
 export async function reseedAlbumFromTemplate(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   templateId: string
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const template = await prisma.albumTemplate.findFirst({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const template = await collectionDb(collectionId).albumTemplate.findFirst({
     where: { id: templateId, collectionId },
     select: PRESET_SELECT,
   });
   if (!template) throw new Error("Album template not found in this collection.");
-  await prisma.album.update({ where: { id: albumId }, data: template });
+  await collectionDb(collectionId).album.update({
+    where: { id: albumId, collectionId },
+    data: template,
+  });
 }
 
 /**
@@ -580,14 +616,17 @@ export async function reseedAlbumFromTemplate(
  */
 export async function updateAlbumPreset(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   preset: AlbumRenderPreset
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertAlbumOwner(ownerId, collectionId, albumId);
   await assertAlbumFrameOrnament(collectionId, preset.frameOrnament);
   // `albumRenderPreset` so a caller holding a whole album row cannot write its id or its name.
-  await prisma.album.update({ where: { id: albumId }, data: albumRenderPreset(preset) });
+  await collectionDb(collectionId).album.update({
+    where: { id: albumId, collectionId },
+    data: albumRenderPreset(preset),
+  });
 }
 
 /**
@@ -600,13 +639,13 @@ export async function updateAlbumPreset(
  */
 export async function updateAlbumBoxGaps(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   gaps: AlbumBoxGaps
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.album.update({
-    where: { id: albumId },
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  await collectionDb(collectionId).album.update({
+    where: { id: albumId, collectionId },
     data: { boxGapXMm: gaps.boxGapXMm, boxGapYMm: gaps.boxGapYMm },
   });
 }
@@ -619,18 +658,24 @@ export async function updateAlbumBoxGaps(
  */
 export async function updateAlbumPrintPhotos(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   printPhotos: boolean
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.album.update({ where: { id: albumId }, data: { printPhotos } });
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  await collectionDb(collectionId).album.update({
+    where: { id: albumId, collectionId },
+    data: { printPhotos },
+  });
 }
 
-export async function deleteAlbum(ownerId: string, albumId: string): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.album.delete({ where: { id: albumId } });
+export async function deleteAlbum(
+  ownerId: string,
+  collectionId: string,
+  albumId: string
+): Promise<void> {
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  await collectionDb(collectionId).album.delete({ where: { id: albumId, collectionId } });
 }
 
 // ── Entries ──────────────────────────────────────────────────────────────────
@@ -786,17 +831,18 @@ function toEntryData(row: EntryRow, areaOfChecklist: ReadonlyMap<string, string>
 /** An album's entries in the order it prints them. */
 export async function getAlbumEntries(
   ownerId: string,
+  collectionId: string,
   albumId: string
 ): Promise<AlbumEntryData[]> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.albumEntry.findMany({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const rows = await collectionDb(collectionId).albumEntry.findMany({
     where: { albumId },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: ENTRY_SELECT,
   });
   // A checklist that spans issues has no issue to file it in an area (#3262): its first stamp says.
   const areaOfChecklist = await spanningChecklistAreas(
+    collectionId,
     rows.filter((row) => row.checklist.issueId === null).map((row) => row.checklistId)
   );
   return rows.map((row) => toEntryData(row, areaOfChecklist));
@@ -821,6 +867,7 @@ export async function getAlbumEntries(
  */
 export async function gatherAlbumEntries(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   /** Whether specialised checklists are gathered too (#1617) — **read only for an album with no
    *  goal**. Off, only the standard ones are: the switch decides what is offered, and an album
@@ -828,23 +875,23 @@ export async function gatherAlbumEntries(
    *  album on a goal counts by the kinds stored on the goal, its lines and the album. */
   includeSpecialised = false
 ): Promise<number> {
-  const album = await prisma.album.findUnique({
-    where: { id: albumId },
+  await assertCollectionOwner(ownerId, collectionId);
+  const album = await collectionDb(collectionId).album.findUnique({
+    where: { id: albumId, collectionId },
     select: ALBUM_SOURCE_SELECT,
   });
   if (!album) throw new Error("Album not found.");
-  await assertCollectionOwner(ownerId, album.collectionId);
 
   const candidates = await albumCandidates(album, includeSpecialised);
 
   const existing = new Set(
     (
-      await prisma.albumEntry.findMany({ where: { albumId }, select: { checklistId: true } })
+      await collectionDb(collectionId).albumEntry.findMany({ where: { albumId }, select: { checklistId: true } })
     ).map((e) => e.checklistId)
   );
   const missing = candidates.filter((c) => !existing.has(c.id));
   if (missing.length === 0) {
-    await makeOwedTitlePages(albumId);
+    await makeOwedTitlePages(collectionId, albumId);
     return 0;
   }
 
@@ -861,18 +908,18 @@ export async function gatherAlbumEntries(
   });
   missing.sort((a, b) => compareCatalogOrder(catalogOrdered(a), catalogOrdered(b)));
 
-  const last = await prisma.albumEntry.findFirst({
+  const last = await collectionDb(collectionId).albumEntry.findFirst({
     where: { albumId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
   let next = last ? last.sortOrder + 1 : 0;
-  await prisma.albumEntry.createMany({
+  await collectionDb(collectionId).albumEntry.createMany({
     data: missing.map((c) => ({ albumId, checklistId: c.id, sortOrder: next++ })),
     skipDuplicates: true,
   });
   // A chapter that has just received its first entry is owed its title page (#3262).
-  await makeOwedTitlePages(albumId);
+  await makeOwedTitlePages(collectionId, albumId);
   return missing.length;
 }
 
@@ -882,13 +929,20 @@ export async function gatherAlbumEntries(
  * no-op — one query — for an album with no chapters.
  */
 export async function makeOwedTitlePages(
+  collectionId: string,
   albumId: string,
   /** The chapters a merge or a split has just made into something else. */
   remade: ReadonlySet<string> = new Set()
 ): Promise<number> {
-  if ((await prisma.albumChapter.count({ where: { albumId, titlePage: true } })) === 0) return 0;
-  const row = await prisma.album.findUnique({ where: { id: albumId }, select: ALBUM_SELECT });
-  return row ? ensureChapterTitlePages(toAlbumData(row), prisma, remade) : 0;
+  const titled = await collectionDb(collectionId).albumChapter.count({
+    where: { albumId, titlePage: true },
+  });
+  if (titled === 0) return 0;
+  const row = await collectionDb(collectionId).album.findUnique({
+    where: { id: albumId, collectionId },
+    select: ALBUM_SELECT,
+  });
+  return row ? ensureChapterTitlePages(toAlbumData(row), collectionDb(collectionId), remade) : 0;
 }
 
 /**
@@ -898,12 +952,12 @@ export async function makeOwedTitlePages(
  */
 export async function getAlbumGathering(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   includeSpecialised = false
 ): Promise<AlbumGathering | null> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  return readAlbumGathering(albumId, includeSpecialised);
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  return readAlbumGathering(collectionId, albumId, includeSpecialised);
 }
 
 /** A goal as *New album* offers it, with the chapters an album on it would start with (#3262). */
@@ -940,22 +994,22 @@ export async function countAlbumGoalChecklists(
 /** Add one checklist by hand — the only way a checklist that spans issues can get into an album. */
 export async function addAlbumEntry(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   checklistId: string
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const checklist = await prisma.checklist.findFirst({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const checklist = await collectionDb(collectionId).checklist.findFirst({
     where: { id: checklistId, collectionId },
     select: { id: true },
   });
   if (!checklist) throw new Error("Checklist not found in this collection.");
-  const last = await prisma.albumEntry.findFirst({
+  const last = await collectionDb(collectionId).albumEntry.findFirst({
     where: { albumId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
-  await prisma.albumEntry.createMany({
+  await collectionDb(collectionId).albumEntry.createMany({
     data: [{ albumId, checklistId, sortOrder: last ? last.sortOrder + 1 : 0 }],
     skipDuplicates: true,
   });
@@ -963,29 +1017,37 @@ export async function addAlbumEntry(
 
 /** Take an entry out of the album. The checklist itself is untouched — this says *not in this
  *  binder*, not *not a goal*. */
-export async function removeAlbumEntry(ownerId: string, entryId: string): Promise<void> {
-  const { collectionId } = await resolveEntryAlbum(entryId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.albumEntry.delete({ where: { id: entryId } });
+export async function removeAlbumEntry(
+  ownerId: string,
+  collectionId: string,
+  entryId: string
+): Promise<void> {
+  await requireEntryAlbum(ownerId, collectionId, entryId);
+  await collectionDb(collectionId).albumEntry.delete({ where: { id: entryId } });
 }
 
 /** Persist a new entry order. `orderedIds` must be exactly the album's entries; `sortOrder` is
  *  rewritten to match array position, as `reorderHawidStrips` and `reorderChecklistStamps` do. */
 export async function reorderAlbumEntries(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   orderedIds: string[]
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.albumEntry.findMany({ where: { albumId }, select: { id: true } });
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const existing = await collectionDb(collectionId).albumEntry.findMany({
+    where: { albumId },
+    select: { id: true },
+  });
   const existingIds = new Set(existing.map((e) => e.id));
   if (orderedIds.length !== existingIds.size || !orderedIds.every((id) => existingIds.has(id))) {
     throw new Error("Reorder list does not match the album's entries.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) => prisma.albumEntry.update({ where: { id }, data: { sortOrder: i } }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.albumEntry.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }
 
 /**
@@ -996,12 +1058,12 @@ export async function reorderAlbumEntries(
  */
 export async function setAlbumEntryStampOrder(
   ownerId: string,
+  collectionId: string,
   entryId: string,
   orderedStampIds: string[]
 ): Promise<void> {
-  const { collectionId } = await resolveEntryAlbum(entryId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const entry = await prisma.albumEntry.findUnique({
+  await requireEntryAlbum(ownerId, collectionId, entryId);
+  const entry = await collectionDb(collectionId).albumEntry.findUnique({
     where: { id: entryId },
     select: { checklist: { select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } } } },
   });
@@ -1013,27 +1075,29 @@ export async function setAlbumEntryStampOrder(
   ) {
     throw new Error("Reorder list does not match the checklist's stamps.");
   }
-  await prisma.$transaction([
-    prisma.albumEntryStampOrder.deleteMany({ where: { albumEntryId: entryId } }),
-    prisma.albumEntryStampOrder.createMany({
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.albumEntryStampOrder.deleteMany({ where: { albumEntryId: entryId } });
+    await tx.albumEntryStampOrder.createMany({
       data: orderedStampIds.map((stampId, i) => ({
         albumEntryId: entryId,
         stampId,
         sortOrder: i,
       })),
-    }),
-  ]);
+    });
+  });
 }
 
 /** Drop an entry's override, returning it to the checklist's own order. Deleting the rows *is* the
  *  reset: an album with no rows is one that has never disagreed. */
 export async function clearAlbumEntryStampOrder(
   ownerId: string,
+  collectionId: string,
   entryId: string
 ): Promise<void> {
-  const { collectionId } = await resolveEntryAlbum(entryId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.albumEntryStampOrder.deleteMany({ where: { albumEntryId: entryId } });
+  await requireEntryAlbum(ownerId, collectionId, entryId);
+  await collectionDb(collectionId).albumEntryStampOrder.deleteMany({
+    where: { albumEntryId: entryId },
+  });
 }
 
 // ── The collector's corrections (#769) ───────────────────────────────────────
@@ -1071,15 +1135,15 @@ export class AlbumPrintModeError extends Error {}
 
 export async function setAlbumEntryLayout(
   ownerId: string,
+  collectionId: string,
   entryId: string,
   input: AlbumEntryLayoutInput
 ): Promise<void> {
-  const { collectionId } = await resolveEntryAlbum(entryId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await requireEntryAlbum(ownerId, collectionId, entryId);
   // A checklist spanning issues has no issue to be printed within (#1509): only its own mode, which is
   // what null already gives it, and the screens do not offer the others.
   if (input.printMode && input.printMode !== "own") {
-    const entry = await prisma.albumEntry.findUnique({
+    const entry = await collectionDb(collectionId).albumEntry.findUnique({
       where: { id: entryId },
       select: { checklist: { select: { issueId: true } } },
     });
@@ -1089,7 +1153,7 @@ export async function setAlbumEntryLayout(
       );
     }
   }
-  await prisma.albumEntry.update({
+  await collectionDb(collectionId).albumEntry.update({
     where: { id: entryId },
     data: {
       ...(input.spaceBeforeMm === undefined ? {} : { spaceBeforeMm: input.spaceBeforeMm }),
@@ -1115,13 +1179,13 @@ export async function setAlbumEntryLayout(
  */
 export async function setAlbumBoxAdjustment(
   ownerId: string,
+  collectionId: string,
   entryId: string,
   stampId: string,
   value: AlbumBoxAdjustmentValue
 ): Promise<void> {
-  const { collectionId } = await resolveEntryAlbum(entryId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const entry = await prisma.albumEntry.findUnique({
+  await requireEntryAlbum(ownerId, collectionId, entryId);
+  const entry = await collectionDb(collectionId).albumEntry.findUnique({
     where: { id: entryId },
     select: { checklist: { select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } } } },
   });
@@ -1131,12 +1195,12 @@ export async function setAlbumBoxAdjustment(
   }
 
   if (isEmptyBoxAdjustment(value)) {
-    await prisma.albumBoxAdjustment.deleteMany({
+    await collectionDb(collectionId).albumBoxAdjustment.deleteMany({
       where: { albumEntryId: entryId, stampId },
     });
     return;
   }
-  await prisma.albumBoxAdjustment.upsert({
+  await collectionDb(collectionId).albumBoxAdjustment.upsert({
     where: { albumEntryId_stampId: { albumEntryId: entryId, stampId } },
     create: { albumEntryId: entryId, stampId, ...value },
     update: value,
@@ -1156,13 +1220,13 @@ export async function setAlbumBoxAdjustment(
  */
 export async function setAlbumRowBreak(
   ownerId: string,
+  collectionId: string,
   entryId: string,
   stampId: string,
   on: boolean
 ): Promise<void> {
-  const { collectionId } = await resolveEntryAlbum(entryId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const entry = await prisma.albumEntry.findUnique({
+  await requireEntryAlbum(ownerId, collectionId, entryId);
+  const entry = await collectionDb(collectionId).albumEntry.findUnique({
     where: { id: entryId },
     select: { checklist: { select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true } } } } },
   });
@@ -1172,10 +1236,12 @@ export async function setAlbumRowBreak(
   }
 
   if (!on) {
-    await prisma.albumRowBreak.deleteMany({ where: { albumEntryId: entryId, stampId } });
+    await collectionDb(collectionId).albumRowBreak.deleteMany({
+      where: { albumEntryId: entryId, stampId },
+    });
     return;
   }
-  await prisma.albumRowBreak.createMany({
+  await collectionDb(collectionId).albumRowBreak.createMany({
     data: [{ albumEntryId: entryId, stampId }],
     skipDuplicates: true,
   });
@@ -1184,11 +1250,13 @@ export async function setAlbumRowBreak(
 /** Drop every box correction on one entry, returning the block to the box rule's own answer. */
 export async function clearAlbumBoxAdjustments(
   ownerId: string,
+  collectionId: string,
   entryId: string
 ): Promise<void> {
-  const { collectionId } = await resolveEntryAlbum(entryId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.albumBoxAdjustment.deleteMany({ where: { albumEntryId: entryId } });
+  await requireEntryAlbum(ownerId, collectionId, entryId);
+  await collectionDb(collectionId).albumBoxAdjustment.deleteMany({
+    where: { albumEntryId: entryId },
+  });
 }
 
 // ── Free text blocks (#769) ──────────────────────────────────────────────────
@@ -1244,11 +1312,11 @@ function toTextBlockData(
 
 export async function getAlbumTextBlocks(
   ownerId: string,
+  collectionId: string,
   albumId: string
 ): Promise<AlbumTextBlockData[]> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.albumTextBlock.findMany({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const rows = await collectionDb(collectionId).albumTextBlock.findMany({
     where: { albumId },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: TEXT_BLOCK_SELECT,
@@ -1256,15 +1324,18 @@ export async function getAlbumTextBlocks(
   return rows.map(toTextBlockData);
 }
 
-async function resolveTextBlockAlbum(
+async function requireTextBlockAlbum(
+  ownerId: string,
+  collectionId: string,
   textBlockId: string
-): Promise<{ albumId: string; collectionId: string }> {
-  const row = await prisma.albumTextBlock.findUnique({
-    where: { id: textBlockId },
-    select: { albumId: true, album: { select: { collectionId: true } } },
+): Promise<string> {
+  const row = await collectionDb(collectionId).albumTextBlock.findUnique({
+    where: { id: textBlockId, album: { collectionId } },
+    select: { albumId: true, album: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!row) throw new Error("Text block not found.");
-  return { albumId: row.albumId, collectionId: row.album.collectionId };
+  if (row.album.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  return row.albumId;
 }
 
 /** Where a note goes and what it says. The anchor is checked against this album, so a note cannot be
@@ -1277,11 +1348,12 @@ export interface AlbumTextBlockInput {
 }
 
 async function assertAnchorInAlbum(
+  collectionId: string,
   albumId: string,
   anchorAlbumEntryId: string | null
 ): Promise<void> {
   if (!anchorAlbumEntryId) return;
-  const anchor = await prisma.albumEntry.findFirst({
+  const anchor = await collectionDb(collectionId).albumEntry.findFirst({
     where: { id: anchorAlbumEntryId, albumId },
     select: { id: true },
   });
@@ -1290,18 +1362,18 @@ async function assertAnchorInAlbum(
 
 export async function addAlbumTextBlock(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   input: AlbumTextBlockInput
 ): Promise<string> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await assertAnchorInAlbum(albumId, input.anchorAlbumEntryId);
-  const last = await prisma.albumTextBlock.findFirst({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  await assertAnchorInAlbum(collectionId, albumId, input.anchorAlbumEntryId);
+  const last = await collectionDb(collectionId).albumTextBlock.findFirst({
     where: { albumId, anchorAlbumEntryId: input.anchorAlbumEntryId, side: input.side },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
-  const created = await prisma.albumTextBlock.create({
+  const created = await collectionDb(collectionId).albumTextBlock.create({
     data: {
       albumId,
       anchorAlbumEntryId: input.anchorAlbumEntryId,
@@ -1332,12 +1404,12 @@ export async function addAlbumTextBlock(
  */
 export async function updateAlbumTextBlock(
   ownerId: string,
+  collectionId: string,
   textBlockId: string,
   input: Partial<AlbumTextBlockInput> & AlbumBlockLayoutInput
 ): Promise<void> {
-  const { albumId, collectionId } = await resolveTextBlockAlbum(textBlockId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const current = await prisma.albumTextBlock.findUnique({
+  const albumId = await requireTextBlockAlbum(ownerId, collectionId, textBlockId);
+  const current = await collectionDb(collectionId).albumTextBlock.findUnique({
     where: { id: textBlockId },
     select: { printedPageId: true, anchorAlbumEntryId: true },
   });
@@ -1346,9 +1418,9 @@ export async function updateAlbumTextBlock(
     input.anchorAlbumEntryId !== undefined &&
     input.anchorAlbumEntryId !== current.anchorAlbumEntryId
   ) {
-    await assertAnchorInAlbum(albumId, input.anchorAlbumEntryId);
+    await assertAnchorInAlbum(collectionId, albumId, input.anchorAlbumEntryId);
   }
-  await prisma.albumTextBlock.update({
+  await collectionDb(collectionId).albumTextBlock.update({
     where: { id: textBlockId },
     data: {
       ...(input.anchorAlbumEntryId === undefined
@@ -1368,11 +1440,11 @@ export async function updateAlbumTextBlock(
 
 export async function deleteAlbumTextBlock(
   ownerId: string,
+  collectionId: string,
   textBlockId: string
 ): Promise<void> {
-  const { collectionId } = await resolveTextBlockAlbum(textBlockId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const current = await prisma.albumTextBlock.findUnique({
+  await requireTextBlockAlbum(ownerId, collectionId, textBlockId);
+  const current = await collectionDb(collectionId).albumTextBlock.findUnique({
     where: { id: textBlockId },
     select: { printedPageId: true },
   });
@@ -1383,21 +1455,21 @@ export async function deleteAlbumTextBlock(
         "reprint the card."
     );
   }
-  await prisma.albumTextBlock.delete({ where: { id: textBlockId } });
+  await collectionDb(collectionId).albumTextBlock.delete({ where: { id: textBlockId } });
 }
 
 /** Reorder the notes filed after one anchor. Densely renumbered to array position, as every other
  *  order in this model is. */
 export async function reorderAlbumTextBlocks(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   anchorAlbumEntryId: string | null,
   side: AlbumTextBlockSide,
   orderedIds: string[]
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.albumTextBlock.findMany({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const existing = await collectionDb(collectionId).albumTextBlock.findMany({
     where: { albumId, anchorAlbumEntryId, side },
     select: { id: true },
   });
@@ -1405,11 +1477,11 @@ export async function reorderAlbumTextBlocks(
   if (orderedIds.length !== existingIds.size || !orderedIds.every((id) => existingIds.has(id))) {
     throw new Error("Reorder list does not match the notes filed here.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.albumTextBlock.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.albumTextBlock.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }
 
 // ── Free pages (#1429) ───────────────────────────────────────────────────────
@@ -1500,11 +1572,11 @@ function toFreePageData(
 
 export async function getAlbumFreePages(
   ownerId: string,
+  collectionId: string,
   albumId: string
 ): Promise<AlbumFreePageData[]> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.albumFreePage.findMany({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const rows = await collectionDb(collectionId).albumFreePage.findMany({
     where: { albumId },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: FREE_PAGE_SELECT,
@@ -1512,33 +1584,37 @@ export async function getAlbumFreePages(
   return rows.map(toFreePageData);
 }
 
-async function resolveFreePageAlbum(
+async function requireFreePageAlbum(
+  ownerId: string,
+  collectionId: string,
   freePageId: string
-): Promise<{ albumId: string; collectionId: string }> {
-  const row = await prisma.albumFreePage.findUnique({
-    where: { id: freePageId },
-    select: { albumId: true, album: { select: { collectionId: true } } },
+): Promise<string> {
+  const row = await collectionDb(collectionId).albumFreePage.findUnique({
+    where: { id: freePageId, album: { collectionId } },
+    select: { albumId: true, album: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!row) throw new Error("Free page not found.");
-  return { albumId: row.albumId, collectionId: row.album.collectionId };
+  if (row.album.collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  return row.albumId;
 }
 
-async function resolveFreeElementPage(
+async function requireFreeElementPage(
+  ownerId: string,
+  collectionId: string,
   elementId: string
-): Promise<{ freePageId: string; albumId: string; collectionId: string }> {
-  const row = await prisma.albumFreePageElement.findUnique({
-    where: { id: elementId },
+): Promise<string> {
+  const row = await collectionDb(collectionId).albumFreePageElement.findUnique({
+    where: { id: elementId, freePage: { album: { collectionId } } },
     select: {
       freePageId: true,
-      freePage: { select: { albumId: true, album: { select: { collectionId: true } } } },
+      freePage: { select: { album: { select: { collection: { select: { ownerId: true } } } } } },
     },
   });
   if (!row) throw new Error("That element is no longer on the page.");
-  return {
-    freePageId: row.freePageId,
-    albumId: row.freePage.albumId,
-    collectionId: row.freePage.album.collectionId,
-  };
+  if (row.freePage.album.collection.ownerId !== ownerId) {
+    throw new Error("Collection not found or access denied.");
+  }
+  return row.freePageId;
 }
 
 /** Where a free page is filed and which of the frame's heads it prints. */
@@ -1552,18 +1628,18 @@ export interface AlbumFreePageInput {
 
 export async function addAlbumFreePage(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   input: Pick<AlbumFreePageInput, "anchorAlbumEntryId" | "side">
 ): Promise<string> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await assertAnchorInAlbum(albumId, input.anchorAlbumEntryId);
-  const last = await prisma.albumFreePage.findFirst({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  await assertAnchorInAlbum(collectionId, albumId, input.anchorAlbumEntryId);
+  const last = await collectionDb(collectionId).albumFreePage.findFirst({
     where: { albumId, chapterId: null, anchorAlbumEntryId: input.anchorAlbumEntryId, side: input.side },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
-  const created = await prisma.albumFreePage.create({
+  const created = await collectionDb(collectionId).albumFreePage.create({
     data: {
       albumId,
       anchorAlbumEntryId: input.anchorAlbumEntryId,
@@ -1584,21 +1660,21 @@ export async function addAlbumFreePage(
  */
 export async function updateAlbumFreePage(
   ownerId: string,
+  collectionId: string,
   freePageId: string,
   input: Partial<AlbumFreePageInput>
 ): Promise<void> {
-  const { albumId, collectionId } = await resolveFreePageAlbum(freePageId);
-  await assertCollectionOwner(ownerId, collectionId);
+  const albumId = await requireFreePageAlbum(ownerId, collectionId, freePageId);
   if (input.anchorAlbumEntryId !== undefined) {
-    await assertAnchorInAlbum(albumId, input.anchorAlbumEntryId);
+    await assertAnchorInAlbum(collectionId, albumId, input.anchorAlbumEntryId);
   }
   // Re-filed beside an entry — or at the album's head or end — a chapter's title page (#3262) is a
   // page of the album like any other, and the chapter is left without one.
   const refiled = input.anchorAlbumEntryId !== undefined || input.side !== undefined;
   const before = refiled
-    ? await prisma.albumFreePage.findUnique({ where: { id: freePageId }, select: { chapterId: true } })
+    ? await collectionDb(collectionId).albumFreePage.findUnique({ where: { id: freePageId }, select: { chapterId: true } })
     : null;
-  await prisma.albumFreePage.update({
+  await collectionDb(collectionId).albumFreePage.update({
     where: { id: freePageId },
     data: {
       ...(refiled ? { chapterId: null } : {}),
@@ -1611,7 +1687,7 @@ export async function updateAlbumFreePage(
       ...(input.printFooter === undefined ? {} : { printFooter: input.printFooter }),
     },
   });
-  if (before?.chapterId) await chapterLostTitlePage(before.chapterId);
+  if (before?.chapterId) await chapterLostTitlePage(collectionId, before.chapterId);
 }
 
 /**
@@ -1619,9 +1695,12 @@ export async function updateAlbumFreePage(
  * page** (#3262): the switch goes off with it, so the next gathering does not make another one the
  * collector has just removed.
  */
-async function chapterLostTitlePage(chapterId: string): Promise<void> {
-  if ((await prisma.albumFreePage.count({ where: { chapterId } })) > 0) return;
-  await prisma.albumChapter.updateMany({ where: { id: chapterId }, data: { titlePage: false } });
+async function chapterLostTitlePage(collectionId: string, chapterId: string): Promise<void> {
+  if ((await collectionDb(collectionId).albumFreePage.count({ where: { chapterId } })) > 0) return;
+  await collectionDb(collectionId).albumChapter.updateMany({
+    where: { id: chapterId },
+    data: { titlePage: false },
+  });
 }
 
 /** Thrown for a free-page gesture the collector has to do something else about. Its message reaches
@@ -1630,10 +1709,13 @@ export class AlbumFreePageError extends Error {}
 
 /** Take a free page out of the album. Refused while it is on a card, for a note's reason: the card
  *  would then carry a page nothing in the album accounts for. */
-export async function deleteAlbumFreePage(ownerId: string, freePageId: string): Promise<void> {
-  const { collectionId } = await resolveFreePageAlbum(freePageId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const current = await prisma.albumFreePage.findUnique({
+export async function deleteAlbumFreePage(
+  ownerId: string,
+  collectionId: string,
+  freePageId: string
+): Promise<void> {
+  await requireFreePageAlbum(ownerId, collectionId, freePageId);
+  const current = await collectionDb(collectionId).albumFreePage.findUnique({
     where: { id: freePageId },
     select: { printedPageId: true, chapterId: true },
   });
@@ -1644,21 +1726,21 @@ export async function deleteAlbumFreePage(ownerId: string, freePageId: string): 
         "the card."
     );
   }
-  await prisma.albumFreePage.delete({ where: { id: freePageId } });
-  if (current?.chapterId) await chapterLostTitlePage(current.chapterId);
+  await collectionDb(collectionId).albumFreePage.delete({ where: { id: freePageId } });
+  if (current?.chapterId) await chapterLostTitlePage(collectionId, current.chapterId);
 }
 
 /** Reorder the free pages filed at one anchor and side. Densely renumbered, as every order here is. */
 export async function reorderAlbumFreePages(
   ownerId: string,
+  collectionId: string,
   albumId: string,
   anchorAlbumEntryId: string | null,
   side: AlbumTextBlockSide,
   orderedIds: string[]
 ): Promise<void> {
-  const collectionId = await resolveAlbumCollection(albumId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.albumFreePage.findMany({
+  await assertAlbumOwner(ownerId, collectionId, albumId);
+  const existing = await collectionDb(collectionId).albumFreePage.findMany({
     // A chapter's title page (#3262) is filed by its chapter, not in an entry's slot.
     where: { albumId, chapterId: null, anchorAlbumEntryId, side },
     select: { id: true },
@@ -1667,11 +1749,11 @@ export async function reorderAlbumFreePages(
   if (orderedIds.length !== existingIds.size || !orderedIds.every((id) => existingIds.has(id))) {
     throw new Error("Reorder list does not match the pages filed here.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.albumFreePage.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.albumFreePage.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }
 
 /** One element's statements, as the editor sends them. A picture names one of the collection's own. */
@@ -1689,27 +1771,29 @@ export interface AlbumFreeElementInput {
 
 async function assertPictureInCollection(collectionId: string, pictureId: string | null): Promise<void> {
   if (!pictureId) return;
-  const found = await prisma.albumPicture.count({ where: { id: pictureId, collectionId } });
+  const found = await collectionDb(collectionId).albumPicture.count({
+    where: { id: pictureId, collectionId },
+  });
   if (found === 0) throw new AlbumFreePageError("That picture is not in this collection's library.");
 }
 
 export async function addAlbumFreePageElement(
   ownerId: string,
+  collectionId: string,
   freePageId: string,
   input: AlbumFreeElementInput
 ): Promise<string> {
-  const { collectionId } = await resolveFreePageAlbum(freePageId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await requireFreePageAlbum(ownerId, collectionId, freePageId);
   if (input.kind === "picture" && !input.pictureId) {
     throw new AlbumFreePageError("A picture element needs a picture.");
   }
   await assertPictureInCollection(collectionId, input.pictureId);
-  const last = await prisma.albumFreePageElement.findFirst({
+  const last = await collectionDb(collectionId).albumFreePageElement.findFirst({
     where: { freePageId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
-  const created = await prisma.albumFreePageElement.create({
+  const created = await collectionDb(collectionId).albumFreePageElement.create({
     data: {
       freePageId,
       kind: input.kind,
@@ -1733,12 +1817,12 @@ export async function addAlbumFreePageElement(
  *  nothing else, so an open panel's other figures cannot ride along and overwrite it. */
 export async function updateAlbumFreePageElement(
   ownerId: string,
+  collectionId: string,
   elementId: string,
   input: Partial<Omit<AlbumFreeElementInput, "kind">>
 ): Promise<void> {
-  const { collectionId } = await resolveFreeElementPage(elementId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const current = await prisma.albumFreePageElement.findUnique({
+  await requireFreeElementPage(ownerId, collectionId, elementId);
+  const current = await collectionDb(collectionId).albumFreePageElement.findUnique({
     where: { id: elementId },
     select: { kind: true },
   });
@@ -1749,7 +1833,7 @@ export async function updateAlbumFreePageElement(
     }
     await assertPictureInCollection(collectionId, input.pictureId);
   }
-  await prisma.albumFreePageElement.update({
+  await collectionDb(collectionId).albumFreePageElement.update({
     where: { id: elementId },
     data: {
       ...(input.xMm === undefined ? {} : { xMm: input.xMm }),
@@ -1764,30 +1848,33 @@ export async function updateAlbumFreePageElement(
   });
 }
 
-export async function deleteAlbumFreePageElement(ownerId: string, elementId: string): Promise<void> {
-  const { collectionId } = await resolveFreeElementPage(elementId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.albumFreePageElement.delete({ where: { id: elementId } });
+export async function deleteAlbumFreePageElement(
+  ownerId: string,
+  collectionId: string,
+  elementId: string
+): Promise<void> {
+  await requireFreeElementPage(ownerId, collectionId, elementId);
+  await collectionDb(collectionId).albumFreePageElement.delete({ where: { id: elementId } });
 }
 
 /** Bring an element to the front of its page, or send it to the back — the drawing order. */
 export async function restackAlbumFreePageElement(
   ownerId: string,
+  collectionId: string,
   elementId: string,
   to: "front" | "back"
 ): Promise<void> {
-  const { freePageId, collectionId } = await resolveFreeElementPage(elementId);
-  await assertCollectionOwner(ownerId, collectionId);
-  const siblings = await prisma.albumFreePageElement.findMany({
+  const freePageId = await requireFreeElementPage(ownerId, collectionId, elementId);
+  const siblings = await collectionDb(collectionId).albumFreePageElement.findMany({
     where: { freePageId },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: { id: true },
   });
   const rest = siblings.map((s) => s.id).filter((id) => id !== elementId);
   const ordered = to === "front" ? [...rest, elementId] : [elementId, ...rest];
-  await prisma.$transaction(
-    ordered.map((id, i) =>
-      prisma.albumFreePageElement.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of ordered.entries()) {
+      await tx.albumFreePageElement.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }

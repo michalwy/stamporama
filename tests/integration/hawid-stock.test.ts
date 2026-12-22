@@ -99,15 +99,15 @@ describe("hawid stock identity (#796)", () => {
     const lindner = (await getHawidStrips(userId, collectionId)).find((s) => s.label === "Lindner");
     assert.ok(lindner);
     await assert.rejects(
-      updateHawidStrip(userId, lindner.id, input(26, 31, null)),
+      updateHawidStrip(userId, collectionId, lindner.id, input(26, 31, null)),
       isTaken(/with no label/)
     );
     await assert.rejects(
-      updateHawidStrip(userId, lindner.id, input(26, 31, "Hawid 264")),
+      updateHawidStrip(userId, collectionId, lindner.id, input(26, 31, "Hawid 264")),
       isTaken(/labelled "Hawid 264"/)
     );
     // An edit that keeps the row's own identity is not a clash with itself.
-    await updateHawidStrip(userId, lindner.id, input(26, 31.5, "Lindner"));
+    await updateHawidStrip(userId, collectionId, lindner.id, input(26, 31.5, "Lindner"));
     assert.deepEqual(await stripsOf(collectionId), [
       [26, 30, "Hawid 264"],
       [26, 31.5, "Lindner"],

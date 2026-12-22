@@ -347,7 +347,7 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
   if (album !== null) {
     const albums = await getAlbums(context.ownerId, context.collectionId);
     const albumId = resolveVocabularyValue(album, albums, { vocabulary: "album", parameter: "album" });
-    const found = await albumTranslationGaps(context.ownerId, albumId);
+    const found = await albumTranslationGaps(context.ownerId, context.collectionId, albumId);
     if (!found) throw invalidRequest(`No album "${album}" in this collection.`);
     if (found.language !== language) {
       throw invalidRequest(

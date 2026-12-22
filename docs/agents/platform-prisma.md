@@ -197,7 +197,8 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
   condition in a preset to the preset, a step of a certificate ladder to its goal, a stamp noted or a
   supply bought to the purchase, what was taken of a batch of supplies to the batch, a tag, a fault or a
   possible stamp of a scan tile to the tile, a stamp in a followed lot to the lot, a stamp wanted or a copy
-  kept out of a trade to the trade. The policy asks that parent alone, so whoever writes the link
+  kept out of a trade to the trade, a checklist in an album to the album, a stamp or a picture on a printed
+  card to the card. The policy asks that parent alone, so whoever writes the link
   checks that the other end is the same collection's, as before.
 - **A photo belongs where its owner does** (#3467): one of five, a copy, a stamp, a scan tile, an offer or
   a purchase (`photo_owner_xor`), and the policy asks whichever it has. A new kind of owner comes with its

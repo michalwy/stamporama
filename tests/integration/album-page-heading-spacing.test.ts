@@ -52,16 +52,16 @@ describe("the space around the album title and the chapter heading (#1426)", () 
   let albumId: string;
 
   const livePage = async (id = albumId) => {
-    const plan = await planAlbum(userId, id);
+    const plan = await planAlbum(userId, collectionId, id);
     assert.ok(plan);
     const page = plan!.pages[0];
     assert.ok(page && page.layout.kind === "live", "a live sheet first");
     return { plan: plan!, layout: page.layout as Extract<typeof page.layout, { kind: "live" }> };
   };
   const setSpacing = async (values: Partial<AlbumRenderPreset>) => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.ok(album);
-    await updateAlbumPreset(userId, albumId, { ...albumRenderPreset(album!), ...values });
+    await updateAlbumPreset(userId, collectionId, albumId, { ...albumRenderPreset(album!), ...values });
   };
   const TODAY = {
     titleSpaceAboveMm: 0,
@@ -171,7 +171,7 @@ describe("the space around the album title and the chapter heading (#1426)", () 
   });
 
   it("starts an album without a template with the headings where they always were", async () => {
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     assert.equal(album?.titleSpaceAboveMm, 0);
     assert.equal(album?.titleSpaceBelowMm, 0);
     assert.equal(album?.chapterSpaceAboveMm, album?.headingSpaceAboveMm);
@@ -201,7 +201,7 @@ describe("the space around the album title and the chapter heading (#1426)", () 
       { name: "Polska airy", collectionAreaId: areaId, language: "en" },
       template.id
     );
-    const album = await getAlbum(userId, copy);
+    const album = await getAlbum(userId, collectionId, copy);
     assert.deepEqual(
       [album?.titleSpaceAboveMm, album?.titleSpaceBelowMm, album?.chapterSpaceAboveMm, album?.chapterSpaceBelowMm],
       [2, 3, 4, 6]
@@ -227,7 +227,7 @@ describe("the space around the album title and the chapter heading (#1426)", () 
       "the series move with the content"
     );
 
-    const editor = await getAlbumEditorData(userId, albumId, 1);
+    const editor = await getAlbumEditorData(userId, collectionId, albumId, 1);
     assert.ok(editor?.sheet);
     assert.equal(editor!.sheet!.title?.yMm, layout.title!.yMm);
     assert.equal(editor!.sheet!.chapter?.yMm, layout.chapter!.yMm);
@@ -252,21 +252,21 @@ describe("the space around the album title and the chapter heading (#1426)", () 
 
   it("reports a printed card whose heading space would now differ, and leaves the card alone", async () => {
     const overview = albumPlanOverview((await livePage()).plan);
-    await markAlbumPagesPrinted(userId, albumId, [1], overview.fingerprint);
+    await markAlbumPagesPrinted(userId, collectionId, albumId, [1], overview.fingerprint);
     const [row] = await prisma.albumPrintedPage.findMany({ where: { albumId } });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.preset.titleSpaceBelowMm, 0, "the card records the space it was set with");
 
-    const album = await getAlbum(userId, albumId);
+    const album = await getAlbum(userId, collectionId, albumId);
     const airier = { ...albumRenderPreset(album!), titleSpaceBelowMm: 4 };
-    assert.equal(await countAlbumPresetDivergence(userId, albumId, airier), 1);
-    await updateAlbumPreset(userId, albumId, airier);
-    const report = await getAlbumPrintedReport(userId, albumId);
+    assert.equal(await countAlbumPresetDivergence(userId, collectionId, albumId, airier), 1);
+    await updateAlbumPreset(userId, collectionId, albumId, airier);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(
       report.sheets[0].divergences.map((d) => d.detail),
       ["The album's Title space below (mm) has changed since this card was set."]
     );
-    const after = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const after = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.deepEqual(after?.page, snapshot?.page, "the card itself is untouched");
   });
 
@@ -291,7 +291,7 @@ describe("the space around the album title and the chapter heading (#1426)", () 
         } as Prisma.InputJsonObject,
       },
     });
-    const snapshot = (await getAlbumPageSnapshots(albumId, [row.id])).get(row.id);
+    const snapshot = (await getAlbumPageSnapshots(collectionId, albumId, [row.id])).get(row.id);
     assert.equal(snapshot?.preset.titleSpaceAboveMm, 0);
     assert.equal(snapshot?.preset.titleSpaceBelowMm, 0);
     assert.equal(snapshot?.preset.chapterSpaceAboveMm, 7, "the chapter heading had the checklist heading's");
@@ -299,7 +299,7 @@ describe("the space around the album title and the chapter heading (#1426)", () 
 
     // The album is set the way that card now reads — the chapter heading at its checklist heading's
     // space — so nothing is reported. Filling the chapter's values from anywhere else would.
-    const report = await getAlbumPrintedReport(userId, albumId);
+    const report = await getAlbumPrintedReport(userId, collectionId, albumId);
     assert.deepEqual(report.sheets[0].divergences, []);
   });
 });
