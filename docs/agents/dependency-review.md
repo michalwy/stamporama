@@ -34,7 +34,7 @@ gh api $R/pulls/<n> --jq '"\(.user.login)  \(.head.repo.full_name)"'   # must pr
 
 1. **Classify it.** Read the title, the branch (`renovate/major-*` is a major) and the diff.
    - **Major** — any `major` update, whatever group.
-   - **Risky** — authentication (`better-auth`, `jose`), cloud storage (`@google-cloud/storage`), and
+   - **Risky** — authentication (`better-auth`, `jose`), cloud storage (`@google-cloud/storage`, `@aws-sdk/*`), and
      anything that touches what is sent to or published on a marketplace or external service
      (Allegro, Delcampe, Facebook, Colnect) — the extension's and integrations' clients included.
    - **Everything else** — patch and minor of a never-alone group (framework, TanStack, Prisma,

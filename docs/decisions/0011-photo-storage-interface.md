@@ -295,6 +295,29 @@ new `Photo` row with its own `storageKey` and its own lifecycle, and deleting ei
 never affects the other. A server-side copy makes sharing a key tempting and cheap; it is still
 wrong, and the promotion test asserts four distinct prefixes rather than trusting the sentence.
 
+### 11. A third binding, for any S3-compatible storage (#3580)
+
+Decided with the owner, 2026-12-22. Most object storage other than Google's speaks the S3 protocol,
+hosted or run at home, and `S3Storage` (`src/lib/storage/s3.ts`, backend `s3`) opens all of it with one
+binding. **Disk and Google Cloud Storage stay**, and the interface, its callers and the schema do not
+change. Its settings are the general ones (`STAMPORAMA_S3_*`): an address, a region, a bucket and a key.
+
+- **It is written for the protocol's common part, not for one store.** Compatible stores agree on the
+  plain calls and differ on the rest, so it uses no ACL, tag, policy or version, deletes one object at a
+  time, and switches off the checksum headers the client would add. `Content-MD5` is what they all check,
+  so every `put` and every part carries it, and damaged bytes are refused where they arrive.
+- **A stream goes up in parts of 8 MB**, three at once, because the protocol wants a length beforehand
+  and nothing may hold a card scan whole. The object appears when the last part has arrived; a stream
+  that breaks leaves nothing.
+- **The official AWS SDK** (`@aws-sdk/client-s3` with its presigner), not requests signed here: the
+  signature is security code, and the client brings retries. It is released almost daily, so it is
+  reviewed by a person in one group with the other cloud client.
+- **The bucket is part of the path** when an address is given, which a store at home answers to without
+  a DNS entry per bucket.
+
+A direct upload from the browser (#3579) adds methods of its own to the interface, for this binding and
+the filesystem's.
+
 ## Consequences
 
 - Self-hosted deployments must mount a writable volume at `STAMPORAMA_DATA_DIR`

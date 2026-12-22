@@ -10,12 +10,12 @@ const distDir = process.env.NEXT_DIST_DIR ?? ".next";
 /** @type {(phase: string) => import('next').NextConfig} */
 const nextConfig = (phase) => ({
   reactStrictMode: true,
-  // Keep the GCS SDK (and its native/node-builtin-using deps like `paginator`) out of the
-  // bundle — it's a server-only package that must be `require`d at runtime, not compiled into
-  // the instrumentation/Edge bundle. Without this, webpack tries to bundle it for the Edge
+  // Keep the two cloud storage SDKs (and native/node-builtin-using deps like `paginator`) out of the
+  // bundle — they are server-only packages that must be `require`d at runtime, not compiled into
+  // the instrumentation/Edge bundle. Without this, webpack tries to bundle them for the Edge
   // runtime and fails to resolve node builtins (`Can't resolve 'stream'`), and every recompile
-  // re-bundles the whole SDK. `resolveUrl`/uploads only ever run in the Node.js runtime.
-  serverExternalPackages: ["@google-cloud/storage"],
+  // re-bundles both whole. `resolveUrl`/uploads only ever run in the Node.js runtime.
+  serverExternalPackages: ["@google-cloud/storage", "@aws-sdk/client-s3", "@aws-sdk/s3-request-presigner"],
   // `typescript.ignoreBuildErrors` is deliberately left off (#889), so `pnpm build` fails on a type
   // error on its own, whether or not anything else ran. That costs one `tsc` pass paid twice in
   // `Static checks` — 42–61 s inside `next build` on CI, beside `pnpm typecheck` — and it is kept

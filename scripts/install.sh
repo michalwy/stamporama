@@ -481,12 +481,13 @@ $db_hint" "$(dflt DATABASE_URL "")"
   local storage_mode storage_default
   storage_default="filesystem"
   if [ "$is_reconfigure" -eq 1 ]; then
-    case "$(get_env STAMPORAMA_STORAGE_BACKEND)" in gcs) storage_default="gcs" ;; esac
+    case "$(get_env STAMPORAMA_STORAGE_BACKEND)" in gcs | s3) storage_default="$(get_env STAMPORAMA_STORAGE_BACKEND)" ;; esac
   fi
 
   ui_menu storage_mode "$storage_default" "Where should uploaded photos be stored?" \
     filesystem "Local disk (the stamporama-data Docker volume)" \
-    gcs        "Google Cloud Storage bucket (served via signed URLs)"
+    gcs        "Google Cloud Storage bucket (served via signed URLs)" \
+    s3         "S3-compatible storage, hosted or your own (served via signed URLs)"
 
   if [ "$storage_mode" = "gcs" ]; then
     local gcs_bucket gcs_key_path gcs_prefix gcs_ttl
@@ -518,6 +519,48 @@ It is mounted read-only into the container and also signs the read URLs." \
     write_gcs_overlay "$gcs_key_path"
     add_compose_overlay "docker-compose.gcs.yml"
     info "Photos will be stored in gs://${gcs_bucket} (existing filesystem photos keep serving)."
+  elif [ "$storage_mode" = "s3" ]; then
+    local s3_endpoint s3_region s3_bucket s3_key_id s3_secret s3_existing_secret s3_prefix s3_ttl
+    ui_prompt s3_endpoint "Address of the storage (STAMPORAMA_S3_ENDPOINT), e.g. https://storage.example.com.
+Your browser opens photos from it, so it must be reachable from there too. Blank for Amazon S3." \
+      "$(dflt STAMPORAMA_S3_ENDPOINT "")"
+    case "$s3_endpoint" in "" | http://* | https://*) ;; *) die "The storage address must begin with https:// or http://." ;; esac
+
+    ui_prompt s3_region "Region (STAMPORAMA_S3_REGION), if your storage has them" \
+      "$(dflt STAMPORAMA_S3_REGION "us-east-1")"
+    ui_prompt s3_bucket "Bucket name (STAMPORAMA_S3_BUCKET)" \
+      "$(dflt STAMPORAMA_S3_BUCKET "")"
+    [ -n "$s3_bucket" ] || die "A bucket name is required for S3 storage."
+
+    ui_prompt s3_key_id "Access key ID (STAMPORAMA_S3_ACCESS_KEY_ID).
+The key must be able to read, write, delete and list objects in this bucket, and needs nothing else." \
+      "$(dflt STAMPORAMA_S3_ACCESS_KEY_ID "")"
+    [ -n "$s3_key_id" ] || die "An access key ID is required for S3 storage."
+    s3_existing_secret="$(get_env STAMPORAMA_S3_SECRET_ACCESS_KEY || true)"
+    if [ -n "$s3_existing_secret" ]; then
+      ui_password s3_secret "Secret access key (STAMPORAMA_S3_SECRET_ACCESS_KEY). Leave blank to keep the current one."
+      [ -n "$s3_secret" ] || s3_secret="$s3_existing_secret"
+    else
+      ui_password s3_secret "Secret access key (STAMPORAMA_S3_SECRET_ACCESS_KEY)."
+    fi
+    [ -n "$s3_secret" ] || die "A secret access key is required for S3 storage."
+
+    ui_prompt s3_prefix "Optional object-key prefix inside the bucket (blank for none)" \
+      "$(dflt STAMPORAMA_S3_KEY_PREFIX "")"
+    ui_prompt s3_ttl "Signed-URL lifetime in seconds" \
+      "$(dflt STAMPORAMA_S3_SIGNED_URL_TTL_SECONDS 300)"
+    [ -n "$s3_ttl" ] || s3_ttl="300"
+
+    set_env STAMPORAMA_STORAGE_BACKEND "s3"
+    set_env STAMPORAMA_S3_ENDPOINT "$s3_endpoint"
+    set_env STAMPORAMA_S3_REGION "$s3_region"
+    set_env STAMPORAMA_S3_BUCKET "$s3_bucket"
+    set_env STAMPORAMA_S3_ACCESS_KEY_ID "$s3_key_id"
+    set_env STAMPORAMA_S3_SECRET_ACCESS_KEY "$s3_secret"
+    set_env STAMPORAMA_S3_KEY_PREFIX "$s3_prefix"
+    set_env STAMPORAMA_S3_SIGNED_URL_TTL_SECONDS "$s3_ttl"
+    # A docker-compose.gcs.yml stays: files already in Google Cloud Storage are still read from there.
+    info "Photos will be stored in the bucket ${s3_bucket} (existing photos keep serving from where they are)."
   else
     set_env STAMPORAMA_STORAGE_BACKEND "filesystem"
     remove_compose_overlay "docker-compose.gcs.yml"
@@ -611,6 +654,10 @@ print_summary() {
     echo "Check the backend + health probe in the logs: docker compose logs app | grep '\[storage\]'" >/dev/tty
     echo "Move files stored on disk to the bucket: docker compose exec app pnpm photos:migrate:gcs" >/dev/tty
     echo "Check that all of them are there:        docker compose exec app pnpm photos:migrate:gcs --verify" >/dev/tty
+  elif [ "$(get_env STAMPORAMA_STORAGE_BACKEND)" = "s3" ]; then
+    echo "Uploaded photos are stored in the S3-compatible bucket $(get_env STAMPORAMA_S3_BUCKET)." >/dev/tty
+    echo "Check the backend + health probe in the logs: docker compose logs app | grep '\[storage\]'" >/dev/tty
+    echo "Files stored before stay where they are, so keep the 'stamporama-data' volume." >/dev/tty
   else
     echo "Uploaded photos are stored in the 'stamporama-data' Docker volume." >/dev/tty
     echo "Back it up alongside your database — losing it loses the images." >/dev/tty

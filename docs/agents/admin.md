@@ -35,7 +35,7 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
 - **Storage is measured from the backend, not summed from `sizeBytes` columns.** `Storage.usage(prefix)`
   walks everything under `<collectionId>/` — photos with both derivatives, scan sheets, ornaments,
   album pictures, attachments — on every binding `getConfiguredStorages()` names (the filesystem
-  always; GCS when it is the active backend or a bucket is configured), because writes go to one
+  always; GCS and S3 each when it is the active backend or its bucket is configured), because writes go to one
   backend and reads follow each object's recorded one. **A prefix is a whole path segment** and an
   empty one is refused: it would be every collection at once. Staging uploads (`staging/…`) belong to
   no collection and are not counted. The figures are read when the page is opened; nothing is cached.

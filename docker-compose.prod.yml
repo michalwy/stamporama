@@ -48,6 +48,7 @@ services:
       # volume above can be dropped once every stored file has been moved and checked
       # (pnpm photos:migrate:gcs, then the same with --verify; see README.md).
       # - /secrets/gcs-key.json:/secrets/gcs-key.json:ro
+      # S3-compatible storage (#3580) needs no mount, only STAMPORAMA_S3_* in .env.
     restart: unless-stopped
     # Healthy once the database answers and has every migration of this version (#3447). An image from
     # before that address existed (a pinned TAG) answers 404 there and is asked for its front page,

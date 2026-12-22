@@ -22,7 +22,7 @@ export type PhotoVariant = "full" | "thumb";
 export type SheetVariant = "original" | "view";
 
 /** Identifier of a storage binding, persisted per-photo in `storageBackend`. */
-export type StorageBackend = "filesystem" | "gcs";
+export type StorageBackend = "filesystem" | "gcs" | "s3";
 
 /** Bytes to write, as a stream or a materialized buffer. */
 export type StorageInput = Buffer | Readable;
@@ -65,9 +65,9 @@ export interface StorageUsage {
   objects: number;
 }
 
-/** A storage binding. Two implementations: filesystem and GCS (#138); reads dispatch per-photo
- * so both coexist, and either can be the active write backend. Either may be wrapped by the
- * local cache (#591), which is why `backend` is the *inner* binding's identifier — that is the
+/** A storage binding. Three implementations: filesystem, GCS (#138) and any S3-compatible store
+ * (#3580); reads dispatch per-photo so they coexist, and any can be the active write backend. A
+ * remote one is wrapped by the local cache (#591), which is why `backend` is the *inner* binding's identifier — that is the
  * value persisted in `storageBackend`, and a cache is not somewhere bytes live. */
 export interface Storage {
   readonly backend: StorageBackend;
