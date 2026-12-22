@@ -69,6 +69,16 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
   the *destructive migration* guardrail is about `prisma/migrations/`, and this adds none.
 - **An administrator cannot delete their own account from the panel** — it would leave nobody able
   to open it.
+- **Closing is not deleting** (#3485, [ADR-0098](../decisions/0098-closing-restoring-and-deleting-collections-and-accounts.md)).
+  `src/lib/shell/closing.ts` archives a collection, asks for its deletion or deletes an account, and
+  takes the first and the last back within thirty days; the job in `admin-due-deletion.ts` deletes what
+  is due ([`storage-and-jobs.md`](storage-and-jobs.md)). **The panel's deletion does not go through it**
+  and stays at once and for good. No screen closes anything yet. The panel shows what is closed, with
+  the day it will be deleted (`collectionClosing`, `accountClosing` in `shell/closing-rules.ts`), and
+  *Restore* (`restoreCollectionAsAdmin`, `restoreAccountAsAdmin`). A collection under a deleted account
+  says so and offers none: restoring it would leave it closed.
+- **Whoever builds a screen that calls `deleteAccount`** warns the person that every collection they own
+  goes with the account, and has that confirmed first (the owner, 2026-12-22).
 - **The registration switch** is `instance_settings.registrationOpen` (one row, id `instance`): null
   until used, and then it overrides `STAMPORAMA_ALLOW_REGISTRATION` → [`platform-auth.md`](platform-auth.md).
 - **In the integration suite, one fact is instance-wide** and the shared database (#2199) makes it

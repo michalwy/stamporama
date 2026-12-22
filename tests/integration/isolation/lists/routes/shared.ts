@@ -114,6 +114,7 @@ export const otherRoutes: RouteList = {
   "POST api/oauth/revoke": {
     headers: () => FORM,
     body: ({ secret }) => new URLSearchParams({ token: secret("oauth") }),
+    reachesClosed: "an app may always give up what it was given",
   },
   "POST api/oauth/token": {
     headers: () => FORM,

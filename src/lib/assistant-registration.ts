@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { assertCollectionOwner } from "./collection-owner";
-import { collectionDb, credentialDb } from "./db-handles";
+import { collectionDb, credentialDb, unlessClosed } from "./db-handles";
 import { createAssistantToken } from "./api-tokens";
 import { LEGACY_ASSISTANT_TOKEN_KIND, WIDEST_ASSISTANT_TOKEN_SCOPE } from "./assistant-token-scope";
 
@@ -68,10 +68,11 @@ export interface RedeemedRegistration {
 
 /**
  * Exchange a registration code for a scoped Assistant token, or `null` when the code is unknown,
- * expired, or already spent. The claim is a conditional `updateMany` rather than a read-then-write,
- * so exactly one caller can ever move a code from unused to used; the token is minted only after
- * that claim succeeds, **in the same transaction**: a code is never spent without its token having
- * been made, and whoever removes a collection's codes and then its tokens leaves neither behind.
+ * expired, or already spent, or its collection is closed (#3485). The claim is a conditional
+ * `updateMany` rather than a read-then-write, so exactly one caller can ever move a code from unused to
+ * used; the token is minted only after that claim succeeds, **in the same transaction**: a code is never
+ * spent without its token having been made, and whoever removes a collection's codes and then its tokens
+ * leaves neither behind.
  * The token authorizes as the collection's owner, so no session is needed — possession of an unspent
  * code *is* the authorization, which is why it lives for minutes.
  */
@@ -88,7 +89,7 @@ export async function redeemAssistantRegistrationCode(
   });
   if (!row) return null;
 
-  return collectionDb(row.collectionId).$transaction(async (tx) => {
+  return unlessClosed(() => collectionDb(row.collectionId).$transaction(async (tx) => {
     const claimed = await tx.assistantRegistrationCode.updateMany({
       where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
@@ -113,5 +114,5 @@ export async function redeemAssistantRegistrationCode(
       tx
     );
     return { token: minted.token, collectionId: collection.id, collectionName: collection.name };
-  });
+  }));
 }

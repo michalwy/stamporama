@@ -125,6 +125,13 @@ model Collection {
   // And for `Proposal.proposalNo` (#2287; ADR-0075): what *Proposal #4* names on its lots and on the
   // contact's page, never reused.
   nextProposalNo Int  @default(1)
+  // Since when the collection is archived, or its deletion was asked for (#3485; ADR-0098). It is closed from
+  // then on. An archived one may be restored for thirty days; one whose deletion was asked for may not, and
+  // goes with the next run of the job. What *closed* means is said once, by the view `closed_collection`.
+  archivedAt          DateTime? @db.Timestamptz(3)
+  deletionRequestedAt DateTime? @db.Timestamptz(3)
+  // Since when its rows are being deleted for good. Nothing takes this back.
+  deletionStartedAt   DateTime? @db.Timestamptz(3)
   ownerId      String
   createdAt    DateTime @default(now())
 

@@ -1,7 +1,7 @@
 import { conditionQueue } from "../../../src/lib/ai-suggestions/condition-check";
 import { photoReadQueue, type ClaimedPhotoRead } from "../../../src/lib/ai-suggestions/photo-identify";
 import { suggestionQueue } from "../../../src/lib/ai-suggestions/worker";
-import { prisma } from "../owner-db";
+import { collectionDb } from "../../../src/lib/db-handles";
 import { offerPhotoQueue } from "../../../src/lib/offer-photo-worker";
 import { scanUploadQueue } from "../../../src/lib/scan-upload-worker";
 import { startBackgroundJobs, stopBackgroundJobs } from "../../../src/lib/platform/jobs";
@@ -62,14 +62,14 @@ const jobs = ({ slots, lane, takesMs }: NonNullable<SharedQueueProcessOptions["j
   id: lane?.of ? options.lease : photoReadQueue.id,
   slots,
   lane,
-  async run({ id, startedAt }, held) {
+  async run({ id, collectionId, startedAt }, held) {
     say({ event: "begun", job: id, at: Date.now() });
     await new Promise<void>((resolve) => {
       toEnd.set(id, resolve);
       if (takesMs !== undefined) setTimeout(resolve, takesMs);
     });
     const at = Date.now();
-    const { count } = await prisma.aiPhotoRead.updateMany({
+    const { count } = await collectionDb(collectionId).aiPhotoRead.updateMany({
       where: { id, status: "reading", startedAt },
       data: { status: "done", finishedAt: new Date() },
     });

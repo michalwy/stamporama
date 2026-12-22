@@ -15,6 +15,7 @@ export const INSTALLATION_TABLES: Readonly<Record<string, string>> = {
   account: "how a person signs in; read before anyone is known",
   background_job_run: "how long the installation's background jobs took",
   delcampe_category: "Delcampe's own category tree, the same for everybody",
+  deleted_collection_files: "whose files are still to be deleted; a row is there only once the collection is not",
   event_loop_sample: "how busy the process was",
   instance_settings: "the installation's settings",
   lease: "which processes do the background work",

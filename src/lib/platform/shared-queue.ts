@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma, type DbTransaction } from "../db";
-import { collectionDb, instanceTaskDb } from "../db-handles";
+import { CLOSED_TOO, ClosedError, collectionDb, instanceTaskDb, unlessClosed } from "../db-handles";
 import { claimKeeper, type ClaimKeeper, type HeldClaim } from "./claim-keeper";
 import { queueWorker, type JobOutcome, type QueueWorker } from "./jobs";
 import { LEASE_TIMES, now, type LeaseTimes } from "./lease-keeper";
@@ -22,6 +22,11 @@ import { inTurn, loadOf, most, type Hands, type Lane, type Places, type Waiting 
 //   counted in the claim's transaction, under a lock that is tried and never waited for. A job keeps its place when its claim
 //   ends, until it is back in its queue (#3535): the next one of the lane never overtakes it;
 // - **turns** (`turns.ts`): whose job is next.
+//
+// **A closed collection's jobs wait** (#3485): none is found or taken. One that is running when its
+// collection is closed fails at its next question to the database, and goes back in the queue like one
+// whose process died; the bookkeeping of claims reaches closed collections too, so that such a claim
+// never stands in a lane, and never keeps the others from being put back.
 //
 // A claim does not promise that a job runs once: a process can stand still past its end and finish
 // anyway. What a job writes at its end is therefore conditional on its row still being the one that was
@@ -150,10 +155,11 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
   const served = new Map<string, number>();
   let turn = 0;
 
-  /** The collections that wait or have jobs in hand, whose they are, and how many. */
+  /** The collections that wait or have jobs in hand, whose they are, and how many. A closed one's still take
+   * their place in the installation's lane. */
   async function hands(waiting: readonly Waiting[]): Promise<Hands[]> {
     const ids = waiting.map((row) => row.collectionId);
-    return instanceTaskDb("background_work").$queryRaw<Hands[]>`
+    return instanceTaskDb("background_work", CLOSED_TOO).$queryRaw<Hands[]>`
       WITH held AS (
         SELECT split_part("name", '/', 3) AS id, count(*)::int AS n
         FROM "lease" WHERE starts_with("name", ${ofQueue}) AND "holder" <> ${RETURNED} GROUP BY 1
@@ -196,6 +202,8 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       }, CLAIM_LIMITS);
     } catch (err) {
       if (rowIsLocked(err)) return "busy";
+      // Closed since it was found.
+      if (err instanceof ClosedError) return "none";
       throw err;
     }
     return typeof taken === "string" ? taken : { ...taken, claim: claims().keep(holder, asked) };
@@ -228,7 +236,8 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
    * does, and the job goes back, or is given up when that happens every time. */
   async function finish({ job, name, claim }: Claimed<T>): Promise<void> {
     try {
-      if (await spec.goesOn(job)) {
+      // Of a closed collection it cannot be asked, and then it has not ended: whatever ends it asks too.
+      if ((await unlessClosed(() => spec.goesOn(job))) ?? true) {
         await prisma.$executeRaw`UPDATE "lease" SET "endsAt" = now() WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
       } else {
         await prisma.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
@@ -249,7 +258,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     for (const { name, holder, term } of ended) {
       if (!looksIn(collectionOf(name))) continue;
       const job = jobOf(name);
-      const what = await collectionDb(collectionOf(name)).$transaction(async (tx) => {
+      const what = await collectionDb(collectionOf(name), CLOSED_TOO).$transaction(async (tx) => {
         // Conditional on the claim that was read, so of several processes one does it, and none to a job
         // that somebody has taken again since.
         const won = await tx.$executeRaw`
@@ -271,7 +280,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
   async function putBackUnclaimed(): Promise<void> {
     for (const { job, collectionId } of await spec.running(only)) {
       const name = ofCollection(collectionId) + job;
-      const back = await collectionDb(collectionId).$transaction(async (tx) => {
+      const back = await collectionDb(collectionId, CLOSED_TOO).$transaction(async (tx) => {
         if ((await claimOn(tx, name)) || !(await spec.putBack(tx, job))) return false;
         // A job and its claim are written together, so one that was taken in between has one by now.
         if (await claimOn(tx, name)) throw new Error(`${name} was taken in the meantime.`);
@@ -302,12 +311,16 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     async run({ job, name, claim }) {
       try {
         return await spec.run(job, claim.held);
+      } catch (err) {
+        if (!(err instanceof ClosedError)) throw err;
+        console.log(`[${spec.tag}] ${spec.idOf(job)} stopped: its collection has been closed`);
+        return { failed: "Its collection has been closed." };
       } finally {
         await finish({ job, name, claim });
       }
     },
     async giveBack({ job, name, claim }) {
-      await collectionDb(collectionOf(name)).$transaction(async (tx) => {
+      await collectionDb(collectionOf(name), CLOSED_TOO).$transaction(async (tx) => {
         const own = await tx.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
         if (own === 1) await spec.putBack(tx, spec.idOf(job));
       }, CLAIM_LIMITS);

@@ -28,6 +28,8 @@ export interface CallNotes {
   readonly refusesOwn?: string;
   /** Why the call with the caller's own ids neither writes a row nor answers with one's text. */
   readonly saysNothing?: string;
+  /** Why the call reaches the caller's own collection on purpose also once that is closed (#3485). */
+  readonly reachesClosed?: string;
 }
 
 export interface ActionEntry extends CallNotes {

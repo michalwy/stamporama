@@ -4,7 +4,8 @@
 // The provider says who somebody is, never what they may do. So being signed in there is not enough:
 // a person needs a **ground** here, and there are two. They own a collection, or they bring a valid
 // grant to create one (#3480). An address the provider does not report as verified is refused before
-// either is looked at.
+// either is looked at, and before that somebody whose account here is deleted (#3485): they are known, so
+// they are not a new person, and nothing they bring opens it again.
 
 import { GRANT_REFUSAL_REASONS, type GrantRefusal } from "./auth-grant-rules";
 
@@ -18,7 +19,7 @@ export interface Arrival {
 }
 
 /** `grant-…` is somebody without a collection whose grant to create one is no good, and why. */
-export type AdmissionRefusal = "address-not-verified" | "no-collection" | `grant-${GrantRefusal}`;
+export type AdmissionRefusal = "account-deleted" | "address-not-verified" | "no-collection" | `grant-${GrantRefusal}`;
 
 export type Admission =
   | { readonly admitted: true; readonly ground: "collection" | "grant" }
@@ -27,10 +28,12 @@ export type Admission =
 /** The rule itself. */
 export function decideAdmission(facts: {
   readonly arrival: Pick<Arrival, "email" | "emailVerified">;
+  readonly accountDeleted: boolean;
   readonly ownsCollection: boolean;
   /** The grant they bring: good, no good for this reason, or `null` for none. */
   readonly grant: "good" | GrantRefusal | null;
 }): Admission {
+  if (facts.accountDeleted) return { admitted: false, reason: "account-deleted" };
   if (!facts.arrival.emailVerified || !facts.arrival.email) {
     return { admitted: false, reason: "address-not-verified" };
   }
@@ -40,6 +43,7 @@ export function decideAdmission(facts: {
 }
 
 const REFUSALS: readonly AdmissionRefusal[] = [
+  "account-deleted",
   "address-not-verified",
   "no-collection",
   ...GRANT_REFUSAL_REASONS.map((reason) => `grant-${reason}` as const),

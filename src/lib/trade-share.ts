@@ -1,7 +1,7 @@
 import "server-only";
 import { candidateSetLabel } from "./candidate-set-rules";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { collectionDb, credentialDb } from "./db-handles";
+import { collectionDb, credentialDb, unlessClosed } from "./db-handles";
 import { assertTradeOwner } from "./trade-access";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import { listTradeLinePage, type TradeLinePageItem } from "./trade-lines";
@@ -331,7 +331,7 @@ export async function verifyTradeShareToken(
   if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
   const { collectionId, tradeId } = row;
 
-  return collectionDb(collectionId).$transaction(async (tx) => {
+  const answer = await unlessClosed(() => collectionDb(collectionId).$transaction(async (tx) => {
     const trade = await tx.trade.findUnique({
       where: { id: tradeId, collectionId },
       select: { status: true, collection: { select: { ownerId: true } } },
@@ -353,7 +353,8 @@ export async function verifyTradeShareToken(
         status,
       },
     } as const;
-  });
+  }));
+  return answer ?? { ok: false, reason: "unknown" };
 }
 
 /**

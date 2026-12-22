@@ -9,11 +9,13 @@ import {
   AdminError,
   deleteAccountAsAdmin,
   deleteCollectionAsAdmin,
+  restoreAccountAsAdmin,
+  restoreCollectionAsAdmin,
   setRegistrationOpen,
 } from "@/lib/admin";
 import { updateFeedbackReport, type FeedbackUpdate } from "@/lib/feedback";
 
-// The administrator's panel's three actions (#2719). Each resolves the session itself and hands the
+// The administrator's panel's actions (#2719). Each resolves the session itself and hands the
 // account's id to `src/lib/admin.ts`, which is where "is this an administrator" is decided — a
 // server action is a public endpoint, whatever screen happens to call it.
 
@@ -54,6 +56,16 @@ export async function deleteCollectionAsAdminAction(collectionId: string): Promi
 
 export async function deleteAccountAsAdminAction(userId: string): Promise<AdminActionResult> {
   return run((id) => deleteAccountAsAdmin(id, String(userId)));
+}
+
+/** Open an archived collection again (#3485). */
+export async function restoreCollectionAsAdminAction(collectionId: string): Promise<AdminActionResult> {
+  return run((id) => restoreCollectionAsAdmin(id, String(collectionId)));
+}
+
+/** Open a deleted account again, with its collections (#3485). */
+export async function restoreAccountAsAdminAction(userId: string): Promise<AdminActionResult> {
+  return run((id) => restoreAccountAsAdmin(id, String(userId)));
 }
 
 /** Change a feedback report's status, issue URL and note from the panel (#2720). */

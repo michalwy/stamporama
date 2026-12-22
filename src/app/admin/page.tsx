@@ -9,7 +9,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import SignOutButton from "../collections/sign-out-button";
 import { listFeedbackReports } from "@/lib/feedback";
 import { feedbackEnabled } from "@/lib/feedback-setting";
-import { AdminPanel } from "./admin-panel";
+import type { Closing } from "@/lib/shell/closing-rules";
+import { AdminPanel, type PanelClosing } from "./admin-panel";
 import { FeedbackSection } from "./feedback-section";
 import { JobTimingSection } from "./job-timing-section";
 import { getJobTimingSummary } from "@/lib/admin-job-timing";
@@ -18,6 +19,11 @@ export const metadata = { title: "Admin" };
 
 /** How many reports the panel shows, newest first. */
 const FEEDBACK_SHOWN = 200;
+
+/** The same, as it travels to the browser. */
+function panelClosing(closing: Closing | null): PanelClosing | null {
+  return closing && { ...closing, deletedFrom: closing.deletedFrom.toISOString() };
+}
 
 // The administrator's panel (#2719): instance-level, outside any collection. Anyone who is not an
 // administrator gets a 404 rather than a refusal — the panel's existence is nobody else's business.
@@ -79,9 +85,11 @@ export default async function AdminPage() {
           accounts={overview.accounts.map((account) => ({
             ...account,
             createdAt: account.createdAt.toISOString(),
+            closing: panelClosing(account.closing),
             collections: account.collections.map((collection) => ({
               ...collection,
               createdAt: collection.createdAt.toISOString(),
+              closing: panelClosing(collection.closing),
             })),
           }))}
         >

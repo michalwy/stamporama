@@ -5,12 +5,14 @@ import { baseBtn } from "@/app/button-style";
 import { formControl } from "@/app/control-style";
 import { DialogActions, DialogBody, DialogShell } from "@/app/dialog-shell";
 import { useToast } from "@/app/toast-provider";
-import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
+import { RowActionsMenu, type RowAction } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { deletionConfirmed, formatStorageBytes, type StorageFigure } from "@/lib/admin-rules";
 import {
   deleteAccountAsAdminAction,
   deleteCollectionAsAdminAction,
+  restoreAccountAsAdminAction,
+  restoreCollectionAsAdminAction,
   setRegistrationOpenAction,
   type AdminActionResult,
 } from "@/app/actions/admin";
@@ -20,11 +22,19 @@ import {
 // arrive later than the rest (#2731): the server streams them as a promise, and until it settles
 // their cells say *measuring…*.
 
+/** What is to become of a closed collection or a deleted account (#3485). */
+export interface PanelClosing {
+  state: "archived" | "deleted" | "deleting";
+  deletedFrom: string;
+  restorable: boolean;
+}
+
 export interface PanelCollection {
   id: string;
   slug: string;
   name: string;
   createdAt: string;
+  closing: PanelClosing | null;
 }
 
 export interface PanelAccount {
@@ -33,6 +43,7 @@ export interface PanelAccount {
   email: string;
   isAdmin: boolean;
   createdAt: string;
+  closing: PanelClosing | null;
   collections: PanelCollection[];
 }
 
@@ -111,6 +122,22 @@ function Badge({ children }: { children: ReactNode }) {
   );
 }
 
+/** What a closed row says of itself, under its name. */
+function ClosingNote({ closing }: { closing: PanelClosing }) {
+  const from = <strong>{day(closing.deletedFrom)}</strong>;
+  return (
+    <div style={{ marginTop: "0.125rem", fontSize: "0.75rem", fontWeight: 400, color: "var(--color-text-secondary)" }}>
+      {closing.state === "deleting" ? (
+        <>Being deleted for good since {from}</>
+      ) : (
+        <>
+          {closing.state === "archived" ? "Archived" : "Deleted"}, will be deleted for good on {from}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function AdminPanel({
   currentUserId,
   registration,
@@ -165,6 +192,19 @@ export function AdminPanel({
     startTransition(async () => {
       report(await setRegistrationOpenAction(open), open ? "Registration opened" : "Registration closed");
     });
+  }
+
+  function restore(kind: "account" | "collection", id: string) {
+    startTransition(async () => {
+      if (kind === "account") report(await restoreAccountAsAdminAction(id), "Account restored");
+      else report(await restoreCollectionAsAdminAction(id), "Collection restored");
+    });
+  }
+
+  /** *Restore*, for a row that may still be restored. */
+  function restoreActions(kind: "account" | "collection", id: string, closing: PanelClosing | null): RowAction[] {
+    if (!closing?.restorable) return [];
+    return [{ key: "restore", label: "Restore", icon: "restore", disabled: isPending, onSelect: () => restore(kind, id) }];
   }
 
   const collectionCount = accounts.reduce((sum, account) => sum + account.collections.length, 0);
@@ -225,6 +265,7 @@ export function AdminPanel({
                   {account.name}
                   {account.isAdmin && <Badge>Administrator</Badge>}
                   {account.id === currentUserId && <Badge>You</Badge>}
+                  {account.closing && <ClosingNote closing={account.closing} />}
                 </td>
                 <td style={td}>{account.email}</td>
                 <td style={td}>{day(account.createdAt)}</td>
@@ -234,6 +275,7 @@ export function AdminPanel({
                   <RowActionsMenu
                     ariaLabel={`Actions for ${account.name}`}
                     actions={[
+                      ...restoreActions("account", account.id, account.closing),
                       {
                         key: "delete",
                         label: "Delete account…",
@@ -263,7 +305,13 @@ export function AdminPanel({
               )}
               {account.collections.map((collection) => (
                 <tr key={collection.id}>
-                  <td style={{ ...td, paddingLeft: "2rem" }}>{collection.name}</td>
+                  <td style={{ ...td, paddingLeft: "2rem" }}>
+                    {collection.name}
+                    {collection.closing && <ClosingNote closing={collection.closing} />}
+                    {!collection.closing && account.closing && (
+                      <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>Closed with its account</div>
+                    )}
+                  </td>
                   <td style={{ ...td, color: "var(--color-text-muted)" }}>/c/{collection.slug}</td>
                   <td style={td}>{day(collection.createdAt)}</td>
                   <td style={{ ...td, ...numeric }}>{files(measured?.collections[collection.id])}</td>
@@ -272,6 +320,8 @@ export function AdminPanel({
                     <RowActionsMenu
                       ariaLabel={`Actions for ${collection.name}`}
                       actions={[
+                        // Under a deleted account it would stay closed: the account is what to restore.
+                        ...(account.closing ? [] : restoreActions("collection", collection.id, collection.closing)),
                         {
                           key: "delete",
                           label: "Delete collection…",

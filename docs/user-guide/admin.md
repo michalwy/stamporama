@@ -46,6 +46,25 @@ collection's name (or the account's email) to confirm.
 
 **Neither can be undone.** An administrator cannot delete their own account from the panel.
 
+## Closed collections and deleted accounts
+
+A collection can also be **archived**, and an account **deleted with a way back**. Nothing in the app does
+that yet; it is there for whoever runs the instance and for what comes next. From that moment it is
+closed: nobody opens the collection, it is on no list, its shared links answer as if they had never been,
+the browser extension and connected apps do not reach it, and nothing works on it in the background. A
+deleted account cannot sign in, and all its collections are closed with it. What is listed on a marketplace
+stays listed there.
+
+The panel shows such a row with the day on which it **will be deleted for good: 30 days after it was
+closed**. Until then an administrator can open the `⋮` menu and choose **Restore**. A collection comes back as
+it was. An account comes back with its collections; its person signs in again and connects their apps
+again.
+
+After 30 days the instance deletes it by itself, with everything in it and its stored files, and writes to
+its log what it has deleted. A row that says *Being deleted for good* can no longer be restored.
+
+**Delete collection…** and **Delete account…** above do not wait: they delete at once, closed or not.
+
 ## Registration of new accounts
 
 The switch at the top opens or closes registration, at once and without a restart. Until an

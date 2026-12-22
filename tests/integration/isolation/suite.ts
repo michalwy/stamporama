@@ -18,19 +18,22 @@ export function isolationSuite(name: string, lists: Readonly<Record<string, () =
     after(() => isolation.close());
 
     for (const [list, calls] of Object.entries(lists)) {
-      it(`${list}: no account reaches another's collection`, async () => {
+      it(`${list}: no account reaches another's collection, or its own once that is closed`, async () => {
         const reached: string[] = [];
         const entry: string[] = [];
+        const closed: string[] = [];
         for (const call of await calls()) {
           if (ONLY && !ONLY.test(call.name)) continue;
           const verdict = await isolation.check(call);
           reached.push(...verdict.reached);
           entry.push(...verdict.entry);
+          closed.push(...verdict.closed);
         }
         assert.deepEqual(entry, [], "with the caller's own ids an entry did something else than its list says");
         // A CI log can be read by anybody, so there it says only that there is something to look at.
         if (process.env.CI) assert.equal(reached.length, 0, "something was reached: run this file locally to read what");
         assert.deepEqual(reached, []);
+        assert.deepEqual(closed, [], "the caller's own collection was closed (#3485), and this reached it all the same");
       });
     }
   });

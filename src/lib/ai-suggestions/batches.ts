@@ -1,7 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import type { DbTransaction } from "../db";
-import { collectionDb, instanceTaskDb } from "../db-handles";
+import { CLOSED_TOO, collectionDb, instanceTaskDb } from "../db-handles";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, tokenUsageOf } from "./access";
 import {
   LOOKING_TEXT,
@@ -231,10 +231,11 @@ async function lookForBatch(client: Anthropic, row: AiBatchRow & { createdAt: Da
     if (Date.parse(batch.created_at) < from) break;
     if (requestTotal(batch.request_counts) === row.requestCount) sameSize.push(batch);
   }
-  // Of every collection: one key may be given to more than one, and the provider lists by the key.
+  // Of every collection, the closed ones too: one key may be given to more than one, and the provider lists
+  // by the key.
   const known = new Set(
     (
-      await instanceTaskDb("background_work").aiBatch.findMany({
+      await instanceTaskDb("background_work", CLOSED_TOO).aiBatch.findMany({
         where: { providerBatchId: { in: sameSize.map((b) => b.id) } },
         select: { providerBatchId: true },
       })

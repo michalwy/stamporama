@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { DbTransaction } from "../db";
-import { collectionDb, personDb } from "../db-handles";
+import { CLOSED_TOO, collectionDb, personDb } from "../db-handles";
 import { nameToSlugBase } from "../slug";
 import { createFirstScanningProfile } from "../scanning-profiles";
 import { seedDemoData } from "../demo";
@@ -35,7 +35,8 @@ export async function generateUniqueSlug(
 ): Promise<string> {
   const base = nameToSlugBase(name) || "collection";
 
-  const existing = await personDb(ownerId).collection.findMany({
+  // The closed ones too: they keep their addresses (#3485).
+  const existing = await personDb(ownerId, CLOSED_TOO).collection.findMany({
     where: { ownerId, slug: { startsWith: base } },
     select: { slug: true },
   });

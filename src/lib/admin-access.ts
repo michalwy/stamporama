@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "./db";
 import { isAdminEmail, parseAdminEmails } from "./admin-rules";
+import { NOT_DELETED } from "./auth-deleted";
 
 // Who is an administrator of the instance (#2719). Its own small module so that `auth.ts` and
 // `route-auth.ts` can ask without importing the panel and the storage layer behind it (`admin.ts`).
@@ -21,12 +22,13 @@ export class AdminError extends Error {
  * owner's decision of 2026-11-27 — administrators are named in the instance's configuration, the
  * first account is nobody special). Read on every call, so a changed list takes effect with the
  * container's next start and nothing is cached. An unknown id is not an administrator, and neither
- * is anyone while the variable is unset. `user.isAdmin` (#2719) is no longer read or written.
+ * is anyone while the variable is unset, nor a deleted account (#3485). `user.isAdmin` (#2719) is no
+ * longer read or written.
  */
 export async function isAdmin(userId: string): Promise<boolean> {
   const admins = process.env.ADMIN_EMAILS;
   if (parseAdminEmails(admins).size === 0) return false;
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId, ...NOT_DELETED }, select: { email: true } });
   return isAdminEmail(user?.email, admins);
 }
 

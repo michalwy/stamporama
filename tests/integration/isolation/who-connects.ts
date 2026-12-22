@@ -3,7 +3,7 @@
 import { after, it } from "node:test";
 import assert from "node:assert/strict";
 import { prisma as app } from "../../../src/lib/db";
-import { collectionDb, personDb } from "../../../src/lib/db-handles";
+import { CLOSED_TOO, collectionDb, personDb } from "../../../src/lib/db-handles";
 import { prisma, type DbTransaction } from "../owner-db";
 import { worldOf } from "./world";
 
@@ -35,7 +35,7 @@ it("connects the app as the restricted role, and the test as the owner", async (
   const scoped = collectionDb(own.id("collection"));
 
   assert.equal(await whoAmI(scoped), role);
-  assert.equal(await whoAmI(personDb(own.userId)), role);
+  assert.equal(await whoAmI(personDb(own.userId, CLOSED_TOO)), role);
   await scoped.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SAVEPOINT made_up");
     await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT made_up");

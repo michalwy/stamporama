@@ -1,7 +1,7 @@
 import "server-only";
 import { VisitorError } from "./visitor-error";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { collectionDb, credentialDb } from "./db-handles";
+import { collectionDb, credentialDb, unlessClosed } from "./db-handles";
 import { buyerMaterialLanguage, isLanguageCode, languageLabel, normalizeLanguage } from "./languages";
 import { getCollectionLanguageChoices, setContactLanguage } from "./contacts";
 import { offerTitlesInLanguage } from "./offers/listing-texts";
@@ -588,10 +588,9 @@ export async function verifyProposalShareToken(
   });
   if (!row || !hashesEqual(row.tokenHash, hash)) return null;
   const { collectionId, proposalId } = row;
-  const collection = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
+  const collection = await unlessClosed(() =>
+    collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } })
+  );
   if (!collection) return null;
 
   let language = row.language;

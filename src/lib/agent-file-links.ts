@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { DbTransaction } from "./db";
-import { collectionDb, credentialDb } from "./db-handles";
+import { collectionDb, credentialDb, isOpen } from "./db-handles";
 import {
   AGENT_FILE_LINK_KEY_BYTES,
   agentFileLinkExpiry,
@@ -101,12 +101,13 @@ function served(link: LinkRow): ClaimedAgentFileLink {
   return { ok: true, collectionId: link.collectionId, purpose: link.purpose, spec };
 }
 
-/** The collection a link belongs to, found by its key alone; null for a key nobody was given. */
+/** The collection a link belongs to, found by its key alone; null for a key nobody was given, and while the
+ *  collection is closed (#3485), which leaves the link as it was. */
 export async function agentFileLinkCollection(rawKey: string): Promise<string | null> {
   if (!isAgentFileLinkKey(rawKey)) return null;
   const keyHash = hashKey(rawKey);
   const link = await credentialDb(keyHash).agentFileLink.findUnique({ where: { keyHash }, select: { collectionId: true } });
-  return link?.collectionId ?? null;
+  return link && (await isOpen(link.collectionId)) ? link.collectionId : null;
 }
 
 /**
@@ -152,7 +153,7 @@ export async function peekAgentFileLink(rawKey: string, now: Date = new Date()):
   if (!isAgentFileLinkKey(rawKey)) return { ok: false, reason: "unknown" };
   const keyHash = hashKey(rawKey);
   const link = await credentialDb(keyHash).agentFileLink.findUnique({ where: { keyHash }, select: LINK_SELECT });
-  if (!link) return { ok: false, reason: "unknown" };
+  if (!link || !(await isOpen(link.collectionId))) return { ok: false, reason: "unknown" };
   if (link.usedAt !== null || link.expiresAt.getTime() <= now.getTime()) {
     return { ok: false, reason: agentFileLinkRefusal(link) };
   }

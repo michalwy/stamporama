@@ -66,6 +66,7 @@ type InstallationModel =
   | "account"
   | "backgroundJobRun"
   | "delcampeCategory"
+  | "deletedCollectionFiles"
   | "eventLoopSample"
   | "instanceSettings"
   | "lease"

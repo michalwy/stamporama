@@ -53,6 +53,8 @@ import { purgeFinishedScanSheets } from "@/lib/scan-sheets";
 import { reduceDepartedCopyPhotos } from "@/lib/departed-copy-photos";
 import { describeDepartedCopyPhotoTtl } from "@/lib/departed-copy-photo-rules";
 import { instanceDepartedCopyPhotoTtlMs } from "@/lib/departed-copy-photo-retention";
+import { deleteWhatIsDue } from "@/lib/admin-due-deletion";
+import { RESTORABLE_DAYS } from "@/lib/shell/closing-rules";
 import { sweepShareLinkVisits } from "@/lib/share-link-visits";
 import { purgeClosedFeedbackPictures } from "@/lib/feedback";
 import { CLOSED_FEEDBACK_PICTURE_DAYS } from "@/lib/feedback-attachment-rules";
@@ -294,6 +296,22 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
             `freeing ${formatBytes(purged.bytes)}`
         );
       }
+    },
+  }),
+
+  // What was closed long enough ago is deleted for good (#3485): collections archived and accounts deleted
+  // thirty days ago, collections whose deletion was asked for, and the files that an earlier run could not
+  // delete. Each is said in the log by its identifier.
+  periodicJob({
+    id: "due-deletion",
+    tag: "deletion",
+    firstRunAfterMs: 117_000,
+    everyMs: HOURLY_MS,
+    failure: "deleting what is due failed",
+    announce: () => `archived collections and deleted accounts are deleted for good after ${RESTORABLE_DAYS} days`,
+    async run() {
+      const { left } = await deleteWhatIsDue();
+      if (left.length > 0) return { failed: `Could not be deleted yet: ${left.join(", ")}.` };
     },
   }),
 

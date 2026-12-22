@@ -242,6 +242,31 @@ describe("a queue that several processes take jobs from (#3534)", () => {
     assert.equal(await statusOf(inHand), "reading");
   });
 
+  it("leaves the jobs of a closed collection, in hand or waiting, until it is restored (#3485)", async () => {
+    const { collectionIds, start } = await setUp([0, 1], { slots: { any: 1 }, lane: { any: 1 } }, SOON_OVER);
+    const mark = (archivedAt: Date | null) => prisma.collection.update({ where: { id: collectionIds[0] }, data: { archivedAt } });
+    const [inHand, waiting] = await waitingJobs(collectionIds[0], 2);
+    const worker = start();
+    await until("a job is in hand", () => worker.begun().length === 1);
+    await mark(new Date());
+    worker.tell({ end: inHand });
+    const [ofB] = await waitingJobs(collectionIds[1], 1);
+    await until("the next is the other collection's", () => worker.begun().length === 2);
+    worker.tell({ end: ofB });
+    await until("the one that was in hand waits again", async () => (await statusOf(inHand)) === "waiting");
+    await wait(400);
+    assert.deepEqual(worker.begun(), [inHand, ofB]);
+    assert.deepEqual([await statusOf(ofB), await statusOf(waiting)], ["done", "waiting"]);
+
+    await mark(null);
+    await until("they go on, in their order", () => worker.begun().length === 3);
+    worker.tell({ end: inHand });
+    await until("and the next", () => worker.begun().length === 4);
+    worker.tell({ end: waiting });
+    assert.deepEqual(worker.begun(), [inHand, ofB, inHand, waiting]);
+    await until("both are done", async () => (await statusOf(inHand)) === "done" && (await statusOf(waiting)) === "done");
+  });
+
   it("passes over a job whose row somebody else has locked", async () => {
     const { collectionIds, start } = await setUp([0, 1], { slots: { any: 1 } });
     const [locked] = await waitingJobs(collectionIds[0], 1);

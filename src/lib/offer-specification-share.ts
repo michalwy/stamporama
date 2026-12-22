@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { collectionDb, credentialDb } from "./db-handles";
+import { collectionDb, credentialDb, unlessClosed } from "./db-handles";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import { soldItemIds } from "./sales/sale-core";
@@ -243,7 +243,7 @@ export async function verifyOfferSpecificationShareToken(
   if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return null;
   const { collectionId, offerId } = row;
 
-  const ownerId = await collectionDb(collectionId).$transaction(async (tx) => {
+  const ownerId = await unlessClosed(() => collectionDb(collectionId).$transaction(async (tx) => {
     const collection = await tx.collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
     if (collection && (options.touch ?? true)) {
       await tx.offerSpecificationShareToken.updateMany({
@@ -252,7 +252,7 @@ export async function verifyOfferSpecificationShareToken(
       });
     }
     return collection?.ownerId ?? null;
-  });
+  }));
   if (ownerId === null) return null;
   return {
     offerId,

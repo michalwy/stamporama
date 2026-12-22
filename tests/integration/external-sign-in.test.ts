@@ -206,6 +206,36 @@ describe("a person with a collection", () => {
   });
 });
 
+describe("a person whose account was deleted (#3485)", () => {
+  it("is refused and gets no other account, whatever they bring, and is let in once it is restored", async () => {
+    const liv = person("liv");
+    const id = await known(liv, 2);
+    const signedIn = await signIn(liv);
+    assert.equal(await signedIn.browser.userId(), id);
+
+    await app.prisma.user.update({ where: { id }, data: { deletedAt: new Date() } });
+    assert.equal(await signedIn.browser.userId(), null, "the session that was open");
+    const before = await rows();
+    const { browser, place } = await signIn(liv, "/c/stamps-1/inventory");
+    assert.match(place.path, /^\/sign-in\/refused\?/);
+    assert.match(place.words, /account was deleted/i);
+    assert.equal(await browser.userId(), null);
+    // Nor does somebody else get in with its address, or with a grant to start anew.
+    const other = await signIn(person("liv-again", { email: liv.email }));
+    assert.match(other.place.words, /No collection here/);
+    const arrival = { issuer: provider.issuer, subject: liv.sub, email: liv.email!, emailVerified: true };
+    const { admission } = await app.checkAdmission(arrival, async () => "good" as const);
+    assert.deepEqual(admission, { admitted: false, reason: "account-deleted" });
+    assert.deepEqual(await rows(), before, "a refusal writes nothing");
+
+    await app.prisma.user.update({ where: { id }, data: { deletedAt: null } });
+    const again = await signIn(liv, "/c/stamps-1/inventory");
+    assert.equal(again.place.path, "/c/stamps-1/inventory");
+    assert.equal(await again.browser.userId(), id);
+    assert.equal(await signedIn.browser.userId(), id, "and the session, which no statement had ended");
+  });
+});
+
 describe("a person without a ground to be let in", () => {
   /** Refused with `reason`, with nothing written and no session. */
   async function refused(who: Person, title: RegExp) {
@@ -228,6 +258,16 @@ describe("a person without a ground to be let in", () => {
     const hal = person("hal");
     await known(hal, 0);
     await refused(hal, /No collection here/);
+  });
+
+  it("is refused while their only collection is closed, and let in once it is restored (#3485)", async () => {
+    const kay = person("kay");
+    const ownerId = await known(kay);
+    await app.prisma.collection.updateMany({ where: { ownerId }, data: { archivedAt: new Date() } });
+    await refused(kay, /No collection here/);
+    await app.prisma.collection.updateMany({ where: { ownerId }, data: { archivedAt: null } });
+    const { browser } = await signIn(kay);
+    assert.equal(await browser.userId(), ownerId);
   });
 
   it("is refused with an address that is not verified, whatever they own", async () => {

@@ -166,6 +166,24 @@ the app as both.
   `sale_row_collection`, #3469; `trade_row_collection`, #3470), empty until the release after the one that
   brings it has made it `NOT NULL`.
 
+**What is closed is not acted for** (#3485, [ADR-0098](../decisions/0098-closing-restoring-and-deleting-collections-and-accounts.md)):
+an archived collection, one that is to be deleted, and a deleted account with its collections.
+
+- **There is nothing to add to a new read or write.** `collectionDb` and `personDb` end with a `ClosedError`,
+  which says what is said of a collection that is not there; lists read through `personDb` and
+  `instanceTaskDb("background_work")` leave closed ones out. The isolation suite asks every entry with the
+  caller's own collection closed, too.
+- **Where a request comes in with something other than a slug**, a token or a link, wrap the first read in
+  `unlessClosed(…)` and answer its `null` as you answer an unknown one. A job lets the error through:
+  `sharedQueue` puts the job back, to wait for a restore.
+- **`CLOSED_TOO` is for deleting, restoring and bookkeeping**, never for showing a collection or working on
+  it. A file that uses it goes on the list in `tests/unit/closed-too.test.ts`, with the reason.
+- **A statement by hand across collections needs `CLOSED_TOO`** (the type offers `$queryRaw` with nothing
+  less) and leaves the closed ones out by itself: `EXCEPT SELECT "id" FROM "closed_collection"`. That view is
+  the only definition of *closed*; never ask the dates one by one.
+- **Nothing outside asks about the dates on `user` either**: `auth-deleted.ts` has the condition, and gives the
+  sign-in library a client that finds no session of a deleted account.
+
 **The app's own role** (#3474, ADR-0095 decision 7) is made and checked by `pnpm migrate`
 (`scripts/migrate/app-role.ts`), after the migrations; which role it is, and how to connect as it, is worked
 out in `src/lib/platform/app-role.ts` and nowhere else.

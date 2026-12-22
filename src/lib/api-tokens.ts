@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, credentialDb } from "./db-handles";
+import { collectionDb, credentialDb, unlessClosed } from "./db-handles";
 import {
   assistantTokenKindOrLegacy,
   assistantTokenScopeOrWidest,
@@ -147,8 +147,9 @@ function hashesEqual(a: string, b: string): boolean {
 /**
  * Verify a raw bearer token and resolve who/what it authorizes: the collection it belongs to, that
  * collection's owner (tokens act as the owner), and **how far the token reaches** (#707). Returns
- * `null` for any malformed, unknown, or revoked token. Bumps `lastUsedAt` on success. The lookup is
- * by hash; the constant-time compare is a belt-and-braces guard once the row is found.
+ * `null` for any malformed, unknown, or revoked token, and for one of a closed collection (#3485).
+ * Bumps `lastUsedAt` on success. The lookup is by hash; the constant-time compare is a
+ * belt-and-braces guard once the row is found.
  *
  * The scope is returned rather than checked here, because what it has to be checked against is the
  * *operation*, which this module knows nothing about. `route-auth.ts` is where the two meet.
@@ -164,14 +165,17 @@ export async function verifyAssistantToken(
     select: { id: true, tokenHash: true, scope: true, kind: true, collectionId: true },
   });
   if (!row || !hashesEqual(row.tokenHash, hash)) return null;
-  const { collection } = await collectionDb(row.collectionId).assistantToken.update({
-    where: { id: row.id },
-    data: { lastUsedAt: new Date() },
-    select: { collection: { select: { ownerId: true } } },
-  });
+  const used = await unlessClosed(() =>
+    collectionDb(row.collectionId).assistantToken.update({
+      where: { id: row.id },
+      data: { lastUsedAt: new Date() },
+      select: { collection: { select: { ownerId: true } } },
+    })
+  );
+  if (!used) return null;
   return {
     collectionId: row.collectionId,
-    ownerId: collection.ownerId,
+    ownerId: used.collection.ownerId,
     scope: assistantTokenScopeOrWidest(row.scope),
     kind: assistantTokenKindOrLegacy(row.kind),
   };

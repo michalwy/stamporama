@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { collectionDb, credentialDb } from "./db-handles";
+import { collectionDb, credentialDb, unlessClosed } from "./db-handles";
 import { normalizeLanguage } from "./languages";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
@@ -367,10 +367,11 @@ export async function verifyFacebookPostPreviewToken(
   });
   if (!row || !hashesEqual(row.tokenHash, hash)) return null;
   const { collectionId } = row;
-  const { ownerId } = await collectionDb(collectionId).collection.findUniqueOrThrow({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
+  const collection = await unlessClosed(() =>
+    collectionDb(collectionId).collection.findUniqueOrThrow({ where: { id: collectionId }, select: { ownerId: true } })
+  );
+  if (!collection) return null;
+  const { ownerId } = collection;
 
   let language = row.language;
   if (options.touch ?? true) {
