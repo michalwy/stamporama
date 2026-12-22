@@ -301,7 +301,7 @@ export function ComposeSetDialog({
         return;
       }
       const { previewOfferTitleAction } = await import("@/app/actions/offers");
-      const result = await previewOfferTitleAction(offerId, selectedIds, languageOverride);
+      const result = await previewOfferTitleAction(collectionId, offerId, selectedIds, languageOverride);
       if (!cancelled) setPreview(result);
     }, 250);
     return () => {
@@ -345,7 +345,7 @@ export function ComposeSetDialog({
     }
     startTransition(async () => {
       const { addOfferSetAction } = await import("@/app/actions/offers");
-      const result = await addOfferSetAction(offerId, selectedIds, {
+      const result = await addOfferSetAction(collectionId, offerId, selectedIds, {
         perCopy: multi ? perCopy : false,
         ...(languageOverride !== undefined ? { language: languageOverride } : {}),
       });

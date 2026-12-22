@@ -345,7 +345,7 @@ export async function publishOfferToAllegro(
   if (created.accepted) {
     const status = await pollOperation(credentials, allegroOfferId, operationId, signal);
     if (status.outcome === "failed") {
-      await recordPublication(offerId, allegroOfferId, "PENDING");
+      await recordPublication(collectionId, offerId, allegroOfferId, "PENDING");
       return {
         outcome: "refused",
         allegroOfferId,
@@ -355,7 +355,7 @@ export async function publishOfferToAllegro(
     }
     if (status.outcome === "pending") {
       // Recorded so a second press cannot create a duplicate, and reported as what it is.
-      await recordPublication(offerId, allegroOfferId, "PENDING");
+      await recordPublication(collectionId, offerId, allegroOfferId, "PENDING");
       return {
         outcome: "pending",
         allegroOfferId,
@@ -368,6 +368,7 @@ export async function publishOfferToAllegro(
 
   return finishPublication({
     ownerId,
+    collectionId,
     offerId,
     allegroOfferId,
     publication: input.publication,
@@ -405,6 +406,7 @@ async function pollOperation(
 /** The writes a concluded publication makes, in the order that leaves nothing false behind. */
 async function finishPublication(opts: {
   ownerId: string;
+  collectionId: string;
   offerId: string;
   allegroOfferId: string;
   publication: AllegroPublicationStatus;
@@ -417,9 +419,9 @@ async function finishPublication(opts: {
     // — since #494 — the category lesson are all written by the same function a hand-published offer
     // goes through. A draft teaches nothing until it is activated, which is the same rule stated
     // once instead of twice.
-    await publishOffer(opts.ownerId, opts.offerId, url);
+    await publishOffer(opts.ownerId, opts.collectionId, opts.offerId, url);
   }
-  await recordPublication(opts.offerId, opts.allegroOfferId, opts.publication);
+  await recordPublication(opts.collectionId, opts.offerId, opts.allegroOfferId, opts.publication);
 
   return {
     outcome: opts.publication === "ACTIVE" ? "published" : "draft",
@@ -431,11 +433,12 @@ async function finishPublication(opts: {
 
 /** The one place the two publication columns are written. */
 async function recordPublication(
+  collectionId: string,
   offerId: string,
   allegroOfferId: string,
   status: AllegroPublishState
 ): Promise<void> {
-  await writeAllegroOfferColumns(offerId, { allegroOfferId, allegroPublishStatus: status });
+  await writeAllegroOfferColumns(collectionId, offerId, { allegroOfferId, allegroPublishStatus: status });
 }
 
 /**
@@ -475,8 +478,8 @@ export async function activateAllegroDraft(
   );
 
   const url = allegroOfferUrl(allegroOfferId, credentials.sandbox);
-  await publishOffer(ownerId, offerId, url);
-  await recordPublication(offerId, allegroOfferId, "ACTIVE");
+  await publishOffer(ownerId, collectionId, offerId, url);
+  await recordPublication(collectionId, offerId, allegroOfferId, "ACTIVE");
 
   return { outcome: "published", allegroOfferId, url, message: null };
 }

@@ -101,7 +101,7 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
       const item = await createItem(userId, collectionId, { stampId, conditionId, forSale: true });
       const offerId = await createOffer(userId, collectionId, input(), { seedItemIds: [item.id] });
       await prisma.offer.update({ where: { id: offerId }, data: { price: "3.00" } });
-      if (state === "ready") await setOfferState(userId, offerId, "ready");
+      if (state === "ready") await setOfferState(userId, collectionId, offerId, "ready");
       lots.push(offerId);
     }
     const { postId } = await createFacebookPost(userId, collectionId, lots, "Test post");
@@ -208,7 +208,7 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
     const { postId, lots } = await post("ready", "ready");
     await sell([lots[0]]);
     // No lot has photos here, so the archive is refused — and only for want of the unsold lot's.
-    await assert.rejects(() => buildFacebookPostPhotoArchive(userId, postId), /None of this post's lots has images/);
+    await assert.rejects(() => buildFacebookPostPhotoArchive(userId, collectionId, postId), /None of this post's lots has images/);
   });
 
   it("refuses to publish a post whose every lot is sold", async () => {

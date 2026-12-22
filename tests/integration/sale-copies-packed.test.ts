@@ -87,9 +87,9 @@ describe("marking every copy on a sale packed (#973)", () => {
       listingDate: null,
     });
     const setIds: string[] = [];
-    for (let i = 0; i < n; i++) setIds.push(await addOfferSet(userId, offerId, [await copy()]));
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    for (let i = 0; i < n; i++) setIds.push(await addOfferSet(userId, collectionId, offerId, [await copy()]));
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return { offerId, setIds };
   }
 

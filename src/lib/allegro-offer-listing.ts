@@ -204,7 +204,7 @@ export async function setAllegroOfferCategory(
 ): Promise<AllegroOfferListingConfig | null> {
   const offer = await ownedAllegroOfferRef(ownerId, offerId);
   if (!offer) return null;
-  await writeAllegroOfferColumns(offerId, {
+  await writeAllegroOfferColumns(offer.collectionId, offerId, {
     allegroCategoryId: input.categoryId,
     allegroCategoryName: input.categoryName?.trim() || null,
     allegroCategoryPath: input.categoryPath?.trim() || null,
@@ -264,7 +264,7 @@ export async function setAllegroOfferParameter(
       ? [...stored, answer]
       : stored;
 
-  await writeAllegroOfferColumns(offerId, {
+  await writeAllegroOfferColumns(offer.collectionId, offerId, {
     allegroCategoryParameters: sendableParameters(next),
   });
   return getAllegroOfferListingConfig(ownerId, offerId);
@@ -289,7 +289,7 @@ export async function setAllegroOfferProfile(
     });
     if (!owned) throw new Error("That listing profile does not belong to this offer's platform.");
   }
-  await writeAllegroOfferColumns(offerId, { allegroListingProfileId: profileId });
+  await writeAllegroOfferColumns(offer.collectionId, offerId, { allegroListingProfileId: profileId });
   return getAllegroOfferListingConfig(ownerId, offerId);
 }
 
@@ -378,7 +378,7 @@ async function matchAndStore(
       : []
   );
 
-  await writeAllegroOfferColumns(offerId, {
+  await writeAllegroOfferColumns(collectionId, offerId, {
     allegroCategoryId: suggestion.categoryId,
     allegroCategoryName: suggestion.categoryName,
     allegroCategoryPath: suggestion.categoryPath,

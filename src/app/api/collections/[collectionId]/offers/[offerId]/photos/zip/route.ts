@@ -18,10 +18,10 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { offerId } = await params;
+  const { collectionId, offerId } = await params;
   let archive;
   try {
-    archive = await buildOfferPhotoArchive(session.user.id, offerId);
+    archive = await buildOfferPhotoArchive(session.user.id, collectionId, offerId);
   } catch (err) {
     if (err instanceof OfferPhotoGenerationError) {
       return NextResponse.json({ error: err.message }, { status: 404 });

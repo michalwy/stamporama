@@ -177,6 +177,7 @@ export function GroupLotRow({
   drag,
   index,
   rowRef,
+  collectionId,
   collectionSlug,
   lot,
   photos,
@@ -194,6 +195,7 @@ export function GroupLotRow({
   drag: DragList | null;
   index: number;
   rowRef?: (el: HTMLLIElement | null) => void;
+  collectionId: string;
   collectionSlug: string;
   lot: { offerId: string; offerNo: number; title: string; state: OfferState };
   photos: React.ReactNode;
@@ -266,10 +268,17 @@ export function GroupLotRow({
             <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", margin: "0.375rem 0 0" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: "0.375rem", minWidth: 0 }}>
                 <OfferLink href={offerHref} offerNo={lot.offerNo} />
-                <PrepareTitleField offer={prepare} onChanged={pricing.onTitleChanged} inputWidth="24rem" href={offerHref} />
+                <PrepareTitleField
+                  collectionId={collectionId}
+                  offer={prepare}
+                  onChanged={pricing.onTitleChanged}
+                  inputWidth="24rem"
+                  href={offerHref}
+                />
               </div>
               <div style={{ display: "flex", justifyContent: "flex-start" }}>
                 <PreparePriceField
+                  collectionId={collectionId}
                   ref={(el) => pricing.setPriceInput(el)}
                   offer={prepare}
                   onStep={pricing.onPriceStep}

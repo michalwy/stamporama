@@ -90,12 +90,12 @@ describe("Module platforms (#1955)", () => {
 
   it("answers the platform once it is switched on, and null again once it is off", async () => {
     const colnect = await getModulePlatformSettings(userId, collectionId, "colnect");
-    await setPlatformEnabled(userId, colnect.id, true);
+    await setPlatformEnabled(userId, collectionId, colnect.id, true);
     assert.deepEqual(await getColnectPlatform(userId, collectionId), {
       id: colnect.id,
       name: "Colnect",
     });
-    await setPlatformEnabled(userId, colnect.id, false);
+    await setPlatformEnabled(userId, collectionId, colnect.id, false);
     assert.equal(await getColnectPlatform(userId, collectionId), null);
   });
 
@@ -119,12 +119,12 @@ describe("Module platforms (#1955)", () => {
       maxTitleLength: 75,
     };
 
-    const delcampe = await updatePlatform(userId, (await platformOf(DELCAMPE_PLATFORM_MODULE)).id, sent);
+    const delcampe = await updatePlatform(userId, collectionId, (await platformOf(DELCAMPE_PLATFORM_MODULE)).id, sent);
     assert.equal(delcampe.privateNoteTemplate, null);
     assert.equal(delcampe.maxPrivateNoteLength, null);
     assert.equal(delcampe.refreshQuickBuysAfterDays, 7);
 
-    const allegro = await updatePlatform(userId, (await platformOf(ALLEGRO_PLATFORM_MODULE)).id, sent);
+    const allegro = await updatePlatform(userId, collectionId, (await platformOf(ALLEGRO_PLATFORM_MODULE)).id, sent);
     assert.equal(allegro.privateNoteTemplate, null);
     assert.equal(allegro.maxPrivateNoteLength, null);
     assert.equal(allegro.refreshQuickBuysAfterDays, null);
@@ -137,10 +137,10 @@ describe("Module platforms (#1955)", () => {
       where: { collectionId, platformModule: "facebook" },
       select: { id: true },
     });
-    const saved = await updatePlatform(userId, facebook.id, { name: "ignored", buyerLinkExpiryHours: 48 });
+    const saved = await updatePlatform(userId, collectionId, facebook.id, { name: "ignored", buyerLinkExpiryHours: 48 });
     assert.equal(saved.buyerLinkExpiryHours, 48);
-    await assert.rejects(() => updatePlatform(userId, facebook.id, { name: "ignored", buyerLinkExpiryHours: 0 }));
-    const cleared = await updatePlatform(userId, facebook.id, { name: "ignored", buyerLinkExpiryHours: null });
+    await assert.rejects(() => updatePlatform(userId, collectionId, facebook.id, { name: "ignored", buyerLinkExpiryHours: 0 }));
+    const cleared = await updatePlatform(userId, collectionId, facebook.id, { name: "ignored", buyerLinkExpiryHours: null });
     assert.equal(cleared.buyerLinkExpiryHours, null);
     await assert.rejects(() =>
       prisma.platform.update({ where: { id: facebook.id }, data: { buyerLinkExpiryHours: -1 } })
@@ -161,7 +161,7 @@ describe("Module platforms (#1955)", () => {
       privateNoteTemplate: "{#copy}{ref}{/copy}",
     };
 
-    const colnect = await updatePlatform(userId, (await platformOf(COLNECT_PLATFORM_MODULE)).id, sent);
+    const colnect = await updatePlatform(userId, collectionId, (await platformOf(COLNECT_PLATFORM_MODULE)).id, sent);
     assert.equal(colnect.defaultListingType, null);
     assert.equal(colnect.defaultStartingPrice, null);
     assert.equal(colnect.descriptionFormat, "plain");
@@ -170,7 +170,7 @@ describe("Module platforms (#1955)", () => {
     assert.equal(colnect.maxDescriptionLength, 100);
     assert.equal(colnect.privateNoteTemplate, "{#copy}{ref}{/copy}");
 
-    const allegro = await updatePlatform(userId, (await platformOf(ALLEGRO_PLATFORM_MODULE)).id, sent);
+    const allegro = await updatePlatform(userId, collectionId, (await platformOf(ALLEGRO_PLATFORM_MODULE)).id, sent);
     assert.equal(allegro.defaultListingType, "auction");
     assert.equal(allegro.defaultStartingPrice, "5.00");
     assert.equal(allegro.descriptionFormat, "html");

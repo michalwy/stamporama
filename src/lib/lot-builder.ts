@@ -1,6 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { areaSubtreeIds } from "./areas";
 import { compareCatalogSortKeys } from "./catalog-sort-key";
 import { titleSampleCopiesByIds, type TitleSampleCopy } from "./title-samples";
@@ -59,7 +59,7 @@ import { formatItemNo } from "./item-number";
 // opinion about which copies belong in a lot.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -182,7 +182,7 @@ async function readLotPool(
   includeSpecialised: boolean
 ): Promise<LotPool> {
   const where = await buildItemFilterWhere(collectionId, await poolFilters(collectionId, criteria));
-  const rows = await prisma.item.findMany({ where, select: POOL_ROW_SELECT });
+  const rows = await collectionDb(collectionId).item.findMany({ where, select: POOL_ROW_SELECT });
   if (rows.length === 0) return { candidates: [], checklists: [] };
 
   // The chain answers both questions the rules ask of a copy — which checklist slot it covers, and
@@ -242,7 +242,7 @@ export async function loadPoolChecklists(
   for (const candidate of candidates) for (const id of candidate.variantChain) chainIds.add(id);
   if (chainIds.size === 0) return [];
 
-  const touched = await prisma.checklistStamp.findMany({
+  const touched = await collectionDb(collectionId).checklistStamp.findMany({
     where: {
       stampId: { in: [...chainIds] },
       checklist: { collectionId, ...shownChecklistWhere(includeSpecialised) },
@@ -253,7 +253,7 @@ export async function loadPoolChecklists(
   });
   if (touched.length === 0) return [];
 
-  const members = await prisma.checklistStamp.findMany({
+  const members = await collectionDb(collectionId).checklistStamp.findMany({
     where: { checklistId: { in: touched.map((t) => t.checklistId) }, ...COUNTING_CHECKLIST_MEMBER },
     select: { checklistId: true, stampId: true },
     orderBy: [{ checklistId: "asc" }, { sortOrder: "asc" }],
@@ -279,7 +279,7 @@ export async function orderedPoolChecklists(
 ): Promise<LotChecklist[]> {
   const checklists = await loadPoolChecklists(collectionId, copies, includeSpecialised);
   if (checklists.length === 0) return [];
-  const rows = await prisma.checklist.findMany({
+  const rows = await collectionDb(collectionId).checklist.findMany({
     where: { id: { in: checklists.map((c) => c.checklistId) }, collectionId },
     select: { id: true, sortOrder: true, issueId: true, issue: { select: { primaryCatalogSortKey: true } } },
   });
@@ -515,7 +515,7 @@ export async function buildLotProposal(
  * and for a proposal read before a platform is chosen. */
 async function listingLanguage(collectionId: string, platformId: string): Promise<string | null> {
   if (!platformId) return null;
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { titleLanguage: true },
   });
@@ -546,7 +546,7 @@ async function loadPickedCopies(
   if (itemIds.length === 0) return [];
   const [{ items }, stamps] = await Promise.all([
     listItemsPaginated(ownerId, collectionId, { ids: [...itemIds], pageSize: itemIds.length }),
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { items: { some: { id: { in: [...itemIds] } } } },
       select: { id: true, primaryCatalogSortKey: true },
     }),
@@ -571,7 +571,7 @@ async function nameMissingPinned(
   itemIds: readonly string[]
 ): Promise<MissingPinnedCopy[]> {
   if (itemIds.length === 0) return [];
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { id: { in: [...itemIds] }, collectionId },
     select: { id: true, itemNo: true, stamp: { select: { name: true } } },
   });
@@ -605,12 +605,12 @@ async function nameChecklists(
     .map((r) => r.stampId)
     .filter((id): id is string => id !== null);
   const [checklists, stamps] = await Promise.all([
-    prisma.checklist.findMany({
+    collectionDb(collectionId).checklist.findMany({
       where: { id: { in: ids }, collectionId },
       select: { id: true, name: true },
     }),
     blamedStampIds.length > 0
-      ? prisma.stamp.findMany({
+      ? collectionDb(collectionId).stamp.findMany({
           where: { id: { in: blamedStampIds }, collectionId },
           select: { id: true, name: true },
         })
@@ -733,8 +733,8 @@ export async function commitLotProposal(
   const nameTemplate = input.name?.trim() || null;
   const descriptionTemplate = input.description?.trim() || null;
   if (nameTemplate !== null || descriptionTemplate !== null) {
-    await prisma.offer.update({
-      where: { id: offerId },
+    await collectionDb(collectionId).offer.update({
+      where: { id: offerId, collectionId },
       data: {
         ...(nameTemplate !== null ? { nameTemplate } : {}),
         ...(descriptionTemplate !== null ? { descriptionTemplate } : {}),
@@ -742,11 +742,11 @@ export async function commitLotProposal(
     });
     // The offer was created before it had a template of its own, so its texts were rendered from the
     // platform's (or from nothing). One sync now writes them from the lot's.
-    await syncGeneratedTexts(ownerId, offerId);
+    await syncGeneratedTexts(ownerId, collectionId, offerId);
   }
 
-  const { offerNo } = await prisma.offer.findUniqueOrThrow({
-    where: { id: offerId },
+  const { offerNo } = await collectionDb(collectionId).offer.findUniqueOrThrow({
+    where: { id: offerId, collectionId },
     select: { offerNo: true },
   });
 

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getOfferPhotoPlanState } from "./offer-photo-generation";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
 import { MAX_COLLAGE_AXIS, MIN_COLLAGE_AXIS } from "./collage-template-rules";
@@ -69,15 +69,18 @@ export interface OfferPhotoAttachmentRow {
 
 // ── Authorization ────────────────────────────────────────────────────────────
 
-async function assertOfferOwner(ownerId: string, offerId: string): Promise<string> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
+async function assertOfferOwner(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
+    select: { collection: { select: { ownerId: true } } },
   });
   if (!offer || offer.collection.ownerId !== ownerId) {
     throw new OfferPhotoAttachmentError("Offer not found or access denied.");
   }
-  return offer.collectionId;
 }
 
 function toRow(row: {
@@ -120,10 +123,11 @@ const ATTACHMENT_SELECT = {
 /** An offer's attachments in plan order. Owner-checked. */
 export async function listOfferPhotoAttachments(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<OfferPhotoAttachmentRow[]> {
-  await assertOfferOwner(ownerId, offerId);
-  const rows = await prisma.offerPhotoAttachment.findMany({
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const rows = await collectionDb(collectionId).offerPhotoAttachment.findMany({
     where: { offerId },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: ATTACHMENT_SELECT,
@@ -136,8 +140,12 @@ export async function listOfferPhotoAttachments(
  * included, which is why this asks the plan rather than counting attachments. Anything past the end
  * clamps there anyway, so being exact only matters for reading well; from there it is dragged.
  */
-async function nextPosition(ownerId: string, offerId: string): Promise<number> {
-  const state = await getOfferPhotoPlanState(ownerId, offerId);
+async function nextPosition(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<number> {
+  const state = await getOfferPhotoPlanState(ownerId, collectionId, offerId);
   return state.plan.imageCount;
 }
 
@@ -159,22 +167,28 @@ export interface CopyPhotoAttachmentInput {
  * not being sold.
  */
 async function assertCopyPhotos(
+  collectionId: string,
   offerId: string,
   picks: readonly { itemId: string; photoId: string }[]
 ): Promise<void> {
-  for (const pick of picks) {
-    const membership = await prisma.offerSetItem.findFirst({
-      where: { itemId: pick.itemId, offerSet: { offerId } },
+  if (picks.length === 0) return;
+  const [memberships, photos] = await collectionDb(collectionId).$transaction(async (tx) => [
+    await tx.offerSetItem.findMany({
+      where: { itemId: { in: picks.map((pick) => pick.itemId) }, offerSet: { offerId } },
       select: { itemId: true },
-    });
-    if (!membership) {
+    }),
+    await tx.photo.findMany({
+      where: { id: { in: picks.map((pick) => pick.photoId) } },
+      select: { id: true, itemId: true },
+    }),
+  ]);
+  const offered = new Set(memberships.map((m) => m.itemId));
+  const copyOf = new Map(photos.map((photo) => [photo.id, photo.itemId]));
+  for (const pick of picks) {
+    if (!offered.has(pick.itemId)) {
       throw new OfferPhotoAttachmentError("That copy is not in this offer.");
     }
-    const photo = await prisma.photo.findFirst({
-      where: { id: pick.photoId, itemId: pick.itemId },
-      select: { id: true },
-    });
-    if (!photo) {
+    if (copyOf.get(pick.photoId) !== pick.itemId) {
       throw new OfferPhotoAttachmentError("That photo does not belong to the chosen copy.");
     }
   }
@@ -194,31 +208,28 @@ async function assertCopyPhotos(
  */
 export async function attachOfferCopyPhotos(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   inputs: readonly CopyPhotoAttachmentInput[]
 ): Promise<OfferPhotoAttachmentRow[]> {
-  await assertOfferOwner(ownerId, offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
   if (inputs.length === 0) return [];
 
-  await assertCopyPhotos(offerId, inputs);
+  await assertCopyPhotos(collectionId, offerId, inputs);
 
-  const base = await nextPosition(ownerId, offerId);
-  const created = await prisma.$transaction(
-    inputs.map((input, index) =>
-      prisma.offerPhotoAttachment.create({
-        data: {
-          offerId,
-          sortOrder: base + index,
-          source: "copy_photo",
-          photoId: input.photoId,
-          itemId: input.itemId,
-          title: input.title?.trim() || null,
-        },
-        select: ATTACHMENT_SELECT,
-      })
-    )
-  );
-  return created.map(toRow);
+  const base = await nextPosition(ownerId, collectionId, offerId);
+  const created = await collectionDb(collectionId).offerPhotoAttachment.createManyAndReturn({
+    data: inputs.map((input, index) => ({
+      offerId,
+      sortOrder: base + index,
+      source: "copy_photo",
+      photoId: input.photoId,
+      itemId: input.itemId,
+      title: input.title?.trim() || null,
+    })),
+    select: ATTACHMENT_SELECT,
+  });
+  return created.sort((a, b) => a.sortOrder - b.sortOrder).map(toRow);
 }
 
 /** What one click of "one photo per copy" (#434) did, so the panel can say it rather than leaving
@@ -256,18 +267,19 @@ export interface BulkCopyPhotoAttachResult {
  */
 export async function attachOfferItemFrontPhotos(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<BulkCopyPhotoAttachResult> {
-  const collectionId = await assertOfferOwner(ownerId, offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
 
   // The plan answers both questions no query here should re-derive: which sets it leaves out, and
   // where its last image sits.
-  const state = await getOfferPhotoPlanState(ownerId, offerId);
+  const state = await getOfferPhotoPlanState(ownerId, collectionId, offerId);
   const excluded = new Set(state.plan.excludedSets.map((set) => set.setId));
   const base = state.plan.imageCount;
 
   const [sets, existing, labeller] = await Promise.all([
-    prisma.offerSet.findMany({
+    collectionDb(collectionId).offerSet.findMany({
       where: { offerId },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
       select: {
@@ -286,7 +298,7 @@ export async function attachOfferItemFrontPhotos(
         },
       },
     }),
-    prisma.offerPhotoAttachment.findMany({
+    collectionDb(collectionId).offerPhotoAttachment.findMany({
       where: { offerId, source: "copy_photo" },
       select: { photoId: true },
     }),
@@ -318,21 +330,16 @@ export async function attachOfferItemFrontPhotos(
   }
 
   if (picks.length > 0) {
-    await prisma.$transaction(
-      picks.map((pick, index) =>
-        prisma.offerPhotoAttachment.create({
-          data: {
-            offerId,
-            sortOrder: base + index,
-            source: "copy_photo",
-            photoId: pick.photoId,
-            itemId: pick.itemId,
-            title: null,
-          },
-          select: { id: true },
-        })
-      )
-    );
+    await collectionDb(collectionId).offerPhotoAttachment.createMany({
+      data: picks.map((pick, index) => ({
+        offerId,
+        sortOrder: base + index,
+        source: "copy_photo",
+        photoId: pick.photoId,
+        itemId: pick.itemId,
+        title: null,
+      })),
+    });
   }
 
   return { attached: picks.length, alreadyAttached, skipped };
@@ -341,10 +348,11 @@ export async function attachOfferItemFrontPhotos(
 /** {@link attachOfferCopyPhotos} for a single photo. */
 export async function attachOfferCopyPhoto(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   input: CopyPhotoAttachmentInput
 ): Promise<OfferPhotoAttachmentRow> {
-  const [row] = await attachOfferCopyPhotos(ownerId, offerId, [input]);
+  const [row] = await attachOfferCopyPhotos(ownerId, collectionId, offerId, [input]);
   return row;
 }
 
@@ -370,16 +378,17 @@ export interface UploadAttachmentInput {
  */
 export async function attachOfferUploads(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   inputs: readonly UploadAttachmentInput[]
 ): Promise<OfferPhotoAttachmentRow[]> {
-  const collectionId = await assertOfferOwner(ownerId, offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
   if (inputs.length === 0) return [];
 
   const prepared = await stageUploads(collectionId, inputs.map((i) => i.uploadId));
   try {
-    const base = await nextPosition(ownerId, offerId);
-    return await prisma.$transaction(async (tx) => {
+    const base = await nextPosition(ownerId, collectionId, offerId);
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       const rows: OfferPhotoAttachmentRow[] = [];
       for (const [index, p] of prepared.entries()) {
         const title = inputs[index].title?.trim() || null;
@@ -432,7 +441,7 @@ async function stageUploads(
   collectionId: string,
   uploadIds: readonly string[]
 ): Promise<StagedUpload[]> {
-  const uploads = await prisma.photoUpload.findMany({
+  const uploads = await collectionDb(collectionId).photoUpload.findMany({
     where: { id: { in: [...uploadIds] }, collectionId },
   });
   const uploadById = new Map(uploads.map((u) => [u.id, u]));
@@ -534,10 +543,11 @@ export interface CollageAttachmentInput {
  */
 export async function attachOfferPhotoCollage(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   input: CollageAttachmentInput
 ): Promise<OfferPhotoAttachmentRow> {
-  const collectionId = await assertOfferOwner(ownerId, offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
   if (input.tiles.length === 0) {
     throw new OfferPhotoAttachmentError("A collage needs at least one photo.");
   }
@@ -547,6 +557,7 @@ export async function attachOfferPhotoCollage(
   );
 
   await assertCopyPhotos(
+    collectionId,
     offerId,
     input.tiles.flatMap((tile) => (tile.kind === "copy_photo" ? [tile] : []))
   );
@@ -556,9 +567,9 @@ export async function attachOfferPhotoCollage(
   const stagedByUploadId = new Map(staged.map((s) => [s.uploadId, s]));
 
   try {
-    const position = await nextPosition(ownerId, offerId);
+    const position = await nextPosition(ownerId, collectionId, offerId);
     const title = input.title?.trim() || null;
-    return await prisma.$transaction(async (tx) => {
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       for (const s of staged) {
         // The collage's uploaded tiles are offer-owned originals, exactly as a single uploaded
         // attachment's image is — they belong to this attachment and go when it does.
@@ -607,11 +618,12 @@ export async function attachOfferPhotoCollage(
 /** {@link attachOfferUploads} for a single image. */
 export async function attachOfferUpload(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   uploadId: string,
   title?: string | null
 ): Promise<OfferPhotoAttachmentRow> {
-  const [row] = await attachOfferUploads(ownerId, offerId, [{ uploadId, title }]);
+  const [row] = await attachOfferUploads(ownerId, collectionId, offerId, [{ uploadId, title }]);
   return row;
 }
 
@@ -621,11 +633,12 @@ export async function attachOfferUpload(
  * image, whose annotation comes from the offer's label templates (#312). */
 export async function renameOfferPhotoAttachment(
   ownerId: string,
+  collectionId: string,
   attachmentId: string,
   title: string | null
 ): Promise<void> {
-  const attachment = await readOwnedAttachment(ownerId, attachmentId);
-  await prisma.offerPhotoAttachment.update({
+  const attachment = await readOwnedAttachment(ownerId, collectionId, attachmentId);
+  await collectionDb(collectionId).offerPhotoAttachment.update({
     where: { id: attachment.id },
     data: { title: title?.trim() || null },
   });
@@ -642,9 +655,10 @@ export async function renameOfferPhotoAttachment(
  */
 export async function removeOfferPhotoAttachment(
   ownerId: string,
+  collectionId: string,
   attachmentId: string
 ): Promise<void> {
-  const attachment = await readOwnedAttachment(ownerId, attachmentId);
+  const attachment = await readOwnedAttachment(ownerId, collectionId, attachmentId);
 
   // Which photo ids this attachment owns outright: its own, when it is an upload, plus every
   // uploaded tile of a collage. Scoped to the offer as well, so nothing outside it can be caught.
@@ -654,13 +668,13 @@ export async function removeOfferPhotoAttachment(
   ];
   const ownPhotos =
     ownedIds.length > 0
-      ? await prisma.photo.findMany({
+      ? await collectionDb(collectionId).photo.findMany({
           where: { id: { in: ownedIds }, offerId: attachment.offerId },
           select: { id: true, storageBackend: true, storageKey: true, mime: true },
         })
       : [];
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     // Its tiles cascade with it; the row is deleted first all the same, so nothing depends on the
     // order the cascades happen to run in.
     await tx.offerPhotoAttachment.delete({ where: { id: attachment.id } });
@@ -693,16 +707,17 @@ export async function removeOfferPhotoAttachment(
  */
 export async function setOfferPhotoPlanOrder(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   tokens: readonly string[]
 ): Promise<void> {
-  await assertOfferOwner(ownerId, offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
   // De-duplicated defensively, keeping first occurrence: a token appearing twice would give one image
   // two ranks. The card never sends duplicates, but the store should not depend on that.
-  const known = await offerImageTokens(ownerId, offerId);
+  const known = await offerImageTokens(ownerId, collectionId, offerId);
   const order = [...new Set(tokens)].filter((token) => known.has(token));
-  await prisma.offer.update({ where: { id: offerId }, data: { photoPlanOrder: order } });
-  await renumberStoredEntries(ownerId, offerId);
+  await collectionDb(collectionId).offer.update({ where: { id: offerId, collectionId }, data: { photoPlanOrder: order } });
+  await renumberStoredEntries(ownerId, collectionId, offerId);
 }
 
 /**
@@ -719,13 +734,14 @@ export async function setOfferPhotoPlanOrder(
  */
 export async function setOfferPhotoPublish(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   token: string,
   publish: boolean
 ): Promise<void> {
-  await assertOfferOwner(ownerId, offerId);
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { photoPlanUnpublished: true },
   });
   if (!offer) throw new OfferPhotoAttachmentError("Offer not found.");
@@ -733,26 +749,30 @@ export async function setOfferPhotoPublish(
   const current = new Set(offer.photoPlanUnpublished);
   if (publish) current.delete(token);
   else {
-    if (!(await offerImageTokens(ownerId, offerId)).has(token)) {
+    if (!(await offerImageTokens(ownerId, collectionId, offerId)).has(token)) {
       throw new OfferPhotoAttachmentError("That image is no longer in this offer's plan. Reload the offer.");
     }
     current.add(token);
   }
 
-  await prisma.offer.update({
-    where: { id: offerId },
+  await collectionDb(collectionId).offer.update({
+    where: { id: offerId, collectionId },
     data: { photoPlanUnpublished: [...current] },
   });
-  await renumberStoredEntries(ownerId, offerId);
+  await renumberStoredEntries(ownerId, collectionId, offerId);
 }
 
 /** The tokens that name an image of this offer: the ones its plan holds, its stored images', and the
  * ones already kept in its order or its do-not-publish marks, which outlive a change of composition. */
-async function offerImageTokens(ownerId: string, offerId: string): Promise<Set<string>> {
+async function offerImageTokens(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<Set<string>> {
   const [state, offer] = await Promise.all([
-    getOfferPhotoPlanState(ownerId, offerId),
-    prisma.offer.findUniqueOrThrow({
-      where: { id: offerId },
+    getOfferPhotoPlanState(ownerId, collectionId, offerId),
+    collectionDb(collectionId).offer.findUniqueOrThrow({
+      where: { id: offerId, collectionId },
       select: { photoPlanOrder: true, photoPlanUnpublished: true },
     }),
   ]);
@@ -773,8 +793,12 @@ async function offerImageTokens(ownerId: string, offerId: string): Promise<Set<s
  * relative place at the end rather than being deleted or renumbered to the front: it is still a file
  * the collector may have uploaded, and the staleness signal is what speaks about it.
  */
-async function renumberStoredEntries(ownerId: string, offerId: string): Promise<void> {
-  const state = await getOfferPhotoPlanState(ownerId, offerId);
+async function renumberStoredEntries(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  const state = await getOfferPhotoPlanState(ownerId, collectionId, offerId);
   if (state.images.length === 0) return;
 
   const rank = new Map(state.plan.images.map((image, index) => [image.token, index] as const));
@@ -786,18 +810,18 @@ async function renumberStoredEntries(ownerId: string, offerId: string): Promise<
   }));
   positioned.sort((a, b) => a.rank - b.rank || a.index - b.index);
 
-  await prisma.$transaction(
-    positioned.map((entry, sortOrder) =>
-      prisma.offerPhotoEntry.update({ where: { photoId: entry.photoId }, data: { sortOrder } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [sortOrder, entry] of positioned.entries()) {
+      await tx.offerPhotoEntry.update({ where: { photoId: entry.photoId }, data: { sortOrder } });
+    }
+  });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-async function readOwnedAttachment(ownerId: string, attachmentId: string) {
-  const attachment = await prisma.offerPhotoAttachment.findUnique({
-    where: { id: attachmentId },
+async function readOwnedAttachment(ownerId: string, collectionId: string, attachmentId: string) {
+  const attachment = await collectionDb(collectionId).offerPhotoAttachment.findUnique({
+    where: { id: attachmentId, offer: { collectionId } },
     select: {
       id: true,
       offerId: true,

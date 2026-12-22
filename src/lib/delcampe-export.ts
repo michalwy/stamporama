@@ -162,7 +162,7 @@ export async function buildDelcampeUploadBundle(
     offers.map(async (offer) => {
       const [profile, uploadSet] = await Promise.all([
         resolveDelcampeListingProfileForOffer(offer.id),
-        readOfferUploadSet(ownerId, offer.id),
+        readOfferUploadSet(ownerId, collectionId, offer.id),
       ]);
       return { offer, profile, uploadSet };
     })

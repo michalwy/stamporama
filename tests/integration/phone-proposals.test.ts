@@ -80,7 +80,7 @@ describe("a proposal on the phone (#2625)", () => {
     directId = (await getDirectPlatform(collectionId)).id;
     buyerId = (await prisma.contact.create({ data: { collectionId, name: "Jan Kowalski", buyer: true } })).id;
     const direct = await prisma.platform.findUniqueOrThrow({ where: { id: directId } });
-    await updatePlatform(userId, directId, {
+    await updatePlatform(userId, collectionId, directId, {
       name: direct.name,
       platformCurrency: "PLN",
       proposalMessageTemplates: { pl: "Hi {buyer}\n{lots}\nTotal {total}" },

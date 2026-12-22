@@ -63,9 +63,9 @@ describe("removing ticked sold sets from a sale (#2315)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    for (const itemId of itemIds) await addOfferSet(userId, offerId, [itemId]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    for (const itemId of itemIds) await addOfferSet(userId, collectionId, offerId, [itemId]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const sets = await prisma.offerSet.findMany({ where: { offerId }, include: { items: true } });
     await addSaleLines(
       userId,

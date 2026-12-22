@@ -84,15 +84,15 @@ describe("{areaSymbol} in generated titles (#1740)", () => {
 
   it("prints the area's own symbol, and nothing for a sub-area without one", async () => {
     const offerId = await offer();
-    await addOfferSetsPerCopy(userId, offerId, [polandCopy, secondRepublicCopy]);
-    const detail = await getOfferDetail(userId, offerId);
+    await addOfferSetsPerCopy(userId, collectionId, offerId, [polandCopy, secondRepublicCopy]);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.deepEqual(detail?.sets.map((s) => s.title), ["🇵🇱 Eagle Poland", "Chopin Poland"]);
   });
 
   it("lists the symbols of several areas in the order and with the separator of {area}", async () => {
     const offerId = await offer();
-    await addOfferSet(userId, offerId, [austriaCopy, secondRepublicCopy, polandCopy]);
-    const detail = await getOfferDetail(userId, offerId);
+    await addOfferSet(userId, collectionId, offerId, [austriaCopy, secondRepublicCopy, polandCopy]);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.sets[0].title, "🇦🇹 / 🇵🇱 Mozart / Chopin / Eagle Austria / Poland");
   });
 });

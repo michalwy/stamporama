@@ -105,9 +105,9 @@ describe("selling copies on no offer (#2021)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [ids.b]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, [ids.b]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
 
     saleId = await newSale();
 
@@ -171,7 +171,7 @@ describe("selling copies on no offer (#2021)", () => {
   });
 
   it("flags the offer that also holds a sold copy, as for any sale elsewhere", async () => {
-    const offer = await getOfferDetail(userId, offerId);
+    const offer = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(offer);
     assert.equal(offer.sets[0].soldElsewhere, true);
     const rows = await listOffersPaginated(userId, collectionId, { needsAction: true });
@@ -217,7 +217,7 @@ describe("selling copies on no offer (#2021)", () => {
     await removeSaleLine(userId, lineId);
     const stock = await stockIds();
     assert.ok(stock.has(ids.a) && stock.has(ids.b));
-    const offer = await getOfferDetail(userId, offerId);
+    const offer = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(offer?.sets[0].soldElsewhere, false);
   });
 });

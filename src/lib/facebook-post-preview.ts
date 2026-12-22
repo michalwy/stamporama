@@ -115,6 +115,7 @@ function scrubbedKit(kit: FacebookOfferKit): FacebookOfferKit {
  *  drawn (#1861), otherwise its upload set (#1848) — the files the post's ZIP carries. */
 async function lotPhotoIds(
   ownerId: string,
+  collectionId: string,
   postId: string,
   kit: FacebookOfferKit,
   captioned: boolean
@@ -129,6 +130,7 @@ async function lotPhotoIds(
   // Every lot's upload set in one read (#2222).
   const plans = await readOfferUploadPlans(
     ownerId,
+    collectionId,
     kit.lots.map((lot) => lot.offerId)
   );
   for (const lot of kit.lots) {
@@ -182,7 +184,7 @@ async function buildPreview(ownerId: string, postId: string): Promise<FacebookPo
   // went up has none (#2560) — else as it is set now.
   const lastFrozen = [...kit.lots].reverse().find((lot) => lot.frozen !== null)?.frozen ?? null;
   const captioned = (lastFrozen?.layout ?? kit.layout) === "captions";
-  const photos = await lotPhotoIds(ownerId, postId, kit, captioned);
+  const photos = await lotPhotoIds(ownerId, head.collectionId, postId, kit, captioned);
   const states = new Map(head.lots.map((l) => [l.id, l.state]));
 
   return {

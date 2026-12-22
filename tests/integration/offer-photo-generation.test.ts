@@ -176,7 +176,7 @@ describe("offer photo generation (#311)", () => {
       listingDate: null,
     });
     // Sides + collage numbers: without them there is nothing to lay out.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "both",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -221,7 +221,7 @@ describe("offer photo generation (#311)", () => {
           remove: [],
         });
       }
-      setIds.push(await addOfferSet(userId, offerId, [item.id]));
+      setIds.push(await addOfferSet(userId, collectionId, offerId, [item.id]));
     }
   });
 
@@ -235,7 +235,7 @@ describe("offer photo generation (#311)", () => {
   });
 
   it("plans two images (front + back) and reports nothing generated yet", async () => {
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "none");
     assert.equal(state.images.length, 0);
     assert.equal(state.plan.configured, true);
@@ -244,18 +244,18 @@ describe("offer photo generation (#311)", () => {
   });
 
   it("queues a run, then renders it into offer-owned photos with real bytes", async () => {
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    const queued = await getOfferPhotoPlanState(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    const queued = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(queued.status, "queued");
     assert.equal(queued.plannedCount, 2);
 
     // Stand in for the worker: claim the job, then run it.
     const claimed = await claimNextOfferPhotoGeneration({ offerId });
-    assert.equal(claimed, offerId);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "running");
-    await runOfferPhotoGeneration(offerId);
+    assert.deepEqual(claimed, { offerId, collectionId });
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "running");
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready");
     assert.equal(state.error, null);
     assert.equal(state.renderedCount, 2);
@@ -291,11 +291,11 @@ describe("offer photo generation (#311)", () => {
   });
 
   it("reports the plan as out of date once the offer changes, without touching the files", async () => {
-    const before = await getOfferPhotoPlanState(userId, offerId);
+    const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const storedIds = before.images.map((i) => i.photoId);
 
     // Editing the photo configuration is exactly the case #308 promised would mark the plan stale.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -311,7 +311,7 @@ describe("offer photo generation (#311)", () => {
       },
     });
 
-    const after = await getOfferPhotoPlanState(userId, offerId);
+    const after = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(after.outOfDate, true);
     assert.equal(after.status, "ready", "staleness is a signal, not a new job");
     assert.deepEqual(after.images.map((i) => i.photoId), storedIds, "stored images are untouched");
@@ -319,17 +319,17 @@ describe("offer photo generation (#311)", () => {
   });
 
   it("replaces wholesale on a second run — old rows and old files both go", async () => {
-    const before = await getOfferPhotoPlanState(userId, offerId);
+    const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const old = await prisma.photo.findMany({
       where: { id: { in: before.images.map((i) => i.photoId) } },
       select: { id: true, storageBackend: true, storageKey: true, mime: true },
     });
 
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const after = await getOfferPhotoPlanState(userId, offerId);
+    const after = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(after.status, "ready");
     assert.equal(after.images.length, 1, "front-only configuration renders one image");
     assert.equal(after.outOfDate, false, "the fingerprint now matches the offer again");
@@ -356,13 +356,13 @@ describe("offer photo generation (#311)", () => {
       listingDate: null,
     });
     await assert.rejects(
-      () => enqueueOfferPhotoGeneration(userId, bare),
+      () => enqueueOfferPhotoGeneration(userId, collectionId, bare),
       OfferPhotoGenerationError,
       "an offer without collage numbers cannot be generated"
     );
 
     // Configured, but its copy has no scans for the chosen side.
-    await updateOfferPhotoConfig(userId, bare, {
+    await updateOfferPhotoConfig(userId, collectionId, bare, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -383,20 +383,20 @@ describe("offer photo generation (#311)", () => {
       conditionId,
       forSale: true,
     });
-    await addOfferSet(userId, bare, [item.id]);
+    await addOfferSet(userId, collectionId, bare, [item.id]);
     await assert.rejects(
-      () => enqueueOfferPhotoGeneration(userId, bare),
+      () => enqueueOfferPhotoGeneration(userId, collectionId, bare),
       OfferPhotoGenerationError,
       "no scans for the chosen sides means nothing to render"
     );
 
-    await deleteOffer(userId, bare);
+    await deleteOffer(userId, collectionId, bare);
   });
 
   it("is idempotent while a run is already queued", async () => {
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
     const first = await prisma.offerPhotoGeneration.findUnique({ where: { offerId } });
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
     const second = await prisma.offerPhotoGeneration.findUnique({ where: { offerId } });
     assert.equal(second?.status, "queued");
     assert.deepEqual(second?.queuedAt, first?.queuedAt, "the queued run is left alone, not restacked");
@@ -408,23 +408,23 @@ describe("offer photo generation (#311)", () => {
   });
 
   it("requeues a run left running by a restart", async () => {
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "running");
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "running");
 
     // The process went away mid-render; the next boot picks it back up.
     assert.equal(await requeueStalledOfferPhotoGenerations({ offerId }), 1);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "queued");
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "queued");
 
     // A process that stops cleanly puts it back itself (#3447).
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await offerPhotoWorker.giveBack({ kind: "offer", offerId });
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "queued");
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await offerPhotoWorker.giveBack({ kind: "offer", offerId, collectionId });
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "queued");
 
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "ready");
-    await offerPhotoWorker.giveBack({ kind: "offer", offerId });
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "ready", "a finished run is left alone");
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "ready");
+    await offerPhotoWorker.giveBack({ kind: "offer", offerId, collectionId });
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "ready", "a finished run is left alone");
     assert.equal(await claimNextOfferPhotoGeneration({ offerId }), null, "the queue is drained");
   });
 
@@ -432,19 +432,19 @@ describe("offer photo generation (#311)", () => {
     const generated = () =>
       prisma.photo.findMany({ where: { offerId, kind: "generated" }, orderBy: { sortOrder: "asc" }, select: { id: true } });
     const kept = await generated();
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
 
     // The second process claims it while this one renders its first image.
     const takeOver = async () => {
       assert.equal(await requeueStalledOfferPhotoGenerations({ offerId }), 1);
       await new Promise((resolve) => setTimeout(resolve, 2));
-      assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
+      assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
     };
     const files = async () => (await readdir(DATA_DIR, { recursive: true })).length;
     const filesBefore = await files();
     let met = duringNextPut(takeOver);
-    assert.equal(await runOfferPhotoGeneration(offerId), "superseded");
+    assert.equal(await runOfferPhotoGeneration(collectionId, offerId), "superseded");
     assert.ok(met());
     const row = await prisma.offerPhotoGeneration.findUniqueOrThrow({ where: { offerId } });
     assert.equal(row.status, "running", "the other process's run is untouched");
@@ -457,13 +457,13 @@ describe("offer photo generation (#311)", () => {
       await takeOver();
       throw new Error("the disk went away");
     });
-    assert.equal(await runOfferPhotoGeneration(offerId), "superseded");
+    assert.equal(await runOfferPhotoGeneration(collectionId, offerId), "superseded");
     assert.ok(met());
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "running");
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "running");
 
-    assert.equal(await runOfferPhotoGeneration(offerId), "done");
+    assert.equal(await runOfferPhotoGeneration(collectionId, offerId), "done");
     assert.equal((await generated()).length, kept.length);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "ready");
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "ready");
   });
 
   // ── Tile labels (#312) ─────────────────────────────────────────────────────
@@ -492,41 +492,41 @@ describe("offer photo generation (#311)", () => {
     });
 
     // The label template is part of the configuration, so setting it makes the stored images stale.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       ...frontOnly,
       preferSingles: false,
       photoLabelLeftTemplate: "{ref}",
       photoLabelRightTemplate: "{name}",
     });
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
 
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
-    const labelled = await getOfferPhotoPlanState(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
+    const labelled = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(labelled.status, "ready");
     assert.equal(labelled.outOfDate, false);
 
     // The label is drawn into the pixels, so editing the ref of one copy — no scan replaced, no
     // setting touched — leaves images that no longer say what the inventory says.
     await prisma.item.update({ where: { id: items[0].id }, data: { locationRef: "B999" } });
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
 
     // A copy with nothing to render for the template's tokens is not a change to anything else.
     await prisma.item.updateMany({
       where: { id: { in: items.map((i) => i.id) } },
       data: { locationRef: null },
     });
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       ...frontOnly,
       preferSingles: false,
       photoLabelLeftTemplate: null,
       photoLabelRightTemplate: null,
     });
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
-    const unlabelled = await getOfferPhotoPlanState(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
+    const unlabelled = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(unlabelled.status, "ready");
     assert.equal(unlabelled.images.length, 1, "unlabelled tiles still render");
     assert.equal(unlabelled.outOfDate, false);
@@ -535,7 +535,7 @@ describe("offer photo generation (#311)", () => {
   // ── The panel (#314) ───────────────────────────────────────────────────────
 
   it("says what each image was rendered from, and numbers the files for upload", async () => {
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.images.length, 1, "front-only, one group");
     const [image] = state.images;
     const no = await offerNoOf(offerId);
@@ -551,7 +551,7 @@ describe("offer photo generation (#311)", () => {
   });
 
   it("hands the whole plan over as one ordered ZIP", async () => {
-    const archive = await buildOfferPhotoArchive(userId, offerId);
+    const archive = await buildOfferPhotoArchive(userId, collectionId, offerId);
     const no = await offerNoOf(offerId);
     assert.equal(archive.fileName, `${no}-photos.zip`, "an untitled offer is its number alone (#1754)");
 
@@ -563,7 +563,7 @@ describe("offer photo generation (#311)", () => {
     );
 
     // The archived bytes are the stored bytes — nothing is re-rendered on download (#311).
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const photo = await prisma.photo.findUniqueOrThrow({
       where: { id: state.images[0].photoId },
       select: { storageBackend: true, storageKey: true, mime: true },
@@ -582,14 +582,14 @@ describe("offer photo generation (#311)", () => {
     await prisma.offer.update({ where: { id: offerId }, data: { name: "Węgry 1950 — zestaw" } });
     const no = await offerNoOf(offerId);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.deepEqual(
       state.images.map((i) => i.fileName),
       [`${no}-wegry-1950-zestaw-01.jpg`],
       "the number, then the title with diacritics folded rather than dropped"
     );
 
-    const archive = await buildOfferPhotoArchive(userId, offerId);
+    const archive = await buildOfferPhotoArchive(userId, collectionId, offerId);
     assert.equal(archive.fileName, `${no}-wegry-1950-zestaw-photos.zip`);
     assert.deepEqual(
       readZipEntries(archive.bytes).map((e) => e.name),
@@ -600,7 +600,7 @@ describe("offer photo generation (#311)", () => {
     // Back to unnamed, which the tests around this one are written against — and which is the
     // offer's number alone, so two unnamed offers still differ.
     await prisma.offer.update({ where: { id: offerId }, data: { name: null } });
-    const unnamed = await getOfferPhotoPlanState(userId, offerId);
+    const unnamed = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.deepEqual(unnamed.images.map((i) => i.fileName), [`${no}-01.jpg`]);
   });
 
@@ -632,7 +632,7 @@ describe("offer photo generation (#311)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, secondId, {
+    await updateOfferPhotoConfig(userId, collectionId, secondId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -647,10 +647,10 @@ describe("offer photo generation (#311)", () => {
         collageLabelPercent: 16,
       },
     });
-    await addOfferSet(userId, secondId, [item.id]);
-    await enqueueOfferPhotoGeneration(userId, secondId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId: secondId }), secondId);
-    await runOfferPhotoGeneration(secondId);
+    await addOfferSet(userId, collectionId, secondId, [item.id]);
+    await enqueueOfferPhotoGeneration(userId, collectionId, secondId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId: secondId }))?.offerId, secondId);
+    await runOfferPhotoGeneration(collectionId, secondId);
 
     // A third offer that was never generated: it belongs to the batch, has nothing to upload, and
     // must not deny the other two their archive.
@@ -668,7 +668,7 @@ describe("offer photo generation (#311)", () => {
       data: { name: "Wegry 1950" },
     });
 
-    const archive = await buildOffersPhotoArchive(userId, [offerId, secondId, emptyId]);
+    const archive = await buildOffersPhotoArchive(userId, collectionId, [offerId, secondId, emptyId]);
     assert.equal(archive.offerCount, 2);
     assert.deepEqual(
       archive.skipped.map((s) => s.offerId),
@@ -690,14 +690,14 @@ describe("offer photo generation (#311)", () => {
 
     // Nothing to upload anywhere is the one case that refuses: an empty archive says nothing.
     await assert.rejects(
-      () => buildOffersPhotoArchive(userId, [emptyId]),
+      () => buildOffersPhotoArchive(userId, collectionId, [emptyId]),
       OfferPhotoGenerationError
     );
 
     // Leave the batch as the tests around this one expect it.
     await prisma.offer.update({ where: { id: offerId }, data: { name: null } });
-    await deleteOffer(userId, secondId);
-    await deleteOffer(userId, emptyId);
+    await deleteOffer(userId, collectionId, secondId);
+    await deleteOffer(userId, collectionId, emptyId);
   });
 
   it("reports a side skipped for want of a complete set of scans", async () => {
@@ -709,7 +709,7 @@ describe("offer photo generation (#311)", () => {
       select: { id: true, itemId: true },
     });
     await applyPhotoChangeSet(userId, collectionId, back.itemId!, { add: [], update: [], remove: [back.id] });
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "both",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -725,7 +725,7 @@ describe("offer photo generation (#311)", () => {
       },
     });
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.plan.imageCount, 1, "the front collage survives; the back one cannot be made");
     assert.equal(state.plan.skipped.length, 1);
     const [skipped] = state.plan.skipped;
@@ -744,11 +744,11 @@ describe("offer photo generation (#311)", () => {
       listingDate: null,
     });
     await assert.rejects(
-      () => buildOfferPhotoArchive(userId, empty),
+      () => buildOfferPhotoArchive(userId, collectionId, empty),
       OfferPhotoGenerationError,
       "there is no archive to build before a run has produced images"
     );
-    await deleteOffer(userId, empty);
+    await deleteOffer(userId, collectionId, empty);
   });
 
   // ── Sold sets (#315) ───────────────────────────────────────────────────────
@@ -764,13 +764,13 @@ describe("offer photo generation (#311)", () => {
       where: { itemId: survivingItem.itemId, role: "front" },
       select: { id: true },
     });
-    const attachment = await attachOfferCopyPhoto(userId, offerId, {
+    const attachment = await attachOfferCopyPhoto(userId, collectionId, offerId, {
       itemId: survivingItem.itemId,
       photoId: attachedPhoto.id,
       title: "Detail",
     });
 
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -785,11 +785,11 @@ describe("offer photo generation (#311)", () => {
         collageLabelPercent: 16,
       },
     });
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const before = await getOfferPhotoPlanState(userId, offerId);
+    const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(before.outOfDate, false);
     assert.equal(before.images.length, 2, "one collage of three copies, plus the attachment");
     const soldItem = await prisma.offerSetItem.findFirstOrThrow({
@@ -819,7 +819,7 @@ describe("offer photo generation (#311)", () => {
       { offerId, offerSetId: setIds[0], price: "9.00", itemIds: [soldItem.itemId] },
     ]);
 
-    const after = await getOfferPhotoPlanState(userId, offerId);
+    const after = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(after.plan.excludedSets.length, 1, "the sold set leaves the plan");
     assert.equal(after.plan.excludedSets[0].setId, setIds[0]);
     assert.equal(after.plan.excludedSets[0].reason, "sold");
@@ -846,11 +846,11 @@ describe("offer photo generation (#311)", () => {
     );
 
     // Regenerating renders what is still available.
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const regenerated = await getOfferPhotoPlanState(userId, offerId);
+    const regenerated = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(regenerated.status, "ready");
     assert.equal(regenerated.outOfDate, false);
     assert.equal(regenerated.images.length, 2, "one collage of the survivors, plus the attachment");
@@ -887,13 +887,13 @@ describe("offer photo generation (#311)", () => {
       where: { itemId: soldItem.itemId, role: "front" },
       select: { id: true },
     });
-    const doomed = await attachOfferCopyPhoto(userId, offerId, {
+    const doomed = await attachOfferCopyPhoto(userId, collectionId, offerId, {
       itemId: soldItem.itemId,
       photoId: soldPhoto.id,
       title: "Detail of the set that sells",
     });
 
-    const before = await getOfferPhotoPlanState(userId, offerId);
+    const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(
       before.plan.images.filter((i) => i.attachmentId === doomed.id).length,
       1,
@@ -916,7 +916,7 @@ describe("offer photo generation (#311)", () => {
       { offerId, offerSetId: setIds[0], price: "9.00", itemIds: [soldItem.itemId] },
     ]);
 
-    const after = await getOfferPhotoPlanState(userId, offerId);
+    const after = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(
       after.plan.images.filter((i) => i.attachmentId === doomed.id).length,
       0,
@@ -934,10 +934,10 @@ describe("offer photo generation (#311)", () => {
     );
 
     // And the regeneration renders what is left, not what went.
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
-    const regenerated = await getOfferPhotoPlanState(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
+    const regenerated = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(regenerated.status, "ready");
     assert.equal(
       regenerated.images.filter((i) => i.itemIds.includes(soldItem.itemId)).length,
@@ -949,17 +949,17 @@ describe("offer photo generation (#311)", () => {
     // gone, one attachment of a surviving copy, `preparing`.
     await prisma.sale.deleteMany({ where: { collectionId } });
     await prisma.offer.update({ where: { id: offerId }, data: { state: "preparing" } });
-    await removeOfferPhotoAttachment(userId, doomed.id);
+    await removeOfferPhotoAttachment(userId, collectionId, doomed.id);
   });
 
   // ── Auto grid (#413) ───────────────────────────────────────────────────────
 
   it("shapes the collage from its tile count in auto mode", async () => {
     const regenerate = async () => {
-      await enqueueOfferPhotoGeneration(userId, offerId);
-      assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-      await runOfferPhotoGeneration(offerId);
-      const state = await getOfferPhotoPlanState(userId, offerId);
+      await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+      assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+      await runOfferPhotoGeneration(collectionId, offerId);
+      const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
       assert.equal(state.error, null);
       return state.images[0];
     };
@@ -980,7 +980,7 @@ describe("offer photo generation (#311)", () => {
 
     // Three copies under a 3 × 3 template. The fixed grid fills the row it was given: one row of
     // three, wider than it is tall.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       ...config,
       collage: { ...collage, collageGridMode: "fixed" },
     });
@@ -989,7 +989,7 @@ describe("offer photo generation (#311)", () => {
 
     // The same three scans under a fixed 2-wide grid: 2 + 1, a narrower and taller image, and the
     // shape the auto grid has to be able to decline.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       ...config,
       collage: { ...collage, collageColumns: 2, collageGridMode: "fixed" },
     });
@@ -1001,7 +1001,7 @@ describe("offer photo generation (#311)", () => {
     // row — three portrait stamps side by side is a landscape page (#526), where 2 + 1 is a taller
     // canvas with a hole in it. It is a decision, not the template echoed back: the 2-wide grid was
     // available and was not taken.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       ...config,
       collage: { ...collage, collageGridMode: "auto" },
     });
@@ -1013,7 +1013,7 @@ describe("offer photo generation (#311)", () => {
     // Aimed at portrait (#1699), the same bounds answer the 2 + 1 wrap: one row of three is far too
     // wide for 3:4–9:16, and a column of three far too tall, so the upright page with its one hole
     // is the arrangement inside the band.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       ...config,
       collage: { ...collage, collageGridMode: "auto", collageGridShape: "portrait" },
     });
@@ -1024,14 +1024,14 @@ describe("offer photo generation (#311)", () => {
   });
 
   it("leaves no files behind when the offer is deleted", async () => {
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.ok(state.images.length > 0);
     const photos = await prisma.photo.findMany({
       where: { id: { in: state.images.map((i) => i.photoId) } },
       select: { storageBackend: true, storageKey: true, mime: true },
     });
 
-    await deleteOffer(userId, offerId);
+    await deleteOffer(userId, collectionId, offerId);
 
     assert.equal(await prisma.photo.count({ where: { offerId } }), 0);
     assert.equal(await prisma.offerPhotoEntry.count({ where: { offerId } }), 0);
@@ -1040,7 +1040,7 @@ describe("offer photo generation (#311)", () => {
       assert.equal(await bytesExist(photo), false);
     }
     // Idempotent: cleaning an offer with nothing left is a no-op, not an error.
-    await deleteOfferPhotoBytes(offerId);
+    await deleteOfferPhotoBytes(collectionId, offerId);
   });
 
   it("records the pre-downscale dimensions of an oversized scan", async () => {
@@ -1092,8 +1092,8 @@ describe("offer photo generation (#311)", () => {
         listingDate: null,
       });
     const selling = await newOffer();
-    const sets = [await addOfferSet(userId, selling, [itemIds[0]]), await addOfferSet(userId, selling, [itemIds[1]])];
-    await updateOfferPhotoConfig(userId, selling, {
+    const sets = [await addOfferSet(userId, collectionId, selling, [itemIds[0]]), await addOfferSet(userId, collectionId, selling, [itemIds[1]])];
+    await updateOfferPhotoConfig(userId, collectionId, selling, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: "{name}",
@@ -1111,35 +1111,35 @@ describe("offer photo generation (#311)", () => {
     // Another offer holding the first copy, in active bidding (#215): that copy's set leaves the selling
     // offer's plan, and not the bidding offer's own.
     const bidding = await newOffer();
-    await addOfferSet(userId, bidding, [itemIds[0]]);
+    await addOfferSet(userId, collectionId, bidding, [itemIds[0]]);
     await prisma.offer.update({ where: { id: bidding }, data: { state: "active", inActiveBidding: true } });
     try {
-      const alone = await getOfferPhotoPlanState(userId, selling);
+      const alone = await getOfferPhotoPlanState(userId, collectionId, selling);
       assert.deepEqual(
         alone.plan.excludedSets.map((e) => [e.setId, e.reason]),
         [[sets[0], "bidding"]]
       );
-      assert.deepEqual((await getOfferPhotoPlanState(userId, bidding)).plan.excludedSets, [], "never its own");
+      assert.deepEqual((await getOfferPhotoPlanState(userId, collectionId, bidding)).plan.excludedSets, [], "never its own");
 
-      const readiness = await readOfferPhotoReadinessMany([selling, bidding, offerId]);
-      assert.deepEqual(readiness.get(selling), await readOfferPhotoReadiness(selling));
-      assert.deepEqual(readiness.get(bidding), await readOfferPhotoReadiness(bidding));
+      const readiness = await readOfferPhotoReadinessMany(collectionId, [selling, bidding, offerId]);
+      assert.deepEqual(readiness.get(selling), await readOfferPhotoReadiness(collectionId, selling));
+      assert.deepEqual(readiness.get(bidding), await readOfferPhotoReadiness(collectionId, bidding));
       assert.equal(readiness.get(selling)?.plannedCount, 1, "the one set left");
 
-      await enqueueOfferPhotoGeneration(userId, selling);
-      assert.equal(await claimNextOfferPhotoGeneration({ offerId: selling }), selling);
-      await runOfferPhotoGeneration(selling);
-      const plans = await readOfferUploadPlans(userId, [selling, bidding]);
-      const own = await readOfferUploadPlan(userId, selling);
+      await enqueueOfferPhotoGeneration(userId, collectionId, selling);
+      assert.equal((await claimNextOfferPhotoGeneration({ offerId: selling }))?.offerId, selling);
+      await runOfferPhotoGeneration(collectionId, selling);
+      const plans = await readOfferUploadPlans(userId, collectionId, [selling, bidding]);
+      const own = await readOfferUploadPlan(userId, collectionId, selling);
       assert.ok(!("reason" in own), "the selling offer has its image");
       assert.deepEqual(plans.get(selling)?.plan, own);
       assert.equal(plans.get(selling)?.status, "ready");
-      assert.deepEqual(plans.get(bidding)?.plan, await readOfferUploadPlan(userId, bidding));
-      assert.equal((await readOfferUploadPlans(`${userId}-other`, [selling])).size, 0, "somebody else's is absent");
+      assert.deepEqual(plans.get(bidding)?.plan, await readOfferUploadPlan(userId, collectionId, bidding));
+      assert.equal((await readOfferUploadPlans(`${userId}-other`, collectionId, [selling])).size, 0, "somebody else's is absent");
     } finally {
       await prisma.offer.update({ where: { id: bidding }, data: { state: "preparing", inActiveBidding: false } });
-      await deleteOffer(userId, bidding);
-      await deleteOffer(userId, selling);
+      await deleteOffer(userId, collectionId, bidding);
+      await deleteOffer(userId, collectionId, selling);
     }
   });
 });

@@ -1,6 +1,6 @@
 import "server-only";
 import { loadColnectEntryPeersOf } from "./offers/ready-blockers";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { candidateIdsOf } from "./candidate-set-rules";
 import { makeOfferLabeller, orderedLabelItems, STAMP_LABEL_SELECT } from "./offer-labels";
 import { offerDisplayLabel } from "./offer-set-rules";
@@ -219,8 +219,8 @@ export async function getOfferListingKit(
   offerId: string,
   mode: ListingMode = "create"
 ): Promise<OfferListingKit | null> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       id: true,
       collectionId: true,
@@ -267,7 +267,7 @@ export async function getOfferListingKit(
   // override). Read only where the platform lists against a catalogue at all — a choice about a
   // catalogue entry says nothing where there is no catalogue.
   const [chosen, unpriced] = await Promise.all([
-    catalogued ? loadOfferListedVariants([offerId]) : new Map<string, string>(),
+    catalogued ? loadOfferListedVariants(collectionId, [offerId]) : new Map<string, string>(),
     // Copies with no catalogue price (#3052): the kit refuses on them as the ready gate does.
     copiesWithoutCataloguePrice(
       collectionId,
@@ -447,7 +447,7 @@ async function uploadPhotos(
   collectionId: string,
   offerId: string
 ): Promise<ListingKitPhotos> {
-  const state = await getOfferPhotoPlanState(ownerId, offerId);
+  const state = await getOfferPhotoPlanState(ownerId, collectionId, offerId);
   return {
     status: state.status,
     outOfDate: state.outOfDate,

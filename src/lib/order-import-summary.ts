@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 
 // What an imported order **became**, in the few figures worth reading back on the marketplace's own
 // page (#698's follow-up).
@@ -49,7 +49,7 @@ export async function saleImportSummary(
   collectionId: string,
   saleId: string
 ): Promise<ImportedSaleSummary | null> {
-  const sale = await prisma.sale.findFirst({
+  const sale = await collectionDb(collectionId).sale.findFirst({
     where: { id: saleId, collectionId },
     select: {
       soldAt: true,

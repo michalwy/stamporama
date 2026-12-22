@@ -92,7 +92,7 @@ describe("a Facebook post that is up goes back to Ready (#1998)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 
@@ -119,8 +119,8 @@ describe("a Facebook post that is up goes back to Ready (#1998)", () => {
     const [a, b, c] = [await offer(), await offer(), await offer()];
     const { postId, postNo } = await createFacebookPost(userId, collectionId, [a, b, c], "Polska 1950");
     await publishOfferOrPost(userId, a, link());
-    await patchOffer(userId, b, { price: "12.00" });
-    await setOfferState(userId, c, "paused");
+    await patchOffer(userId, collectionId, b, { price: "12.00" });
+    await setOfferState(userId, collectionId, c, "paused");
     assert.notEqual((await read(b)).facebookPostSnapshot, null);
     const closing = (await read(a)).endsAt;
 
@@ -160,7 +160,7 @@ describe("a Facebook post that is up goes back to Ready (#1998)", () => {
     await publishOfferOrPost(userId, a, url);
     await prisma.offer.update({ where: { id: b }, data: { state: "sold" } });
     await withdrawOfferOrPost(userId, c);
-    await patchOffer(userId, d, { price: "9.00" });
+    await patchOffer(userId, collectionId, d, { price: "9.00" });
 
     const moved = await takeFacebookPostBackToReady(userId, d);
     assert.equal(moved.keptPostNo, postNo);

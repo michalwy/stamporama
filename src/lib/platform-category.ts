@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   type CategoryKeyAxis,
   type MatchableLesson,
@@ -28,7 +28,7 @@ import {
 // shared, which is what stops this becoming a union of two unrelated features.
 
 export async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -49,7 +49,7 @@ interface AreaTree {
 /** The collection's areas as the two shapes lookup needs. One flat read: the tree is small, and
  *  walking it in memory beats a recursive query per rung. */
 async function loadAreaTree(collectionId: string): Promise<AreaTree> {
-  const rows = await prisma.collectionArea.findMany({
+  const rows = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true },
   });
@@ -114,7 +114,7 @@ export async function getPlatformCategoryKeyForOffer(
   collectionId: string,
   offerId: string
 ): Promise<PlatformCategoryKeyView | null> {
-  const offer = await prisma.offer.findFirst({
+  const offer = await collectionDb(collectionId).offer.findFirst({
     where: { id: offerId, collectionId },
     select: {
       sets: {
@@ -165,19 +165,19 @@ async function namesFor(
 ): Promise<{ areaName: string | null; conditionName: string | null; subtypeName: string | null }> {
   const [area, condition, subtype] = await Promise.all([
     key.areaId
-      ? prisma.collectionArea.findFirst({
+      ? collectionDb(collectionId).collectionArea.findFirst({
           where: { id: key.areaId, collectionId },
           select: { name: true },
         })
       : null,
     key.conditionId
-      ? prisma.stampCondition.findFirst({
+      ? collectionDb(collectionId).stampCondition.findFirst({
           where: { id: key.conditionId, collectionId },
           select: { name: true },
         })
       : null,
     key.subtypeId
-      ? prisma.stampSubtype.findFirst({
+      ? collectionDb(collectionId).stampSubtype.findFirst({
           where: { id: key.subtypeId, collectionId },
           select: { name: true },
         })
@@ -240,8 +240,8 @@ export async function lookupPlatformCategoryLesson(
     tree.descendantsOf(areaId)
   );
 
-  const rows = await prisma.platformCategoryLesson.findMany({
-    where: { platformId },
+  const rows = await collectionDb(collectionId).platformCategoryLesson.findMany({
+    where: { platformId, collectionId },
     select: {
       id: true,
       areaId: true,
@@ -314,10 +314,10 @@ export async function recordPlatformCategoryLesson(
   // Nulls are values of this key, and Prisma cannot address a `NULLS NOT DISTINCT` index in an
   // `upsert`'s `where` — so the row is found first and the index stays the guard against the race,
   // which is one collector finishing two offers at once and is not a real one.
-  const existing = await prisma.platformCategoryLesson.findFirst({ where, select: { id: true } });
+  const existing = await collectionDb(collectionId).platformCategoryLesson.findFirst({ where, select: { id: true } });
   if (existing) {
-    await prisma.platformCategoryLesson.update({
-      where: { id: existing.id },
+    await collectionDb(collectionId).platformCategoryLesson.update({
+      where: { id: existing.id, collectionId },
       data: {
         categoryId: input.categoryId,
         categoryName,
@@ -328,7 +328,7 @@ export async function recordPlatformCategoryLesson(
     });
     return;
   }
-  await prisma.platformCategoryLesson.create({
+  await collectionDb(collectionId).platformCategoryLesson.create({
     data: { collectionId, ...where, categoryId: input.categoryId, categoryName, categoryPath },
   });
 }
@@ -354,10 +354,11 @@ export interface PlatformCategoryLessonRow {
 
 /** Everything one platform's register holds, best-backed first. */
 export async function listPlatformCategoryLessons(
+  collectionId: string,
   platformId: string
 ): Promise<PlatformCategoryLessonRow[]> {
-  const rows = await prisma.platformCategoryLesson.findMany({
-    where: { platformId },
+  const rows = await collectionDb(collectionId).platformCategoryLesson.findMany({
+    where: { platformId, collectionId },
     orderBy: [{ timesUsed: "desc" }, { lastUsedAt: "desc" }],
     select: {
       id: true,
@@ -386,13 +387,17 @@ export async function listPlatformCategoryLessons(
   }));
 }
 
-async function assertLessonOwner(ownerId: string, lessonId: string): Promise<void> {
-  const row = await prisma.platformCategoryLesson.findUnique({
-    where: { id: lessonId },
-    select: { collectionId: true },
+async function assertLessonOwner(
+  ownerId: string,
+  collectionId: string,
+  lessonId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const row = await collectionDb(collectionId).platformCategoryLesson.findUnique({
+    where: { id: lessonId, collectionId },
+    select: { id: true },
   });
   if (!row) throw new Error("That learned category is no longer there.");
-  await assertCollectionOwner(ownerId, row.collectionId);
 }
 
 /**
@@ -406,14 +411,15 @@ async function assertLessonOwner(ownerId: string, lessonId: string): Promise<voi
  */
 export async function updatePlatformCategoryLesson(
   ownerId: string,
+  collectionId: string,
   lessonId: string,
   category: { categoryId: string; categoryName?: string | null; categoryPath?: string | null }
 ): Promise<void> {
-  await assertLessonOwner(ownerId, lessonId);
+  await assertLessonOwner(ownerId, collectionId, lessonId);
   const categoryId = category.categoryId.trim();
   if (!categoryId) throw new Error("A learned association needs a category.");
-  await prisma.platformCategoryLesson.update({
-    where: { id: lessonId },
+  await collectionDb(collectionId).platformCategoryLesson.update({
+    where: { id: lessonId, collectionId },
     data: {
       categoryId,
       categoryName: category.categoryName?.trim() || null,
@@ -428,8 +434,9 @@ export async function updatePlatformCategoryLesson(
  *  with, the marketplace holding those from the moment they were sent. */
 export async function deletePlatformCategoryLesson(
   ownerId: string,
+  collectionId: string,
   lessonId: string
 ): Promise<void> {
-  await assertLessonOwner(ownerId, lessonId);
-  await prisma.platformCategoryLesson.delete({ where: { id: lessonId } });
+  await assertLessonOwner(ownerId, collectionId, lessonId);
+  await collectionDb(collectionId).platformCategoryLesson.delete({ where: { id: lessonId, collectionId } });
 }

@@ -87,7 +87,7 @@ describe("a Facebook post not yet up goes back to Preparing (#2115)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 
@@ -100,8 +100,8 @@ describe("a Facebook post not yet up goes back to Preparing (#2115)", () => {
   it("takes every Ready lot back, leaving prices, the post and the lot order as they were", async () => {
     const [a, b, c] = [await offer({ quickBuy: true }), await offer({ quickBuy: true }), await offer({ quickBuy: true })];
     const { postId } = await createFacebookPost(userId, collectionId, [a, b, c], "Polska 1960");
-    await patchOffer(userId, a, { price: "42.00" });
-    await setOfferState(userId, c, "preparing");
+    await patchOffer(userId, collectionId, a, { price: "42.00" });
+    await setOfferState(userId, collectionId, c, "preparing");
 
     assert.equal(await takeFacebookPostBackToPreparing(userId, postId), 2);
     const lots = await Promise.all([a, b, c].map(read));
@@ -117,7 +117,7 @@ describe("a Facebook post not yet up goes back to Preparing (#2115)", () => {
     assert.equal(lots[0].price.toFixed(2), "42.00", "the price stays");
 
     // Marking ready again undoes it.
-    for (const id of [a, b, c]) await setOfferState(userId, id, "ready");
+    for (const id of [a, b, c]) await setOfferState(userId, collectionId, id, "ready");
     assert.equal((await read(b)).state, "ready");
   });
 

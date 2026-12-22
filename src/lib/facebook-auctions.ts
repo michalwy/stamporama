@@ -682,7 +682,7 @@ export async function freezeFacebookPostText(
         postTitle: target.facebookPost?.title ?? "",
         currencyStyle: DEFAULT_CURRENCY_STYLE,
       };
-      await setFacebookPostSnapshot(lot.offerId, snapshot as unknown as Prisma.InputJsonObject);
+      await setFacebookPostSnapshot(collectionId, lot.offerId, snapshot as unknown as Prisma.InputJsonObject);
       frozen += 1;
     }
   }
@@ -691,9 +691,9 @@ export async function freezeFacebookPostText(
 
 /** Let these offers' post text follow the template again (#1800): an offer back in Ready is posted
  *  anew, with whatever the template says by then. */
-export async function thawFacebookPostText(offerIds: readonly string[]): Promise<void> {
+export async function thawFacebookPostText(collectionId: string, offerIds: readonly string[]): Promise<void> {
   if (offerIds.length === 0) return;
-  await clearFacebookPostSnapshots(offerIds);
+  await clearFacebookPostSnapshots(collectionId, offerIds);
 }
 
 /**
@@ -701,17 +701,21 @@ export async function thawFacebookPostText(offerIds: readonly string[]): Promise
  * decided with the collector on 2026-10-11): the post in the group is corrected to it, and the text
  * here has to read as the post does. Nothing else of the snapshot moves.
  */
-export async function setFrozenFacebookClosing(offerIds: readonly string[], endsAt: Date | null): Promise<void> {
+export async function setFrozenFacebookClosing(
+  collectionId: string,
+  offerIds: readonly string[],
+  endsAt: Date | null
+): Promise<void> {
   if (offerIds.length === 0) return;
   const rows = await prisma.offer.findMany({
-    where: { id: { in: [...offerIds] } },
+    where: { id: { in: [...offerIds] }, collectionId },
     select: { id: true, facebookPostSnapshot: true },
   });
   for (const row of rows) {
     const frozen = readFacebookFrozenLot(row.facebookPostSnapshot);
     if (!frozen) continue;
     const next: FacebookFrozenLot = { ...frozen, endsAt: endsAt?.toISOString() ?? null };
-    await setFacebookPostSnapshot(row.id, next as unknown as Prisma.InputJsonObject);
+    await setFacebookPostSnapshot(collectionId, row.id, next as unknown as Prisma.InputJsonObject);
   }
 }
 

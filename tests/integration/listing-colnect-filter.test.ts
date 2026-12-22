@@ -58,7 +58,7 @@ describe("the Listing screen's Colnect price filter and Clear prices (#3041)", (
       listingDate: null,
       ...(over.auction ? { listingType: "auction" as const } : {}),
     });
-    await addOfferSet(userId, offerId, itemIds);
+    await addOfferSet(userId, collectionId, offerId, itemIds);
     if (over.state) await prisma.offer.update({ where: { id: offerId }, data: { state: over.state } });
     return offerId;
   }

@@ -49,7 +49,7 @@ describe("Delcampe active-items import (#611)", () => {
       conditionId,
       forSale: true,
     });
-    await addOfferSet(userId, id, [item.id]);
+    await addOfferSet(userId, collectionId, id, [item.id]);
     await prisma.offer.update({
       where: { id },
       data: {

@@ -625,7 +625,7 @@ export async function setLotPrice(context: OperationContext, params: ParsedParam
   const price = parseLotPrice(requiredString(params, "price"), "price");
   // The figure the seller states, as `set_offer_price` writes it: an auction's opening price.
   await refusingDomainGuards(() =>
-    patchOffer(context.ownerId, lot.offerId, isAuctionListing(normalizeListingType(lot.listingType)) ? { startingPrice: price } : { price })
+    patchOffer(context.ownerId, context.collectionId, lot.offerId, isAuctionListing(normalizeListingType(lot.listingType)) ? { startingPrice: price } : { price })
   );
   return loadProposal(context, proposal.id);
 }

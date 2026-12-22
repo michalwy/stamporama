@@ -546,7 +546,7 @@ export async function getProposalScreen(ownerId: string, proposalId: string): Pr
   const ids = row.lots.map((lot) => lot.id);
   const [lots, sales, lotTexts, lotTitles] = await Promise.all([
     readScreenLots(row.collectionId, row.lots, editable),
-    readLotSales(ids),
+    readLotSales(row.collectionId, ids),
     editable ? offersTextStatus(ownerId, row.collectionId, ids).then((m) => Object.fromEntries(m)) : null,
     // A post's lots fall back to its group's platform's title template, not Direct's (#2602).
     editable ? readLotGroupTitles(row.collectionId, row.facebookPost?.group.platformId ?? platform.id, ids) : null,
@@ -905,7 +905,7 @@ export async function createProposalLot(
  * that cannot be withdrawn refuses the decline with the proposal still open.
  */
 export async function moveProposal(ownerId: string, proposalId: string, move: ProposalMove): Promise<void> {
-  const { status, postId } = await assertProposalOwner(ownerId, proposalId);
+  const { collectionId, status, postId } = await assertProposalOwner(ownerId, proposalId);
   const lots = await prisma.offer.findMany({
     where: { proposalId },
     orderBy: [{ proposalLotNo: "asc" }, { offerNo: "asc" }],
@@ -917,7 +917,7 @@ export async function moveProposal(ownerId: string, proposalId: string, move: Pr
   if (move === "decline" && !postId) {
     for (const lot of lots) {
       if ((OPEN_OFFER_STATES as readonly string[]).includes(lot.state)) {
-        await setOfferState(ownerId, lot.id, "withdrawn");
+        await setOfferState(ownerId, collectionId, lot.id, "withdrawn");
       }
     }
   }

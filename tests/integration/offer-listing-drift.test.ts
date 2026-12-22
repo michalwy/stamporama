@@ -100,9 +100,9 @@ describe("changed-since-listed flag (#542)", () => {
       listingType: overrides.listingType ?? "fixed",
       startingPrice: overrides.startingPrice ?? null,
     });
-    await addOfferSet(userId, offerId, [await newCopy()]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return offerId;
   }
 
@@ -141,7 +141,7 @@ describe("changed-since-listed flag (#542)", () => {
     const offerId = await liveOffer();
     assert.equal(await flag(offerId), null);
 
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
     assert.notEqual(await flag(offerId), null);
   });
 
@@ -150,13 +150,13 @@ describe("changed-since-listed flag (#542)", () => {
     const setId = (
       await prisma.offerSet.findFirstOrThrow({ where: { offerId: joined }, select: { id: true } })
     ).id;
-    await addItemsToOfferSet(userId, setId, [await newCopy()]);
+    await addItemsToOfferSet(userId, collectionId, setId, [await newCopy()]);
     assert.notEqual(await flag(joined), null);
 
     const shrunk = await liveOffer();
-    const doomed = await addOfferSet(userId, shrunk, [await newCopy()]);
-    await markOfferListingSynced(userId, shrunk); // back in step, so the removal is what is measured
-    await removeOfferSet(userId, doomed);
+    const doomed = await addOfferSet(userId, collectionId, shrunk, [await newCopy()]);
+    await markOfferListingSynced(userId, collectionId, shrunk); // back in step, so the removal is what is measured
+    await removeOfferSet(userId, collectionId, doomed);
     assert.notEqual(await flag(shrunk), null);
   });
 
@@ -165,8 +165,8 @@ describe("changed-since-listed flag (#542)", () => {
     // #315 drops it from the photo plan — so the live entry advertises a quantity it no longer has
     // and pictures a copy that has gone.
     const offerId = await liveOffer();
-    const second = await addOfferSet(userId, offerId, [await newCopy()]);
-    await markOfferListingSynced(userId, offerId); // in step, so the sale is what is measured
+    const second = await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
+    await markOfferListingSynced(userId, collectionId, offerId); // in step, so the sale is what is measured
     assert.equal(await flag(offerId), null);
 
     await sell(offerId, second);
@@ -190,10 +190,10 @@ describe("changed-since-listed flag (#542)", () => {
 
   it("raises it again when a sale is undone and the set comes back (#700)", async () => {
     const offerId = await liveOffer();
-    const second = await addOfferSet(userId, offerId, [await newCopy()]);
-    await markOfferListingSynced(userId, offerId);
+    const second = await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
+    await markOfferListingSynced(userId, collectionId, offerId);
     const saleId = await sell(offerId, second);
-    await markOfferListingSynced(userId, offerId); // the collector updated the listing
+    await markOfferListingSynced(userId, collectionId, offerId); // the collector updated the listing
     assert.equal(await flag(offerId), null);
 
     await deleteSale(userId, saleId);
@@ -202,10 +202,10 @@ describe("changed-since-listed flag (#542)", () => {
 
   it("raises it when a single line is taken off a sale", async () => {
     const offerId = await liveOffer();
-    const second = await addOfferSet(userId, offerId, [await newCopy()]);
-    await markOfferListingSynced(userId, offerId);
+    const second = await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
+    await markOfferListingSynced(userId, collectionId, offerId);
     const saleId = await sell(offerId, second);
-    await markOfferListingSynced(userId, offerId);
+    await markOfferListingSynced(userId, collectionId, offerId);
 
     const line = await prisma.saleLine.findFirstOrThrow({
       where: { saleId },
@@ -217,11 +217,11 @@ describe("changed-since-listed flag (#542)", () => {
 
   it("dates the first change and leaves it there — the flag reads 'diverging since'", async () => {
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
     const first = await flag(offerId);
     assert.notEqual(first, null);
 
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
     assert.deepEqual(await flag(offerId), first);
   });
 
@@ -233,69 +233,69 @@ describe("changed-since-listed flag (#542)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [await newCopy()]);
-    await setOfferState(userId, offerId, "ready");
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
+    await setOfferState(userId, collectionId, offerId, "ready");
     // Everything above happened while the offer was preparing or ready: nothing to be out of step with.
     assert.equal(await flag(offerId), null);
   });
 
   it("keeps the flag across a pause and a resume — neither is a re-post", async () => {
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
     const raised = await flag(offerId);
 
-    await setOfferState(userId, offerId, "paused");
+    await setOfferState(userId, collectionId, offerId, "paused");
     assert.deepEqual(await flag(offerId), raised);
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "active");
     assert.deepEqual(await flag(offerId), raised);
   });
 
   it("raises it for a change made while paused — a paused listing is still on the platform", async () => {
     const offerId = await liveOffer();
-    await setOfferState(userId, offerId, "paused");
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await setOfferState(userId, collectionId, offerId, "paused");
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
     assert.notEqual(await flag(offerId), null);
   });
 
   it("clears on publication, and on being marked up to date by hand", async () => {
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
     assert.notEqual(await flag(offerId), null);
 
-    await markOfferListingSynced(userId, offerId);
+    await markOfferListingSynced(userId, collectionId, offerId);
     assert.equal(await flag(offerId), null);
   });
 
   it("counts a quick buy's asking price and one of the listing's texts", async () => {
     const priced = await liveOffer();
-    await patchOffer(userId, priced, { price: "9.00" });
+    await patchOffer(userId, collectionId, priced, { price: "9.00" });
     assert.notEqual(await flag(priced), null);
 
     const retitled = await liveOffer();
-    await patchOffer(userId, retitled, { name: "A different title" });
+    await patchOffer(userId, collectionId, retitled, { name: "A different title" });
     assert.notEqual(await flag(retitled), null);
   });
 
   it("ignores a price retyped as it was, and a URL corrected", async () => {
     const offerId = await liveOffer();
-    await patchOffer(userId, offerId, { price: "5.00" });
-    await patchOffer(userId, offerId, { url: "https://colnect.com/en/market/sale/abc" });
+    await patchOffer(userId, collectionId, offerId, { price: "5.00" });
+    await patchOffer(userId, collectionId, offerId, { url: "https://colnect.com/en/market/sale/abc" });
     assert.equal(await flag(offerId), null);
   });
 
   it("ignores an auction's current price — that is the bidding, not the listing", async () => {
     const offerId = await liveOffer({ listingType: "auction", startingPrice: "2.00" });
-    await patchOffer(userId, offerId, { price: "7.50" });
+    await patchOffer(userId, collectionId, offerId, { price: "7.50" });
     assert.equal(await flag(offerId), null);
 
     // …but the figure the *seller* states is a change to the listing.
-    await patchOffer(userId, offerId, { startingPrice: "3.00" });
+    await patchOffer(userId, collectionId, offerId, { startingPrice: "3.00" });
     assert.notEqual(await flag(offerId), null);
   });
 
   it("counts a price moved on the header form too", async () => {
     const offerId = await liveOffer();
-    await updateOffer(userId, offerId, {
+    await updateOffer(userId, collectionId, offerId, {
       platformId,
       url: null,
       price: "12.00",
@@ -307,7 +307,7 @@ describe("changed-since-listed flag (#542)", () => {
 
   it("reaches the list row, the filter and the facet count", async () => {
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
 
     const rows = await listOffersPaginated(userId, collectionId, { listingOutOfDate: true });
     const row = rows.items.find((o) => o.id === offerId);
@@ -320,13 +320,13 @@ describe("changed-since-listed flag (#542)", () => {
     const needing = await listOffersPaginated(userId, collectionId, { needsAction: true });
     assert.ok(needing.items.some((o) => o.id === offerId));
 
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.notEqual(detail?.listingOutOfDate, null);
   });
 
   it("is one of the two things *Needs action* selects, counted once when it is both", async () => {
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
 
     const counts = await offerFilterCounts(userId, collectionId, {});
     const selected = await listOffersPaginated(userId, collectionId, { needsAction: true });
@@ -343,7 +343,7 @@ describe("changed-since-listed flag (#542)", () => {
       data: { listingContentChangedAt: null },
     });
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
 
     const items = await getActionItems(userId, collectionId);
     const group = items.groups.find((g) => g.id === "offer-listing-changed");
@@ -356,12 +356,12 @@ describe("changed-since-listed flag (#542)", () => {
 
   it("stops reporting once the listing is closed — what a sold listing said is history", async () => {
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
-    await setOfferState(userId, offerId, "withdrawn");
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
 
     // The column still carries the instant; the derivation is what reads the state beside it.
     assert.notEqual(await flag(offerId), null);
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.listingOutOfDate, null);
 
     const rows = await listOffersPaginated(userId, collectionId, {
@@ -376,24 +376,24 @@ describe("changed-since-listed flag (#542)", () => {
 
   it("clears it through a named collection — the Assistant's fallback with no page open (#2806)", async () => {
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
     assert.notEqual(await flag(offerId), null);
 
-    await markOfferListingSynced(userId, offerId, collectionId);
+    await markOfferListingSynced(userId, collectionId, offerId);
     assert.equal(await flag(offerId), null);
     // Idempotent: the page and the extension both arriving is a no-op, never a refusal.
-    await markOfferListingSynced(userId, offerId, collectionId);
+    await markOfferListingSynced(userId, collectionId, offerId);
     assert.equal(await flag(offerId), null);
   });
 
   it("does not reach an offer of another collection through a route that names one (#2806)", async () => {
     const offerId = await liveOffer();
-    await addOfferSet(userId, offerId, [await newCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await newCopy()]);
     const other = await prisma.collection.create({
       data: { slug: `col-drift-other-${Date.now()}`, name: "Other", baseCurrency: "EUR", ownerId: userId },
     });
 
-    await assert.rejects(() => markOfferListingSynced(userId, offerId, other.id));
+    await assert.rejects(() => markOfferListingSynced(userId, other.id, offerId));
     assert.notEqual(await flag(offerId), null);
   });
 });

@@ -476,7 +476,7 @@ export async function listAllegroLearnedCategories(
   }
 
   const [lessons, parameters] = await Promise.all([
-    listPlatformCategoryLessons(platform.id),
+    listPlatformCategoryLessons(collectionId, platform.id),
     prisma.allegroCategoryParameterMemory.findMany({
       where: { platformId: platform.id },
       orderBy: [{ categoryId: "asc" }, { parameterName: "asc" }],

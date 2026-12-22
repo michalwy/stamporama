@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   countsOffers,
   generationProgressView,
@@ -59,7 +59,7 @@ async function storeReport(
   runId: string,
   { step, done, total }: GenerationStepReport
 ): Promise<void> {
-  await prisma.$executeRaw`
+  await collectionDb(collectionId).$executeRaw`
     INSERT INTO "offer_generation_progress" AS p
       ("collectionId", "runId", "step", "done", "total", "countingSince", "reportedAt")
     SELECT c."id", ${runId}, ${step}, ${done}, ${total}, CASE WHEN ${countsOffers(step)} THEN now() END, now()
@@ -74,7 +74,7 @@ async function storeReport(
 
 /** This pass's row, and with it any the collection's earlier passes left behind. */
 async function deleteEnded(ownerId: string, collectionId: string, runId: string): Promise<void> {
-  await prisma.$executeRaw`
+  await collectionDb(collectionId).$executeRaw`
     DELETE FROM "offer_generation_progress" p USING "collection" c
     WHERE c."id" = p."collectionId" AND c."ownerId" = ${ownerId} AND p."collectionId" = ${collectionId}
       AND (p."runId" = ${runId} OR p."reportedAt" <= now() - ${STALE_AFTER_MS}::double precision * interval '1 millisecond')`;
@@ -86,7 +86,7 @@ export async function readGenerationProgress(
   collectionId: string,
   runId: string
 ): Promise<GenerationProgressView | null> {
-  const [row] = await prisma.$queryRaw<
+  const [row] = await collectionDb(collectionId).$queryRaw<
     { step: string; done: number; total: number; countingForMs: number | null }[]
   >`
     SELECT p."step", p."done", p."total",

@@ -6,7 +6,7 @@ import type {
   TitleFallback,
 } from "./offer-title-template";
 import type { TranslatableEntity } from "./translations";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getCollectionAreas } from "./areas";
 import { loadIssuePrefixMap } from "./issue-prefix";
 import {
@@ -711,7 +711,7 @@ export async function makeTitleCopyMapper(
   const [areas, issuePrefixes, collection] = await Promise.all([
     getCollectionAreas(ownerId, collectionId),
     loadIssuePrefixMap(collectionId),
-    prisma.collection.findUnique({
+    collectionDb(collectionId).collection.findUnique({
       where: { id: collectionId },
       select: { defaultLanguage: true },
     }),

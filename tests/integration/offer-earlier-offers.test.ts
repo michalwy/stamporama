@@ -54,10 +54,10 @@ describe("An offer's earlier offers (#2521)", () => {
       { seedItemIds: itemIds, seedPerCopy: false }
     );
     if (state !== "preparing") {
-      await setOfferState(userId, offerId, "ready");
-      await setOfferState(userId, offerId, "active");
+      await setOfferState(userId, collectionId, offerId, "ready");
+      await setOfferState(userId, collectionId, offerId, "active");
     }
-    if (state === "withdrawn") await setOfferState(userId, offerId, "withdrawn");
+    if (state === "withdrawn") await setOfferState(userId, collectionId, offerId, "withdrawn");
     // Going live stamps today as the listing date; these went up on the day given.
     if (listingDate) await prisma.offer.update({ where: { id: offerId }, data: { listingDate: new Date(listingDate) } });
     return offerId;
@@ -128,7 +128,7 @@ describe("An offer's earlier offers (#2521)", () => {
     const preparing = await offer(colnectId, await copies(series), "11.00", "preparing");
 
     const current = await offer(colnectId, await copies(series), "0.00", "preparing");
-    const detail = (await getOfferDetail(userId, current))!;
+    const detail = (await getOfferDetail(userId, collectionId, current))!;
     const earlier = detail.earlierOffers;
 
     assert.equal(earlier.lastSale.platform?.amount, "12.00");
@@ -160,7 +160,7 @@ describe("An offer's earlier offers (#2521)", () => {
   it("has neither Last sale and no earlier offers for stamps never offered before", async () => {
     const fresh = await copies([await stamp("Mi 99")]);
     const current = await offer(colnectId, fresh, "0.00", "preparing");
-    const earlier = (await getOfferDetail(userId, current))!.earlierOffers;
+    const earlier = (await getOfferDetail(userId, collectionId, current))!.earlierOffers;
     assert.deepEqual(earlier.rows, []);
     assert.equal(earlier.lastSale.platform, null);
     assert.equal(earlier.lastSale.any, null);

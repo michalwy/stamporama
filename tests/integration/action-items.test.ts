@@ -111,19 +111,19 @@ describe("action items notification centre (#367)", () => {
 
     // One copy on two platforms: the pair the bidding conflict is derived from.
     offerBid = await newOffer(delcampeId, "5.00");
-    await addOfferSet(userId, offerBid, [shared]);
+    await addOfferSet(userId, collectionId, offerBid, [shared]);
     offerTwin = await newOffer(allegroId, "6.00");
-    await addOfferSet(userId, offerTwin, [shared]);
+    await addOfferSet(userId, collectionId, offerTwin, [shared]);
 
     // A second copy on two platforms, one of which is about to sell it.
     offerSold = await newOffer(delcampeId, "7.00");
-    const soldSet = await addOfferSet(userId, offerSold, [selling]);
+    const soldSet = await addOfferSet(userId, collectionId, offerSold, [selling]);
     offerOrphaned = await newOffer(allegroId, "8.00");
-    await addOfferSet(userId, offerOrphaned, [selling]);
+    await addOfferSet(userId, collectionId, offerOrphaned, [selling]);
 
     for (const id of [offerBid, offerTwin, offerSold, offerOrphaned]) {
-      await setOfferState(userId, id, "ready");
-      await setOfferState(userId, id, "active");
+      await setOfferState(userId, collectionId, id, "ready");
+      await setOfferState(userId, collectionId, id, "active");
     }
 
     const saleId = await createSale(userId, collectionId, {
@@ -175,7 +175,7 @@ describe("action items notification centre (#367)", () => {
   });
 
   it("reports a bidding conflict as its own group, separately from the sold one", async () => {
-    await setOfferInActiveBidding(userId, offerBid, true);
+    await setOfferInActiveBidding(userId, collectionId, offerBid, true);
     try {
       const byId = await groups();
       const conflict = byId["offer-bidding-conflict" satisfies ActionItemGroupId];
@@ -186,7 +186,7 @@ describe("action items notification centre (#367)", () => {
       );
       assert.equal(byId["offer-sold-elsewhere"].count, 1, "the other reason is unaffected");
     } finally {
-      await setOfferInActiveBidding(userId, offerBid, false);
+      await setOfferInActiveBidding(userId, collectionId, offerBid, false);
     }
   });
 
@@ -213,16 +213,16 @@ describe("action items notification centre (#367)", () => {
         currency: "EUR",
         listingDate: null,
       });
-      const setId = await addOfferSet(userId, id, [both]);
-      await setOfferState(userId, id, "ready");
-      await setOfferState(userId, id, "active");
+      const setId = await addOfferSet(userId, collectionId, id, [both]);
+      await setOfferState(userId, collectionId, id, "ready");
+      await setOfferState(userId, collectionId, id, "active");
       return { id, setId };
     };
     const seller = await mkActive(delcampeId, "11.00");
     const victim = await mkActive(allegroId, "12.00");
     const bidder = await mkActive(ebayId, "13.00");
 
-    await setOfferInActiveBidding(userId, bidder.id, true);
+    await setOfferInActiveBidding(userId, collectionId, bidder.id, true);
     const saleId = await createSale(userId, collectionId, {
       platformId: delcampeId,
       buyerId: null,

@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { candidateIdsOf } from "../candidate-set-rules";
 import { collidingItemIdsByOffer, type CollisionCopy, type OfferMemberCopy } from "../offer-collision-rules";
 import { loadVariantChains } from "../checklist-variant-rollup";
@@ -55,7 +55,7 @@ export async function findOfferCollisions(
   const targets = new Set(itemIds);
   if (targets.size === 0) return [];
 
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: {
       collectionId,
       platformId,
@@ -161,7 +161,7 @@ export async function loadCollisionCandidates(
   itemIds: readonly string[]
 ): Promise<CollisionCopy[]> {
   if (itemIds.length === 0) return [];
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { collectionId, id: { in: [...new Set(itemIds)] } },
     select: COLLISION_COPY_SELECT,
   });
@@ -231,7 +231,7 @@ export async function loadCollisionMembers(
   if (stampIds.length === 0) return [];
   const chains = await loadVariantChains(collectionId, stampIds);
   const reach = [...new Set([...chains.values()].flat())];
-  const candidateSets = await prisma.offerSetItem.findMany({
+  const candidateSets = await collectionDb(collectionId).offerSetItem.findMany({
     where: {
       item: { stampId: { in: reach } },
       offerSet: {
@@ -248,7 +248,7 @@ export async function loadCollisionMembers(
   });
   if (candidateSets.length === 0) return [];
 
-  const memberships = await prisma.offerSetItem.findMany({
+  const memberships = await collectionDb(collectionId).offerSetItem.findMany({
     where: { offerSetId: { in: candidateSets.map((s) => s.offerSetId) } },
     select: {
       itemId: true,
@@ -262,7 +262,7 @@ export async function loadCollisionMembers(
   // only its members are resolved — through its own choices, one query for all of them.
   const resolving = memberships.filter((m) => usesPlatformCatalogue(m.offerSet.offer.platform.platformModule));
   const memberKey = (m: (typeof memberships)[number]) => `${m.offerSetId}|${m.itemId}`;
-  const chosen = await loadOfferListedVariants(resolving.map((m) => m.offerSet.offerId));
+  const chosen = await loadOfferListedVariants(collectionId, resolving.map((m) => m.offerSet.offerId));
   const listed = await resolveListedStampIds(
     collectionId,
     resolving.map((m) =>
@@ -302,8 +302,8 @@ export async function findStampConditionCollisions(
   const byOffer = await collidingItemIds(collectionId, itemIds, opts);
   if (byOffer.size === 0) return [];
 
-  const rows = await prisma.offer.findMany({
-    where: { id: { in: [...byOffer.keys()] } },
+  const rows = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: [...byOffer.keys()] }, collectionId },
     select: {
       id: true,
       offerNo: true,
@@ -357,7 +357,7 @@ export async function findOfferListingDuplicates(
   offerId: string
 ): Promise<OfferListingDuplicate[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const offer = await prisma.offer.findFirst({
+  const offer = await collectionDb(collectionId).offer.findFirst({
     where: { id: offerId, collectionId, state: { in: [...COLLIDING_STATES] } },
     select: {
       platformId: true,
@@ -372,7 +372,7 @@ export async function findOfferListingDuplicates(
   // What this offer lists each copy as — its own choices included, since that is the listing.
   let listed = new Map<string, string>();
   if (usesPlatformCatalogue(offer.platform.platformModule)) {
-    const chosen = await loadOfferListedVariants([offerId]);
+    const chosen = await loadOfferListedVariants(collectionId, [offerId]);
     listed = await resolveListedStampIds(
       collectionId,
       rows.map((row) =>
@@ -407,7 +407,7 @@ export async function findOfferListingDuplicates(
   );
   if (duplicateIds.size === 0) return [];
 
-  const others = await prisma.offer.findMany({
+  const others = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...duplicateIds] }, collectionId },
     select: {
       id: true,

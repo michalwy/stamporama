@@ -159,8 +159,8 @@ describe("free extras on a sale (#2408)", () => {
       { platformId, url: null, price: "3.00", startingPrice: null, currency: "EUR", listingDate: null },
       { seedItemIds: [ids.listed], seedPerCopy: true }
     );
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
 
     const partnerId = (
       await prisma.contact.create({ data: { collectionId, name: "Karel", exchangePartner: true } })
@@ -271,7 +271,7 @@ describe("free extras on a sale (#2408)", () => {
   });
 
   it("stores a platform's free-extras settings and refuses ones that are not positive", async () => {
-    const saved = await updatePlatform(userId, platformId, {
+    const saved = await updatePlatform(userId, collectionId, platformId, {
       name: "Fair",
       platformCurrency: "EUR",
       freeExtrasMinimumOrder: "15",
@@ -289,7 +289,7 @@ describe("free extras on a sale (#2408)", () => {
       { freeExtrasMaximumBudget: "abc" },
     ]) {
       await assert.rejects(
-        updatePlatform(userId, platformId, { name: "Fair", platformCurrency: "EUR", ...bad }),
+        updatePlatform(userId, collectionId, platformId, { name: "Fair", platformCurrency: "EUR", ...bad }),
         PlatformFieldError
       );
     }
@@ -330,7 +330,7 @@ describe("free extras on a sale (#2408)", () => {
   });
 
   it("reads a platform with no currency of its own in the collection's", async () => {
-    await updatePlatform(userId, platformId, {
+    await updatePlatform(userId, collectionId, platformId, {
       name: "Fair",
       platformCurrency: null,
       freeExtrasMaximumBudget: "2.00",

@@ -6,13 +6,15 @@ import { Client } from "pg";
 import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
 import { rolledBack } from "./isolation/policies";
 
-// Eleven child tables have the collection of their parent in a column of their own (ADR-0095, decision 1),
-// because a policy that looks it up through the parent makes a long list slow: eight since
+// Fifteen child tables have the collection of their parent in a column of their own (ADR-0095). Eleven,
+// because a policy that looks it up through the parent makes a long list slow (decision 1): eight since
 // `20261222091000_collection_of_stamp_and_issue_rows` (#3464) and three of a copy's since
 // `20261222111000_collection_of_copy_rows` (#3466). Since the migration of #3521 (`POLICIES`) their
-// policies compare that column and nothing else, so it has to be right in every row: those that were
-// there, those the previous release writes without knowing of it, and those written as the role the
-// policies bind. A row with an empty one would be lost from sight.
+// policies compare that column and nothing else, and a row with an empty one would be lost from sight.
+// Four of an offer's since `20261222131000_collection_of_offer_rows` (#3468): two because the row is found
+// before anybody knows which collection to act for, and says it (decisions 3 and 5), and the sets and
+// their copies for the lists again. So the column has to be right in every row: those that were there,
+// those the previous release writes without knowing of it, and those written as the role the policies bind.
 //
 // `prisma migrate deploy` runs a migration on a fresh database, where there is nothing to fill. So the
 // test makes a database of its own as it was before the first of them, with two collections in it, and
@@ -22,9 +24,11 @@ import { rolledBack } from "./isolation/policies";
 const MIGRATIONS = path.join(process.cwd(), "prisma", "migrations");
 const FIRST = "20261222091000_collection_of_stamp_and_issue_rows";
 const POLICIES = "20261222125000_child_rows_kept_by_their_own_collection";
+const LAST = "20261222131000_collection_of_offer_rows";
 const migrationSql = (name: string) => readFileSync(path.join(MIGRATIONS, name, "migration.sql"), "utf8");
 
-type Parent = "stamp" | "issue" | "item";
+type Parent = "stamp" | "issue" | "item" | "offer" | "offer_set";
+const keyOf = (parent: Parent) => `"${parent === "offer_set" ? "offerSet" : parent}Id"`;
 /** Each table, its parent, and a new row under `parent` for collection `c`, as the previous release writes it. */
 const TABLES: readonly (readonly [table: string, parent: Parent, insert: (parent: string, c: string) => string])[] = [
   ["stamp_translation", "stamp", (p) => `("stampId", language, name) values ('${p}', 'fr', 'Nouveau')`],
@@ -38,7 +42,14 @@ const TABLES: readonly (readonly [table: string, parent: Parent, insert: (parent
   ["item_stamp", "item", (p, c) => `(id, "itemId", "stampId", "sortOrder") values ('new', '${p}', '${c}-stamp', 1)`],
   ["item_platform_exclusion", "item", (p, c) => `(id, "itemId", "platformId") values ('new', '${p}', '${c}-platform')`],
   ["item_variant_history", "item", (p, c) => `(id, "itemId", "fromStampId", "toStampId") values ('new', '${p}', '${c}-stamp2', '${c}-stamp')`],
+  ["offer_photo_generation", "offer", (p) => `(id, "offerId") values ('new', '${p}')`],
+  ["offer_specification_share_token", "offer", (p) => `(id, "offerId", "tokenHash", "contentsHash") values ('new', '${p}', 'new', 'new')`],
+  ["offer_set", "offer", (p) => `(id, "offerId") values ('new', '${p}')`],
+  ["offer_set_item", "offer_set", (p, c) => `("offerSetId", "itemId") values ('${p}', '${c}-item2')`],
 ];
+
+/** The tables whose policies compare the column; an offer's four go through the offer. */
+const BY_THE_COLUMN = TABLES.filter(([, parent]) => parent !== "offer" && parent !== "offer_set");
 
 /** A collection with a row in each of the tables, written with the columns there were before. */
 const collection = (c: string) => `
@@ -63,9 +74,14 @@ const collection = (c: string) => `
   insert into item (id, "collectionId", "itemNo", "stampId", "conditionId") values ('${c}-item', '${c}', 1, '${c}-stamp', '${c}-mint'), ('${c}-item2', '${c}', 2, '${c}-stamp2', '${c}-mint');
   insert into item_stamp (id, "itemId", "stampId", "sortOrder") values ('${c}-carried', '${c}-item', '${c}-stamp', 0), ('${c}-carried2', '${c}-item2', '${c}-stamp2', 0);
   insert into item_platform_exclusion (id, "itemId", "platformId") values ('${c}-kept-off', '${c}-item', '${c}-platform');
-  insert into item_variant_history (id, "itemId", "fromStampId", "toStampId") values ('${c}-refined', '${c}-item', '${c}-stamp2', '${c}-stamp');`;
+  insert into item_variant_history (id, "itemId", "fromStampId", "toStampId") values ('${c}-refined', '${c}-item', '${c}-stamp2', '${c}-stamp');
+  insert into offer (id, "collectionId", "offerNo", "platformId", price, currency) values ('${c}-offer', '${c}', 1, '${c}-platform', 5, 'EUR'), ('${c}-offer2', '${c}', 2, '${c}-platform', 5, 'EUR');
+  insert into offer_photo_generation (id, "offerId") values ('${c}-run', '${c}-offer');
+  insert into offer_specification_share_token (id, "offerId", "tokenHash", "contentsHash") values ('${c}-link', '${c}-offer', '${c}-hash', 'contents');
+  insert into offer_set (id, "offerId") values ('${c}-offer_set', '${c}-offer'), ('${c}-offer_set2', '${c}-offer2');
+  insert into offer_set_item ("offerSetId", "itemId") values ('${c}-offer_set', '${c}-item');`;
 
-describe("the collection of a child row (#3464, #3466, #3521)", () => {
+describe("the collection of a child row (#3464, #3466, #3468, #3521)", () => {
   const name = `child_rows_${process.pid}_${Date.now()}`;
   let server: Client;
   let client: Client;
@@ -87,17 +103,17 @@ describe("the collection of a child row (#3464, #3466, #3521)", () => {
     (await client.query(`select "collectionId" as c from "${table}" where ${where} order by 1`)).rows.map((r) => r.c as string | null);
 
   /** Each row's own collection next to its parent's. */
-  const collections = async () => {
+  const collections = async (tables = TABLES) => {
     const all: Record<string, { own: string | null; parents: string }[]> = {};
-    for (const [table, parent] of TABLES) {
-      all[table] = (await client.query(`select c."collectionId" as own, p."collectionId" as parents from "${table}" c join "${parent}" p on p.id = c."${parent}Id"`)).rows;
+    for (const [table, parent] of tables) {
+      all[table] = (await client.query(`select c."collectionId" as own, p."collectionId" as parents from "${table}" c join "${parent}" p on p.id = c.${keyOf(parent)}`)).rows;
     }
     return all;
   };
   const assertEachItsParents = (found: Awaited<ReturnType<typeof collections>>) => {
-    for (const [table] of TABLES) {
-      assert.ok(found[table].length >= 2, `${table} has a row in each collection`);
-      for (const row of found[table]) assert.equal(row.own, row.parents, table);
+    for (const [table, rowsFound] of Object.entries(found)) {
+      assert.ok(rowsFound.length >= 2, `${table} has a row in each collection`);
+      for (const row of rowsFound) assert.equal(row.own, row.parents, table);
     }
   };
 
@@ -109,18 +125,18 @@ describe("the collection of a child row (#3464, #3466, #3521)", () => {
     url.pathname = `/${name}`;
     client = new Client({ connectionString: url.toString() });
     await client.connect();
-    const migrations = readdirSync(MIGRATIONS).filter((dir) => /^\d{14}_/.test(dir)).sort();
+    const migrations = readdirSync(MIGRATIONS).filter((dir) => /^\d{14}_/.test(dir) && dir <= LAST).sort();
     for (const migration of migrations.filter((dir) => dir < FIRST)) await client.query(migrationSql(migration));
     for (const c of ["own", "other"]) await client.query(collection(c));
     asBefore = await rows();
     for (const migration of migrations.filter((dir) => dir >= FIRST && dir < POLICIES)) await client.query(migrationSql(migration));
-    onceFilled = await collections();
+    onceFilled = await collections(BY_THE_COLUMN);
     await client.query("set session_replication_role = replica");
-    for (const [table] of TABLES) {
+    for (const [table] of BY_THE_COLUMN) {
       emptied[table] = (await client.query(`update "${table}" set "collectionId" = null where "collectionId" = 'own'`)).rowCount ?? 0;
     }
     await client.query("reset session_replication_role");
-    await client.query(migrationSql(POLICIES));
+    for (const migration of migrations.filter((dir) => dir >= POLICIES)) await client.query(migrationSql(migration));
     role = await createRestrictedRole(client, url.toString());
   });
   after(async () => {
@@ -136,11 +152,11 @@ describe("the collection of a child row (#3464, #3466, #3521)", () => {
   });
 
   it("fills what is empty before a policy relies on it, and lets no row be empty from then on", async () => {
-    for (const [table] of TABLES) assert.ok(emptied[table] > 0, `${table} had an empty row`);
+    for (const [table] of BY_THE_COLUMN) assert.ok(emptied[table] > 0, `${table} had an empty row`);
     assertEachItsParents(await collections());
     const { rows: nullable } = await client.query(
       `select table_name from information_schema.columns where column_name = 'collectionId' and is_nullable = 'YES' and table_name = any($1)`,
-      [TABLES.map(([table]) => table)]
+      [BY_THE_COLUMN.map(([table]) => table)]
     );
     assert.deepEqual(nullable, []);
   });
@@ -160,9 +176,9 @@ describe("the collection of a child row (#3464, #3466, #3521)", () => {
     });
     const { rows: policies } = await client.query(
       `select tablename, qual, with_check from pg_policies where policyname = 'collection_scope' and tablename = any($1)`,
-      [TABLES.map(([table]) => table)]
+      [BY_THE_COLUMN.map(([table]) => table)]
     );
-    assert.equal(policies.length, TABLES.length);
+    assert.equal(policies.length, BY_THE_COLUMN.length);
     for (const { tablename, qual, with_check } of policies) {
       assert.equal(qual, `("collectionId" = current_setting('stamporama.collection_id'::text, true))`, tablename);
       assert.equal(with_check, qual, tablename);
@@ -170,7 +186,7 @@ describe("the collection of a child row (#3464, #3466, #3521)", () => {
   });
 
   for (const [table, parent, insert] of TABLES) {
-    const key = `"${parent}Id"`;
+    const key = keyOf(parent);
     const acting = async (sql: string) => {
       await client.query("savepoint acting");
       await client.query("select set_config('stamporama.collection_id', 'own', true)");

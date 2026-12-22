@@ -496,7 +496,7 @@ export function CollageTemplatesPanel({
   function duplicate(template: CollageTemplateData) {
     setActionState({ status: "idle" });
     startTransition(async () => {
-      const result = await duplicateCollageTemplateAction(template.id);
+      const result = await duplicateCollageTemplateAction(collectionId, template.id);
       setActionState(result);
       if (result.status === "success") handleSuccess(result);
     });
@@ -520,7 +520,7 @@ export function CollageTemplatesPanel({
           submitAction(
             (fd) =>
               template
-                ? updateCollageTemplateAction(template.id, fd)
+                ? updateCollageTemplateAction(collectionId, template.id, fd)
                 : createCollageTemplateAction(collectionId, fd),
             e
           )
@@ -631,7 +631,7 @@ export function CollageTemplatesPanel({
           actionLabel="Delete"
           pendingLabel="Deleting…"
           onClose={closeDialog}
-          onConfirm={() => submitDelete(() => deleteCollageTemplateAction(dialog.template.id))}
+          onConfirm={() => submitDelete(() => deleteCollageTemplateAction(collectionId, dialog.template.id))}
           isPending={isPending}
           error={error}
         />

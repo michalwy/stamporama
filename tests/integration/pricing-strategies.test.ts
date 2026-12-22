@@ -82,7 +82,7 @@ describe("pricing strategies (#2951)", () => {
       listingDate: null,
       ...(over.auction ? { listingType: "auction" as const } : {}),
     });
-    await addOfferSet(userId, offerId, copies);
+    await addOfferSet(userId, collectionId, offerId, copies);
     if (over.state) await prisma.offer.update({ where: { id: offerId }, data: { state: over.state } });
     return offerId;
   }
@@ -184,7 +184,7 @@ describe("pricing strategies (#2951)", () => {
         PricingStrategyNameTakenError
       );
       await assert.rejects(
-        updatePricingStrategy(userId, strategyId, { name: "At the estimate", doc: starterPricingStrategy() }),
+        updatePricingStrategy(userId, collectionId, strategyId, { name: "At the estimate", doc: starterPricingStrategy() }),
         PricingStrategyNameTakenError
       );
     });
@@ -200,7 +200,7 @@ describe("pricing strategies (#2951)", () => {
         await assert.rejects(createPricingStrategy(userId, collectionId, input), PricingStrategyInvalidError);
       }
       await assert.rejects(
-        updatePricingStrategy(userId, strategyId, { name: "Undercut Colnect", doc: { v: 1 } }),
+        updatePricingStrategy(userId, collectionId, strategyId, { name: "Undercut Colnect", doc: { v: 1 } }),
         PricingStrategyInvalidError
       );
       assert.equal((await names()).length, 2);
@@ -209,20 +209,20 @@ describe("pricing strategies (#2951)", () => {
     it("renames a strategy and replaces its document as a whole", async () => {
       const id = await createPricingStrategy(userId, collectionId, { name: "Scratch", doc: blankPricingStrategy() });
       const doc: PricingStrategyDoc = { v: 2, final: [], root: { type: "keep", id: "k" } };
-      await updatePricingStrategy(userId, id, { name: "By hand", doc });
+      await updatePricingStrategy(userId, collectionId, id, { name: "By hand", doc });
       const row = (await listPricingStrategies(userId, collectionId)).find((s) => s.id === id)!;
       assert.deepEqual([row.name, row.doc, row.isDefault], ["By hand", doc, false]);
-      await deletePricingStrategy(userId, id);
+      await deletePricingStrategy(userId, collectionId, id);
     });
 
     it("keeps exactly one default: choosing another moves it", async () => {
       const other = (await listPricingStrategies(userId, collectionId)).find((s) => s.name === "At the estimate")!.id;
-      await setDefaultPricingStrategy(userId, other);
+      await setDefaultPricingStrategy(userId, collectionId, other);
       assert.deepEqual(await names(), [
         ["At the estimate", true],
         ["Undercut Colnect", false],
       ]);
-      await setDefaultPricingStrategy(userId, strategyId);
+      await setDefaultPricingStrategy(userId, collectionId, strategyId);
       assert.deepEqual(await names(), [
         ["Undercut Colnect", true],
         ["At the estimate", false],
@@ -231,16 +231,16 @@ describe("pricing strategies (#2951)", () => {
 
     it("hands the default to the first of the rest by name when the default is deleted", async () => {
       const zed = await createPricingStrategy(userId, collectionId, { name: "Zed", doc: blankPricingStrategy() });
-      await setDefaultPricingStrategy(userId, zed);
-      await deletePricingStrategy(userId, zed);
+      await setDefaultPricingStrategy(userId, collectionId, zed);
+      await deletePricingStrategy(userId, collectionId, zed);
       assert.deepEqual(await names(), [
         ["At the estimate", true],
         ["Undercut Colnect", false],
       ]);
       // Deleting one that is not the default moves nothing.
       const extra = await createPricingStrategy(userId, collectionId, { name: "Extra", doc: blankPricingStrategy() });
-      await deletePricingStrategy(userId, extra);
-      await setDefaultPricingStrategy(userId, strategyId);
+      await deletePricingStrategy(userId, collectionId, extra);
+      await setDefaultPricingStrategy(userId, collectionId, strategyId);
       assert.deepEqual(await names(), [
         ["Undercut Colnect", true],
         ["At the estimate", false],
@@ -259,7 +259,7 @@ describe("pricing strategies (#2951)", () => {
         PricingStrategyInvalidError
       );
       assert.equal((await stored(offerId)).price, "0.00");
-      await deletePricingStrategy(userId, row.id);
+      await deletePricingStrategy(userId, collectionId, row.id);
     });
 
     it("answers only the collection's owner", async () => {
@@ -267,9 +267,9 @@ describe("pricing strategies (#2951)", () => {
       const doc = blankPricingStrategy();
       await assert.rejects(listPricingStrategies(strangerId, collectionId));
       await assert.rejects(createPricingStrategy(strangerId, collectionId, { name: "Theirs", doc }));
-      await assert.rejects(updatePricingStrategy(strangerId, strategyId, { name: "Theirs", doc }));
-      await assert.rejects(setDefaultPricingStrategy(strangerId, strategyId));
-      await assert.rejects(deletePricingStrategy(strangerId, strategyId));
+      await assert.rejects(updatePricingStrategy(strangerId, collectionId, strategyId, { name: "Theirs", doc }));
+      await assert.rejects(setDefaultPricingStrategy(strangerId, collectionId, strategyId));
+      await assert.rejects(deletePricingStrategy(strangerId, collectionId, strategyId));
       await assert.rejects(readOfferPricingFacts(strangerId, collectionId, [offerId]));
       await assert.rejects(applyPricingStrategy(strangerId, collectionId, strategyId, [{ offerId }]));
       assert.deepEqual(await names(), [
@@ -453,7 +453,7 @@ describe("pricing strategies (#2951)", () => {
         assert.deepEqual([result.succeeded, result.raised], [[cheap], [cheap]]);
         assert.equal((await stored(cheap)).price, MINIMUM);
       } finally {
-        await deletePricingStrategy(userId, row.id);
+        await deletePricingStrategy(userId, collectionId, row.id);
       }
     });
 
@@ -469,7 +469,7 @@ describe("pricing strategies (#2951)", () => {
         assert.deepEqual([result.succeeded, result.raised], [[cheap], []]);
         assert.equal((await stored(cheap)).price, "0.19");
       } finally {
-        await deletePricingStrategy(userId, id);
+        await deletePricingStrategy(userId, collectionId, id);
       }
     });
 
@@ -622,7 +622,7 @@ describe("pricing strategies (#2951)", () => {
         { offerId: set, message: "The strategy leaves this offer as it is.", needsColnectRead: false },
       ]);
       assert.equal((await stored(set)).price, "0.00");
-      await deletePricingStrategy(userId, keep);
+      await deletePricingStrategy(userId, collectionId, keep);
     });
   });
 });

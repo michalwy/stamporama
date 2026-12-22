@@ -70,33 +70,40 @@ export async function createPricingStrategyAction(
 }
 
 export async function updatePricingStrategyAction(
+  collectionId: string,
   strategyId: string,
   name: string,
   doc: unknown
 ): Promise<PricingStrategyActionState> {
   const session = await getSession();
   try {
-    await updatePricingStrategy(session.user.id, strategyId, { name, doc });
+    await updatePricingStrategy(session.user.id, collectionId, strategyId, { name, doc });
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to save the strategy. Please try again.");
   }
 }
 
-export async function setDefaultPricingStrategyAction(strategyId: string): Promise<PricingStrategyActionState> {
+export async function setDefaultPricingStrategyAction(
+  collectionId: string,
+  strategyId: string
+): Promise<PricingStrategyActionState> {
   const session = await getSession();
   try {
-    await setDefaultPricingStrategy(session.user.id, strategyId);
+    await setDefaultPricingStrategy(session.user.id, collectionId, strategyId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to change the default strategy. Please try again.");
   }
 }
 
-export async function deletePricingStrategyAction(strategyId: string): Promise<PricingStrategyActionState> {
+export async function deletePricingStrategyAction(
+  collectionId: string,
+  strategyId: string
+): Promise<PricingStrategyActionState> {
   const session = await getSession();
   try {
-    await deletePricingStrategy(session.user.id, strategyId);
+    await deletePricingStrategy(session.user.id, collectionId, strategyId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to delete the strategy. Please try again.");

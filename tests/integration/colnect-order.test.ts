@@ -63,7 +63,7 @@ describe("Colnect transaction import (#698)", () => {
       conditionId,
       forSale: true,
     });
-    await addOfferSet(userId, offerId, [item.id]);
+    await addOfferSet(userId, collectionId, offerId, [item.id]);
   }
 
   function transaction(

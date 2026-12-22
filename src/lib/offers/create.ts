@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb } from "../db-handles";
 import { allocateOfferNumber } from "../holdings/copies";
 import { getHoldingsValuationByGroup } from "../holdings/value-summaries";
 import { getOrFetchRate } from "../exchange-rates";
@@ -59,12 +60,12 @@ export async function createOffer(
   } = {}
 ): Promise<string> {
   const prepared = await prepareOfferCreation(ownerId, collectionId, input, opts);
-  const offerId = await prisma.$transaction(async (tx) => {
+  const offerId = await collectionDb(collectionId).$transaction(async (tx) => {
     const id = await writeOfferCreation(tx, prepared);
     await opts.inTransaction?.(tx, id);
     return id;
   });
-  await finishOfferCreation(ownerId, offerId, prepared);
+  await finishOfferCreation(ownerId, collectionId, offerId, prepared);
   return offerId;
 }
 
@@ -82,7 +83,7 @@ async function catalogShareOfSets(
   const valued = sets.filter((itemIds) => itemIds.length > 0);
   if (valued.length === 0) return null;
   const [collection, holdings] = await Promise.all([
-    prisma.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { baseCurrency: true } }),
+    collectionDb(collectionId).collection.findUniqueOrThrow({ where: { id: collectionId }, select: { baseCurrency: true } }),
     getHoldingsValuationByGroup(
       collectionId,
       valued.map((itemIds, index) => ({ key: String(index), itemIds }))
@@ -147,7 +148,7 @@ export async function prepareOfferCreation(
   );
   const currency =
     facebook.currency ??
-    (await resolvePlatformCurrency(input.platformId, platform.platformCurrency, input.currency));
+    (await resolvePlatformCurrency(collectionId, input.platformId, platform.platformCurrency, input.currency));
 
   // Seed copies for the quick-start / add-to-offer create path (#189/#241): validate addability up
   // front, then write the first set inside the transaction. The offer starts `preparing` (#2322), so
@@ -219,7 +220,7 @@ export async function prepareOfferCreation(
   // The offer's own photo configuration (#308), copied from the platform's defaults and its default
   // collage template. Held on the offer from here on, so changing a platform setting later never
   // alters this listing's photos.
-  const photoConfig = await seedPhotoConfig(platform);
+  const photoConfig = await seedPhotoConfig(collectionId, platform);
 
   // The listing's own id, where the form already knows the address (#696) — an offer is routinely
   // created for a listing that is already up. Resolved before the transaction so a code another
@@ -308,18 +309,19 @@ export async function writeOfferCreation(
  *  a Facebook offer's post of one. */
 export async function finishOfferCreation(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   prepared: PreparedOfferCreation
 ): Promise<void> {
-  await syncOfferContextTexts(ownerId, offerId, prepared.platform);
+  await syncOfferContextTexts(ownerId, collectionId, offerId, prepared.platform);
   // An offer created **with** copies never passes through `addOfferSet`, so the category backfill
   // (#494) is repeated here for the same reason the texts are: the composition exists from the first
   // moment and the offer would otherwise sit with a blank Allegro card until something was added.
   // Allegro's (#494), then Delcampe's (#609), the same question on the marketplace next door.
-  await backfillOfferListingCategories(ownerId, offerId);
+  await backfillOfferListingCategories(ownerId, collectionId, offerId);
   // A new Facebook offer is in a post from the moment it is made (#2116): its post of one lot, unless
   // the write that made it already put it in a post (Generate offers' *In a new post*, #2030).
-  await placeInOneLotFacebookPost(offerId);
+  await placeInOneLotFacebookPost(collectionId, offerId);
 }
 
 export interface DuplicateOfferResult {
@@ -337,16 +339,17 @@ export interface DuplicateOfferResult {
  * always a fresh draft. */
 export async function duplicateOffer(
   ownerId: string,
+  collectionId: string,
   sourceOfferId: string,
   input: NewOfferInput
 ): Promise<DuplicateOfferResult> {
-  const ref = await assertOfferOwner(ownerId, sourceOfferId);
-  const platform = await assertPlatform(ref.collectionId, input.platformId);
+  await assertOfferOwner(ownerId, collectionId, sourceOfferId);
+  const platform = await assertPlatform(collectionId, input.platformId);
   // The clone is a new auction where it lands (#1544): on Facebook it names its own group, from its
   // own form, and starts from that group's defaults exactly as a fresh offer does.
   const facebook = facebookOrRefuse(
     await (await groupPosts()).resolveOffer(
-      ref.collectionId,
+      collectionId,
       { id: input.platformId, platformModule: platform.platformModule },
       input,
       { create: true }
@@ -354,11 +357,11 @@ export async function duplicateOffer(
   );
   const currency =
     facebook.currency ??
-    (await resolvePlatformCurrency(input.platformId, platform.platformCurrency, input.currency));
+    (await resolvePlatformCurrency(collectionId, input.platformId, platform.platformCurrency, input.currency));
 
   // Source composition + which of its copies have sold elsewhere (dropped from the clone).
   const sets = (
-    await prisma.offerSet.findMany({
+    await collectionDb(collectionId).offerSet.findMany({
       where: { offerId: sourceOfferId },
       select: { title: true, items: { select: SET_ITEM_ORDER_SELECT } },
       orderBy: OFFER_SETS_ORDER_BY,
@@ -368,7 +371,7 @@ export async function duplicateOffer(
   ).map((s) => ({ title: s.title, itemIds: orderedItemIds(s.items), manualItemOrder: hasManualItemOrder(s.items) }));
   const allItemIds = sets.flatMap((s) => s.itemIds);
   const soldRows = allItemIds.length
-    ? await prisma.saleLineItem.findMany({
+    ? await collectionDb(collectionId).saleLineItem.findMany({
         where: { itemId: { in: allItemIds } },
         select: { itemId: true },
       })
@@ -389,7 +392,7 @@ export async function duplicateOffer(
   // to be priced yet.
   const pricing = resolveOfferPricing(input, input.price, facebookPricingDefaults(platform, facebook));
   await assertNotInAnotherFacebookAuction(
-    ref.collectionId,
+    collectionId,
     { id: null, facebookGroupId: facebook.facebookGroupId },
     cloneSets.flatMap((s) => s.itemIds)
   ); // ADR-0061 §5
@@ -399,7 +402,7 @@ export async function duplicateOffer(
   // platform's wording, not the source offer's. Null for every field that platform has no template for.
   const { name, description, privateNote } = await generateListingTexts(
     ownerId,
-    ref.collectionId,
+    collectionId,
     cloneSets,
     platform,
     platform.titleLanguage,
@@ -409,17 +412,17 @@ export async function duplicateOffer(
 
   // Photo configuration follows the same rule as the texts (#308): the clone is a listing on another
   // platform, so it is seeded from *that* platform's defaults rather than copied from the source.
-  const photoConfig = await seedPhotoConfig(platform);
+  const photoConfig = await seedPhotoConfig(collectionId, platform);
 
   // As in `createOffer` (#696). A duplicate carries whatever URL its own form states — which is
   // ordinarily none, the clone being a listing that has not been posted yet — and a clone handed the
   // source's address is refused by name, since one live listing is one offer's.
-  const colnectSaleId = await resolveColnectSaleId(ref.collectionId, null, input.url);
-  const id = await prisma.$transaction(async (tx) => {
+  const colnectSaleId = await resolveColnectSaleId(collectionId, null, input.url);
+  const id = await collectionDb(collectionId).$transaction(async (tx) => {
     const offer = await tx.offer.create({
       data: {
-        collectionId: ref.collectionId,
-        offerNo: await allocateOfferNumber(tx, ref.collectionId), // #416, as in `createOffer`
+        collectionId,
+        offerNo: await allocateOfferNumber(tx, collectionId), // #416, as in `createOffer`
         platformId: input.platformId,
         name,
         description,
@@ -463,7 +466,7 @@ export async function duplicateOffer(
     return offer.id;
   });
 
-  await syncOfferContextTexts(ownerId, id, platform); // #415, as in `createOffer`
-  await placeInOneLotFacebookPost(id); // #2116, as in `createOffer`
+  await syncOfferContextTexts(ownerId, collectionId, id, platform); // #415, as in `createOffer`
+  await placeInOneLotFacebookPost(collectionId, id); // #2116, as in `createOffer`
   return { id, skippedCopies };
 }

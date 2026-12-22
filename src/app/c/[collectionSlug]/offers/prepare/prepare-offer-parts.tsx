@@ -46,11 +46,13 @@ const PRICE_INPUT: React.CSSProperties = {
  * Given `href`, the title is a link there and a pencil beside it edits it (#2324).
  */
 export function PrepareTitleField({
+  collectionId,
   offer,
   onChanged,
   inputWidth = "28rem",
   href,
 }: {
+  collectionId: string;
   offer: PrepareOffer;
   onChanged: () => void;
   inputWidth?: string;
@@ -64,7 +66,7 @@ export function PrepareTitleField({
     setError(null);
     startTransition(async () => {
       const { patchOfferAction } = await import("@/app/actions/offers");
-      const result = await patchOfferAction(offer.id, "name", value);
+      const result = await patchOfferAction(collectionId, offer.id, "name", value);
       if (result.status === "error") setError(result.message);
       else onChanged();
     });
@@ -231,6 +233,7 @@ export function PrepareReadiness({
 export const PreparePriceField = forwardRef<
   HTMLInputElement,
   {
+    collectionId: string;
     offer: PrepareOffer;
     /** Enter or Tab (1), Shift+Tab (-1) in the price field: put the caret in that row's price field.
      *  False when the list has none that way, so the key does what it does anywhere else. */
@@ -252,7 +255,7 @@ export const PreparePriceField = forwardRef<
       onVerdict?: ColnectVerdictHandler;
     };
   }
->(function PreparePriceField({ offer, onStep, onSaved, onDraft, onFillCatalogue, market }, ref) {
+>(function PreparePriceField({ collectionId, offer, onStep, onSaved, onDraft, onFillCatalogue, market }, ref) {
   const auction = isAuctionListing(offer.listingType);
   const field = auction ? "startingPrice" : "price";
   const saved = statedPrice(offer);
@@ -276,7 +279,7 @@ export const PreparePriceField = forwardRef<
     setError(null);
     startTransition(async () => {
       const { patchOfferAction } = await import("@/app/actions/offers");
-      const result = await patchOfferAction(offer.id, field, value);
+      const result = await patchOfferAction(collectionId, offer.id, field, value);
       if (result.status === "error") {
         setError(result.message);
         return;

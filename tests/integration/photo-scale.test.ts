@@ -226,25 +226,25 @@ describe("a copy photo's scale (#2061)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, offerId, collage(itemIds).config);
-    await addOfferSet(userId, offerId, itemIds);
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    await updateOfferPhotoConfig(userId, collectionId, offerId, collage(itemIds).config);
+    await addOfferSet(userId, collectionId, offerId, itemIds);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
     await claimNextOfferPhotoGeneration({ offerId });
-    await runOfferPhotoGeneration(offerId);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
+    await runOfferPhotoGeneration(collectionId, offerId);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, false);
 
     await prisma.collection.update({ where: { id: collectionId }, data: { defaultScanningProfileId: coarse } });
     try {
-      assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
+      assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
     } finally {
       await prisma.collection.update({ where: { id: collectionId }, data: { defaultScanningProfileId: fine } });
     }
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, false);
 
     // Marked No scale, the photo is the one the plan names — and given a scale from the list, it is
     // the photo's, and the images go out of date.
     await setCollectionPhotoScales(userId, collectionId, [{ photoId: thirdPhotoId, scale: { kind: "none" } }]);
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.deepEqual(state.plan.unscaledPhotoIds, [thirdPhotoId]);
     assert.equal(state.outOfDate, true);
 
@@ -262,7 +262,7 @@ describe("a copy photo's scale (#2061)", () => {
       ]),
       1
     );
-    const after = await getOfferPhotoPlanState(userId, offerId);
+    const after = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.deepEqual(after.plan.unscaledPhotoIds, []);
     assert.equal((await prisma.photo.findUniqueOrThrow({ where: { id: thirdPhotoId } })).scanningProfileId, coarse);
 

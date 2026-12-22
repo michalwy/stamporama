@@ -106,7 +106,7 @@ export function AllegroCategoriesPanel({
   function repoint(lesson: AllegroCategoryLessonRow, choice: AllegroCategoryChoice) {
     setNotice(null);
     startTransition(async () => {
-      const result = await updateAllegroCategoryLessonAction(lesson.id, {
+      const result = await updateAllegroCategoryLessonAction(collectionId, lesson.id, {
         categoryId: choice.categoryId,
         categoryName: choice.categoryName,
         categoryPath: choice.categoryPath,
@@ -125,7 +125,7 @@ export function AllegroCategoriesPanel({
   function forget(lesson: AllegroCategoryLessonRow) {
     setNotice(null);
     startTransition(async () => {
-      const result = await deleteAllegroCategoryLessonAction(lesson.id);
+      const result = await deleteAllegroCategoryLessonAction(collectionId, lesson.id);
       if (result.status === "error") {
         setNotice({ tone: "error", message: result.message });
         return;

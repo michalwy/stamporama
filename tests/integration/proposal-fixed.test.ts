@@ -108,13 +108,13 @@ describe("A sent proposal is fixed (#2307); New offer makes a lot (#2304)", () =
   it("refuses a sent lot's title, price and platform on the offer's own screen, but not its note", async () => {
     const { lot } = await sentProposal();
     for (const patch of [{ price: "9.00" }, { name: "A new title" }]) {
-      await assert.rejects(patchOffer(userId, lot, patch), /is lot 1 of proposal #\d+, which has been sent/);
+      await assert.rejects(patchOffer(userId, collectionId, lot, patch), /is lot 1 of proposal #\d+, which has been sent/);
     }
-    await assert.rejects(updateOffer(userId, lot, input(directId, "9.00")), /which has been sent/);
-    await assert.rejects(updateOffer(userId, lot, input(shopId, "5.00")), /which has been sent/);
+    await assert.rejects(updateOffer(userId, collectionId, lot, input(directId, "9.00")), /which has been sent/);
+    await assert.rejects(updateOffer(userId, collectionId, lot, input(shopId, "5.00")), /which has been sent/);
     // What does not change what the buyer was sent still saves.
-    await patchOffer(userId, lot, { privateNote: "Asked about the perforation" });
-    await updateOffer(userId, lot, { ...input(directId, "5.00"), url: "https://example.com/lot" });
+    await patchOffer(userId, collectionId, lot, { privateNote: "Asked about the perforation" });
+    await updateOffer(userId, collectionId, lot, { ...input(directId, "5.00"), url: "https://example.com/lot" });
     const row = await prisma.offer.findUniqueOrThrow({ where: { id: lot }, select: { price: true, name: true, url: true } });
     assert.equal(row.price.toFixed(2), "5.00");
     assert.equal(row.url, "https://example.com/lot");
@@ -131,7 +131,7 @@ describe("A sent proposal is fixed (#2307); New offer makes a lot (#2304)", () =
     // The buyer has seen an earlier version: the screen says so from this.
     assert.equal(reopened.sentOn, sentOn);
     assert.ok((await getProposalLotsPrepare(userId, collectionId, proposalId))[lot]);
-    await patchOffer(userId, lot, { price: "7.00" });
+    await patchOffer(userId, collectionId, lot, { price: "7.00" });
     await addProposalLots(userId, proposalId, [await offer(directId, "3.00")]);
 
     await prisma.proposal.update({ where: { id: proposalId }, data: { sentAt: new Date("2026-01-02T00:00:00Z") } });
@@ -140,7 +140,7 @@ describe("A sent proposal is fixed (#2307); New offer makes a lot (#2304)", () =
     const again = (await getProposalScreen(userId, proposalId))!;
     assert.equal(again.status, "sent");
     assert.notEqual(again.sentOn, "2026-01-02");
-    await assert.rejects(patchOffer(userId, lot, { price: "8.00" }), /which has been sent/);
+    await assert.rejects(patchOffer(userId, collectionId, lot, { price: "8.00" }), /which has been sent/);
   });
 
   it("still sells and declines a sent proposal without reopening it", async () => {

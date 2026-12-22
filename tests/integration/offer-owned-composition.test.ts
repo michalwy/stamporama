@@ -67,24 +67,24 @@ describe("offer-owned composition + coordination", () => {
 
     // Overlap: copy x listed independently on two platforms.
     offerA = await createOffer(userId, collectionId, { platformId: delcampeId, url: null, price: "5.00", currency: "EUR", listingDate: null });
-    setA = await addOfferSet(userId, offerA, [x]);
+    setA = await addOfferSet(userId, collectionId, offerA, [x]);
     offerB = await createOffer(userId, collectionId, { platformId: allegroId, url: null, price: "6.00", currency: "EUR", listingDate: null });
-    setB = await addOfferSet(userId, offerB, [x]);
+    setB = await addOfferSet(userId, collectionId, offerB, [x]);
 
     // Quantity: copies y, z as separate single-copy sets, on both platforms.
     offerQD = await createOffer(userId, collectionId, { platformId: delcampeId, url: null, price: "10.00", currency: "EUR", listingDate: null });
-    setQDy = await addOfferSet(userId, offerQD, [y]);
-    setQDz = await addOfferSet(userId, offerQD, [z]);
+    setQDy = await addOfferSet(userId, collectionId, offerQD, [y]);
+    setQDz = await addOfferSet(userId, collectionId, offerQD, [z]);
     offerQA = await createOffer(userId, collectionId, { platformId: allegroId, url: null, price: "11.00", currency: "EUR", listingDate: null });
-    setQAy = await addOfferSet(userId, offerQA, [y]);
-    await addOfferSet(userId, offerQA, [z]);
+    setQAy = await addOfferSet(userId, collectionId, offerQA, [y]);
+    await addOfferSet(userId, collectionId, offerQA, [z]);
 
     // These are live listings (#188, #246): a new offer starts `preparing`, so advance each through
     // ready → active once its sets are composed. Only `active` offers hold a live claim
     // (needs-action / sellable derivations).
     for (const id of [offerA, offerB, offerQD, offerQA]) {
-      await setOfferState(userId, id, "ready");
-      await setOfferState(userId, id, "active");
+      await setOfferState(userId, collectionId, id, "ready");
+      await setOfferState(userId, collectionId, id, "active");
     }
   });
 
@@ -96,10 +96,10 @@ describe("offer-owned composition + coordination", () => {
   });
 
   it("composes offers that own their sets independently", async () => {
-    const detailA = await getOfferDetail(userId, offerA);
+    const detailA = await getOfferDetail(userId, collectionId, offerA);
     assert.equal(detailA?.sets.length, 1);
     assert.deepEqual(detailA?.sets[0].itemIds, [x]);
-    const detailQD = await getOfferDetail(userId, offerQD);
+    const detailQD = await getOfferDetail(userId, collectionId, offerQD);
     assert.equal(detailQD?.sets.length, 2, "the quantity offer holds two single-copy sets");
   });
 
@@ -173,7 +173,7 @@ describe("offer-owned composition + coordination", () => {
   it("flips the offer to sold once its last set sells through it, and resolves its bidding", async () => {
     // A bid was placed before the sale was recorded (#215) — which is exactly the state the sale
     // resolves (#469): a sold listing carrying "In bidding" reads as an auction still running.
-    await setOfferInActiveBidding(userId, offerQD, true);
+    await setOfferInActiveBidding(userId, collectionId, offerQD, true);
     const saleId = await createSale(userId, collectionId, {
       platformId: delcampeId, buyerId: null, externalRef: null,
       transactionUrl: null,

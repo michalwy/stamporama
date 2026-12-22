@@ -124,7 +124,7 @@ export function useAssistantRuns(collectionId: string) {
         const n = run.removeSetIds.length;
         say(run.offerId, `Removing ${n} ${n === 1 ? "set" : "sets"} sold elsewhere…`);
         const { removeOfferSetsSoldElsewhereAction } = await import("@/app/actions/offers");
-        const removed = await removeOfferSetsSoldElsewhereAction(run.offerId, run.removeSetIds);
+        const removed = await removeOfferSetsSoldElsewhereAction(collectionId, run.offerId, run.removeSetIds);
         if (removed.status === "error") {
           settle(run.offerId, "failed", removed.message ?? "the sets could not be removed.");
           return;
@@ -165,7 +165,7 @@ export function useAssistantRuns(collectionId: string) {
     const offerId = running.offerId;
     void (async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offerId, "withdrawn");
+      const result = await setOfferStateAction(collectionId, offerId, "withdrawn");
       if (result.status === "success") settle(offerId, "done");
       else
         settle(
@@ -174,7 +174,7 @@ export function useAssistantRuns(collectionId: string) {
           `closed on Colnect, but this offer could not be withdrawn: ${result.message} — withdraw it from its ⋮.`
         );
     })();
-  }, [closeHandoff, running, settle]);
+  }, [closeHandoff, collectionId, running, settle]);
 
   /** Queue runs at the end. */
   const enqueue = useCallback(

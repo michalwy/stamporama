@@ -88,7 +88,7 @@ describe("the phone offer read (#2008)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -124,8 +124,8 @@ describe("the phone offer read (#2008)", () => {
       await prisma.photo.findFirstOrThrow({ where: { itemId: pictured.id, role: "front" }, select: { id: true } })
     ).id;
     bareItemId = bare.id;
-    await addOfferSet(userId, offerId, [bare.id]);
-    await addOfferSet(userId, offerId, [pictured.id]);
+    await addOfferSet(userId, collectionId, offerId, [bare.id]);
+    await addOfferSet(userId, collectionId, offerId, [pictured.id]);
   });
 
   after(async () => {
@@ -157,11 +157,11 @@ describe("the phone offer read (#2008)", () => {
       update: [],
       remove: [],
     });
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const plan = await readOfferUploadPlan(userId, offerId);
+    const plan = await readOfferUploadPlan(userId, collectionId, offerId);
     assert.ok(!("reason" in plan), "the run produced images to upload");
     const offer = await getPhoneOffer(userId, collectionId, offerId);
     assert.equal(offer?.photoId, plan.images[0].photoId);

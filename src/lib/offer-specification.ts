@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { makeTitleCopyMapper, TITLE_COPY_SELECT, TITLE_COPY_STAMP_SELECT } from "./title-copy";
 import { loadChecklistSlots } from "./offer-photo-checklists";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
@@ -55,13 +55,14 @@ const SIDE_PHOTO_SELECT = {
  */
 export async function readOfferSpecification(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   /** Another language to write it in (#2605) — null or absent for the offer's own. The caller has
    *  checked it is one of {@link readSpecificationLanguages}' choices. */
   language: string | null = null
 ): Promise<OfferSpecification | null> {
-  const offer = await prisma.offer.findFirst({
-    where: { id: offerId, collection: { ownerId } },
+  const offer = await collectionDb(collectionId).offer.findFirst({
+    where: { id: offerId, collectionId, collection: { ownerId } },
     select: {
       id: true,
       collectionId: true,
@@ -114,7 +115,7 @@ export async function readOfferSpecification(
         )
       : Promise.resolve(null),
     makeTitleCopyMapper(ownerId, offer.collectionId, target),
-    titleOf(ownerId, offer, target === offerLanguage ? null : target),
+    titleOf(ownerId, collectionId, offer, target === offerLanguage ? null : target),
   ]);
 
   const sets: SpecificationSet[] = offer.sets.map((set) => ({
@@ -156,6 +157,7 @@ export async function readOfferSpecification(
  */
 async function titleOf(
   ownerId: string,
+  collectionId: string,
   offer: { id: string; collectionId: string; name: string | null },
   language: string | null
 ): Promise<string> {
@@ -169,10 +171,11 @@ async function titleOf(
  *  into (#2603), the offer's own first-in-line as the default. Null when the offer is not the owner's. */
 export async function readSpecificationLanguages(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<{ offerLanguage: string | null; languages: string[] } | null> {
-  const offer = await prisma.offer.findFirst({
-    where: { id: offerId, collection: { ownerId } },
+  const offer = await collectionDb(collectionId).offer.findFirst({
+    where: { id: offerId, collectionId, collection: { ownerId } },
     select: {
       collectionId: true,
       platform: { select: { titleLanguage: true } },
@@ -201,12 +204,13 @@ export class SpecificationLanguageError extends Error {
  */
 export async function checkSpecificationLanguage(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   requested: string | null | undefined
 ): Promise<string | null> {
   const code = normalizeLanguage(requested);
   if (!code) return null;
-  const choices = await readSpecificationLanguages(ownerId, offerId);
+  const choices = await readSpecificationLanguages(ownerId, collectionId, offerId);
   if (!choices) throw new Error("Offer not found or access denied.");
   if (!choices.languages.includes(code)) throw new SpecificationLanguageError();
   return code;
@@ -216,7 +220,7 @@ export async function checkSpecificationLanguage(
 async function derivedTitle(offerId: string, collectionId: string): Promise<string> {
   const [labeller, sets] = await Promise.all([
     makeOfferLabeller(collectionId),
-    prisma.offerSet.findMany({
+    collectionDb(collectionId).offerSet.findMany({
       where: { offerId },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
       select: {

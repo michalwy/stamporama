@@ -892,7 +892,7 @@ export function OfferPhotosCard({
     setBulkResult(null);
     startTransition(async () => {
       const { attachOfferItemFrontPhotosAction } = await import("@/app/actions/offers");
-      const result = await attachOfferItemFrontPhotosAction(offerId);
+      const result = await attachOfferItemFrontPhotosAction(collectionId, offerId);
       if (result.status === "error") setAttachError(result.message);
       else setBulkResult(result.result);
       await refetch();
@@ -903,7 +903,7 @@ export function OfferPhotosCard({
     setError(undefined);
     startTransition(async () => {
       const { generateOfferPhotosAction } = await import("@/app/actions/offers");
-      const result = await generateOfferPhotosAction(offerId);
+      const result = await generateOfferPhotosAction(collectionId, offerId);
       if (result.status === "error") setError(result.message);
       // Either way, pick up the new state: a queued run starts the card's own polling.
       await refetch();
@@ -926,7 +926,7 @@ export function OfferPhotosCard({
       const { updateOfferPhotoConfigAction, generateOfferPhotosAction } = await import(
         "@/app/actions/offers"
       );
-      const result = await updateOfferPhotoConfigAction(offerId, formData);
+      const result = await updateOfferPhotoConfigAction(collectionId, offerId, formData);
       if (result.status !== "success") {
         setSettingsError(result.message);
         return;
@@ -938,7 +938,7 @@ export function OfferPhotosCard({
       const next = saved.data;
       if (!next?.plan.configured || next.plan.imageCount === 0) return;
       // Enqueuing while a run is already in flight is a no-op server-side, so this is safe to fire.
-      const queued = await generateOfferPhotosAction(offerId);
+      const queued = await generateOfferPhotosAction(collectionId, offerId);
       if (queued.status === "error") setError(queued.message);
       await refetch();
     });
@@ -969,6 +969,7 @@ export function OfferPhotosCard({
         mutateAttachments(async () => {
           const { attachOfferCopyPhotosAction } = await import("@/app/actions/offers");
           return attachOfferCopyPhotosAction(
+            collectionId,
             offerId,
             picks.map((p) => ({ ...p, title }))
           );
@@ -978,6 +979,7 @@ export function OfferPhotosCard({
         mutateAttachments(async () => {
           const { attachOfferUploadsAction } = await import("@/app/actions/offers");
           return attachOfferUploadsAction(
+            collectionId,
             offerId,
             uploadIds.map((uploadId) => ({ uploadId, title }))
           );
@@ -986,7 +988,7 @@ export function OfferPhotosCard({
       onAttachCollage={(tiles, columns, title) =>
         mutateAttachments(async () => {
           const { attachOfferPhotoCollageAction } = await import("@/app/actions/offers");
-          return attachOfferPhotoCollageAction(offerId, { tiles, columns, title });
+          return attachOfferPhotoCollageAction(collectionId, offerId, { tiles, columns, title });
         }, () => setAttachOpen(false))
       }
     />
@@ -1340,19 +1342,19 @@ export function OfferPhotosCard({
               onReorder={(tokens) =>
                 mutateAttachments(async () => {
                   const { setOfferPhotoPlanOrderAction } = await import("@/app/actions/offers");
-                  return setOfferPhotoPlanOrderAction(offerId, tokens);
+                  return setOfferPhotoPlanOrderAction(collectionId, offerId, tokens);
                 })
               }
               onRemove={(attachmentId) =>
                 mutateAttachments(async () => {
                   const { removeOfferPhotoAttachmentAction } = await import("@/app/actions/offers");
-                  return removeOfferPhotoAttachmentAction(attachmentId);
+                  return removeOfferPhotoAttachmentAction(collectionId, attachmentId);
                 })
               }
               onSetPublish={(token, publish) =>
                 mutateAttachments(async () => {
                   const { setOfferPhotoPublishAction } = await import("@/app/actions/offers");
-                  return setOfferPhotoPublishAction(offerId, token, publish);
+                  return setOfferPhotoPublishAction(collectionId, offerId, token, publish);
                 })
               }
             />
@@ -1372,7 +1374,7 @@ export function OfferPhotosCard({
                 onReorder={(tokens) =>
                   mutateAttachments(async () => {
                     const { setOfferPhotoPlanOrderAction } = await import("@/app/actions/offers");
-                    return setOfferPhotoPlanOrderAction(offerId, tokens);
+                    return setOfferPhotoPlanOrderAction(collectionId, offerId, tokens);
                   })
                 }
               />

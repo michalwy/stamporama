@@ -14,11 +14,11 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { proposalId } = await params;
+  const { collectionId, proposalId } = await params;
   const offerIds = request.nextUrl.searchParams.getAll("offerId");
   if (offerIds.length === 0) return NextResponse.json({ lots: [] });
   try {
-    return NextResponse.json({ lots: await readProposalLotsListedElsewhere(session.user.id, proposalId, offerIds) });
+    return NextResponse.json({ lots: await readProposalLotsListedElsewhere(session.user.id, collectionId, proposalId, offerIds) });
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

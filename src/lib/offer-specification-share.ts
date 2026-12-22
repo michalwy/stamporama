@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb, credentialDb } from "./db-handles";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import { soldItemIds } from "./sales/sale-core";
@@ -52,18 +52,13 @@ function contentsHashOf(spec: OfferSpecification): string {
   return sha256(specificationContentsKey(spec));
 }
 
-/** The offer is the caller's — and in `collectionId`, where one is named — or this throws. */
-async function assertOfferOwner(
-  ownerId: string,
-  offerId: string,
-  collectionId?: string
-): Promise<{ collectionId: string }> {
-  const offer = await prisma.offer.findFirst({
-    where: { id: offerId, collection: { ownerId }, ...(collectionId ? { collectionId } : {}) },
-    select: { collectionId: true },
+/** The offer is the caller's, and in the collection — or this throws. */
+async function assertOfferOwner(ownerId: string, collectionId: string, offerId: string): Promise<void> {
+  const offer = await collectionDb(collectionId).offer.findFirst({
+    where: { id: offerId, collectionId, collection: { ownerId } },
+    select: { id: true },
   });
   if (!offer) throw new Error("Offer not found or access denied.");
-  return offer;
 }
 
 // ── The collector's side ────────────────────────────────────────────────────────────────────────
@@ -104,23 +99,23 @@ export interface OfferSpecificationShareState {
 }
 
 /** The offer's specification link and the languages one can be made in. Throws when the offer is not
- *  the caller's, or not in `collectionId` where one is named. */
+ *  the caller's, or not in the collection. */
 export async function readOfferSpecificationShareState(
   ownerId: string,
-  offerId: string,
-  collectionId?: string
+  collectionId: string,
+  offerId: string
 ): Promise<OfferSpecificationShareState> {
-  await assertOfferOwner(ownerId, offerId, collectionId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
   const [row, choices] = await Promise.all([
-    prisma.offerSpecificationShareToken.findUnique({
+    collectionDb(collectionId).offerSpecificationShareToken.findUnique({
       where: { offerId },
       select: { tokenSealed: true, createdAt: true, lastUsedAt: true, contentsHash: true, language: true },
     }),
-    readSpecificationLanguages(ownerId, offerId),
+    readSpecificationLanguages(ownerId, collectionId, offerId),
   ]);
   if (!choices) throw new Error("Offer not found or access denied.");
   // The link is compared with today's specification in the language it was made in.
-  const spec = row ? await readOfferSpecification(ownerId, offerId, row.language) : null;
+  const spec = row ? await readOfferSpecification(ownerId, collectionId, offerId, row.language) : null;
   if (row && !spec) throw new Error("Offer not found or access denied.");
   return {
     offerLanguage: choices.offerLanguage,
@@ -158,18 +153,19 @@ export async function readOfferSpecificationShareState(
  */
 export async function createOfferSpecificationShareToken(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   language: string | null = null
 ): Promise<{ token: string }> {
-  const { collectionId } = await assertOfferOwner(ownerId, offerId);
-  const chosen = await checkSpecificationLanguage(ownerId, offerId, language);
-  const spec = await readOfferSpecification(ownerId, offerId, chosen);
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const chosen = await checkSpecificationLanguage(ownerId, collectionId, offerId, language);
+  const spec = await readOfferSpecification(ownerId, collectionId, offerId, chosen);
   if (!spec) throw new Error("Offer not found or access denied.");
   const rawToken = OFFER_SPECIFICATION_SHARE_TOKEN_PREFIX + randomBytes(32).toString("base64url");
   const tokenHash = sha256(rawToken);
   const tokenSealed = sealShareToken(rawToken);
   const contentsHash = contentsHashOf(spec);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     // The history (#2557) in the same transaction: the previous link ends as replaced.
     await recordShareLinkMinted(tx, { collectionId, kind: "offer_specification", subjectId: offerId, tokenHash });
     await tx.offerSpecificationShareToken.upsert({
@@ -195,10 +191,11 @@ export async function createOfferSpecificationShareToken(
  *  credential someone can un-revoke. */
 export async function revokeOfferSpecificationShareToken(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<void> {
-  await assertOfferOwner(ownerId, offerId);
-  await prisma.$transaction(async (tx) => {
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await recordShareLinkWithdrawn(tx, { kind: "offer_specification", subjectId: offerId });
     await tx.offerSpecificationShareToken.deleteMany({ where: { offerId } });
   });
@@ -238,28 +235,29 @@ export async function verifyOfferSpecificationShareToken(
   const token = rawToken.trim();
   if (!isOfferSpecificationShareTokenShape(token)) return null;
   const hash = sha256(token);
-  const row = await prisma.offerSpecificationShareToken.findUnique({
+  // The link's own row, found by its hash, says which collection to act for from here on.
+  const row = await credentialDb(hash).offerSpecificationShareToken.findUnique({
     where: { tokenHash: hash },
-    select: {
-      id: true,
-      tokenHash: true,
-      contentsHash: true,
-      language: true,
-      offer: { select: { id: true, collectionId: true, collection: { select: { ownerId: true } } } },
-    },
+    select: { id: true, tokenHash: true, contentsHash: true, language: true, offerId: true, collectionId: true },
   });
-  if (!row || !hashesEqual(row.tokenHash, hash)) return null;
+  if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return null;
+  const { collectionId, offerId } = row;
 
-  if (options.touch ?? true) {
-    await prisma.offerSpecificationShareToken.update({
-      where: { id: row.id },
-      data: { lastUsedAt: options.now ?? new Date() },
-    });
-  }
+  const ownerId = await collectionDb(collectionId).$transaction(async (tx) => {
+    const collection = await tx.collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
+    if (collection && (options.touch ?? true)) {
+      await tx.offerSpecificationShareToken.updateMany({
+        where: { id: row.id, tokenHash: hash },
+        data: { lastUsedAt: options.now ?? new Date() },
+      });
+    }
+    return collection?.ownerId ?? null;
+  });
+  if (ownerId === null) return null;
   return {
-    offerId: row.offer.id,
-    ownerId: row.offer.collection.ownerId,
-    collectionId: row.offer.collectionId,
+    offerId,
+    ownerId,
+    collectionId,
     contentsHash: row.contentsHash,
     language: row.language,
   };
@@ -279,7 +277,7 @@ export type SharedOfferSpecification =
 export async function readSharedOfferSpecification(
   access: OfferSpecificationShareAccess
 ): Promise<SharedOfferSpecification | null> {
-  const spec = await readOfferSpecification(access.ownerId, access.offerId, access.language);
+  const spec = await readOfferSpecification(access.ownerId, access.collectionId, access.offerId, access.language);
   if (!spec) return null;
   const standing = standingOf(spec, access.contentsHash);
   if (standing === "current") return { standing, spec };
@@ -304,7 +302,7 @@ export async function canServeOfferSpecificationPhoto(
   access: OfferSpecificationShareAccess,
   photoId: string
 ): Promise<boolean> {
-  const photo = await prisma.photo.findFirst({
+  const photo = await collectionDb(access.collectionId).photo.findFirst({
     where: {
       id: photoId,
       role: { in: ["front", "back"] },

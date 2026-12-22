@@ -69,7 +69,7 @@ export async function listDelcampeLearnedCategories(
   return {
     platformId: platform.id,
     platformName: platform.name,
-    lessons: await listPlatformCategoryLessons(platform.id),
+    lessons: await listPlatformCategoryLessons(collectionId, platform.id),
     catalog,
     pass,
   };

@@ -111,12 +111,12 @@ describe("Same Colnect ID · N offers (#3055/#3073)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [itemId]);
+    await addOfferSet(userId, collectionId, offerId, [itemId]);
     return { offerId, itemId };
   }
 
   async function sharedOn(offerId: string) {
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(detail);
     return [...detail.readyBlockers, ...detail.listingBlockers].find((b) => b.code === "colnect-id-shared");
   }
@@ -140,12 +140,12 @@ describe("Same Colnect ID · N offers (#3055/#3073)", () => {
       assert.equal(blocker.title, "Same Colnect ID · 3 offers");
     }
 
-    const group = await listColnectMergeGroup(userId, second.offerId);
+    const group = await listColnectMergeGroup(userId, collectionId, second.offerId);
     assert.deepEqual(group.map((g) => g.offerId).sort(), [first.offerId, second.offerId, third.offerId].sort());
     assert.ok(group.every((g) => g.copyCount === 1 && g.conditions[0] === "MNH" && !g.posted));
 
     // Keep the second: the others' sets move into it, the emptied offers go, nothing is shared any more.
-    const r = await mergeOffersInto(userId, second.offerId, [first.offerId, third.offerId]);
+    const r = await mergeOffersInto(userId, collectionId, second.offerId, [first.offerId, third.offerId]);
     assert.deepEqual(r, { merged: 2, skippedPosted: [] });
     assert.equal(await prisma.offer.findUnique({ where: { id: first.offerId } }), null);
     assert.equal(await prisma.offer.findUnique({ where: { id: third.offerId } }), null);
@@ -172,16 +172,16 @@ describe("Same Colnect ID · N offers (#3055/#3073)", () => {
     // (The offer kept in the first test is still in this group too.)
     assert.ok(peerIds(await loadColnectEntryPeersOf(collectionId, preparing.offerId)).includes(live.offerId));
     assert.ok(await sharedOn(preparing.offerId), "the one not yet listed is blocked");
-    const group = await listColnectMergeGroup(userId, preparing.offerId);
+    const group = await listColnectMergeGroup(userId, collectionId, preparing.offerId);
     assert.equal(group.find((g) => g.offerId === live.offerId)?.posted, true);
 
     const liveNo = (await prisma.offer.findUniqueOrThrow({ where: { id: live.offerId } })).offerNo;
-    const r = await mergeOffersInto(userId, preparing.offerId, [live.offerId]);
+    const r = await mergeOffersInto(userId, collectionId, preparing.offerId, [live.offerId]);
     assert.deepEqual(r, { merged: 0, skippedPosted: [liveNo] });
     assert.ok(await prisma.offer.findUnique({ where: { id: live.offerId } }));
 
     // Kept, the live one takes the other in.
-    assert.deepEqual(await mergeOffersInto(userId, live.offerId, [preparing.offerId]), { merged: 1, skippedPosted: [] });
+    assert.deepEqual(await mergeOffersInto(userId, collectionId, live.offerId, [preparing.offerId]), { merged: 1, skippedPosted: [] });
     assert.equal(await prisma.offer.findUnique({ where: { id: preparing.offerId } }), null);
   });
 
@@ -189,10 +189,10 @@ describe("Same Colnect ID · N offers (#3055/#3073)", () => {
     const a = await offerOf("a");
     const live = await offerOf("b");
     await prisma.offer.update({ where: { id: live.offerId }, data: { state: "active" } });
-    await assert.rejects(() => joinOfferInto(userId, live.offerId, a.offerId), /still being prepared/);
+    await assert.rejects(() => joinOfferInto(userId, collectionId, live.offerId, a.offerId), /still being prepared/);
     const hand = await offerOf("a", handId);
-    await assert.rejects(() => joinOfferInto(userId, hand.offerId, a.offerId), /same platform/);
-    await assert.rejects(() => joinOfferInto(userId, a.offerId, a.offerId), /itself/);
+    await assert.rejects(() => joinOfferInto(userId, collectionId, hand.offerId, a.offerId), /same platform/);
+    await assert.rejects(() => joinOfferInto(userId, collectionId, a.offerId, a.offerId), /itself/);
   });
 
   it("tells a Listing row about offers on no page of the list, reading only those that can collide (#3397)", async () => {

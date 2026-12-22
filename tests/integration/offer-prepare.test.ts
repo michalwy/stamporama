@@ -137,7 +137,7 @@ describe("the Prepare screen (#1894)", () => {
       listingDate: null,
       ...(over.auction ? { listingType: "auction" as const } : {}),
     });
-    for (const itemIds of sets) await addOfferSet(userId, offerId, itemIds);
+    for (const itemIds of sets) await addOfferSet(userId, collectionId, offerId, itemIds);
     if (over.state === "ready") await prisma.offer.update({ where: { id: offerId }, data: { state: "ready" } });
     return offerId;
   }
@@ -149,7 +149,7 @@ describe("the Prepare screen (#1894)", () => {
   it("reads each row's price figures exactly as the offer's own screen does", async () => {
     const offerId = await offer([[german], [german2, unpricedCopy]], { price: "9.00" });
     const row = (await rows()).find((r) => r.id === offerId);
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(row && detail);
     assert.equal(row.catalogPrice, detail.catalogPrice);
     assert.equal(row.catalogPrice, "25.00");
@@ -258,7 +258,7 @@ describe("the Prepare screen (#1894)", () => {
       row.titleTranslations.gaps.map((g) => `${g.entityType}:${g.entityField}:${g.defaultValue}`),
       ["stamp:name:German"]
     );
-    await patchOffer(userId, offerId, { name: "Niemcy, znaczek" });
+    await patchOffer(userId, collectionId, offerId, { name: "Niemcy, znaczek" });
     row = (await rows()).find((r) => r.id === offerId)!;
     assert.deepEqual(row.titleTranslations.gaps, []);
     // An offer on a platform listing in the collection's own language has nothing to translate.

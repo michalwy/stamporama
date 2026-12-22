@@ -98,7 +98,7 @@ describe("withdrawing a whole Facebook post (#2590)", () => {
       const item = await createItem(userId, collectionId, { stampId, conditionId, forSale: true });
       const offerId = await createOffer(userId, collectionId, input(), { seedItemIds: [item.id] });
       await prisma.offer.update({ where: { id: offerId }, data: { price: "3.00" } });
-      if (state === "ready") await setOfferState(userId, offerId, "ready");
+      if (state === "ready") await setOfferState(userId, collectionId, offerId, "ready");
       lots.push(offerId);
     }
     const { postId } = await createFacebookPost(userId, collectionId, lots, "Test post");

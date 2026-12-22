@@ -43,6 +43,7 @@ export type NothingToCoverActionState =
  *  that copy's. All of them means the ones asked about, and the rest only with `includeOtherAreas`
  *  (#1891). */
 export async function markOfferNothingToCoverAction(
+  collectionId: string,
   offerId: string,
   itemId: string | null,
   includeOtherAreas = false
@@ -51,7 +52,7 @@ export async function markOfferNothingToCoverAction(
   try {
     return {
       status: "success",
-      photoIds: await markOfferPhotosNothingToCover(session.user.id, offerId, itemId, includeOtherAreas),
+      photoIds: await markOfferPhotosNothingToCover(session.user.id, collectionId, offerId, itemId, includeOtherAreas),
     };
   } catch (err) {
     if (err instanceof OfferPhotoGenerationError) return { status: "error", message: err.message };

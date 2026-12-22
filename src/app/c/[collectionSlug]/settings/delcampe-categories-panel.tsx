@@ -103,9 +103,11 @@ function usedWords(timesUsed: number, lastUsedAt: string): string {
 }
 
 export function DelcampeCategoriesPanel({
+  collectionId,
   list,
   noPlatform,
 }: {
+  collectionId: string;
   list: DelcampeLearnedCategoryList;
   /** What the register says while no platform is Delcampe. */
   noPlatform: React.ReactNode;
@@ -124,7 +126,7 @@ export function DelcampeCategoriesPanel({
   function repoint(lesson: PlatformCategoryLessonRow, choice: DelcampeCategoryChoice) {
     setNotice(null);
     startTransition(async () => {
-      const result = await updateDelcampeCategoryLessonAction(lesson.id, {
+      const result = await updateDelcampeCategoryLessonAction(collectionId, lesson.id, {
         categoryId: choice.categoryId,
         categoryName: choice.categoryName,
         categoryPath: choice.categoryPath,
@@ -143,7 +145,7 @@ export function DelcampeCategoriesPanel({
   function forget(lesson: PlatformCategoryLessonRow) {
     setNotice(null);
     startTransition(async () => {
-      const result = await deleteDelcampeCategoryLessonAction(lesson.id);
+      const result = await deleteDelcampeCategoryLessonAction(collectionId, lesson.id);
       if (result.status === "error") {
         setNotice({ tone: "error", message: result.message });
         return;

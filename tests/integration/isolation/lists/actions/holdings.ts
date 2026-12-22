@@ -229,9 +229,9 @@ export const holdingsActions: readonly ActionList[] = [
     entries: {
       getCollageTemplatesAction: collection,
       createCollageTemplateAction: ({ id }) => [id("collection"), form(collage())],
-      updateCollageTemplateAction: ({ id }) => [id("collage_template"), form(collage())],
-      deleteCollageTemplateAction: ids("collage_template.unused"),
-      duplicateCollageTemplateAction: ids("collage_template"),
+      updateCollageTemplateAction: ({ id }) => [id("collection"), id("collage_template"), form(collage())],
+      deleteCollageTemplateAction: ids("collection", "collage_template.unused"),
+      duplicateCollageTemplateAction: ids("collection", "collage_template"),
     },
   },
   {
@@ -370,7 +370,7 @@ export const holdingsActions: readonly ActionList[] = [
     file: "photo-covers",
     entries: {
       savePhotoCoversAction: ({ id }) => [id("collection"), id("photo"), [{ shape: "rect", style: "blur", strength: 3, x: 0.1, y: 0.1, width: 0.2, height: 0.2 }]],
-      markOfferNothingToCoverAction: ids("offer.preparing", "item.preparing"),
+      markOfferNothingToCoverAction: ids("collection", "offer.preparing", "item.preparing"),
     },
   },
   {

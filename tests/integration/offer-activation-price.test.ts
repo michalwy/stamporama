@@ -71,7 +71,7 @@ describe("ready / active offers require a price (#336)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [await newItem()]);
+    await addOfferSet(userId, collectionId, offerId, [await newItem()]);
     return offerId;
   }
 
@@ -82,29 +82,29 @@ describe("ready / active offers require a price (#336)", () => {
     const offerId = await preparedOffer("0.00");
 
     await assert.rejects(
-      () => setOfferState(userId, offerId, "ready"),
+      () => setOfferState(userId, collectionId, offerId, "ready"),
       /asking price/i,
       "an unpriced offer is not prepared"
     );
     assert.equal(await stateOf(offerId), "preparing", "and the offer stays where it was");
 
-    await patchOffer(userId, offerId, { price: "7.50" });
-    await setOfferState(userId, offerId, "ready");
+    await patchOffer(userId, collectionId, offerId, { price: "7.50" });
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
   });
 
   it("blocks ready → active when the price was cleared in between", async () => {
     const offerId = await preparedOffer("7.50");
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
 
     // Stepping back is the only way to lose the price again: `ready` freezes it (see below).
-    await setOfferState(userId, offerId, "preparing");
-    await patchOffer(userId, offerId, { price: "0.00" });
-    await assert.rejects(() => setOfferState(userId, offerId, "ready"), /asking price/i);
+    await setOfferState(userId, collectionId, offerId, "preparing");
+    await patchOffer(userId, collectionId, offerId, { price: "0.00" });
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "ready"), /asking price/i);
 
-    await patchOffer(userId, offerId, { price: "9.00" });
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await patchOffer(userId, collectionId, offerId, { price: "9.00" });
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     assert.equal(await stateOf(offerId), "active");
   });
 
@@ -117,10 +117,10 @@ describe("ready / active offers require a price (#336)", () => {
       { seedItemIds: [itemId] }
     );
     assert.equal(await stateOf(offerId), "preparing");
-    await assert.rejects(() => setOfferState(userId, offerId, "ready"), /asking price/i);
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "ready"), /asking price/i);
 
     const other = (await prisma.platform.create({ data: { collectionId, name: `Ebay-${Date.now()}` } })).id;
-    const { id } = await duplicateOffer(userId, offerId, {
+    const { id } = await duplicateOffer(userId, collectionId, offerId, {
       platformId: other,
       url: null,
       price: "0.00",
@@ -132,14 +132,14 @@ describe("ready / active offers require a price (#336)", () => {
 
   it("refuses to clear the price of an offer already ready or active", async () => {
     const offerId = await preparedOffer("9.00");
-    await setOfferState(userId, offerId, "ready");
-    await assert.rejects(() => patchOffer(userId, offerId, { price: "0.00" }), /asking price/i);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await assert.rejects(() => patchOffer(userId, collectionId, offerId, { price: "0.00" }), /asking price/i);
 
-    await setOfferState(userId, offerId, "active");
-    await assert.rejects(() => patchOffer(userId, offerId, { price: "0.00" }), /asking price/i);
+    await setOfferState(userId, collectionId, offerId, "active");
+    await assert.rejects(() => patchOffer(userId, collectionId, offerId, { price: "0.00" }), /asking price/i);
     await assert.rejects(
       () =>
-        updateOffer(userId, offerId, {
+        updateOffer(userId, collectionId, offerId, {
           platformId,
           url: null,
           price: "0.00",
@@ -155,11 +155,11 @@ describe("ready / active offers require a price (#336)", () => {
 
   it("leaves a paused offer's price editable — it is not live", async () => {
     const offerId = await preparedOffer("9.00");
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
-    await setOfferState(userId, offerId, "paused");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "paused");
 
-    await patchOffer(userId, offerId, { price: "0.00" });
-    await assert.rejects(() => setOfferState(userId, offerId, "active"), /asking price/i);
+    await patchOffer(userId, collectionId, offerId, { price: "0.00" });
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "active"), /asking price/i);
   });
 });

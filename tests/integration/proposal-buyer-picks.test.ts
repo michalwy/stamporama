@@ -165,8 +165,8 @@ describe("the buyer's picks on a proposal's live page (#2601)", () => {
   it("gives a lot no longer offered no tick box, and the collector reads its pick as no longer available", async () => {
     const { proposalId, offerIds, access } = await proposalWith("5.00", "6.00");
     await saveProposalBuyerPick(access, 1, true);
-    await setOfferState(userId, offerIds[0], "withdrawn");
-    await setOfferState(userId, offerIds[1], "withdrawn");
+    await setOfferState(userId, collectionId, offerIds[0], "withdrawn");
+    await setOfferState(userId, collectionId, offerIds[1], "withdrawn");
 
     await assert.rejects(saveProposalBuyerPick(access, 2, true), /no longer available/);
     const shared = await readSharedProposalDocument(access);

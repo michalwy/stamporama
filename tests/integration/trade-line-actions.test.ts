@@ -229,9 +229,9 @@ async function listOnMarketplace(itemId: string): Promise<void> {
     currency: "EUR",
     listingDate: null,
   });
-  await addOfferSet(f.userId, offerId, [itemId]);
-  await setOfferState(f.userId, offerId, "ready");
-  await setOfferState(f.userId, offerId, "active");
+  await addOfferSet(f.userId, f.collectionId, offerId, [itemId]);
+  await setOfferState(f.userId, f.collectionId, offerId, "ready");
+  await setOfferState(f.userId, f.collectionId, offerId, "active");
 }
 
 /** The line ids one side is narrowed to, in the order the column draws them. */

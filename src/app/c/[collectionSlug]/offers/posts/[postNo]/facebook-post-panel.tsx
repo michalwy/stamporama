@@ -413,7 +413,7 @@ export function FacebookPostPanel({
   function setLotState(offerId: string, next: "preparing" | "ready" | "withdrawn", done: string) {
     run(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      return setOfferStateAction(offerId, next);
+      return setOfferStateAction(collectionId, offerId, next);
     }, done);
   }
 
@@ -422,7 +422,7 @@ export function FacebookPostPanel({
     setError(undefined);
     startTransition(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offerId, "preparing");
+      const result = await setOfferStateAction(collectionId, offerId, "preparing");
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -488,7 +488,7 @@ export function FacebookPostPanel({
     run(
       async () => {
         const { deleteOfferAction } = await import("@/app/actions/offers");
-        return deleteOfferAction(lot.offerId);
+        return deleteOfferAction(collectionId, lot.offerId);
       },
       last ? `Offer #${lot.offerNo} deleted, and post #${postNo} with it` : `Offer #${lot.offerNo} deleted`,
       last ? () => router.push(`/c/${collectionSlug}/offers/posts`) : undefined
@@ -950,6 +950,7 @@ export function FacebookPostPanel({
                               if (el) rowRefs.current.set(lot.offerId, el);
                               else rowRefs.current.delete(lot.offerId);
                             }}
+                            collectionId={collectionId}
                             collectionSlug={collectionSlug}
                             lot={lot}
                             photos={photos}

@@ -106,7 +106,7 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return { offerId, itemId: item.id };
   }
 
@@ -213,7 +213,7 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
     });
     assert.equal((await readFacebookPostPreviewShareState(userId, postId)).standing, "updating");
 
-    await setOfferState(userId, lots[0].offerId, "ready");
+    await setOfferState(userId, collectionId, lots[0].offerId, "ready");
     assert.equal((await readSharedFacebookPostPreview(access)).standing, "shown");
   });
 

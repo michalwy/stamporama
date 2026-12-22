@@ -213,6 +213,7 @@ export async function readProposalPhotos(
   const lots = only ? head.lots.filter((lot) => only.includes(lot.offerId)) : head.lots;
   const plans = await readOfferUploadPlans(
     ownerId,
+    head.collectionId,
     lots.map((lot) => lot.offerId)
   );
   return lots.map((lot) => {
@@ -250,7 +251,7 @@ export async function buildProposalPhotoArchive(
   const head = await readProposalHead(proposalId);
   if (!head) throw new OfferPhotoGenerationError("Proposal not found.");
   const offered = head.lots.filter((lot) => lot.state !== "withdrawn");
-  const sets = await Promise.all(offered.map((lot) => readOfferUploadSet(ownerId, lot.offerId)));
+  const sets = await Promise.all(offered.map((lot) => readOfferUploadSet(ownerId, head.collectionId, lot.offerId)));
   const entries: ZipEntry[] = [];
   sets.forEach((set, index) => {
     if ("reason" in set) return;
@@ -414,6 +415,7 @@ async function buildDocument(ownerId: string, head: ProposalHead): Promise<Propo
 
   const plans = await readOfferUploadPlans(
     ownerId,
+    head.collectionId,
     head.lots.map((lot) => lot.offerId)
   );
   return {

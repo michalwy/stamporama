@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
 import {
   PRICE_REVIEW_STATES,
@@ -63,7 +63,7 @@ export async function offersDueForPriceReview(
   where: Prisma.OfferWhereInput = {},
   now: Date = new Date()
 ): Promise<Map<string, DuePriceReview>> {
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { AND: [{ collectionId }, PRICE_REVIEW_CANDIDATE_WHERE, where] },
     select: STATUS_SELECT,
   });
@@ -89,7 +89,7 @@ export async function readPriceReviewStatuses(
   now: Date = new Date()
 ): Promise<Map<string, { status: PriceReviewStatus; readAt: Date | null }>> {
   if (offerIds.length === 0) return new Map();
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { AND: [{ collectionId, id: { in: [...offerIds] } }, PRICE_REVIEW_CANDIDATE_WHERE] },
     select: STATUS_SELECT,
   });
@@ -106,15 +106,15 @@ export async function markOffersPriceReviewed(
   offerIds: readonly string[],
   now: Date = new Date()
 ): Promise<{ reviewed: string[]; skipped: { offerId: string; message: string }[] }> {
-  const col = await prisma.collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
+  const col = await collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
   if (!col || col.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
-  const live = await prisma.offer.findMany({
+  const live = await collectionDb(collectionId).offer.findMany({
     where: { collectionId, id: { in: [...offerIds] }, state: { in: [...PRICE_REVIEW_STATES] } },
     select: { id: true },
   });
   const ids = live.map((o) => o.id);
   if (ids.length > 0) {
-    await prisma.offer.updateMany({ where: { id: { in: ids } }, data: { priceReviewedAt: now } });
+    await collectionDb(collectionId).offer.updateMany({ where: { id: { in: ids }, collectionId }, data: { priceReviewedAt: now } });
   }
   const liveSet = new Set(ids);
   return {

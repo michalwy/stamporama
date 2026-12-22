@@ -39,8 +39,8 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
     return id;
   };
   const goLive = async (id: string) => {
-    await setOfferState(userId, id, "ready");
-    await setOfferState(userId, id, "active");
+    await setOfferState(userId, collectionId, id, "ready");
+    await setOfferState(userId, collectionId, id, "active");
   };
   const setIdsOf = async (offerId: string) =>
     (await prisma.offerSet.findMany({ where: { offerId }, select: { id: true } })).map((s) => s.id).sort();
@@ -99,13 +99,13 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
       await newItem(),
     ];
     const offerId = await newOffer();
-    const soldHere = await addOfferSet(userId, offerId, [soldHereCopy]);
-    const kept = await addOfferSet(userId, offerId, [keptCopy]);
-    const goneA = await addOfferSet(userId, offerId, [elsewhereA]);
-    const goneB = await addOfferSet(userId, offerId, [elsewhereB]);
+    const soldHere = await addOfferSet(userId, collectionId, offerId, [soldHereCopy]);
+    const kept = await addOfferSet(userId, collectionId, offerId, [keptCopy]);
+    const goneA = await addOfferSet(userId, collectionId, offerId, [elsewhereA]);
+    const goneB = await addOfferSet(userId, collectionId, offerId, [elsewhereB]);
     const other = await newOffer();
-    const otherA = await addOfferSet(userId, other, [elsewhereA]);
-    const otherB = await addOfferSet(userId, other, [elsewhereB]);
+    const otherA = await addOfferSet(userId, collectionId, other, [elsewhereA]);
+    const otherB = await addOfferSet(userId, collectionId, other, [elsewhereB]);
     await goLive(offerId);
     await goLive(other);
     await addSaleLines(userId, saleId, [
@@ -120,7 +120,7 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
 
   it("names each set sold elsewhere with the sale that took it", async () => {
     const { offerId, soldHere, kept, goneA, goneB } = await scenario();
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(detail);
     const byId = new Map(detail.sets.map((s) => [s.id, s]));
     const saleNo = (await prisma.sale.findUniqueOrThrow({ where: { id: saleId } })).saleNo;
@@ -136,7 +136,7 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
 
   it("removes exactly the sets sold elsewhere and flags the listing out of step", async () => {
     const { offerId, soldHere, kept, goneA, goneB } = await scenario();
-    const result = await removeOfferSetsSoldElsewhere(userId, offerId, [goneA, goneB]);
+    const result = await removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [goneA, goneB]);
     assert.equal(result.removed, 2);
     assert.deepEqual(await setIdsOf(offerId), [soldHere, kept].sort());
     const offer = await prisma.offer.findUniqueOrThrow({ where: { id: offerId } });
@@ -146,7 +146,7 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
   it("removes only what the confirmation listed, and nothing it did not", async () => {
     const { offerId, soldHere, kept, goneA, goneB } = await scenario();
     // A set id that is not sold elsewhere is ignored even when sent.
-    const result = await removeOfferSetsSoldElsewhere(userId, offerId, [goneA, kept, soldHere]);
+    const result = await removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [goneA, kept, soldHere]);
     assert.equal(result.removed, 1);
     assert.deepEqual(await setIdsOf(offerId), [soldHere, kept, goneB].sort());
   });
@@ -154,15 +154,15 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
   it("refuses when nothing would be left to sell", async () => {
     const elsewhere = await newItem();
     const offerId = await newOffer();
-    const gone = await addOfferSet(userId, offerId, [elsewhere]);
+    const gone = await addOfferSet(userId, collectionId, offerId, [elsewhere]);
     const other = await newOffer();
-    const otherSet = await addOfferSet(userId, other, [elsewhere]);
+    const otherSet = await addOfferSet(userId, collectionId, other, [elsewhere]);
     await goLive(offerId);
     await goLive(other);
     await addSaleLines(userId, saleId, [{ offerId: other, offerSetId: otherSet, price: "10.00", itemIds: [elsewhere] }]);
 
     await assert.rejects(
-      removeOfferSetsSoldElsewhere(userId, offerId, [gone]),
+      removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [gone]),
       (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "sold-elsewhere"
     );
     assert.deepEqual(await setIdsOf(offerId), [gone]);
@@ -171,14 +171,14 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
   it("refuses when no listed set is sold elsewhere", async () => {
     const { offerId, kept } = await scenario();
     await assert.rejects(
-      removeOfferSetsSoldElsewhere(userId, offerId, [kept]),
+      removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [kept]),
       (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "sold-elsewhere"
     );
   });
 
   it("refuses another collector's offer", async () => {
     const { offerId, goneA } = await scenario();
-    await assert.rejects(removeOfferSetsSoldElsewhere("someone-else", offerId, [goneA]));
+    await assert.rejects(removeOfferSetsSoldElsewhere("someone-else", collectionId, offerId, [goneA]));
     assert.ok((await setIdsOf(offerId)).includes(goneA));
   });
 });

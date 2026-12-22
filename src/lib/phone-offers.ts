@@ -54,7 +54,7 @@ export async function getPhoneOffer(
   collectionId: string,
   offerId: string
 ): Promise<PhoneOffer | null> {
-  const detail = await getOfferDetail(ownerId, offerId);
+  const detail = await getOfferDetail(ownerId, collectionId, offerId);
   if (!detail || detail.collectionId !== collectionId) return null;
   const [sellable] = await listSellableOffers(ownerId, collectionId, { offerId: detail.id });
   return {
@@ -70,6 +70,7 @@ export async function getPhoneOffer(
     baseCurrency: detail.baseCurrency,
     photoId: await readPhoneOfferPhotoId(
       ownerId,
+      collectionId,
       detail.id,
       detail.sets.flatMap((set) => set.itemIds)
     ),
@@ -180,10 +181,11 @@ export async function sellPhoneOffer(
  */
 async function readPhoneOfferPhotoId(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   itemIds: readonly string[]
 ): Promise<string | null> {
-  const upload = await readOfferUploadPlan(ownerId, offerId);
+  const upload = await readOfferUploadPlan(ownerId, collectionId, offerId);
   if (!("reason" in upload)) return upload.images[0].photoId;
   if (itemIds.length === 0) return null;
   const photos = await prisma.photo.findMany({

@@ -175,7 +175,7 @@ export function useLotGroupTools<L extends ToolLot>({
     setMovedOrder(offerIds);
     startTransition(async () => {
       const { reorderLotGroupAction } = await import("@/app/actions/offer-lot-groups");
-      const result = await reorderLotGroupAction(group, offerIds);
+      const result = await reorderLotGroupAction(collectionId, group, offerIds);
       if (result.status === "error") toast({ message: result.message, tone: "error" });
       await refresh();
       setMovedOrder(null);
@@ -255,7 +255,7 @@ export function useLotGroupTools<L extends ToolLot>({
   // The lots' titles and descriptions from their templates (#1983); the ticked hand-written ones too.
   function regenerate(offerIds: string[], overwrite: string[]) {
     runCount(
-      async () => (await import("@/app/actions/offer-lot-groups")).regenerateLotGroupTextsAction(group, offerIds, overwrite),
+      async () => (await import("@/app/actions/offer-lot-groups")).regenerateLotGroupTextsAction(collectionId, group, offerIds, overwrite),
       (n) => (n === 1 ? "1 lot's texts regenerated" : `${n} lots' texts regenerated`)
     );
   }
@@ -263,7 +263,7 @@ export function useLotGroupTools<L extends ToolLot>({
   // Every lot's title from one template (#2033); the ticked hand-written ones too.
   function retitle(template: string, overwrite: string[]) {
     runCount(
-      async () => (await import("@/app/actions/offer-lot-groups")).setLotGroupTitleTemplateAction(group, template, overwrite),
+      async () => (await import("@/app/actions/offer-lot-groups")).setLotGroupTitleTemplateAction(collectionId, group, template, overwrite),
       (n) => (n === 1 ? "1 lot's title written from the template" : `${n} lots' titles written from the template`)
     );
   }
@@ -271,7 +271,7 @@ export function useLotGroupTools<L extends ToolLot>({
   // The same words on, or off, the start or end of every lot's title (#2033).
   function changeTitleWords(mode: FacebookTitleWordsMode, words: string, edge: FacebookTitleEdge) {
     runCount(
-      async () => (await import("@/app/actions/offer-lot-groups")).changeLotGroupTitleWordsAction(group, words, edge, mode),
+      async () => (await import("@/app/actions/offer-lot-groups")).changeLotGroupTitleWordsAction(collectionId, group, words, edge, mode),
       (n) => (n === 1 ? "1 title changed" : `${n} titles changed`)
     );
   }
@@ -324,7 +324,7 @@ export function useLotGroupTools<L extends ToolLot>({
     setLotSkips([]);
     startTransition(async () => {
       const { markOffersReadyAction } = await import("@/app/actions/offers");
-      const result = await markOffersReadyAction(toReady.map((o) => o.id));
+      const result = await markOffersReadyAction(collectionId, toReady.map((o) => o.id));
       refresh();
       setLotSkips(result.skipped);
       const waiting = result.awaitingPhotos.length;
@@ -346,7 +346,7 @@ export function useLotGroupTools<L extends ToolLot>({
     setLotSkips([]);
     startTransition(async () => {
       const { makeLotGroupPhotosAction } = await import("@/app/actions/offer-lot-groups");
-      const result = await makeLotGroupPhotosAction(group, "missing");
+      const result = await makeLotGroupPhotosAction(collectionId, group, "missing");
       refresh();
       if (result.status === "error") {
         toast({ message: result.message, tone: "error" });

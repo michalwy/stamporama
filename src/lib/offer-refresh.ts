@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { groupPosts } from "./platform-module-registry";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import { refreshCutoff } from "./offer-refresh-rules";
@@ -27,7 +27,7 @@ export interface RefreshThresholds {
 export async function readRefreshThresholds(collectionId: string): Promise<RefreshThresholds> {
   const posts = await groupPosts();
   const [platforms, facebookGroups] = await Promise.all([
-    prisma.platform.findMany({
+    collectionDb(collectionId).platform.findMany({
       where: {
         collectionId,
         refreshQuickBuysAfterDays: { not: null },

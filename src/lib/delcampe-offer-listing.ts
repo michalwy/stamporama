@@ -228,7 +228,7 @@ export async function setOfferDelcampeListingProfile(
     if (!profile) throw new Error("That listing profile is not one of this platform's.");
   }
 
-  await writeDelcampeOfferColumns(offerId, { delcampeListingProfileId: profileId });
+  await writeDelcampeOfferColumns(offer.collectionId, offerId, { delcampeListingProfileId: profileId });
 }
 
 // ---------------------------------------------------------------------------
@@ -262,7 +262,7 @@ export async function setDelcampeOfferCategory(
 
   const categoryId = input.categoryId.trim();
   if (!categoryId) throw new Error("A Delcampe listing needs a category.");
-  await writeDelcampeOfferColumns(offerId, {
+  await writeDelcampeOfferColumns(offer.collectionId, offerId, {
     delcampeCategoryId: categoryId,
     delcampeCategoryName: input.categoryName?.trim() || null,
     delcampeCategoryPath: input.categoryPath?.trim() || null,
@@ -327,7 +327,7 @@ async function matchAndStore(
 
   if (!learned) {
     if (!options.clearOnMiss) return;
-    await writeDelcampeOfferColumns(offerId, {
+    await writeDelcampeOfferColumns(collectionId, offerId, {
       delcampeCategoryId: null,
       delcampeCategoryName: null,
       delcampeCategoryPath: null,
@@ -337,7 +337,7 @@ async function matchAndStore(
     return;
   }
 
-  await writeDelcampeOfferColumns(offerId, {
+  await writeDelcampeOfferColumns(collectionId, offerId, {
     delcampeCategoryId: learned.categoryId,
     delcampeCategoryName: learned.categoryName,
     delcampeCategoryPath: learned.categoryPath,

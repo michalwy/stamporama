@@ -100,19 +100,19 @@ describe("the Items window's parent line (#3058)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [itemId]);
+    await addOfferSet(userId, collectionId, offerId, [itemId]);
     return offerId;
   }
 
   async function line(offerId: string) {
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(detail);
     assert.equal(detail.platformItems.length, 1);
     return detail.platformItems[0].colnectParent;
   }
 
   async function taken(offerId: string) {
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(detail);
     return [...detail.readyBlockers, ...detail.listingBlockers].find((b) => b.code === "colnect-id-shared");
   }
@@ -169,7 +169,7 @@ describe("the Items window's parent line (#3058)", () => {
   it("links a matched item to its own page on Colnect and to the market in its grade", async () => {
     await prisma.stamp.update({ where: { id: s.top }, data: { colnectId: "9000" } });
     await setColnectConditionMapping(userId, mnhId, "1");
-    const detail = await getOfferDetail(userId, await offerOf("top"));
+    const detail = await getOfferDetail(userId, collectionId, await offerOf("top"));
     assert.ok(detail);
     const [item] = detail.platformItems;
     assert.equal(item.catalogUrl, colnectStampUrl("9000"));

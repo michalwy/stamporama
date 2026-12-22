@@ -115,14 +115,14 @@ describe("offer number (#416)", () => {
   it("does not reuse the number of a deleted offer", async () => {
     const doomed = await newOffer();
     const doomedNo = await numberOf(doomed);
-    await deleteOffer(userId, doomed);
+    await deleteOffer(userId, collectionId, doomed);
     const next = await numberOf(await newOffer());
     assert.ok(next > doomedNo, `expected a fresh number after ${doomedNo}, got ${next}`);
   });
 
   it("numbers a duplicated offer too", async () => {
     const source = await newOffer();
-    const { id } = await duplicateOffer(userId, source, {
+    const { id } = await duplicateOffer(userId, collectionId, source, {
       platformId,
       url: null,
       price: "6.00",

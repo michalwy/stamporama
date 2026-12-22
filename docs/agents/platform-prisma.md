@@ -28,7 +28,7 @@ The extended client, the generated client, PostgreSQL, hand-written migrations, 
   - **A stamp's short number** (#1574, ADR-0062). `stamp_allocate_stamp_no` fills `Stamp.stampNo` from `Collection.nextStampNo` on every insert and `stamp_keep_stamp_no` refuses an update that changes it; both are plpgsql in `20261003220000_stamp_short_numbers`. Prisma knows the column as `@default(dbgenerated())`, which only makes it optional in a create — the column has no SQL default, and `prisma migrate diff` reports nothing for it.
   - **A copy's location history** (#2277, ADR-0074). `item_record_location_move` (`20261031120000_item_location_moves`) writes an `ItemLocationMove` after every insert of an `item` and every update changing `locationId` or `locationRef` — **so code that moves copies records nothing itself**, it only names what is moving them: `setMoveSourceTx(tx, …)` (`location-moves.ts`) inside the same `$transaction`, before the write. The setting is transaction-local (`set_config(…, true)`), so outside a transaction it ends with its own statement and the move is recorded as `other`; a new way of moving copies that forgets to name itself shows up as *Other change* on the copy, never as a refused save.
   - **A name folded for search** (#3274). `search_name_fill` sets `searchName` to `search_fold(name)` before every insert or update of `stamp`, `issue`, `stamp_translation` and `issue_translation` (`20261216110000_catalogue_search_fold`) — **the app never writes the column**. `search_fold` (SQL, built-in functions only) must fold exactly as `foldSearchText` (`src/lib/search-fold.ts`) does; changing either is a new migration replacing the function and re-filling the four columns, and `tests/integration/catalogue-search-fold.test.ts` compares the two character by character.
-  - **The collection of a stamp's and an issue's rows** (#3464, ADR-0095 decision 1). `stamp_row_collection` and `issue_row_collection` set `collectionId` to the parent's before every insert, and before an update of the parent or of the column, in the eight tables below (`20261222091000_collection_of_stamp_and_issue_rows`) — **the app never writes the column**, and a copy of a row cannot carry a wrong one along. `item_row_collection` does the same for three tables of a copy's (#3466). The column is `NOT NULL` since `20261222125000_child_rows_kept_by_their_own_collection` (#3521), and Prisma knows it as `@default(dbgenerated())`, as `stampNo`.
+  - **The collection of a stamp's and an issue's rows** (#3464, ADR-0095 decision 1). `stamp_row_collection` and `issue_row_collection` set `collectionId` to the parent's before every insert, and before an update of the parent or of the column, in the eight tables below (`20261222091000_collection_of_stamp_and_issue_rows`) — **the app never writes the column**, and a copy of a row cannot carry a wrong one along. `item_row_collection` does the same for three tables of a copy's (#3466) and `offer_row_collection` with `offer_set_row_collection` for four of an offer's (#3468), whose policies still go through the offer. The first eleven are `NOT NULL` since `20261222125000_child_rows_kept_by_their_own_collection` (#3521), and Prisma knows the column as `@default(dbgenerated())`, as `stampNo`.
 
 - **A relation table read from the side its key does not lead with gets an index leading with that side** (#3364). Prisma writes every relation filter (`some`, `none`, a filter through a to-one) as a correlated `EXISTS`, and PostgreSQL either hashes it once or runs it **once per row** — its choice, made from estimates, and one that flips when a clause is added (#3274 flipped the Copies search's). Run per row with no index for the lookup, each row reads the whole table: `issue_member`, keyed `("issueId", "stampId")`, had none for *the issues of this stamp*, and a search took 10 s where 0.1 s was due. So a join table carries an index for **each** direction it is filtered from, whatever today's plan does, and a slow list is read with `EXPLAIN ANALYZE` for `SubPlan` nodes whose `loops` is in the thousands over a `Seq Scan` — `auto_explain` on the throwaway e2e database prints the plans of what the app itself sends. **A to-many relation's foreign key gets an index too, a self-relation's included** (#3401): `stamp."parentId"` had none, so every *variants of this stamp* lookup was a sequential scan of `stamp` — 365 of them in one run of the Listing probe on test data, none with the index. Count them with `pg_stat_user_tables.seq_scan` before and after a run (`pg_stat_force_next_flush()` first).
 
@@ -105,7 +105,7 @@ breaks nothing today and shows in the tests that connect as a restricted role.
 | --- | --- | --- |
 | `collectionDb(collectionId)` | one collection's rows, to read and to write | `collection_scope` |
 | `personDb(userId)` | the rows of a person's own collections, and nothing inside them; reading | `person_scope` |
-| `credentialDb(hash)` | the row whose stored hash it is; reading. No table has it yet | `credential` |
+| `credentialDb(hash)` | the row whose stored hash it is; reading. So far the link of an offer's specification | `credential` |
 | `instanceTaskDb(task)` | rows across collections for `background_work` or `administration`; reading | the task's name |
 | `prisma` | the installation's own tables. In a module that has not been moved, still everything | none |
 
@@ -134,8 +134,17 @@ breaks nothing today and shows in the tests that connect as a restricted role.
   (`createCollection`).
 - **Work found across collections is done for one.** `instanceTaskDb("background_work")` says which
   message is next; claiming, sending and marking it goes through `collectionDb` (`mail/messages.ts`), and
-  so with the next card scan to prepare (`scan-uploads.ts`). A pass over every collection lists them that
-  way and then takes them one by one (`recordValueSnapshots`, `gcStaleUploads`).
+  so with the next card scan to prepare (`scan-uploads.ts`) and the next photos of an offer to make
+  (`claimNextOfferPhotoGeneration`). A pass over every collection lists them that way and then takes them
+  one by one (`recordValueSnapshots`, `gcStaleUploads`).
+- **A link is found by its hash and acted on for its collection** (`verifyOfferSpecificationShareToken`,
+  #3468): `credentialDb(hash)` reads the one row and nothing beside it, and what the page shows is read
+  through `collectionDb` for the collection that row names.
+- **A row found before anybody knows the collection says it itself**: a run in a queue, a link by its hash.
+  Its parent cannot be asked, being nobody's until a collection is named, and a policy on the parent that
+  let it through would ask the child in turn, which PostgreSQL refuses as endless. So such a table has the
+  parent's `collectionId` in a column that a trigger writes (`offer_row_collection`, #3468), empty until
+  the release after the one that brings it has made it `NOT NULL`.
 
 **The app's own role** (#3474, ADR-0095 decision 7) is made and checked by `pnpm migrate`
 (`scripts/migrate/app-role.ts`), after the migrations; which role it is, and how to connect as it, is worked

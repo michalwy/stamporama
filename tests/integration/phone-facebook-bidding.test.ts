@@ -97,8 +97,8 @@ describe("a Facebook group auction on the phone (#2010)", () => {
       },
       { seedItemIds: [itemId] }
     );
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     await prisma.offer.update({ where: { id: offerId }, data: { endsAt } });
     return offerId;
   }
@@ -122,7 +122,7 @@ describe("a Facebook group auction on the phone (#2010)", () => {
     });
 
     // The phone's *Record bid* is the desk card's write: `patchOfferAction(…, "price")`.
-    await patchOffer(userId, offerId, { price: "12.50" });
+    await patchOffer(userId, collectionId, offerId, { price: "12.50" });
     const bid = await getPhoneOffer(userId, collectionId, offerId);
     assert.equal(bid?.price, "12.50");
     assert.equal(bid?.bidding?.hasBid, true);
@@ -135,7 +135,7 @@ describe("a Facebook group auction on the phone (#2010)", () => {
 
   it("reads a closed auction as closed, and sells it to the winner at the winning bid", async () => {
     const offerId = await upInGroup("auction", new Date(Date.now() - 60 * 1000));
-    await patchOffer(userId, offerId, { price: "20.00" });
+    await patchOffer(userId, collectionId, offerId, { price: "20.00" });
     const closed = await getPhoneOffer(userId, collectionId, offerId);
     assert.equal(closed?.bidding?.closed, true);
     assert.equal(closed?.setsLeft, 1, "a closed auction is sold from the phone like any offer up");
@@ -162,7 +162,7 @@ describe("a Facebook group auction on the phone (#2010)", () => {
 
   it("has nothing to follow once withdrawn, nor on a quick buy", async () => {
     const offerId = await upInGroup("auction", new Date(Date.now() - 60 * 1000));
-    await setOfferState(userId, offerId, "withdrawn");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     assert.equal((await getPhoneOffer(userId, collectionId, offerId))?.bidding, null);
 
     const quickBuy = await upInGroup("fixed", null);

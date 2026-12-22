@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import type { CollageTemplateInput } from "./collage-template-rules";
 import { copyName } from "./template-copy-name";
 
@@ -7,7 +7,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -16,13 +16,12 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveTemplateCollection(templateId: string): Promise<string> {
-  const template = await prisma.collageTemplate.findUnique({
-    where: { id: templateId },
-    select: { collectionId: true },
+async function assertTemplate(collectionId: string, templateId: string): Promise<void> {
+  const template = await collectionDb(collectionId).collageTemplate.findFirst({
+    where: { id: templateId, collectionId },
+    select: { id: true },
   });
   if (!template) throw new Error("Collage template not found.");
-  return template.collectionId;
 }
 
 export interface CollageTemplateData {
@@ -47,7 +46,7 @@ export async function getCollageTemplates(
   collectionId: string
 ): Promise<CollageTemplateData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.collageTemplate.findMany({
+  return collectionDb(collectionId).collageTemplate.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: {
@@ -72,7 +71,7 @@ export async function createCollageTemplate(
   data: CollageTemplateInput
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  const created = await prisma.collageTemplate.create({
+  const created = await collectionDb(collectionId).collageTemplate.create({
     data: { collectionId, ...data },
     select: { id: true },
   });
@@ -82,11 +81,15 @@ export async function createCollageTemplate(
 /** A copy of a template under the first free *(copy)* name, answering the copy's id (#1477) — the
  *  album templates' Duplicate (#1474), for the shape the two pages share. Every value is carried
  *  over; nothing links the two afterwards, and no platform's default moves to the copy. */
-export async function duplicateCollageTemplate(ownerId: string, templateId: string): Promise<string> {
-  const collectionId = await resolveTemplateCollection(templateId);
+export async function duplicateCollageTemplate(
+  ownerId: string,
+  collectionId: string,
+  templateId: string
+): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  const source = await prisma.collageTemplate.findUniqueOrThrow({
-    where: { id: templateId },
+  await assertTemplate(collectionId, templateId);
+  const source = await collectionDb(collectionId).collageTemplate.findUniqueOrThrow({
+    where: { id: templateId, collectionId },
     select: {
       name: true,
       gridMode: true,
@@ -99,11 +102,11 @@ export async function duplicateCollageTemplate(ownerId: string, templateId: stri
       labelPercent: true,
     },
   });
-  const siblings = await prisma.collageTemplate.findMany({
+  const siblings = await collectionDb(collectionId).collageTemplate.findMany({
     where: { collectionId },
     select: { name: true },
   });
-  const created = await prisma.collageTemplate.create({
+  const created = await collectionDb(collectionId).collageTemplate.create({
     data: { ...source, collectionId, name: copyName(source.name, siblings.map((t) => t.name)) },
     select: { id: true },
   });
@@ -112,12 +115,13 @@ export async function duplicateCollageTemplate(ownerId: string, templateId: stri
 
 export async function updateCollageTemplate(
   ownerId: string,
+  collectionId: string,
   templateId: string,
   data: CollageTemplateInput
 ): Promise<void> {
-  const collectionId = await resolveTemplateCollection(templateId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.collageTemplate.update({ where: { id: templateId }, data });
+  await assertTemplate(collectionId, templateId);
+  await collectionDb(collectionId).collageTemplate.update({ where: { id: templateId, collectionId }, data });
 }
 
 /**
@@ -128,9 +132,10 @@ export async function updateCollageTemplate(
  */
 export async function deleteCollageTemplate(
   ownerId: string,
+  collectionId: string,
   templateId: string
 ): Promise<void> {
-  const collectionId = await resolveTemplateCollection(templateId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.collageTemplate.delete({ where: { id: templateId } });
+  await assertTemplate(collectionId, templateId);
+  await collectionDb(collectionId).collageTemplate.delete({ where: { id: templateId, collectionId } });
 }

@@ -141,7 +141,7 @@ describe("covering symbols on offer photos (#1665)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -156,14 +156,14 @@ describe("covering symbols on offer photos (#1665)", () => {
         collageLabelPercent: 1,
       },
     });
-    for (const itemId of itemIds) await addOfferSet(userId, offerId, [itemId]);
+    for (const itemId of itemIds) await addOfferSet(userId, collectionId, offerId, [itemId]);
     return offerId;
   }
 
   async function generate(offerId: string): Promise<void> {
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
     await claimNextOfferPhotoGeneration({ offerId });
-    await runOfferPhotoGeneration(offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
   }
 
   async function fullBytes(photoId: string): Promise<Buffer> {
@@ -189,7 +189,7 @@ describe("covering symbols on offer photos (#1665)", () => {
   }
 
   const codes = async (offerId: string) =>
-    (await getOfferDetail(userId, offerId))?.readyBlockers.map((b) => b.code);
+    (await getOfferDetail(userId, collectionId, offerId))?.readyBlockers.map((b) => b.code);
 
   it("holds an offer needing covers back from Ready until every photo is checked", async () => {
     const a = await scannedCopy();
@@ -197,13 +197,13 @@ describe("covering symbols on offer photos (#1665)", () => {
     const offerId = await preparingOffer(coveredPlatformId, [a.itemId, b.itemId]);
     await generate(offerId);
 
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     const blocker = detail?.readyBlockers.find((r) => r.code === "photo-covers-unchecked");
     assert.ok(blocker && "count" in blocker && blocker.count === 2);
-    await assert.rejects(() => setOfferState(userId, offerId, "ready"), /not been checked/);
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "ready"), /not been checked/);
 
     // The walk lists both, unchecked, in plan order.
-    const walk = await readOfferCoverWalk(userId, offerId);
+    const walk = await readOfferCoverWalk(userId, collectionId, offerId);
     assert.equal(walk.needed, true);
     assert.deepEqual(
       walk.photos.map((p) => [p.photoId, p.checked]),
@@ -215,11 +215,11 @@ describe("covering symbols on offer photos (#1665)", () => {
 
     // Nothing to cover on either: both checked, and the images — unchanged by a pixel — stay current.
     await savePhotoCovers(userId, collectionId, a.photoId, []);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 1);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).covers.uncheckedCount, 1);
     await savePhotoCovers(userId, collectionId, b.photoId, []);
     assert.deepEqual(await codes(offerId), []);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
-    await setOfferState(userId, offerId, "ready");
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, false);
+    await setOfferState(userId, collectionId, offerId, "ready");
   });
 
   it("draws covers into the offer's images only, and marks them out of date until regenerated", async () => {
@@ -233,7 +233,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     await savePhotoCovers(userId, collectionId, copy.photoId, [
       { shape: "rect", style: "bar", x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
     ]);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
     assert.deepEqual(await codes(offerId), ["photos-outdated"]);
 
     await generate(offerId);
@@ -249,7 +249,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     const copy = await scannedCopy();
     const offerId = await preparingOffer(coveredPlatformId, [copy.itemId]);
     // The walk starts the first bar in the platform's colour.
-    assert.equal((await readOfferCoverWalk(userId, offerId)).defaultColor, "#f3ead3");
+    assert.equal((await readOfferCoverWalk(userId, collectionId, offerId)).defaultColor, "#f3ead3");
 
     const bar = { shape: "rect" as const, style: "bar" as const, x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
     await savePhotoCovers(userId, collectionId, copy.photoId, [{ ...bar, color: "#FFFFFF" }]);
@@ -258,10 +258,10 @@ describe("covering symbols on offer photos (#1665)", () => {
       assert.ok(actual.every((c, i) => Math.abs(c - expected[i]) <= 3), `expected ${expected}, got ${actual}`);
     await generate(offerId);
     near(await generatedCentre(offerId), [255, 255, 255]);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, false);
 
     await savePhotoCovers(userId, collectionId, copy.photoId, [{ ...bar, color: "#f3ead3" }]);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
     await generate(offerId);
     near(await generatedCentre(offerId), [0xf3, 0xea, 0xd3]);
 
@@ -308,20 +308,20 @@ describe("covering symbols on offer photos (#1665)", () => {
       ]
     );
     await generate(offerId);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, false);
 
     // Today's strength said out loud changes no pixel, so nothing goes out of date.
     await savePhotoCovers(userId, collectionId, copy.photoId, [
       { ...box, style: "pixelate", strength: 3 },
       { ...box, style: "blur", strength: 5, x: 0.5 },
     ]);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, false);
 
     await savePhotoCovers(userId, collectionId, copy.photoId, [
       { ...box, style: "pixelate", strength: 6 },
       { ...box, style: "blur", strength: 5, x: 0.5 },
     ]);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
   });
 
   it("the database holds a pixelation or blur to a step on the scale, and a bar to none (#2587)", async () => {
@@ -348,7 +348,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     const second = await preparingOffer(coveredPlatformId, [copy.itemId]);
     await generate(second);
     assert.deepEqual(await codes(second), []);
-    const walk = await readOfferCoverWalk(userId, second);
+    const walk = await readOfferCoverWalk(userId, collectionId, second);
     assert.equal(walk.photos[0].covers[0].shape, "ellipse");
   });
 
@@ -359,7 +359,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     ]);
     const unchecked = await scannedCopy();
     const offerId = await preparingOffer(plainPlatformId, [copy.itemId, unchecked.itemId]);
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -384,7 +384,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     assert.ok(data[i] > 200, "covers are not applied on a platform that needs none");
 
     // Overriding it on: the unchecked photo now holds the offer back, and the drawn cover applies.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -409,7 +409,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     await prisma.offer.update({ where: { id: offerId }, data: { coverSymbols: false } });
     await generate(offerId);
     assert.deepEqual(await codes(offerId), []);
-    assert.equal((await readOfferCoverWalk(userId, offerId)).needed, false);
+    assert.equal((await readOfferCoverWalk(userId, collectionId, offerId)).needed, false);
   });
 
   it("changes covers on a Ready offer, which stays Ready, and holds its publishing while the photos are made (#2114)", async () => {
@@ -417,32 +417,32 @@ describe("covering symbols on offer photos (#1665)", () => {
     const offerId = await preparingOffer(coveredPlatformId, [copy.itemId]);
     await generate(offerId);
     await savePhotoCovers(userId, collectionId, copy.photoId, []);
-    await setOfferState(userId, offerId, "ready");
-    assert.equal(await readPublishPhotoHold(offerId), null, "a Ready offer with current photos publishes");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    assert.equal(await readPublishPhotoHold(collectionId, offerId), null, "a Ready offer with current photos publishes");
 
     // A cover found wrong at the last look: drawn on the Ready offer's photo, it stays Ready.
     await savePhotoCovers(userId, collectionId, copy.photoId, [
       { shape: "rect", style: "bar", x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
     ]);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).state, "ready");
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
 
     // While the images are made again, publishing waits — and nothing moves.
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.match((await readPublishPhotoHold(offerId)) ?? "", /still being generated/);
-    await assert.rejects(() => publishOffer(userId, offerId, "https://example.com/l/1"), /still being generated/);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.match((await readPublishPhotoHold(collectionId, offerId)) ?? "", /still being generated/);
+    await assert.rejects(() => publishOffer(userId, collectionId, offerId, "https://example.com/l/1"), /still being generated/);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).state, "ready");
 
     // Once they are done it publishes, with the new covers drawn in.
     await claimNextOfferPhotoGeneration({ offerId });
-    await runOfferPhotoGeneration(offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
     assert.ok((await generatedCentre(offerId)).every((c) => c < 40), "the regenerated image shows the bar");
-    assert.equal(await readPublishPhotoHold(offerId), null);
-    await publishOffer(userId, offerId, "https://example.com/l/1");
+    assert.equal(await readPublishPhotoHold(collectionId, offerId), null);
+    await publishOffer(userId, collectionId, offerId, "https://example.com/l/1");
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).state, "active");
     // Up, it is no longer held, whatever its photos do.
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await readPublishPhotoHold(offerId), null);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal(await readPublishPhotoHold(collectionId, offerId), null);
   });
 
   it("refuses covers on a photo that is not the owner's copy photo", async () => {
@@ -467,23 +467,23 @@ describe("covering symbols on offer photos (#1665)", () => {
     const bar = { shape: "rect" as const, style: "bar" as const, x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
     await savePhotoCovers(userId, collectionId, covered.photoId, [bar]);
     await generate(offerId);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 3);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).covers.uncheckedCount, 3);
 
     // Someone else's offer is refused outright.
-    await assert.rejects(() => markOfferPhotosNothingToCover(otherUserId, offerId), OfferPhotoGenerationError);
+    await assert.rejects(() => markOfferPhotosNothingToCover(otherUserId, collectionId, offerId), OfferPhotoGenerationError);
 
     // One copy's photos only.
-    assert.deepEqual(await markOfferPhotosNothingToCover(userId, offerId, a.itemId), [a.photoId]);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 2);
+    assert.deepEqual(await markOfferPhotosNothingToCover(userId, collectionId, offerId, a.itemId), [a.photoId]);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).covers.uncheckedCount, 2);
 
     // Then every one remaining: the covered photo keeps its cover, and the marked ones are recorded
     // exactly as pressing *nothing to cover* on each would be.
     assert.deepEqual(
-      new Set(await markOfferPhotosNothingToCover(userId, offerId)),
+      new Set(await markOfferPhotosNothingToCover(userId, collectionId, offerId)),
       new Set([b.photoId, c.photoId])
     );
-    assert.deepEqual(await markOfferPhotosNothingToCover(userId, offerId), []);
-    const walk = await readOfferCoverWalk(userId, offerId);
+    assert.deepEqual(await markOfferPhotosNothingToCover(userId, collectionId, offerId), []);
+    const walk = await readOfferCoverWalk(userId, collectionId, offerId);
     assert.deepEqual(
       walk.photos.map((p) => [p.photoId, p.checked, p.covers.length]),
       [
@@ -494,15 +494,15 @@ describe("covering symbols on offer photos (#1665)", () => {
       ]
     );
     // Nothing drawn changed, so the images stay current and the offer goes ready.
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, false);
     assert.deepEqual(await codes(offerId), []);
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
 
     // A later offer reuses the check, and a marked photo can still be given covers.
     const later = await preparingOffer(coveredPlatformId, [b.itemId]);
-    assert.equal((await getOfferPhotoPlanState(userId, later)).covers.uncheckedCount, 0);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, later)).covers.uncheckedCount, 0);
     await savePhotoCovers(userId, collectionId, b.photoId, [bar]);
-    assert.equal((await readOfferCoverWalk(userId, later)).photos[0].covers.length, 1);
+    assert.equal((await readOfferCoverWalk(userId, collectionId, later)).photos[0].covers.length, 1);
   });
 
   it("the Facebook platform starts needing covers, and the collector's choice then stands (#1955)", async () => {
@@ -530,12 +530,12 @@ describe("covering symbols on offer photos (#1665)", () => {
       const offerId = await preparingOffer(coveredPlatformId, [poland.itemId, locals.itemId]);
       await generate(offerId);
       assert.deepEqual(await codes(offerId), []);
-      const covers = (await getOfferPhotoPlanState(userId, offerId)).covers;
+      const covers = (await getOfferPhotoPlanState(userId, collectionId, offerId)).covers;
       assert.deepEqual(
         { photoCount: covers.photoCount, uncheckedCount: covers.uncheckedCount, otherCount: covers.otherCount },
         { photoCount: 0, uncheckedCount: 0, otherCount: 2 }
       );
-      await setOfferState(userId, offerId, "ready");
+      await setOfferState(userId, collectionId, offerId, "ready");
     });
 
     it("still asks about the copies from a flagged area — the flag inherited by a sub-area — and only those", async () => {
@@ -543,13 +543,13 @@ describe("covering symbols on offer photos (#1665)", () => {
       const gg = await scannedCopy([ggAreaId]);
       const offerId = await preparingOffer(coveredPlatformId, [poland.itemId, gg.itemId]);
       await generate(offerId);
-      const blocker = (await getOfferDetail(userId, offerId))?.readyBlockers.find(
+      const blocker = (await getOfferDetail(userId, collectionId, offerId))?.readyBlockers.find(
         (r) => r.code === "photo-covers-unchecked"
       );
       assert.ok(blocker && "count" in blocker && blocker.count === 1);
 
       // The walk still lists both, saying which is asked about, so the other can be reviewed on demand.
-      const walk = await readOfferCoverWalk(userId, offerId);
+      const walk = await readOfferCoverWalk(userId, collectionId, offerId);
       assert.deepEqual(
         walk.photos.map((p) => [p.photoId, p.asked]),
         [
@@ -559,15 +559,15 @@ describe("covering symbols on offer photos (#1665)", () => {
       );
 
       // Marking the remaining photos marks the ones asked about, and the others only when included.
-      assert.deepEqual(await markOfferPhotosNothingToCover(userId, offerId), [gg.photoId]);
+      assert.deepEqual(await markOfferPhotosNothingToCover(userId, collectionId, offerId), [gg.photoId]);
       assert.deepEqual(await codes(offerId), []);
-      assert.deepEqual(await markOfferPhotosNothingToCover(userId, offerId, null, true), [poland.photoId]);
+      assert.deepEqual(await markOfferPhotosNothingToCover(userId, collectionId, offerId, null, true), [poland.photoId]);
     });
 
     it("asks about a stamp filed under several areas when any one of them is flagged", async () => {
       const both = await scannedCopy([polandAreaId, ggAreaId]);
       const offerId = await preparingOffer(coveredPlatformId, [both.itemId]);
-      assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 1);
+      assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).covers.uncheckedCount, 1);
     });
 
     it("asks about a copy carrying several stamps when any of them is in a flagged area", async () => {
@@ -581,7 +581,7 @@ describe("covering symbols on offer photos (#1665)", () => {
       });
       await prisma.itemStamp.create({ data: { itemId: carrier.itemId, stampId: reichStamp.id, sortOrder: 1 } });
       const offerId = await preparingOffer(coveredPlatformId, [carrier.itemId]);
-      assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 1);
+      assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).covers.uncheckedCount, 1);
     });
 
     it("applies a cover drawn on a photo whatever its area says", async () => {
@@ -599,10 +599,10 @@ describe("covering symbols on offer photos (#1665)", () => {
     it("follows the area when the collector turns its flag on or off", async () => {
       const poland = await scannedCopy([polandAreaId]);
       const offerId = await preparingOffer(coveredPlatformId, [poland.itemId]);
-      assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 0);
+      assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).covers.uncheckedCount, 0);
       await prisma.collectionArea.update({ where: { id: polandAreaId }, data: { coverSymbols: true } });
       try {
-        assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 1);
+        assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).covers.uncheckedCount, 1);
       } finally {
         await prisma.collectionArea.update({ where: { id: polandAreaId }, data: { coverSymbols: null } });
       }

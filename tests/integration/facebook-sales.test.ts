@@ -105,9 +105,9 @@ describe("Selling a Facebook offer (#1777)", () => {
       startingPrice: "3.00",
     };
     const offerId = await createOffer(userId, collectionId, input, { seedItemIds: [itemIds[0]] });
-    for (const id of itemIds.slice(1)) await addOfferSet(userId, offerId, [id]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    for (const id of itemIds.slice(1)) await addOfferSet(userId, collectionId, offerId, [id]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     await prisma.offer.update({ where: { id: offerId }, data: { endsAt } });
     return offerId;
   }
@@ -180,7 +180,7 @@ describe("Selling a Facebook offer (#1777)", () => {
 
   it("asks a closed auction for its result with or without a bid, until it is sold", async () => {
     const running = await auction([await newItem()], future);
-    await patchOffer(userId, running, { price: "12.00" });
+    await patchOffer(userId, collectionId, running, { price: "12.00" });
     const row = (await listOffersPaginated(userId, collectionId, { pageSize: 100 })).items.find((o) => o.id === running);
     assert.ok(row?.priceCheckedAt, "the bid carries the time it was recorded");
     assert.equal(row?.needsResolution, false, "a running auction asks nothing yet");
@@ -195,14 +195,14 @@ describe("Selling a Facebook offer (#1777)", () => {
     assert.ok(!ended.includes(running));
 
     // The winning bid typed after the close, then *Sell*: resolved, so no longer asking.
-    await patchOffer(userId, closedUnbid, { price: "9.00" });
+    await patchOffer(userId, collectionId, closedUnbid, { price: "9.00" });
     await sell(closedUnbid, header("Marek Lis", "https://www.facebook.com/marek.lis"));
     assert.ok(!(await endedIds()).includes(closedUnbid));
   });
 
   it("sells to a new buyer holding the profile link, in the offer's currency rather than the platform's", async () => {
     const offerId = await auction([await newItem(), await newItem()]);
-    await patchOffer(userId, offerId, { price: "5.00" });
+    await patchOffer(userId, collectionId, offerId, { price: "5.00" });
     const saleId = await sell(offerId, header("Jan Kowalski", "https://m.facebook.com/jan.kowalski/"));
 
     const sale = await prisma.sale.findUniqueOrThrow({ where: { id: saleId }, include: { lines: true } });
@@ -307,8 +307,8 @@ describe("Selling a Facebook offer (#1777)", () => {
       },
       { seedItemIds: [await newItem()] }
     );
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     assert.ok(!(await endedIds()).includes(offerId), "a quick buy never ends of itself");
     const saleId = await sell(offerId, header("Ola Kot", "https://www.facebook.com/ola.kot"));
     const sale = await prisma.sale.findUniqueOrThrow({ where: { id: saleId }, include: { lines: true } });
@@ -320,7 +320,7 @@ describe("Selling a Facebook offer (#1777)", () => {
   it("ends an auction nobody bid on with the ordinary Withdraw, which frees its copies", async () => {
     const copy = await newItem();
     const offerId = await auction([copy]);
-    await setOfferState(userId, offerId, "withdrawn");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     assert.ok(!(await endedIds()).includes(offerId), "resolved, so no longer asking");
     await auction([copy], future);
   });

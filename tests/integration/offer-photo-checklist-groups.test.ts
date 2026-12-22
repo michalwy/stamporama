@@ -64,10 +64,10 @@ describe("offer photos grouped by checklist (#1673)", () => {
   }
 
   async function generate() {
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready", state.error ?? "not ready");
     return state;
   }
@@ -174,7 +174,7 @@ describe("offer photos grouped by checklist (#1673)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, lot.map((name) => itemIds.get(name)!));
+    await addOfferSet(userId, collectionId, offerId, lot.map((name) => itemIds.get(name)!));
   });
 
   after(async () => {
@@ -184,7 +184,7 @@ describe("offer photos grouped by checklist (#1673)", () => {
   });
 
   it("seeds the switch and the group template's numbers from the platform", async () => {
-    const detail = (await getOfferDetail(userId, offerId))!;
+    const detail = (await getOfferDetail(userId, collectionId, offerId))!;
     assert.equal(detail.photoConfig.groupByChecklist, true);
     assert.equal(detail.photoConfig.collage?.collageColumns, 1);
     assert.deepEqual(detail.photoConfig.groupCollage, {
@@ -220,7 +220,7 @@ describe("offer photos grouped by checklist (#1673)", () => {
     await prisma.checklistStamp.create({
       data: { checklistId: b.id, stampId: stampIds.get("c1")!, sortOrder: 5 },
     });
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
 
     const state = await generate();
     assert.deepEqual(
@@ -230,8 +230,8 @@ describe("offer photos grouped by checklist (#1673)", () => {
   });
 
   it("generates photos as today with grouping off", async () => {
-    const detail = (await getOfferDetail(userId, offerId))!;
-    await updateOfferPhotoConfig(userId, offerId, { ...detail.photoConfig, groupByChecklist: false });
+    const detail = (await getOfferDetail(userId, collectionId, offerId))!;
+    await updateOfferPhotoConfig(userId, collectionId, offerId, { ...detail.photoConfig, groupByChecklist: false });
     const state = await generate();
     assert.deepEqual(
       state.images.map((image) => named(image.itemIds)),
@@ -241,8 +241,8 @@ describe("offer photos grouped by checklist (#1673)", () => {
   });
 
   it("lays groups out on the singles template when the offer has no group template", async () => {
-    const detail = (await getOfferDetail(userId, offerId))!;
-    await updateOfferPhotoConfig(userId, offerId, {
+    const detail = (await getOfferDetail(userId, collectionId, offerId))!;
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       ...detail.photoConfig,
       groupByChecklist: true,
       groupCollage: null,

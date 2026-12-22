@@ -119,7 +119,7 @@ describe("a share link's visit history (#2557)", () => {
   /** A Ready Facebook offer is a post of one (#2116); its post is the link's subject. */
   async function readyPost(): Promise<string> {
     const offerId = await offerOnOneCopy(facebookId);
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     const { facebookPostId } = await prisma.offer.findUniqueOrThrow({ where: { id: offerId } });
     return facebookPostId!;
   }
@@ -248,8 +248,8 @@ describe("a share link's visit history (#2557)", () => {
       {
         kind: "offer_specification",
         subjectId: offerId,
-        mint: () => createOfferSpecificationShareToken(userId, offerId),
-        revoke: () => revokeOfferSpecificationShareToken(userId, offerId),
+        mint: () => createOfferSpecificationShareToken(userId, collectionId, offerId),
+        revoke: () => revokeOfferSpecificationShareToken(userId, collectionId, offerId),
       },
       {
         kind: "proposal",

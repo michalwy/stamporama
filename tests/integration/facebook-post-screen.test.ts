@@ -122,7 +122,7 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return { offerId, itemId: item.id };
   }
 

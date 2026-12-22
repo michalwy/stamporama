@@ -54,8 +54,8 @@ describe("duplicate offer (list on another platform)", () => {
 
     // Source offer: a single-copy set (a) and a two-copy komplet (b + c).
     source = await createOffer(userId, collectionId, { platformId: delcampeId, url: "https://del/x", price: "9.00", currency: "EUR", listingDate: null });
-    await addOfferSet(userId, source, [a]);
-    komplet = await addOfferSet(userId, source, [b, c], "Pair");
+    await addOfferSet(userId, collectionId, source, [a]);
+    komplet = await addOfferSet(userId, collectionId, source, [b, c], "Pair");
   });
 
   after(async () => {
@@ -65,7 +65,7 @@ describe("duplicate offer (list on another platform)", () => {
   });
 
   it("clones sets + membership into a fresh preparing draft on the new platform", async () => {
-    const { id, skippedCopies } = await duplicateOffer(userId, source, {
+    const { id, skippedCopies } = await duplicateOffer(userId, collectionId, source, {
       platformId: allegroId,
       url: null,
       price: "12.00",
@@ -74,7 +74,7 @@ describe("duplicate offer (list on another platform)", () => {
     });
     assert.equal(skippedCopies, 0);
 
-    const clone = await getOfferDetail(userId, id);
+    const clone = await getOfferDetail(userId, collectionId, id);
     assert.equal(clone?.state, "preparing", "the clone starts as a draft");
     assert.equal(clone?.platformName, "Allegro");
     assert.equal(clone?.currency, "PLN", "currency is inherited + locked from the platform");
@@ -88,11 +88,11 @@ describe("duplicate offer (list on another platform)", () => {
   });
 
   it("is an independent snapshot — editing one offer does not touch the other", async () => {
-    const { id: cloneId } = await duplicateOffer(userId, source, {
+    const { id: cloneId } = await duplicateOffer(userId, collectionId, source, {
       platformId: allegroId, url: null, price: "12.00", currency: "PLN", listingDate: null,
     });
     // Rename the source komplet; the clone's copy of it must be unaffected.
-    await updateOfferSet(userId, komplet, "Renamed on source");
+    await updateOfferSet(userId, collectionId, komplet, "Renamed on source");
 
     const cloneSets = await prisma.offerSet.findMany({ where: { offerId: cloneId }, select: { title: true } });
     assert.ok(!cloneSets.some((s) => s.title === "Renamed on source"), "clone keeps its own set snapshot");
@@ -103,9 +103,9 @@ describe("duplicate offer (list on another platform)", () => {
   it("skips copies that have already sold, dropping a set left empty", async () => {
     // Sell copy `a` through a separate offer so it is globally retired.
     const other = await createOffer(userId, collectionId, { platformId: delcampeId, url: null, price: "9.00", currency: "EUR", listingDate: null });
-    const otherSet = await addOfferSet(userId, other, [a]);
-    await setOfferState(userId, other, "ready"); // preparing → ready → active (#246)
-    await setOfferState(userId, other, "active"); // only a live listing can sell
+    const otherSet = await addOfferSet(userId, collectionId, other, [a]);
+    await setOfferState(userId, collectionId, other, "ready"); // preparing → ready → active (#246)
+    await setOfferState(userId, collectionId, other, "active"); // only a live listing can sell
     const saleId = await createSale(userId, collectionId, {
       platformId: delcampeId, buyerId: null, externalRef: null,
       transactionUrl: null,
@@ -113,12 +113,12 @@ describe("duplicate offer (list on another platform)", () => {
     });
     await addSaleLines(userId, saleId, [{ offerId: other, offerSetId: otherSet, price: "9.00", itemIds: [a] }]);
 
-    const { id, skippedCopies } = await duplicateOffer(userId, source, {
+    const { id, skippedCopies } = await duplicateOffer(userId, collectionId, source, {
       platformId: allegroId, url: null, price: "12.00", currency: "PLN", listingDate: null,
     });
     assert.equal(skippedCopies, 1, "the sold copy is skipped");
 
-    const clone = await getOfferDetail(userId, id);
+    const clone = await getOfferDetail(userId, collectionId, id);
     assert.equal(clone?.sets.length, 1, "the single-copy set for the sold copy is dropped");
     assert.deepEqual([...clone!.sets[0].itemIds].sort(), [b, c].sort(), "the komplet survives intact");
   });

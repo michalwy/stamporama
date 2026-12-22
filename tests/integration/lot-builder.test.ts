@@ -113,9 +113,9 @@ describe("the bulk-lot builder's pool, proposal and commit (#759)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [itemId]);
+    await addOfferSet(userId, collectionId, offerId, [itemId]);
     if (opts.state && opts.state !== "preparing") {
-      for (const step of stepsTo(opts.state)) await setOfferState(userId, offerId, step);
+      for (const step of stepsTo(opts.state)) await setOfferState(userId, collectionId, offerId, step);
     }
     return offerId;
   }

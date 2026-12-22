@@ -100,7 +100,7 @@ describe("Check Colnect market (#2454)", () => {
       listingDate: null,
     });
     const copy = (await createItem(userId, collectionId, { stampId, conditionId: usedId, forSale: true })).id;
-    await addOfferSet(userId, offerId, [copy]);
+    await addOfferSet(userId, collectionId, offerId, [copy]);
 
     // Another offer of this collection, live on Colnect under sale code `mine`.
     const live = await createOffer(userId, collectionId, {
@@ -120,7 +120,7 @@ describe("Check Colnect market (#2454)", () => {
   });
 
   it("offers the card on Colnect only, asking about the item the offer is listed under", async () => {
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.deepEqual(detail?.colnectMarket?.targets, [{ colnectId: "60512", label: "Knight", grades: ["4"], copies: 1 }]);
     assert.equal(detail?.colnectMarket?.readAt, null);
     assert.equal(detail?.colnectMarket?.step, "0.01");
@@ -133,7 +133,7 @@ describe("Check Colnect market (#2454)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    assert.equal((await getOfferDetail(userId, elsewhere))?.colnectMarket, null);
+    assert.equal((await getOfferDetail(userId, collectionId, elsewhere))?.colnectMarket, null);
     await assert.rejects(recordColnectMarketRead(userId, elsewhere, read([])), ColnectMarketReadError);
   });
 
@@ -149,7 +149,7 @@ describe("Check Colnect market (#2454)", () => {
         offerRead({ saleCode: "s4", grade: "1", gradeLabel: "MNH - Mint Never Hinged", amount: "2.00" }),
       ])
     );
-    const market = (await getOfferDetail(userId, offerId))!.colnectMarket!;
+    const market = (await getOfferDetail(userId, collectionId, offerId))!.colnectMarket!;
     assert.ok(market.readAt instanceof Date);
     const rows = market.view.items[0].rows!;
     const used = rows.find((r) => r.key === "4")!;
@@ -171,7 +171,7 @@ describe("Check Colnect market (#2454)", () => {
 
   it("draws the same read on the offer's Prepare row as on its own screen (#2808)", async () => {
     const [row] = await readPrepareOffers(userId, collectionId, [offerId]);
-    const detail = (await getOfferDetail(userId, offerId))!.colnectMarket;
+    const detail = (await getOfferDetail(userId, collectionId, offerId))!.colnectMarket;
     assert.ok(row.colnectMarket?.readAt instanceof Date);
     assert.deepEqual(row.colnectMarket, detail);
 
@@ -189,7 +189,7 @@ describe("Check Colnect market (#2454)", () => {
 
   it("replaces the last read with the next", async () => {
     await recordColnectMarketRead(userId, offerId, read([]));
-    const market = (await getOfferDetail(userId, offerId))!.colnectMarket!;
+    const market = (await getOfferDetail(userId, collectionId, offerId))!.colnectMarket!;
     assert.equal(market.view.anyListings, false);
   });
 
@@ -199,7 +199,7 @@ describe("Check Colnect market (#2454)", () => {
       recordColnectMarketRead(userId, offerId, read([offerRead({ amount: "free" })])),
       ColnectMarketReadError
     );
-    const market = (await getOfferDetail(userId, offerId))!.colnectMarket!;
+    const market = (await getOfferDetail(userId, collectionId, offerId))!.colnectMarket!;
     assert.equal(market.view.items[0].rows!.find((r) => r.key === "4")!.count, 1);
   });
 
@@ -210,7 +210,7 @@ describe("Check Colnect market (#2454)", () => {
         offerRead({ saleCode: "s2", amount: "1.00" }),
         offerRead({ saleCode: "s5", amount: "1.50" }),
       ]);
-    const used = async () => (await getOfferDetail(userId, offerId))!.colnectMarket!.view.items[0].rows!.find((r) => r.key === "4")!;
+    const used = async () => (await getOfferDetail(userId, collectionId, offerId))!.colnectMarket!.view.items[0].rows!.find((r) => r.key === "4")!;
 
     await recordColnectMarketRead(userId, offerId, setRead());
     let row = await used();
@@ -253,9 +253,9 @@ describe("Check Colnect market (#2454)", () => {
     });
     const a = (await createItem(userId, collectionId, { stampId: first, conditionId: usedId, forSale: true })).id;
     const b = (await createItem(userId, collectionId, { stampId: second, conditionId: usedId, forSale: true })).id;
-    await addOfferSet(userId, setOffer, [a, b]);
+    await addOfferSet(userId, collectionId, setOffer, [a, b]);
 
-    const before = (await getOfferDetail(userId, setOffer))!.colnectMarket!;
+    const before = (await getOfferDetail(userId, collectionId, setOffer))!.colnectMarket!;
     assert.deepEqual(colnectMarketTaskItems(before.targets).wholeOffer, { grades: ["4", "4"] });
 
     const items = [{ colnectId: "60512" }, { colnectId: "60513" }];
@@ -272,7 +272,7 @@ describe("Check Colnect market (#2454)", () => {
       lotsUnchecked: 1,
     });
 
-    const market = (await getOfferDetail(userId, setOffer))!.colnectMarket!;
+    const market = (await getOfferDetail(userId, collectionId, setOffer))!.colnectMarket!;
     assert.deepEqual(
       market.view.wholeOffer.map((w) => [w.kind, w.saleCode, w.amount]),
       [["lot", "lot1", "8.00"]] // the offer's currency, PLN at 4 to the euro
@@ -285,18 +285,18 @@ describe("Check Colnect market (#2454)", () => {
 
   it("takes the step from the Colnect platform's settings, and only there", async () => {
     const platform = await prisma.platform.findUniqueOrThrow({ where: { id: colnectId } });
-    const saved = await updatePlatform(userId, colnectId, {
+    const saved = await updatePlatform(userId, collectionId, colnectId, {
       name: platform.name,
       platformCurrency: "PLN",
       marketPriceStep: "0.05",
     });
     assert.equal(saved.marketPriceStep, "0.05");
-    assert.equal((await getOfferDetail(userId, offerId))!.colnectMarket!.step, "0.05");
+    assert.equal((await getOfferDetail(userId, collectionId, offerId))!.colnectMarket!.step, "0.05");
     await assert.rejects(
-      updatePlatform(userId, colnectId, { name: platform.name, platformCurrency: "PLN", marketPriceStep: "0" }),
+      updatePlatform(userId, collectionId, colnectId, { name: platform.name, platformCurrency: "PLN", marketPriceStep: "0" }),
       PlatformFieldError
     );
-    const other = await updatePlatform(userId, otherId, {
+    const other = await updatePlatform(userId, collectionId, otherId, {
       name: "Elsewhere",
       platformCurrency: "PLN",
       marketPriceStep: "0.05",
@@ -315,7 +315,7 @@ describe("Check Colnect market (#2454)", () => {
       listingDate: null,
     });
     const copy = (await createItem(userId, collectionId, { stampId, conditionId: usedId, forSale: true })).id;
-    await addOfferSet(userId, unlinked, [copy]);
+    await addOfferSet(userId, collectionId, unlinked, [copy]);
 
     const ids = async (links?: "linked" | "missing") =>
       (await listPreparingOffers(userId, collectionId, { platformId: colnectId, links, pageSize: 100 })).items.map((o) => o.id);

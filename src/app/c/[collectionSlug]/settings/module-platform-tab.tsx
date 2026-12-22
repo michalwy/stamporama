@@ -37,7 +37,7 @@ export function ModulePlatformTab({
       title={`${platform.name} platform`}
       context={platform.enabled ? "Switched on" : "Switched off — offered in no platform picker"}
       isNew={false}
-      onSave={(fd) => updatePlatformAction(platform.id, fd)}
+      onSave={(fd) => updatePlatformAction(collectionId, platform.id, fd)}
       onSaved={() => {
         // The pickers' suggestions and every list naming the platform read it through their queries.
         void queryClient.invalidateQueries();

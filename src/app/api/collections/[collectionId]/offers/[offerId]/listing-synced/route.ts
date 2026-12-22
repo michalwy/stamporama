@@ -22,7 +22,7 @@ export async function POST(
   }
 
   try {
-    await markOfferListingSynced(ownerId, offerId, collectionId);
+    await markOfferListingSynced(ownerId, collectionId, offerId);
     return NextResponse.json({ ok: true });
   } catch (e) {
     // The one refusal (#1277): a listed offer with no sets cannot be in step with any listing.

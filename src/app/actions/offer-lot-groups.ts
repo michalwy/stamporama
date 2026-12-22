@@ -42,13 +42,14 @@ const NO_GROUP: Failure = { status: "error", message: "Those lots could not be f
 
 /** What the group's photo-settings dialog opens on: each setting shared by every lot, or differing. */
 export async function getLotGroupPhotoSettingsAction(
+  collectionId: string,
   rawGroup: unknown
 ): Promise<{ status: "success"; settings: LotGroupPhotoSettings } | Failure> {
   const session = await getSession();
   const group = parseLotGroup(rawGroup);
   if (!group) return NO_GROUP;
   try {
-    return { status: "success", settings: await getLotGroupPhotoSettings(session.user.id, group) };
+    return { status: "success", settings: await getLotGroupPhotoSettings(session.user.id, collectionId, group) };
   } catch (err) {
     return failure(err, "Failed to read the lots' photo settings.");
   }
@@ -57,6 +58,7 @@ export async function getLotGroupPhotoSettingsAction(
 /** Write the settings the dialog changed to every lot of the group. Answers the lots whose settings
  *  changed, for the regeneration the dialog asks for next. */
 export async function updateLotGroupPhotoSettingsAction(
+  collectionId: string,
   rawGroup: unknown,
   formData: FormData
 ): Promise<{ status: "success"; changed: string[] } | Failure> {
@@ -75,7 +77,7 @@ export async function updateLotGroupPhotoSettingsAction(
   );
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    return { status: "success", changed: await updateLotGroupPhotoSettings(session.user.id, group, parsed.value) };
+    return { status: "success", changed: await updateLotGroupPhotoSettings(session.user.id, collectionId, group, parsed.value) };
   } catch (err) {
     return failure(err, "Failed to save the lots' photo settings.");
   }
@@ -84,6 +86,7 @@ export async function updateLotGroupPhotoSettingsAction(
 /** *Make photos* (#2323): the photos of the lots that have none, or — *Photo settings…* with
  *  *Regenerate every lot* — of every lot, each from its own settings. */
 export async function makeLotGroupPhotosAction(
+  collectionId: string,
   rawGroup: unknown,
   scope: "missing" | "all"
 ): Promise<({ status: "success" } & LotGroupPhotosMade) | Failure> {
@@ -92,7 +95,7 @@ export async function makeLotGroupPhotosAction(
   if (!group) return NO_GROUP;
   if (scope !== "missing" && scope !== "all") return { status: "error", message: "Choose which lots' photos to make." };
   try {
-    const made = await makeLotGroupPhotos(session.user.id, group, scope);
+    const made = await makeLotGroupPhotos(session.user.id, collectionId, group, scope);
     if (made.queued.length > 0) kickOfferPhotoWorker();
     return { status: "success", ...made };
   } catch (err) {
@@ -103,6 +106,7 @@ export async function makeLotGroupPhotosAction(
 /** *Regenerate lot texts…* (#1983): the lots' titles and descriptions from their templates, the ticked
  *  hand-written ones replaced too. */
 export async function regenerateLotGroupTextsAction(
+  collectionId: string,
   rawGroup: unknown,
   offerIds: string[],
   overwrite: string[]
@@ -111,7 +115,7 @@ export async function regenerateLotGroupTextsAction(
   const group = parseLotGroup(rawGroup);
   if (!group) return NO_GROUP;
   try {
-    return { status: "success", count: await regenerateLotGroupTexts(session.user.id, group, offerIds, overwrite) };
+    return { status: "success", count: await regenerateLotGroupTexts(session.user.id, collectionId, group, offerIds, overwrite) };
   } catch (err) {
     return failure(err, "Failed to regenerate the lots' texts.");
   }
@@ -120,6 +124,7 @@ export async function regenerateLotGroupTextsAction(
 /** *Title template for all lots…* (#2033): every lot's own title template, and their titles
  *  regenerated from it — the ticked hand-written ones too. */
 export async function setLotGroupTitleTemplateAction(
+  collectionId: string,
   rawGroup: unknown,
   template: string,
   overwrite: string[]
@@ -128,7 +133,7 @@ export async function setLotGroupTitleTemplateAction(
   const group = parseLotGroup(rawGroup);
   if (!group) return NO_GROUP;
   try {
-    return { status: "success", count: await setLotGroupTitleTemplate(session.user.id, group, template, overwrite) };
+    return { status: "success", count: await setLotGroupTitleTemplate(session.user.id, collectionId, group, template, overwrite) };
   } catch (err) {
     return failure(err, "Failed to give the lots the title template.");
   }
@@ -136,6 +141,7 @@ export async function setLotGroupTitleTemplateAction(
 
 /** *Add to titles…* / *Remove from titles…* (#2033). */
 export async function changeLotGroupTitleWordsAction(
+  collectionId: string,
   rawGroup: unknown,
   words: string,
   edge: FacebookTitleEdge,
@@ -148,7 +154,7 @@ export async function changeLotGroupTitleWordsAction(
     return { status: "error", message: "Choose where the words go." };
   }
   try {
-    return { status: "success", count: await changeLotGroupTitleWords(session.user.id, group, words, edge, mode) };
+    return { status: "success", count: await changeLotGroupTitleWords(session.user.id, collectionId, group, words, edge, mode) };
   } catch (err) {
     return failure(err, "Failed to change the lots' titles.");
   }
@@ -156,6 +162,7 @@ export async function changeLotGroupTitleWordsAction(
 
 /** Put the group's lots in a new order (#1986): every lot's offer id, in the order to number them. */
 export async function reorderLotGroupAction(
+  collectionId: string,
   rawGroup: unknown,
   offerIds: string[]
 ): Promise<{ status: "success" } | Failure> {
@@ -163,7 +170,7 @@ export async function reorderLotGroupAction(
   const group = parseLotGroup(rawGroup);
   if (!group) return NO_GROUP;
   try {
-    await reorderLotGroup(session.user.id, group, offerIds);
+    await reorderLotGroup(session.user.id, collectionId, group, offerIds);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to put the lots in the new order.");

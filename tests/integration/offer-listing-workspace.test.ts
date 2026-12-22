@@ -124,7 +124,7 @@ describe("bulk listing workspace read model (#322)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, itemIds);
+    await addOfferSet(userId, collectionId, offerId, itemIds);
     // Written directly, not through `setOfferState`: this batch is deliberately full of offers that
     // *cannot* be listed — that is what the blockers under test are — and marking one ready is now
     // gated on exactly those preconditions (#418), which is covered on its own in
@@ -186,7 +186,7 @@ describe("bulk listing workspace read model (#322)", () => {
 
   it("lists only ready offers, and only on the asked-for platform", async () => {
     const preparing = await readyOffer([await stamp("PL prep", 1960, [plId])]);
-    await setOfferState(userId, preparing, "preparing");
+    await setOfferState(userId, collectionId, preparing, "preparing");
     const elsewhere = await readyOffer([await stamp("PL other", 1960, [plId])], {
       platformId: otherPlatformId,
     });
@@ -248,7 +248,7 @@ describe("bulk listing workspace read model (#322)", () => {
 
     // The domain function stores what it is given; adding a missing scheme is the action's job
     // (`normalizeUrl`), exactly as for an in-place URL edit.
-    await publishOffer(userId, offerId, "https://example.com/listing/1");
+    await publishOffer(userId, collectionId, offerId, "https://example.com/listing/1");
 
     const offer = await prisma.offer.findUniqueOrThrow({
       where: { id: offerId },
@@ -266,7 +266,7 @@ describe("bulk listing workspace read model (#322)", () => {
   it("publishes without a URL — a platform may not have minted one yet", async () => {
     const offerId = await readyOffer([await stamp("PL no url", 1960, [plId])]);
 
-    await publishOffer(userId, offerId, null);
+    await publishOffer(userId, collectionId, offerId, null);
 
     const offer = await prisma.offer.findUniqueOrThrow({
       where: { id: offerId },
@@ -283,7 +283,7 @@ describe("bulk listing workspace read model (#322)", () => {
     const set = await prisma.offerSet.findFirstOrThrow({ where: { offerId } });
     await prisma.offerSet.delete({ where: { id: set.id } });
 
-    await assert.rejects(() => publishOffer(userId, offerId, "https://example.com/never"));
+    await assert.rejects(() => publishOffer(userId, collectionId, offerId, "https://example.com/never"));
 
     const offer = await prisma.offer.findUniqueOrThrow({
       where: { id: offerId },

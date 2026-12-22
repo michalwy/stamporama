@@ -1,6 +1,6 @@
 import "server-only";
 import { catalogVendorWhere } from "./catalog-search-scope";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { TITLE_COPY_SELECT, makeTitleCopyMapper } from "./title-copy";
 import type { TitleTemplateCopy } from "./offer-title-template";
 
@@ -20,7 +20,7 @@ export interface TitleSampleCopy {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -47,11 +47,11 @@ export async function randomTitleSampleCopy(
   language: string | null = null
 ): Promise<TitleSampleCopy | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const count = await prisma.item.count({ where: { collectionId } });
+  const count = await collectionDb(collectionId).item.count({ where: { collectionId } });
   if (count === 0) return null;
   const skip = Math.floor(Math.random() * count);
   const [row, mapCopy] = await Promise.all([
-    prisma.item.findFirst({ where: { collectionId }, orderBy: { createdAt: "asc" }, skip, select: TITLE_COPY_SELECT }),
+    collectionDb(collectionId).item.findFirst({ where: { collectionId }, orderBy: { createdAt: "asc" }, skip, select: TITLE_COPY_SELECT }),
     makeTitleCopyMapper(ownerId, collectionId, language),
   ]);
   if (!row) return null;
@@ -69,7 +69,7 @@ export async function randomTitleSampleCopies(
   language: string | null = null
 ): Promise<TitleSampleCopy[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const total = await prisma.item.count({ where: { collectionId } });
+  const total = await collectionDb(collectionId).item.count({ where: { collectionId } });
   if (total === 0) return [];
   const wanted = Math.min(count, total);
   const offsets = new Set<number>();
@@ -77,7 +77,7 @@ export async function randomTitleSampleCopies(
   const mapCopy = await makeTitleCopyMapper(ownerId, collectionId, language);
   const rows = await Promise.all(
     [...offsets].map((skip) =>
-      prisma.item.findFirst({
+      collectionDb(collectionId).item.findFirst({
         where: { collectionId },
         orderBy: { createdAt: "asc" },
         skip,
@@ -116,7 +116,7 @@ export async function titleSampleCopiesByIds(
   await assertCollectionOwner(ownerId, collectionId);
   if (itemIds.length === 0) return [];
   const [rows, mapCopy] = await Promise.all([
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: { collectionId, id: { in: [...itemIds] } },
       select: TITLE_COPY_SELECT,
     }),
@@ -151,7 +151,7 @@ export async function listTitleSampleCopies(
   await assertCollectionOwner(ownerId, collectionId);
   const search = opts.search?.trim();
   const [rows, mapCopy] = await Promise.all([
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: {
         collectionId,
         ...(search

@@ -1,6 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { loadVariantChains } from "./checklist-variant-rollup";
 import { satisfiedMember } from "./checklist-completeness-rules";
 import { shownChecklistWhere } from "./checklist-kind";
@@ -36,7 +36,7 @@ export async function loadChecklistSlots(
   const chainIds = new Set<string>();
   for (const chain of chains.values()) for (const id of chain) chainIds.add(id);
 
-  const rows = await prisma.checklistStamp.findMany({
+  const rows = await collectionDb(collectionId).checklistStamp.findMany({
     where: {
       stampId: { in: [...chainIds] },
       checklist: { collectionId, ...shownChecklistWhere(includeSpecialised) },

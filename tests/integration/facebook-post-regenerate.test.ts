@@ -105,7 +105,7 @@ describe("regenerating a Facebook post's lot texts (#1983)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return { offerId, stampId };
   }
 
@@ -140,7 +140,7 @@ describe("regenerating a Facebook post's lot texts (#1983)", () => {
       [b.offerId]: { handWritten: false, outOfDate: false },
     });
 
-    await patchOffer(userId, b.offerId, { name: "Venus, by hand" });
+    await patchOffer(userId, collectionId, b.offerId, { name: "Venus, by hand" });
     await translate(a.stampId, "Merkury");
     await translate(b.stampId, "Wenus");
     // The hand-written title was never the template's, so it is not out of date — only written by hand.
@@ -154,7 +154,7 @@ describe("regenerating a Facebook post's lot texts (#1983)", () => {
     const a = await lot("Mars");
     const b = await lot("Jupiter");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId], "Regenerate");
-    await patchOffer(userId, b.offerId, { name: "Jupiter, by hand" });
+    await patchOffer(userId, collectionId, b.offerId, { name: "Jupiter, by hand" });
     await translate(a.stampId, "Mars PL");
     await translate(b.stampId, "Jowisz");
 

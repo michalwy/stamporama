@@ -127,7 +127,7 @@ describe("a post's lots as Prepare rows (#2031)", () => {
   it("reads every lot not yet up as the Prepare screen reads it, Ready lots included", async () => {
     const a = await preparing();
     const b = await preparing();
-    await patchOffer(userId, b, { startingPrice: "4.00" });
+    await patchOffer(userId, collectionId, b, { startingPrice: "4.00" });
     const post = await createFacebookPost(userId, collectionId, [a, b], "Prepared together");
 
     const rows = await getFacebookPostLotsPrepare(userId, collectionId, post.postId);
@@ -144,7 +144,7 @@ describe("a post's lots as Prepare rows (#2031)", () => {
     assert.deepEqual(rows[a], onPrepare.find((o) => o.id === a));
 
     // A Ready lot is still read — it is repriced from the post's screen until the post is up.
-    await setOfferState(userId, b, "ready");
+    await setOfferState(userId, collectionId, b, "ready");
     const afterReady = await getFacebookPostLotsPrepare(userId, collectionId, post.postId);
     assert.ok(afterReady?.[b], "a Ready lot keeps its row");
     assert.ok(afterReady?.[a]);
@@ -154,8 +154,8 @@ describe("a post's lots as Prepare rows (#2031)", () => {
     const a = await preparing();
     const b = await preparing();
     for (const id of [a, b]) {
-      await patchOffer(userId, id, { startingPrice: "5.00" });
-      await setOfferState(userId, id, "ready");
+      await patchOffer(userId, collectionId, id, { startingPrice: "5.00" });
+      await setOfferState(userId, collectionId, id, "ready");
     }
     const post = await createFacebookPost(userId, collectionId, [a, b], "Going up");
     assert.ok(await getFacebookPostLotsPrepare(userId, collectionId, post.postId));
@@ -167,8 +167,8 @@ describe("a post's lots as Prepare rows (#2031)", () => {
     const a = await preparing();
     const b = await preparing();
     for (const id of [a, b]) {
-      await patchOffer(userId, id, { startingPrice: "5.00" });
-      await setOfferState(userId, id, "ready");
+      await patchOffer(userId, collectionId, id, { startingPrice: "5.00" });
+      await setOfferState(userId, collectionId, id, "ready");
     }
     await createFacebookPost(userId, collectionId, [a, b], "Held for its photos");
     // Covers changed on the second lot after it was readied: its run is queued.
@@ -200,8 +200,8 @@ describe("a post's lots as Prepare rows (#2031)", () => {
     const a = await preparing();
     const b = await preparing();
     const post = await createFacebookPost(userId, collectionId, [a, b], "One at a time");
-    await patchOffer(userId, b, { startingPrice: "7.00" });
-    await patchOffer(userId, b, { name: "Mercury, written by hand" });
+    await patchOffer(userId, collectionId, b, { startingPrice: "7.00" });
+    await patchOffer(userId, collectionId, b, { name: "Mercury, written by hand" });
 
     const lot = await getFacebookPostLot(userId, collectionId, post.postId, b);
     assert.ok(lot);
@@ -233,8 +233,8 @@ describe("a post's lots as Prepare rows (#2031)", () => {
     const a = await preparing();
     const b = await preparing();
     for (const id of [a, b]) {
-      await patchOffer(userId, id, { startingPrice: "5.00" });
-      await setOfferState(userId, id, "ready");
+      await patchOffer(userId, collectionId, id, { startingPrice: "5.00" });
+      await setOfferState(userId, collectionId, id, "ready");
     }
     const post = await createFacebookPost(userId, collectionId, [a, b], "Up already");
     await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/203100/posts/3");

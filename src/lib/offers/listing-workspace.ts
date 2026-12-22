@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { makeOfferLabeller } from "../offer-labels";
 import { catalogueMarket } from "../platform-module-registry";
 import { usesPlatformConditions } from "../platform-modules";
@@ -74,7 +74,7 @@ export async function listReadyOffersForListing(
   // Which Assistant module, if any, can post to this platform (#406). It decides whether the listing
   // preconditions are asked at all: they are that module's own rules, and reporting "no Colnect
   // item-ID" on a Delcampe batch is noise about a form nobody is going to fill from here.
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: {
       platformModule: true,
@@ -92,7 +92,7 @@ export async function listReadyOffersForListing(
     maxDescriptionLength: platform?.maxDescriptionLength ?? null,
     maxPrivateNoteLength: platform?.maxPrivateNoteLength ?? null,
   };
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { collectionId, platformId, state: "ready" },
     orderBy: { createdAt: "desc" },
     select: {

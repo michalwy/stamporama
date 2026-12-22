@@ -56,9 +56,9 @@ describe("a prepared offer holding a copy sold elsewhere (#1876)", () => {
    *  it sold elsewhere. */
   async function sellElsewhere(itemId: string) {
     const other = await newOffer();
-    const otherSet = await addOfferSet(userId, other, [itemId]);
-    await setOfferState(userId, other, "ready");
-    await setOfferState(userId, other, "active");
+    const otherSet = await addOfferSet(userId, collectionId, other, [itemId]);
+    await setOfferState(userId, collectionId, other, "ready");
+    await setOfferState(userId, collectionId, other, "active");
     await addSaleLines(userId, saleId, [
       { offerId: other, offerSetId: otherSet, price: "10.00", itemIds: [itemId] },
     ]);
@@ -68,10 +68,10 @@ describe("a prepared offer holding a copy sold elsewhere (#1876)", () => {
   async function scenario(state: "preparing" | "ready" | "pending", platform = platformId) {
     const [kept, gone] = [await newItem(), await newItem()];
     const offerId = await newOffer(platform);
-    const keptSet = await addOfferSet(userId, offerId, [kept]);
-    const goneSet = await addOfferSet(userId, offerId, [gone]);
-    if (state !== "preparing") await setOfferState(userId, offerId, "ready");
-    if (state === "pending") await setOfferState(userId, offerId, "pending");
+    const keptSet = await addOfferSet(userId, collectionId, offerId, [kept]);
+    const goneSet = await addOfferSet(userId, collectionId, offerId, [gone]);
+    if (state !== "preparing") await setOfferState(userId, collectionId, offerId, "ready");
+    if (state === "pending") await setOfferState(userId, collectionId, offerId, "pending");
     await sellElsewhere(gone);
     return { offerId, keptSet, goneSet };
   }
@@ -138,7 +138,7 @@ describe("a prepared offer holding a copy sold elsewhere (#1876)", () => {
   for (const state of ["preparing", "ready"] as const) {
     it(`flags a ${state} offer Needs action, on its screen and on the list`, async () => {
       const { offerId, keptSet, goneSet } = await scenario(state);
-      const detail = await getOfferDetail(userId, offerId);
+      const detail = await getOfferDetail(userId, collectionId, offerId);
       assert.ok(detail);
       assert.equal(detail.needsAction, true);
       const byId = new Map(detail.sets.map((s) => [s.id, s]));
@@ -178,43 +178,43 @@ describe("a prepared offer holding a copy sold elsewhere (#1876)", () => {
 
   it("refuses Mark ready with the reason, and says so on the screen before it is pressed", async () => {
     const { offerId } = await scenario("preparing");
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(detail?.readyBlockers.some((b) => b.code === "sets-sold-elsewhere"));
-    await assert.rejects(setOfferState(userId, offerId, "ready"), refusedOverSoldElsewhere);
+    await assert.rejects(setOfferState(userId, collectionId, offerId, "ready"), refusedOverSoldElsewhere);
     assert.equal(await stateOf(offerId), "preparing");
   });
 
   it("refuses publishing a Ready offer, live or for approval", async () => {
     const { offerId } = await scenario("ready");
-    await assert.rejects(setOfferState(userId, offerId, "active"), refusedOverSoldElsewhere);
-    await assert.rejects(setOfferState(userId, offerId, "pending"), refusedOverSoldElsewhere);
+    await assert.rejects(setOfferState(userId, collectionId, offerId, "active"), refusedOverSoldElsewhere);
+    await assert.rejects(setOfferState(userId, collectionId, offerId, "pending"), refusedOverSoldElsewhere);
     assert.equal(await stateOf(offerId), "ready");
   });
 
   it("still lets it go back to Preparing", async () => {
     const back = await scenario("ready");
-    await setOfferState(userId, back.offerId, "preparing");
+    await setOfferState(userId, collectionId, back.offerId, "preparing");
     assert.equal(await stateOf(back.offerId), "preparing");
   });
 
   it("lets it move on once the sets sold elsewhere are removed, and clears the flag", async () => {
     const { offerId, keptSet, goneSet } = await scenario("preparing");
-    const result = await removeOfferSetsSoldElsewhere(userId, offerId, [goneSet]);
+    const result = await removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [goneSet]);
     assert.equal(result.removed, 1);
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.needsAction, false);
     assert.deepEqual(
       detail?.sets.map((s) => s.id),
       [keptSet]
     );
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     assert.equal(await stateOf(offerId), "active");
   });
 
   it("clears the flag when the offer is withdrawn", async () => {
     const { offerId } = await scenario("ready");
-    await setOfferState(userId, offerId, "withdrawn");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     const byReason = await offersNeedingAction(userId, collectionId, 50);
     assert.ok(!byReason["prepared-sold-elsewhere"].offers.some((o) => o.offerId === offerId));
     const flagged = await listOffersPaginated(userId, collectionId, { needsAction: true });
@@ -224,26 +224,26 @@ describe("a prepared offer holding a copy sold elsewhere (#1876)", () => {
   it("does not flag a prepared offer over a copy merely in bidding elsewhere", async () => {
     const copy = await newItem();
     const offerId = await newOffer();
-    await addOfferSet(userId, offerId, [copy]);
+    await addOfferSet(userId, collectionId, offerId, [copy]);
     const bidding = await newOffer();
-    await addOfferSet(userId, bidding, [copy]);
-    await setOfferState(userId, bidding, "ready");
-    await setOfferState(userId, bidding, "active");
+    await addOfferSet(userId, collectionId, bidding, [copy]);
+    await setOfferState(userId, collectionId, bidding, "ready");
+    await setOfferState(userId, collectionId, bidding, "active");
     await prisma.offer.update({ where: { id: bidding }, data: { inActiveBidding: true } });
 
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.needsAction, false);
     const flagged = await listOffersPaginated(userId, collectionId, { needsAction: true });
     assert.ok(!flagged.items.some((o) => o.id === offerId));
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready", "a bid elsewhere does not hold it back");
     await prisma.offer.update({ where: { id: bidding }, data: { inActiveBidding: false } });
   });
 
   it("refuses a Facebook post before any of its lots goes up", async () => {
     const fine = await scenario("preparing", facebookId);
-    await removeOfferSetsSoldElsewhere(userId, fine.offerId, [fine.goneSet]);
-    await setOfferState(userId, fine.offerId, "ready");
+    await removeOfferSetsSoldElsewhere(userId, collectionId, fine.offerId, [fine.goneSet]);
+    await setOfferState(userId, collectionId, fine.offerId, "ready");
     const flagged = await scenario("ready", facebookId);
     await createFacebookPost(userId, collectionId, [fine.offerId, flagged.offerId], "Copernicus");
 

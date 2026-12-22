@@ -115,7 +115,7 @@ describe("deleting a Facebook post with its offers (#2060)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return { offerId, itemId: item.id };
   }
 

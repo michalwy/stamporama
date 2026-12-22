@@ -76,16 +76,16 @@ describe("Platforms (#1955)", () => {
 
   it("renames and edits a generic platform, and keeps a module platform's name", async () => {
     const forum = await createPlatform(userId, collectionId, { name: "Forum" });
-    const renamed = await updatePlatform(userId, forum.id, { name: "Stamp forum", platformCurrency: "PLN" });
+    const renamed = await updatePlatform(userId, collectionId, forum.id, { name: "Stamp forum", platformCurrency: "PLN" });
     assert.equal(renamed.name, "Stamp forum");
     assert.equal(renamed.platformCurrency, "PLN");
     await assert.rejects(
-      () => updatePlatform(userId, forum.id, { name: "Delcampe" }),
+      () => updatePlatform(userId, collectionId, forum.id, { name: "Delcampe" }),
       PlatformNameTakenError
     );
 
     const delcampe = await getModulePlatformSettings(userId, collectionId, "delcampe");
-    const saved = await updatePlatform(userId, delcampe.id, {
+    const saved = await updatePlatform(userId, collectionId, delcampe.id, {
       name: "Something else",
       platformCurrency: "EUR",
       enabled: true,
@@ -109,16 +109,16 @@ describe("Platforms (#1955)", () => {
       data: { collectionId, offerNo: 1, platformId: ebay.id, price: "1.00", currency: "USD" },
     });
     assert.equal((await listPlatforms(userId, collectionId, "generic")).find((p) => p.id === ebay.id)!.referenceCount, 1);
-    await assert.rejects(() => deletePlatform(userId, ebay.id), PlatformInUseError);
+    await assert.rejects(() => deletePlatform(userId, collectionId, ebay.id), PlatformInUseError);
 
     const delcampe = await getModulePlatformSettings(userId, collectionId, "delcampe");
-    await assert.rejects(() => deletePlatform(userId, delcampe.id), PlatformInUseError);
+    await assert.rejects(() => deletePlatform(userId, collectionId, delcampe.id), PlatformInUseError);
 
     const forum = (await listPlatforms(userId, collectionId, "generic")).find((p) => p.name === "Stamp forum")!;
     await prisma.shippingOption.create({
       data: { collectionId, platformId: forum.id, name: "Letter", price: "5.00", currency: "PLN" },
     });
-    await deletePlatform(userId, forum.id);
+    await deletePlatform(userId, collectionId, forum.id);
     assert.equal(await prisma.platform.count({ where: { id: forum.id } }), 0);
     // What the platform owned goes with it.
     assert.equal(await prisma.shippingOption.count({ where: { platformId: forum.id } }), 0);
@@ -126,7 +126,7 @@ describe("Platforms (#1955)", () => {
 
   it("keeps a switched-off platform on the records naming it", async () => {
     const ebay = (await listPlatforms(userId, collectionId, "generic")).find((p) => p.name === "eBay")!;
-    await setPlatformEnabled(userId, ebay.id, false);
+    await setPlatformEnabled(userId, collectionId, ebay.id, false);
     assert.equal((await listPlatforms(userId, collectionId)).find((p) => p.id === ebay.id)?.enabled, false);
     // A record naming it still resolves to it, so saving the record keeps it (#2432).
     assert.equal(await resolvePlatform(collectionId, { id: ebay.id }), ebay.id);
@@ -151,8 +151,8 @@ describe("Platforms (#1955)", () => {
     await assert.rejects(() => listPlatforms("someone-else", collectionId));
     await assert.rejects(() => createPlatform("someone-else", collectionId, { name: "X" }));
     const ebay = (await listPlatforms(userId, collectionId, "generic")).find((p) => p.name === "eBay")!;
-    await assert.rejects(() => updatePlatform("someone-else", ebay.id, { name: "Y" }));
-    await assert.rejects(() => setPlatformEnabled("someone-else", ebay.id, true));
-    await assert.rejects(() => deletePlatform("someone-else", ebay.id));
+    await assert.rejects(() => updatePlatform("someone-else", collectionId, ebay.id, { name: "Y" }));
+    await assert.rejects(() => setPlatformEnabled("someone-else", collectionId, ebay.id, true));
+    await assert.rejects(() => deletePlatform("someone-else", collectionId, ebay.id));
   });
 });

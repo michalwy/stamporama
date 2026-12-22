@@ -138,7 +138,7 @@ describe("{catalog} on a multi-stamp copy (#749)", () => {
       await stamp(danzigId, "5", "Crane"),
       await stamp(polandId, "200", "Copernicus"),
     ]);
-    const detail = await getOfferDetail(userId, await offerOver([cover]));
+    const detail = await getOfferDetail(userId, collectionId, await offerOver([cover]));
     // Poland leads because the collector put a Polish stamp first; within it the numbers collapse
     // as they would across loose copies.
     assert.equal(detail?.name, "Mi·PL 200,205 / Mi·DR 5");
@@ -151,14 +151,14 @@ describe("{catalog} on a multi-stamp copy (#749)", () => {
       await stamp(polandId, "302", "Kosciuszko"),
     ]);
     const loose = await copyOf(await stamp(polandId, "301", "Sobieski"));
-    const detail = await getOfferDetail(userId, await offerOver([cover, loose]));
+    const detail = await getOfferDetail(userId, collectionId, await offerOver([cover, loose]));
     assert.equal(detail?.name, "Mi·PL 300-02");
     assert.equal(detail?.description, "Mi·PL 300,302 · Pulaski\nMi·PL 301 · Sobieski");
   });
 
   it("leaves a copy of one stamp exactly as it rendered before", async () => {
     const single = await copyOf(await stamp(polandId, "400", "Kopernik"));
-    const detail = await getOfferDetail(userId, await offerOver([single]));
+    const detail = await getOfferDetail(userId, collectionId, await offerOver([single]));
     assert.equal(detail?.name, "Mi·PL 400");
     assert.equal(detail?.description, "Mi·PL 400 · Kopernik");
   });
@@ -167,10 +167,10 @@ describe("{catalog} on a multi-stamp copy (#749)", () => {
     const first = await stamp(polandId, "500", "Mickiewicz");
     const cover = await carrierOf([first, await stamp(polandId, "501", "Slowacki")]);
     const offerId = await offerOver([cover]);
-    assert.equal((await getOfferDetail(userId, offerId))?.name, "Mi·PL 500-01");
+    assert.equal((await getOfferDetail(userId, collectionId, offerId))?.name, "Mi·PL 500-01");
 
     // A loose stamp again, given the condition a piece has none of (#2383).
     await updateItem(userId, collectionId, cover, { stamps: [{ stampId: first }], conditionId });
-    assert.equal(await regenerateOfferText(userId, offerId, "name"), "Mi·PL 500");
+    assert.equal(await regenerateOfferText(userId, collectionId, offerId, "name"), "Mi·PL 500");
   });
 });

@@ -90,9 +90,9 @@ describe("offers sold on a platform without a recorded sale (#499)", () => {
       listingDate: null,
     });
     await prisma.offer.update({ where: { id: offerId }, data: { name } });
-    await addOfferSet(userId, offerId, itemIds);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, itemIds);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return offerId;
   }
 
@@ -170,7 +170,7 @@ describe("offers sold on a platform without a recorded sale (#499)", () => {
     const offerId = await liveOffer(allegroId, "Open me", [item]);
     await order(offerId, "ord-detail", "unpaid");
 
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     const row = await flagOn(offerId);
     assert.deepEqual(detail?.platformSale, row, "the detail and the row report one order");
     assert.equal(detail?.platformSale?.orderId, "ord-detail");
@@ -191,7 +191,7 @@ describe("offers sold on a platform without a recorded sale (#499)", () => {
       data: { saleId: sale.id, offerId, offerSetId: set.id, price: "20.00" },
     });
 
-    assert.equal((await getOfferDetail(userId, offerId))?.platformSale, null);
+    assert.equal((await getOfferDetail(userId, collectionId, offerId))?.platformSale, null);
   });
 
   it("flags every other listing holding those copies as needing action", async () => {
@@ -268,7 +268,7 @@ describe("offers sold on a platform without a recorded sale (#499)", () => {
     await order(offerId, "ord-withdrawn", "unpaid");
     assert.ok((await unrecordedPlatformSales(collectionId)).has(offerId));
 
-    await setOfferState(userId, offerId, "withdrawn");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     assert.ok(
       !(await unrecordedPlatformSales(collectionId)).has(offerId),
       "a terminal offer is resolved, whatever the marketplace has since done"
@@ -338,9 +338,9 @@ describe("a listing sold on its platform counts as sold (#501)", () => {
         listingDate: null,
       });
       await prisma.offer.update({ where: { id: offerId }, data: { name } });
-      await addOfferSet(userId, offerId, [itemId]);
-      await setOfferState(userId, offerId, "ready");
-      await setOfferState(userId, offerId, "active");
+      await addOfferSet(userId, collectionId, offerId, [itemId]);
+      await setOfferState(userId, collectionId, offerId, "ready");
+      await setOfferState(userId, collectionId, offerId, "active");
       return offerId;
     };
 

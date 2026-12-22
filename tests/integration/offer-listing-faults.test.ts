@@ -105,7 +105,7 @@ describe("faults in offer texts (#1559)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [thinnedCopy, soundCopy]);
+    await addOfferSet(userId, collectionId, offerId, [thinnedCopy, soundCopy]);
     return offerId;
   }
 
@@ -128,7 +128,7 @@ describe("faults in offer texts (#1559)", () => {
 
   it("reports the untranslated fault as a gap, and filling it reaches the next description", async () => {
     const offerId = await offerWithBothCopies();
-    const { gaps } = await offerTranslationGaps(userId, offerId);
+    const { gaps } = await offerTranslationGaps(userId, collectionId, offerId);
     assert.deepEqual(
       gaps.filter((g) => g.entityType === "fault"),
       [{ field: "faults", entityType: "fault", entityId: creaseId, entityField: "name", defaultValue: "Crease" }]
@@ -151,7 +151,7 @@ describe("faults in offer texts (#1559)", () => {
     const { description } = await texts(await offerWithBothCopies());
     assert.equal(description, "Mercury / Venus\nWady Mercury: Ścienienie, Zagięcie");
     assert.deepEqual(
-      (await offerTranslationGaps(userId, offerId)).gaps.filter((g) => g.entityType === "fault"),
+      (await offerTranslationGaps(userId, collectionId, offerId)).gaps.filter((g) => g.entityType === "fault"),
       []
     );
   });

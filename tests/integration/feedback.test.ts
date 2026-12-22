@@ -239,7 +239,7 @@ describe("in-app feedback", () => {
       currency: "EUR",
       listingDate: null,
     });
-    specificationToken = (await createOfferSpecificationShareToken(collectorId, offerId)).token;
+    specificationToken = (await createOfferSpecificationShareToken(collectorId, collectionId, offerId)).token;
   });
 
   beforeEach(() => resetRateLimits());

@@ -26,21 +26,24 @@ interface PageProps {
  *  null for the offer's own, which is also what an address naming any other language gets. */
 async function askedLanguage(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   searchParams: PageProps["searchParams"]
 ): Promise<string | null> {
   const { language } = await searchParams;
-  return checkSpecificationLanguage(ownerId, offerId, typeof language === "string" ? language : null).catch(
+  return checkSpecificationLanguage(ownerId, collectionId, offerId, typeof language === "string" ? language : null).catch(
     () => null
   );
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
-  const { offerId } = await params;
+  const { collectionSlug, offerId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const language = await askedLanguage(session.user.id, offerId, searchParams);
-  const spec = await readOfferSpecification(session.user.id, offerId, language);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const language = await askedLanguage(session.user.id, collection.id, offerId, searchParams);
+  const spec = await readOfferSpecification(session.user.id, collection.id, offerId, language);
   if (!spec) return {};
   // The tab title is what the browser offers as the PDF's file name, so it leads with the number —
   // and it is the buyer's file, so it is named in its language (#1760, #2605).
@@ -66,10 +69,10 @@ export default async function OfferSpecificationPage({ params, searchParams }: P
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const language = await askedLanguage(session.user.id, offerId, searchParams);
+  const language = await askedLanguage(session.user.id, collection.id, offerId, searchParams);
   const [spec, choices] = await Promise.all([
-    readOfferSpecification(session.user.id, offerId, language),
-    readSpecificationLanguages(session.user.id, offerId),
+    readOfferSpecification(session.user.id, collection.id, offerId, language),
+    readSpecificationLanguages(session.user.id, collection.id, offerId),
   ]);
   if (!spec || !choices || spec.collectionId !== collection.id) notFound();
 

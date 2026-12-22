@@ -2,7 +2,7 @@ import "server-only";
 import { readYearSelection } from "../list-area-year-filter";
 import { listingYearFacets, type ListingYearFacet } from "../listing-year-facets";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { getHoldingsValuationByGroup } from "../holdings/value-summaries";
 import { copiesWithoutCataloguePrice, estimateCopiesByGroup } from "../copy-estimates";
 import { marketTrendCopiesByGroup } from "../copy-market-trends";
@@ -442,9 +442,17 @@ export async function listPreparingOffers(
       }
     : { state: { in: [...states] } };
   const where: Prisma.OfferWhereInput = { AND: [anyState, inTab] };
-  const yearFacets =
+  // On the Price review tab the other tabs are counted under the filters that are columns — the
+  // links and Colnect-price narrowings were worked out over the live offers — and off it, the
+  // review is counted the same way (#3046).
+  const listingAny: Prisma.OfferWhereInput = review
+    ? prepareOfferWhere(collectionId, { ...filters, states: PREPARE_LIST_STATES })
+    : anyState;
+  const db = collectionDb(collectionId);
+  // Side by side: none of the three needs another's answer.
+  const [yearFacets, counts, rows] = await Promise.all([
     offset === 0
-      ? await prisma.offer
+      ? db.offer
           .findMany({
             where: { AND: [noYear, links, inTab] },
             select: { sets: { select: { items: { select: { item: { select: { stamp: { select: { issuedYear: true } } } } } } } } },
@@ -452,43 +460,34 @@ export async function listPreparingOffers(
           .then((offers) =>
             listingYearFacets(offers.map((o) => o.sets.flatMap((set) => set.items.map((li) => li.item.stamp.issuedYear))))
           )
-      : undefined;
-  // On the Price review tab the other tabs are counted under the filters that are columns — the
-  // links and Colnect-price narrowings were worked out over the live offers — and off it, the
-  // review is counted the same way (#3046).
-  const listingAny: Prisma.OfferWhereInput = review
-    ? prepareOfferWhere(collectionId, { ...filters, states: PREPARE_LIST_STATES })
-    : anyState;
-  const counts =
+      : undefined,
     offset === 0
-      ? await prisma.offer
-          .groupBy({ by: ["state"], where: listingAny, _count: { _all: true } })
-          .then((groups) => {
-            const of = (state: PrepareListState) => groups.find((g) => g.state === state)?._count._all ?? 0;
-            return { preparing: of("preparing"), ready: of("ready") };
-          })
-          .then(async (byState) =>
-            filters.listable ? { ...byState, listable: await prisma.offer.count({ where }) } : byState
-          )
-          .then(async (byState) => ({
-            ...byState,
-            review: due
-              ? due.size
-              : (
-                  await offersDueForPriceReview(
-                    collectionId,
-                    prepareOfferWhere(collectionId, { ...filters, states: PRICE_REVIEW_STATES })
-                  )
-                ).size,
-          }))
-      : undefined;
-  const rows = await prisma.offer.findMany({
-    where,
-    orderBy: OFFER_LIST_ORDER_BY,
-    take: pageSize + 1,
-    skip: offset,
-    select: PREPARE_OFFER_SELECT,
-  });
+      ? Promise.all([
+          db.offer.groupBy({ by: ["state"], where: listingAny, _count: { _all: true } }),
+          filters.listable ? db.offer.count({ where }) : undefined,
+          due ??
+            offersDueForPriceReview(
+              collectionId,
+              prepareOfferWhere(collectionId, { ...filters, states: PRICE_REVIEW_STATES })
+            ),
+        ]).then(([groups, listable, reviewed]) => {
+          const of = (state: PrepareListState) => groups.find((g) => g.state === state)?._count._all ?? 0;
+          return {
+            preparing: of("preparing"),
+            ready: of("ready"),
+            ...(listable === undefined ? {} : { listable }),
+            review: reviewed.size,
+          };
+        })
+      : undefined,
+    db.offer.findMany({
+      where,
+      orderBy: OFFER_LIST_ORDER_BY,
+      take: pageSize + 1,
+      skip: offset,
+      select: PREPARE_OFFER_SELECT,
+    }),
+  ]);
   const hasMore = rows.length > pageSize;
   const page = hasMore ? rows.slice(0, pageSize) : rows;
   return {
@@ -518,7 +517,7 @@ export interface PrepareStateCounts {
  * across the few hundred offers a Preparing list holds.
  */
 async function offersMissingCatalogIds(collectionId: string, where: Prisma.OfferWhereInput): Promise<Set<string>> {
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where,
     select: {
       id: true,
@@ -565,7 +564,7 @@ async function offersColnectStates(
   collectionId: string,
   where: Prisma.OfferWhereInput
 ): Promise<Map<string, ListingColnectFacts>> {
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: { AND: [where, { platform: { platformModule: COLNECT_PLATFORM_MODULE } }] },
     select: {
       id: true,
@@ -638,7 +637,7 @@ function prepareReadyBlockers(parts: {
  *  module. Reads the copies' ids and their valuation, nothing else. */
 async function offersMissingCataloguePrice(collectionId: string, where: Prisma.OfferWhereInput): Promise<Set<string>> {
   const offers = (
-    await prisma.offer.findMany({
+    await collectionDb(collectionId).offer.findMany({
       where,
       select: {
         id: true,
@@ -677,7 +676,7 @@ const LISTABLE_OFFER_SELECT = {
  * inputs only: the sets, the texts, the photo plans in one batch (#2222) and the copies' sales.
  */
 async function offersListableNow(collectionId: string, where: Prisma.OfferWhereInput): Promise<Set<string>> {
-  const all = await prisma.offer.findMany({ where, select: LISTABLE_OFFER_SELECT });
+  const all = await collectionDb(collectionId).offer.findMany({ where, select: LISTABLE_OFFER_SELECT });
   // The price first: it costs nothing to ask, and an unpriced offer needs no other read.
   const offers = all.filter((o) =>
     pricingReadyFor(o.listingType as OfferListingType, "ready", o.price.toFixed(2), o.startingPrice?.toFixed(2) ?? null)
@@ -688,9 +687,9 @@ async function offersListableNow(collectionId: string, where: Prisma.OfferWhereI
   const [labeller, conditionMap, readiness, soldRows] = await Promise.all([
     makeOfferLabeller(collectionId),
     graded ? graded.loadConditionMap(collectionId) : Promise.resolve(new Map<string, string>()),
-    readOfferPhotoReadinessMany(offers.map((o) => o.id)),
+    readOfferPhotoReadinessMany(collectionId, offers.map((o) => o.id)),
     itemIds.length > 0
-      ? prisma.saleLineItem.findMany({
+      ? collectionDb(collectionId).saleLineItem.findMany({
           where: { itemId: { in: itemIds } },
           select: { itemId: true, saleLine: { select: { offerSetId: true } } },
         })
@@ -756,11 +755,11 @@ export async function readPrepareOffers(
   states: readonly OfferState[] = ["preparing"]
 ): Promise<PrepareOffer[]> {
   if (offerIds.length === 0) return [];
-  const { baseCurrency } = await prisma.collection.findUniqueOrThrow({
+  const { baseCurrency } = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId, state: { in: [...states] } },
     select: PREPARE_OFFER_SELECT,
   });
@@ -835,9 +834,20 @@ async function buildPrepareOffers(
   );
   const setGroups = allSets.map((s) => ({ key: s.id, itemIds: s.items.map((li) => li.itemId) }));
   const anyConditions = rows.some((row) => usesPlatformConditions(row.platform.platformModule));
+  const colnectRows = rows.filter((row) => row.platform.platformModule === COLNECT_PLATFORM_MODULE);
   const catalogue = await catalogueMarket();
-  const [labeller, holdingsBySet, costEstimates, estimatesBySet, trendsBySet, conditionMap, soldRows, titleGaps] =
-    await Promise.all([
+  const [
+    labeller,
+    holdingsBySet,
+    costEstimates,
+    estimatesBySet,
+    trendsBySet,
+    conditionMap,
+    soldRows,
+    titleGaps,
+    readiness,
+    entryPeers,
+  ] = await Promise.all([
     makeOfferLabeller(collectionId),
     getHoldingsValuationByGroup(collectionId, setGroups),
     loadCostEstimates(collectionId, pendingCopies),
@@ -847,7 +857,7 @@ async function buildPrepareOffers(
     anyConditions ? catalogue.loadConditionMap(collectionId) : Promise.resolve(new Map<string, string>()),
     // Which copies sold, and through which set (#1876).
     allIds.length > 0
-      ? prisma.saleLineItem.findMany({
+      ? collectionDb(collectionId).saleLineItem.findMany({
           where: { itemId: { in: allIds } },
           select: { itemId: true, saleLine: { select: { offerSetId: true } } },
         })
@@ -855,7 +865,15 @@ async function buildPrepareOffers(
     // The translations the title is missing (#1941), the question a Facebook post asks of its lots
     // (#1889) — once for the page, one copy read per listing language.
     offersPrintedTextGaps(ownerId, collectionId, new Map(rows.map((row) => [row.id, ["name"] as const]))),
+    // The photo half of the ready gate (#311) and the covers (#1665), every row's in one read (#2222).
+    readOfferPhotoReadinessMany(collectionId, rows.map((row) => row.id)),
+    // Colnect ID taken by #N (#3055): one read for the page, over the Colnect offers that could share
+    // an entry with its rows — never every Colnect offer of the collection (#3397).
+    colnectRows.length > 0
+      ? loadColnectEntryPeersForSets(collectionId, colnectRows.flatMap((row) => row.sets))
+      : Promise.resolve(new Map<string, ColnectEntryPeer[]>()),
   ]);
+  const photoGates = new Map(rows.map((row) => [row.id, photoGateOf(readiness.get(row.id))]));
   const pendingOpening = new Map(pendingCopies.map((c) => [c.id, c.openingBalance]));
   const soldVia = new Map(soldRows.map((r) => [r.itemId, r.saleLine.offerSetId]));
 
@@ -888,13 +906,6 @@ async function buildPrepareOffers(
   )) {
     noCataloguePrice.add(itemId);
   }
-  // Colnect ID taken by #N (#3055): one read for the page, over the Colnect offers that could share
-  // an entry with its rows — never every Colnect offer of the collection (#3397).
-  const colnectRows = rows.filter((row) => row.platform.platformModule === COLNECT_PLATFORM_MODULE);
-  const entryPeers =
-    colnectRows.length > 0
-      ? await loadColnectEntryPeersForSets(collectionId, colnectRows.flatMap((row) => row.sets))
-      : new Map<string, ColnectEntryPeer[]>();
 
   // base → offer currency, once per currency; null where no rate is known.
   const toOfferRates = new Map<string, number | null>();
@@ -909,10 +920,6 @@ async function buildPrepareOffers(
       toOfferRates.set(currency, null);
     }
   }
-
-  // The photo half of the ready gate (#311) and the covers (#1665), every row's in one read (#2222).
-  const readiness = await readOfferPhotoReadinessMany(rows.map((row) => row.id));
-  const photoGates = new Map(rows.map((row) => [row.id, photoGateOf(readiness.get(row.id))]));
 
   // The Colnect market reads (#2808): each Colnect row's items and its last read, the condition names
   // loaded once for the page and only when a row has a read to draw.

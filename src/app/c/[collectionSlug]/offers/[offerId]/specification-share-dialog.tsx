@@ -128,7 +128,7 @@ export function SpecificationShareDialog({
   function mint() {
     setError(undefined);
     startTransition(async () => {
-      const result = await createOfferSpecificationShareLinkAction(offerId, language);
+      const result = await createOfferSpecificationShareLinkAction(collectionId, offerId, language);
       if (result.status === "success") {
         setMinted(`${window.location.origin}${offerSpecificationSharePath(result.token)}`);
         setConfirmRegenerate(false);
@@ -142,7 +142,7 @@ export function SpecificationShareDialog({
   function revoke() {
     setError(undefined);
     startTransition(async () => {
-      const result = await revokeOfferSpecificationShareLinkAction(offerId);
+      const result = await revokeOfferSpecificationShareLinkAction(collectionId, offerId);
       if (result.status === "success") {
         await queryClient.invalidateQueries({ queryKey: shareLinkKey(offerId) });
         onClose();

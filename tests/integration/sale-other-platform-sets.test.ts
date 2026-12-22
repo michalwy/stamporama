@@ -64,8 +64,8 @@ describe("Add sold offers from offers on other platforms (#2343)", () => {
       { platformId, url: null, price: "10.00", startingPrice: null, currency, listingDate: null },
       { seedItemIds, seedPerCopy: true }
     );
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return offerId;
   }
 
@@ -179,12 +179,12 @@ describe("Add sold offers from offers on other platforms (#2343)", () => {
         ?.items.some((i) => i.key === other) ?? false;
 
     assert.ok((await needsAction())?.listingToClose);
-    assert.ok((await getOfferDetail(userId, other))?.listingToClose);
+    assert.ok((await getOfferDetail(userId, collectionId, other))?.listingToClose);
     assert.equal(await bell(), true);
 
-    await markOfferListingClosed(userId, other);
+    await markOfferListingClosed(userId, collectionId, other);
     assert.equal(await needsAction(), undefined);
-    assert.equal((await getOfferDetail(userId, other))?.listingToClose, null);
+    assert.equal((await getOfferDetail(userId, collectionId, other))?.listingToClose, null);
     assert.equal(await bell(), false);
     assert.equal((await offerRow(other)).state, "sold", "closing the listing leaves the offer sold");
   });

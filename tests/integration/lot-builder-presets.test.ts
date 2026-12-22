@@ -19,6 +19,13 @@ import { toLotRecipe, type LotRecipe } from "../../src/lib/lot-builder-criteria"
 // was applied.
 
 const ts = Date.now();
+const COND_U = `cond-u-${ts}`;
+const COND_MNH = `cond-mnh-${ts}`;
+const FMT_BLOCK = `fmt-block-${ts}`;
+const IFMT_BL = `ifmt-bl-${ts}`;
+const PLAT_FB = `plat-fb-${ts}`;
+const PLAT_OTHER = `plat-other-${ts}`;
+const GRP = `grp-${ts}`;
 
 function recipe(overrides: Partial<LotRecipe> = {}): LotRecipe {
   return toLotRecipe({
@@ -72,6 +79,17 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
         data: { slug: `col-lotpreset-${ts}`, name: "Lots", baseCurrency: "EUR", ownerId: userId },
       })
     ).id;
+    // What the recipes below name: a preset takes only what is the collection's.
+    const named = (id: string) => ({ id, collectionId, name: id, abbreviation: id.slice(0, 8), sortOrder: 0 });
+    await prisma.stampCondition.createMany({ data: [named(COND_U), named(COND_MNH)] });
+    await prisma.stampFormat.create({ data: named(FMT_BLOCK) });
+    await prisma.stampIssueFormat.create({ data: named(IFMT_BL) });
+    for (const id of [PLAT_FB, PLAT_OTHER]) {
+      await prisma.platform.create({ data: { id, collectionId, name: id, platformCurrency: "EUR" } });
+    }
+    await prisma.facebookGroup.create({
+      data: { id: GRP, collectionId, platformId: PLAT_FB, name: GRP, url: `https://example.com/groups/${GRP}` },
+    });
   });
 
   after(async () => {
@@ -83,9 +101,9 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
     const full = recipe({
       yearFrom: 1950,
       yearTo: 1960,
-      conditionIds: ["cond-u", "cond-mnh"],
-      formatIds: ["single", "fmt-block"],
-      issueFormatIds: ["stamp", "ifmt-bl"],
+      conditionIds: [COND_U, COND_MNH],
+      formatIds: ["single", FMT_BLOCK],
+      issueFormatIds: ["stamp", IFMT_BL],
       // The money axes are `Decimal` columns and come back as objects; the criteria are made of
       // plain numbers, and a fractional ceiling is an ordinary thing to want.
       maxCatalogValue: 2.5,
@@ -103,27 +121,34 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
     const listed = await getLotBuilderPresets(userId, collectionId);
     assert.deepEqual(listed.find((p) => p.id === created.id)?.recipe, full);
 
-    await deleteLotBuilderPreset(userId, created.id);
+    await deleteLotBuilderPreset(userId, collectionId, created.id);
   });
 
   // A kind of lot is listed on one platform (#1688). The ids are kept as stored, with no relation, so
   // one naming a platform or group gone since comes back as it was saved — the screen says so.
   it("keeps the platform with its listing type and Facebook group", async () => {
-    const onFacebook = recipe({ platformId: "plat-fb", listingType: "fixed", facebookGroupId: "grp-gone" });
+    const onFacebook = recipe({ platformId: PLAT_FB, listingType: "fixed", facebookGroupId: GRP });
     const created = await createLotBuilderPreset(userId, collectionId, `Platform ${ts}`, onFacebook);
     assert.deepEqual(created.recipe, onFacebook);
+    await prisma.facebookGroup.delete({ where: { id: GRP } });
+    const again = await updateLotBuilderPreset(userId, collectionId, created.id, created.name, onFacebook);
+    assert.deepEqual(again.recipe, onFacebook, "saved again with a group that is gone");
+    const copied = await createLotBuilderPreset(userId, collectionId, `Platform copied ${ts}`, onFacebook);
+    assert.deepEqual(copied.recipe, onFacebook, "and under another name");
+    await deleteLotBuilderPreset(userId, collectionId, copied.id);
 
     const moved = await updateLotBuilderPreset(
       userId,
+      collectionId,
       created.id,
       created.name,
-      recipe({ platformId: "plat-other", listingType: "auction", facebookGroupId: null })
+      recipe({ platformId: PLAT_OTHER, listingType: "auction", facebookGroupId: null })
     );
-    assert.equal(moved.recipe.platformId, "plat-other");
+    assert.equal(moved.recipe.platformId, PLAT_OTHER);
     assert.equal(moved.recipe.listingType, "auction");
     assert.equal(moved.recipe.facebookGroupId, null, "the group goes with the update, as every axis does");
 
-    await deleteLotBuilderPreset(userId, created.id);
+    await deleteLotBuilderPreset(userId, collectionId, created.id);
   });
 
   // A preset saved before #1688 has no platform, and loads as it always did; a type or group with no
@@ -144,7 +169,7 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
     assert.equal(created.recipe.listingType, null);
     assert.equal(created.recipe.facebookGroupId, null);
 
-    await deleteLotBuilderPreset(userId, created.id);
+    await deleteLotBuilderPreset(userId, collectionId, created.id);
   });
 
   it("writes an update whole, so a preset says the same thing whatever it used to say", async () => {
@@ -152,10 +177,11 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
       userId,
       collectionId,
       `Whole ${ts}`,
-      recipe({ yearFrom: 1950, conditionIds: ["cond-u"], maxCatalogValue: 5, countMin: 100 })
+      recipe({ yearFrom: 1950, conditionIds: [COND_U], maxCatalogValue: 5, countMin: 100 })
     );
     const updated = await updateLotBuilderPreset(
       userId,
+      collectionId,
       created.id,
       `Whole renamed ${ts}`,
       recipe({ countMin: 20 })
@@ -166,7 +192,7 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
     assert.equal(updated.recipe.maxCatalogValue, null);
     assert.deepEqual(updated.recipe.conditionIds, []);
 
-    await deleteLotBuilderPreset(userId, created.id);
+    await deleteLotBuilderPreset(userId, collectionId, created.id);
   });
 
   // A cleared template is "use the platform's" and an unset one is "follow the wizard's suggestion"
@@ -181,6 +207,7 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
     );
     const updated = await updateLotBuilderPreset(
       userId,
+      collectionId,
       created.id,
       created.name,
       recipe({ nameTemplate: null, descriptionTemplate: "" })
@@ -190,7 +217,7 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
     const listed = await getLotBuilderPresets(userId, collectionId);
     assert.equal(listed.find((p) => p.id === created.id)?.recipe.descriptionTemplate, "");
 
-    await deleteLotBuilderPreset(userId, created.id);
+    await deleteLotBuilderPreset(userId, collectionId, created.id);
   });
 
   it("refuses a second preset of the same name in one collection", async () => {
@@ -198,7 +225,7 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
     await assert.rejects(() =>
       createLotBuilderPreset(userId, collectionId, `Twice ${ts}`, recipe())
     );
-    await deleteLotBuilderPreset(userId, first.id);
+    await deleteLotBuilderPreset(userId, collectionId, first.id);
   });
 
   it("is scoped to its collection and checked against its owner", async () => {
@@ -209,15 +236,15 @@ describe("the bulk-lot builder's saved criteria (#773)", () => {
       "another user cannot read this collection's presets"
     );
     await assert.rejects(
-      () => updateLotBuilderPreset(otherUserId, mine.id, "Taken", recipe()),
+      () => updateLotBuilderPreset(otherUserId, collectionId, mine.id, "Taken", recipe()),
       "nor overwrite one"
     );
     await assert.rejects(
-      () => deleteLotBuilderPreset(otherUserId, mine.id),
+      () => deleteLotBuilderPreset(otherUserId, collectionId, mine.id),
       "nor delete one"
     );
 
-    await deleteLotBuilderPreset(userId, mine.id);
+    await deleteLotBuilderPreset(userId, collectionId, mine.id);
     assert.equal(
       (await getLotBuilderPresets(userId, collectionId)).find((p) => p.id === mine.id),
       undefined

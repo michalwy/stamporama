@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { candidateIdsOf } from "./candidate-set-rules";
 import {
   buildItemFilterWhere,
@@ -71,7 +71,7 @@ import {
 // refuses the whole pass by name, and nothing is written.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -122,7 +122,7 @@ async function readGeneratorState(
   includeSpecialised: boolean
 ): Promise<GeneratorState> {
   await assertCollectionOwner(ownerId, collectionId);
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: input.platformId, collectionId },
     select: { name: true, platformModule: true },
   });
@@ -131,8 +131,8 @@ async function readGeneratorState(
   // What was asked for: the ticked copies as they are, or exactly what the list's filters show.
   const asked =
     input.itemIds !== null
-      ? await prisma.item.findMany({ where: { collectionId, id: { in: input.itemIds } }, select: { id: true } })
-      : await prisma.item.findMany({ where: await buildItemFilterWhere(collectionId, input.filters), select: { id: true } });
+      ? await collectionDb(collectionId).item.findMany({ where: { collectionId, id: { in: input.itemIds } }, select: { id: true } })
+      : await collectionDb(collectionId).item.findMany({ where: await buildItemFilterWhere(collectionId, input.filters), select: { id: true } });
   // A copy swapped for its twin (#2339) leaves what was asked for, and the twin joins it.
   const askedIds = swappedAskedIds(
     asked.map((row) => row.id),
@@ -142,7 +142,7 @@ async function readGeneratorState(
   const rows =
     askedIds.length === 0
       ? []
-      : await prisma.item.findMany({
+      : await collectionDb(collectionId).item.findMany({
           where: await buildItemFilterWhere(collectionId, {
             ...listableOnPlatformFilters(input.platformId),
             ids: askedIds,
@@ -230,7 +230,7 @@ async function readGeneratorState(
  *  this (#758) — which *one of each* lists last among identical sets (#2485, #2339). */
 async function readListedElsewhereIds(collectionId: string, copies: readonly GeneratorCopy[]): Promise<Set<string>> {
   if (copies.length === 0) return new Set();
-  const rows = await prisma.offerSetItem.findMany({
+  const rows = await collectionDb(collectionId).offerSetItem.findMany({
     where: {
       itemId: { in: copies.map((copy) => copy.itemId) },
       offerSet: { offer: { collectionId, state: { in: [...OPEN_OFFER_STATES] } } },
@@ -248,7 +248,7 @@ async function readOffers(
   facebookGroupId?: string
 ): Promise<Map<string, GeneratorOffer>> {
   if (offerIds.length === 0) return new Map();
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: {
       id: { in: offerIds },
       collectionId,
@@ -279,7 +279,7 @@ async function countSkipped(
   if (itemIds.length === 0) return [];
   const closed = CLOSED_OFFER_STATES as readonly string[];
   const [rows, tradedAway] = await Promise.all([
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: { collectionId, id: { in: itemIds } },
       select: {
         id: true,
@@ -303,7 +303,7 @@ async function countSkipped(
         },
       },
     }),
-    prisma.item.findMany({ where: { collectionId, id: { in: itemIds }, ...TRADED_AWAY }, select: { id: true } }),
+    collectionDb(collectionId).item.findMany({ where: { collectionId, id: { in: itemIds }, ...TRADED_AWAY }, select: { id: true } }),
   ]);
   const traded = new Set(tradedAway.map((row) => row.id));
   const counts = new Map<SkipReason, number>();
@@ -464,16 +464,16 @@ async function nameLines(ownerId: string, collectionId: string, state: Generator
 
   const dictionarySelect = { id: true, name: true, abbreviation: true } as const;
   const [checklists, stamps, { items: copyRows }, offers, conditions, certificates, formats, labeller] = await Promise.all([
-    prisma.checklist.findMany({
+    collectionDb(collectionId).checklist.findMany({
       where: { id: { in: [...checklistIds] }, collectionId },
       select: { id: true, name: true, issue: { select: { name: true } } },
     }),
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: [...stampIds] }, collectionId },
       select: { id: true, ...STAMP_LABEL_SELECT.stamp.select },
     }),
     listItemsPaginated(ownerId, collectionId, { ids: [...itemIds], pageSize: itemIds.size }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { id: { in: [...offerIds] }, collectionId },
       select: {
         id: true,
@@ -484,9 +484,9 @@ async function nameLines(ownerId: string, collectionId: string, state: Generator
         },
       },
     }),
-    prisma.stampCondition.findMany({ where: { id: { in: [...conditionIds] }, collectionId }, select: dictionarySelect }),
-    prisma.certificateStatus.findMany({ where: { id: { in: [...certificateIds] }, collectionId }, select: dictionarySelect }),
-    prisma.stampFormat.findMany({ where: { id: { in: [...formatIds] }, collectionId }, select: dictionarySelect }),
+    collectionDb(collectionId).stampCondition.findMany({ where: { id: { in: [...conditionIds] }, collectionId }, select: dictionarySelect }),
+    collectionDb(collectionId).certificateStatus.findMany({ where: { id: { in: [...certificateIds] }, collectionId }, select: dictionarySelect }),
+    collectionDb(collectionId).stampFormat.findMany({ where: { id: { in: [...formatIds] }, collectionId }, select: dictionarySelect }),
     makeOfferLabeller(collectionId),
   ]);
   const checklistById = new Map(checklists.map((row) => [row.id, row]));
@@ -721,7 +721,7 @@ export async function commitOfferGeneration(
 }
 
 async function platformModuleOf(collectionId: string, platformId: string): Promise<string | null> {
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { platformModule: true },
   });
@@ -735,11 +735,11 @@ async function isFacebookPlatform(collectionId: string, platformId: string): Pro
 /** A refusal in the collector's words: the copy or the offer by its number (#314). */
 async function describeDrift(collectionId: string, drift: PlanDrift): Promise<string> {
   if (drift.kind === "copy") {
-    const item = await prisma.item.findFirst({ where: { id: drift.itemId, collectionId }, select: { itemNo: true } });
+    const item = await collectionDb(collectionId).item.findFirst({ where: { id: drift.itemId, collectionId }, select: { itemNo: true } });
     const copy = item ? `Copy ${formatItemNo(item.itemNo)}` : "A copy";
     return `${copy} has changed since the preview — it has sold, gone onto an offer or under bid, been edited, or come to match the list. Nothing was created; check the preview again.`;
   }
-  const offer = await prisma.offer.findFirst({ where: { id: drift.offerId, collectionId }, select: { offerNo: true } });
+  const offer = await collectionDb(collectionId).offer.findFirst({ where: { id: drift.offerId, collectionId }, select: { offerNo: true } });
   const ref = offer ? `Offer ${formatEntityNo(offer.offerNo)}` : "An offer";
   return `${ref} has changed since the preview — its status, its sets or its bidding. Nothing was created; check the preview again.`;
 }

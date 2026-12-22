@@ -5,7 +5,7 @@
 // a sale at the rate frozen on it, a listed price at today's — then with the screen's own base → offer
 // rate. A missing rate leaves the amount null rather than one in the wrong currency.
 
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { earlierOffers, type EarlierOffers, type EarlierSetInput, type MatchCopyInput } from "./earlier-offers-rules";
 import { getOrFetchRate } from "./exchange-rates";
 import { isOfferState, normalizeListingType, isAuctionListing, type OfferState } from "./offer-rules";
@@ -50,7 +50,7 @@ export async function readEarlierOffers(input: {
   const itemIds = input.ownSets.flatMap((s) => s.itemIds);
   if (itemIds.length === 0) return empty;
 
-  const ownCopies = await prisma.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, ...COPY_SELECT } });
+  const ownCopies = await collectionDb(input.collectionId).item.findMany({ where: { id: { in: itemIds }, collectionId: input.collectionId }, select: { id: true, ...COPY_SELECT } });
   const copyById = new Map(ownCopies.map((c) => [c.id, matchCopy(c)]));
   const own = input.ownSets.map((s) => ({
     setId: s.id,
@@ -60,7 +60,7 @@ export async function readEarlierOffers(input: {
   const stampIds = [...new Set(ownCopies.flatMap((c) => c.stamps.map((s) => s.stampId)))];
   if (stampIds.length === 0) return empty;
 
-  const sets = await prisma.offerSet.findMany({
+  const sets = await collectionDb(input.collectionId).offerSet.findMany({
     where: {
       offer: {
         collectionId: input.collectionId,

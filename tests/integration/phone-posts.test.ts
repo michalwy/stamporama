@@ -104,7 +104,7 @@ describe("a Facebook post on the phone (#2626)", () => {
       },
       { seedItemIds: [itemId] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 
@@ -114,8 +114,8 @@ describe("a Facebook post on the phone (#2626)", () => {
     await publishOfferOrPost(userId, lots[0], "https://www.facebook.com/groups/2626/posts/1");
     const endsAt = new Date(Date.now() + 6 * 60 * 60 * 1000);
     await prisma.offer.updateMany({ where: { id: { in: lots } }, data: { endsAt } });
-    await patchOffer(userId, lots[1], { price: "12.50" });
-    await setOfferState(userId, lots[2], "withdrawn");
+    await patchOffer(userId, collectionId, lots[1], { price: "12.50" });
+    await setOfferState(userId, collectionId, lots[2], "withdrawn");
 
     const post = await getPhonePost(userId, collectionId, postNo);
     assert.ok(post);
@@ -223,7 +223,7 @@ describe("a Facebook post on the phone (#2626)", () => {
       [5, "7.50"],
       [9, "23.00"],
     ]);
-    for (const [lotNo, bid] of bids) await patchOffer(userId, byNo.get(lotNo)!.offerId, { price: bid });
+    for (const [lotNo, bid] of bids) await patchOffer(userId, collectionId, byNo.get(lotNo)!.offerId, { price: bid });
 
     const after = await getPhonePost(userId, collectionId, postNo);
     for (const lot of after!.lots) {

@@ -108,7 +108,7 @@ describe("deleting a proposal through the agent API (#2642)", () => {
     };
     const offerId = await createOffer(userId, collectionId, input, { seedItemIds: [await copy()] });
     await prisma.offer.update({ where: { id: offerId }, data: { price: "3.00" } });
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 

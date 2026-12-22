@@ -81,7 +81,7 @@ describe("an offer's writes on behalf of other modules (#3310)", () => {
       { parameterId: "11323", parameterName: "Stan", describesProduct: false, value: { valuesIds: ["11323_1"] } },
     ];
 
-    await writeAllegroOfferColumns(id, {
+    await writeAllegroOfferColumns(collectionId, id, {
       allegroCategoryId: "6092",
       allegroCategoryName: "Polska",
       allegroCategoryPath: "Kolekcje > Filatelistyka > Polska",
@@ -90,8 +90,8 @@ describe("an offer's writes on behalf of other modules (#3310)", () => {
       allegroCategoryParameters: parameters,
     });
     // The listing's id and status, written later and alone: the category stays as it was.
-    await writeAllegroOfferColumns(id, { allegroOfferId: "17334455", allegroPublishStatus: "INACTIVE" });
-    await writeDelcampeOfferColumns(id, { delcampeItemId: "2508054797" });
+    await writeAllegroOfferColumns(collectionId, id, { allegroOfferId: "17334455", allegroPublishStatus: "INACTIVE" });
+    await writeDelcampeOfferColumns(collectionId, id, { delcampeItemId: "2508054797" });
 
     const after = await row(id);
     assert.equal(after.allegroCategoryId, "6092");
@@ -125,6 +125,7 @@ describe("an offer's writes on behalf of other modules (#3310)", () => {
     const endsAt = new Date("2026-12-20T19:00:00Z");
 
     await recordObservedBidding(
+      collectionId,
       id,
       { inActiveBidding: true, price: "12.50", priceCheckedAt: first, bidderCount: 1, endsAt },
       first
@@ -138,9 +139,9 @@ describe("an offer's writes on behalf of other modules (#3310)", () => {
     assert.equal(flagged.endsAt?.toISOString(), endsAt.toISOString());
 
     // The collector opens the offer; the next pass sees a higher bid on an auction already flagged.
-    await acknowledgeOfferBiddingNotice(userId, id);
+    await acknowledgeOfferBiddingNotice(userId, collectionId, id);
     const second = new Date("2026-12-17T10:02:00Z");
-    await recordObservedBidding(id, { price: "14.00", priceCheckedAt: second, bidderCount: 2 }, second);
+    await recordObservedBidding(collectionId, id, { price: "14.00", priceCheckedAt: second, bidderCount: 2 }, second);
     const refreshed = await row(id);
     assert.equal(refreshed.biddingNoticeAt, null);
     assert.equal(refreshed.inActiveBidding, true);
@@ -158,10 +159,10 @@ describe("an offer's writes on behalf of other modules (#3310)", () => {
 
     await assert.rejects(
       prisma.$transaction(async (tx) => {
-        await writeColnectOfferColumns(id, { colnectMarketRead: { items: [] }, colnectMarketReadAt: now }, tx);
-        await writeAllegroOfferColumns(id, { allegroOfferId: "1" }, tx);
-        await writeDelcampeOfferColumns(id, { delcampeItemId: "2" }, tx);
-        await recordObservedBidding(id, { inActiveBidding: true, bidderCount: 3 }, now, tx);
+        await writeColnectOfferColumns(collectionId, id, { colnectMarketRead: { items: [] }, colnectMarketReadAt: now }, tx);
+        await writeAllegroOfferColumns(collectionId, id, { allegroOfferId: "1" }, tx);
+        await writeDelcampeOfferColumns(collectionId, id, { delcampeItemId: "2" }, tx);
+        await recordObservedBidding(collectionId, id, { inActiveBidding: true, bidderCount: 3 }, now, tx);
         throw new Error("the caller's own step failed");
       }),
       /the caller's own step failed/

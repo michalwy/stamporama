@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { LISTED_OFFER_STATES } from "./offer-listing-drift";
 
 // Writing down that a **live listing** is out of step with its offer, and that it is back in step
@@ -32,14 +33,15 @@ type OfferWriter = Pick<DbTransaction, "offer">;
  * offer being worked on for ten minutes is one write, not ten.
  */
 export async function markListingContentChanged(
+  collectionId: string,
   offerIds: string | readonly string[],
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
   const ids = typeof offerIds === "string" ? [offerIds] : [...offerIds];
   if (ids.length === 0) return;
   await client.offer.updateMany({
     where: {
-      id: { in: ids },
+      id: { in: ids }, collectionId,
       state: { in: [...LISTED_OFFER_STATES] },
       listingContentChangedAt: null,
     },
@@ -51,11 +53,12 @@ export async function markListingContentChanged(
  *  Filtered on the flag being set, so clearing an offer that carries none is a no-op rather than a
  *  write: this runs on every publication, and most of those have nothing to clear. */
 export async function clearListingContentChanged(
+  collectionId: string,
   offerId: string,
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
   await client.offer.updateMany({
-    where: { id: offerId, listingContentChangedAt: { not: null } },
+    where: { id: offerId, collectionId, listingContentChangedAt: { not: null } },
     data: { listingContentChangedAt: null },
   });
 }

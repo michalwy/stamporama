@@ -66,7 +66,7 @@ describe("the list of Facebook posts — dates and figures (#2502)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    if (startingPrice) await setOfferState(userId, offerId, "ready");
+    if (startingPrice) await setOfferState(userId, collectionId, offerId, "ready");
     const setId = (await prisma.offerSet.findFirstOrThrow({ where: { offerId }, select: { id: true } })).id;
     return { offerId, itemId: item.id, setId };
   }
@@ -183,7 +183,7 @@ describe("the list of Facebook posts — dates and figures (#2502)", () => {
 
   it("a post with lots still unpriced counts them and sums the priced ones", async () => {
     const lots = [await offer("3.00", "1.00"), await offer(null, "1.00"), await offer(null, "1.00")];
-    for (const l of lots.slice(0, 1)) await setOfferState(userId, l.offerId, "preparing");
+    for (const l of lots.slice(0, 1)) await setOfferState(userId, collectionId, l.offerId, "preparing");
     const post = await createFacebookPost(userId, collectionId, lots.map((l) => l.offerId), "Unpriced");
 
     const item = await row(post.postId);

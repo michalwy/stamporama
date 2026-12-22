@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb, instanceTaskDb } from "../db-handles";
 import { makeOfferLabeller, type OfferLabeller } from "../offer-labels";
 import { allocateEntityNumber } from "../platform/entity-numbers";
 import { OFFER_SETS_ORDER_BY, OFFER_SETS_SELECT } from "./set-rows";
@@ -15,11 +16,14 @@ import { OFFER_SETS_ORDER_BY, OFFER_SETS_SELECT } from "./set-rows";
  * renamed by hand or gains a second lot. Run on creation, on a move onto Facebook, and on every move
  * up as a safety net. A no-op for an offer already in a post and off Facebook.
  */
-export async function placeInOneLotFacebookPost(offerId: string): Promise<void> {
-  const titles = await readOfferPostTitles([offerId]);
-  await prisma.$transaction(async (tx) => {
+export async function placeInOneLotFacebookPost(
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  const titles = await readOfferPostTitles(collectionId, [offerId]);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const offer = await tx.offer.findUnique({
-      where: { id: offerId },
+      where: { id: offerId, collectionId },
       select: { collectionId: true, facebookGroupId: true, facebookPostId: true },
     });
     if (!offer?.facebookGroupId || offer.facebookPostId) return;
@@ -47,30 +51,42 @@ export async function writePostOfOne(
 /**
  * Bring the title of every post of one that follows its offer's (#2116) back in step with that
  * offer's title — after anything that can change it: its stored title (`patchOffer`), its generated
- * texts (`syncGeneratedTexts`, which every change to its sets runs), and at boot for what changed out
- * of sight (an area renamed under a derived label) and for the posts the migration made. `offerIds`
+ * texts (`syncGeneratedTexts`, which every change to its sets runs), and at boot, through
+ * {@link syncEveryFollowingPostTitle}, for what changed out of sight (an area renamed under a derived
+ * label) and for the posts the migration made. `offerIds`
  * narrows it to those offers' posts; omitted, every following post. An offer with no title leaves its
  * post untitled (#1692). Returns how many titles it changed.
  */
-export async function syncFollowingPostTitles(offerIds?: readonly string[]): Promise<number> {
+export async function syncFollowingPostTitles(
+  collectionId: string,
+  offerIds?: readonly string[]
+): Promise<number> {
   if (offerIds?.length === 0) return 0;
-  const posts = await prisma.facebookPost.findMany({
+  const posts = await collectionDb(collectionId).facebookPost.findMany({
     where: { titleFollowsOffer: true, ...(offerIds ? { lots: { some: { id: { in: [...offerIds] } } } } : {}) },
     select: { id: true, title: true, lots: { select: { id: true }, take: 2 } },
   });
   const ofOne = posts.filter((p) => p.lots.length === 1);
   if (ofOne.length === 0) return 0;
-  const titles = await readOfferPostTitles(ofOne.map((p) => p.lots[0].id));
+  const titles = await readOfferPostTitles(collectionId, ofOne.map((p) => p.lots[0].id));
   let changed = 0;
   for (const post of ofOne) {
     const title = titles.get(post.lots[0].id) ?? null;
     if (title === post.title) continue;
-    const { count } = await prisma.facebookPost.updateMany({
-      where: { id: post.id, titleFollowsOffer: true },
+    const { count } = await collectionDb(collectionId).facebookPost.updateMany({
+      where: { id: post.id, collectionId, titleFollowsOffer: true },
       data: { title },
     });
     changed += count;
   }
+  return changed;
+}
+
+/** {@link syncFollowingPostTitles} for every collection, one at a time: what the start of the app runs. */
+export async function syncEveryFollowingPostTitle(): Promise<number> {
+  const collections = await instanceTaskDb("background_work").collection.findMany({ select: { id: true } });
+  let changed = 0;
+  for (const { id } of collections) changed += await syncFollowingPostTitles(id);
   return changed;
 }
 
@@ -80,11 +96,14 @@ export async function syncFollowingPostTitles(offerIds?: readonly string[]): Pro
  * id; an offer with neither is left out, so its post stays untitled rather than take a stand-in
  * (#1692). The area tree is read only for a collection holding an offer with no stored title.
  */
-export async function readOfferPostTitles(offerIds: readonly string[]): Promise<Map<string, string>> {
+export async function readOfferPostTitles(
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<Map<string, string>> {
   const titles = new Map<string, string>();
   if (offerIds.length === 0) return titles;
-  const rows = await prisma.offer.findMany({
-    where: { id: { in: [...offerIds] } },
+  const rows = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: [...offerIds] }, collectionId },
     select: {
       id: true,
       collectionId: true,

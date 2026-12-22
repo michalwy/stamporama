@@ -1494,6 +1494,7 @@ export function OfferPlatformItemsCard({
           blockers and the generated texts at once, which is exactly what one invalidation covers. */}
       {choosingFor && choosingFor.conditionId && (
         <ListedVariantDialog
+          collectionId={collectionId}
           offerId={offerId}
           stampId={choosingFor.stampId}
           conditionId={choosingFor.conditionId}

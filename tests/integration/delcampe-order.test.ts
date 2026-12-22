@@ -47,7 +47,7 @@ describe("Delcampe order import (#612)", () => {
       conditionId,
       forSale: true,
     });
-    await addOfferSet(userId, id, [item.id]);
+    await addOfferSet(userId, collectionId, id, [item.id]);
     await prisma.offer.update({
       where: { id },
       data: { name, state: "active", delcampeItemId: itemId },
@@ -64,7 +64,7 @@ describe("Delcampe order import (#612)", () => {
       conditionId,
       forSale: true,
     });
-    await addOfferSet(userId, offerId, [item.id]);
+    await addOfferSet(userId, collectionId, offerId, [item.id]);
   }
 
   function order(

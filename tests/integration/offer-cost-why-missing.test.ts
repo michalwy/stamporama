@@ -51,13 +51,13 @@ describe("an offer's cost says why it is missing (#2436)", () => {
       createOffer(userId, collectionId, { platformId, url: null, price: "10.00", currency: "EUR", listingDate: null });
 
     notDeliveredOfferId = await offer();
-    await addOfferSet(userId, notDeliveredOfferId, [await copy({ deliveryState: "not_delivered" })]);
+    await addOfferSet(userId, collectionId, notDeliveredOfferId, [await copy({ deliveryState: "not_delivered" })]);
 
     mixedOfferId = await offer();
-    await addOfferSet(userId, mixedOfferId, [await copy({ deliveryState: "damaged" })]);
+    await addOfferSet(userId, collectionId, mixedOfferId, [await copy({ deliveryState: "damaged" })]);
     // A disposed copy cannot be added to an offer (#394), so it is disposed of once listed.
     const disposed = await copy({});
-    await addOfferSet(userId, mixedOfferId, [disposed, await copy({ costBasis: "2.00" })]);
+    await addOfferSet(userId, collectionId, mixedOfferId, [disposed, await copy({ costBasis: "2.00" })]);
     await prisma.item.update({ where: { id: disposed }, data: { disposedAt: new Date("2026-10-01") } });
 
     emptyOfferId = await offer();
@@ -82,7 +82,7 @@ describe("an offer's cost says why it is missing (#2436)", () => {
     });
 
   it("names an offer's only copy, not delivered, beside a Cost of —", async () => {
-    const detail = (await getOfferDetail(userId, notDeliveredOfferId))!;
+    const detail = (await getOfferDetail(userId, collectionId, notDeliveredOfferId))!;
     assert.equal(detail.costPrice, null);
     assert.equal(detail.costUnconvertible, false);
     assert.deepEqual(why(detail), ["1 copy not delivered"]);
@@ -93,7 +93,7 @@ describe("an offer's cost says why it is missing (#2436)", () => {
   });
 
   it("leaves the copies no longer held out of a figure, and counts them by why", async () => {
-    const detail = (await getOfferDetail(userId, mixedOfferId))!;
+    const detail = (await getOfferDetail(userId, collectionId, mixedOfferId))!;
     const [damaged, rest] = detail.sets;
     assert.equal(damaged.cost.amount, null);
     assert.deepEqual(damaged.cost.notHeld, { notDelivered: 0, damaged: 1, disposed: 0 });
@@ -115,7 +115,7 @@ describe("an offer's cost says why it is missing (#2436)", () => {
   });
 
   it("says no copies on an offer with none", async () => {
-    const detail = (await getOfferDetail(userId, emptyOfferId))!;
+    const detail = (await getOfferDetail(userId, collectionId, emptyOfferId))!;
     assert.equal(detail.costPrice, null);
     assert.equal(detail.setsTotals.copyCount, 0);
     assert.deepEqual(why(detail), ["no copies"]);

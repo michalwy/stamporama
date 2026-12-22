@@ -159,9 +159,9 @@ describe("the sale operations (#1949)", () => {
       startingPrice: "3.00",
     };
     const id = await createOffer(userId, collectionId, input, { seedItemIds: [items[0]] });
-    for (const item of items.slice(1)) await addOfferSet(userId, id, [item]);
-    await setOfferState(userId, id, "ready");
-    await setOfferState(userId, id, "active");
+    for (const item of items.slice(1)) await addOfferSet(userId, collectionId, id, [item]);
+    await setOfferState(userId, collectionId, id, "ready");
+    await setOfferState(userId, collectionId, id, "active");
     const offer = await prisma.offer.findUniqueOrThrow({
       where: { id },
       select: { offerNo: true, sets: { select: { id: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
@@ -375,8 +375,8 @@ describe("the sale operations (#1949)", () => {
         { platformId: delcampeId, url: null, price: "3.00", currency: "EUR", listingDate: null },
         { seedItemIds: [item] }
       );
-      await setOfferState(userId, id, "ready");
-      await setOfferState(userId, id, "active");
+      await setOfferState(userId, collectionId, id, "ready");
+      await setOfferState(userId, collectionId, id, "active");
       await prisma.offer.update({ where: { id }, data: { currency: "PLN" } });
       const before = await prisma.sale.count({ where: { collectionId } });
       assert.match(

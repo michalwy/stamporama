@@ -117,8 +117,8 @@ describe("derived offer set label (#379)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, itemIds, title);
-    const detail = await getOfferDetail(userId, offerId);
+    await addOfferSet(userId, collectionId, offerId, itemIds, title);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(detail);
     return detail.sets[0].label;
   }
@@ -151,9 +151,9 @@ describe("derived offer set label (#379)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    const setId = await addOfferSet(userId, offerId, northWest, "Komplet 1938");
-    await updateOfferSet(userId, setId, "");
-    const detail = await getOfferDetail(userId, offerId);
+    const setId = await addOfferSet(userId, collectionId, offerId, northWest, "Komplet 1938");
+    await updateOfferSet(userId, collectionId, setId, "");
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.sets[0].label, "Mi·RU-NW 15-19");
   });
 
@@ -165,8 +165,8 @@ describe("derived offer set label (#379)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, northWest);
-    const detail = await getOfferDetail(userId, offerId);
+    await addOfferSet(userId, collectionId, offerId, northWest);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.label, "Mi·RU-NW 15-19");
   });
 });

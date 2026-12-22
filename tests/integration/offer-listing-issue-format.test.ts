@@ -106,7 +106,7 @@ describe("issue format in offer texts (#2442)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, itemIds);
+    await addOfferSet(userId, collectionId, offerId, itemIds);
     return offerId;
   }
 
@@ -142,7 +142,7 @@ describe("issue format in offer texts (#2442)", () => {
 
   it("reports the untranslated abbreviation as a gap, and filling it reaches the next text", async () => {
     const offerId = await offer(polishPlatformId, [sheetCopy]);
-    const { gaps } = await offerTranslationGaps(userId, offerId);
+    const { gaps } = await offerTranslationGaps(userId, collectionId, offerId);
     assert.deepEqual(
       gaps.filter((g) => g.entityType === "issueFormat"),
       [
@@ -174,7 +174,7 @@ describe("issue format in offer texts (#2442)", () => {
     const { name } = await texts(await offer(polishPlatformId, [sheetCopy]));
     assert.equal(name, "Mercury - Blok - Bl.");
     assert.deepEqual(
-      (await offerTranslationGaps(userId, offerId)).gaps.filter((g) => g.entityType === "issueFormat"),
+      (await offerTranslationGaps(userId, collectionId, offerId)).gaps.filter((g) => g.entityType === "issueFormat"),
       []
     );
   });

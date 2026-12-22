@@ -134,7 +134,7 @@ describe("a Facebook post made into a proposal through the agent API (#2608)", (
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 

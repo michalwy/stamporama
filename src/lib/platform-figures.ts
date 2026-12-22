@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { purchaseCostsOf } from "./purchase-allocation";
 import { orderSpend, readSales } from "./contact-page";
 import {
@@ -50,8 +50,8 @@ export async function getPlatformFigures(
   collectionId: string,
   platformId: string
 ): Promise<PlatformFigures | null> {
-  const platform = await prisma.platform.findUnique({
-    where: { id: platformId },
+  const platform = await collectionDb(collectionId).platform.findUnique({
+    where: { id: platformId, collectionId },
     select: { collectionId: true, collection: { select: { ownerId: true, baseCurrency: true } } },
   });
   if (!platform || platform.collectionId !== collectionId || platform.collection.ownerId !== ownerId) {
@@ -60,9 +60,9 @@ export async function getPlatformFigures(
   const { baseCurrency } = platform.collection;
 
   const [activeCount, readyCount, closed, sales, purchases] = await Promise.all([
-    prisma.offer.count({ where: { collectionId, platformId, state: "active" } }),
-    prisma.offer.count({ where: { collectionId, platformId, state: "ready" } }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.count({ where: { collectionId, platformId, state: "active" } }),
+    collectionDb(collectionId).offer.count({ where: { collectionId, platformId, state: "ready" } }),
+    collectionDb(collectionId).offer.findMany({
       where: { collectionId, platformId, state: { in: ["sold", "withdrawn"] } },
       select: {
         state: true,
@@ -73,7 +73,7 @@ export async function getPlatformFigures(
     }),
     readSales({ collectionId, platformId }, baseCurrency, undefined),
     // The purchases list's own rule for a purchase: a trade's incoming side is no purchase.
-    prisma.purchase.findMany({
+    collectionDb(collectionId).purchase.findMany({
       where: { collectionId, platformId, kind: "purchase", tradeId: null },
       select: {
         currency: true,

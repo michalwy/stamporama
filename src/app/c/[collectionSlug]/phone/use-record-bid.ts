@@ -25,7 +25,7 @@ export function useRecordBid(collectionId: string, offerId: string, recordedMess
     setError(undefined);
     startTransition(async () => {
       const { patchOfferAction } = await import("@/app/actions/offers");
-      const result = await patchOfferAction(offerId, "price", bid);
+      const result = await patchOfferAction(collectionId, offerId, "price", bid);
       if (result.status === "success") {
         setBid("");
         void invalidateAll(collectionId);

@@ -60,7 +60,7 @@ describe("price review of live Colnect offers (#3046)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [copy]);
+    await addOfferSet(userId, collectionId, offerId, [copy]);
     await prisma.offer.update({
       where: { id: offerId },
       data: { state, priceSetAt: new Date(Date.now() - setDaysAgo * DAY) },
@@ -142,11 +142,11 @@ describe("price review of live Colnect offers (#3046)", () => {
       assert.ok(Date.now() - priced.priceSetAt!.getTime() < 60_000);
 
       // The same figure again is no new price.
-      await patchOffer(userId, id, { price: undercut });
+      await patchOffer(userId, collectionId, id, { price: undercut });
       assert.deepEqual((await row(id)).priceSetAt, priced.priceSetAt);
       assert.equal((await row(id)).pricingStrategyId, strategyId);
 
-      await patchOffer(userId, id, { price: "9.99" });
+      await patchOffer(userId, collectionId, id, { price: "9.99" });
       const typed = await row(id);
       assert.equal(typed.pricingStrategyId, null);
       assert.ok(typed.priceSetAt!.getTime() >= priced.priceSetAt!.getTime());
@@ -159,9 +159,9 @@ describe("price review of live Colnect offers (#3046)", () => {
       const doc = (await prisma.pricingStrategy.findUniqueOrThrow({ where: { id: strategyId }, select: { definition: true } }))
         .definition;
       const before = await at();
-      await updatePricingStrategy(userId, strategyId, { name: "Undercut (renamed)", doc });
+      await updatePricingStrategy(userId, collectionId, strategyId, { name: "Undercut (renamed)", doc });
       assert.deepEqual(await at(), before);
-      await updatePricingStrategy(userId, strategyId, { name: "Undercut", doc: starterPricingStrategy() });
+      await updatePricingStrategy(userId, collectionId, strategyId, { name: "Undercut", doc: starterPricingStrategy() });
       // starterPricingStrategy draws new block ids, so the document differs.
       assert.ok((await at()).getTime() > before.getTime());
     });
@@ -203,7 +203,7 @@ describe("price review of live Colnect offers (#3046)", () => {
 
     it("adds an offer whose strategy was edited after its price, and filters by why and by read", async () => {
       await prisma.offer.update({ where: { id: recent }, data: { pricingStrategyId: strategyId } });
-      await updatePricingStrategy(userId, strategyId, { name: "Undercut", doc: starterPricingStrategy() });
+      await updatePricingStrategy(userId, collectionId, strategyId, { name: "Undercut", doc: starterPricingStrategy() });
       await recordColnectMarketRead(userId, old, read(lowest));
 
       assert.deepEqual((await reviewTab({ reason: "strategy" })).items.map((o) => o.id), [recent]);
@@ -220,11 +220,11 @@ describe("price review of live Colnect offers (#3046)", () => {
     it("updates a significant change, keeps a small one as reviewed, and refuses one the preview did not show", async () => {
       // Twice the market: the strategy's price is far below — an update, made only in the app.
       await recordColnectMarketRead(userId, paused, read(lowest));
-      await patchOffer(userId, paused, { price: money(cents(lowest) * 2) });
+      await patchOffer(userId, collectionId, paused, { price: money(cents(lowest) * 2) });
       await prisma.offer.update({ where: { id: paused }, data: { priceSetAt: new Date(Date.now() - 40 * DAY) } });
       // Already first and a few cents under the strategy's figure: kept, reviewed.
       const close = money(cents(undercut) - 2);
-      await patchOffer(userId, old, { price: close });
+      await patchOffer(userId, collectionId, old, { price: close });
       await prisma.offer.update({ where: { id: old }, data: { priceSetAt: new Date(Date.now() - 40 * DAY) } });
 
       const result = await reviewOfferPrices(userId, collectionId, [

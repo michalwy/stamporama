@@ -958,7 +958,7 @@ async function recordListing(
     update: common,
   });
 
-  return applyBidding({ ...listing, endingAt }, match?.offerId ?? null, offers, now);
+  return applyBidding(collectionId, { ...listing, endingAt }, match?.offerId ?? null, offers, now);
 }
 
 /**
@@ -976,6 +976,7 @@ async function recordListing(
  * and there is no offer here to say it about.
  */
 async function applyBidding(
+  collectionId: string,
   listing: ObservedBidding,
   offerId: string | null,
   offers: SyncOffer[],
@@ -991,7 +992,7 @@ async function applyBidding(
 
   // The notice is raised in the same write that raises the flag, never on a refresh of a bid
   // already flagged — `recordObservedBidding`'s rule.
-  await recordObservedBidding(offer.id, write, now);
+  await recordObservedBidding(collectionId, offer.id, write, now);
 
   // The loaded row is the pass's own copy, so it is brought up to date rather than left stating what
   // was true before this write — two listings resolving to one offer must not both report a flag.

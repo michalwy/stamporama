@@ -79,7 +79,7 @@ describe("compose a series offer out of single offers (#1211)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    for (const itemIds of sets) await addOfferSet(userId, offerId, itemIds);
+    for (const itemIds of sets) await addOfferSet(userId, collectionId, offerId, itemIds);
     await prisma.offer.update({ where: { id: offerId }, data: { state } });
     return offerId;
   }
@@ -264,14 +264,14 @@ describe("compose a series offer out of single offers (#1211)", () => {
     assert.ok((await needing()).includes(live), "listed in Needs action");
 
     await assert.rejects(
-      markOfferListingSynced(userId, live),
+      markOfferListingSynced(userId, collectionId, live),
       (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "empty",
       "an empty listing cannot be marked up to date"
     );
     assert.ok((await offerRow(live)).listingContentChangedAt, "the refusal leaves the flag");
     assert.ok((await needing()).includes(live), "and the offer in Needs action");
 
-    await setOfferState(userId, live, "withdrawn");
+    await setOfferState(userId, collectionId, live, "withdrawn");
     assert.ok(!(await needing()).includes(live), "withdrawing it is what takes it off");
   });
 
@@ -609,7 +609,7 @@ describe("compose a series offer out of single offers (#1211)", () => {
     const [similar] = similarIds;
     const plan = await screenPlan(setId, picks);
     // Another set joins the target after the screen was read: its quantity is no longer what the card said.
-    await addOfferSet(userId, similar, [await copy((await stamps(1))[0])]);
+    await addOfferSet(userId, collectionId, similar, [await copy((await stamps(1))[0])]);
 
     const no = await offerNoOf(similar);
     const before = await snapshot();

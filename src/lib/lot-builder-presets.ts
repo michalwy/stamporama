@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   LOT_RECIPE_KEYS,
   type LotRecipe,
@@ -21,7 +21,7 @@ import { isOfferListingType } from "./offer-rules";
 // means.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -30,36 +30,52 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolvePresetCollection(presetId: string): Promise<string> {
-  const preset = await prisma.lotBuilderPreset.findUnique({
-    where: { id: presetId },
-    select: { collectionId: true },
+async function assertPreset(collectionId: string, presetId: string): Promise<void> {
+  const preset = await collectionDb(collectionId).lotBuilderPreset.findFirst({
+    where: { id: presetId, collectionId },
+    select: { id: true },
   });
   if (!preset) throw new Error("Lot preset not found.");
-  return preset.collectionId;
 }
 
+/** What stands beside the ids of the two format axes: a copy, and a stamp, with no format. */
+const NO_FORMAT = ["single", "stamp"];
+
 /**
- * Refuse a recipe naming another collection's condition, format, platform or group. An id that names
- * no row at all is let through: a condition or a platform deleted since is kept as it was saved, and
- * said where the preset is loaded (#1688).
+ * Refuse a recipe naming a condition, format, platform or group that is not the collection's. One that
+ * a preset of the collection already names is let through: a condition or a platform deleted since is
+ * kept as it was saved, and said where the preset is loaded (#1688). Deleted or another collection's is
+ * not told apart: acting for one collection, neither is there to be seen (ADR-0095).
  */
 async function assertRecipeCollection(
   collectionId: string,
   columns: ReturnType<typeof toColumns>
 ): Promise<void> {
-  const elsewhere = (ids: readonly (string | null)[]) => ({
-    id: { in: ids.filter((id): id is string => !!id) },
-    collectionId: { not: collectionId },
+  const db = collectionDb(collectionId);
+  const among = (ids: readonly (string | null)[]) => ({
+    where: { id: { in: ids.filter((id): id is string => !!id) }, collectionId },
+    select: { id: true },
   });
-  const counts = await Promise.all([
-    prisma.stampCondition.count({ where: elsewhere(columns.conditionIds) }),
-    prisma.stampFormat.count({ where: elsewhere(columns.formatIds) }),
-    prisma.stampIssueFormat.count({ where: elsewhere(columns.issueFormatIds) }),
-    prisma.platform.count({ where: elsewhere([columns.platformId]) }),
-    prisma.facebookGroup.count({ where: elsewhere([columns.facebookGroupId]) }),
+  const [saved, ...here] = await Promise.all([
+    db.lotBuilderPreset.findMany({
+      where: { collectionId },
+      select: { conditionIds: true, formatIds: true, issueFormatIds: true, platformId: true, facebookGroupId: true },
+    }),
+    db.stampCondition.findMany(among(columns.conditionIds)),
+    db.stampFormat.findMany(among(columns.formatIds)),
+    db.stampIssueFormat.findMany(among(columns.issueFormatIds)),
+    db.platform.findMany(among([columns.platformId])),
+    db.facebookGroup.findMany(among([columns.facebookGroupId])),
   ]);
-  if (counts.some((count) => count > 0)) {
+  const idsOf = (row: (typeof saved)[number]) => [
+    ...row.conditionIds,
+    ...row.formatIds,
+    ...row.issueFormatIds,
+    row.platformId,
+    row.facebookGroupId,
+  ];
+  const known = new Set([...NO_FORMAT, ...here.flat().map((row) => row.id), ...saved.flatMap(idsOf)]);
+  if (idsOf(columns).some((id) => id && !known.has(id))) {
     throw new Error("These criteria name something that is not in this collection.");
   }
 }
@@ -204,7 +220,7 @@ export async function getLotBuilderPresets(
   collectionId: string
 ): Promise<LotBuilderPresetData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.lotBuilderPreset.findMany({
+  const rows = await collectionDb(collectionId).lotBuilderPreset.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: SELECT,
@@ -221,7 +237,7 @@ export async function createLotBuilderPreset(
   await assertCollectionOwner(ownerId, collectionId);
   const columns = toColumns(recipe);
   await assertRecipeCollection(collectionId, columns);
-  const row = await prisma.lotBuilderPreset.create({
+  const row = await collectionDb(collectionId).lotBuilderPreset.create({
     data: { collectionId, name, ...columns },
     select: SELECT,
   });
@@ -232,24 +248,29 @@ export async function createLotBuilderPreset(
  *  rename and there is no second dialog for one text field. */
 export async function updateLotBuilderPreset(
   ownerId: string,
+  collectionId: string,
   presetId: string,
   name: string,
   recipe: LotRecipe
 ): Promise<LotBuilderPresetData> {
-  const collectionId = await resolvePresetCollection(presetId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertPreset(collectionId, presetId);
   const columns = toColumns(recipe);
   await assertRecipeCollection(collectionId, columns);
-  const row = await prisma.lotBuilderPreset.update({
-    where: { id: presetId },
+  const row = await collectionDb(collectionId).lotBuilderPreset.update({
+    where: { id: presetId, collectionId },
     data: { name, ...columns },
     select: SELECT,
   });
   return toData(row);
 }
 
-export async function deleteLotBuilderPreset(ownerId: string, presetId: string): Promise<void> {
-  const collectionId = await resolvePresetCollection(presetId);
+export async function deleteLotBuilderPreset(
+  ownerId: string,
+  collectionId: string,
+  presetId: string
+): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.lotBuilderPreset.delete({ where: { id: presetId } });
+  await assertPreset(collectionId, presetId);
+  await collectionDb(collectionId).lotBuilderPreset.delete({ where: { id: presetId, collectionId } });
 }

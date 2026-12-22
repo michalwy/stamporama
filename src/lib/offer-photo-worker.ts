@@ -4,11 +4,12 @@ import {
   failOfferPhotoGeneration,
   requeueStalledOfferPhotoGenerations,
   runOfferPhotoGeneration,
+  type ClaimedOfferPhotoGeneration,
 } from "./offer-photo-generation";
 import { settleReadyAfterPhotos } from "./offers/lifecycle";
 import { groupPosts } from "./platform-module-registry";
 import { queueWorker, type JobOutcome } from "./platform/jobs";
-import { prisma } from "./db";
+import { instanceTaskDb } from "./db-handles";
 
 /**
  * In-process worker draining the offer photo generation queue (#311).
@@ -33,21 +34,24 @@ import { prisma } from "./db";
  * lot photos in line, which queues them.
  */
 
-export type OfferPhotoJob = { kind: "offer" | "lot"; offerId: string };
+export type OfferPhotoJob =
+  | ({ kind: "offer" } & ClaimedOfferPhotoGeneration)
+  | { kind: "lot"; offerId: string };
 
 /** The offer queue first, then the lot photos behind it. `only` narrows both to one offer, for tests
  * sharing one database. */
 export async function claimNextOfferPhotoJob(only?: { offerId: string }): Promise<OfferPhotoJob | null> {
-  const offerId = await claimNextOfferPhotoGeneration(only);
-  if (offerId) return { kind: "offer", offerId };
+  const claimed = await claimNextOfferPhotoGeneration(only);
+  if (claimed) return { kind: "offer", ...claimed };
   const lotOfferId = await (await groupPosts()).claimNextLotPhoto(only);
   return lotOfferId ? { kind: "lot", offerId: lotOfferId } : null;
 }
 
 /** Run one claimed job. Never throws: a failing job is recorded on its row, and said to the job's
  * timing (#3315). */
-export async function runOfferPhotoJob({ kind, offerId }: OfferPhotoJob): Promise<JobOutcome> {
-  if (kind === "lot") {
+export async function runOfferPhotoJob(job: OfferPhotoJob): Promise<JobOutcome> {
+  const { offerId } = job;
+  if (job.kind === "lot") {
     try {
       await (await groupPosts()).runLotPhoto(offerId);
     } catch (err) {
@@ -57,19 +61,20 @@ export async function runOfferPhotoJob({ kind, offerId }: OfferPhotoJob): Promis
     }
     return;
   }
+  const { collectionId } = job;
   try {
-    if ((await runOfferPhotoGeneration(offerId)) === "superseded") {
+    if ((await runOfferPhotoGeneration(collectionId, offerId)) === "superseded") {
       console.warn(`[offer-photos] another process took over the generation for offer ${offerId}; this one is dropped`);
       return;
     }
   } catch (err) {
     console.error(`[offer-photos] generation failed for offer ${offerId}`, err);
-    await failOfferPhotoGeneration(offerId, err);
+    await failOfferPhotoGeneration(collectionId, offerId, err);
     const message = err instanceof Error ? err.message : String(err);
-    await settleReady(offerId, message);
+    await settleReady(collectionId, offerId, message);
     return { failed: message };
   }
-  await settleReady(offerId, null);
+  await settleReady(collectionId, offerId, null);
   try {
     await (await groupPosts()).refreshLotPhotosForOffer(offerId);
   } catch (err) {
@@ -79,9 +84,9 @@ export async function runOfferPhotoJob({ kind, offerId }: OfferPhotoJob): Promis
 
 /** End an offer's wait for Ready on this run (#1893) — a no-op for an offer that is not waiting.
  * Never throws: the run's own outcome is already recorded, and the queue must keep draining. */
-async function settleReady(offerId: string, failure: string | null): Promise<void> {
+async function settleReady(collectionId: string, offerId: string, failure: string | null): Promise<void> {
   try {
-    await settleReadyAfterPhotos(offerId, failure);
+    await settleReadyAfterPhotos(collectionId, offerId, failure);
   } catch (err) {
     console.error(`[offer-photos] settling the ready wait of offer ${offerId} failed`, err);
   }
@@ -120,8 +125,8 @@ export const offerPhotoWorker = queueWorker<OfferPhotoJob>({
   run: runOfferPhotoJob,
   async queueDepth() {
     const [offers, lots] = await Promise.all([
-      prisma.offerPhotoGeneration.count({ where: { status: "queued" } }),
-      prisma.facebookLotPhoto.count({ where: { status: "queued" } }),
+      instanceTaskDb("background_work").offerPhotoGeneration.count({ where: { status: "queued" } }),
+      (await groupPosts()).countQueuedLotPhotos(),
     ]);
     return offers + lots;
   },

@@ -72,7 +72,7 @@ describe("offer listing date on publication (#320)", () => {
       price: "5.00",
       currency: "EUR",
     });
-    await addOfferSet(userId, offerId, [itemId]);
+    await addOfferSet(userId, collectionId, offerId, [itemId]);
     return offerId;
   }
 
@@ -86,10 +86,10 @@ describe("offer listing date on publication (#320)", () => {
 
   it("stamps today when a ready offer is activated", async () => {
     const offerId = await preparedOffer();
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await dateOf(offerId), null, "marking ready is not publishing");
 
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "active");
     assert.deepEqual(await dateOf(offerId), today());
   });
 
@@ -99,20 +99,20 @@ describe("offer listing date on publication (#320)", () => {
 
   it("leaves the date alone on every other transition", async () => {
     const offerId = await preparedOffer();
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "preparing");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "preparing");
     assert.equal(await dateOf(offerId), null, "stepping back is not publishing");
 
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const published = await dateOf(offerId);
 
     // Resuming is not a first publication: the date the listing actually went up must survive it.
     const backdated = new Date("2019-03-04T00:00:00.000Z");
     await prisma.offer.update({ where: { id: offerId }, data: { listingDate: backdated } });
-    await setOfferState(userId, offerId, "paused");
+    await setOfferState(userId, collectionId, offerId, "paused");
     assert.deepEqual(await dateOf(offerId), backdated);
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "active");
     assert.deepEqual(await dateOf(offerId), backdated, "resume leaves the correction standing");
 
     assert.deepEqual(published, today(), "and the publication itself did stamp it");

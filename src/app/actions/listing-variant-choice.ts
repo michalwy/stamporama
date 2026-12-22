@@ -15,6 +15,7 @@ import {
 // price grid's own shape (#618): one payload per opening, one write per choice, no form to parse.
 
 export async function getOfferListedVariantChoiceAction(
+  collectionId: string,
   offerId: string,
   stampId: string,
   conditionId: string
@@ -26,7 +27,7 @@ export async function getOfferListedVariantChoiceAction(
   try {
     return {
       status: "success",
-      choice: await getOfferListedVariantChoice(session.user.id, offerId, stampId, conditionId),
+      choice: await getOfferListedVariantChoice(session.user.id, collectionId, offerId, stampId, conditionId),
     };
   } catch (err) {
     return {
@@ -39,6 +40,7 @@ export async function getOfferListedVariantChoiceAction(
 /** `variantStampId` null clears the choice and goes back to the derivation — absence is already how
  *  "derive it" is stored, so there is nothing else for null to mean. */
 export async function setOfferListedVariantAction(
+  collectionId: string,
   offerId: string,
   stampId: string,
   conditionId: string,
@@ -47,7 +49,7 @@ export async function setOfferListedVariantAction(
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
   try {
-    await setOfferListedVariant(session.user.id, offerId, stampId, conditionId, variantStampId);
+    await setOfferListedVariant(session.user.id, collectionId, offerId, stampId, conditionId, variantStampId);
     return { status: "success" };
   } catch (err) {
     return {

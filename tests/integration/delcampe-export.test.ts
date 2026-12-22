@@ -89,7 +89,7 @@ describe("Delcampe Easy Uploader export (#610)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, id, {
+    await updateOfferPhotoConfig(userId, collectionId, id, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -122,7 +122,7 @@ describe("Delcampe Easy Uploader export (#610)", () => {
       update: [],
       remove: [],
     });
-    await addOfferSet(userId, id, [item.id]);
+    await addOfferSet(userId, collectionId, id, [item.id]);
     await prisma.offer.update({
       where: { id },
       data: { name, description: "One stamp, as scanned.", state: "ready" },
@@ -132,9 +132,9 @@ describe("Delcampe Easy Uploader export (#610)", () => {
 
   /** Stand in for the worker: queue the run, claim it, render it. */
   async function generatePhotos(id: string): Promise<void> {
-    await enqueueOfferPhotoGeneration(userId, id);
+    await enqueueOfferPhotoGeneration(userId, collectionId, id);
     await claimNextOfferPhotoGeneration({ offerId: id });
-    await runOfferPhotoGeneration(id);
+    await runOfferPhotoGeneration(collectionId, id);
   }
 
   before(async () => {

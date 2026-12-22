@@ -39,12 +39,14 @@ import type { ListedVariantOption } from "@/lib/listing-variant-choice";
  * derivation and cannot survive a choice.
  */
 export function ListedVariantDialog({
+  collectionId,
   offerId,
   stampId,
   conditionId,
   onClose,
   onSaved,
 }: {
+  collectionId: string;
   offerId: string;
   stampId: string;
   conditionId: string;
@@ -63,7 +65,7 @@ export function ListedVariantDialog({
       const { getOfferListedVariantChoiceAction } = await import(
         "@/app/actions/listing-variant-choice"
       );
-      const r = await getOfferListedVariantChoiceAction(offerId, stampId, conditionId);
+      const r = await getOfferListedVariantChoiceAction(collectionId, offerId, stampId, conditionId);
       if (r.status === "error") throw new Error(r.message);
       return r.choice;
     },
@@ -76,7 +78,7 @@ export function ListedVariantDialog({
     setPending(variantStampId ?? AUTOMATIC);
     startSaving(async () => {
       const { setOfferListedVariantAction } = await import("@/app/actions/listing-variant-choice");
-      const r = await setOfferListedVariantAction(offerId, stampId, conditionId, variantStampId);
+      const r = await setOfferListedVariantAction(collectionId, offerId, stampId, conditionId, variantStampId);
       setPending(null);
       if (r.status === "error") {
         setError(r.message);

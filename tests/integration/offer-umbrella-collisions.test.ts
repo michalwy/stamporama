@@ -154,7 +154,7 @@ describe("umbrella collisions by listed variant (#1347)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    for (const itemIds of sets) await addOfferSet(userId, offerId, itemIds);
+    for (const itemIds of sets) await addOfferSet(userId, collectionId, offerId, itemIds);
     return offerId;
   }
 
@@ -177,7 +177,7 @@ describe("umbrella collisions by listed variant (#1347)", () => {
     assert.deepEqual(targets.offers.find((o) => o.offerId === listed)?.collidingItemIds, [candidate]);
 
     // Taking **Add to #N instead** gives that offer a second unit of the one listing.
-    await addOfferSet(userId, listed, [candidate]);
+    await addOfferSet(userId, collectionId, listed, [candidate]);
     const sets = await prisma.offerSet.count({ where: { offerId: listed } });
     assert.equal(sets, 2);
   });

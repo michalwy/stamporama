@@ -88,6 +88,18 @@ async function fill(name: string) {
 
 type Rows = Awaited<ReturnType<typeof fill>>;
 
+/** A condition, a platform and a group of one collection, for a write to name before they are deleted. */
+async function leaving(collectionId: string) {
+  const condition = await prisma.stampCondition.create({
+    data: { collectionId, name: "leaving", abbreviation: "le", sortOrder: 1 },
+  });
+  const platform = await prisma.platform.create({ data: { collectionId, name: "leaving", platformCurrency: "PLN" } });
+  const group = await prisma.facebookGroup.create({
+    data: { collectionId, platformId: platform.id, name: "leaving", url: `https://example.com/groups/leaving-${ts}` },
+  });
+  return { condition: condition.id, platform: platform.id, group: group.id };
+}
+
 describe("what a write names is in its collection", () => {
   let mine: Rows;
   let other: Rows;
@@ -241,11 +253,16 @@ describe("what a write names is in its collection", () => {
     let n = 0;
     await check(names, (r) => createLotBuilderPreset(ownerId, mine.collectionId, `Lot ${(n += 1)}`, recipe(r)), presets);
     const [preset] = await presets();
-    const update = (r: Rows) => updateLotBuilderPreset(ownerId, preset.id, preset.name, recipe(r));
+    const update = (r: Rows) => updateLotBuilderPreset(ownerId, mine.collectionId, preset.id, preset.name, recipe(r));
     await check(names, update, presets);
     // A row deleted since is kept as it was saved, and said where the preset is loaded (#1688).
-    const gone = { ...mine, condition: "condition-gone", platform: "platform-gone", group: "group-gone" };
-    assert.deepEqual((await update(gone)).recipe, recipe(gone));
+    const gone = await leaving(mine.collectionId);
+    const saved = { ...mine, condition: gone.condition, platform: gone.platform, group: gone.group };
+    await update(saved);
+    await prisma.platform.delete({ where: { id: gone.platform } });
+    await prisma.stampCondition.delete({ where: { id: gone.condition } });
+    assert.equal(await prisma.facebookGroup.count({ where: { id: gone.group } }), 0, "the group goes with its platform");
+    assert.deepEqual((await update(saved)).recipe, recipe(saved));
   });
 
   it("a tile's shortlist, and what is ruled out of it", async () => {

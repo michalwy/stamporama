@@ -103,12 +103,13 @@ export async function suggestAllegroCategoryAction(
 /** Point a learned association at a different category — the correction that does not require
  *  publishing something wrong again. */
 export async function updateAllegroCategoryLessonAction(
+  collectionId: string,
   lessonId: string,
   category: { categoryId: string; categoryName?: string | null; categoryPath?: string | null }
 ): Promise<AllegroCategoryActionState> {
   const session = await getSession();
   try {
-    await updateAllegroCategoryLesson(session.user.id, lessonId, category);
+    await updateAllegroCategoryLesson(session.user.id, collectionId, lessonId, category);
     return { status: "success" };
   } catch (err) {
     return failure(err, "That learned category could not be changed.");
@@ -117,11 +118,12 @@ export async function updateAllegroCategoryLessonAction(
 
 /** Forget one association. Listings already published keep the category they went out with. */
 export async function deleteAllegroCategoryLessonAction(
+  collectionId: string,
   lessonId: string
 ): Promise<AllegroCategoryActionState> {
   const session = await getSession();
   try {
-    await deleteAllegroCategoryLesson(session.user.id, lessonId);
+    await deleteAllegroCategoryLesson(session.user.id, collectionId, lessonId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "That learned category could not be deleted.");

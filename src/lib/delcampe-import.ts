@@ -227,8 +227,8 @@ export async function importDelcampeActiveItems(
     if (entry.action === "activate") {
       // The transition first and the URL after, exactly as `publishOffer` does it everywhere else
       // (#246/#320): a refused publication must leave no listing URL behind.
-      await publishOffer(ownerId, offer.id, delcampeItemUrl(entry.row.itemId));
-      await writeDelcampeOfferColumns(offer.id, { delcampeItemId: entry.row.itemId });
+      await publishOffer(ownerId, collectionId, offer.id, delcampeItemUrl(entry.row.itemId));
+      await writeDelcampeOfferColumns(collectionId, offer.id, { delcampeItemId: entry.row.itemId });
       outcome.activated.push(touched);
     } else if (entry.action === "confirm") {
       // Already live here. The id is written (it is what #612 will match an order's items on) and a
@@ -240,9 +240,9 @@ export async function importDelcampeActiveItems(
       // that have not moved, and an offer rewritten with what it already says is an `updatedAt` that
       // claims something happened.
       if (offer.delcampeItemId !== entry.row.itemId) {
-        await writeDelcampeOfferColumns(offer.id, { delcampeItemId: entry.row.itemId });
+        await writeDelcampeOfferColumns(collectionId, offer.id, { delcampeItemId: entry.row.itemId });
       }
-      if (!offer.url) await patchOffer(ownerId, offer.id, { url: delcampeItemUrl(entry.row.itemId) });
+      if (!offer.url) await patchOffer(ownerId, collectionId, offer.id, { url: delcampeItemUrl(entry.row.itemId) });
     } else {
       // `preparing`, `paused`, `sold`, `withdrawn`. The listing is recorded against the offer and
       // **nothing about the offer changes** — least of all a terminal one, whose price, URL and
@@ -254,7 +254,7 @@ export async function importDelcampeActiveItems(
     if (write) {
       // The flag *is* the news, so the notice is raised in the same write that raises it and never
       // on a refresh of a bid already flagged (#481) — `recordObservedBidding`'s rule.
-      await recordObservedBidding(offer.id, write, now);
+      await recordObservedBidding(collectionId, offer.id, write, now);
       if (write.inActiveBidding) outcome.biddingFlagged += 1;
       if (write.price !== undefined) outcome.bidsRefreshed += 1;
     }

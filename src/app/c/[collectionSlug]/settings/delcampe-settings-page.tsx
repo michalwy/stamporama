@@ -68,7 +68,7 @@ export function DelcampeSettingsBody({
   return part === "platform" ? (
     <ModulePlatformTab collectionId={collectionId} platform={platform} />
   ) : part === "categories" ? (
-    <DelcampeCategoriesPanel list={categories} noPlatform={noPlatform} />
+    <DelcampeCategoriesPanel collectionId={collectionId} list={categories} noPlatform={noPlatform} />
   ) : (
     <DelcampeProfilesPanel collectionId={collectionId} list={profiles} noPlatform={noPlatform} />
   );

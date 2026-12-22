@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import type { OfferState } from "../offer-rules";
 import { LISTED_OFFER_STATES } from "../offer-listing-drift";
 import type { AllegroPaymentStatus } from "../allegro-sync-rules";
@@ -104,7 +104,7 @@ export async function needsActionRows(
       // no second spelling.
       Prisma.sql`SELECT NULL::text AS "itemId", NULL::text AS "offerId", 0::bigint AS "offerCount" WHERE FALSE`;
 
-  return prisma.$queryRaw<NeedsActionRow[]>`
+  return collectionDb(collectionId).$queryRaw<NeedsActionRow[]>`
     WITH platform_sold_items AS MATERIALIZED (${platformSoldItems}),
     bidding_items AS MATERIALIZED (
       SELECT li2."itemId",
@@ -199,7 +199,7 @@ export async function listingDriftRows(
   offerIds?: string[]
 ): Promise<{ offerId: string; platformId: string }[]> {
   if (offerIds && offerIds.length === 0) return [];
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: {
       collectionId,
       OR: [LISTING_DRIFT_WHERE, LISTING_TO_CLOSE_WHERE],

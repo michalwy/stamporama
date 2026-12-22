@@ -97,13 +97,13 @@ describe("an offer's specification share link (#1760)", () => {
         listingDate: null,
       });
     offerId = await newOffer();
-    await addOfferSet(userId, offerId, [kept, backOnly, soldElsewhere]);
-    const soldSet = await addOfferSet(userId, offerId, [soldHere]);
+    await addOfferSet(userId, collectionId, offerId, [kept, backOnly, soldElsewhere]);
+    const soldSet = await addOfferSet(userId, collectionId, offerId, [soldHere]);
     const elsewhere = await newOffer();
-    const elsewhereSet = await addOfferSet(userId, elsewhere, [soldElsewhere]);
+    const elsewhereSet = await addOfferSet(userId, collectionId, elsewhere, [soldElsewhere]);
     for (const id of [offerId, elsewhere]) {
-      await setOfferState(userId, id, "ready");
-      await setOfferState(userId, id, "active");
+      await setOfferState(userId, collectionId, id, "ready");
+      await setOfferState(userId, collectionId, id, "active");
     }
     const saleId = await createSale(userId, collectionId, {
       platformId,
@@ -129,11 +129,11 @@ describe("an offer's specification share link (#1760)", () => {
   });
 
   it("resolves to the one offer it was minted for, and records the visit", async () => {
-    assert.equal((await readOfferSpecificationShareState(userId, offerId)).link, null);
-    const { token } = await createOfferSpecificationShareToken(userId, offerId);
+    assert.equal((await readOfferSpecificationShareState(userId, collectionId, offerId)).link, null);
+    const { token } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
     assert.ok(token.startsWith("stmpo_"));
 
-    const before = (await readOfferSpecificationShareState(userId, offerId)).link;
+    const before = (await readOfferSpecificationShareState(userId, collectionId, offerId)).link;
     assert.ok(before);
     assert.equal(before.lastUsedAt, null);
     assert.equal(before.standing, "current");
@@ -145,11 +145,11 @@ describe("an offer's specification share link (#1760)", () => {
       { offerId: quiet.offerId, ownerId: quiet.ownerId, collectionId: quiet.collectionId },
       { offerId, ownerId: userId, collectionId }
     );
-    assert.equal((await readOfferSpecificationShareState(userId, offerId)).link?.lastUsedAt, null);
+    assert.equal((await readOfferSpecificationShareState(userId, collectionId, offerId)).link?.lastUsedAt, null);
 
     // The page is.
     assert.ok(await verifyOfferSpecificationShareToken(token));
-    assert.ok((await readOfferSpecificationShareState(userId, offerId)).link?.lastUsedAt);
+    assert.ok((await readOfferSpecificationShareState(userId, collectionId, offerId)).link?.lastUsedAt);
   });
 
   it("refuses an invented token and another credential's shape", async () => {
@@ -159,11 +159,11 @@ describe("an offer's specification share link (#1760)", () => {
   });
 
   it("serves exactly the thumbnails the specification shows", async () => {
-    const { token } = await createOfferSpecificationShareToken(userId, offerId);
+    const { token } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
     const access = await verifyOfferSpecificationShareToken(token, { touch: false });
     assert.ok(access);
 
-    const spec = await readOfferSpecification(access.ownerId, access.offerId);
+    const spec = await readOfferSpecification(access.ownerId, collectionId, access.offerId);
     assert.ok(spec);
     const shown = new Set(spec.rows.flatMap((row) => (row.photoId ? [row.photoId] : [])));
     assert.deepEqual([...shown].sort(), [photos.keptFront, photos.backOnly].sort());
@@ -178,8 +178,8 @@ describe("an offer's specification share link (#1760)", () => {
   });
 
   it("stops the old address working when a new link is generated", async () => {
-    const { token: first } = await createOfferSpecificationShareToken(userId, offerId);
-    const { token: second } = await createOfferSpecificationShareToken(userId, offerId);
+    const { token: first } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
+    const { token: second } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
     assert.notEqual(first, second);
     assert.equal(await verifyOfferSpecificationShareToken(first), null);
     assert.ok(await verifyOfferSpecificationShareToken(second));
@@ -187,22 +187,22 @@ describe("an offer's specification share link (#1760)", () => {
   });
 
   it("shows nothing once withdrawn", async () => {
-    const { token } = await createOfferSpecificationShareToken(userId, offerId);
-    await revokeOfferSpecificationShareToken(userId, offerId);
+    const { token } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
+    await revokeOfferSpecificationShareToken(userId, collectionId, offerId);
     assert.equal(await verifyOfferSpecificationShareToken(token), null);
-    assert.equal((await readOfferSpecificationShareState(userId, offerId)).link, null);
+    assert.equal((await readOfferSpecificationShareState(userId, collectionId, offerId)).link, null);
   });
 
   it("is nobody else's to mint, read or withdraw", async () => {
     const other = `${userId}-other`;
-    await assert.rejects(createOfferSpecificationShareToken(other, offerId));
-    await assert.rejects(readOfferSpecificationShareState(other, offerId));
-    await assert.rejects(revokeOfferSpecificationShareToken(other, offerId));
+    await assert.rejects(createOfferSpecificationShareToken(other, collectionId, offerId));
+    await assert.rejects(readOfferSpecificationShareState(other, collectionId, offerId));
+    await assert.rejects(revokeOfferSpecificationShareToken(other, collectionId, offerId));
     // Nor read through another collection's address.
-    await assert.rejects(readOfferSpecificationShareState(userId, offerId, `${collectionId}-other`));
+    await assert.rejects(readOfferSpecificationShareState(userId, `${collectionId}-other`, offerId));
   });
   it("shows the specification it was made from, in the offer's language", async () => {
-    const { token } = await createOfferSpecificationShareToken(userId, offerId);
+    const { token } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
     const access = await verifyOfferSpecificationShareToken(token, { touch: false });
     assert.ok(access);
     const shared = await readSharedOfferSpecification(access);
@@ -216,40 +216,40 @@ describe("an offer's specification share link (#1760)", () => {
     const kept = await readSharedOfferSpecification(access);
     assert.ok(kept && kept.standing === "current");
     assert.equal(kept.spec.language, "en");
-    assert.equal((await readOfferSpecificationShareState(userId, offerId)).link?.language, "en");
+    assert.equal((await readOfferSpecificationShareState(userId, collectionId, offerId)).link?.language, "en");
     // …and a new one, made in the offer's language, speaks Polish.
-    const { token: polish } = await createOfferSpecificationShareToken(userId, offerId);
+    const { token: polish } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
     const polishAccess = await verifyOfferSpecificationShareToken(polish, { touch: false });
     assert.ok(polishAccess);
     const polishShared = await readSharedOfferSpecification(polishAccess);
     assert.ok(polishShared && polishShared.standing === "current");
     assert.equal(polishShared.spec.language, "pl");
-    const state = await readOfferSpecificationShareState(userId, offerId);
+    const state = await readOfferSpecificationShareState(userId, collectionId, offerId);
     assert.equal(state.offerLanguage, "pl");
     assert.equal(state.link?.language, "pl");
   });
 
   it("is made in a chosen language, and keeps it (#2605)", async () => {
     // The platform lists in Polish (the test above); the collection's own is English.
-    const { token } = await createOfferSpecificationShareToken(userId, offerId, "en");
+    const { token } = await createOfferSpecificationShareToken(userId, collectionId, offerId, "en");
     const access = await verifyOfferSpecificationShareToken(token, { touch: false });
     assert.ok(access);
     assert.equal(access.language, "en");
     const shared = await readSharedOfferSpecification(access);
     assert.ok(shared && shared.standing === "current");
     assert.equal(shared.spec.language, "en");
-    const state = await readOfferSpecificationShareState(userId, offerId);
+    const state = await readOfferSpecificationShareState(userId, collectionId, offerId);
     assert.equal(state.offerLanguage, "pl");
     assert.equal(state.link?.language, "en");
     assert.equal(state.link?.standing, "current");
     assert.deepEqual([...state.languages].sort(), ["en", "pl"]);
     // A language the collection does not use is refused, and the link stays as it was.
-    await assert.rejects(createOfferSpecificationShareToken(userId, offerId, "de"));
+    await assert.rejects(createOfferSpecificationShareToken(userId, collectionId, offerId, "de"));
     assert.ok(await verifyOfferSpecificationShareToken(token, { touch: false }));
   });
 
   it("says the offer has changed once anything on the specification has, and nothing of it", async () => {
-    const { token } = await createOfferSpecificationShareToken(userId, offerId);
+    const { token } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
     const access = await verifyOfferSpecificationShareToken(token, { touch: false });
     assert.ok(access);
 
@@ -258,26 +258,26 @@ describe("an offer's specification share link (#1760)", () => {
     assert.ok(shared);
     assert.equal(shared.standing, "changed");
     assert.ok(!("spec" in shared));
-    assert.equal((await readOfferSpecificationShareState(userId, offerId)).link?.standing, "changed");
+    assert.equal((await readOfferSpecificationShareState(userId, collectionId, offerId)).link?.standing, "changed");
     // The link itself still opens.
     assert.ok(await verifyOfferSpecificationShareToken(token));
 
     // A new link records the specification as it is now.
-    const { token: fresh } = await createOfferSpecificationShareToken(userId, offerId);
+    const { token: fresh } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
     const freshAccess = await verifyOfferSpecificationShareToken(fresh, { touch: false });
     assert.ok(freshAccess);
     assert.equal((await readSharedOfferSpecification(freshAccess))?.standing, "current");
   });
 
   it("says the same once the offer has closed, and serves no thumbnail", async () => {
-    const { token } = await createOfferSpecificationShareToken(userId, offerId);
+    const { token } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
     const access = await verifyOfferSpecificationShareToken(token, { touch: false });
     assert.ok(access);
     assert.equal(await canServeOfferSpecificationPhoto(access, photos.keptFront), true);
 
     await prisma.offer.update({ where: { id: offerId }, data: { state: "withdrawn" } });
     assert.equal((await readSharedOfferSpecification(access))?.standing, "closed");
-    assert.equal((await readOfferSpecificationShareState(userId, offerId)).link?.standing, "closed");
+    assert.equal((await readOfferSpecificationShareState(userId, collectionId, offerId)).link?.standing, "closed");
     assert.equal(await canServeOfferSpecificationPhoto(access, photos.keptFront), false);
   });
 });

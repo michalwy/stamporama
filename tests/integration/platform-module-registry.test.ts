@@ -45,6 +45,7 @@ import {
 } from "../../src/lib/facebook-auctions";
 import {
   claimNextFacebookLotPhoto,
+  countQueuedFacebookLotPhotos,
   failFacebookLotPhoto,
   pruneFacebookLotPhotos,
   refreshFacebookLotPhotosForOffer,
@@ -127,6 +128,7 @@ const WIRING: { [K in keyof GroupPostHandlers]: unknown } = {
   runLotPhoto: runFacebookLotPhoto,
   failLotPhoto: failFacebookLotPhoto,
   requeueStalledLotPhotos: requeueStalledFacebookLotPhotos,
+  countQueuedLotPhotos: countQueuedFacebookLotPhotos,
 };
 
 /** Every member of Colnect's group (#3313), beside what the cores imported by name until then. The
@@ -402,22 +404,22 @@ describe("the registry's listing handlers (#3313)", () => {
     assert.ok(allegroCard, "an Allegro offer has Allegro's card");
     assert.ok(delcampeCard, "a Delcampe offer has Delcampe's card");
 
-    assert.deepEqual(await readOfferListingConfigs(userId, onAllegro), {
+    assert.deepEqual(await readOfferListingConfigs(userId, collectionId, onAllegro), {
       allegro: allegroCard,
       delcampe: null,
     });
-    assert.deepEqual(await readOfferListingConfigs(userId, onDelcampe), {
+    assert.deepEqual(await readOfferListingConfigs(userId, collectionId, onDelcampe), {
       allegro: null,
       delcampe: delcampeCard,
     });
-    assert.deepEqual(await readOfferListingConfigs(userId, elsewhere), {
+    assert.deepEqual(await readOfferListingConfigs(userId, collectionId, elsewhere), {
       allegro: null,
       delcampe: null,
     });
 
     // The offer's own screen reads them through the registry, under its two fields.
     const cards = async (offerId: string) => {
-      const detail = (await getOfferDetail(userId, offerId))!;
+      const detail = (await getOfferDetail(userId, collectionId, offerId))!;
       return [detail.allegroListing, detail.delcampeListing];
     };
     assert.deepEqual(await cards(onAllegro), [allegroCard, null]);
@@ -542,20 +544,20 @@ describe("the registry's listing handlers (#3313)", () => {
       parameters: [],
     });
     await setDelcampeOfferCategory(userId, onDelcampe, CATEGORY);
-    assert.deepEqual(await listPlatformCategoryLessons(allegroId), []);
-    assert.deepEqual(await listPlatformCategoryLessons(delcampeId), []);
+    assert.deepEqual(await listPlatformCategoryLessons(collectionId, allegroId), []);
+    assert.deepEqual(await listPlatformCategoryLessons(collectionId, delcampeId), []);
 
     await learnOfferListingCategories(onAllegro);
-    assert.equal((await listPlatformCategoryLessons(allegroId)).length, 1);
+    assert.equal((await listPlatformCategoryLessons(collectionId, allegroId)).length, 1);
     assert.deepEqual(
-      await listPlatformCategoryLessons(delcampeId),
+      await listPlatformCategoryLessons(collectionId, delcampeId),
       [],
       "an Allegro offer teaches Delcampe's register nothing",
     );
 
     await learnOfferListingCategories(onDelcampe);
-    assert.equal((await listPlatformCategoryLessons(delcampeId)).length, 1);
-    assert.equal((await listPlatformCategoryLessons(allegroId)).length, 1);
+    assert.equal((await listPlatformCategoryLessons(collectionId, delcampeId)).length, 1);
+    assert.equal((await listPlatformCategoryLessons(collectionId, allegroId)).length, 1);
   });
 
   it("fills in a Delcampe offer's category from what its register learned, as a set is added", async () => {
@@ -566,17 +568,17 @@ describe("the registry's listing handlers (#3313)", () => {
       null,
       "an offer of no copies has nothing to be matched on",
     );
-    await addOfferSet(userId, next, [await copyOf("Poland 1953 C", 1953)]);
+    await addOfferSet(userId, collectionId, next, [await copyOf("Poland 1953 C", 1953)]);
     const filled = await getDelcampeOfferListingConfig(userId, next);
     assert.equal(filled?.categoryId, CATEGORY.categoryId);
     assert.equal(filled?.source, "learned");
 
     // Asked again, a backfill changes nothing, and on a platform with no module it is a no-op.
-    await backfillOfferListingCategories(userId, next);
+    await backfillOfferListingCategories(userId, collectionId, next);
     assert.deepEqual(await getDelcampeOfferListingConfig(userId, next), filled);
     const elsewhere = await offerOn(elsewhereId, "Poland 1953 D", 1953);
-    await backfillOfferListingCategories(userId, elsewhere);
-    assert.deepEqual(await readOfferListingConfigs(userId, elsewhere), {
+    await backfillOfferListingCategories(userId, collectionId, elsewhere);
+    assert.deepEqual(await readOfferListingConfigs(userId, collectionId, elsewhere), {
       allegro: null,
       delcampe: null,
     });
@@ -585,7 +587,7 @@ describe("the registry's listing handlers (#3313)", () => {
   it("works out the category on every other path that gives an offer copies", async () => {
     // The register knows the kind from the cases above; each path below gives an offer with no
     // category a copy of that kind, and the category follows.
-    assert.equal((await listPlatformCategoryLessons(delcampeId)).length, 1);
+    assert.equal((await listPlatformCategoryLessons(collectionId, delcampeId)).length, 1);
     let made = 0;
     const copy = () => copyOf(`Poland 1953 path ${++made}`, 1953);
     const empty = () => createOffer(userId, collectionId, input(delcampeId));
@@ -593,12 +595,12 @@ describe("the registry's listing handlers (#3313)", () => {
       (await getDelcampeOfferListingConfig(userId, offerId))?.categoryId;
 
     const perCopy = await empty();
-    await addOfferSetsPerCopy(userId, perCopy, [await copy(), await copy()]);
+    await addOfferSetsPerCopy(userId, collectionId, perCopy, [await copy(), await copy()]);
     assert.equal(await categoryOf(perCopy), CATEGORY.categoryId, "a set per copy");
 
     // A copy added to a set of an offer whose category is blank.
     const grown = await empty();
-    const setId = await addOfferSet(userId, grown, [await copy()]);
+    const setId = await addOfferSet(userId, collectionId, grown, [await copy()]);
     await prisma.offer.update({
       where: { id: grown },
       data: {
@@ -610,7 +612,7 @@ describe("the registry's listing handlers (#3313)", () => {
       },
     });
     assert.equal(await categoryOf(grown), null);
-    await addItemsToOfferSet(userId, setId, [await copy()]);
+    await addItemsToOfferSet(userId, collectionId, setId, [await copy()]);
     assert.equal(await categoryOf(grown), CATEGORY.categoryId, "a copy added to a set");
 
     // Generate offers adding a set to an offer that exists (#1287).

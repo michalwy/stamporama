@@ -64,6 +64,7 @@ export async function createCollageTemplateAction(
 }
 
 export async function updateCollageTemplateAction(
+  collectionId: string,
   templateId: string,
   formData: FormData
 ): Promise<CollageTemplateActionState> {
@@ -71,7 +72,7 @@ export async function updateCollageTemplateAction(
   const parsed = readForm(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateCollageTemplate(session.user.id, templateId, parsed.value);
+    await updateCollageTemplate(session.user.id, collectionId, templateId, parsed.value);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to update collage template. Please try again." };
@@ -79,11 +80,12 @@ export async function updateCollageTemplateAction(
 }
 
 export async function deleteCollageTemplateAction(
+  collectionId: string,
   templateId: string
 ): Promise<CollageTemplateActionState> {
   const session = await getSession();
   try {
-    await deleteCollageTemplate(session.user.id, templateId);
+    await deleteCollageTemplate(session.user.id, collectionId, templateId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete collage template. Please try again." };
@@ -92,11 +94,12 @@ export async function deleteCollageTemplateAction(
 
 /** A copy of the template under a *(copy)* name, every value carried over (#1477). */
 export async function duplicateCollageTemplateAction(
+  collectionId: string,
   templateId: string
 ): Promise<CollageTemplateActionState> {
   const session = await getSession();
   try {
-    const id = await duplicateCollageTemplate(session.user.id, templateId);
+    const id = await duplicateCollageTemplate(session.user.id, collectionId, templateId);
     return { status: "success", id };
   } catch {
     return { status: "error", message: "Failed to duplicate collage template. Please try again." };

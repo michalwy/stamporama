@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { getHoldingsValuationByGroup } from "../holdings/value-summaries";
 import { listItemsPaginated, type ItemListItem } from "../holdings/copy-list";
 import { estimateCopiesByGroup } from "../copy-estimates";
@@ -552,9 +552,13 @@ export interface OfferPostingEntry {
 
 /** Full offer read model for the detail / compose screen (ADR-0013): the offer header plus each
  * of its sets, with per-set sold / needs-action status. */
-export async function getOfferDetail(ownerId: string, offerId: string): Promise<OfferDetail | null> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function getOfferDetail(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<OfferDetail | null> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       id: true,
       proposal: { select: { proposalNo: true, contact: { select: { name: true } } } },
@@ -718,7 +722,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
   const allIds = offer.sets.flatMap((s) => s.items.map((li) => li.itemId));
   const soldRows =
     allIds.length > 0
-      ? await prisma.saleLineItem.findMany({
+      ? await collectionDb(collectionId).saleLineItem.findMany({
           where: { itemId: { in: allIds } },
           select: {
             itemId: true,
@@ -734,7 +738,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
   // treatment as an actual sale, without a sale line existing yet.
   const biddingRows =
     allIds.length > 0
-      ? await prisma.offerSetItem.findMany({
+      ? await collectionDb(collectionId).offerSetItem.findMany({
           where: {
             itemId: { in: allIds },
             offerSet: { offer: { id: { not: offerId }, inActiveBidding: true, state: "active" } },
@@ -936,7 +940,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
 
   // The photo half of the ready gate (#311), asked only where the step actually exists: an offer
   // past `preparing` has no **Mark ready** to disable, and this re-derives the whole photo plan.
-  const readyPhotoBlockers = state === "preparing" ? await readOfferPhotoBlockers(offerId) : [];
+  const readyPhotoBlockers = state === "preparing" ? await readOfferPhotoBlockers(collectionId, offerId) : [];
 
   // The platform's listing-text caps (#403), read live (#310) — one read, three readers: the
   // counters this screen draws beside each text, and the caps the ready gate and the listing acts
@@ -959,7 +963,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
 
   const platformItems = platformItemsFor(offer.sets, labeller, conditionMap, catalogIds, catalogue);
   // The parent line of the Items window (#3058), on an offer on Colnect only.
-  if (platformModule === COLNECT_PLATFORM_MODULE) await attachColnectParents(platformItems, labeller, catalogue);
+  if (platformModule === COLNECT_PLATFORM_MODULE) await attachColnectParents(collectionId, platformItems, labeller, catalogue);
   // The Colnect market card (#2454), on an offer on Colnect only.
   const colnectMarket =
     platformModule === COLNECT_PLATFORM_MODULE
@@ -1158,7 +1162,7 @@ export async function getOfferDetail(ownerId: string, offerId: string): Promise<
     // inside `getAllegroOfferListingConfig` on the platform's own module marker, so a Colnect offer
     // pays nothing for a card it will never draw. Delcampe's is gated the same way, on the
     // platform's own marker, so only a Delcampe offer pays for it.
-    ...(await readListingCards(ownerId, offerId)),
+    ...(await readListingCards(ownerId, collectionId, offerId)),
     // A Facebook auction's card (#1544), read only for an offer naming a group.
     facebook: offer.facebookGroupId ? await (await groupPosts()).readOfferKit(offerId) : null,
     createdAt: offer.createdAt,
@@ -1291,6 +1295,7 @@ export function platformItemsFor(
  * — the line would be about a stamp other than the one the row's links act on.
  */
 async function attachColnectParents(
+  collectionId: string,
   items: OfferPlatformItem[],
   labeller: OfferLabeller,
   catalogue: Pick<CatalogueMarketHandlers, "itemUrl" | "searchUrl">
@@ -1298,8 +1303,8 @@ async function attachColnectParents(
   const eligible = items.filter((i) => i.conditionId !== null && !i.catalogItemVariant);
   const ids = [...new Set(eligible.map((i) => i.stampId))];
   if (ids.length === 0) return;
-  const stamps = await prisma.stamp.findMany({
-    where: { id: { in: ids }, parentId: { not: null } },
+  const stamps = await collectionDb(collectionId).stamp.findMany({
+    where: { id: { in: ids }, collectionId, parentId: { not: null } },
     select: {
       id: true,
       colnectId: true,
@@ -1339,10 +1344,11 @@ export interface OfferPageHeader {
 
 export async function getOfferPageHeader(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<OfferPageHeader | null> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       id: true,
       collectionId: true,
@@ -1358,7 +1364,7 @@ export async function getOfferPageHeader(
   let label = offerDisplayLabel(offer.name, [], null);
   if (!offer.name?.trim()) {
     const [sets, labeller] = await Promise.all([
-      prisma.offerSet.findMany({
+      collectionDb(collectionId).offerSet.findMany({
         where: { offerId },
         select: OFFER_SETS_SELECT,
         orderBy: OFFER_SETS_ORDER_BY,
@@ -1379,8 +1385,8 @@ export async function getOfferPageHeader(
 
 /** Distinct issue ids across every copy in an offer's sets, for the sets view's issue-group
  * headers (loaded once on the page, mirrors the sale/purchase views). */
-export async function getOfferIssueIds(offerId: string): Promise<string[]> {
-  const rows = await prisma.issueMember.findMany({
+export async function getOfferIssueIds(collectionId: string, offerId: string): Promise<string[]> {
+  const rows = await collectionDb(collectionId).issueMember.findMany({
     where: {
       stamp: { items: { some: { offerSetMemberships: { some: { offerSet: { offerId } } } } } },
     },
@@ -1393,9 +1399,13 @@ export async function getOfferIssueIds(offerId: string): Promise<string[]> {
 /** Every physical copy across an offer's sets, enriched as `ItemListItem`s (same shape as the
  * Copies screen). An offer is one listing, so its copy count is bounded — loaded in one query and
  * grouped by set client-side for the rich sets view. */
-export async function listOfferCopies(ownerId: string, offerId: string): Promise<ItemListItem[]> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function listOfferCopies(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<ItemListItem[]> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       collectionId: true,
       collection: { select: { ownerId: true } },
@@ -1415,8 +1425,9 @@ export async function listOfferCopies(ownerId: string, offerId: string): Promise
  *  (#3313): Allegro's, then Delcampe's, as the detail's own two fields. */
 async function readListingCards(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<Pick<OfferDetail, "allegroListing" | "delcampeListing">> {
-  const configs = await readOfferListingConfigs(ownerId, offerId);
+  const configs = await readOfferListingConfigs(ownerId, collectionId, offerId);
   return { allegroListing: configs.allegro, delcampeListing: configs.delcampe };
 }

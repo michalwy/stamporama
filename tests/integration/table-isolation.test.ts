@@ -121,9 +121,10 @@ describe("every policy works for a role it binds", () => {
   // a preset or a goal is the preset's or the goal's, and a format row chosen by a line of a goal's scope
   // is the line's; a stamp on a copy, one it may be and a platform it is kept off are the copy's; a stamp
   // noted and a supply bought are the purchase's, what was taken of a batch for a parcel is the batch's and
-  // for the collector's own use is that use's; whatever is said of a scan tile is the tile's. That the other
-  // end is the same collection's is checked where the link is written, not here. What a link has to say
-  // besides its two ends comes last.
+  // for the collector's own use is that use's; whatever is said of a scan tile is the tile's; a copy in a
+  // set is the set's, a variant chosen for a listing and a picture on an offer are the offer's. That the
+  // other end is the same collection's is checked where the link is written, not here. What a link has to
+  // say besides its two ends comes last.
   const links: readonly (readonly [string, string, string, string, string, Readonly<Record<string, string>>?])[] = [
     ["issue_tag", "tagId", "tag", "issueId", "issue"],
     ["stamp_tag", "tagId", "tag", "stampId", "stamp"],
@@ -150,6 +151,11 @@ describe("every policy works for a role it binds", () => {
     ["scan_tile_tag", "tileId", "scan_tile", "tagId", "tag"],
     ["scan_tile_candidate", "tileId", "scan_tile", "stampId", "stamp"],
     ["scan_tile_ruled_out", "tileId", "scan_tile", "stampId", "stamp"],
+    ["offer_set_item", "offerSetId", "offer_set", "itemId", "item"],
+    ["offer_listed_variant", "offerId", "offer", "stampId", "stamp", { conditionId: "(select min(id) from stamp_condition)", variantStampId: "(select min(id) from stamp)" }],
+    ["offer_photo_entry", "offerId", "offer", "photoId", "photo", { id: "gen_random_uuid()", sortOrder: "7" }],
+    ["offer_photo_attachment", "offerId", "offer", "photoId", "photo", { id: "gen_random_uuid()", sortOrder: "7", source: "'upload'" }],
+    ["offer_photo_attachment_tile", "attachmentId", "offer_photo_attachment", "photoId", "photo", { id: "gen_random_uuid()", sortOrder: "7", source: "'upload'" }],
   ];
   for (const [table, parent, parentTable, end, endTable, more = {}] of links) {
     it(`holds for a link across two collections in ${table}`, async () => {

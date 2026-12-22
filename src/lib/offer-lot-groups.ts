@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   applyPostPhotoSettingsPatch,
   isEmptyPostPhotoSettingsPatch,
@@ -67,14 +67,19 @@ function blockReason(group: LotGroup): OfferBlockReason {
  * *Proposal not found.* — and when it may no longer change: a post with a lot up, with `postUp` (what
  * is kept as posted differs by tool), and a proposal no longer Preparing.
  */
-export async function readLotGroup(ownerId: string, group: LotGroup, postUp: string): Promise<LotGroupScope> {
+export async function readLotGroup(
+  ownerId: string,
+  collectionId: string,
+  group: LotGroup,
+  postUp: string
+): Promise<LotGroupScope> {
   if (group.kind === "post") {
-    const post = await prisma.facebookPost.findUnique({
-      where: { id: group.id },
+    const post = await collectionDb(collectionId).facebookPost.findUnique({
+      where: { id: group.id, collectionId },
       select: { collectionId: true, collection: { select: { ownerId: true } }, group: { select: { platformId: true } } },
     });
     if (!post || post.collection.ownerId !== ownerId) throw new Error("Post not found.");
-    const lots = await prisma.offer.findMany({
+    const lots = await collectionDb(collectionId).offer.findMany({
       where: { facebookPostId: group.id },
       select: { ...LOT_SELECT, facebookPostSnapshot: true },
       orderBy: { facebookLotNo: "asc" },
@@ -82,7 +87,7 @@ export async function readLotGroup(ownerId: string, group: LotGroup, postUp: str
     // A lot sold before the post went up (#2560) leaves it not up: the tools still work on the rest.
     if (hasFacebookPostGoneUp(lots)) throw new OfferActionBlockedError("facebook-group", postUp);
     // A proposal made from the post and sent holds the same lots fixed as the buyer saw them (#2602).
-    const proposal = await (await groupPosts()).readOpenProposal(prisma, group.id);
+    const proposal = await (await groupPosts()).readOpenProposal(collectionDb(collectionId), group.id);
     if (proposal?.status === "sent") throw new OfferActionBlockedError("facebook-group", postProposalSentRefusal(proposal));
     return {
       group,
@@ -91,8 +96,8 @@ export async function readLotGroup(ownerId: string, group: LotGroup, postUp: str
       lots: lots.map(({ id, state, nameEdited }) => ({ id, state: state as OfferState, nameEdited })),
     };
   }
-  const proposal = await prisma.proposal.findUnique({
-    where: { id: group.id },
+  const proposal = await collectionDb(collectionId).proposal.findUnique({
+    where: { id: group.id, collectionId },
     select: {
       collectionId: true,
       status: true,
@@ -105,12 +110,12 @@ export async function readLotGroup(ownerId: string, group: LotGroup, postUp: str
   const refusal = proposalLotsRefusal(proposalStatusOf(proposal.status));
   if (refusal) throw new OfferActionBlockedError("not-eligible", refusal);
   const [lots, direct] = await Promise.all([
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { proposalId: group.id },
       select: LOT_SELECT,
       orderBy: [{ proposalLotNo: "asc" }, { offerNo: "asc" }],
     }),
-    prisma.platform.findFirst({
+    collectionDb(collectionId).platform.findFirst({
       where: { collectionId: proposal.collectionId, platformModule: DIRECT_PLATFORM_MODULE },
       select: { id: true },
     }),
@@ -143,14 +148,14 @@ function openLots<L extends { state: OfferState }>(lots: readonly L[]): L[] {
   return lots.filter((l) => !(CLOSED_OFFER_STATES as readonly string[]).includes(l.state));
 }
 
-async function readPhotoLots(ownerId: string, group: LotGroup) {
-  const scope = await readLotGroup(ownerId, group, PHOTOS_POSTED);
+async function readPhotoLots(ownerId: string, collectionId: string, group: LotGroup) {
+  const scope = await readLotGroup(ownerId, collectionId, group, PHOTOS_POSTED);
   const lots = openLots(scope.lots);
   if (lots.length === 0) {
     throw new OfferActionBlockedError(blockReason(group), group.kind === "post" ? "Post not found." : "The proposal has no lots yet.");
   }
-  const rows = await prisma.offer.findMany({
-    where: { id: { in: lots.map((l) => l.id) } },
+  const rows = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: lots.map((l) => l.id) }, collectionId },
     select: {
       id: true,
       ...OFFER_PHOTO_CONFIG_SELECT,
@@ -164,8 +169,12 @@ async function readPhotoLots(ownerId: string, group: LotGroup) {
 }
 
 /** Every lot's photo settings, as one dialog shows them: shared, or differing by lot. */
-export async function getLotGroupPhotoSettings(ownerId: string, group: LotGroup): Promise<LotGroupPhotoSettings> {
-  const lots = await readPhotoLots(ownerId, group);
+export async function getLotGroupPhotoSettings(
+  ownerId: string,
+  collectionId: string,
+  group: LotGroup
+): Promise<LotGroupPhotoSettings> {
+  const lots = await readPhotoLots(ownerId, collectionId, group);
   const { platform } = lots[0];
   return {
     lotCount: lots.length,
@@ -187,17 +196,18 @@ export async function getLotGroupPhotoSettings(ownerId: string, group: LotGroup)
  */
 export async function updateLotGroupPhotoSettings(
   ownerId: string,
+  collectionId: string,
   group: LotGroup,
   patch: PostPhotoSettingsPatch
 ): Promise<string[]> {
-  const lots = await readPhotoLots(ownerId, group);
+  const lots = await readPhotoLots(ownerId, collectionId, group);
   if (isEmptyPostPhotoSettingsPatch(patch)) return [];
   const changed: string[] = [];
   for (const lot of lots) {
     const before = offerPhotoConfigFromRow(lot);
     const after = applyPostPhotoSettingsPatch(before, patch);
     if (samePhotoConfig(before, after)) continue;
-    await updateOfferPhotoConfig(ownerId, lot.id, after);
+    await updateOfferPhotoConfig(ownerId, collectionId, lot.id, after);
     changed.push(lot.id);
   }
   return changed;
@@ -225,16 +235,17 @@ export interface LotGroupPhotosMade {
  */
 export async function makeLotGroupPhotos(
   ownerId: string,
+  collectionId: string,
   group: LotGroup,
   scope: LotGroupPhotoScope
 ): Promise<LotGroupPhotosMade> {
-  const { lots } = await readLotGroup(ownerId, group, PHOTOS_POSTED);
+  const { lots } = await readLotGroup(ownerId, collectionId, group, PHOTOS_POSTED);
   const open = lots.filter((l) => !(CLOSED_OFFER_STATES as readonly string[]).includes(l.state)).map((l) => l.id);
   let targets = open;
   if (scope === "missing" && open.length > 0) {
     const [stored, running] = await Promise.all([
-      prisma.offerPhotoEntry.groupBy({ by: ["offerId"], where: { offerId: { in: open } } }),
-      prisma.offerPhotoGeneration.findMany({
+      collectionDb(collectionId).offerPhotoEntry.groupBy({ by: ["offerId"], where: { offerId: { in: open } } }),
+      collectionDb(collectionId).offerPhotoGeneration.findMany({
         where: { offerId: { in: open }, status: { in: ["queued", "running"] } },
         select: { offerId: true },
       }),
@@ -245,7 +256,7 @@ export async function makeLotGroupPhotos(
   const made: LotGroupPhotosMade = { queued: [], skipped: [] };
   for (const offerId of targets) {
     try {
-      await enqueueOfferPhotoGeneration(ownerId, offerId);
+      await enqueueOfferPhotoGeneration(ownerId, collectionId, offerId);
       made.queued.push(offerId);
     } catch (e) {
       if (!(e instanceof OfferPhotoGenerationError)) throw e;
@@ -268,11 +279,12 @@ const TEXT_POSTED = "The post is up, so its text stays as it was posted.";
  */
 export async function regenerateLotGroupTexts(
   ownerId: string,
+  collectionId: string,
   group: LotGroup,
   offerIds: readonly string[],
   overwrite: readonly string[]
 ): Promise<number> {
-  const { lots } = await readLotGroup(ownerId, group, TEXT_POSTED);
+  const { lots } = await readLotGroup(ownerId, collectionId, group, TEXT_POSTED);
   const own = new Set(lots.map((l) => l.id));
   if (offerIds.some((id) => !own.has(id)) || overwrite.some((id) => !own.has(id))) {
     throw new OfferActionBlockedError(blockReason(group), `Only this ${group.kind}'s own lots can be regenerated here.`);
@@ -281,8 +293,8 @@ export async function regenerateLotGroupTexts(
   const replace = new Set(overwrite);
   const chosen = openLots(lots).filter((l) => asked.has(l.id) || replace.has(l.id));
   for (const lot of chosen) {
-    if (replace.has(lot.id)) await regenerateOfferTitleAndDescription(ownerId, lot.id);
-    else await syncGeneratedTexts(ownerId, lot.id, ["name", "description"]);
+    if (replace.has(lot.id)) await regenerateOfferTitleAndDescription(ownerId, collectionId, lot.id);
+    else await syncGeneratedTexts(ownerId, collectionId, lot.id, ["name", "description"]);
   }
   return chosen.length;
 }
@@ -297,11 +309,12 @@ export async function regenerateLotGroupTexts(
  */
 export async function setLotGroupTitleTemplate(
   ownerId: string,
+  collectionId: string,
   group: LotGroup,
   template: string,
   overwrite: readonly string[]
 ): Promise<number> {
-  const lots = openLots((await readLotGroup(ownerId, group, TEXT_POSTED)).lots);
+  const lots = openLots((await readLotGroup(ownerId, collectionId, group, TEXT_POSTED)).lots);
   const text = template.trim();
   if (!text) throw new OfferActionBlockedError(blockReason(group), "Write a title template for the lots.");
   const own = new Set(lots.map((l) => l.id));
@@ -309,11 +322,11 @@ export async function setLotGroupTitleTemplate(
     throw new OfferActionBlockedError(blockReason(group), `Only this ${group.kind}'s own lots can be retitled here.`);
   }
   const replace = new Set(overwrite);
-  await prisma.offer.updateMany({ where: { id: { in: [...own] } }, data: { nameTemplate: text } });
+  await collectionDb(collectionId).offer.updateMany({ where: { id: { in: [...own] }, collectionId }, data: { nameTemplate: text } });
   let count = 0;
   for (const lot of lots) {
     if (lot.nameEdited && !replace.has(lot.id)) continue;
-    await regenerateOfferText(ownerId, lot.id, "name");
+    await regenerateOfferText(ownerId, collectionId, lot.id, "name");
     count += 1;
   }
   return count;
@@ -327,13 +340,13 @@ export async function setLotGroupTitleTemplate(
  */
 export async function changeLotGroupTitleWords(
   ownerId: string,
+  collectionId: string,
   group: LotGroup,
   words: string,
   edge: FacebookTitleEdge,
   mode: FacebookTitleWordsMode
 ): Promise<number> {
-  const scope = await readLotGroup(ownerId, group, TEXT_POSTED);
-  const { collectionId } = scope;
+  const scope = await readLotGroup(ownerId, collectionId, group, TEXT_POSTED);
   const lots = openLots(scope.lots);
   if (!words.trim()) {
     throw new OfferActionBlockedError(blockReason(group), mode === "add" ? "Write the words to add." : "Write the words to remove.");
@@ -347,7 +360,7 @@ export async function changeLotGroupTitleWords(
     if (title === undefined) continue;
     const next = facebookTitleWithWords(title, words, edge, mode);
     if (next === null || next === title) continue;
-    await patchOffer(ownerId, lot.id, { name: next });
+    await patchOffer(ownerId, collectionId, lot.id, { name: next });
     count += 1;
   }
   return count;
@@ -369,11 +382,11 @@ export async function readLotGroupTitles(
   offerIds: readonly string[]
 ): Promise<LotGroupTitles> {
   const [offers, platform] = await Promise.all([
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { id: { in: [...offerIds] }, collectionId },
       select: { id: true, nameTemplate: true, nameEdited: true },
     }),
-    platformId ? prisma.platform.findUnique({ where: { id: platformId }, select: { titleTemplate: true } }) : null,
+    platformId ? collectionDb(collectionId).platform.findUnique({ where: { id: platformId, collectionId }, select: { titleTemplate: true } }) : null,
   ]);
   const own = new Set(offers.map((o) => o.nameTemplate));
   const shared = own.size === 1 ? [...own][0] : null;
@@ -391,10 +404,15 @@ export async function readLotGroupTitles(
  * price. The lot numbers are the order, so whatever is numbered by them follows at once. An order
  * naming a lot the group no longer holds, or missing one, is refused as stale.
  */
-export async function reorderLotGroup(ownerId: string, given: LotGroup, offerIds: readonly string[]): Promise<void> {
+export async function reorderLotGroup(
+  ownerId: string,
+  collectionId: string,
+  given: LotGroup,
+  offerIds: readonly string[]
+): Promise<void> {
   // A proposal made from a post (#2602) numbers its lots as the post does, so its order is the post's.
-  const group = await postOfProposal(ownerId, given);
-  const { lots } = await readLotGroup(ownerId, group, "The post is up, so its lots stay in the order they were posted.");
+  const group = await postOfProposal(ownerId, collectionId, given);
+  const { lots } = await readLotGroup(ownerId, collectionId, group, "The post is up, so its lots stay in the order they were posted.");
   const refusal = facebookLotOrderRefusal(
     lots.map((l) => l.id),
     offerIds
@@ -404,12 +422,12 @@ export async function reorderLotGroup(ownerId: string, given: LotGroup, offerIds
   const posts = await groupPosts();
   // Renumbered in two passes, as `detachFacebookLot` does: the unique (group, lot) index would refuse a
   // lot moved onto a number another has not left yet.
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     for (const [index, id] of offerIds.entries()) {
-      await tx.offer.update({ where: { id }, data: number(-1 - index) });
+      await tx.offer.update({ where: { id, collectionId }, data: number(-1 - index) });
     }
     for (const [index, id] of offerIds.entries()) {
-      await tx.offer.update({ where: { id }, data: number(index + 1) });
+      await tx.offer.update({ where: { id, collectionId }, data: number(index + 1) });
     }
     if (group.kind === "post") await posts.syncProposalLots(tx, group.id);
   });
@@ -417,10 +435,14 @@ export async function reorderLotGroup(ownerId: string, given: LotGroup, offerIds
 
 /** The post a proposal was made from as the group its lots are ordered in (#2602), once the proposal is
  *  known to be the owner's and still being prepared; any other group as it is. */
-async function postOfProposal(ownerId: string, group: LotGroup): Promise<LotGroup> {
+async function postOfProposal(
+  ownerId: string,
+  collectionId: string,
+  group: LotGroup
+): Promise<LotGroup> {
   if (group.kind !== "proposal") return group;
-  await readLotGroup(ownerId, group, "");
-  const row = await prisma.proposal.findUniqueOrThrow({ where: { id: group.id }, select: { facebookPostId: true } });
+  await readLotGroup(ownerId, collectionId, group, "");
+  const row = await collectionDb(collectionId).proposal.findUniqueOrThrow({ where: { id: group.id, collectionId }, select: { facebookPostId: true } });
   return row.facebookPostId ? { kind: "post", id: row.facebookPostId } : group;
 }
 
@@ -428,9 +450,12 @@ async function postOfProposal(ownerId: string, group: LotGroup): Promise<LotGrou
 
 /** The sales each lot left on, keyed by offer id — a lot sold on none is absent, and several only when
  *  its sets were sold apart. */
-export async function readLotSales(offerIds: readonly string[]): Promise<Record<string, { id: string; saleNo: number }[]>> {
+export async function readLotSales(
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<Record<string, { id: string; saleNo: number }[]>> {
   if (offerIds.length === 0) return {};
-  const lines = await prisma.saleLine.findMany({
+  const lines = await collectionDb(collectionId).saleLine.findMany({
     where: { offerId: { in: [...offerIds] } },
     select: { offerId: true, sale: { select: { id: true, saleNo: true } } },
     orderBy: { sale: { saleNo: "asc" } },
@@ -452,7 +477,7 @@ export async function readLotCopyPhotos(
   offerIds: readonly string[]
 ): Promise<Record<string, string>> {
   if (offerIds.length === 0) return {};
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId },
     select: {
       id: true,

@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
 import { OPEN_OFFER_STATES } from "./offer-rules";
 import { LISTABLE_DELIVERY_STATES } from "./delivery-state";
@@ -106,7 +106,7 @@ export async function readListedElsewhere(
   if (asked.length === 0) return [];
   const except = [...(opts.exceptOfferIds ?? [])];
 
-  const memberships = await prisma.offerSetItem.findMany({
+  const memberships = await collectionDb(collectionId).offerSetItem.findMany({
     where: {
       itemId: { in: asked },
       offerSet: {
@@ -131,7 +131,7 @@ export async function readListedElsewhere(
     offersOf.set(row.itemId, offers);
   }
 
-  const listedRows = await prisma.item.findMany({
+  const listedRows = await collectionDb(collectionId).item.findMany({
     where: { collectionId, id: { in: [...offersOf.keys()] } },
     select: TWIN_SELECT,
   });
@@ -142,7 +142,7 @@ export async function readListedElsewhere(
   const candidateRows =
     wanted.length === 0
       ? []
-      : await prisma.item.findMany({
+      : await collectionDb(collectionId).item.findMany({
           where: {
             ...twinPoolWhere(collectionId, opts.platformId ?? null),
             id: { notIn: asked },
@@ -166,10 +166,10 @@ export async function readListedElsewhere(
   const [certificates, faults, twinRows] = await Promise.all([
     certificateIds.size === 0
       ? []
-      : prisma.certificateStatus.findMany({ where: { collectionId, id: { in: [...certificateIds] } }, select: { id: true, name: true } }),
+      : collectionDb(collectionId).certificateStatus.findMany({ where: { collectionId, id: { in: [...certificateIds] } }, select: { id: true, name: true } }),
     faultIds.size === 0
       ? []
-      : prisma.fault.findMany({ where: { collectionId, id: { in: [...faultIds] } }, select: { id: true, name: true } }),
+      : collectionDb(collectionId).fault.findMany({ where: { collectionId, id: { in: [...faultIds] } }, select: { id: true, name: true } }),
     twinIds.length === 0
       ? Promise.resolve({ items: [] as ItemListItem[] })
       : listItemsPaginated(ownerId, collectionId, { ids: twinIds, pageSize: twinIds.length }),
@@ -204,15 +204,15 @@ export async function readListedElsewhere(
  *  copy is listed elsewhere when it is in any open offer but its own lot. */
 export async function readProposalLotsListedElsewhere(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
   offerIds: readonly string[]
 ): Promise<{ offerId: string; copies: ListedElsewhereCopy[] }[]> {
-  const proposal = await prisma.proposal.findUnique({ where: { id: proposalId }, select: { collectionId: true } });
-  if (!proposal) throw new Error("Proposal not found.");
-  const { collectionId } = proposal;
   await assertCollectionOwner(ownerId, collectionId);
-  const lots = await prisma.offer.findMany({
-    where: { id: { in: [...offerIds] }, proposalId, state: { in: [...OPEN_OFFER_STATES] } },
+  const proposal = await collectionDb(collectionId).proposal.findUnique({ where: { id: proposalId, collectionId }, select: { id: true } });
+  if (!proposal) throw new Error("Proposal not found.");
+  const lots = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: [...offerIds] }, collectionId, proposalId, state: { in: [...OPEN_OFFER_STATES] } },
     select: {
       id: true,
       platformId: true,
@@ -244,28 +244,28 @@ export async function readProposalLotsListedElsewhere(
  */
 export async function swapProposalLotCopy(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
   offerId: string,
   fromItemId: string,
   toItemId: string
 ): Promise<void> {
-  const proposal = await prisma.proposal.findUnique({
-    where: { id: proposalId },
-    select: { collectionId: true, status: true },
+  await assertCollectionOwner(ownerId, collectionId);
+  const proposal = await collectionDb(collectionId).proposal.findUnique({
+    where: { id: proposalId, collectionId },
+    select: { status: true },
   });
   if (!proposal) throw new Error("Proposal not found.");
-  const { collectionId } = proposal;
-  await assertCollectionOwner(ownerId, collectionId);
   if (!isProposalOpen(proposalStatusOf(proposal.status))) {
     throw new Error("The proposal is closed — nothing in it can change.");
   }
-  const lot = await prisma.offer.findFirst({
-    where: { id: offerId, proposalId, state: { in: [...OPEN_OFFER_STATES] } },
+  const lot = await collectionDb(collectionId).offer.findFirst({
+    where: { id: offerId, collectionId, proposalId, state: { in: [...OPEN_OFFER_STATES] } },
     select: { id: true, offerNo: true, platformId: true },
   });
   if (!lot) throw new Error("That lot is no longer open in the proposal.");
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const membership = await tx.offerSetItem.findFirst({
       // A set is whole or nothing (`setsToSell`): one copy sold retires it.
       where: { itemId: fromItemId, offerSet: { offerId, items: { none: { item: { saleLineItems: { some: {} } } } } } },
@@ -286,7 +286,7 @@ export async function swapProposalLotCopy(
       where: { offerSetId_itemId: { offerSetId: membership.offerSetId, itemId: fromItemId } },
       data: { itemId: toItemId },
     });
-    await markListingContentChanged(offerId, tx); // #542
+    await markListingContentChanged(collectionId, offerId, tx); // #542
   });
-  await syncGeneratedTexts(ownerId, offerId); // #380/#365, as in addOfferSet
+  await syncGeneratedTexts(ownerId, collectionId, offerId); // #380/#365, as in addOfferSet
 }

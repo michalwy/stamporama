@@ -106,7 +106,7 @@ describe("Make photos over a group's lots (#2323)", () => {
       { platformId: directId, url: null, price: "5.00", startingPrice: null, currency: "EUR", listingDate: null },
       { seedItemIds: [item.id] }
     );
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -125,25 +125,25 @@ describe("Make photos over a group's lots (#2323)", () => {
 
   /** Drain this offer's queued run, as the worker would. */
   async function render(offerId: string): Promise<void> {
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
   }
 
-  const status = async (offerId: string) => (await getOfferPhotoPlanState(userId, offerId)).status;
+  const status = async (offerId: string) => (await getOfferPhotoPlanState(userId, collectionId, offerId)).status;
 
   it("queues the lots with no photos, whatever their state, and leaves a lot with photos alone", async () => {
     const [made, active, ready] = [await lot("preparing"), await lot("active"), await lot("ready")];
     const { group } = await proposal([made, active, ready]);
-    assert.deepEqual((await makeLotGroupPhotos(userId, group, "missing")).queued, [made, active, ready]);
+    assert.deepEqual((await makeLotGroupPhotos(userId, collectionId, group, "missing")).queued, [made, active, ready]);
     for (const id of [made, active, ready]) await render(id);
     assert.equal(await status(active), "ready", "an Active lot gets its photos with no setting changed");
 
     const fresh = await lot("active");
     await addProposalLots(userId, group.id, [fresh]);
-    const second = await makeLotGroupPhotos(userId, group, "missing");
+    const second = await makeLotGroupPhotos(userId, collectionId, group, "missing");
     assert.deepEqual(second, { queued: [fresh], skipped: [] }, "only the lot that has none");
     assert.deepEqual(
-      await makeLotGroupPhotos(userId, group, "missing"),
+      await makeLotGroupPhotos(userId, collectionId, group, "missing"),
       { queued: [], skipped: [] },
       "a lot whose photos are being made is not queued twice"
     );
@@ -153,7 +153,7 @@ describe("Make photos over a group's lots (#2323)", () => {
   it("names a lot whose photos cannot be made, and the rest go ahead", async () => {
     const [scanless, scanned] = [await lot("active", false), await lot("active")];
     const { group } = await proposal([scanless, scanned]);
-    const result = await makeLotGroupPhotos(userId, group, "missing");
+    const result = await makeLotGroupPhotos(userId, collectionId, group, "missing");
     assert.deepEqual(result.queued, [scanned]);
     assert.equal(result.skipped.length, 1);
     assert.equal(result.skipped[0].offerId, scanless);
@@ -165,12 +165,12 @@ describe("Make photos over a group's lots (#2323)", () => {
     const [first, second, withdrawn] = [await lot("ready"), await lot("active"), await lot("active")];
     const { group } = await proposal([first, second, withdrawn]);
     await prisma.offer.update({ where: { id: withdrawn }, data: { state: "withdrawn" } });
-    assert.deepEqual((await makeLotGroupPhotos(userId, group, "missing")).queued, [first, second]);
+    assert.deepEqual((await makeLotGroupPhotos(userId, collectionId, group, "missing")).queued, [first, second]);
     await render(first);
     await render(second);
 
-    assert.deepEqual((await makeLotGroupPhotos(userId, group, "missing")).queued, [], "every open lot has photos");
-    assert.deepEqual((await makeLotGroupPhotos(userId, group, "all")).queued, [first, second]);
+    assert.deepEqual((await makeLotGroupPhotos(userId, collectionId, group, "missing")).queued, [], "every open lot has photos");
+    assert.deepEqual((await makeLotGroupPhotos(userId, collectionId, group, "all")).queued, [first, second]);
     assert.equal(await status(first), "queued");
     await render(first);
     await render(second);
@@ -178,9 +178,9 @@ describe("Make photos over a group's lots (#2323)", () => {
 
   it("is refused once the proposal is sent, and for a stranger's proposal", async () => {
     const { group, proposalId } = await proposal([await lot("ready")]);
-    await assert.rejects(makeLotGroupPhotos("someone-else", group, "missing"), /Proposal not found/);
+    await assert.rejects(makeLotGroupPhotos("someone-else", collectionId, group, "missing"), /Proposal not found/);
     await moveProposal(userId, proposalId, "send");
-    await assert.rejects(makeLotGroupPhotos(userId, group, "missing"), /has been sent/);
-    await assert.rejects(makeLotGroupPhotos(userId, group, "all"), /has been sent/);
+    await assert.rejects(makeLotGroupPhotos(userId, collectionId, group, "missing"), /has been sent/);
+    await assert.rejects(makeLotGroupPhotos(userId, collectionId, group, "all"), /has been sent/);
   });
 });

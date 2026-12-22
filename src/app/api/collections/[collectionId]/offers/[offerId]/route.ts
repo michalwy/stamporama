@@ -13,8 +13,8 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { offerId } = await params;
-  const detail = await getOfferDetail(session.user.id, offerId);
+  const { collectionId, offerId } = await params;
+  const detail = await getOfferDetail(session.user.id, collectionId, offerId);
   if (!detail) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

@@ -157,7 +157,7 @@ describe("withdraw_offer (#2511)", () => {
       },
       { seedItemIds: [await copy()] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 

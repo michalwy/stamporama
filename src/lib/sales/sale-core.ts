@@ -1115,7 +1115,7 @@ export async function addSaleLines(
   assertSaleTakesLines(ref, drafts, opts);
   const offerIds = await checkSaleLineDrafts(ref, drafts);
   await refusingDoubleSale(() =>
-    prisma.$transaction((tx) => writeSaleLines(tx, saleId, drafts, offerIds))
+    prisma.$transaction((tx) => writeSaleLines(tx, ref.collectionId, saleId, drafts, offerIds))
   );
 }
 
@@ -1276,6 +1276,7 @@ async function refusingDoubleSale<T>(run: () => Promise<T>): Promise<T> {
  *  offers. */
 async function writeSaleLines(
   tx: DbTransaction,
+  collectionId: string,
   saleId: string,
   drafts: readonly SaleLineDraft[],
   offerIds: readonly string[]
@@ -1332,7 +1333,7 @@ async function writeSaleLines(
   // **After** the flip above, deliberately: an offer that just sold out is `sold`, which the
   // rule excludes, so the sale that closes a listing does not ask anyone to go and fix it. Only
   // the one that leaves something behind does.
-  await markListingContentChanged([...offerIds], tx);
+  await markListingContentChanged(collectionId, [...offerIds], tx);
 }
 
 /** Where the agent API records sold sets (#1949): onto a sale already there, or onto a new one. */
@@ -1364,7 +1365,7 @@ export async function recordSaleLinesThroughApi(
     const offerIds = await checkSaleLineDrafts(ref, drafts);
     await refusingDoubleSale(() =>
       prisma.$transaction(async (tx) => {
-        await writeSaleLines(tx, target.saleId, drafts, offerIds);
+        await writeSaleLines(tx, collectionId, target.saleId, drafts, offerIds);
         await markSaleWrittenByApi(tx, target.saleId, { kind: "changed", actions });
       })
     );
@@ -1414,7 +1415,7 @@ async function insertSaleWithLines(
   return refusingDoubleSale(() =>
     prisma.$transaction(async (tx) => {
       const id = await insertSaleHeader(tx, collectionId, prepared);
-      await writeSaleLines(tx, id, drafts, offerIds);
+      await writeSaleLines(tx, collectionId, id, drafts, offerIds);
       if (alsoInTransaction) await alsoInTransaction(tx, id);
       return id;
     })
@@ -1445,7 +1446,7 @@ export async function recordProposalSaleLines(
     const offerIds = await checkSaleLineDrafts(ref, drafts, { proposalLots: true });
     await refusingDoubleSale(() =>
       prisma.$transaction(async (tx) => {
-        await writeSaleLines(tx, target.saleId, drafts, offerIds);
+        await writeSaleLines(tx, collectionId, target.saleId, drafts, offerIds);
         await alsoInTransaction(tx, target.saleId);
       })
     );
@@ -2056,7 +2057,7 @@ export async function removeSaleLine(ownerId: string, lineId: string): Promise<n
     where: { id: lineId },
     select: {
       offerId: true,
-      sale: { select: { collection: { select: { ownerId: true } } } },
+      sale: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
     },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
@@ -2065,9 +2066,9 @@ export async function removeSaleLine(ownerId: string, lineId: string): Promise<n
 
   await prisma.$transaction(async (tx) => {
     await tx.saleLine.delete({ where: { id: lineId } });
-    if (line.offerId) await releaseOfferAfterRemoval(tx, line.offerId);
+    if (line.offerId) await releaseOfferAfterRemoval(tx, line.sale.collectionId, line.offerId);
   });
-  return line.offerId ? regenerateCleanedUpOfferPhotos(ownerId, [line.offerId]) : 0;
+  return line.offerId ? regenerateCleanedUpOfferPhotos(ownerId, line.sale.collectionId, [line.offerId]) : 0;
 }
 
 /**
@@ -2085,11 +2086,11 @@ export async function removeSaleLines(
   lineIds: readonly string[]
 ): Promise<{ removed: number; photoRuns: number }> {
   const ids = [...new Set(lineIds)];
-  const offerIds = await prisma.$transaction(async (tx) => {
+  const { collectionId, offerIds } = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "sale" WHERE "id" = ${saleId} FOR UPDATE`;
     const sale = await tx.sale.findUnique({
       where: { id: saleId },
-      select: { collection: { select: { ownerId: true } } },
+      select: { collectionId: true, collection: { select: { ownerId: true } } },
     });
     if (!sale || sale.collection.ownerId !== ownerId) {
       throw new Error("Sale not found or access denied.");
@@ -2105,16 +2106,16 @@ export async function removeSaleLines(
     await tx.saleLine.deleteMany({ where: { id: { in: ids } } });
     // Once per offer, after every set is gone: two sets of one offer settle it the same way.
     const offerIds = new Set(lines.flatMap((l) => (l.offerId ? [l.offerId] : [])));
-    for (const offerId of offerIds) await releaseOfferAfterRemoval(tx, offerId);
-    return [...offerIds];
+    for (const offerId of offerIds) await releaseOfferAfterRemoval(tx, sale.collectionId, offerId);
+    return { collectionId: sale.collectionId, offerIds: [...offerIds] };
   });
-  return { removed: ids.length, photoRuns: await regenerateCleanedUpOfferPhotos(ownerId, offerIds) };
+  return { removed: ids.length, photoRuns: await regenerateCleanedUpOfferPhotos(ownerId, collectionId, offerIds) };
 }
 
 /** What removing a sold set does to its offer (ADR-0013): back to active if it had been flipped to
  * `sold` and is no longer fully sold, and a live listing marked changed. The images the sweep may
  * have cleaned up are queued again by the caller once this commits (#2317). */
-async function releaseOfferAfterRemoval(tx: DbTransaction, offerId: string): Promise<void> {
+async function releaseOfferAfterRemoval(tx: DbTransaction, collectionId: string, offerId: string): Promise<void> {
   const offer = await tx.offer.findUnique({
     where: { id: offerId },
     select: { state: true },
@@ -2124,7 +2125,7 @@ async function releaseOfferAfterRemoval(tx: DbTransaction, offerId: string): Pro
   }
   // The set is back in what this offer sells, which is the same composition change in reverse
   // (#700/#542): a live listing now understates what is there.
-  await markListingContentChanged(offerId, tx);
+  await markListingContentChanged(collectionId, offerId, tx);
 }
 
 /** A carrier service as the sale's detail reads what its parcel is sent as (#1923). */
@@ -3069,6 +3070,7 @@ export async function deleteSale(ownerId: string, saleId: string): Promise<numbe
   const sale = await prisma.sale.findUnique({
     where: { id: saleId },
     select: {
+      collectionId: true,
       collection: { select: { ownerId: true } },
       lines: { select: { offerId: true } },
       supplyLines: { select: { supplyId: true } },
@@ -3093,11 +3095,11 @@ export async function deleteSale(ownerId: string, saleId: string): Promise<numbe
       // As in `removeSaleLine`: every set the sale held is sellable again, so a listing still up is
       // out of step with it (#700/#542). After the reopen above, so an offer this call just took
       // back out of `sold` is stamped as well.
-      await markListingContentChanged(offerIds, tx);
+      await markListingContentChanged(sale.collectionId, offerIds, tx);
     }
   });
   await deleteConversationAttachmentBytes(attachments);
-  return regenerateCleanedUpOfferPhotos(ownerId, offerIds);
+  return regenerateCleanedUpOfferPhotos(ownerId, sale.collectionId, offerIds);
 }
 
 // ── Cancel (#2500) ──────────────────────────────────────────────────────────
@@ -3265,13 +3267,13 @@ async function cancelSaleIn(
     // Every set the sale held is sellable again, so a listing still up is out of step with it
     // (#700/#542) — the offers back to active and those the sale had not closed. A withdrawn offer is
     // not listed, so the mark passes it by.
-    await markListingContentChanged(offerIds, tx);
+    await markListingContentChanged(head.collectionId, offerIds, tx);
     if (alsoInTransaction) {
       await alsoInTransaction(tx, { active: activeOfferIds.length, withdrawn: withdrawnOfferIds.length });
     }
     return { activeOfferIds, withdrawnOfferIds };
   });
-  const photoRuns = await regenerateCleanedUpOfferPhotos(ownerId, result.activeOfferIds);
+  const photoRuns = await regenerateCleanedUpOfferPhotos(ownerId, head.collectionId, result.activeOfferIds);
   return { ...result, photoRuns };
 }
 

@@ -78,14 +78,14 @@ describe("offer set + copy ordering (#306)", () => {
   }
 
   async function detail(offerId: string) {
-    const d = await getOfferDetail(userId, offerId);
+    const d = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(d);
     return d;
   }
 
   it("orders a fresh set's copies by catalog sort key, not creation order", async () => {
     const offerId = await newOffer();
-    await addOfferSet(userId, offerId, [high, mid, low]);
+    await addOfferSet(userId, collectionId, offerId, [high, mid, low]);
     const d = await detail(offerId);
     assert.deepEqual(d.sets[0].itemIds, [low, mid, high]);
     assert.equal(d.sets[0].manualCopyOrder, false);
@@ -93,8 +93,8 @@ describe("offer set + copy ordering (#306)", () => {
 
   it("gives sets dense, explicit positions in the order they were added", async () => {
     const offerId = await newOffer();
-    await addOfferSet(userId, offerId, [low]);
-    await addOfferSetsPerCopy(userId, offerId, [mid, high]);
+    await addOfferSet(userId, collectionId, offerId, [low]);
+    await addOfferSetsPerCopy(userId, collectionId, offerId, [mid, high]);
     const rows = await prisma.offerSet.findMany({
       where: { offerId },
       select: { sortOrder: true },
@@ -110,7 +110,7 @@ describe("offer set + copy ordering (#306)", () => {
     // Asked for **against** the catalog order and against creation order, so no incidental ordering
     // can pass for the caller's.
     const offerId = await newOffer();
-    await addOfferSetsPerCopy(userId, offerId, [high, low, mid]);
+    await addOfferSetsPerCopy(userId, collectionId, offerId, [high, low, mid]);
     assert.deepEqual(
       (await detail(offerId)).sets.map((s) => s.itemIds[0]),
       [high, low, mid]
@@ -119,23 +119,23 @@ describe("offer set + copy ordering (#306)", () => {
 
   it("reorders sets by hand and keeps the order", async () => {
     const offerId = await newOffer();
-    await addOfferSetsPerCopy(userId, offerId, [low, mid, high]);
+    await addOfferSetsPerCopy(userId, collectionId, offerId, [low, mid, high]);
     const before = (await detail(offerId)).sets.map((s) => s.id);
-    await reorderOfferSets(userId, offerId, [before[2], before[0], before[1]]);
+    await reorderOfferSets(userId, collectionId, offerId, [before[2], before[0], before[1]]);
     const after = (await detail(offerId)).sets.map((s) => s.id);
     assert.deepEqual(after, [before[2], before[0], before[1]]);
   });
 
   it("rejects a set reorder that is not a full permutation", async () => {
     const offerId = await newOffer();
-    await addOfferSetsPerCopy(userId, offerId, [low, mid]);
+    await addOfferSetsPerCopy(userId, collectionId, offerId, [low, mid]);
     const ids = (await detail(offerId)).sets.map((s) => s.id);
     await assert.rejects(
-      () => reorderOfferSets(userId, offerId, [ids[0]]),
+      () => reorderOfferSets(userId, collectionId, offerId, [ids[0]]),
       (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "bad-order"
     );
     await assert.rejects(
-      () => reorderOfferSets(userId, offerId, [ids[0], ids[0]]),
+      () => reorderOfferSets(userId, collectionId, offerId, [ids[0], ids[0]]),
       (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "bad-order"
     );
     // Nothing was half-written.
@@ -144,23 +144,23 @@ describe("offer set + copy ordering (#306)", () => {
 
   it("hand-corrects copy order, then appends a later copy at the end", async () => {
     const offerId = await newOffer();
-    const setId = await addOfferSet(userId, offerId, [low, high]);
-    await reorderOfferSetItems(userId, setId, [high, low]);
+    const setId = await addOfferSet(userId, collectionId, offerId, [low, high]);
+    await reorderOfferSetItems(userId, collectionId, setId, [high, low]);
 
     let d = await detail(offerId);
     assert.deepEqual(d.sets[0].itemIds, [high, low]);
     assert.equal(d.sets[0].manualCopyOrder, true);
 
     // `mid` sorts between the two by catalog key, but the set is hand-ordered: it appends.
-    await addItemsToOfferSet(userId, setId, [mid]);
+    await addItemsToOfferSet(userId, collectionId, setId, [mid]);
     d = await detail(offerId);
     assert.deepEqual(d.sets[0].itemIds, [high, low, mid]);
   });
 
   it("slots a copy added to a derived set into its catalog position", async () => {
     const offerId = await newOffer();
-    const setId = await addOfferSet(userId, offerId, [low, high]);
-    await addItemsToOfferSet(userId, setId, [mid]);
+    const setId = await addOfferSet(userId, collectionId, offerId, [low, high]);
+    await addItemsToOfferSet(userId, collectionId, setId, [mid]);
     const d = await detail(offerId);
     assert.deepEqual(d.sets[0].itemIds, [low, mid, high]);
     assert.equal(d.sets[0].manualCopyOrder, false);
@@ -168,11 +168,11 @@ describe("offer set + copy ordering (#306)", () => {
 
   it("resets a hand-corrected set back to derived catalog order", async () => {
     const offerId = await newOffer();
-    const setId = await addOfferSet(userId, offerId, [low, mid, high]);
-    await reorderOfferSetItems(userId, setId, [high, low, mid]);
+    const setId = await addOfferSet(userId, collectionId, offerId, [low, mid, high]);
+    await reorderOfferSetItems(userId, collectionId, setId, [high, low, mid]);
     assert.equal((await detail(offerId)).sets[0].manualCopyOrder, true);
 
-    await resetOfferSetItemOrder(userId, setId);
+    await resetOfferSetItemOrder(userId, collectionId, setId);
     const d = await detail(offerId);
     assert.deepEqual(d.sets[0].itemIds, [low, mid, high]);
     assert.equal(d.sets[0].manualCopyOrder, false);
@@ -182,9 +182,9 @@ describe("offer set + copy ordering (#306)", () => {
 
   it("rejects a copy reorder that is not a full permutation", async () => {
     const offerId = await newOffer();
-    const setId = await addOfferSet(userId, offerId, [low, mid]);
+    const setId = await addOfferSet(userId, collectionId, offerId, [low, mid]);
     await assert.rejects(
-      () => reorderOfferSetItems(userId, setId, [low]),
+      () => reorderOfferSetItems(userId, collectionId, setId, [low]),
       (e: unknown) => e instanceof OfferActionBlockedError && e.reason === "bad-order"
     );
     assert.equal((await detail(offerId)).sets[0].manualCopyOrder, false);
@@ -192,12 +192,12 @@ describe("offer set + copy ordering (#306)", () => {
 
   it("carries both orders into a duplicated offer", async () => {
     const offerId = await newOffer();
-    const first = await addOfferSet(userId, offerId, [low]);
-    const second = await addOfferSet(userId, offerId, [mid, high]);
-    await reorderOfferSets(userId, offerId, [second, first]);
-    await reorderOfferSetItems(userId, second, [high, mid]);
+    const first = await addOfferSet(userId, collectionId, offerId, [low]);
+    const second = await addOfferSet(userId, collectionId, offerId, [mid, high]);
+    await reorderOfferSets(userId, collectionId, offerId, [second, first]);
+    await reorderOfferSetItems(userId, collectionId, second, [high, mid]);
 
-    const clone = await duplicateOffer(userId, offerId, {
+    const clone = await duplicateOffer(userId, collectionId, offerId, {
       platformId,
       url: null,
       price: "9.00",

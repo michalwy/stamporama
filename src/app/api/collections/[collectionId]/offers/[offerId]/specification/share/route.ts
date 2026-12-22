@@ -18,7 +18,7 @@ export async function GET(
   const { collectionId, offerId } = await params;
   try {
     return NextResponse.json(
-      await readOfferSpecificationShareState(session.user.id, offerId, collectionId)
+      await readOfferSpecificationShareState(session.user.id, collectionId, offerId)
     );
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

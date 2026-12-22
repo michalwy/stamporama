@@ -234,10 +234,14 @@ export async function updateSaleNoteAction(saleId: string, raw: string): Promise
 
 /** Put the sale's order summary in another language (#2604) — saved on the sale's buyer, so their next
  *  material opens in it too. */
-export async function setOrderSummaryLanguageAction(saleId: string, language: string): Promise<SaleActionState> {
+export async function setOrderSummaryLanguageAction(
+  collectionId: string,
+  saleId: string,
+  language: string
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await setOrderSummaryLanguage(session.user.id, saleId, language);
+    await setOrderSummaryLanguage(session.user.id, collectionId, saleId, language);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to change the language. Please try again.");

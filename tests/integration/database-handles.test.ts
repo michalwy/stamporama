@@ -2,7 +2,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { MailProvider } from "../../src/lib/mail/provider";
 import { createMigratedDatabase, type MigratedDatabase } from "./isolation/restricted-role";
-import { addPeople, fillWorld, worldOf } from "./isolation/world";
+import { addPeople, fillWorld, secretOf, sha256, worldOf } from "./isolation/world";
 
 // **The handles, and the code that has been moved to them, on a connection the policies bind** (#3462,
 // ADR-0095 decision 5). The rest of the suite runs as the owner of the tables, whom no policy binds,
@@ -185,6 +185,10 @@ describe("the handles", () => {
     const ids = async (rows: Promise<{ id: string }[]>) => (await rows).map(({ id }) => id).sort();
     assert.deepEqual(await ids(work.collection.findMany({ select: { id: true } })), both);
     assert.equal(await work.mailMessage.count(), await value("select count(*)::int from mail_message"));
+    // A run of the photo queue says which collection to make the photos for (#3468).
+    const runs = await work.offerPhotoGeneration.findMany({ select: { collectionId: true } });
+    assert.equal(runs.length, await value("select count(*)::int from offer_photo_generation"));
+    assert.deepEqual([...new Set(runs.map((run) => run.collectionId))].sort(), both);
     assert.deepEqual(await ids(handles.instanceTaskDb("administration").collection.findMany({ select: { id: true } })), both);
     // @ts-expect-error -- the administrator's lists have no mail in them
     assert.equal(await handles.instanceTaskDb("administration").mailMessage.count(), 0);
@@ -194,9 +198,18 @@ describe("the handles", () => {
     assert.equal(await handles.instanceTaskDb("anything").collection.count(), 0);
   });
 
-  it("read nothing by a secret yet: no table has that way through", async () => {
-    // @ts-expect-error -- its type offers no table
-    assert.equal(await handles.credentialDb("a hash").collection.count(), 0);
+  it("read the one row that belongs to a secret, which says the collection, and write nothing", async () => {
+    const hash = sha256(secretOf(own, "specification"));
+    const link = handles.credentialDb(hash);
+    const read = { select: { collectionId: true, offerId: true } } as const;
+    assert.deepEqual(await link.offerSpecificationShareToken.findMany(read), [{ collectionId: mine, offerId: own.id("offer.preparing") }]);
+    const theirHash = sha256(secretOf(other, "specification"));
+    assert.equal(await link.offerSpecificationShareToken.findUnique({ where: { tokenHash: theirHash }, ...read }), null);
+    assert.equal(await handles.credentialDb("a hash").offerSpecificationShareToken.count(), 0);
+    // @ts-expect-error -- what the link is for is read acting for its collection
+    assert.equal(await link.offer.count(), 0);
+    // @ts-expect-error -- a way through only reads
+    assert.equal((await link.offerSpecificationShareToken.deleteMany()).count, 0);
   });
 
   it("refuse what would act for nobody, or not in one transaction", async () => {

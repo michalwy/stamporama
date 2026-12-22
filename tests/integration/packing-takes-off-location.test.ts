@@ -99,10 +99,10 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
     const sets: { setId: string; itemId: string }[] = [];
     for (const ref of refs) {
       const itemId = await filedCopy(ref, true);
-      sets.push({ setId: await addOfferSet(userId, offerId, [itemId]), itemId });
+      sets.push({ setId: await addOfferSet(userId, collectionId, offerId, [itemId]), itemId });
     }
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const saleId = await createSale(userId, collectionId, {
       platformId,
       buyerId: null,
