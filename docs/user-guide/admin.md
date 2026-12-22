@@ -53,6 +53,9 @@ administrator has used it, the instance follows `STAMPORAMA_ALLOW_REGISTRATION` 
 (closed by default); from the first use on, the switch decides. An instance with no account at all
 always lets the first one be created. See [Authentication](authentication.md).
 
+An instance whose people [sign in somewhere else](authentication.md#when-you-sign-in-somewhere-else) has no
+such switch: accounts are made there.
+
 ## Feedback reports
 
 Under the accounts is the list of reports sent with [Report a problem](feedback.md) — from inside

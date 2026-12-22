@@ -135,6 +135,8 @@ export const openPages: OpenList = {
   "phone/page": "sends the visitor on to the list of their collections",
   "sign-in/layout": SIGNS_IN,
   "sign-in/page": SIGNS_IN,
+  "sign-in/refused/page": SIGNS_IN,
   "sign-up/layout": SIGNS_IN,
   "sign-up/page": SIGNS_IN,
+  "signed-out/page": SIGNS_IN,
 };

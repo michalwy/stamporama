@@ -2,6 +2,11 @@
 
 Stamporama uses email and password authentication. No external accounts or third-party services are required.
 
+Whoever runs an instance can have it take its people from an outside sign-in instead, one that a larger
+setup already has. If pressing *Sign in* takes you to another site, yours is one of those: read
+[When you sign in somewhere else](#when-you-sign-in-somewhere-else), and skip what this page says about
+accounts and passwords.
+
 ## Creating an account
 
 **Registration is closed by default.** A new instance takes exactly one sign-up — its first account —
@@ -68,3 +73,38 @@ Click the **Sign out** button on the collections page, or in the sidebar of a co
 ## Accessing protected pages
 
 All collection pages (`/c/...`) and the collections picker (`/collections`) require a valid session. Navigating to these pages without being signed in redirects you to `/sign-in` automatically, and the page you asked for is the one you land on once you have signed in.
+
+## When you sign in somewhere else
+
+This is for an instance whose operator connected it to an **external OpenID Connect provider**: a sign-in
+that belongs to a larger setup, with one account for several applications. An instance that stands alone
+has no use for it. How it is set up is in the README, *Accounts from an external provider*.
+
+**Signing in.** Opening Stamporama takes you to the provider's own page, and back to the screen you asked
+for once you have signed in there. If you are signed in there already, you may not see that page at all.
+Everything about the account itself — the password, your name, your email address — is looked after there.
+**Account**, beside **Sign out**, takes you to it. A new name or address reaches Stamporama the next time
+you sign in.
+
+**Who is let in.** Being signed in there is not enough: you need a collection in this Stamporama. Otherwise
+you see one of these, with a link to your account and **Use another account**:
+
+- **No collection here** — your account has no collection in this instance. If you expected one, you are
+  probably signed in with another account.
+- **Address not verified** — verify your email address in your account, then sign in again.
+- **Sign-in did not complete** — something went wrong on the way, or the provider could not be reached. Try
+  again in a moment.
+
+**Staying signed in** works [as everywhere](#staying-signed-in): until you sign out, or for 400 days without
+a visit. While the provider is away, you notice nothing if you are signed in; signing in works again as soon
+as it is back.
+
+**Signing out** ends your session here and at the provider, and leaves you on a page that says so. If it says
+that you may still be signed in elsewhere, sign out in your account too when the computer is not yours alone.
+
+**If your address passed to somebody else**, your collection stays yours: it belongs to your account and not
+to the address. Until you sign in with the address you have now, Stamporama has none for you, and
+[mail](email.md) to you waits and says why.
+
+**What is not there yet** in such an instance: creating a collection, connecting an assistant, and the API.
+The browser extension works as usual.

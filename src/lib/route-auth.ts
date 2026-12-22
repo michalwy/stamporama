@@ -2,6 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import type { NextRequest } from "next/server";
 import { auth } from "./auth";
+import { externalProvider } from "./auth-source";
 import { prisma } from "./db";
 import { recordAssistantTokenUse, verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
@@ -136,6 +137,9 @@ export async function resolveAgentApiCaller(request: NextRequest): Promise<Agent
   const authHeader = request.headers.get("authorization") ?? "";
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
+  // With an external provider no token of the app's own is taken here (ADR-0096 decision 7), and
+  // until the provider's are (#3481) none is.
+  if (externalProvider()) return null;
 
   const verified = await verifyAssistantToken(match[1]);
   if (!verified) return null;
@@ -186,6 +190,8 @@ export async function resolveMcpCaller(request: NextRequest): Promise<McpCallerR
   const authHeader = request.headers.get("authorization") ?? "";
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) return { kind: "missing" };
+  // As on `/api/v1` above.
+  if (externalProvider()) return { kind: "refused" };
 
   const assistant = await verifyAssistantToken(match[1]);
   if (assistant) {

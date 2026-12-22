@@ -160,6 +160,7 @@ import {
   Undo2,
   Upload,
   FileUp,
+  UserRound,
   Users,
   Workflow,
   X,
@@ -222,6 +223,9 @@ const GLYPHS = {
   trades: Handshake,
   contacts: Users,
   settings: Settings,
+  /** The signed-in person's own account, at the external provider that keeps it (#3479). One person,
+   *  where `contacts` are several. */
+  account: UserRound,
   signOut: LogOut,
   collections: Boxes,
   /** The sidebar's sections as one icon each, on the folded rail (#2505). Each is told apart from

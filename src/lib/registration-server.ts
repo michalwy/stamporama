@@ -1,4 +1,5 @@
 import "server-only";
+import { externalProvider } from "./auth-source";
 import { prisma } from "./db";
 import { registrationAllowedByEnv, resolveRegistrationSwitch } from "./registration";
 
@@ -33,9 +34,11 @@ export async function getRegistrationSwitch(): Promise<RegistrationSwitch> {
 /**
  * Registration is open when the switch says so — the administrator's setting, or the environment's
  * default while none was made (#2719) — or while the instance has no account yet: the first one has
- * to be created somehow (#2713, `registration.ts`).
+ * to be created somehow (#2713, `registration.ts`). With an external provider it is never open, the
+ * first account included: accounts are made there (#3479, ADR-0096).
  */
 export async function isRegistrationOpen(): Promise<boolean> {
+  if (externalProvider()) return false;
   if ((await getRegistrationSwitch()).open) return true;
   return !(await instanceHasAccounts());
 }

@@ -1,7 +1,10 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { externalProvider } from "@/lib/auth-source";
 import { REGISTRATION_CLOSED_MESSAGE } from "@/lib/registration";
 import { isRegistrationOpen } from "@/lib/registration-server";
+import { SIGN_IN_PATH } from "@/lib/sign-in-return";
 import SignUpForm from "./sign-up-form";
 
 // Registration can be closed on an instance (#2713). Then this screen says so instead of offering a
@@ -11,6 +14,8 @@ import SignUpForm from "./sign-up-form";
 
 export default async function SignUpPage() {
   await connection();
+  // With an external provider an account is made there and not here (#3479, ADR-0096).
+  if (externalProvider()) redirect(SIGN_IN_PATH);
   if (await isRegistrationOpen()) return <SignUpForm />;
 
   return (

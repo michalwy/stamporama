@@ -26,6 +26,23 @@ export const RETURN_TO_PARAM = "next";
  */
 export const SIGN_IN_LANDING = "/";
 
+/** The sign-in screen. With an external provider (#3479) it passes the browser on to it. */
+export const SIGN_IN_PATH = "/sign-in";
+
+// The addresses an external provider's sign-in adds (#3479, ADR-0096 decisions 4 and 5). None of them
+// is a screen to come back to.
+
+/** Begins a sign-in at the provider. */
+export const SIGN_IN_START_PATH = "/sign-in/start";
+/** Says why somebody the provider signed in was not let in here. */
+export const SIGN_IN_REFUSED_PATH = "/sign-in/refused";
+/** *Use another account*: signs out at the provider first. */
+export const SIGN_IN_SWITCH_PATH = "/sign-in/switch";
+/** Where signing out ends. It sends the browser nowhere by itself. */
+export const SIGNED_OUT_PATH = "/signed-out";
+/** The query parameter that has it add: you may still be signed in at the provider. */
+export const PROVIDER_SESSION_KEPT = "provider-session-kept";
+
 /**
  * The request header `src/proxy.ts` writes the current screen onto.
  *
@@ -53,13 +70,15 @@ export function screenPath(pathname: string, search: string): string {
 /**
  * Whether a value names a screen inside this app that is worth returning to.
  *
- * Four refusals, and the first two are the whole of the security question:
+ * The refusals, of which the first two are the whole of the security question:
  *
  * - **Anything that is not a path of this app.** `https://elsewhere/`, `elsewhere.com`, and the
  *   protocol-relative `//elsewhere` — which a browser reads as another site despite its leading
  *   slash — are all refused. `\` is checked alongside `/` because browsers normalise it to one, and
  *   a value that arrived percent-encoded has already been decoded by the time it reaches here.
- * - **The sign-in and sign-up screens themselves**, which would send the collector back to a form
+ * - **Anything with a control character in it** (#3479). No address of a screen has one, and browsers
+ *   drop some of them before they read an address, so what was checked would not be what is opened.
+ * - **The screens about signing in, up and out**, which would send the collector back to something
  *   they have just finished with.
  * - **The app's start**, because it is where signing in lands anyway; saying so twice would put a
  *   return address on the sign-in URL that changes nothing. The collections list itself is a screen
@@ -69,15 +88,31 @@ export function isReturnableScreen(value: string | null | undefined): value is s
   if (!value) return false;
   if (!value.startsWith("/")) return false;
   if (value[1] === "/" || value[1] === "\\") return false;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false;
 
   const pathname = value.split(/[?#]/, 1)[0];
-  return pathname !== "/sign-in" && pathname !== "/sign-up" && pathname !== SIGN_IN_LANDING;
+  if (pathname === SIGN_IN_PATH || pathname.startsWith(`${SIGN_IN_PATH}/`)) return false;
+  return pathname !== "/sign-up" && pathname !== SIGNED_OUT_PATH && pathname !== SIGN_IN_LANDING;
 }
 
 /** The sign-in screen's address, carrying `screen` as the place to come back to when it is one. */
 export function signInPathFrom(screen: string | null | undefined): string {
-  if (!isReturnableScreen(screen)) return "/sign-in";
-  return `/sign-in?${RETURN_TO_PARAM}=${encodeURIComponent(screen)}`;
+  return withReturn(SIGN_IN_PATH, screen);
+}
+
+/** The address that begins a sign-in at an external provider (#3479), carrying `screen` likewise. */
+export function signInStartPath(screen: string | null | undefined): string {
+  return withReturn(SIGN_IN_START_PATH, screen);
+}
+
+/** The page a sign-in at an external provider ends on when it did not work (#3479), likewise. */
+export function signInRefusedPath(screen: string | null | undefined): string {
+  return withReturn(SIGN_IN_REFUSED_PATH, screen);
+}
+
+function withReturn(path: string, screen: string | null | undefined): string {
+  if (!isReturnableScreen(screen)) return path;
+  return `${path}?${RETURN_TO_PARAM}=${encodeURIComponent(screen)}`;
 }
 
 /** Where this sign-in should land, given the return address on its URL. */

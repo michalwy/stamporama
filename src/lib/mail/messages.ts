@@ -1,8 +1,9 @@
 import "server-only";
+import { NO_ADDRESS_MESSAGE, isPlaceholderAddress } from "../auth-placeholder-address";
 import { prisma, type DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb, personDb } from "../db-handles";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./config";
-import { mailErrorMessage, type MailProvider } from "./provider";
+import { MailSendError, mailErrorMessage, type MailProvider, type OutgoingMail } from "./provider";
 import { nextMailAttemptAt } from "./retry-rules";
 import { mailProviderFor } from "./select";
 
@@ -16,7 +17,15 @@ import { mailProviderFor } from "./select";
  *
  * Which message comes next is asked across collections, as background work; everything done with it is
  * done acting for its collection (#3462). So a message is passed about with its collection.
+ *
+ * An account can be without one while its people come from an external provider (#3479). Mail for it
+ * fails with the reason, like mail a provider refused, and is tried again on the same schedule: the
+ * address is back once its person signs in.
  */
+async function sendToOwner(provider: MailProvider, mail: OutgoingMail): Promise<{ id: string | null }> {
+  if (isPlaceholderAddress(mail.to)) throw new MailSendError(NO_ADDRESS_MESSAGE, null);
+  return provider.send(mail);
+}
 
 /** A message, and the collection to act for when anything is done with it. */
 export interface QueuedMail {
@@ -119,7 +128,7 @@ export async function attemptMail(
 
   let providerMessageId: string | null;
   try {
-    ({ id: providerMessageId } = await provider.send({
+    ({ id: providerMessageId } = await sendToOwner(provider, {
       to,
       subject: row.subject,
       text: row.text,
@@ -191,7 +200,7 @@ export async function sendTestMail(
 
   const owner = await prisma.user.findUniqueOrThrow({ where: { id: ownerId }, select: { email: true } });
   try {
-    await provider.send({
+    await sendToOwner(provider, {
       to: owner.email,
       subject: "Stamporama test message",
       text:
@@ -219,8 +228,8 @@ export interface UndeliveredMail {
 
 export interface MailSettings {
   config: MailConfigSummary;
-  /** Where mail goes: the owner's account address. */
-  recipient: string;
+  /** Where mail goes: the owner's account address. `null` while the account has none (#3479). */
+  recipient: string | null;
   /** Most recent first. Retrying ones, and failed ones from the last {@link UNDELIVERED_DAYS} days. */
   undelivered: UndeliveredMail[];
   /** Failed messages the notification centre is still reporting; opening the page clears them. */
@@ -256,7 +265,7 @@ export async function getMailSettings(
 
   return {
     config: summarizeMailConfig(readMailConfig()),
-    recipient: owner.email,
+    recipient: isPlaceholderAddress(owner.email) ? null : owner.email,
     undelivered: rows.map((row) => ({
       id: row.id,
       subject: row.subject,

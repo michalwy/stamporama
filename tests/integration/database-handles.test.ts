@@ -214,6 +214,31 @@ describe("the code that says whom it acts for", () => {
     assert.equal(await value(`select "nextStampNo" from collection where id = $1`, [made.id]), 3);
   });
 
+  // A collection of their own is what lets a person of an external provider in (#3479, ADR-0096): not
+  // seeing it would refuse everybody.
+  it("knows at sign-in that a person has a collection here", async () => {
+    const { checkAdmission } = await import("../../src/lib/auth-admission");
+    const { EXTERNAL_PROVIDER_ID, externalAccountKey } = await import("../../src/lib/auth-source");
+    const arrival = { issuer: "https://accounts.example.test", subject: "42", email: "42@example.com", emailVerified: true };
+    const now = { createdAt: new Date(), updatedAt: new Date() };
+    const newcomer = await db.prisma.user.create({
+      data: { id: "without-one", name: "Without one", email: arrival.email, emailVerified: true, ...now },
+    });
+    const account = await db.prisma.account.create({
+      data: {
+        id: "arrival",
+        providerId: EXTERNAL_PROVIDER_ID,
+        accountId: externalAccountKey(arrival.issuer, arrival.subject),
+        userId: own.userId,
+        ...now,
+      },
+    });
+    assert.equal((await checkAdmission(arrival)).admission.admitted, true);
+    await db.prisma.account.update({ where: { id: account.id }, data: { userId: newcomer.id } });
+    assert.deepEqual((await checkAdmission(arrival)).admission, { admitted: false, reason: "no-collection" });
+    await db.prisma.user.delete({ where: { id: newcomer.id } });
+  });
+
   it("keeps a collection's pins, presets and chosen areas", async () => {
     const pins = await import("../../src/lib/sidebar-pins");
     const presets = await import("../../src/lib/list-presets");

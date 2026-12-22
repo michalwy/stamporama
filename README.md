@@ -211,6 +211,44 @@ one container. No work is lost either way: what waits is in the database.
 Only one process does the background work at a time, however many could: another takes over within two
 seconds when it is stopped, within half a minute when it is killed.
 
+### Accounts from an external provider
+
+An installation keeps its own accounts: people sign in with an address and a password it stores. **For an
+installation that stands alone that is the right way**, and nothing needs to be set.
+
+The other way is for an installation that belongs to a larger setup with a sign-in of its own, where a
+person has one account for several applications. It then takes its people from one OpenID Connect
+provider, and has no passwords, no registration and no way to change a name or an address. **A provider
+alone is not enough for it**: signing in there lets nobody in here who does not own a collection yet, and
+this version creates no collection and answers no assistant and no API call in that mode. Those two parts
+follow ([ADR-0096](docs/decisions/0096-accounts-from-an-external-identity-provider.md)).
+
+What the provider needs:
+
+- the authorization code flow with PKCE and a client secret, the scopes `openid email profile`, and ID
+  tokens signed with a key it publishes, with `email` and `email_verified`;
+- two addresses registered for this app: `<your address>/api/auth/callback/oidc` for signing in and
+  `<your address>/signed-out` for signing out.
+
+What goes into `.env`, beside a correct `BETTER_AUTH_URL`:
+
+| Setting | Meaning |
+|---|---|
+| `STAMPORAMA_IDENTITY_SOURCE` | `external`; `local`, or nothing, is an installation with accounts of its own |
+| `STAMPORAMA_OIDC_ISSUER` | the provider's issuer address, exactly as its tokens state it; `https` |
+| `STAMPORAMA_OIDC_CLIENT_ID`, `STAMPORAMA_OIDC_CLIENT_SECRET` | this app's credentials there; the second is a secret |
+| `STAMPORAMA_OIDC_ACCOUNT_URL` | where a person looks after their account; *Account* leads there |
+| `STAMPORAMA_OIDC_NEW_COLLECTION_URL` | optional: where *New collection* leads |
+| `STAMPORAMA_OIDC_API_AUDIENCE` | optional: one more audience accepted on access tokens |
+
+With a wrong setting the app does not start, and the log names the setting. It never falls back to
+passwords. A provider that is away is no such mistake: people who are signed in notice nothing, and
+others can sign in as soon as it is back.
+
+**Do not switch over an installation that has accounts.** They cannot be reached while the provider is
+the source, and nothing carries them over. Nothing is lost either: they are back when the setting is
+taken out again.
+
 ### If you keep a compose file of your own
 
 `docker-compose.prod.yml` is updated for you. A compose file you wrote yourself keeps working as it
