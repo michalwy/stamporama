@@ -70,6 +70,16 @@ that would be the same news twice. Rows added to a list you are looking at flash
 Things that went **wrong** are not reported this way. A form that could not be saved says so inside
 the form, next to the field that caused it, and stays there until you deal with it.
 
+## When Stamporama is updated
+
+A page you left open while Stamporama was updated still belongs to the old version. Moving to another
+screen loads the new version by itself. If you press a button first, a message at the top says:
+
+> Stamporama was updated. Reload the page to go on.
+
+Nothing was saved by that press, and nothing reloads until you press **Reload**: what you typed stays
+on the screen, so copy anything long before you do. The message is the same on the phone's screens.
+
 ## Scrolling in dialogs
 
 **While a dialog is open, the page behind it stays where it is.** Scroll a list or a form in a

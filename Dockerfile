@@ -72,6 +72,9 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
 # `node`'s, because `next start` writes its cache (optimised images) under `.next/cache`.
 COPY --from=builder --chown=node:node /app/.next ./.next
+# `next start` reads it: without it the server does not know the build's identifier (#3458). What it
+# imports is under `src/`.
+COPY --from=builder /app/next.config.mjs ./next.config.mjs
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma

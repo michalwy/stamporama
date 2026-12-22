@@ -1,7 +1,14 @@
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { PHASE_PRODUCTION_SERVER } from "next/constants.js";
+import { deploymentIdOfBuild, deploymentIdToBuild } from "./src/lib/deployment-id.mjs";
 import { securityHeaders } from "./src/lib/security-headers.mjs";
 
-/** @type {import('next').NextConfig} */
-const nextConfig = {
+const distDir = process.env.NEXT_DIST_DIR ?? ".next";
+
+// `next start` reads this file too, so the image carries it (the runner stage of the Dockerfile).
+/** @type {(phase: string) => import('next').NextConfig} */
+const nextConfig = (phase) => ({
   reactStrictMode: true,
   // Keep the GCS SDK (and its native/node-builtin-using deps like `paginator`) out of the
   // bundle — it's a server-only package that must be `require`d at runtime, not compiled into
@@ -16,13 +23,29 @@ const nextConfig = {
   // the Dockerfile's builder stage type-checks nothing else. Turning it off saved nothing
   // measurable either: `Static checks` finishes 50–190 s under `Integration tests`, which sets a
   // required run's wall clock. Reopen it only when that ceiling has moved below this job.
-  distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  distDir,
+  // A page left open across an update loads the new version at its next navigation (#3458).
+  deploymentId:
+    phase === PHASE_PRODUCTION_SERVER ? deploymentIdOfBuild(distDir) : deploymentIdToBuild(process.env),
+  // The browser's calls to server actions go through `src/app/call-server.ts`, which tells an action
+  // the server no longer knows from any other failure (#3458). Next.js has no hook for it; this is how
+  // Next.js itself swaps the module, by its resolved path, so the places that import it relatively are
+  // covered. `tests/unit/stale-page.test.ts` fails if a Next.js update moves it.
+  webpack(config, { isServer }) {
+    if (!isServer) {
+      const callServer = createRequire(import.meta.url).resolve("next/dist/client/app-call-server.js");
+      config.resolve.alias[`${callServer}$`] = fileURLToPath(
+        new URL("./src/app/call-server.ts", import.meta.url),
+      );
+    }
+    return config;
+  },
   // Every response carries the defence-in-depth headers (#2745); `securityHeaders` in
   // `src/lib/security-headers.mjs` is the list and the reasoning. No route of this app is meant to
   // be drawn inside another site's frame — the OAuth consent screen (#2715, ADR-0084) least of all.
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
-};
+});
 
 export default nextConfig;
