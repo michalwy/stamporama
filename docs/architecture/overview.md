@@ -155,7 +155,7 @@ addresses, not actions, and those go on answering.
 
 ### Releases and deployment
 
-A release is finished when the tag's run is green and the GitHub Release is published; deployment
+A release is finished when its run is green and the GitHub Release is published; deployment
 happens outside this repository (#3016).
 
 ### Reaching the server from a phone (ADR-0072)
@@ -929,7 +929,7 @@ list, no message, the day claimed all the same.
 
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) and [`.github/workflows/closing-refs.yml`](../../.github/workflows/closing-refs.yml) are the record of what CI runs — which jobs exist, what each one is gated on, and why — and everything below is a summary of them. Where the two disagree, the workflows are right.
 
-**Not every job runs on every event.** `Detect changes` runs first and on everything, and decides whether the change touches anything the application is built from; the four application suites are gated on its output, so a change staying inside its safe list leaves all four skipped. That safe list is the `case` glob in `scripts/detect-changes.sh`, the script the job runs, and is the record of its own membership — the comment above that `case` block says why it is not restated anywhere, and what a path added to it costs. `tests/unit/detect-changes.test.ts` runs the script over paths inside and outside the list and fails when a pattern is wrong (#983). Only an explicit *skip* from `Detect changes` skips the four suites: if the job itself fails, they run. `Closing reference check` is gated on nothing and lives in its own workflow, `closing-refs.yml`, which runs on every pull request and again whenever its title or body is edited — `ci.yml` does neither on an edit, because an edit there would cancel the suite in progress (#935). The publishing jobs run on `v*` tags only.
+**Not every job runs on every event.** `Detect changes` runs first and on everything, and decides whether the change touches anything the application is built from; the four application suites are gated on its output, so a change staying inside its safe list leaves all four skipped. That safe list is the `case` glob in `scripts/detect-changes.sh`, the script the job runs, and is the record of its own membership — the comment above that `case` block says why it is not restated anywhere, and what a path added to it costs. `tests/unit/detect-changes.test.ts` runs the script over paths inside and outside the list and fails when a pattern is wrong (#983). Only an explicit *skip* from `Detect changes` skips the four suites: if the job itself fails, they run. `Closing reference check` is gated on nothing and lives in its own workflow, `closing-refs.yml`, which runs on every pull request and again whenever its title or body is edited — `ci.yml` does neither on an edit, because an edit there would cancel the suite in progress (#935). The extension is submitted to its store on `v*` tags only; the image is built and published by [`release.yml`](../../.github/workflows/release.yml), which takes `main`'s own run as the check of the commit it releases, and runs these suites itself only when that run did not (#3568).
 
 The four application suites, each gated on `Detect changes`:
 

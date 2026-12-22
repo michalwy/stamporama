@@ -3,7 +3,7 @@
 A release thread has no issue, no branch and no commit, and **it changes nothing in the
 repository**. What it produces is a tag, a GitHub Release and a published image — and so a deploy.
 
-**A release is a deploy** (the owner, 2026-11-22). **A release is finished when the tag's run is
+**A release is a deploy** (the owner, 2026-11-22). **A release is finished when its run is
 green and the GitHub Release is published; deployment happens outside this repository** (#3016).
 **Once the GitHub Release is published, the release thread triggers the deployment once, as the
 project instructions say** (the owner, 2026-12-17, #3362).
@@ -35,11 +35,14 @@ and every one of them comes back clean.
    batch looks wrong for one — nothing shippable, or a red `main` — report that to the project
    conversation and stop rather than deciding either way.
 3. **Read `main`'s own CI run for the commit you are about to tag — its colour *and* its job
-   conclusions.** The run must have completed and be green. There is always one to read: since
+   conclusions.** The run must have completed and be green: **it is the release's own check, and the
+   suites are not run a second time** (#3568, the owner, 2026-12-22). Wait for one still going before you
+   dispatch; the release does not wait, it stops, because a job that only waits holds a runner. There is always one to read: since
    dc4577f, runs on `main` and on release tags are never cancelled by a later push. Before that fix,
    7 of the last 40 runs had been cancelled and *every one of them was on `main`* — including the
    very commit v0.129.0 was tagged from. **A tag placed on a commit whose run was cancelled is a
-   release nobody has checked**, and that hazard has not gone away.
+   release nobody has checked**, and that hazard has not gone away: the release workflow runs the
+   suites itself for such a commit (below).
 
    ```bash
    git rev-parse origin/main
@@ -80,10 +83,11 @@ and every one of them comes back clean.
    release time is often a documentation commit. **v0.136.0 was tagged from one**, on a green run in
    which nothing ran, and this step was discharged by it.
 
-   **A skipped run does not stop the release; it moves the check to the tag run in step 4.** What this step is,
-   once the suites are skipped, is the cheap early exit — it stops you tagging on top of a `main`
-   that is already red, which is cheaper than tagging and yanking — and the guarantee comes from the
-   tag's own run below.
+   **A skipped run does not stop the release; the release then runs the suites itself**, before anything
+   exists, in the job `Check the commit`. The same goes for a run that is missing or was cancelled. A red
+   one, or one still going, stops the release. [`scripts/ci/main-run.sh`](../../scripts/ci/main-run.sh)
+   decides it, from the job conclusions this step reads and never from the run's colour, and
+   `tests/unit/main-run.test.ts` holds it: a suite added to `ci.yml` as a job of its own is added there too.
 
    Throughout, you are reading a run's **job conclusions** and never classifying commits. The safe
    list is the `case` glob in [`scripts/detect-changes.sh`](../../scripts/detect-changes.sh), which
@@ -109,45 +113,58 @@ and every one of them comes back clean.
    never release a head you did not check. Empty notes fall back to the generated ones. The
    workflow, in order — each step stops the release when it fails:
 
-   1. checks the inputs, that `vX.Y.Z` does not exist, and that it is **strictly newer than the
-      latest release** — the no-downgrade guard: a release never goes backwards;
-   2. reads `main`'s push run for the commit, as step 3 did, and waits for it if it is still going;
-   3. creates the annotated tag `vX.Y.Z` on the commit;
-   4. **runs CI on the tag** — dispatched with `publish_image`, because a tag created with
-      `GITHUB_TOKEN` starts no `push` run — and waits for it. **A tag run is never gated on
-      `Detect changes`**: `scripts/detect-changes.sh` matches `refs/tags/*` before it looks at the
-      diff, so this one run exercises the exact tree being released, all four suites, and the image
-      and the extension are published on top of them. If the run is red, or the image was not
-      published, the workflow **deletes the tag and stops**: no Release;
-   5. publishes the GitHub Release with your notes, `make_latest=true`;
-   (There is no moving `latest` git tag since #3375, the owner, 2026-12-18: `install.sh`/`update.sh` and the README one-liners resolve the newest published Release. The container image tag `latest` is set by the tag's CI run.)
+   1. `Read main's run`: checks the inputs, that `vX.Y.Z` does not exist, and that it is **strictly
+      newer than the latest release** — the no-downgrade guard: a release never goes backwards; then
+      reads `main`'s push run for the commit, as step 3 did;
+   2. `Check the commit`, only when that run did not run every suite: calls `ci.yml`, so all four suites
+      run here, on the exact tree being released (`Detect changes` finds no diff in a release and runs
+      everything). Otherwise it is `skipped`;
+   3. `Build image (…)`, one per platform: builds the image, pushes it under no name, and starts it the
+      ways an installation does;
+   4. `Publish container image`: gives it its tags, `latest` included;
+   5. `Tag and publish the Release`: the annotated tag `vX.Y.Z` on the commit and at once the GitHub Release
+      with your notes, `make_latest=true`; then it starts a run on the tag that only submits the
+      extension ([*Publishing the extension*](#publishing-the-extension)).
+
+   **The tag comes after every check, because a `v*` tag can never be deleted**: the ruleset *Protect
+   release tags* refuses it, so a tag made before them costs its number when one fails. That is how
+   v1.56.0 was lost (#3525). Now a failed check leaves no tag and the number stays free.
+
+   (There is no moving `latest` git tag since #3375, the owner, 2026-12-18: `install.sh`/`update.sh` and the README one-liners resolve the newest published Release. The container image tag `latest` is set by `Publish container image`.)
 
    **The published Release is where the release ends** (#3016); what deploys it happens outside
    this repository. After the Release is published, trigger the deployment as the project
    instructions say (#3362), and report what it answered.
-5. **Read the runs, in the background, and report them.** The release run, then the tag run it
-   started (named in its log, and the one `ci.yml` run whose `head_branch` is the tag):
+5. **Read the run, in the background, and report it**, and which way it took: `Check the commit` is
+   `skipped` when `main`'s run was enough. Then the extension's run on the tag, the one `ci.yml` run whose
+   `head_branch` is the tag; every suite in it is `skipped`:
 
    ```bash
    gh api "$R/actions/workflows/release.yml/runs?per_page=3" \
      --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.created_at)"'
+   gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
    gh api "$R/actions/workflows/ci.yml/runs?branch=vX.Y.Z" \
      --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.event)"'
-   gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
    ```
 
-   A failed release run says which step stopped it in its job log; if it failed after the tag run
-   was green (publishing), report it rather than dispatching again — the tag
-   exists now, so a second dispatch is refused at its first step. **`Publish extension (Chrome Web
-   Store)` is the one tag-run job whose conclusion does not say what it did**: read its notice — see
+   A failed release run says which step stopped it in its job log. **If `Read main's run` refused it,
+   nothing exists**: put right what it names and dispatch again. **If a later job failed, re-run its failed
+   jobs** once the cause is gone, within 30 days; each goes on from what the first attempt left, and no
+   new version is needed:
+
+   ```bash
+   gh api -X POST "$R/actions/runs/<release run>/rerun-failed-jobs"
+   ```
+
+   A re-run builds the same commit. When the cause is in the code, the fix is a new commit and a new
+   dispatch: with the same number if there is no tag yet. **A failed extension run does not touch the
+   release**; report it. Its job's conclusion does not say what it did: read its notice — see
    [*Publishing the extension*](#publishing-the-extension).
 
-**Why the tag run and not the last `main` run that did exercise the suites.** That run is green
-about a *different tree* — the one underneath the commits whose run skipped — so reading it as
-covering the release is the substitution step 3 already made, moved one commit further back. It also
-needs a walk back through `main`'s runs of no fixed length, and it can never say anything about the
-head itself. The tag run is green about the exact commit being released, and it is the run whose
-failure actually withholds the image.
+**Why never an earlier `main` run that did exercise the suites.** That run is green about a *different
+tree* — the one underneath the commits whose run skipped — so reading it as covering the release is the
+substitution this step exists to prevent, moved one commit further back. Only a run of the exact commit
+counts: `main`'s own, or the release's.
 
 **No commit, no branch, no pull request** — the whole procedure is one dispatch and reading its runs.
 
@@ -180,9 +197,9 @@ here so that a later reader does not reintroduce the bump as an oversight:
 
 - `getAppVersion()` in `src/lib/version.ts` reads only `process.env.STAMPORAMA_VERSION`, falling
   back to `"dev"`.
-- The Dockerfile takes that as a build arg (`ARG STAMPORAMA_VERSION=dev`), and CI passes
-  `${{ steps.meta.outputs.version }}` from `docker/metadata-action`'s `type=semver` — i.e. **derived
-  from the git tag**.
+- The Dockerfile takes that as a build arg (`ARG STAMPORAMA_VERSION=dev`), and the release workflow
+  passes `${{ steps.meta.outputs.version }}` from `docker/metadata-action`'s `type=semver` — i.e. **the
+  version the release was started with, which it then writes as the git tag**.
 - The extension's version comes from the tag too: `pnpm assistant:zip --version "${GITHUB_REF_NAME#v}"`,
   stamped into the manifest by `extension/pack.mjs`.
 - `docker-compose.prod.yml` and `scripts/install.sh` pull the image by tag (`${TAG:-latest}`).
@@ -197,7 +214,8 @@ answer is the releases list, which is what step 1 already says.
 
 ## Publishing the extension
 
-Every release tag also publishes the Assistant extension, **when the `CWS_PUBLISH_ENABLED`
+Every release also publishes the Assistant extension, in a run of its own on the tag, started once the
+Release is published, **when the `CWS_PUBLISH_ENABLED`
 repository variable is `true`** — CI packs a store ZIP stamped with the release version and submits
 it to the unlisted Chrome Web Store listing (#288, ADR-0017). The switch exists because the store
 rejects an upload while a previous version is still in review; when it is off, releases proceed and
