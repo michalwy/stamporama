@@ -16,6 +16,9 @@ import { rateLimitDigest, rateLimitVerdict, type RateLimitResult } from "./rate-
 /** The part of the client counting needs, so a test can count from a second one. */
 type CountingDb = Pick<Db, "$queryRaw" | "$executeRaw">;
 
+/** A window as the database's clock sees it. */
+type WindowState = { count: number; remainingMs: number };
+
 /** How many ended windows one sweep deletes at most, so no request ever pays for a long backlog. */
 const SWEEP_LIMIT = 1000;
 
@@ -43,9 +46,9 @@ export async function rateLimit(
   windowMs: number,
   db: CountingDb = prisma
 ): Promise<RateLimitResult> {
-  let hit: { count: number; remainingMs: number };
+  let hit: WindowState;
   try {
-    [hit] = await db.$queryRaw<[{ count: number; remainingMs: number }]>`
+    [hit] = await db.$queryRaw<[WindowState]>`
       INSERT INTO "rate_limit_window" AS w ("key", "count", "endsAt")
       VALUES (${storedRateLimitKey(key)}, 1, now() + ${windowMs}::double precision * interval '1 millisecond')
       ON CONFLICT ("key") DO UPDATE SET
@@ -60,6 +63,30 @@ export async function rateLimit(
   // holds little more than the clients of the last few minutes, and never on the busy path.
   if (hit.count === 1) await sweepEndedWindows(db);
   return rateLimitVerdict(hit.count, limit, hit.remainingMs);
+}
+
+/**
+ * Whether `key` has a hit left, **without counting one**. For a caller that learns only later whether
+ * this request is one to count: it asks here first, and calls {@link rateLimit} once it knows.
+ *
+ * Requests in flight at the same moment all read the count before any of them adds to it, so a burst
+ * can pass this by as many as run at once. `rateLimit` still counts every one of them.
+ */
+export async function rateLimitLeft(
+  key: string,
+  limit: number,
+  db: CountingDb = prisma
+): Promise<RateLimitResult> {
+  try {
+    const [running] = await db.$queryRaw<WindowState[]>`
+      SELECT "count", (EXTRACT(EPOCH FROM "endsAt" - now()) * 1000)::double precision AS "remainingMs"
+      FROM "rate_limit_window" WHERE "key" = ${storedRateLimitKey(key)} AND "endsAt" > now()`;
+    if (!running) return { ok: true, retryAfter: 0 };
+    return rateLimitVerdict(running.count + 1, limit, running.remainingMs);
+  } catch (error) {
+    console.error("[rate-limit] a count could not be read, and the request was let through", error);
+    return { ok: true, retryAfter: 0 };
+  }
 }
 
 /**

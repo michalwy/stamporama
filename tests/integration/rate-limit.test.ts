@@ -9,7 +9,7 @@ import { auth } from "../../src/lib/auth";
 import { withDigestedRateLimitKeys } from "../../src/lib/auth-rate-limit";
 import { prisma, type Db } from "../../src/lib/db";
 import { rateLimitDigest } from "../../src/lib/rate-limit";
-import { rateLimit, resetRateLimits, storedRateLimitKey } from "../../src/lib/rate-limit-store";
+import { rateLimit, rateLimitLeft, resetRateLimits, storedRateLimitKey } from "../../src/lib/rate-limit-store";
 
 // Rate limits counted in the database (#3449; ADR-0094 §9): the app's own fixed windows, and the
 // sign-in library's. What a count means is `tests/unit/rate-limit.test.ts`.
@@ -75,6 +75,20 @@ describe("rateLimit", () => {
     assert.equal((await storedRow("k"))?.count, 1);
   });
 
+  it("says whether a hit is left without counting one", async () => {
+    assert.deepEqual(await rateLimitLeft("k", 2), { ok: true, retryAfter: 0 }, "nothing counted yet");
+    assert.equal(await storedRow("k"), null);
+    await rateLimit("k", 2, MINUTE);
+    assert.equal((await rateLimitLeft("k", 2)).ok, true);
+    await rateLimit("k", 2, MINUTE);
+    const none = await rateLimitLeft("k", 2);
+    assert.equal(none.ok, false);
+    assert.ok(none.retryAfter > 0 && none.retryAfter <= 60, `retryAfter was ${none.retryAfter}`);
+    assert.equal((await storedRow("k"))?.count, 2);
+    await prisma.rateLimitWindow.update({ where: { key: storedRateLimitKey("k") }, data: { endsAt: new Date(0) } });
+    assert.equal((await rateLimitLeft("k", 2)).ok, true, "a window that has ended holds nobody up");
+  });
+
   it("deletes windows that have ended as another begins, and leaves the running ones", async () => {
     await rateLimit("ended", 3, 1);
     await rateLimit("running", 3, MINUTE);
@@ -104,7 +118,8 @@ describe("rateLimit", () => {
       $executeRaw: () => Promise.reject(new Error("no database")),
     } as unknown as Db;
     assert.deepEqual(await rateLimit("k", 0, MINUTE, broken), { ok: true, retryAfter: 0 });
-    assert.equal(logged.mock.callCount(), 1);
+    assert.deepEqual(await rateLimitLeft("k", 0, broken), { ok: true, retryAfter: 0 });
+    assert.equal(logged.mock.callCount(), 2);
     assert.match(String(logged.mock.calls[0].arguments[0]), /\[rate-limit\]/);
   });
 });
