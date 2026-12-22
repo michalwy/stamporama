@@ -1,45 +1,33 @@
+import "server-only";
+import { prisma } from "../db";
+
 // What a tile's AI read is doing right now (#3191): one short line per tile being read, such as
 // *searching “uhlan” in Poland, 1919–1921…*, which the tile dialog shows while it waits.
 //
-// Held in the app process, beside the worker that reads the tiles, rather than written to the
-// database on every turn: it lives only as long as the read, a restart loses nothing worth keeping,
-// and the dialog asks for it every second. The worker and the routes share one process, as the
-// queue's `kick` does (`queue.ts`), so a `globalThis` map is the whole of it.
+// It is `progress` on the read's own queue row (#3451; ADR-0094 §9), because the process that reads a
+// tile need not be the one the dialog asks. On that row it needs no upkeep of its own: whoever has
+// claimed the read may write it and nobody else, `scan-sheets.ts` has it with the read's state in one
+// query, and whatever ends the read or puts it back in the queue empties it in the same write.
 //
-// Pure — no database, no `server-only` — so the unit suite holds it.
+// One write per step of a read, and a step is a request to the model: seconds apart.
 
-interface ReadProgress {
-  text: string;
-  at: number;
-}
-
-const globalForProgress = globalThis as unknown as { aiReadProgress?: Map<string, ReadProgress> };
-
-function progressMap(): Map<string, ReadProgress> {
-  if (!globalForProgress.aiReadProgress) globalForProgress.aiReadProgress = new Map();
-  return globalForProgress.aiReadProgress;
-}
-
-/** A line is dropped once it is this old: a read is never that long, so one left behind by a read
- *  that ended without clearing it says nothing true any more. */
-const STALE_AFTER_MS = 5 * 60_000;
-
-export function setReadProgress(tileId: string, text: string, now = Date.now()): void {
-  progressMap().set(tileId, { text, at: now });
-}
-
-export function clearReadProgress(tileId: string): void {
-  progressMap().delete(tileId);
-}
-
-/** The line for one tile, or null when it is not being read (or the line is stale). */
-export function readProgress(tileId: string, now = Date.now()): string | null {
-  const map = progressMap();
-  const entry = map.get(tileId);
-  if (!entry) return null;
-  if (now - entry.at > STALE_AFTER_MS) {
-    map.delete(tileId);
-    return null;
+/** Say what the read claimed at `startedAt` is doing. A read another process has taken over changes
+ *  nothing. Never throws: a line on a screen is no reason to fail a read that is paid for. */
+export async function setReadProgress(
+  { tileId, startedAt }: { tileId: string; startedAt: Date },
+  text: string
+): Promise<void> {
+  try {
+    await prisma.scanTileSuggestion.updateMany({
+      where: { tileId, status: "running", startedAt },
+      data: { progress: text },
+    });
+  } catch (err) {
+    console.error(`[ai-suggestions] what the read of tile ${tileId} is doing could not be kept`, err);
   }
-  return entry.text;
+}
+
+/** The line to show for a read, or null when it is not being read. */
+export function readProgress(read: { status: string; progress: string | null }): string | null {
+  return read.status === "running" ? read.progress : null;
 }

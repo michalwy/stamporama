@@ -1043,3 +1043,24 @@ model PricingStrategy {
   @@unique([collectionId, name])
   @@map("pricing_strategy")
 }
+
+// How far a confirmed pass of the offer generator has got (#3394, #3451; ADR-0094 §9), for the dialog
+// that waits for it, whichever process answers the dialog. `runId` is the id the dialog made for the
+// pass. Deleted when the pass ends; one left by a process that died says nothing after ten minutes
+// (`offer-generation-progress.ts`), by the database's clock.
+model OfferGenerationProgress {
+  collectionId  String
+  runId         String
+  /** A `GenerationStep`. */
+  step          String
+  done          Int
+  total         Int
+  /** When the first counted step began: the time left is reckoned from the rate since then. */
+  countingSince DateTime? @db.Timestamptz(3)
+  reportedAt    DateTime  @db.Timestamptz(3)
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, runId])
+  @@map("offer_generation_progress")
+}

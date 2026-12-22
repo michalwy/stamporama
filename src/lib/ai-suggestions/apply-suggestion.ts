@@ -29,7 +29,7 @@ export async function applySuggestion(
     if (!tile || tile.state !== "unidentified") {
       await tx.scanTileSuggestion.updateMany({
         where: { tileId },
-        data: { status: "skipped", finishedAt: now, model: input.model, costMicroUsd: input.costMicroUsd },
+        data: { status: "skipped", finishedAt: now, progress: null, model: input.model, costMicroUsd: input.costMicroUsd },
       });
       return "skipped";
     }
@@ -62,6 +62,7 @@ export async function applySuggestion(
         error: null,
         notBefore: null,
         finishedAt: now,
+        progress: null,
         model: input.model,
         costMicroUsd: input.costMicroUsd,
         readout: input.readout || null,

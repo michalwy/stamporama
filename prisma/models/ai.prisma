@@ -241,6 +241,9 @@ model ScanTileSuggestion {
   /** The stamps the last read suggested, best first — kept after the tile is identified, when its
    * shortlist rows are gone, so the hit rate (#3182) can be measured. */
   suggestedStampIds String[] @default([])
+  /** What the read is doing, one short line (#3191, #3451), written by the process that has claimed
+   * it. Null except while the read runs. */
+  progress     String?
 
   tile       ScanTile   @relation(fields: [tileId], references: [id], onDelete: Cascade)
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)

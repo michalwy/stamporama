@@ -194,15 +194,27 @@ export function AllegroConnectionPanel({
 
   // Poll while a device flow is running. Allegro states its own interval and raises it on
   // `slow_down`; the server hands that back as `retryInSeconds` and this simply obeys, because
-  // polling faster earns nothing but a longer wait.
+  // polling faster earns nothing but a longer wait. A question that gets no answer is asked again
+  // (#3451): the attempt is kept in the database, so an app that restarts meanwhile still has it.
   useEffect(() => {
     if (!device) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const pauseMs = Math.max(device.intervalSeconds, 1) * 1000;
+    const codeEndsAt = Date.now() + device.expiresInSeconds * 1000;
 
     async function tick() {
-      const result = await pollAllegroDeviceFlowAction(collectionId);
+      const result = await pollAllegroDeviceFlowAction(collectionId).catch(() => null);
       if (cancelled) return;
+      if (!result) {
+        if (Date.now() < codeEndsAt) {
+          timer = setTimeout(tick, pauseMs);
+          return;
+        }
+        setDevice(null);
+        setNotice({ tone: "error", message: "The app did not answer. Reload the page and try again." });
+        return;
+      }
       if (result.status === "waiting") {
         timer = setTimeout(tick, Math.max(result.retryInSeconds, 1) * 1000);
         return;
@@ -215,13 +227,14 @@ export function AllegroConnectionPanel({
             ? `Connected to Allegro as ${result.accountLogin}.`
             : "Connected to Allegro.",
         });
-        router.refresh();
       } else {
         setNotice({ tone: "error", message: result.message });
       }
+      // Either way: the answer that said "connected" may be the one that got lost.
+      router.refresh();
     }
 
-    timer = setTimeout(tick, Math.max(device.intervalSeconds, 1) * 1000);
+    timer = setTimeout(tick, pauseMs);
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);

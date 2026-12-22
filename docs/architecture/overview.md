@@ -168,6 +168,16 @@ counted by one statement with the database's clock (`src/lib/rate-limit-store.ts
 in `rate_limit`. An address reaches neither table: both keep a digest keyed with `BETTER_AUTH_SECRET`.
 A request that cannot be counted by the app's own limiter is let through, and the failure logged.
 
+**What a screen waits for is in the database too** (#3451; ADR-0094 §9), so the process that answers
+the screen need not be the one that does the work, and a restart loses none of it:
+
+| What | Where | Written by | Goes |
+|---|---|---|---|
+| How far a pass of generating offers has got | `offer_generation_progress` | the process that runs the pass, at most twice a second | with the pass; one left by a process that died says nothing after ten minutes |
+| What an AI read of a tile is doing | `scan_tile_suggestion.progress` | whoever has claimed the read, once per request to the model | with the read |
+| An Allegro connection being made with a code | `allegro_device_flow`, the device code sealed | `src/lib/allegro-pending-flows.ts` | used, refused or after ten minutes |
+| A sign-in on Allegro under way | `allegro_code_flow`, its `state` as a hash, bound to the session | the same | the same |
+
 ## Docker Image
 
 The `Dockerfile` uses five stages:

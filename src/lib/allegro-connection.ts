@@ -6,6 +6,16 @@ import { appBaseUrl } from "./app-url";
 import { AllegroApiError, allegroWhoAmI } from "./allegro-api";
 import { getAppVersion } from "./version";
 import {
+  PENDING_FLOW_SECONDS,
+  endDeviceFlow,
+  findCodeFlow,
+  keepCodeFlow,
+  keepDeviceFlow,
+  slowDeviceFlowDown,
+  takeCodeFlow,
+  takeDeviceFlowTurn,
+} from "./allegro-pending-flows";
+import {
   AllegroOAuthError,
   type AllegroTokenResponse,
   allegroRedirectUri,
@@ -57,47 +67,6 @@ const REFRESH_LIMITS: AllegroRefreshLimits = {
   lockWaitMs: 15_000,
   marginMs: 5_000,
 };
-
-// ---------------------------------------------------------------------------
-// Pending flows
-// ---------------------------------------------------------------------------
-//
-// A device code and a code-flow `state` live in memory rather than in the row, deliberately: both
-// are single-use and expire in minutes, and persisting them would put a third and fourth secret in
-// a table whose whole point is that it holds as few as possible. Losing them to a restart costs the
-// collector one click on Connect — losing a *token* is what the row is for.
-//
-// Pinned to `globalThis` so `next dev`'s HMR reuses one map instead of stranding a flow behind a
-// reload of this module.
-
-interface PendingDevice {
-  deviceCode: string;
-  expiresAt: number;
-  /** Allegro's own polling interval, in ms, raised whenever it answers `slow_down`. */
-  intervalMs: number;
-  nextPollAt: number;
-}
-
-interface PendingState {
-  collectionId: string;
-  ownerId: string;
-  /** The sign-in session that started the flow (#2745): only that browser may complete it. */
-  sessionId: string;
-  expiresAt: number;
-}
-
-const globalForAllegro = globalThis as unknown as {
-  allegroPendingDevice?: Map<string, PendingDevice>;
-  allegroPendingState?: Map<string, PendingState>;
-};
-
-const pendingDevice = (globalForAllegro.allegroPendingDevice ??= new Map());
-const pendingState = (globalForAllegro.allegroPendingState ??= new Map());
-
-function prunePending(now: number): void {
-  for (const [key, value] of pendingDevice) if (value.expiresAt <= now) pendingDevice.delete(key);
-  for (const [key, value] of pendingState) if (value.expiresAt <= now) pendingState.delete(key);
-}
 
 // ---------------------------------------------------------------------------
 // Access
@@ -314,7 +283,7 @@ export async function saveAllegroCredentials(
     },
   });
 
-  pendingDevice.delete(collectionId);
+  await endDeviceFlow(collectionId);
 }
 
 /** Forget the connection entirely. Local only, by decision (ADR-0023 §4): a local drop always
@@ -324,7 +293,7 @@ export async function saveAllegroCredentials(
  *  it there, which the user guide says. */
 export async function disconnectAllegro(ownerId: string, collectionId: string): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  pendingDevice.delete(collectionId);
+  await endDeviceFlow(collectionId);
   await prisma.allegroConnection.deleteMany({ where: { collectionId } });
 }
 
@@ -430,20 +399,19 @@ export async function startAllegroDeviceFlow(
   const credentials = await openCredentials(collectionId);
   const code = await requestDeviceCode(credentials);
 
-  const now = Date.now();
-  prunePending(now);
-  pendingDevice.set(collectionId, {
-    deviceCode: code.deviceCode,
-    expiresAt: now + code.expiresIn * 1000,
+  // Allegro may honour a code for longer; the attempt here ends sooner, and the screen says when.
+  const expiresInSeconds = Math.min(code.expiresIn, PENDING_FLOW_SECONDS);
+  await keepDeviceFlow(collectionId, {
+    deviceCodeSealed: sealSecret(code.deviceCode),
     intervalMs: code.interval * 1000,
-    nextPollAt: now + code.interval * 1000,
+    expiresInSeconds,
   });
 
   return {
     userCode: code.userCode,
     verificationUri: code.verificationUri,
     verificationUriComplete: code.verificationUriComplete,
-    expiresInSeconds: code.expiresIn,
+    expiresInSeconds,
     intervalSeconds: code.interval,
   };
 }
@@ -456,51 +424,47 @@ export type AllegroDeviceResult =
   | { status: "connected"; accountLogin: string | null }
   | { status: "failed"; message: string };
 
+const NO_LONGER_RUNNING = "This connection attempt is no longer running. Start again.";
+
 export async function pollAllegroDeviceFlow(
   ownerId: string,
   collectionId: string
 ): Promise<AllegroDeviceResult> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const now = Date.now();
-  const pending = pendingDevice.get(collectionId);
-  if (!pending) {
-    return { status: "failed", message: "This connection attempt is no longer running. Start again." };
-  }
-  if (pending.expiresAt <= now) {
-    pendingDevice.delete(collectionId);
+  const turn = await takeDeviceFlowTurn(collectionId);
+  if (turn.status === "none") return { status: "failed", message: NO_LONGER_RUNNING };
+  if (turn.status === "expired") {
     return { status: "failed", message: "The code expired before it was confirmed. Start again." };
   }
   // Allegro's own interval is honoured rather than guessed at: polling faster earns `slow_down` and
   // nothing else, so a browser ticking too eagerly is told to wait instead of being passed through.
-  if (pending.nextPollAt > now) {
-    return { status: "waiting", retryInSeconds: Math.ceil((pending.nextPollAt - now) / 1000) };
+  if (turn.status === "wait") {
+    return { status: "waiting", retryInSeconds: Math.ceil(turn.forMs / 1000) };
   }
 
   const credentials = await openCredentials(collectionId);
   let poll;
   try {
-    poll = await pollDeviceToken({ ...credentials, deviceCode: pending.deviceCode });
+    poll = await pollDeviceToken({ ...credentials, deviceCode: openSecret(turn.deviceCodeSealed) });
   } catch (err) {
-    pendingDevice.delete(collectionId);
+    await endDeviceFlow(collectionId, turn.deviceCodeSealed);
     return { status: "failed", message: describeError(err) };
   }
 
-  if (poll.status === "slow_down") {
-    pending.intervalMs += 5000;
-    pending.nextPollAt = Date.now() + pending.intervalMs;
-    return { status: "waiting", retryInSeconds: Math.ceil(pending.intervalMs / 1000) };
-  }
   if (poll.status === "pending") {
-    pending.nextPollAt = Date.now() + pending.intervalMs;
-    return { status: "waiting", retryInSeconds: Math.ceil(pending.intervalMs / 1000) };
+    return { status: "waiting", retryInSeconds: Math.ceil(turn.intervalMs / 1000) };
   }
-  if (poll.status === "denied" || poll.status === "expired") {
-    pendingDevice.delete(collectionId);
-    return { status: "failed", message: poll.message };
+  if (poll.status === "slow_down") {
+    const intervalMs = await slowDeviceFlowDown(collectionId, turn);
+    return { status: "waiting", retryInSeconds: Math.ceil(intervalMs / 1000) };
   }
+  const stillRunning = await endDeviceFlow(collectionId, turn.deviceCodeSealed);
+  if (poll.status !== "granted") return { status: "failed", message: poll.message };
+  // Disconnected, given another application or begun again while Allegro was answering: the grant is
+  // for an attempt nobody waits for.
+  if (!stillRunning) return { status: "failed", message: NO_LONGER_RUNNING };
 
-  pendingDevice.delete(collectionId);
   try {
     await storeGrant(collectionId, credentials, poll.token);
   } catch (err) {
@@ -537,11 +501,7 @@ export async function startAllegroCodeFlow(
   const credentials = await openCredentials(collectionId);
   const state = randomBytes(24).toString("base64url");
 
-  const now = Date.now();
-  prunePending(now);
-  // Ten minutes: long enough to sign in and confirm on Allegro, short enough that a state left
-  // behind by an abandoned attempt is not a lasting entry.
-  pendingState.set(state, { collectionId, ownerId, sessionId, expiresAt: now + 600_000 });
+  await keepCodeFlow(state, { collectionId, sessionId });
 
   return authorizationUrl({
     clientId: credentials.clientId,
@@ -551,57 +511,40 @@ export async function startAllegroCodeFlow(
   });
 }
 
-/**
- * The pending flow `state` names, but only for the browser session that started it (#2745). A state
- * is a bearer secret in a URL; binding it to the session as well means a state that escaped — a
- * link forwarded, a URL in a log — completes nothing in another browser. `null` when the session is
- * missing or another one's: such a caller is told nothing, and the flow is left for its owner.
- */
-function pendingFor(state: string, sessionId: string | null): PendingState | null {
-  const pending = pendingState.get(state);
-  if (!pending || !sessionId || pending.sessionId !== sessionId) return null;
-  return pending;
-}
-
 /** Which collection a pending state belongs to, without spending it — the callback needs this to
  *  land the collector back on the right Settings tab even when Allegro refused, and a refusal has
  *  no code to exchange. Returns null for a state that was never minted here, has expired, or was
  *  started by another browser session (#2745). */
-export function peekAllegroCodeFlow(
+export async function peekAllegroCodeFlow(
   state: string,
   sessionId: string | null
-): { collectionId: string } | null {
-  prunePending(Date.now());
-  const pending = pendingFor(state, sessionId);
-  return pending ? { collectionId: pending.collectionId } : null;
+): Promise<{ collectionId: string } | null> {
+  return findCodeFlow(state, sessionId);
 }
 
 /** Drop a pending state without completing it. The failure path spends it too: the attempt is over
  *  either way, and leaving it live would let the same link be replayed. Only the session that
  *  started the flow can drop it (#2745), so another browser cannot cancel someone's sign-in. */
-export function abandonAllegroCodeFlow(state: string, sessionId: string | null): void {
-  if (pendingFor(state, sessionId)) pendingState.delete(state);
+export async function abandonAllegroCodeFlow(state: string, sessionId: string | null): Promise<void> {
+  await takeCodeFlow(state, sessionId);
 }
 
 /**
  * Complete the code flow from the callback route.
  *
  * This is a URL a third party can make the collector's browser visit, so the callback trusts nothing
- * in the query but the state it minted itself — which is also where the collection and the owner
- * come from, rather than from anything the caller supplies — and since #2745 the state counts only
- * in the browser session that started the flow.
+ * in the query but the state it minted itself — which is also where the collection comes from, rather
+ * than from anything the caller supplies — and since #2745 the state counts only in the browser
+ * session that started the flow, which was its owner's.
  */
 export async function completeAllegroCodeFlow(
   state: string,
   code: string,
   sessionId: string | null
 ): Promise<{ collectionId: string }> {
-  const now = Date.now();
-  prunePending(now);
-  const pending = pendingFor(state, sessionId);
-  if (!pending) throw new Error("This sign-in link is no longer valid. Start again from Settings.");
   // Single use: a replayed callback is not a second connection.
-  pendingState.delete(state);
+  const pending = await takeCodeFlow(state, sessionId);
+  if (!pending) throw new Error("This sign-in link is no longer valid. Start again from Settings.");
 
   const base = appBaseUrl();
   if (!base) throw new Error("This instance has no configured address (BETTER_AUTH_URL).");

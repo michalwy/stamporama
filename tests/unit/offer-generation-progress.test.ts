@@ -1,18 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  countsOffers,
   estimateMsLeft,
   formatTimeLeft,
   generationFraction,
   generationProgressLine,
-} from "../../src/lib/offer-generation-progress-rules";
-import {
-  clearGenerationProgress,
-  generationProgressKey,
+  generationProgressView,
   isGenerationRunId,
-  readGenerationProgress,
-  reportGenerationProgress,
-} from "../../src/lib/offer-generation-progress";
+} from "../../src/lib/offer-generation-progress-rules";
 
 // Progress of a confirmed offer-generation pass (#3394): three counted steps, each a third of the
 // bar, a time left from the rate once there is enough of it, and a line beside the bar.
@@ -80,38 +76,37 @@ describe("generationProgressLine", () => {
   });
 });
 
-describe("the pass's progress, kept in the process", () => {
-  it("reads what was reported, under the collector's own key only", () => {
-    const key = generationProgressKey("user-a", "col-1", "run-0001");
-    reportGenerationProgress(key, { step: "checking", done: 0, total: 0 }, 1_000);
-    assert.deepEqual(readGenerationProgress(key, 1_500), {
+// Keeping the figure and reading it back is the integration suite's
+// (`tests/integration/offer-generation-progress.test.ts`); this is what is made of a stored one.
+describe("a stored report, as the dialog is given it", () => {
+  it("has no fraction and no time left while the preview is checked", () => {
+    assert.deepEqual(generationProgressView({ step: "checking", done: 0, total: 0 }, null), {
       step: "checking",
       done: 0,
       total: 0,
       fraction: null,
       msLeft: null,
     });
-    assert.equal(readGenerationProgress(generationProgressKey("user-b", "col-1", "run-0001"), 1_500), null);
-    clearGenerationProgress(key);
-    assert.equal(readGenerationProgress(key, 1_500), null);
   });
 
-  it("estimates from when counting began, not from the check before it", () => {
-    const key = generationProgressKey("user-a", "col-1", "run-0002");
-    reportGenerationProgress(key, { step: "checking", done: 0, total: 0 }, 0);
-    reportGenerationProgress(key, { step: "preparing", done: 0, total: 10 }, 50_000);
-    reportGenerationProgress(key, { step: "preparing", done: 10, total: 10 }, 60_000);
+  it("estimates from when counting began", () => {
     // A third done in ten seconds of counting: twenty more.
-    assert.equal(Math.round(readGenerationProgress(key, 60_000)?.msLeft ?? 0), 20_000);
-    clearGenerationProgress(key);
+    const view = generationProgressView({ step: "preparing", done: 10, total: 10 }, 10_000);
+    assert.equal(view?.fraction, 1 / 3);
+    assert.equal(Math.round(view?.msLeft ?? 0), 20_000);
   });
 
-  it("drops a pass nothing has reported on for long", () => {
-    const key = generationProgressKey("user-a", "col-1", "run-0003");
-    reportGenerationProgress(key, { step: "writing", done: 1, total: 10 }, 0);
-    assert.equal(readGenerationProgress(key, 11 * 60_000), null);
+  it("is nothing for a step this version does not know", () => {
+    assert.equal(generationProgressView({ step: "polishing", done: 1, total: 2 }, 5_000), null);
   });
 
+  it("counts offers in every step but the check", () => {
+    assert.equal(countsOffers("checking"), false);
+    for (const step of ["preparing", "writing", "finishing", "posts"] as const) assert.equal(countsOffers(step), true);
+  });
+});
+
+describe("isGenerationRunId", () => {
   it("takes only a run id the dialog could have made", () => {
     assert.equal(isGenerationRunId("0b6c3c4e-6a2f-4f43-9d5c-2b1e0f7a9a11"), true);
     assert.equal(isGenerationRunId("short"), false);
