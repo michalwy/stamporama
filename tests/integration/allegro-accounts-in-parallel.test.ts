@@ -34,12 +34,16 @@ class AllegroProcess extends BackgroundProcess<AllegroProcessEvent> {
   requests(collectionId: string): Request[] {
     const requests: Request[] = [];
     for (const event of this.events) {
-      if (event.event === "stopped" || event.collectionId !== collectionId) continue;
+      if (event.event === "stopped" || event.event === "began" || event.collectionId !== collectionId) continue;
       if (event.event === "asked") requests.push({ ...event, answeredAt: Infinity });
       else requests.find((r) => r.path === event.path && r.answeredAt === Infinity)!.answeredAt = event.at;
     }
     return requests;
   }
+
+  /** When it began to read an account, before anything was asked for it. */
+  begun = (collectionId: string): number[] =>
+    this.events.flatMap((event) => (event.event === "began" && event.collectionId === collectionId ? [event.at] : []));
 }
 
 describe("Allegro accounts read side by side (#3539)", () => {
@@ -99,11 +103,15 @@ describe("Allegro accounts read side by side (#3539)", () => {
   const all = (collectionId: string, more: Request[] = []) =>
     [...processes.flatMap((p) => p.requests(collectionId)), ...more].sort((a, b) => a.at - b.at);
 
-  /** When each reading of an account began, given what one asks first; the rest has to follow it. */
-  function readings(requests: readonly Request[], asks: readonly string[]): number[] {
+  /** When each reading of an account began, given what one asks; it asks that and nothing else. Not told by
+   *  the first request, which comes the later after it the busier the machine is, and latest the first time. */
+  function readings(collectionId: string, asks: readonly string[]): number[] {
+    const requests = all(collectionId);
     const whole = requests.slice(0, requests.length - (requests.length % asks.length));
     assert.deepEqual(whole.map((r) => r.path), whole.map((_, i) => asks[i % asks.length]));
-    return whole.filter((_, i) => i % asks.length === 0).map((r) => r.at);
+    const begun = processes.flatMap((p) => p.begun(collectionId)).sort((a, b) => a - b);
+    assert.ok(begun.length >= whole.length / asks.length, `${begun.length} begun, ${requests.length} requests`);
+    return begun;
   }
 
   function assertOneAtATime(requests: readonly Request[]): void {
@@ -119,11 +127,13 @@ describe("Allegro accounts read side by side (#3539)", () => {
     const [slow, quick, gone, refused] = [await connected(), await connected(), await connected(true), await connected()];
     const options = { pollEveryMs: 1_000, takesMs: { [slow]: 2_500 }, refuses: [refused] };
     start("one-slow", [slow, quick, gone, refused], options);
-    await until("the quick one was read six times", () => all(quick).length >= 12);
+    await until("the quick one was read seven times", () => all(quick).length >= 14);
 
-    const begun = readings(all(quick), QUIET_POLL);
+    // From the second on: during the first the process still loads what it needs, and on a busy machine that
+    // takes about as long as the interval.
+    const [, ...begun] = readings(quick, QUIET_POLL);
+    assert.ok(begun.length >= 6);
     for (const [i, at] of begun.entries()) {
-      // The first reading comes to its request later after it began than the ones after it do.
       assert.ok(at - begun[0] >= i * 1_000 - 500, `${begun.map((b) => b - begun[0])}`);
       if (i > 0) assert.ok(at - begun[i - 1] < 1_800, `${begun.map((b) => b - begun[0])}`);
     }
@@ -143,8 +153,7 @@ describe("Allegro accounts read side by side (#3539)", () => {
     await Promise.all(processes.map((p) => (p.signal("SIGTERM"), p.exited())));
     for (const id of ids) {
       assertOneAtATime(all(id));
-      const begun = readings(all(id), QUIET_POLL);
-      // Counted from the first, whose requests come later after it began than those of the ones after it.
+      const begun = readings(id, QUIET_POLL);
       for (const [i, at] of begun.entries()) assert.ok(at - begun[0] >= i * pollEveryMs - 500, `${i}: ${at - begun[0]}`);
       assert.equal((await stateOf(id)).running, false);
     }

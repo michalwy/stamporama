@@ -17,7 +17,11 @@ export interface AllegroProcessOptions extends FakeAllegroOptions {
   pollEveryMs?: number;
 }
 
-export type AllegroProcessEvent = ({ event: "asked" | "answered" } & AskedOfAllegro) | { event: "stopped" };
+export type AllegroProcessEvent =
+  | ({ event: "asked" | "answered" } & AskedOfAllegro)
+  /** It has the account and begins to read it. */
+  | { event: "began"; collectionId: string; at: number }
+  | { event: "stopped" };
 
 const options = JSON.parse(process.argv[2]) as AllegroProcessOptions;
 const say = (event: AllegroProcessEvent): void => void process.send?.(event);
@@ -39,7 +43,10 @@ const jobs = [
           firstRunAfterMs: 0,
           everyMs,
           each,
-          run: async (collectionId) => void (await read(collectionId, options.times)),
+          run: async (collectionId) => {
+            say({ event: "began", collectionId, at: Date.now() });
+            await read(collectionId, options.times);
+          },
         }),
       ]
 );
