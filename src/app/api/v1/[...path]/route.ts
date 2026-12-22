@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertAgentApiScope, resolveAgentApiCaller } from "@/lib/route-auth";
 import { invalidRequest, methodNotAllowed, unknownOperation } from "@/lib/agent-api/errors";
-import { apiErrorResponse, apiUnauthorized } from "@/lib/agent-api/http";
+import { apiErrorResponse, apiUnauthorized, countedApiAccess } from "@/lib/agent-api/http";
 import { parseParameters } from "@/lib/agent-api/params";
 import { allowedMethods, matchPath, pickMethod } from "@/lib/agent-api/registry";
 import { listParameters } from "@/lib/agent-api/list";
@@ -44,7 +44,7 @@ async function handle(
   method: HttpMethod
 ): Promise<NextResponse> {
   try {
-    const caller = await resolveAgentApiCaller(request);
+    const caller = await resolveAgentApiCaller(request, countedApiAccess);
     // Before the lookup: whether a path exists is information, and an unauthenticated caller gets
     // none of it.
     if (!caller) throw apiUnauthorized();

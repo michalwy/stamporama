@@ -96,6 +96,7 @@ function errorResponses(): Record<string, unknown> {
     ["403", "The token is not allowed to perform this operation."],
     ["404", "No such operation, or the thing asked about is not in this collection."],
     ["405", "This path exists under a different method."],
+    ["429", "Too many calls in a minute. Send the same call again after `Retry-After`."],
     ["500", "The request failed inside Stamporama."],
     ["503", "The token cannot be checked at the moment. Send the same call again after `Retry-After`."],
   ] as const) {

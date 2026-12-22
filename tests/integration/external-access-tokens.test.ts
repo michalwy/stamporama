@@ -399,10 +399,11 @@ describe("the provider's keys", () => {
     }
     assert.ok(log.mock.calls.every((call) => String(call.arguments[0]).includes("keys cannot be read")));
     // Nor is it counted as a call without a good token (#3524).
-    const key = counts.storedRateLimitKey("mcp:address:unknown");
-    assert.equal(await app.prisma.rateLimitWindow.count({ where: { key } }), 0);
-    assert.equal((await mcp(null, "tools/list")).status, 401);
-    assert.equal(await app.prisma.rateLimitWindow.count({ where: { key } }), 1, "which one without a token is");
+    const keys = ["mcp", "api"].map((surface) => counts.storedRateLimitKey(`${surface}:address:unknown`));
+    const counted = () => app.prisma.rateLimitWindow.count({ where: { key: { in: keys } } });
+    assert.equal(await counted(), 0);
+    assert.deepEqual([(await mcp(null, "tools/list")).status, (await api(null, "/contacts")).status], [401, 401]);
+    assert.equal(await counted(), 2, "which one without a token is");
     assert.equal((await mcp(token, "tools/list")).status, 200);
   });
 });

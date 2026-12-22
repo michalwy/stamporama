@@ -2,7 +2,8 @@
 // rather than in their route files because a route file may export only what Next.js expects of
 // one, and the tests read the same figures. Each is counted per client address (`rate-limit.ts`,
 // `clientAddress`) **before** the request is read, so a refused caller costs one statement
-// (`rate-limit-store.ts`). `POST /api/mcp` counts a good credential's calls for its person instead.
+// (`rate-limit-store.ts`). `/api/mcp` and `/api/v1` count a good credential's calls for its person
+// instead (`credential-rate-limit.ts`).
 
 /**
  * `POST /api/assistant/register`, per address per ten minutes. The extension registers once per
@@ -25,6 +26,18 @@ export const ASSISTANT_REGISTER_LIMIT = { limit: 20, windowMs: 10 * 60 * 1000 } 
  *   however many wrong ones came before it.
  */
 export const MCP_LIMIT = { limit: 600, windowMs: 60_000 } as const;
+
+/**
+ * `/api/v1`, per person per minute (#3528), its document included. Who calls it is an agent or a script
+ * with a token; the browser extension has routes of its own. An agent makes a few calls a second, and a
+ * whole collection is read in pages: 50,000 stamps are 500 calls of 100. A script calling one after
+ * another over the internet, at some 50 ms a call, makes 1,200 a minute. What reaches this figure is a
+ * script beside the server that never pauses, or one making many calls at once.
+ */
+export const API_LIMIT = { limit: 3000, windowMs: 60_000 } as const;
+
+/** `/api/v1` without a valid credential, per address per minute: as {@link MCP_LIMIT}, and for its reason. */
+export const API_ADDRESS_LIMIT = { limit: 600, windowMs: 60_000 } as const;
 
 /**
  * `/api/files/<key>`, per address per minute (#3107), counted before the key is looked at. A

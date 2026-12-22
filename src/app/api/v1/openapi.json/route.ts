@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { externalProvider } from "@/lib/auth-source";
-import { resolveAgentApiAccess } from "@/lib/route-auth";
 import { accessPlace } from "@/lib/agent-api/access-place";
 import { buildOpenApiDocument } from "@/lib/agent-api/openapi";
 import { OPERATIONS } from "@/lib/agent-api/registry";
-import { apiErrorResponse, apiUnauthorized } from "@/lib/agent-api/http";
+import { apiErrorResponse, apiUnauthorized, countedApiAccess } from "@/lib/agent-api/http";
 import { getAppVersion } from "@/lib/version";
 
 // `GET /api/v1/openapi.json` (#706) — the agent API described, generated from the operation
@@ -22,7 +21,7 @@ import { getAppVersion } from "@/lib/version";
 
 export async function GET(request: NextRequest) {
   try {
-    if (!(await resolveAgentApiAccess(request))) throw apiUnauthorized();
+    if (!(await countedApiAccess(request))) throw apiUnauthorized();
     const provider = externalProvider();
     return NextResponse.json(
       buildOpenApiDocument(OPERATIONS, {
