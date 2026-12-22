@@ -189,9 +189,10 @@ export async function runAllegroSync(
     const message = describeSyncError(err);
     // A 401 during a background pass is the grant having been withdrawn, and the fix is the same
     // reconnection every other unusable state points at (ADR-0023) — so it latches there rather than
-    // being reported here as a sync that happened to fail.
+    // being reported here as a sync that happened to fail. A pass that merely outlived its token is
+    // the other thing a 401 can be, and that one latches nothing (#3492).
     if (err instanceof AllegroApiError && err.unauthorized) {
-      await markAllegroConnectionRejected(collectionId, message);
+      await markAllegroConnectionRejected(collectionId, token.accessToken, message);
     }
     await prisma.allegroSyncState.update({
       where: { collectionId },
@@ -399,7 +400,7 @@ export async function runAllegroEventPoll(
   } catch (err) {
     const message = describeSyncError(err);
     if (err instanceof AllegroApiError && err.unauthorized) {
-      await markAllegroConnectionRejected(collectionId, message);
+      await markAllegroConnectionRejected(collectionId, token.accessToken, message);
     }
     await prisma.allegroSyncState.update({
       where: { collectionId },

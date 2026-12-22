@@ -638,32 +638,51 @@ export class AllegroNotConnectedError extends Error {
   }
 }
 
-async function latchNeedsReconnect(collectionId: string, message: string): Promise<void> {
-  await prisma.allegroConnection.update({
-    where: { collectionId },
-    data: { needsReconnect: true, lastError: message },
-  });
-}
-
 /**
- * Latch the needs-reconnect state from outside this module — what the background sync (#467) does
- * with a 401. Exported rather than left to the caller's own `update` so that every unusable state
- * still converges on the one pair of columns the settings panel reads (ADR-0023).
+ * Latch the needs-reconnect state because Allegro answered a call with a 401 — provided the access
+ * token it refused is **still the current one** (#3492) — and say whether it was.
+ *
+ * A token is handed out good for at least two minutes and a full sync can last longer. By the time it
+ * is refused another caller may have refreshed the connection, and the refusal is about a token
+ * nobody uses any more. One past its expiry is not current either, replaced or not: a 401 is the
+ * ordinary answer to it, and whether the grant still stands is for the next refresh to find out.
+ *
+ * Exported rather than left to the caller's own `update` so that every unusable state still converges
+ * on the one pair of columns the settings panel reads (ADR-0023).
  */
 export async function markAllegroConnectionRejected(
   collectionId: string,
+  /** The token the refused call carried. */
+  accessToken: string,
   message: string
-): Promise<void> {
-  await latchNeedsReconnect(collectionId, message);
+): Promise<boolean> {
+  const row = await prisma.allegroConnection.findUnique({
+    where: { collectionId },
+    select: { accessTokenSealed: true, expiresAt: true },
+  });
+  if (!row?.accessTokenSealed) return false;
+  if (row.expiresAt !== null && row.expiresAt.getTime() <= Date.now()) return false;
+  try {
+    if (openSecret(row.accessTokenSealed) !== accessToken) return false;
+  } catch {
+    // Secrets that no longer decrypt are a state of their own, which the next caller records.
+    return false;
+  }
+  return updateWhileStored(
+    prisma,
+    collectionId,
+    { accessTokenSealed: row.accessTokenSealed },
+    { needsReconnect: true, lastError: message }
+  );
 }
 
 /**
  * Record that Allegro refuses to publish from this account at all (#477), in its own words.
  *
- * Deliberately **not** `latchNeedsReconnect`: ADR-0023 converges every *unusable* state on that pair
- * of columns, and this is not one — the grant is fine, the refresh works, and the sold worklist and
- * bid tracking carry on. Reconnecting fixes nothing here, so saying "needs reconnecting" would send
- * the collector round a loop that cannot end.
+ * Deliberately **not** {@link markAllegroConnectionRejected}: ADR-0023 converges every *unusable*
+ * state on that pair of columns, and this is not one — the grant is fine, the refresh works, and the
+ * sold worklist and bid tracking carry on. Reconnecting fixes nothing here, so saying "needs
+ * reconnecting" would send the collector round a loop that cannot end.
  */
 export async function markAllegroPublishRefused(
   collectionId: string,
@@ -751,25 +770,28 @@ async function credentialsFrom(
     // Unreadable secrets are exactly as unusable as a rejected refresh, and the collector's next
     // step is the same either way — so they land in the same state rather than in an error only a
     // log would show.
-    await updateWhileStored(prisma, collectionId, stored.refreshTokenSealed, {
-      needsReconnect: true,
-      lastError: stored.message,
-    });
+    const { refreshTokenSealed, message } = stored;
+    await updateWhileStored(
+      prisma,
+      collectionId,
+      { refreshTokenSealed },
+      { needsReconnect: true, lastError: message }
+    );
   }
   throw new AllegroNotConnectedError(stored.message);
 }
 
-/** Write to the connection only while the refresh token it holds is still the one the caller knows
- *  (#3445), and say whether it was. A connection renewed or made again in the meantime is left as it
- *  is: what the caller learned is about a token nobody uses any more. */
+/** Write to the connection only while the token it holds is still the one the caller knows (#3445),
+ *  and say whether it was. A connection renewed or made again in the meantime is left as it is: what
+ *  the caller learned is about a token nobody uses any more. */
 async function updateWhileStored(
   db: DbTransaction,
   collectionId: string,
-  refreshTokenSealed: string,
+  held: { refreshTokenSealed: string } | { accessTokenSealed: string },
   data: Prisma.AllegroConnectionUpdateManyMutationInput
 ): Promise<boolean> {
   const { count } = await db.allegroConnection.updateMany({
-    where: { collectionId, refreshTokenSealed },
+    where: { collectionId, ...held },
     data,
   });
   return count > 0;
@@ -806,14 +828,15 @@ async function recordRefresh(
   answer: RefreshAnswer
 ): Promise<boolean> {
   if (answer.status === "unanswered") return true;
+  const held = { refreshTokenSealed: grant.refreshTokenSealed };
   if (answer.status === "refused") {
-    return updateWhileStored(db, collectionId, grant.refreshTokenSealed, {
+    return updateWhileStored(db, collectionId, held, {
       needsReconnect: true,
       lastError: answer.message,
     });
   }
   const { token } = answer;
-  return updateWhileStored(db, collectionId, grant.refreshTokenSealed, {
+  return updateWhileStored(db, collectionId, held, {
     accessTokenSealed: sealSecret(token.accessToken),
     ...(token.refreshToken ? { refreshTokenSealed: sealSecret(token.refreshToken) } : {}),
     expiresAt: token.expiresAt,
@@ -948,9 +971,14 @@ export async function testAllegroConnection(
     return { accountLogin: account.login, detail: `Allegro answered as ${account.login}.` };
   } catch (err) {
     if (err instanceof AllegroApiError && err.unauthorized) {
-      // 401 is the token being refused, which reconnecting is the fix for.
-      await latchNeedsReconnect(collectionId, err.message);
-      throw new AllegroNotConnectedError(err.message);
+      // 401 is the token being refused, which reconnecting is the fix for — unless the connection has
+      // been given another one since (#3492).
+      const marked = await markAllegroConnectionRejected(collectionId, accessToken, err.message);
+      throw new AllegroNotConnectedError(
+        marked
+          ? err.message
+          : `The connection was renewed or changed during the check. Try again. (${err.message})`
+      );
     }
     // 403 is the opposite conclusion, and telling the two apart is the whole point of this call:
     // Allegro accepted the token and then declined *this endpoint*. `GET /me` needs the profile
