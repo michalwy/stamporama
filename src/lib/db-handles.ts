@@ -126,14 +126,9 @@ const READING: ReadonlySet<string> = new Set<ReadOperation>([
   "groupBy",
 ]);
 
-/** The models whose `collectionId` may be empty. Such a row is nobody's closed collection's. */
-const MAY_NAME_NONE: ReadonlySet<string> = new Set(["facebookLotPhoto", "offerPhotoGeneration"]);
-
 function without(closed: readonly string[], model: string) {
   const notThese = { notIn: [...closed] };
-  if (model === "collection") return { id: notThese };
-  if (MAY_NAME_NONE.has(model)) return { OR: [{ collectionId: null }, { collectionId: notThese }] };
-  return { collectionId: notThese };
+  return model === "collection" ? { id: notThese } : { collectionId: notThese };
 }
 
 /** `tx`, whose reads of `models` leave the closed collections out. */
