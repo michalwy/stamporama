@@ -1,6 +1,7 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Storage as GcsClient, type Bucket } from "@google-cloud/storage";
+import { CACHE_CONTROL, leastSeconds, signedPeriod } from "./signed-address";
 import type {
   Storage,
   StorageInput,
@@ -16,10 +17,6 @@ import type {
 // image bytes bypass the app. Credentials come from Application Default Credentials (ADC) — set
 // `GOOGLE_APPLICATION_CREDENTIALS` to a mounted service-account key file; that key is also what
 // signs the read URLs. Async + streaming throughout, matching seam 1 of the interface.
-
-/** Default signed-URL lifetime. Short by design: collection-scoped auth runs when the URL is
- * minted (in the serving route), so the URL itself only needs to outlive one client fetch. */
-const DEFAULT_SIGNED_URL_TTL_SECONDS = 300;
 
 function requiredBucketName(): string {
   const name = process.env.STAMPORAMA_GCS_BUCKET?.trim();
@@ -40,14 +37,8 @@ function keyPrefix(): string {
   );
 }
 
-function signedUrlTtlMs(): number {
-  const raw = process.env.STAMPORAMA_GCS_SIGNED_URL_TTL_SECONDS?.trim();
-  const seconds = raw ? Number(raw) : NaN;
-  const ttl =
-    Number.isFinite(seconds) && seconds > 0
-      ? seconds
-      : DEFAULT_SIGNED_URL_TTL_SECONDS;
-  return ttl * 1000;
+function signedUrlTtlSeconds(): number {
+  return leastSeconds(process.env.STAMPORAMA_GCS_SIGNED_URL_TTL_SECONDS);
 }
 
 export class GcsStorage implements Storage {
@@ -77,15 +68,16 @@ export class GcsStorage implements Storage {
 
   async put(key: string, input: StorageInput, mime: string): Promise<void> {
     const file = this.file(key);
+    const options = { contentType: mime, metadata: { cacheControl: CACHE_CONTROL } };
     if (Buffer.isBuffer(input)) {
       // `resumable: false` uses a single multipart upload — cheaper for the small derivatives
       // we store (full ≤2500px, thumb 320px) than a resumable session.
-      await file.save(input, { contentType: mime, resumable: false });
+      await file.save(input, { ...options, resumable: false });
       return;
     }
     await pipeline(
       input,
-      file.createWriteStream({ contentType: mime, resumable: false })
+      file.createWriteStream({ ...options, resumable: false })
     );
   }
 
@@ -158,21 +150,22 @@ export class GcsStorage implements Storage {
   // `mime` is part of the contract but a signed URL doesn't need it (Content-Type was set on the
   // object at write time), so it's omitted here — structural typing still matches.
   async resolveUrl(key: string): Promise<ResolveResult> {
+    const { from, seconds } = signedPeriod(signedUrlTtlSeconds());
     const [url] = await this.file(key).getSignedUrl({
       version: "v4",
       action: "read",
-      expires: Date.now() + signedUrlTtlMs(),
+      accessibleAt: from,
+      expires: from.getTime() + seconds * 1000,
     });
     return { kind: "redirect", url };
   }
 
   describe(): string {
     const prefix = keyPrefix();
-    const ttlSeconds = signedUrlTtlMs() / 1000;
     return (
       `gcs (bucket=${process.env.STAMPORAMA_GCS_BUCKET?.trim() ?? "<unset>"}` +
       (prefix ? `, prefix=${prefix}` : "") +
-      `, signedUrlTtl=${ttlSeconds}s)`
+      `, signedUrlTtl=${signedUrlTtlSeconds()}s)`
     );
   }
 

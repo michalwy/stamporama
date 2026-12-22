@@ -121,7 +121,8 @@ anticipated — no schema change, no caller edits:
   `storageBackend`, so a deployment can flip to GCS and old filesystem photos keep serving.
 - **Serving.** `resolveUrl` returns `{ kind: "redirect", url }` with a **v4 signed URL** (short
   TTL, `STAMPORAMA_GCS_SIGNED_URL_TTL_SECONDS`, default 300s). Collection-scoped auth runs in
-  the serving route when the URL is minted; bytes then bypass the app.
+  the serving route when the URL is minted; bytes then bypass the app. Decision 13 says for how long an
+  address works since #3582.
 - **Credentials.** Application Default Credentials — `GOOGLE_APPLICATION_CREDENTIALS` points at a
   mounted service-account key, which also signs the read URLs. Config: `STAMPORAMA_GCS_BUCKET`,
   optional `STAMPORAMA_GCS_KEY_PREFIX`. The GCS client is constructed lazily so a filesystem-only
@@ -337,6 +338,26 @@ stays under its old name.
 - **The source is only read** unless `--delete-source` is given, so a key that may only read is enough.
 - **It is run by one person at a time.** Two runs in the same direction do each other no harm in a
   bucket; onto a disk, both may write one file at once.
+
+### 13. A signed address is the same for four hours, and the browser keeps the picture (#3582)
+
+Decided with the owner, 2026-12-22. An address signed anew for each view is a new picture to the browser,
+so every visit to a list downloaded every thumbnail again.
+
+- **The moment an address is signed for is rounded down to a window of four hours**
+  (`src/lib/storage/signed-address.ts`), so within it every copy of the app hands out the same one, with
+  nothing shared between them.
+- **The configured lifetime is the least an address works.** It is added to the window: with the default
+  300 seconds an address works for between five minutes and four hours and five minutes. That is the
+  price: one that is copied, or whose share link is withdrawn meanwhile, opens the file until then.
+- **Objects are stored with `Cache-Control: private, max-age=86400`**: the browser may keep them and a
+  shared cache may not. A file never changes under its key.
+- **The app is still asked for every picture**, and its redirect is not kept, so access is checked every
+  time, as before.
+- **Files stored in a bucket before this have no such header.** Google's default for them is
+  `private, max-age=0`, so the browser asks about each again. `pnpm files:move` writes the header at the target.
+
+Files on disk are served by the app as they were.
 
 ## Consequences
 

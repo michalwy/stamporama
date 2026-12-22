@@ -12,9 +12,9 @@ const BUCKET = "stamps";
  */
 export class S3Bucket {
   /** `tag` is what the store says of an object that came in parts: not the MD5 of its bytes. */
-  readonly objects = new Map<string, { bytes: Buffer; type: string; tag?: string }>();
+  readonly objects = new Map<string, { bytes: Buffer; type: string; cache?: string; tag?: string }>();
   /** Uploads in parts that were begun and neither completed nor aborted. */
-  readonly uploads = new Map<string, { key: string; type: string; parts: Map<number, Buffer> }>();
+  readonly uploads = new Map<string, { key: string; type: string; cache?: string; parts: Map<number, Buffer> }>();
   /** Every request, as `METHOD name`. */
   readonly asked: string[] = [];
   /** Asked before each request is answered: a status refuses it. */
@@ -75,6 +75,7 @@ export class S3Bucket {
 
     const query = url.searchParams;
     const uploadId = query.get("uploadId");
+    const cache = request.headers["cache-control"];
     const bytesArrived = () =>
       request.headers["content-md5"] === createHash("md5").update(body).digest("base64");
 
@@ -96,7 +97,7 @@ export class S3Bucket {
     }
     if (method === "POST" && query.has("uploads")) {
       const id = `upload-${++this.uploadsBegun}`;
-      this.uploads.set(id, { key, type: request.headers["content-type"] ?? "", parts: new Map() });
+      this.uploads.set(id, { key, type: request.headers["content-type"] ?? "", cache, parts: new Map() });
       return xml(200, `<InitiateMultipartUploadResult><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`);
     }
     if (uploadId) {
@@ -117,7 +118,7 @@ export class S3Bucket {
         if (parts.some((part, at) => !part || etag(part) !== named[at].etag)) return error(400, "InvalidPart");
         if (parts.slice(0, -1).some((part) => part!.length < 5 * 1024 * 1024)) return error(400, "EntityTooSmall");
         const tag = `"${etag(Buffer.concat(parts as Buffer[])).slice(1, 33)}-${parts.length}"`;
-        this.objects.set(key, { bytes: Buffer.concat(parts as Buffer[]), type: upload.type, tag });
+        this.objects.set(key, { bytes: Buffer.concat(parts as Buffer[]), type: upload.type, cache: upload.cache, tag });
         this.uploads.delete(uploadId);
         return xml(200, `<CompleteMultipartUploadResult><Key>${key}</Key></CompleteMultipartUploadResult>`);
       }
@@ -135,7 +136,7 @@ export class S3Bucket {
     }
     if (method === "PUT") {
       if (!bytesArrived()) return error(400, "BadDigest");
-      this.objects.set(key, { bytes: body, type: request.headers["content-type"] ?? "" });
+      this.objects.set(key, { bytes: body, type: request.headers["content-type"] ?? "", cache });
       response.writeHead(200, { ETag: etag(body) });
       return void response.end();
     }
@@ -149,6 +150,7 @@ export class S3Bucket {
       response.writeHead(200, {
         "Content-Type": object.type,
         "Content-Length": object.bytes.length,
+        ...(object.cache && { "Cache-Control": object.cache }),
         ETag: object.tag ?? etag(object.bytes),
       });
       return void response.end(object.bytes);

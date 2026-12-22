@@ -143,11 +143,37 @@ describe("S3-compatible storage", () => {
       return new URL(resolved.url);
     };
     const signed = await address();
-    assert.equal(signed.searchParams.get("X-Amz-Expires"), "300");
     const answer = await fetch(signed);
     assert.deepEqual([answer.headers.get("content-type"), await answer.text()], ["image/webp", "a picture"]);
     process.env.STAMPORAMA_S3_SIGNED_URL_TTL_SECONDS = "999999999";
     assert.equal((await address()).searchParams.get("X-Amz-Expires"), "604800");
+  });
+
+  it("signs the same address for a while, and each works as long as is configured (#3582)", async (t) => {
+    const address = async (at: string) => {
+      t.mock.timers.setTime(Date.parse(at));
+      const resolved = await storage.resolveUrl("c/photo/full.webp");
+      assert.ok(resolved.kind === "redirect");
+      return resolved.url;
+    };
+    t.mock.timers.enable({ apis: ["Date"] });
+    const first = await address("2026-12-22T08:00:00.000Z");
+    assert.equal(await address("2026-12-22T11:59:59.999Z"), first);
+    const next = await address("2026-12-22T12:00:00.000Z");
+    assert.notEqual(next, first);
+    // Eight o'clock and four hours: what is asked for as the window ends has the five minutes left.
+    assert.equal(new URL(first).searchParams.get("X-Amz-Date"), "20261222T080000Z");
+    assert.equal(new URL(first).searchParams.get("X-Amz-Expires"), String(4 * 60 * 60 + 300));
+  });
+
+  it("lets the browser keep a file, however it was stored", async () => {
+    const large = randomBytes(9 * MB);
+    await storage.put("c/a", Buffer.from("a"), "image/webp");
+    await storage.put("c/b", inPieces(large), "image/png");
+    await storage.put("c/c", inPieces(large), "image/png", "delivery", { sizeBytes: large.length, md5: md5(large) });
+    await storage.move("c/a", "c/d");
+    assert.equal(bucket.objects.size, 3);
+    for (const [key, { cache }] of bucket.objects) assert.equal(cache, "private, max-age=86400", key);
   });
 
   it("keeps to its prefix in a bucket it shares", async () => {

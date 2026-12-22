@@ -503,7 +503,7 @@ It is mounted read-only into the container and also signs the read URLs." \
 
     ui_prompt gcs_prefix "Optional object-key prefix inside the bucket (blank for none)" \
       "$(dflt STAMPORAMA_GCS_KEY_PREFIX "")"
-    ui_prompt gcs_ttl "Signed-URL lifetime in seconds" \
+    ui_prompt gcs_ttl "Shortest signed-URL lifetime in seconds" \
       "$(dflt STAMPORAMA_GCS_SIGNED_URL_TTL_SECONDS 300)"
     [ -n "$gcs_ttl" ] || gcs_ttl="300"
 
@@ -547,7 +547,7 @@ The key must be able to read, write, delete and list objects in this bucket, and
 
     ui_prompt s3_prefix "Optional object-key prefix inside the bucket (blank for none)" \
       "$(dflt STAMPORAMA_S3_KEY_PREFIX "")"
-    ui_prompt s3_ttl "Signed-URL lifetime in seconds" \
+    ui_prompt s3_ttl "Shortest signed-URL lifetime in seconds" \
       "$(dflt STAMPORAMA_S3_SIGNED_URL_TTL_SECONDS 300)"
     [ -n "$s3_ttl" ] || s3_ttl="300"
 
