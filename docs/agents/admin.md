@@ -56,6 +56,12 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
   default profile. If the last statement is still refused, the transaction rolls back and nothing is
   deleted. Demo data goes through the one statement; the fallback is driven directly in
   `tests/integration/admin.test.ts`.
+- **Rounds do not get through a ring, and there is one** (#3551): a trade's give line holds the copy,
+  the copy its lot, and the lot the receive line of the trade it came by, while all lines go with all
+  trades. The give lines therefore go first. `tests/integration/deletion-order.test.ts` reads the
+  constraints and fails when a migration makes another ring. It also holds that no other delete depends
+  on the order of the cascades, which is the order of the triggers' names: a number of the server's own
+  counter, different after a dump and restore, compared as text.
 - **Rows first, bytes after the commit.** Bytes cannot be rolled back, so `deletePrefix` runs only
   once nothing refers to them. If it fails the rows are still gone, the action's answer says so
   (`bytesDeleted: false`) and the log names the collection whose prefix was left.

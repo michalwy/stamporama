@@ -66,6 +66,44 @@ async function filesUnder(collectionId: string): Promise<string[]> {
   return readdir(path.join(DATA_DIR, "photos", collectionId), { recursive: true }).catch(() => []);
 }
 
+/** A collection with a copy that came in one trade and went out in another (#3551). */
+async function createTradedCollection(ownerId: string): Promise<string> {
+  const { id: collectionId } = await createCollection(ownerId, "Traded", "EUR");
+  const { id: stampId } = await prisma.stamp.create({ data: { collectionId, name: "Traded twice" } });
+  const { id: conditionId } = await prisma.stampCondition.findFirstOrThrow({ where: { collectionId } });
+  const { id: partnerId } = await prisma.contact.create({ data: { collectionId, name: "Partner" } });
+  const trade = (tradeNo: number) =>
+    prisma.trade.create({
+      data: { collectionId, tradeNo, partnerId, currency: "EUR", sections: { create: { name: "All" } } },
+      select: { id: true, sections: { select: { id: true } } },
+    });
+
+  const first = await trade(1);
+  const received = await prisma.tradeLine.create({
+    data: { tradeId: first.id, sectionId: first.sections[0].id, side: "receive", stampId, conditionId },
+  });
+  const purchase = await prisma.purchase.create({
+    data: {
+      collectionId,
+      purchaseNo: 1,
+      currency: "EUR",
+      purchasedAt: new Date(),
+      contactId: partnerId,
+      tradeId: first.id,
+      lots: { create: { tradeLineId: received.id } },
+    },
+    select: { lots: { select: { id: true } } },
+  });
+  const { id: itemId } = await prisma.item.create({
+    data: { collectionId, itemNo: 1, stampId, conditionId, lotId: purchase.lots[0].id },
+  });
+  const second = await trade(2);
+  await prisma.tradeLine.create({
+    data: { tradeId: second.id, sectionId: second.sections[0].id, side: "give", itemId },
+  });
+  return collectionId;
+}
+
 function refused(code: AdminError["code"]) {
   return (error: unknown) => error instanceof AdminError && error.code === code;
 }
@@ -249,6 +287,15 @@ describe("the administrator's panel", () => {
       assert.equal(await prisma.scanningProfile.count({ where: { collectionId: doomed.id } }), 0);
     });
 
+    it("takes a collection whose copy came in one trade and went out in another (#3551)", async () => {
+      const owner = await createUser("traded-collection");
+      const collectionId = await createTradedCollection(owner.id);
+      assert.deepEqual(await deleteCollectionAsAdmin(adminId, collectionId), { collections: 1, bytesDeleted: true });
+      assert.equal(await prisma.collection.findUnique({ where: { id: collectionId } }), null);
+      assert.equal(await prisma.item.count({ where: { collectionId } }), 0);
+      assert.equal(await prisma.trade.count({ where: { collectionId } }), 0);
+    });
+
     it("says so when the collection is already gone", async () => {
       await assert.rejects(deleteCollectionAsAdmin(adminId, "no-such-collection"), refused("not_found"));
     });
@@ -280,6 +327,14 @@ describe("the administrator's panel", () => {
       assert.equal(await prisma.stamp.count({ where: { collectionId: first.id } }), 0);
       assert.deepEqual(await filesUnder(first.id), []);
       assert.deepEqual(await filesUnder(second.id), []);
+    });
+
+    it("takes the account of such a collection too (#3551)", async () => {
+      const owner = await createUser("traded-account");
+      const collectionId = await createTradedCollection(owner.id);
+      assert.deepEqual(await deleteAccountAsAdmin(adminId, owner.id), { collections: 1, bytesDeleted: true });
+      assert.equal(await prisma.user.findUnique({ where: { id: owner.id } }), null);
+      assert.equal(await prisma.collection.findUnique({ where: { id: collectionId } }), null);
     });
 
     it("refuses an administrator's own account, and one that does not exist", async () => {

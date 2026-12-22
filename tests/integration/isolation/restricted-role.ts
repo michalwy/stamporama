@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { Client } from "pg";
 import { prepareAppRole } from "../../../scripts/migrate/app-role";
 import { appRoleAccess } from "../../../src/lib/platform/app-role";
+import { createWithCascadesInOrder } from "./cascade-order";
 
 export interface RestrictedRole {
   /** Quoted, as SQL wants it. */
@@ -76,16 +77,17 @@ export async function createMigratedDatabase(name: string): Promise<MigratedData
   const server = new Client({ connectionString: base });
   await server.connect();
   await server.query(`create role ${account} login password '${password}' nosuperuser nobypassrls nocreatedb createrole`);
-  await server.query(`create database ${quote(database)} owner ${account}`);
-  await server.query(`revoke connect on database ${quote(database)} from public`);
-
   const url = new URL(base);
   url.pathname = `/${database}`;
   const asAccount = new URL(url);
   asAccount.username = `${database}_owner`;
   asAccount.password = password;
-  await promisify(execFile)(process.execPath, [path.join(process.cwd(), "node_modules/prisma/build/index.js"), "migrate", "deploy"], {
-    env: { ...process.env, DATABASE_URL: asAccount.toString() },
+  await createWithCascadesInOrder(server, quote(database), url.toString(), async () => {
+    await server.query(`create database ${quote(database)} owner ${account}`);
+    await server.query(`revoke connect on database ${quote(database)} from public`);
+    await promisify(execFile)(process.execPath, [path.join(process.cwd(), "node_modules/prisma/build/index.js"), "migrate", "deploy"], {
+      env: { ...process.env, DATABASE_URL: asAccount.toString() },
+    });
   });
 
   const env = { DATABASE_URL: asAccount.toString() };

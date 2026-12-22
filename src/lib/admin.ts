@@ -225,6 +225,12 @@ export async function emptyCollectionTableByTable(
   tx: DbTransaction,
   collectionId: string
 ): Promise<{ passes: number; left: string[] }> {
+  // One ring no order of tables gets through (#3551): a trade's give line holds the copy, the copy the lot
+  // it came in, and that lot the receive line of the trade it came by, while all lines go with all trades.
+  // Nothing holds a give line, so they go first. `deletion-order.test.ts` fails when there is another ring.
+  await tx.$executeRaw`
+    DELETE FROM "trade_line" l USING "trade" t
+    WHERE t."id" = l."tradeId" AND t."collectionId" = ${collectionId} AND l."side" = 'give'`;
   let remaining: readonly CollectionTable[] = await collectionTables(tx);
   let passes = 0;
   while (remaining.length > 0) {
