@@ -118,7 +118,7 @@ describe("the Pending offer state (#1778)", () => {
     const offerId = await readyOffer([await newItem()]);
     await publishOffer(userId, collectionId, offerId, "https://example.com/pending/3", "pending");
 
-    await rejectOfferOrPost(userId, offerId);
+    await rejectOfferOrPost(userId, collectionId, offerId);
     const offer = await read(offerId);
     assert.equal(offer.state, "ready");
     assert.equal(offer.url, null);

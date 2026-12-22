@@ -144,7 +144,7 @@ describe("the list of Facebook posts — dates and figures (#2502)", () => {
     const lots = [await offer("3.00", "1.50"), await offer("4.50", "2.00")];
     const post = await createFacebookPost(userId, collectionId, lots.map((l) => l.offerId), "Waiting");
     const before = Date.now();
-    await publishOfferOrPost(userId, lots[0].offerId, "https://www.facebook.com/groups/190100/pending_posts/1", "pending");
+    await publishOfferOrPost(userId, collectionId, lots[0].offerId, "https://www.facebook.com/groups/190100/pending_posts/1", "pending");
 
     const item = await row(post.postId);
     assert.equal(item.stage, "pending");
@@ -164,7 +164,7 @@ describe("the list of Facebook posts — dates and figures (#2502)", () => {
   it("a post up shows since when and when its auctions end, and the lots sold — not one in a cancelled sale", async () => {
     const lots = [await offer("3.00", "1.00"), await offer("5.00", "1.00"), await offer("6.00", "1.00")];
     const post = await createFacebookPost(userId, collectionId, lots.map((l) => l.offerId), "Up");
-    await publishOfferOrPost(userId, lots[0].offerId, "https://www.facebook.com/groups/190100/posts/2");
+    await publishOfferOrPost(userId, collectionId, lots[0].offerId, "https://www.facebook.com/groups/190100/posts/2");
     await prisma.offer.updateMany({ where: { facebookPostId: post.postId }, data: { endsAt: ENDS } });
 
     await sellLot(lots[0], "7.00");
@@ -197,7 +197,7 @@ describe("the list of Facebook posts — dates and figures (#2502)", () => {
     const post = {
       postId: (await prisma.offer.findUniqueOrThrow({ where: { id: lots[0].offerId } })).facebookPostId!,
     };
-    await publishOfferOrPost(userId, lots[0].offerId, "https://www.facebook.com/groups/190100/pending_posts/3", "pending");
+    await publishOfferOrPost(userId, collectionId, lots[0].offerId, "https://www.facebook.com/groups/190100/pending_posts/3", "pending");
     await prisma.offer.update({
       where: { id: lots[0].offerId },
       data: { stateChangedAt: new Date(STATE_CHANGED_RECORDED_FROM.getTime() - 86_400_000) },

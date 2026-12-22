@@ -96,12 +96,14 @@ const SECTION_LABEL: React.CSSProperties = {
 };
 
 export function OfferDelcampeCard({
+  collectionId,
   offerId,
   config,
   listingType,
   categorySearchTerm,
   onChanged,
 }: {
+  collectionId: string;
   offerId: string;
   config: DelcampeOfferListingConfig;
   /** How this offer is sold (#449) — which of the profile's two duration groups its row is written
@@ -132,21 +134,21 @@ export function OfferDelcampeCard({
   );
 
   function choose(profileId: string) {
-    apply(() => setOfferDelcampeListingProfileAction(offerId, profileId));
+    apply(() => setOfferDelcampeListingProfileAction(collectionId, offerId, profileId));
   }
 
   const chooseCategory = useCallback(
     (choice: DelcampeCategoryChoice) => {
       setPicking(false);
       apply(() =>
-        setDelcampeOfferCategoryAction(offerId, {
+        setDelcampeOfferCategoryAction(collectionId, offerId, {
           categoryId: choice.categoryId,
           categoryName: choice.categoryName,
           categoryPath: choice.categoryPath,
         })
       );
     },
-    [apply, offerId]
+    [apply, collectionId, offerId]
   );
 
   const platformDefault = config.profileOptions.find((option) => option.isDefault);
@@ -246,7 +248,7 @@ export function OfferDelcampeCard({
             type="button"
             style={LINK_BTN}
             disabled={isPending}
-            onClick={() => apply(() => rematchDelcampeOfferCategoryAction(offerId))}
+            onClick={() => apply(() => rematchDelcampeOfferCategoryAction(collectionId, offerId))}
           >
             <Icon name="refresh" size="sm" /> Match again
           </button>

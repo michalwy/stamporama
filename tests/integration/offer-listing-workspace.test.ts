@@ -231,11 +231,11 @@ describe("bulk listing workspace read model (#322)", () => {
 
   it("clears once the stamp is matched and the condition is mapped", async () => {
     const offerId = await readyOffer([await stamp("PL listable", 1960, [plId], "90001")]);
-    await setColnectConditionMapping(userId, conditionId, "4");
+    await setColnectConditionMapping(userId, collectionId, conditionId, "4");
     try {
       assert.deepEqual((await rowFor(offerId))?.blockers, []);
     } finally {
-      await setColnectConditionMapping(userId, conditionId, null);
+      await setColnectConditionMapping(userId, collectionId, conditionId, null);
     }
   });
 

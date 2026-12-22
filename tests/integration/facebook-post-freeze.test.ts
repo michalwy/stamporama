@@ -112,7 +112,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
 
   /** The post text the offer's card draws, its closing time written as the instant. */
   async function postText(offerId: string): Promise<string> {
-    const kit = (await getFacebookOfferKit(offerId))!;
+    const kit = (await getFacebookOfferKit(collectionId, offerId))!;
     const source = facebookPostSource({ ...kit.group, layout: kit.layout }, kit.lots, (iso) => iso ?? "");
     return renderFacebookPostText(source.templates, source.standingNote, source.lots);
   }
@@ -122,7 +122,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
       .facebookPostSnapshot;
 
   async function editTemplates(overrides: Partial<FacebookGroupValues>) {
-    await updateFacebookGroup(userId, groupId, groupValues(overrides));
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues(overrides));
   }
 
   it("follows the template until published, then keeps the text it went up with", async () => {
@@ -130,7 +130,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
     const posted = await offer();
     const waiting = await offer();
     assert.equal(await snapshot(posted), null, "nothing is frozen before the offer goes up");
-    await publishOfferOrPost(userId, posted, "https://www.facebook.com/groups/180000/posts/1");
+    await publishOfferOrPost(userId, collectionId, posted, "https://www.facebook.com/groups/180000/posts/1");
     const asPosted = await postText(posted);
     assert.match(asPosted, /from 3 zł/);
     assert.equal(
@@ -146,22 +146,22 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
 
     assert.equal(await postText(posted), asPosted, "a published offer's text is exactly as it was");
     assert.match(await postText(waiting), /^NEW .*\nShipping 9 PLN\.$/, "an offer not yet posted follows the template");
-    assert.notEqual((await getFacebookOfferKit(posted))!.lots[0].frozen, null);
+    assert.notEqual((await getFacebookOfferKit(collectionId, posted))!.lots[0].frozen, null);
   });
 
   it("freezes on submission for approval, and follows the template again once rejected (#1778)", async () => {
     await editTemplates({});
     const id = await offer();
-    await publishOfferOrPost(userId, id, "https://www.facebook.com/groups/180000/pending_posts/2", "pending");
+    await publishOfferOrPost(userId, collectionId, id, "https://www.facebook.com/groups/180000/pending_posts/2", "pending");
     const submitted = await postText(id);
     await editTemplates({ postTemplate: "SECOND {title}" });
     assert.equal(await postText(id), submitted, "Pending is publication");
 
-    await rejectOfferOrPost(userId, id);
+    await rejectOfferOrPost(userId, collectionId, id);
     assert.equal(await snapshot(id), null);
     assert.match(await postText(id), /^SECOND /, "back in Ready it follows the template");
 
-    await publishOfferOrPost(userId, id, "https://www.facebook.com/groups/180000/pending_posts/3", "pending");
+    await publishOfferOrPost(userId, collectionId, id, "https://www.facebook.com/groups/180000/pending_posts/3", "pending");
     await editTemplates({ postTemplate: "THIRD {title}" });
     assert.match(await postText(id), /^SECOND /, "published anew, frozen anew");
   });
@@ -171,12 +171,12 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
     const written = new Date("2026-10-12T18:00:00.000Z");
     const chosen = new Date("2026-10-15T18:00:00.000Z");
     const id = await offer("ready", { endsAt: written });
-    await publishOfferOrPost(userId, id, "https://www.facebook.com/groups/180000/pending_posts/4", "pending");
+    await publishOfferOrPost(userId, collectionId, id, "https://www.facebook.com/groups/180000/pending_posts/4", "pending");
     await editTemplates({ postTemplate: "LATER {title}" });
     const submitted = await postText(id);
     assert.ok(submitted.includes(written.toISOString()));
 
-    await publishOfferOrPost(userId, id, "https://www.facebook.com/groups/180000/posts/4", "active", chosen);
+    await publishOfferOrPost(userId, collectionId, id, "https://www.facebook.com/groups/180000/posts/4", "active", chosen);
     assert.equal(await postText(id), submitted.replace(written.toISOString(), chosen.toISOString()));
   });
 
@@ -185,7 +185,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
     const a = await offer();
     const b = await offer();
     await createFacebookPost(userId, collectionId, [a, b], "Test post");
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/180000/posts/5");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/180000/posts/5");
     const asPosted = await postText(b);
     assert.match(asPosted, /^1 .*\n\n2 .*\nShipping 5 PLN\.$/s);
     for (const id of [a, b]) assert.notEqual(await snapshot(id), null);
@@ -197,7 +197,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
   it("refreezes on a repost, with the template and figures as they are now (#1718)", async () => {
     await editTemplates({});
     const id = await offer("ready", { listingType: "fixed", price: "9.00", startingPrice: null });
-    await publishOfferOrPost(userId, id, "https://www.facebook.com/groups/180000/posts/6");
+    await publishOfferOrPost(userId, collectionId, id, "https://www.facebook.com/groups/180000/posts/6");
     assert.match(await postText(id), /for 9 zł$/);
 
     await editTemplates({ quickBuyTemplate: "{title} now only {price}" });
@@ -211,7 +211,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
   it("freezes, at start-up, every offer already up with none, and nothing else", async () => {
     await editTemplates({});
     const up = await offer();
-    await publishOfferOrPost(userId, up, "https://www.facebook.com/groups/180000/posts/8");
+    await publishOfferOrPost(userId, collectionId, up, "https://www.facebook.com/groups/180000/posts/8");
     const notPosted = await offer();
     // An offer that went up before #1800: up, with no snapshot.
     await prisma.$executeRaw`UPDATE "offer" SET "facebookPostSnapshot" = NULL WHERE "id" = ${up}`;
@@ -229,8 +229,8 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
     await editTemplates({});
     const thawed = await offer();
     const kept = await offer();
-    await publishOfferOrPost(userId, thawed, "https://www.facebook.com/groups/180000/posts/9");
-    await publishOfferOrPost(userId, kept, "https://www.facebook.com/groups/180000/posts/10");
+    await publishOfferOrPost(userId, collectionId, thawed, "https://www.facebook.com/groups/180000/posts/9");
+    await publishOfferOrPost(userId, collectionId, kept, "https://www.facebook.com/groups/180000/posts/10");
     const asPosted = await postText(kept);
 
     await thawFacebookPostText(collectionId, []);

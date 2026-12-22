@@ -123,7 +123,7 @@ describe("adding offers to an existing multi-lot post (#1870)", () => {
     await createFacebookPost(userId, collectionId, [inPost, await offer()], "Another");
     const ownPosts = new Map(await Promise.all([elsewhere, quickBuy, later].map(async (id) => [id, (await lot(id)).facebookPostId] as const)));
 
-    const result = await addFacebookLots(userId, post.postId, [later, elsewhere, sooner, quickBuy, inPost]);
+    const result = await addFacebookLots(userId, collectionId, post.postId, [later, elsewhere, sooner, quickBuy, inPost]);
     assert.equal(result.postNo, post.postNo);
     assert.deepEqual(
       result.added.map((x) => [x.offerId, x.lotNo]),
@@ -169,7 +169,7 @@ describe("adding offers to an existing multi-lot post (#1870)", () => {
     const c = await offer();
     const closes = new Date("2026-11-08T18:00:00Z");
     await prisma.offer.update({ where: { id: c }, data: { endsAt: closes } });
-    await addFacebookLots(userId, post.postId, [c]);
+    await addFacebookLots(userId, collectionId, post.postId, [c]);
     for (const id of [a, b, c]) assert.equal((await lot(id)).endsAt?.toISOString(), closes.toISOString());
   });
 
@@ -180,7 +180,7 @@ describe("adding offers to an existing multi-lot post (#1870)", () => {
     const elsewhere = await offer({ group: otherGroupId });
     const elsewherePost = (await lot(elsewhere)).facebookPostId;
     await assert.rejects(
-      () => addFacebookLots(userId, post.postId, [elsewhere, a]),
+      () => addFacebookLots(userId, collectionId, post.postId, [elsewhere, a]),
       (err: Error) => {
         assert.match(err.message, /^Not added: #\d+ is in another group; #\d+ is already a lot of this post\.$/);
         return true;
@@ -198,13 +198,13 @@ describe("adding offers to an existing multi-lot post (#1870)", () => {
     const cPost = (await lot(c)).facebookPostId;
     assert.ok((await listFacebookLotCandidates(userId, collectionId, post.postId)).some((o) => o.offerId === c));
 
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/190001/pending/1", "pending");
-    await assert.rejects(() => addFacebookLots(userId, post.postId, [c]), /is up, so it takes no new lots/);
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/190001/pending/1", "pending");
+    await assert.rejects(() => addFacebookLots(userId, collectionId, post.postId, [c]), /is up, so it takes no new lots/);
     assert.equal((await lot(c)).facebookPostId, cPost);
     assert.deepEqual(await listFacebookLotCandidates(userId, collectionId, post.postId), []);
 
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/190001/posts/1", "active");
-    await assert.rejects(() => addFacebookLots(userId, post.postId, [c]), /is up, so it takes no new lots/);
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/190001/posts/1", "active");
+    await assert.rejects(() => addFacebookLots(userId, collectionId, post.postId, [c]), /is up, so it takes no new lots/);
   });
 
   it("lists as candidates only the offers that could join, and only to the collection's owner", async () => {
@@ -230,7 +230,7 @@ describe("adding offers to an existing multi-lot post (#1870)", () => {
     assert.ok(contents.searchText.includes("mercury"));
 
     await assert.rejects(() => listFacebookLotCandidates(otherUserId, collectionId, post.postId));
-    await assert.rejects(() => addFacebookLots(otherUserId, post.postId, [free]));
+    await assert.rejects(() => addFacebookLots(otherUserId, collectionId, post.postId, [free]));
   });
 
   it("lists, for Add to post, only the posts not yet up — beside any stage filter", async () => {
@@ -243,7 +243,7 @@ describe("adding offers to an existing multi-lot post (#1870)", () => {
     );
     const upLot = await offer();
     const up = await createFacebookPost(userId, collectionId, [upLot, await offer()], "Up one");
-    await publishOfferOrPost(userId, upLot, "https://www.facebook.com/groups/190001/posts/2", "active");
+    await publishOfferOrPost(userId, collectionId, upLot, "https://www.facebook.com/groups/190001/posts/2", "active");
 
     const open = await listFacebookPostsPaginated(userId, collectionId, { groupIds: [groupId], notUp: true });
     const nos = open.items.map((p) => p.postNo);

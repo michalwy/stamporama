@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import { normalizeFacebookProfileUrl } from "./facebook-profile-rules";
 import { findOrCreateContactTx } from "./contacts/contact-writes";
@@ -67,14 +67,14 @@ async function findFacebookBuyer(
   profileUrl: string | null
 ): Promise<FacebookBuyerLookup> {
   if (profileUrl) {
-    const byProfile = await prisma.contact.findFirst({
+    const byProfile = await collectionDb(collectionId).contact.findFirst({
       where: { collectionId, facebookProfiles: { some: { url: profileUrl } } },
       select: BUYER_SELECT,
     });
     if (byProfile) return { contact: toMatch(byProfile, "profile"), conflict: null };
   }
   if (!name) return { contact: null, conflict: null };
-  const byName = await prisma.contact.findFirst({
+  const byName = await collectionDb(collectionId).contact.findFirst({
     where: { collectionId, name: { equals: name, mode: "insensitive" } },
     select: BUYER_SELECT,
   });
@@ -108,7 +108,7 @@ export async function resolveFacebookBuyer(
   platformId: string,
   input: { name: string; profileUrl: string }
 ): Promise<{ ok: true; buyerId: string | null } | { ok: false; message: string }> {
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { platformModule: true },
   });
@@ -154,7 +154,7 @@ export async function findOrCreateBuyer(
   }
   // Facebook's rule (#1777), kept as it is (#3309): whom the profile-then-name lookup found, who then
   // takes the buyer role and, where they have no profile yet, this link — or a new buyer with both.
-  const resolved = await findOrCreateContactTx(prisma, collectionId, {
+  const resolved = await findOrCreateContactTx(collectionDb(collectionId), collectionId, {
     name,
     role: "buyer",
     matched: contact?.id ?? null,
@@ -182,8 +182,8 @@ export async function facebookOfferSaleCurrency(
   collectionId: string,
   offerId: string
 ): Promise<string | null> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { collectionId: true, currency: true, facebookGroupId: true, collection: { select: { ownerId: true } } },
   });
   if (!offer || offer.collection.ownerId !== ownerId || offer.collectionId !== collectionId) {

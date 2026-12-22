@@ -704,7 +704,7 @@ export function OfferDetailPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { publishOfferAction } = await import("@/app/actions/offers");
-      const result = await publishOfferAction(offerId, url, target, endsAt);
+      const result = await publishOfferAction(collectionId, offerId, url, target, endsAt);
       if (result.status === "success") {
         setActivating(null);
         // Whatever the Assistant reported described the form, and the form has now been posted.
@@ -1649,6 +1649,7 @@ export function OfferDetailPanel({
           Delcampe. */}
       {offer.delcampeListing && (
         <OfferDelcampeCard
+          collectionId={collectionId}
           offerId={offerId}
           config={offer.delcampeListing}
           listingType={offer.listingType}
@@ -1851,6 +1852,7 @@ export function OfferDetailPanel({
           (#322) — reached from the quick-advance button and the ⋮ *Activate* entry alike. */}
       {activating && (
         <ActivateOfferDialog
+          collectionId={collectionId}
           offerLabel={offer.name ?? offer.label}
           platformName={offer.platformName}
           initialUrl={

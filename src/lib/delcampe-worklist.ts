@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getModulePlatform } from "./module-platform";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { CLOSED_OFFER_STATES } from "./offer-rules";
@@ -95,7 +95,7 @@ export async function getDelcampeWorklist(
   ownerId: string,
   collectionId: string
 ): Promise<DelcampeWorklist> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -103,11 +103,11 @@ export async function getDelcampeWorklist(
 
   const [platform, state, listings] = await Promise.all([
     getModulePlatform(collectionId, DELCAMPE_PLATFORM_MODULE),
-    prisma.delcampeImportState.findUnique({
+    collectionDb(collectionId).delcampeImportState.findUnique({
       where: { collectionId },
       select: { lastImportedAt: true, lastFileName: true, lastRowCount: true },
     }),
-    prisma.delcampeListing.findMany({
+    collectionDb(collectionId).delcampeListing.findMany({
       where: { collectionId },
       orderBy: { observedAt: "desc" },
       select: {

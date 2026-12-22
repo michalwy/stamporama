@@ -140,7 +140,7 @@ describe("making a proposal of a post from the phone (#2632)", () => {
     await moveProposal(userId, collectionId, proposalId, "send");
 
     // The desk's post screen shows the same proposal linked to the post, and the phone links it instead.
-    const desk = await getFacebookPostScreen(userId, postId);
+    const desk = await getFacebookPostScreen(userId, collectionId, postId);
     assert.deepEqual(desk?.proposal, { proposalId, proposalNo, contactName: "Regular Buyer", status: "sent" });
     const after = (await getPhonePost(userId, collectionId, postNo))!;
     assert.equal(after.proposal?.proposalNo, proposalNo);
@@ -189,7 +189,7 @@ describe("making a proposal of a post from the phone (#2632)", () => {
     );
     assert.equal(await prisma.contact.count({ where: { collectionId: otherCollectionId } }), 0);
 
-    await publishOfferOrPost(userId, lots[0]!, "https://www.facebook.com/groups/123456/posts/2");
+    await publishOfferOrPost(userId, collectionId, lots[0]!, "https://www.facebook.com/groups/123456/posts/2");
     assert.equal(phonePostCanPropose((await getPhonePost(userId, collectionId, postNo))!), false);
     await assert.rejects(
       () => makePhonePostProposal(userId, collectionId, postId, { contactId: "", contactName: "Late Buyer" }),

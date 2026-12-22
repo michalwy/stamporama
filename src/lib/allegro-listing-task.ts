@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getAllegroCategoryForm } from "./allegro-category";
 import type { AllegroParameterValue } from "./allegro-category-rules";
 import {
@@ -112,11 +112,11 @@ export async function readAllegroListingSection(
   collectionId: string,
   context: AllegroSectionContext
 ): Promise<AllegroListingSection | null> {
-  const inputs = await readAllegroListingInputs(context.offerId);
+  const inputs = await readAllegroListingInputs(collectionId, context.offerId);
   if (!inputs) return null;
 
-  const offer = await prisma.offer.findUnique({
-    where: { id: context.offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: context.offerId, collectionId },
     select: { listingType: true, startingPrice: true },
   });
   const listingType = normalizeListingType(offer?.listingType ?? null);

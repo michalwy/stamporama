@@ -81,12 +81,13 @@ export async function getColnectConditionMappingsAction(
  * time, because the panel's control *is* one select per row — there is no draft to save.
  */
 export async function setColnectConditionMappingAction(
+  collectionId: string,
   stampConditionId: string,
   colnectValue: string
 ): Promise<ColnectActionState> {
   const session = await getSession();
   try {
-    await setColnectConditionMapping(session.user.id, stampConditionId, colnectValue || null);
+    await setColnectConditionMapping(session.user.id, collectionId, stampConditionId, colnectValue || null);
     return { status: "success" };
   } catch (err) {
     if (err instanceof ColnectConditionValueError) {
@@ -318,6 +319,7 @@ export async function createColnectMappingAction(
 }
 
 export async function updateColnectMappingAction(
+  collectionId: string,
   mappingId: string,
   formData: FormData
 ): Promise<ColnectActionState> {
@@ -326,7 +328,7 @@ export async function updateColnectMappingAction(
   if (!colnectAbbrev) return { status: "error", message: "Colnect abbreviation is required." };
   if (!catalogVendorId) return { status: "error", message: "Pick a local catalog to map to." };
   try {
-    await updateColnectMapping(session.user.id, mappingId, { colnectAbbrev, catalogVendorId });
+    await updateColnectMapping(session.user.id, collectionId, mappingId, { colnectAbbrev, catalogVendorId });
     return { status: "success" };
   } catch (err) {
     if (err instanceof ColnectAbbrevTakenError) {
@@ -337,11 +339,12 @@ export async function updateColnectMappingAction(
 }
 
 export async function deleteColnectMappingAction(
+  collectionId: string,
   mappingId: string
 ): Promise<ColnectActionState> {
   const session = await getSession();
   try {
-    await deleteColnectMapping(session.user.id, mappingId);
+    await deleteColnectMapping(session.user.id, collectionId, mappingId);
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to delete mapping. Please try again." };

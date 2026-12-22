@@ -4,7 +4,7 @@ import {
   completeAllegroCodeFlow,
   peekAllegroCodeFlow,
 } from "@/lib/allegro-connection";
-import { prisma } from "@/lib/db";
+import { collectionDb } from "@/lib/db-handles";
 import { auth } from "@/lib/auth";
 
 // Where Allegro sends the collector back after the authorization code flow (#476; ADR-0023).
@@ -30,7 +30,7 @@ async function back(
   params: Record<string, string>
 ): Promise<NextResponse> {
   const collection = collectionId
-    ? await prisma.collection.findUnique({ where: { id: collectionId }, select: { slug: true } })
+    ? await collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: { slug: true } })
     : null;
   if (!collection) return NextResponse.redirect(new URL("/", request.nextUrl.origin));
 

@@ -158,7 +158,13 @@ export function personDb(userId: string): PersonDb {
 
 /** The policies called `credential`. The other links and the tokens still wait. */
 export type CredentialDb = WayThrough<
-  "offerSpecificationShareToken" | "proposalShareToken" | "saleShareToken" | "shareLink" | "tradeShareToken"
+  | "allegroCodeFlow"
+  | "facebookPostPreviewToken"
+  | "offerSpecificationShareToken"
+  | "proposalShareToken"
+  | "saleShareToken"
+  | "shareLink"
+  | "tradeShareToken"
 >;
 
 /** Reads the one row whose stored hash is `hash`. Knowing the secret is the permission; the row says
@@ -171,7 +177,16 @@ export function credentialDb(hash: string): CredentialDb {
 interface InstanceTasks {
   /** Finding the next piece of queued work, and which collections a sweep has to visit. Claiming the
    *  work and doing it is then done acting for its collection. */
-  background_work: WayThrough<"collection" | "mailMessage" | "offerPhotoGeneration" | "scanUpload">;
+  background_work: WayThrough<
+    | "allegroCodeFlow"
+    | "allegroConnection"
+    | "allegroDeviceFlow"
+    | "collection"
+    | "facebookLotPhoto"
+    | "mailMessage"
+    | "offerPhotoGeneration"
+    | "scanUpload"
+  >;
   /** The administrator's lists. */
   administration: WayThrough<"collection">;
 }

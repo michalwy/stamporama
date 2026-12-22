@@ -1,5 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import nextHeaders from "next/headers";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer } from "../../src/lib/offers/create";
@@ -23,6 +24,10 @@ import {
   revokeFacebookPostPreviewToken,
   verifyFacebookPostPreviewToken,
 } from "../../src/lib/facebook-post-preview";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
+import { readShareLinkHistory } from "../../src/lib/share-link-visits";
+import { pageCalls } from "./isolation/pages";
+import { wordsOf } from "./isolation/words";
 
 // A Facebook post's preview for a buyer (#2212), against a real database. The preview is the post as
 // it will appear and carries nothing of the collection; its link names one post and resolves to
@@ -129,7 +134,7 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
 
   it("shows the post's title and every lot with its number, title and price — and nothing of the collection", async () => {
     const { postId, lots } = await readyPost("Generalgouvernement", ["Kraków 1940", "Warszawa 1941"]);
-    const preview = await readFacebookPostPreview(userId, postId, collectionId);
+    const preview = await readFacebookPostPreview(userId, collectionId, postId);
     assert.ok(preview);
     assert.equal(preview.standing, "shown");
     assert.equal(preview.title, "Generalgouvernement");
@@ -156,17 +161,17 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
 
   it("is the owner's alone", async () => {
     const { postId } = await readyPost("Somebody else's", ["Lot A"]);
-    assert.equal(await readFacebookPostPreview(otherUserId, postId), null);
-    await assert.rejects(() => createFacebookPostPreviewToken(otherUserId, postId));
-    await assert.rejects(() => readFacebookPostPreviewShareState(otherUserId, postId));
+    assert.equal(await readFacebookPostPreview(otherUserId, collectionId, postId), null);
+    await assert.rejects(() => createFacebookPostPreviewToken(otherUserId, collectionId, postId));
+    await assert.rejects(() => readFacebookPostPreviewShareState(otherUserId, collectionId, postId));
   });
 
   it("gives a link that opens the preview, records the visit, and stays live as the post goes up and sells", async () => {
     const { postId, lots } = await readyPost("Live", ["Live 1", "Live 2"]);
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
-    assert.equal((await getFacebookPostScreen(userId, postId))?.hasPreviewLink, true);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
+    assert.equal((await getFacebookPostScreen(userId, collectionId, postId))?.hasPreviewLink, true);
 
-    const before = await readFacebookPostPreviewShareState(userId, postId);
+    const before = await readFacebookPostPreviewShareState(userId, collectionId, postId);
     assert.equal(before.link?.lastUsedAt, null);
     assert.equal(before.standing, "shown");
 
@@ -175,18 +180,18 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
     assert.equal(access.postId, postId);
     const opened = await readSharedFacebookPostPreview(access);
     assert.equal(opened.standing, "shown");
-    assert.notEqual((await readFacebookPostPreviewShareState(userId, postId)).link?.lastUsedAt, null);
+    assert.notEqual((await readFacebookPostPreviewShareState(userId, collectionId, postId)).link?.lastUsedAt, null);
 
     // Waiting for the group's approval: its link opens only for the collector, so it is not shown.
     const pendingLink = "https://www.facebook.com/groups/221201/pending/1";
-    await publishOfferOrPost(userId, lots[0].offerId, pendingLink, "pending");
+    await publishOfferOrPost(userId, collectionId, lots[0].offerId, pendingLink, "pending");
     const pending = await readSharedFacebookPostPreview(access);
     assert.equal(pending.standing, "shown");
     assert.equal(pending.standing === "shown" && pending.preview.postLink, null);
 
     // Approved: the post's link appears.
     const postLink = "https://www.facebook.com/groups/221201/posts/2";
-    await publishOfferOrPost(userId, lots[0].offerId, postLink, "active");
+    await publishOfferOrPost(userId, collectionId, lots[0].offerId, postLink, "active");
     const up = await readSharedFacebookPostPreview(access);
     assert.equal(up.standing === "shown" && up.preview.postLink, postLink);
 
@@ -200,18 +205,52 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
     );
   });
 
+  // The page itself, the way a buyer meets it (#3472): nobody is signed in and nobody names a collection,
+  // so the link alone has to find its row. `restricted-role-facebook-posts` runs this as the restricted role.
+  it("opens the page from its address alone, and nothing through an address that was replaced", async () => {
+    const { postId } = await readyPost("Lighthouses", ["Lighthouse 1", "Lighthouse 2"]);
+    const replaced = (await createFacebookPostPreviewToken(userId, collectionId, postId)).token;
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
+    const asked = nextHeaders.headers;
+    Object.assign(nextHeaders, {
+      headers: async () => new Headers({ "x-forwarded-for": "203.0.113.79", "user-agent": "Buyer's browser" }),
+    });
+    const open = async (address: string) => {
+      const [call] = await pageCalls({ "fb/[token]/page": { params: () => ({ token: address }) } });
+      // The page reads nothing of who asks but its address: there is no account to give.
+      return wordsOf(await call.make({} as never, {} as never, ""));
+    };
+    try {
+      resetRateLimits();
+      const page = await open(token);
+      assert.match(page, /Lighthouses/);
+      assert.match(page, /Lighthouse 2/);
+      assert.doesNotMatch(await open(replaced), /Lighthouse/);
+    } finally {
+      Object.assign(nextHeaders, { headers: asked });
+    }
+    const { links } = await readShareLinkHistory(userId, collectionId, "post_preview", postId);
+    assert.deepEqual(
+      links.map((link) => [link.status, link.visits.map((visit) => visit.ipAddress)]),
+      [
+        ["current", ["203.0.113.79"]],
+        ["replaced", ["203.0.113.79"]],
+      ]
+    );
+  });
+
   it("says the post is being updated while it is prepared again, and shows it again once Ready", async () => {
     const { postId, lots } = await readyPost("Updating", ["Upd 1"]);
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
     const access = (await verifyFacebookPostPreviewToken(token))!;
 
-    await takeFacebookPostBackToPreparing(userId, postId);
+    await takeFacebookPostBackToPreparing(userId, collectionId, postId);
     assert.deepEqual(await readSharedFacebookPostPreview(access), {
       standing: "updating",
       postNo: (await prisma.facebookPost.findUniqueOrThrow({ where: { id: postId } })).postNo,
       language: "pl",
     });
-    assert.equal((await readFacebookPostPreviewShareState(userId, postId)).standing, "updating");
+    assert.equal((await readFacebookPostPreviewShareState(userId, collectionId, postId)).standing, "updating");
 
     await setOfferState(userId, collectionId, lots[0].offerId, "ready");
     assert.equal((await readSharedFacebookPostPreview(access)).standing, "shown");
@@ -219,17 +258,17 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
 
   it("says the offer is no longer current once the post is withdrawn", async () => {
     const { postId, lots } = await readyPost("Withdrawn", ["Wd 1"]);
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
-    await publishOfferOrPost(userId, lots[0].offerId, "https://www.facebook.com/groups/221201/pending/9", "pending");
-    await withdrawOfferOrPost(userId, lots[0].offerId);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
+    await publishOfferOrPost(userId, collectionId, lots[0].offerId, "https://www.facebook.com/groups/221201/pending/9", "pending");
+    await withdrawOfferOrPost(userId, collectionId, lots[0].offerId);
     const access = (await verifyFacebookPostPreviewToken(token))!;
     assert.equal((await readSharedFacebookPostPreview(access)).standing, "gone");
   });
 
   it("keeps the address once the post is deleted, and says in the post's language that it is no longer current", async () => {
     const { postId } = await readyPost("Deleted", ["Del 1"]);
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
-    await deleteFacebookPost(userId, postId);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
+    await deleteFacebookPost(userId, collectionId, postId);
 
     const access = await verifyFacebookPostPreviewToken(token);
     assert.ok(access);
@@ -240,22 +279,22 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
 
   it("ends the old address on a new link, and every address on a withdrawal", async () => {
     const { postId } = await readyPost("Replaced", ["Rep 1"]);
-    const first = await createFacebookPostPreviewToken(userId, postId);
-    const second = await createFacebookPostPreviewToken(userId, postId);
+    const first = await createFacebookPostPreviewToken(userId, collectionId, postId);
+    const second = await createFacebookPostPreviewToken(userId, collectionId, postId);
     assert.equal(await verifyFacebookPostPreviewToken(first.token), null);
     assert.ok(await verifyFacebookPostPreviewToken(second.token));
     assert.equal(await prisma.facebookPostPreviewToken.count({ where: { postId } }), 1);
 
-    await revokeFacebookPostPreviewToken(userId, postId);
+    await revokeFacebookPostPreviewToken(userId, collectionId, postId);
     assert.equal(await verifyFacebookPostPreviewToken(second.token), null);
-    assert.equal((await readFacebookPostPreviewShareState(userId, postId)).link, null);
+    assert.equal((await readFacebookPostPreviewShareState(userId, collectionId, postId)).link, null);
     assert.equal(await verifyFacebookPostPreviewToken("stmpo_not-this-kind"), null);
   });
 
   it("serves the post's lots' generated images and nothing else", async () => {
     const { postId, lots } = await readyPost("Photos", ["Ph 1"]);
     const other = await readyPost("Other post", ["Ph other"]);
-    const { token } = await createFacebookPostPreviewToken(userId, postId);
+    const { token } = await createFacebookPostPreviewToken(userId, collectionId, postId);
     const access = (await verifyFacebookPostPreviewToken(token, { touch: false }))!;
 
     const generated = async (offerId: string) => {
@@ -294,7 +333,7 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
     assert.equal(await canServeFacebookPostPreviewPhoto(access, copyScan), false);
 
     // Nothing while the page shows only a notice.
-    await takeFacebookPostBackToPreparing(userId, postId);
+    await takeFacebookPostBackToPreparing(userId, collectionId, postId);
     assert.equal(await canServeFacebookPostPreviewPhoto(access, lotImage), false);
   });
 });

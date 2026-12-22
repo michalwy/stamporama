@@ -168,7 +168,7 @@ describe("the Items window's parent line (#3058)", () => {
   // Last in the file: it maps the condition to a Colnect grade, which the cases above do without.
   it("links a matched item to its own page on Colnect and to the market in its grade", async () => {
     await prisma.stamp.update({ where: { id: s.top }, data: { colnectId: "9000" } });
-    await setColnectConditionMapping(userId, mnhId, "1");
+    await setColnectConditionMapping(userId, collectionId, mnhId, "1");
     const detail = await getOfferDetail(userId, collectionId, await offerOf("top"));
     assert.ok(detail);
     const [item] = detail.platformItems;

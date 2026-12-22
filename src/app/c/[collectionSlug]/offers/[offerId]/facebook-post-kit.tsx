@@ -208,7 +208,7 @@ export function FacebookPostKit({
     setError(null);
     startTransition(async () => {
       const { setFacebookPostLayoutAction } = await import("@/app/actions/facebook");
-      const result = await setFacebookPostLayoutAction(postId, value);
+      const result = await setFacebookPostLayoutAction(kit.collectionId, postId, value);
       if (result.status === "error") setError(result.message);
       else onChanged();
     });

@@ -361,7 +361,7 @@ async function transitionOffer(
   // placement is a no-op kept so nothing ever goes up in no post (#1989).
   if (ref.facebookGroupId && isLiveState(to)) {
     await placeInOneLotFacebookPost(collectionId, offerId);
-    await (await groupPosts()).freezePostText([offerId], { onlyUnfrozen: true });
+    await (await groupPosts()).freezePostText(collectionId, [offerId], { onlyUnfrozen: true });
   }
 
   // What the Allegro category register learns from is an offer **finished being prepared** (#494),
@@ -386,7 +386,7 @@ async function transitionOffer(
     // to it with more force: a Delcampe listing goes up as a CSV uploaded days after the offer was
     // described, so a register that learned at publication would answer the question long after it
     // stopped mattering.
-    await learnOfferListingCategories(offerId);
+    await learnOfferListingCategories(collectionId, offerId);
   }
   return "ready";
 }
@@ -506,6 +506,6 @@ export async function deleteOffer(
     await tx.offer.delete({ where: { id: offerId, collectionId } });
   });
   // A post left with one lot is laid out as text, so that lot's captioned photo goes too (#1861).
-  if (postId) await posts.syncLotPhotos(postId);
+  if (postId) await posts.syncLotPhotos(collectionId, postId);
   await posts.pruneLotPhotos(collectionId);
 }

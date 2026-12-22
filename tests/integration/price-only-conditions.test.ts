@@ -128,7 +128,7 @@ describe("price-column-only conditions (#2374)", () => {
   it("refuses it as a copy's and a Colnect mapping's condition", async () => {
     await assert.rejects(() => createItem(userId, collectionId, { stampId, conditionId: fpId }), /Condition not found/);
     assert.equal(await prisma.item.count({ where: { collectionId } }), 0);
-    await assert.rejects(() => setColnectConditionMapping(userId, fpId, "MNH"), /not found/);
+    await assert.rejects(() => setColnectConditionMapping(userId, collectionId, fpId, "MNH"), /not found/);
     const mappings = await getColnectConditionMappings(userId, collectionId);
     assert.deepEqual(mappings.map((m) => m.conditionAbbreviation), ["U", "MNH"]);
   });

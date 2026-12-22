@@ -543,7 +543,7 @@ export async function createFacebookLotAction(
   const parsed = await readNewOfferInput(collectionId, formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    const created = await createFacebookLot(session.user.id, postId, parsed.input, { seedItemIds, seedPerCopy });
+    const created = await createFacebookLot(session.user.id, collectionId, postId, parsed.input, { seedItemIds, seedPerCopy });
     kickOfferPhotoWorker(); // a captioned post's new lot had its photo queued (#1861)
     return { status: "success", ...created };
   } catch (e) {
@@ -1168,9 +1168,9 @@ export async function setOfferStateAction(
     }
     // Back to Ready is a rejection when the offer is pending (#1778), and a rejected Facebook post
     // takes every lot back with it; anywhere else it is the ordinary step.
-    if (state === "ready") await rejectOfferOrPost(session.user.id, offerId);
+    if (state === "ready") await rejectOfferOrPost(session.user.id, collectionId, offerId);
     // …and a withdrawn one waiting for approval takes its post's other pending lots with it (#1779).
-    else if (state === "withdrawn") await withdrawOfferOrPost(session.user.id, offerId);
+    else if (state === "withdrawn") await withdrawOfferOrPost(session.user.id, collectionId, offerId);
     else await setOfferState(session.user.id, collectionId, offerId, state);
     return { status: "success" };
   } catch (e) {
@@ -1219,10 +1219,13 @@ async function runOverOffers(
  * same path a single row does — `setOfferState`, by way of the pending Facebook post that withdraws
  * as one (#1779) — so the lifecycle rules, and the refusal on an offer that is already closed, are
  * stated in exactly one place. */
-export async function withdrawOffersAction(offerIds: string[]): Promise<BulkOfferActionState> {
+export async function withdrawOffersAction(
+  collectionId: string,
+  offerIds: string[]
+): Promise<BulkOfferActionState> {
   const session = await getSession();
   return runOverOffers(offerIds, "Failed to withdraw the offer.", async (offerId) => {
-    await withdrawOfferOrPost(session.user.id, offerId);
+    await withdrawOfferOrPost(session.user.id, collectionId, offerId);
   });
 }
 
@@ -1334,6 +1337,7 @@ export async function deleteOffersAction(
  * `pending` publishes it as **waiting for approval** (#1778), the URL being the pending post's; the
  * approval of a pending offer is this same action with `active`, the URL the final one. */
 export async function publishOfferAction(
+  collectionId: string,
   offerId: string,
   rawUrl: string,
   to: "active" | "pending" = "active",
@@ -1350,7 +1354,7 @@ export async function publishOfferAction(
     endsAt = ends.value;
   }
   try {
-    await publishOfferOrPost(session.user.id, offerId, normalizeUrl(rawUrl), to, endsAt);
+    await publishOfferOrPost(session.user.id, collectionId, offerId, normalizeUrl(rawUrl), to, endsAt);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to publish the offer.");
@@ -1359,10 +1363,11 @@ export async function publishOfferAction(
 
 /** What approving an offer asks about a Facebook auction's closing time (#1779), or null. */
 export async function readFacebookApprovalClosingAction(
+  collectionId: string,
   offerId: string
 ): Promise<FacebookApprovalClosing | null> {
   const session = await getSession();
-  return readFacebookApprovalClosing(session.user.id, offerId);
+  return readFacebookApprovalClosing(session.user.id, collectionId, offerId);
 }
 
 /** Post a quick buy again (#1718): the same offer, the new post's link, the count restarted — or,
@@ -1447,12 +1452,13 @@ export async function markOfferListingSyncedAction(
 /** **Check Colnect market** (#2454): keep the read the Assistant took of Colnect's marketplace for
  *  this offer's stamps, replacing the last one. The extension reads; this records (#407's rule). */
 export async function recordColnectMarketReadAction(
+  collectionId: string,
   offerId: string,
   read: unknown
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await recordColnectMarketRead(session.user.id, offerId, read);
+    await recordColnectMarketRead(session.user.id, collectionId, offerId, read);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to keep the Colnect market read.");
@@ -1471,7 +1477,7 @@ export async function recordPrepareColnectMarketReadAction(
 ): Promise<{ status: "success"; colnectMarket: OfferColnectMarket | null } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    await recordColnectMarketRead(session.user.id, offerId, read);
+    await recordColnectMarketRead(session.user.id, collectionId, offerId, read);
     return { status: "success", colnectMarket: await readListingRowColnectMarket(session.user.id, collectionId, offerId) };
   } catch (e) {
     return fail(e, "Failed to keep the Colnect market read.");
@@ -1491,7 +1497,7 @@ export async function setColnectMarketVerdictAction(
 ): Promise<{ status: "success"; colnectMarket: OfferColnectMarket | null } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    await setColnectMarketVerdict(session.user.id, offerId, saleCode, verdict);
+    await setColnectMarketVerdict(session.user.id, collectionId, offerId, saleCode, verdict);
     // Any open offer's row (a Ready, Active or Paused row too), as the read's own refresh does.
     return { status: "success", colnectMarket: await readListingRowColnectMarket(session.user.id, collectionId, offerId) };
   } catch (e) {

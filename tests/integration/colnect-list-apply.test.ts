@@ -158,8 +158,8 @@ before(async () => {
   };
 
   // `Faulty` is left unmapped on purpose: a grade this collection has never told Colnect about.
-  await setColnectConditionMapping(userId, mnh.id, "1");
-  await setColnectConditionMapping(userId, used.id, "4");
+  await setColnectConditionMapping(userId, collection.id, mnh.id, "1");
+  await setColnectConditionMapping(userId, collection.id, used.id, "4");
 
   await setColnectListMapping(f.userId, f.collectionId, SWAP_LT, {
     source: "items_for_trade",

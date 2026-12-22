@@ -103,7 +103,7 @@ describe("a Facebook post not yet up goes back to Preparing (#2115)", () => {
     await patchOffer(userId, collectionId, a, { price: "42.00" });
     await setOfferState(userId, collectionId, c, "preparing");
 
-    assert.equal(await takeFacebookPostBackToPreparing(userId, postId), 2);
+    assert.equal(await takeFacebookPostBackToPreparing(userId, collectionId, postId), 2);
     const lots = await Promise.all([a, b, c].map(read));
     assert.deepEqual(
       lots.map((l) => l.state),
@@ -124,14 +124,14 @@ describe("a Facebook post not yet up goes back to Preparing (#2115)", () => {
   it("is refused once the post waits for approval or is up", async () => {
     const [p, q] = [await offer(), await offer()];
     const pending = await createFacebookPost(userId, collectionId, [p, q], "Pending");
-    await publishOfferOrPost(userId, p, "https://www.facebook.com/groups/211501/pending_posts/1", "pending");
-    await assert.rejects(() => takeFacebookPostBackToPreparing(userId, pending.postId), /has gone up/);
+    await publishOfferOrPost(userId, collectionId, p, "https://www.facebook.com/groups/211501/pending_posts/1", "pending");
+    await assert.rejects(() => takeFacebookPostBackToPreparing(userId, collectionId, pending.postId), /has gone up/);
     assert.equal((await read(q)).state, "pending");
 
     const [r, s] = [await offer(), await offer()];
     const up = await createFacebookPost(userId, collectionId, [r, s], "Up");
-    await publishOfferOrPost(userId, r, "https://www.facebook.com/groups/211501/posts/1");
-    await assert.rejects(() => takeFacebookPostBackToPreparing(userId, up.postId), /has gone up/);
+    await publishOfferOrPost(userId, collectionId, r, "https://www.facebook.com/groups/211501/posts/1");
+    await assert.rejects(() => takeFacebookPostBackToPreparing(userId, collectionId, up.postId), /has gone up/);
     assert.equal((await read(s)).state, "active");
   });
 });

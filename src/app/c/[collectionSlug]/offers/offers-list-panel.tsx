@@ -495,7 +495,7 @@ export function OffersListPanel({
       const { withdrawOffersAction, deleteOffersAction } = await import("@/app/actions/offers");
       const result =
         kind === "withdraw"
-          ? await withdrawOffersAction(batch.map((o) => o.id))
+          ? await withdrawOffersAction(collectionId, batch.map((o) => o.id))
           : await deleteOffersAction(collectionId, batch.map((o) => o.id));
       invalidateAll(collectionId);
       const skips = result.skipped.map((s) => ({
@@ -612,6 +612,7 @@ export function OffersListPanel({
     startTransition(async () => {
       const { addFacebookLotsAction } = await import("@/app/actions/facebook");
       const result = await addFacebookLotsAction(
+        collectionId,
         postId,
         batch.map((o) => o.id)
       );
@@ -847,7 +848,7 @@ export function OffersListPanel({
       const removed = removes.length > 0 ? await removeSoldElsewhere(removes) : { succeeded: [], skipped: [] };
       const withdrawn =
         withdraws.length > 0
-          ? await withdrawOffersAction(withdraws.map((o) => o.id))
+          ? await withdrawOffersAction(collectionId, withdraws.map((o) => o.id))
           : { succeeded: [], skipped: [] };
       invalidateAll(collectionId);
       const refused = [...removed.skipped, ...withdrawn.skipped];
@@ -1739,6 +1740,7 @@ export function OffersListPanel({
 
       {dialog.kind === "publish" && (
         <ActivateOfferDialog
+          collectionId={collectionId}
           offerLabel={dialog.offer.name ?? dialog.offer.label}
           platformName={dialog.offer.platformName}
           initialUrl={dialog.offer.url}
@@ -1752,7 +1754,7 @@ export function OffersListPanel({
             startTransition(async () => {
               const { publishOfferAction } = await import("@/app/actions/offers");
               const offer = dialog.offer;
-              const result = await publishOfferAction(offer.id, url, target, endsAt);
+              const result = await publishOfferAction(collectionId, offer.id, url, target, endsAt);
               if (result.status === "success") {
                 handleSuccess();
                 toast({

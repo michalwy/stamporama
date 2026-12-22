@@ -108,7 +108,7 @@ describe("price review of live Colnect offers (#3046)", () => {
     const usedId = (
       await prisma.stampCondition.create({ data: { collectionId, name: "Used", abbreviation: "U", sortOrder: 0 } })
     ).id;
-    await setColnectConditionMapping(userId, usedId, "4");
+    await setColnectConditionMapping(userId, collectionId, usedId, "4");
     const stamp = await prisma.stamp.create({
       data: { collectionId, name: "First", colnectId: "101", stampAreaLinks: { create: [{ collectionAreaId: areaId, isPrimary: true }] } },
     });
@@ -134,7 +134,7 @@ describe("price review of live Colnect offers (#3046)", () => {
   describe("dating a price", () => {
     it("stamps a changed price, remembers the strategy that set it, and forgets it on a typed one", async () => {
       const id = await offer("ready", "0.00", 30);
-      await recordColnectMarketRead(userId, id, read(lowest));
+      await recordColnectMarketRead(userId, collectionId, id, read(lowest));
       await applyPricingStrategy(userId, collectionId, strategyId, [{ offerId: id }]);
       const priced = await row(id);
       assert.equal(priced.price.toFixed(2), undercut);
@@ -204,7 +204,7 @@ describe("price review of live Colnect offers (#3046)", () => {
     it("adds an offer whose strategy was edited after its price, and filters by why and by read", async () => {
       await prisma.offer.update({ where: { id: recent }, data: { pricingStrategyId: strategyId } });
       await updatePricingStrategy(userId, collectionId, strategyId, { name: "Undercut", doc: starterPricingStrategy() });
-      await recordColnectMarketRead(userId, old, read(lowest));
+      await recordColnectMarketRead(userId, collectionId, old, read(lowest));
 
       assert.deepEqual((await reviewTab({ reason: "strategy" })).items.map((o) => o.id), [recent]);
       assert.deepEqual(new Set((await reviewTab({ reason: "period" })).items.map((o) => o.id)), new Set([old, paused]));
@@ -219,7 +219,7 @@ describe("price review of live Colnect offers (#3046)", () => {
 
     it("updates a significant change, keeps a small one as reviewed, and refuses one the preview did not show", async () => {
       // Twice the market: the strategy's price is far below — an update, made only in the app.
-      await recordColnectMarketRead(userId, paused, read(lowest));
+      await recordColnectMarketRead(userId, collectionId, paused, read(lowest));
       await patchOffer(userId, collectionId, paused, { price: money(cents(lowest) * 2) });
       await prisma.offer.update({ where: { id: paused }, data: { priceSetAt: new Date(Date.now() - 40 * DAY) } });
       // Already first and a few cents under the strategy's figure: kept, reviewed.

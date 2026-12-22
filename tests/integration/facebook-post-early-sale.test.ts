@@ -165,7 +165,7 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
     assert.ok(rows.every((r) => r.facebookPostSnapshot === null), "nothing of the post has gone up");
 
     // The post is still where its other lots are, and its screen still prices and readies them.
-    const screen = await getFacebookPostScreen(userId, postId);
+    const screen = await getFacebookPostScreen(userId, collectionId, postId);
     assert.ok(screen);
     assert.equal(facebookPostStage(screen.kit.lots), "ready");
     assert.deepEqual(
@@ -176,14 +176,14 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
     assert.ok(listed.items.some((p) => p.postId === postId), "the list's stage filter agrees");
 
     // A sold lot is not taken out of its post.
-    await assert.rejects(() => removeFacebookLot(userId, lots[2]), /stays in its post/);
+    await assert.rejects(() => removeFacebookLot(userId, collectionId, lots[2]), /stays in its post/);
   });
 
   it("puts up only the lots not sold, leaving their numbers and the sold lots alone", async () => {
     const { postId, lots } = await post("ready", "ready", "ready");
     await sell([lots[1]]);
     const link = "https://www.facebook.com/groups/123456/posts/42";
-    await publishOfferOrPost(userId, lots[0], link);
+    await publishOfferOrPost(userId, collectionId, lots[0], link);
 
     const rows = await lotRows(postId);
     assert.deepEqual(
@@ -200,7 +200,7 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
     // The start-up freeze leaves it so, and the post reads as up.
     await freezeUnfrozenFacebookPosts();
     assert.equal((await lotRows(postId))[1].facebookPostSnapshot, null);
-    const kit = await getFacebookPostKit(postId);
+    const kit = await getFacebookPostKit(collectionId, postId);
     assert.ok(kit);
     assert.equal(facebookPostStage(kit.lots), "up");
   });
@@ -215,8 +215,8 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
   it("refuses to publish a post whose every lot is sold", async () => {
     const { postId, lots } = await post("ready", "ready");
     await sell(lots);
-    await assert.rejects(() => publishOfferOrPost(userId, lots[0], "https://www.facebook.com/x"), /nothing left to put up/);
-    const kit = await getFacebookPostKit(postId);
+    await assert.rejects(() => publishOfferOrPost(userId, collectionId, lots[0], "https://www.facebook.com/x"), /nothing left to put up/);
+    const kit = await getFacebookPostKit(collectionId, postId);
     assert.ok(kit);
     assert.equal(facebookPostStage(kit.lots), "over");
   });
@@ -248,7 +248,7 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
     const { postId, lots } = await post("ready", "ready");
     const saleId = await sell([lots[0]]);
     const link = "https://www.facebook.com/groups/123456/posts/43";
-    await publishOfferOrPost(userId, lots[1], link);
+    await publishOfferOrPost(userId, collectionId, lots[1], link);
     await deleteSale(userId, collectionId, saleId);
     const rows = await lotRows(postId);
     assert.deepEqual(

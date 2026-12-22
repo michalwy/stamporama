@@ -17,7 +17,7 @@ export async function GET(
 
   const { collectionId, postId } = await params;
   try {
-    return NextResponse.json(await readFacebookPostPreviewShareState(session.user.id, postId, collectionId));
+    return NextResponse.json(await readFacebookPostPreviewShareState(session.user.id, collectionId, postId));
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

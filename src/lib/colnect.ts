@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import {
   catalogDigitRuns,
@@ -60,7 +60,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -69,13 +69,12 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveMappingCollection(mappingId: string): Promise<string> {
-  const mapping = await prisma.colnectCatalogMapping.findUnique({
-    where: { id: mappingId },
-    select: { collectionId: true },
+async function assertMappingOwner(ownerId: string, collectionId: string, mappingId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const found = await collectionDb(collectionId).colnectCatalogMapping.count({
+    where: { id: mappingId, collectionId },
   });
-  if (!mapping) throw new Error("Colnect mapping not found.");
-  return mapping.collectionId;
+  if (found === 0) throw new Error("Colnect mapping not found.");
 }
 
 /** Raised when a mapping would reuse a Colnect abbreviation already mapped in the collection
@@ -103,7 +102,7 @@ export async function getColnectMappings(
   collectionId: string
 ): Promise<ColnectMappingData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.colnectCatalogMapping.findMany({
+  const rows = await collectionDb(collectionId).colnectCatalogMapping.findMany({
     where: { collectionId },
     orderBy: { colnectAbbrev: "asc" },
     select: {
@@ -128,7 +127,7 @@ async function assertVendorInCollection(
   collectionId: string,
   catalogVendorId: string
 ): Promise<void> {
-  const vendor = await prisma.catalogVendor.findFirst({
+  const vendor = await collectionDb(collectionId).catalogVendor.findFirst({
     where: { id: catalogVendorId, collectionId },
     select: { id: true },
   });
@@ -142,7 +141,7 @@ async function assertAbbrevFree(
   colnectAbbrev: string,
   exceptId?: string
 ): Promise<void> {
-  const existing = await prisma.colnectCatalogMapping.findFirst({
+  const existing = await collectionDb(collectionId).colnectCatalogMapping.findFirst({
     where: {
       collectionId,
       colnectAbbrev: { equals: colnectAbbrev, mode: "insensitive" },
@@ -161,7 +160,7 @@ export async function createColnectMapping(
   await assertCollectionOwner(ownerId, collectionId);
   await assertVendorInCollection(collectionId, data.catalogVendorId);
   await assertAbbrevFree(collectionId, data.colnectAbbrev);
-  await prisma.colnectCatalogMapping.create({
+  await collectionDb(collectionId).colnectCatalogMapping.create({
     data: {
       collectionId,
       colnectAbbrev: data.colnectAbbrev,
@@ -172,26 +171,26 @@ export async function createColnectMapping(
 
 export async function updateColnectMapping(
   ownerId: string,
+  collectionId: string,
   mappingId: string,
   data: { colnectAbbrev: string; catalogVendorId: string }
 ): Promise<void> {
-  const collectionId = await resolveMappingCollection(mappingId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertMappingOwner(ownerId, collectionId, mappingId);
   await assertVendorInCollection(collectionId, data.catalogVendorId);
   await assertAbbrevFree(collectionId, data.colnectAbbrev, mappingId);
-  await prisma.colnectCatalogMapping.update({
-    where: { id: mappingId },
+  await collectionDb(collectionId).colnectCatalogMapping.update({
+    where: { id: mappingId, collectionId },
     data: { colnectAbbrev: data.colnectAbbrev, catalogVendorId: data.catalogVendorId },
   });
 }
 
 export async function deleteColnectMapping(
   ownerId: string,
+  collectionId: string,
   mappingId: string
 ): Promise<void> {
-  const collectionId = await resolveMappingCollection(mappingId);
-  await assertCollectionOwner(ownerId, collectionId);
-  await prisma.colnectCatalogMapping.delete({ where: { id: mappingId } });
+  await assertMappingOwner(ownerId, collectionId, mappingId);
+  await collectionDb(collectionId).colnectCatalogMapping.delete({ where: { id: mappingId, collectionId } });
 }
 
 /** Resolution of a Colnect abbreviation to a local vendor, plus where it came from:
@@ -217,13 +216,13 @@ export async function resolveColnectAbbreviation(
   const abbrev = colnectAbbrev.trim();
   if (!abbrev) return null;
 
-  const explicit = await prisma.colnectCatalogMapping.findFirst({
+  const explicit = await collectionDb(collectionId).colnectCatalogMapping.findFirst({
     where: { collectionId, colnectAbbrev: { equals: abbrev, mode: "insensitive" } },
     select: { catalogVendorId: true },
   });
   if (explicit) return { catalogVendorId: explicit.catalogVendorId, source: "explicit" };
 
-  const exact = await prisma.catalogVendor.findFirst({
+  const exact = await collectionDb(collectionId).catalogVendor.findFirst({
     where: { collectionId, abbreviation: { equals: abbrev, mode: "insensitive" } },
     select: { id: true },
   });
@@ -272,7 +271,7 @@ export async function getColnectConditionMappings(
   collectionId: string
 ): Promise<ColnectConditionMappingData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.stampCondition.findMany({
+  const rows = await collectionDb(collectionId).stampCondition.findMany({
     // A price column only (#2374) is no copy's condition, so nothing to tell Colnect about.
     where: { collectionId, ...COPY_CONDITION_WHERE },
     orderBy: { sortOrder: "asc" },
@@ -303,11 +302,12 @@ export async function getColnectConditionMappings(
  */
 export async function setColnectConditionMapping(
   ownerId: string,
+  collectionId: string,
   stampConditionId: string,
   colnectValue: string | null
 ): Promise<void> {
-  const condition = await prisma.stampCondition.findUnique({
-    where: { id: stampConditionId },
+  const condition = await collectionDb(collectionId).stampCondition.findUnique({
+    where: { id: stampConditionId, collectionId },
     select: { collectionId: true, priceOnly: true },
   });
   if (!condition || condition.priceOnly) throw new Error("Stamp condition not found.");
@@ -315,11 +315,11 @@ export async function setColnectConditionMapping(
 
   const value = colnectValue?.trim() || null;
   if (value === null) {
-    await prisma.colnectConditionMapping.deleteMany({ where: { stampConditionId } });
+    await collectionDb(collectionId).colnectConditionMapping.deleteMany({ where: { stampConditionId } });
     return;
   }
   if (!isColnectConditionValue(value)) throw new ColnectConditionValueError(value);
-  await prisma.colnectConditionMapping.upsert({
+  await collectionDb(collectionId).colnectConditionMapping.upsert({
     where: { stampConditionId },
     create: { collectionId: condition.collectionId, stampConditionId, colnectValue: value },
     update: { colnectValue: value },
@@ -336,7 +336,7 @@ export async function setColnectConditionMapping(
 export async function loadColnectConditionMap(
   collectionId: string
 ): Promise<Map<string, string>> {
-  const rows = await prisma.colnectConditionMapping.findMany({
+  const rows = await collectionDb(collectionId).colnectConditionMapping.findMany({
     where: { collectionId },
     select: { stampConditionId: true, colnectValue: true },
   });
@@ -387,15 +387,15 @@ interface ColnectContext {
 
 async function loadColnectContext(collectionId: string): Promise<ColnectContext> {
   const [vendors, mappings, areaRows, issuePrefixes, collection] = await Promise.all([
-    prisma.catalogVendor.findMany({
+    collectionDb(collectionId).catalogVendor.findMany({
       where: { collectionId },
       select: { id: true, abbreviation: true },
     }),
-    prisma.colnectCatalogMapping.findMany({
+    collectionDb(collectionId).colnectCatalogMapping.findMany({
       where: { collectionId },
       select: { colnectAbbrev: true, catalogVendorId: true },
     }),
-    prisma.collectionArea.findMany({
+    collectionDb(collectionId).collectionArea.findMany({
       where: { collectionId },
       select: {
         id: true,
@@ -407,7 +407,7 @@ async function loadColnectContext(collectionId: string): Promise<ColnectContext>
       },
     }),
     loadIssuePrefixMap(collectionId),
-    prisma.collection.findUnique({
+    collectionDb(collectionId).collection.findUnique({
       where: { id: collectionId },
       select: { duplicateCatalogMode: true },
     }),
@@ -492,7 +492,7 @@ async function markBackfillDuplicates(
   const fills = pending.filter((p) => p.proposal.status === "would-fill" && p.proposal.number);
   if (fills.length === 0) return;
 
-  const rows = await prisma.stampCatalogNumber.findMany({
+  const rows = await collectionDb(collectionId).stampCatalogNumber.findMany({
     where: {
       catalogVendorId: { in: [...new Set(fills.map((f) => f.proposal.catalogVendorId))] },
       number: { in: [...new Set(fills.map((f) => f.proposal.number!))] },
@@ -576,7 +576,7 @@ async function applyBackfill(
   }
   if (rows.length === 0) return;
 
-  await prisma.$transaction(rows.map((data) => prisma.stampCatalogNumber.create({ data })));
+  await collectionDb(collectionId).stampCatalogNumber.createMany({ data: rows });
   // A new number can change which number is primary for sorting (#181, ADR-0014).
   await recomputeStampSortKeys(collectionId, [...new Set(rows.map((r) => r.stampId))]);
 }
@@ -609,7 +609,10 @@ function dateProposalFor(current: PartialDate, printed: string | null | undefine
  * the same pre-write state as the first, so only the first is applied and the other stays a
  * proposal (`applyBackfill`'s rule for two refs landing on one field).
  */
-async function applyDateFills(pending: readonly PendingDate[]): Promise<void> {
+async function applyDateFills(
+  collectionId: string,
+  pending: readonly PendingDate[]
+): Promise<void> {
   const rows: { stampId: string; date: PartialDate }[] = [];
   const seen = new Set<string>();
   for (const { stampId, proposal } of pending) {
@@ -623,14 +626,14 @@ async function applyDateFills(pending: readonly PendingDate[]): Promise<void> {
 
   // A fill only ever adds components the stamp lacked, so writing all three restores the values it
   // already held; the merge happened in `proposeIssuedDate`.
-  await prisma.$transaction(
-    rows.map((r) =>
-      prisma.stamp.update({
-        where: { id: r.stampId },
-        data: { issuedYear: r.date.year, issuedMonth: r.date.month, issuedDay: r.date.day },
-      })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const { stampId, date } of rows) {
+      await tx.stamp.update({
+        where: { id: stampId, collectionId },
+        data: { issuedYear: date.year, issuedMonth: date.month, issuedDay: date.day },
+      });
+    }
+  });
 }
 
 // ── Stamp-attribute sync (#739) ──────────────────────────────────────────────
@@ -659,11 +662,11 @@ async function loadAttributeDictionaries(
   collectionId: string
 ): Promise<ColnectAttributeDictionaries> {
   const [color, watermark, paper, printing, issueFormat] = await Promise.all([
-    prisma.stampColor.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
-    prisma.stampWatermark.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
-    prisma.stampPaper.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
-    prisma.stampPrinting.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
-    prisma.stampIssueFormat.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
+    collectionDb(collectionId).stampColor.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
+    collectionDb(collectionId).stampWatermark.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
+    collectionDb(collectionId).stampPaper.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
+    collectionDb(collectionId).stampPrinting.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
+    collectionDb(collectionId).stampIssueFormat.findMany({ where: { collectionId }, select: ATTRIBUTE_ROW_SELECT }),
   ]);
   return { color, watermark, paper, printing, issueFormat };
 }
@@ -701,7 +704,10 @@ const NO_ATTRIBUTE_DICTIONARIES: ColnectAttributeDictionaries = {
  * (`overwriteColnectAttributes` is the collector settling one), and an `unmapped` value has nothing
  * to write.
  */
-async function applyAttributeFills(pending: readonly PendingAttributes[]): Promise<void> {
+async function applyAttributeFills(
+  collectionId: string,
+  pending: readonly PendingAttributes[]
+): Promise<void> {
   const rows: { stampId: string; data: Record<string, string> }[] = [];
   const seen = new Set<string>();
   for (const { stampId, proposals } of pending) {
@@ -714,9 +720,9 @@ async function applyAttributeFills(pending: readonly PendingAttributes[]): Promi
   }
   if (rows.length === 0) return;
 
-  await prisma.$transaction(
-    rows.map((r) => prisma.stamp.update({ where: { id: r.stampId }, data: r.data }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const { stampId, data } of rows) await tx.stamp.update({ where: { id: stampId, collectionId }, data });
+  });
 }
 
 /** One Colnect item to match: its Colnect ID and what the page printed for it. */
@@ -1043,7 +1049,7 @@ export async function matchColnectItems(
   // numbers table the same conditions are plain column predicates: one scan with an OR-ed filter,
   // plan cost ~600, no JIT, ~5ms. The stamps themselves are then loaded by id.
   const recallRows = recall.size
-    ? await prisma.stampCatalogNumber.findMany({
+    ? await collectionDb(collectionId).stampCatalogNumber.findMany({
         where: {
           stamp: { collectionId },
           OR: [...recall.values()].map((r) => ({
@@ -1063,7 +1069,7 @@ export async function matchColnectItems(
 
   const candidateIds = [...new Set(recallRows.map((r) => r.stampId))];
   const candidateStamps = candidateIds.length
-    ? await prisma.stamp.findMany({
+    ? await collectionDb(collectionId).stamp.findMany({
         // Scoped again rather than trusting the join above: every read of stamps in this file is
         // collection-scoped, and a lookup by id is exactly where that would quietly stop being true.
         where: { id: { in: candidateIds }, collectionId },
@@ -1249,19 +1255,19 @@ export async function matchColnectItems(
 
   if (writes.length > 0) {
     // Setting `colnectId` is not a catalog-number change, so no sort-key recompute is needed (#181).
-    await prisma.$transaction(
-      writes.map((w) =>
-        prisma.stamp.update({ where: { id: w.stampId }, data: { colnectId: w.colnectId } })
-      )
-    );
+    await collectionDb(collectionId).$transaction(async (tx) => {
+      for (const { stampId, colnectId } of writes) {
+        await tx.stamp.update({ where: { id: stampId, collectionId }, data: { colnectId } });
+      }
+    });
   }
 
   if (wantBackfill) {
     await markBackfillDuplicates(collectionId, allFills, ctx);
     if (!dryRun) await applyBackfill(collectionId, autoFills);
   }
-  if (wantDate && !dryRun) await applyDateFills(autoDates);
-  if (wantAttributes && !dryRun) await applyAttributeFills(autoAttributes);
+  if (wantDate && !dryRun) await applyDateFills(collectionId, autoDates);
+  if (wantAttributes && !dryRun) await applyAttributeFills(collectionId, autoAttributes);
 
   return results;
 }
@@ -1312,7 +1318,7 @@ export async function overwriteColnectCatalogNumber(
   const number = input.number.trim();
   if (!number) throw new Error("A catalog number is required.");
 
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: input.stampId, collectionId },
     select: {
       id: true,
@@ -1364,7 +1370,7 @@ export async function overwriteColnectCatalogNumber(
   }
 
   if (row.number !== number) {
-    await prisma.stampCatalogNumber.update({
+    await collectionDb(collectionId).stampCatalogNumber.update({
       where: { stampId_catalogVendorId: { stampId: stamp.id, catalogVendorId: input.catalogVendorId } },
       data: { number },
     });
@@ -1415,15 +1421,15 @@ export async function overwriteColnectIssuedDate(
   const parsed = parseColnectDate(input.issuedOn);
   if (!parsed) throw new Error("That is not a date we can read.");
 
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: input.stampId, collectionId },
     select: { id: true },
   });
   if (!stamp) throw new Error("Stamp not found in this collection.");
 
   const date: PartialDate = { year: parsed.year, month: parsed.month, day: parsed.day };
-  await prisma.stamp.update({
-    where: { id: stamp.id },
+  await collectionDb(collectionId).stamp.update({
+    where: { id: stamp.id, collectionId },
     data: { issuedYear: date.year, issuedMonth: date.month, issuedDay: date.day },
   });
 
@@ -1458,7 +1464,7 @@ export async function overwriteColnectAttributes(
 ): Promise<ColnectAttributeProposal[]> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: input.stampId, collectionId },
     select: { id: true, ...STAMP_ATTRIBUTE_SELECT },
   });
@@ -1469,7 +1475,7 @@ export async function overwriteColnectAttributes(
   const data = attributeWrites(proposals, ["conflict", "would-fill"]);
   if (Object.keys(data).length === 0) return proposals;
 
-  await prisma.stamp.update({ where: { id: stamp.id }, data });
+  await collectionDb(collectionId).stamp.update({ where: { id: stamp.id, collectionId }, data });
   for (const p of proposals) if (p.status !== "unmapped") p.status = "filled";
   return proposals;
 }
@@ -1512,7 +1518,7 @@ export async function confirmColnectMatch(
   }
 ): Promise<ColnectConfirmResult> {
   await assertCollectionOwner(ownerId, collectionId);
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: input.stampId, collectionId },
     select: {
       id: true,
@@ -1535,8 +1541,8 @@ export async function confirmColnectMatch(
   ) {
     throw new ColnectMatchConflictError(stamp.colnectId);
   }
-  await prisma.stamp.update({
-    where: { id: stamp.id },
+  await collectionDb(collectionId).stamp.update({
+    where: { id: stamp.id, collectionId },
     data: { colnectId: input.colnectId },
   });
 
@@ -1548,7 +1554,7 @@ export async function confirmColnectMatch(
         input.issuedOn
       )
     : null;
-  if (date) await applyDateFills([{ stampId: stamp.id, proposal: date }]);
+  if (date) await applyDateFills(collectionId, [{ stampId: stamp.id, proposal: date }]);
 
   // The attributes are their own switch again (#739), and their own six fields.
   const attributes = input.attributeSync
@@ -1559,7 +1565,7 @@ export async function confirmColnectMatch(
       )
     : [];
   if (attributes.length > 0) {
-    await applyAttributeFills([{ stampId: stamp.id, proposals: attributes }]);
+    await applyAttributeFills(collectionId, [{ stampId: stamp.id, proposals: attributes }]);
   }
 
   if (!input.backfill || !input.catalogRefs?.length) return { backfill: [], date, attributes };
@@ -1600,7 +1606,7 @@ export async function findColnectIdHolders(
   exceptStampId: string
 ): Promise<string[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.stamp.findMany({
+  const rows = await collectionDb(collectionId).stamp.findMany({
     where: { collectionId, colnectId, id: { not: exceptStampId } },
     select: { id: true },
     orderBy: { id: "asc" },
@@ -1627,7 +1633,7 @@ export async function moveColnectMatch(
   await assertCollectionOwner(ownerId, collectionId);
   if (input.fromStampId === input.toStampId) throw new Error("A Colnect ID is moved to another stamp.");
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       const cleared = await tx.stamp.updateMany({
         where: { id: input.fromStampId, collectionId, colnectId: input.colnectId },
         data: { colnectId: null },
@@ -1662,12 +1668,12 @@ export async function clearColnectMatch(
   stampId: string
 ): Promise<string | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: stampId, collectionId },
     select: { id: true, colnectId: true },
   });
   if (!stamp) throw new Error("Stamp not found in this collection.");
   if (stamp.colnectId === null) return null;
-  await prisma.stamp.update({ where: { id: stamp.id }, data: { colnectId: null } });
+  await collectionDb(collectionId).stamp.update({ where: { id: stamp.id, collectionId }, data: { colnectId: null } });
   return stamp.colnectId;
 }

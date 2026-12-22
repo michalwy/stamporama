@@ -1,6 +1,6 @@
 import "server-only";
 import { claimedSaleLines } from "./sale-cancel-rules";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getModulePlatform } from "./module-platform";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 import { getAllegroAccessToken } from "./allegro-connection";
@@ -119,7 +119,7 @@ export interface AllegroSalePrefill {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -155,7 +155,7 @@ async function readOrderLive(
     // *connection* rather than of the call that just failed — so it is read from the row rather
     // than guessed at. Production for a collection that has no connection at all, which is the only
     // honest default left.
-    const connection = await prisma.allegroConnection.findUnique({
+    const connection = await collectionDb(collectionId).allegroConnection.findUnique({
       where: { collectionId },
       select: { sandbox: true },
     });
@@ -174,7 +174,7 @@ export async function getAllegroOrderSalePrefill(
 ): Promise<AllegroSalePrefill> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const order = await prisma.allegroOrder.findUnique({
+  const order = await collectionDb(collectionId).allegroOrder.findUnique({
     where: { collectionId_orderId: { collectionId, orderId } },
     select: {
       orderId: true,
@@ -214,8 +214,8 @@ export async function getAllegroOrderSalePrefill(
         ...modulePlatform,
         platformCurrency:
           (
-            await prisma.platform.findUnique({
-              where: { id: modulePlatform.id },
+            await collectionDb(collectionId).platform.findUnique({
+              where: { id: modulePlatform.id, collectionId },
               select: { platformCurrency: true },
             })
           )?.platformCurrency ?? null,
@@ -226,7 +226,7 @@ export async function getAllegroOrderSalePrefill(
   // order's lines are done — matched on the offer, which is the only thing the two sides share.
   // A sale split in two (#2204) leaves both halves with the order's number: their lines together are
   // what is done, and the first of them is the one the remainder goes to.
-  const claims = await prisma.sale.findMany({
+  const claims = await collectionDb(collectionId).sale.findMany({
     where: { collectionId, externalRef: orderId },
     orderBy: { saleNo: "asc" },
     select: {
@@ -345,7 +345,7 @@ async function findBuyerContact(
   identity: { name: string | null; fullName: string | null }
 ): Promise<{ contactId: string | null; matchedBy: "login" | "full-name" | null }> {
   if (identity.name) {
-    const byName = await prisma.contact.findFirst({
+    const byName = await collectionDb(collectionId).contact.findFirst({
       where: { collectionId, name: { equals: identity.name, mode: "insensitive" } },
       select: { id: true },
     });
@@ -353,7 +353,7 @@ async function findBuyerContact(
   }
   if (identity.fullName) {
     // Either a contact named with the legal name, or one already carrying it beside their login.
-    const byFullName = await prisma.contact.findFirst({
+    const byFullName = await collectionDb(collectionId).contact.findFirst({
       where: {
         collectionId,
         OR: [
@@ -407,7 +407,7 @@ export async function recordAllegroOrderSale(
 ): Promise<RecordAllegroSaleResult> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const order = await prisma.allegroOrder.findUnique({
+  const order = await collectionDb(collectionId).allegroOrder.findUnique({
     where: { collectionId_orderId: { collectionId, orderId } },
     select: { paymentStatus: true, supersededByOrderId: true },
   });
@@ -426,7 +426,7 @@ export async function recordAllegroOrderSale(
     );
   }
 
-  const existing = await prisma.sale.findFirst({
+  const existing = await collectionDb(collectionId).sale.findFirst({
     where: { collectionId, externalRef: orderId },
     orderBy: { saleNo: "asc" },
     select: { id: true, saleNo: true },
@@ -477,7 +477,7 @@ export async function recordAllegroOrderSale(
     }
   }
 
-  const created = await prisma.sale.findUnique({ where: { id: saleId }, select: { saleNo: true } });
+  const created = await collectionDb(collectionId).sale.findUnique({ where: { id: saleId, collectionId }, select: { saleNo: true } });
   return { saleId, saleNo: created?.saleNo ?? 0, created: true, linesError };
 }
 
@@ -499,5 +499,5 @@ export async function fillBuyerDetailsFromOrder(
   details: { email: string | null; fullName: string | null }
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await fillContactBlanksTx(prisma, collectionId, buyerId, details);
+  await fillContactBlanksTx(collectionDb(collectionId), collectionId, buyerId, details);
 }

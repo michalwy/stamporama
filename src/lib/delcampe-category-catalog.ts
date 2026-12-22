@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import {
   type DelcampeCategoryRow,
   type DelcampePassReport,
@@ -256,11 +257,14 @@ function chunk<T>(rows: readonly T[], size: number): T[][] {
 /** Whether any collection on this instance has named a Delcampe platform. The refresh is somebody
  *  else's site, so an instance that does not list there does not walk it. */
 export async function anyCollectionListsOnDelcampe(): Promise<boolean> {
-  const contact = await prisma.platform.findFirst({
-    where: { platformModule: DELCAMPE_PLATFORM_MODULE },
-    select: { id: true },
-  });
-  return contact !== null;
+  const collections = await instanceTaskDb("background_work").collection.findMany({ select: { id: true } });
+  for (const { id: collectionId } of collections) {
+    const platforms = await collectionDb(collectionId).platform.count({
+      where: { collectionId, platformModule: DELCAMPE_PLATFORM_MODULE },
+    });
+    if (platforms > 0) return true;
+  }
+  return false;
 }
 
 /**

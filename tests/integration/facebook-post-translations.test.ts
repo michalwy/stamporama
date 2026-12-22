@@ -113,7 +113,7 @@ describe("a Facebook post's untranslated names (#1889)", () => {
   }
 
   async function translations(postId: string) {
-    return (await getFacebookPostScreen(userId, postId))!.translations;
+    return (await getFacebookPostScreen(userId, collectionId, postId))!.translations;
   }
 
   it("lists the names a post's text prints untranslated, once each and by lot, and only from the texts it prints", async () => {
@@ -134,14 +134,14 @@ describe("a Facebook post's untranslated names (#1889)", () => {
     assert.deepEqual(found.byLot[b.offerId], [`stamp:${b.stampId}:name`]);
 
     // Captioned, each caption prints the description too — and the area, behind all three, once.
-    await setFacebookPostLayout(userId, postId, "captions");
+    await setFacebookPostLayout(userId, collectionId, postId, "captions");
     const captioned = (await translations(postId))!;
     assert.deepEqual(
       captioned.gaps.map((g) => `${g.entityType}:${g.defaultValue}`),
       ["stamp:Mercury", "area:Netherlands", "stamp:Jupiter", "stamp:Mercury Twin"]
     );
     assert.deepEqual(captioned.byLot[b.offerId], [`stamp:${b.stampId}:name`, `area:${areaId}:titleName`]);
-    await setFacebookPostLayout(userId, postId, null);
+    await setFacebookPostLayout(userId, collectionId, postId, null);
   });
 
   it("leaves out a title written by hand, which holds the collector's words and no template's names", async () => {
@@ -176,9 +176,9 @@ describe("a Facebook post's untranslated names (#1889)", () => {
       language: "pl",
       value: "Uran",
     });
-    await refreshFacebookPostTexts(userId, postId);
+    await refreshFacebookPostTexts(userId, collectionId, postId);
 
-    const kit = (await getFacebookOfferKit(a.offerId))!;
+    const kit = (await getFacebookOfferKit(collectionId, a.offerId))!;
     assert.deepEqual(
       kit.lots.map((l) => l.title),
       ["Saturn PL", "Uranus, by hand"]
@@ -191,9 +191,9 @@ describe("a Facebook post's untranslated names (#1889)", () => {
     const b = await lot("Pluto");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId], "Up");
     assert.equal((await translations(postId))!.gaps.length, 2);
-    await publishOfferOrPost(userId, a.offerId, "https://www.facebook.com/groups/189000/posts/1");
+    await publishOfferOrPost(userId, collectionId, a.offerId, "https://www.facebook.com/groups/189000/posts/1");
 
     assert.equal(await translations(postId), null);
-    await assert.rejects(refreshFacebookPostTexts(userId, postId), /The post is up/);
+    await assert.rejects(refreshFacebookPostTexts(userId, collectionId, postId), /The post is up/);
   });
 });

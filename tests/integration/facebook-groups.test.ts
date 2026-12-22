@@ -158,6 +158,7 @@ describe("Facebook groups (#1543)", () => {
     const [group] = (await listFacebookGroups(userId, collectionId)).groups;
     await updateFacebookGroup(
       userId,
+      collectionId,
       group.id,
       values({ name: "Znaczki — aukcje", currency: "eur", custom: ["currency"], postTemplate: "kept?" })
     );
@@ -176,13 +177,13 @@ describe("Facebook groups (#1543)", () => {
       /already exists on this platform/
     );
     await assert.rejects(
-      () => updateFacebookGroup(otherUserId, group.id, values()),
+      () => updateFacebookGroup(otherUserId, collectionId, group.id, values()),
       /Collection not found/
     );
   });
 
   it("states Facebook's own settings, read as blank until then, and refuses another user (#1661)", async () => {
-    assert.deepEqual(await readFacebookDefaults(facebookId), FACEBOOK_BLANK_SETTINGS);
+    assert.deepEqual(await readFacebookDefaults(collectionId, facebookId), FACEBOOK_BLANK_SETTINGS);
     await updateFacebookDefaults(userId, collectionId, {
       listingType: "fixed",
       mixedListingTypes: true,
@@ -224,7 +225,7 @@ describe("Facebook groups (#1543)", () => {
     assert.deepEqual((await listFacebookGroups(userId, collectionId)).defaults, expected);
     // A second save edits the one row.
     await updateFacebookDefaults(userId, collectionId, { ...expected, bidIncrement: 2 });
-    assert.equal((await readFacebookDefaults(facebookId)).bidIncrement, 2);
+    assert.equal((await readFacebookDefaults(collectionId, facebookId)).bidIncrement, 2);
     assert.equal(await prisma.facebookDefaults.count({ where: { platformId: facebookId } }), 1);
 
     await assert.rejects(
@@ -246,7 +247,7 @@ describe("Facebook groups (#1543)", () => {
     const group = (await listFacebookGroups(userId, collectionId)).groups.find((g) => g.id === id);
     assert.deepEqual(group?.custom, []);
     assert.equal(group?.postTemplate, "");
-    await deleteFacebookGroup(userId, id);
+    await deleteFacebookGroup(userId, collectionId, id);
   });
 
   it("archives a group, lists it after the groups in use, and brings it back", async () => {
@@ -260,7 +261,7 @@ describe("Facebook groups (#1543)", () => {
       collectionId,
       values({ name: "Zzz ostatnia", url: "https://www.facebook.com/groups/zzz" })
     );
-    await setFacebookGroupArchived(userId, id, true);
+    await setFacebookGroupArchived(userId, collectionId, id, true);
     let list = await listFacebookGroups(userId, collectionId);
     // In use by name, then the archived — "Archiwalna" sorts first by name and still comes last.
     assert.deepEqual(
@@ -272,7 +273,7 @@ describe("Facebook groups (#1543)", () => {
       ]
     );
 
-    await setFacebookGroupArchived(userId, id, false);
+    await setFacebookGroupArchived(userId, collectionId, id, false);
     list = await listFacebookGroups(userId, collectionId);
     assert.ok(list.groups.every((g) => g.archivedAt === null));
   });
@@ -283,7 +284,7 @@ describe("Facebook groups (#1543)", () => {
       collectionId,
       values({ name: "Do usunięcia", url: "https://www.facebook.com/groups/gone" })
     );
-    await deleteFacebookGroup(userId, id);
+    await deleteFacebookGroup(userId, collectionId, id);
     assert.equal(await prisma.facebookGroup.findUnique({ where: { id } }), null);
   });
 
@@ -310,14 +311,14 @@ describe("Facebook groups (#1543)", () => {
     assert.equal(counted.offerCount, 1);
 
     await assert.rejects(
-      () => deleteFacebookGroup(userId, group.id),
+      () => deleteFacebookGroup(userId, collectionId, group.id),
       /has 1 offer, so it cannot be deleted — archive it instead/
     );
     // The key behind the refusal: a delete that skipped the domain still cannot orphan the offer.
     await assert.rejects(() => prisma.facebookGroup.delete({ where: { id: group.id } }));
 
     // Archiving is the way out, and leaves the offer naming it.
-    await setFacebookGroupArchived(userId, group.id, true);
+    await setFacebookGroupArchived(userId, collectionId, group.id, true);
     const offer = await prisma.offer.findFirstOrThrow({ where: { collectionId, offerNo: 9301 } });
     assert.equal(offer.facebookGroupId, group.id);
   });

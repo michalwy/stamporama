@@ -16,7 +16,7 @@ export async function GET(
 
   const { collectionId, postId } = await params;
   try {
-    const screen = await getFacebookPostScreen(session.user.id, postId);
+    const screen = await getFacebookPostScreen(session.user.id, collectionId, postId);
     if (!screen || screen.collectionId !== collectionId) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

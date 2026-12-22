@@ -20,11 +20,11 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { postId } = await params;
+  const { collectionId, postId } = await params;
   const only = request.nextUrl.searchParams.get("lots")?.split(",").filter(Boolean);
   let photos;
   try {
-    photos = await readFacebookPostPhotos(session.user.id, postId, only);
+    photos = await readFacebookPostPhotos(session.user.id, collectionId, postId, only);
   } catch (err) {
     if (err instanceof OfferPhotoGenerationError) {
       return NextResponse.json({ error: err.message }, { status: 404 });

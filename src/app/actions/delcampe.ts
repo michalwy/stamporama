@@ -65,12 +65,13 @@ export async function createDelcampeListingProfileAction(
 }
 
 export async function updateDelcampeListingProfileAction(
+  collectionId: string,
   profileId: string,
   input: DelcampeListingProfileValues
 ): Promise<DelcampeActionState> {
   const session = await getSession();
   try {
-    await updateDelcampeListingProfile(session.user.id, profileId, input);
+    await updateDelcampeListingProfile(session.user.id, collectionId, profileId, input);
     return { status: "success" };
   } catch (err) {
     return failure(err, "The listing profile could not be saved.");
@@ -80,11 +81,12 @@ export async function updateDelcampeListingProfileAction(
 /** Make one profile the platform's default — what every upload row carries unless its offer names
  *  another. */
 export async function setDefaultDelcampeListingProfileAction(
+  collectionId: string,
   profileId: string
 ): Promise<DelcampeActionState> {
   const session = await getSession();
   try {
-    await setDefaultDelcampeListingProfile(session.user.id, profileId);
+    await setDefaultDelcampeListingProfile(session.user.id, collectionId, profileId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "The default listing profile could not be set.");
@@ -94,11 +96,12 @@ export async function setDefaultDelcampeListingProfileAction(
 /** Delete a profile. Nothing blocks it; the count of offers that were pointing at it comes back so
  *  the panel can say what just fell back to the default. */
 export async function deleteDelcampeListingProfileAction(
+  collectionId: string,
   profileId: string
 ): Promise<{ status: "success"; offersReleased: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    const { offersReleased } = await deleteDelcampeListingProfile(session.user.id, profileId);
+    const { offersReleased } = await deleteDelcampeListingProfile(session.user.id, collectionId, profileId);
     return { status: "success", offersReleased };
   } catch (err) {
     return failure(err, "The listing profile could not be deleted.");
@@ -108,12 +111,13 @@ export async function deleteDelcampeListingProfileAction(
 /** Name a profile on one offer, or clear the override with an empty id so it follows the platform's
  *  default again. */
 export async function setOfferDelcampeListingProfileAction(
+  collectionId: string,
   offerId: string,
   profileId: string
 ): Promise<DelcampeActionState> {
   const session = await getSession();
   try {
-    await setOfferDelcampeListingProfile(session.user.id, offerId, profileId || null);
+    await setOfferDelcampeListingProfile(session.user.id, collectionId, offerId, profileId || null);
     return { status: "success" };
   } catch (err) {
     return failure(err, "The listing profile could not be set on this offer.");
@@ -175,6 +179,7 @@ export async function delcampeCategoryCatalogStatusAction(): Promise<DelcampeCat
 
 /** Set the category one offer is uploaded in, by hand. */
 export async function setDelcampeOfferCategoryAction(
+  collectionId: string,
   offerId: string,
   input: { categoryId: string; categoryName: string | null; categoryPath: string | null }
 ): Promise<
@@ -183,7 +188,7 @@ export async function setDelcampeOfferCategoryAction(
 > {
   const session = await getSession();
   try {
-    return { status: "success", config: await setDelcampeOfferCategory(session.user.id, offerId, input) };
+    return { status: "success", config: await setDelcampeOfferCategory(session.user.id, collectionId, offerId, input) };
   } catch (err) {
     return failure(err, "That category could not be set on this offer.");
   }
@@ -191,6 +196,7 @@ export async function setDelcampeOfferCategoryAction(
 
 /** Ask the register again — the ↻ on the offer's Delcampe card. */
 export async function rematchDelcampeOfferCategoryAction(
+  collectionId: string,
   offerId: string
 ): Promise<
   { status: "success"; config: DelcampeOfferListingConfig | null }
@@ -198,7 +204,7 @@ export async function rematchDelcampeOfferCategoryAction(
 > {
   const session = await getSession();
   try {
-    return { status: "success", config: await rematchDelcampeOfferCategory(session.user.id, offerId) };
+    return { status: "success", config: await rematchDelcampeOfferCategory(session.user.id, collectionId, offerId) };
   } catch (err) {
     return failure(err, "This offer's category could not be matched again.");
   }

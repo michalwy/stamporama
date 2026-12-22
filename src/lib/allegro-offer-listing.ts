@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   getAllegroCategoryForm,
   suggestAllegroCategoryForOffer,
@@ -131,16 +131,16 @@ export function readOfferParameters(raw: unknown): AllegroOfferParameter[] {
 /** Whether this offer is even on the platform this collection calls Allegro. Everything below is a
  *  no-op for one that is not — an offer on Colnect has no Allegro category and asking for one would
  *  be #471's mistake in a new place. */
-async function allegroOfferRef(offerId: string) {
-  const offer = await prisma.offer.findUnique({ where: { id: offerId }, select: CONFIG_SELECT });
+async function allegroOfferRef(collectionId: string, offerId: string) {
+  const offer = await collectionDb(collectionId).offer.findUnique({ where: { id: offerId, collectionId }, select: CONFIG_SELECT });
   if (!offer || offer.platform.platformModule !== ALLEGRO_PLATFORM_MODULE) return null;
   return offer;
 }
 
 /** The same offer, its collection checked against `ownerId`. Every function of the card that takes one
  *  reads the offer through this, as the Delcampe card's check theirs. */
-async function ownedAllegroOfferRef(ownerId: string, offerId: string) {
-  const offer = await allegroOfferRef(offerId);
+async function ownedAllegroOfferRef(ownerId: string, collectionId: string, offerId: string) {
+  const offer = await allegroOfferRef(collectionId, offerId);
   if (!offer) return null;
   await assertCollectionOwner(ownerId, offer.collectionId);
   return offer;
@@ -149,13 +149,14 @@ async function ownedAllegroOfferRef(ownerId: string, offerId: string) {
 /** What this offer would be listed as, or null when it is not an Allegro offer. */
 export async function getAllegroOfferListingConfig(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await ownedAllegroOfferRef(ownerId, offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, collectionId, offerId);
   if (!offer) return null;
 
   const [profile, profiles] = await Promise.all([
-    resolveAllegroListingProfileForOffer(offerId),
+    resolveAllegroListingProfileForOffer(collectionId, offerId),
     listAllegroListingProfiles(ownerId, offer.collectionId),
   ]);
 
@@ -199,10 +200,11 @@ export interface AllegroCategoryChoiceInput {
  */
 export async function setAllegroOfferCategory(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   input: AllegroCategoryChoiceInput
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await ownedAllegroOfferRef(ownerId, offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, collectionId, offerId);
   if (!offer) return null;
   await writeAllegroOfferColumns(offer.collectionId, offerId, {
     allegroCategoryId: input.categoryId,
@@ -212,7 +214,7 @@ export async function setAllegroOfferCategory(
     allegroCategoryMatchedOn: null,
     allegroCategoryParameters: sendableParameters(input.parameters),
   });
-  return getAllegroOfferListingConfig(ownerId, offerId);
+  return getAllegroOfferListingConfig(ownerId, collectionId, offerId);
 }
 
 /**
@@ -232,6 +234,7 @@ export async function setAllegroOfferCategory(
  */
 export async function setAllegroOfferParameter(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   input: {
     parameterId: string;
@@ -240,7 +243,7 @@ export async function setAllegroOfferParameter(
     value: AllegroParameterValue | null;
   }
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await ownedAllegroOfferRef(ownerId, offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, collectionId, offerId);
   if (!offer) return null;
 
   const stored = readOfferParameters(offer.allegroCategoryParameters);
@@ -267,30 +270,31 @@ export async function setAllegroOfferParameter(
   await writeAllegroOfferColumns(offer.collectionId, offerId, {
     allegroCategoryParameters: sendableParameters(next),
   });
-  return getAllegroOfferListingConfig(ownerId, offerId);
+  return getAllegroOfferListingConfig(ownerId, collectionId, offerId);
 }
 
 /** Which profile this offer publishes with. `null` hands it back to the platform's default, which is
  *  a state rather than a gap — and is what almost every listing wants. */
 export async function setAllegroOfferProfile(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   profileId: string | null
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await ownedAllegroOfferRef(ownerId, offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, collectionId, offerId);
   if (!offer) return null;
   if (profileId) {
     // Checked against this offer's own platform rather than taken on trust: a profile belongs to the
     // marketplace it was written for, and one from another platform would publish somebody else's
     // delivery terms.
-    const owned = await prisma.allegroListingProfile.findFirst({
+    const owned = await collectionDb(collectionId).allegroListingProfile.findFirst({
       where: { id: profileId, platformId: offer.platform.id, collectionId: offer.collectionId },
       select: { id: true },
     });
     if (!owned) throw new Error("That listing profile does not belong to this offer's platform.");
   }
   await writeAllegroOfferColumns(offer.collectionId, offerId, { allegroListingProfileId: profileId });
-  return getAllegroOfferListingConfig(ownerId, offerId);
+  return getAllegroOfferListingConfig(ownerId, collectionId, offerId);
 }
 
 /** Blank answers are dropped rather than stored: an unanswered parameter is not an answer, and
@@ -322,9 +326,13 @@ function sendableParameters(parameters: readonly AllegroOfferParameter[]) {
  * therefore swallowed here rather than reported — the card says the offer has no category, which is
  * both true and the thing to act on.
  */
-export async function backfillAllegroCategory(ownerId: string, offerId: string): Promise<void> {
+export async function backfillAllegroCategory(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
   try {
-    const offer = await ownedAllegroOfferRef(ownerId, offerId);
+    const offer = await ownedAllegroOfferRef(ownerId, collectionId, offerId);
     if (!offer || offer.allegroCategoryId) return;
     await matchAndStore(ownerId, offer.collectionId, offerId);
   } catch {
@@ -341,12 +349,13 @@ export async function backfillAllegroCategory(ownerId: string, offerId: string):
  */
 export async function rematchAllegroOfferCategory(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await ownedAllegroOfferRef(ownerId, offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, collectionId, offerId);
   if (!offer) return null;
   await matchAndStore(ownerId, offer.collectionId, offerId);
-  return getAllegroOfferListingConfig(ownerId, offerId);
+  return getAllegroOfferListingConfig(ownerId, collectionId, offerId);
 }
 
 /**
@@ -424,7 +433,7 @@ export async function describeAllegroOfferParameters(
   | { error: string }
   | null
 > {
-  const offer = await ownedAllegroOfferRef(ownerId, offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, collectionId, offerId);
   if (!offer?.allegroCategoryId) return null;
 
   const answers = new Map(
@@ -486,9 +495,12 @@ function describeAnswer(
  * Swallows its own failures: a register write is not worth failing a transition over, and the lesson
  * is an optimisation for the next listing rather than a part of this one.
  */
-export async function learnAllegroCategoryFromReadyOffer(offerId: string): Promise<void> {
+export async function learnAllegroCategoryFromReadyOffer(
+  collectionId: string,
+  offerId: string
+): Promise<void> {
   try {
-    const offer = await allegroOfferRef(offerId);
+    const offer = await allegroOfferRef(collectionId, offerId);
     if (!offer?.allegroCategoryId) return;
     await recordAllegroCategoryLesson(offer.collectionId, offerId, {
       categoryId: offer.allegroCategoryId,
@@ -503,20 +515,20 @@ export async function learnAllegroCategoryFromReadyOffer(offerId: string): Promi
 
 /** The stored configuration as a listing path consumes it: the category, the answers and the
  *  resolved profile, with nothing worked out a second time. */
-export async function readAllegroListingInputs(offerId: string): Promise<{
+export async function readAllegroListingInputs(collectionId: string, offerId: string): Promise<{
   categoryId: string | null;
   categoryName: string | null;
   categoryPath: string | null;
   parameters: AllegroOfferParameter[];
   profile: AllegroListingProfileData | null;
 } | null> {
-  const offer = await allegroOfferRef(offerId);
+  const offer = await allegroOfferRef(collectionId, offerId);
   if (!offer) return null;
   return {
     categoryId: offer.allegroCategoryId,
     categoryName: offer.allegroCategoryName,
     categoryPath: offer.allegroCategoryPath,
     parameters: readOfferParameters(offer.allegroCategoryParameters),
-    profile: await resolveAllegroListingProfileForOffer(offerId),
+    profile: await resolveAllegroListingProfileForOffer(collectionId, offerId),
   };
 }

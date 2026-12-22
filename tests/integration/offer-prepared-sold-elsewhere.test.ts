@@ -248,7 +248,7 @@ describe("a prepared offer holding a copy sold elsewhere (#1876)", () => {
     await createFacebookPost(userId, collectionId, [fine.offerId, flagged.offerId], "Copernicus");
 
     await assert.rejects(
-      publishOfferOrPost(userId, fine.offerId, "https://www.facebook.com/groups/1/posts/2"),
+      publishOfferOrPost(userId, collectionId, fine.offerId, "https://www.facebook.com/groups/1/posts/2"),
       refusedOverSoldElsewhere
     );
     assert.equal(await stateOf(fine.offerId), "ready", "the lot ahead of it did not go up alone");

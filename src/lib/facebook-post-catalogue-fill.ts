@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_VALUATION_SELECT, copyValuationOf, valuateItemRows } from "./item-valuation";
 import { readCollectionAreas } from "./areas";
 import { buildAreaVendorMaps, formatStampCN } from "./area-vendor";
@@ -94,7 +94,7 @@ export async function getFacebookPostCatalogueFill(
   collectionId: string,
   postId: string
 ): Promise<Record<string, CatalogueFillLine[]> | null> {
-  const post = await prisma.facebookPost.findFirst({
+  const post = await collectionDb(collectionId).facebookPost.findFirst({
     where: { id: postId, collectionId, collection: { ownerId } },
     select: {
       lots: {
@@ -118,7 +118,7 @@ export async function getOffersCatalogueFill(
   collectionId: string,
   offerIds: readonly string[]
 ): Promise<Record<string, CatalogueFillLine[]>> {
-  const found = await prisma.offer.findMany({
+  const found = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId, collection: { ownerId } },
     select: FILL_OFFER_SELECT,
   });

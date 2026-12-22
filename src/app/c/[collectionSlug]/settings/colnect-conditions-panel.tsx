@@ -43,8 +43,10 @@ const abbrBadgeStyle: React.CSSProperties = {
  * rather than anything the collector maintains.
  */
 export function ColnectConditionsPanel({
+  collectionId,
   mappings,
 }: {
+  collectionId: string;
   mappings: ColnectConditionMappingData[];
 }) {
   const router = useRouter();
@@ -57,7 +59,7 @@ export function ColnectConditionsPanel({
     setError(undefined);
     setSaving(stampConditionId);
     startTransition(async () => {
-      const result = await setColnectConditionMappingAction(stampConditionId, colnectValue);
+      const result = await setColnectConditionMappingAction(collectionId, stampConditionId, colnectValue);
       setSaving(null);
       if (result.status === "error") setError(result.message);
       else router.refresh();

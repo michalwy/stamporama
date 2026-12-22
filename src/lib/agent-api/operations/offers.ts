@@ -814,7 +814,7 @@ export async function withdrawOffers(
   for (const [index, offerId] of offerIds.entries()) {
     try {
       const { offerNo } = await assertOffer(context, offerId);
-      const done = await refusingDomainGuards(() => withdrawOfferOrPost(context.ownerId, offerId));
+      const done = await refusingDomainGuards(() => withdrawOfferOrPost(context.ownerId, context.collectionId, offerId));
       const others = done.filter((id) => id !== offerId);
       const numbers =
         others.length === 0

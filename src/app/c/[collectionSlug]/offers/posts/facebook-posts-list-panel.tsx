@@ -389,6 +389,7 @@ function FacebookPostRow({
       </div>
       {withdrawing && (
         <WithdrawFacebookPostDialog
+          collectionId={collectionId}
           postId={post.postId}
           onClose={() => setWithdrawing(false)}
           onWithdrawn={(done) => {
@@ -400,6 +401,7 @@ function FacebookPostRow({
       )}
       {deleting && (
         <DeleteFacebookPostDialog
+          collectionId={collectionId}
           postId={post.postId}
           onClose={() => setDeleting(false)}
           onDeleted={(deleted) => {

@@ -105,7 +105,7 @@ breaks nothing today and shows in the tests that connect as a restricted role.
 | --- | --- | --- |
 | `collectionDb(collectionId)` | one collection's rows, to read and to write | `collection_scope` |
 | `personDb(userId)` | the rows of a person's own collections, and nothing inside them; reading | `person_scope` |
-| `credentialDb(hash)` | the row whose stored hash it is; reading. The links of an offer's specification, a sale's choice, a proposal and a trade, and the record of every link given out | `credential` |
+| `credentialDb(hash)` | the row whose stored hash it is; reading. The links of an offer's specification, a sale's choice, a proposal, a trade and a Facebook post, the record of every link given out, and an Allegro sign-in on its way back | `credential` |
 | `instanceTaskDb(task)` | rows across collections for `background_work` or `administration`; reading | the task's name |
 | `prisma` | the installation's own tables. In a module that has not been moved, still everything | none |
 
@@ -136,13 +136,16 @@ breaks nothing today and shows in the tests that connect as a restricted role.
   (`createCollection`).
 - **Work found across collections is done for one.** `instanceTaskDb("background_work")` says which
   message is next; claiming, sending and marking it goes through `collectionDb` (`mail/messages.ts`), and
-  so with the next card scan to prepare (`scan-uploads.ts`) and the next photos of an offer to make
-  (`claimNextOfferPhotoGeneration`). A pass over every collection lists them that way and then takes them
+  so with the next card scan to prepare (`scan-uploads.ts`), the next photos of an offer to make
+  (`claimNextOfferPhotoGeneration`), the next photo of a Facebook lot (`facebookLotPhotoJobs`) and the
+  Allegro accounts to read (`collectionsReadOnAllegro`, #3472). A pass over every collection lists them that way and then takes them
   one by one (`recordValueSnapshots`, `gcStaleUploads`, `sweepShareLinkVisits`, `runAuctionReminders`).
 - **A link is found by its hash and acted on for its collection** (`verifyOfferSpecificationShareToken`,
-  #3468; `verifySaleShareToken`, `verifyProposalShareToken`, #3469; `verifyTradeShareToken`, #3470):
+  #3468; `verifySaleShareToken`, `verifyProposalShareToken`, #3469; `verifyTradeShareToken`, #3470;
+  `verifyFacebookPostPreviewToken`, #3472):
   `credentialDb(hash)` reads the one row and nothing beside it, and what the page shows and saves goes
-  through `collectionDb` for the collection that row names. A link that was replaced is found the same way
+  through `collectionDb` for the collection that row names. So is an Allegro sign-in, by the hash of the
+  `state` the browser brings back (`findCodeFlow`). A link that was replaced is found the same way
   in `share_link`, so a visit to it is still recorded (`recordShareLinkVisit`).
 - **A row found before anybody knows the collection says it itself**: a run in a queue, a link by its hash.
   Its parent cannot be asked, being nobody's until a collection is named, and a policy on the parent that

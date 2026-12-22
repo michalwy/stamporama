@@ -231,11 +231,11 @@ function GroupsListDetail({ collectionId, list }: { collectionId: string; list: 
               title={current ? current.name : "New group"}
               context={current?.archivedAt ? "Archived" : undefined}
               isNew={!current}
-              headerAction={current ? <ArchiveButton group={current} onDone={refresh} /> : undefined}
+              headerAction={current ? <ArchiveButton collectionId={collectionId} group={current} onDone={refresh} /> : undefined}
               onSave={(fd) => {
                 const input = groupInput(fd);
                 return current
-                  ? updateFacebookGroupAction(current.id, input)
+                  ? updateFacebookGroupAction(collectionId, current.id, input)
                   : createFacebookGroupAction(collectionId, input);
               }}
               onSaved={() => {
@@ -259,7 +259,7 @@ function GroupsListDetail({ collectionId, list }: { collectionId: string; list: 
                         current.offerCount > 0
                           ? `${countLabel(current.offerCount, "offer names", "offers name")} this group, so it cannot be deleted — archive it instead.`
                           : undefined,
-                      run: () => deleteFacebookGroupAction(current.id),
+                      run: () => deleteFacebookGroupAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();
@@ -298,7 +298,15 @@ function RetiredTag() {
 }
 
 /** Archive the group, or bring it back — one click, no question: nothing is lost either way. */
-function ArchiveButton({ group, onDone }: { group: FacebookGroupData; onDone: () => void }) {
+function ArchiveButton({
+  collectionId,
+  group,
+  onDone,
+}: {
+  collectionId: string;
+  group: FacebookGroupData;
+  onDone: () => void;
+}) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const archived = group.archivedAt !== null;
@@ -309,7 +317,7 @@ function ArchiveButton({ group, onDone }: { group: FacebookGroupData; onDone: ()
         onClick={() => {
           setError(null);
           startTransition(async () => {
-            const result = await setFacebookGroupArchivedAction(group.id, !archived);
+            const result = await setFacebookGroupArchivedAction(collectionId, group.id, !archived);
             if (result.status === "success") onDone();
             else setError(result.message);
           });

@@ -215,7 +215,7 @@ export function OfferFacebookCard({
     setError(null);
     startTransition(async () => {
       const { takeFacebookPostBackToReadyAction } = await import("@/app/actions/facebook");
-      const result = await takeFacebookPostBackToReadyAction(offerId);
+      const result = await takeFacebookPostBackToReadyAction(collectionId, offerId);
       if (result.status === "error") {
         setError(result.message);
         return;

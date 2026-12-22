@@ -67,8 +67,8 @@ describe("Colnect condition mapping (#404)", () => {
   });
 
   it("stores a grade and reports the label it renders as", async () => {
-    await setColnectConditionMapping(userId, mnhId, "1");
-    await setColnectConditionMapping(userId, usedId, "4");
+    await setColnectConditionMapping(userId, collectionId, mnhId, "1");
+    await setColnectConditionMapping(userId, collectionId, usedId, "4");
     const rows = await getColnectConditionMappings(userId, collectionId);
     const mnh = rows.find((r) => r.stampConditionId === mnhId);
     assert.equal(mnh?.colnectValue, "1");
@@ -83,34 +83,34 @@ describe("Colnect condition mapping (#404)", () => {
   });
 
   it("replaces a grade rather than adding a second one", async () => {
-    await setColnectConditionMapping(userId, mnhId, "2");
+    await setColnectConditionMapping(userId, collectionId, mnhId, "2");
     assert.equal((await loadColnectConditionMap(collectionId)).get(mnhId), "2");
     assert.equal(await prisma.colnectConditionMapping.count({ where: { stampConditionId: mnhId } }), 1);
   });
 
   it("unmaps by deleting the row, so unmapped has one representation", async () => {
-    await setColnectConditionMapping(userId, mnhId, "");
+    await setColnectConditionMapping(userId, collectionId, mnhId, "");
     assert.equal((await loadColnectConditionMap(collectionId)).has(mnhId), false);
     assert.equal(await prisma.colnectConditionMapping.count({ where: { stampConditionId: mnhId } }), 0);
     // Unmapping something that was never mapped is a no-op, not an error.
-    await setColnectConditionMapping(userId, fdcId, null);
+    await setColnectConditionMapping(userId, collectionId, fdcId, null);
   });
 
   it("refuses a value Colnect does not offer", async () => {
     await assert.rejects(
-      () => setColnectConditionMapping(userId, fdcId, "9"),
+      () => setColnectConditionMapping(userId, collectionId, fdcId, "9"),
       (err) => err instanceof ColnectConditionValueError
     );
     assert.equal((await loadColnectConditionMap(collectionId)).has(fdcId), false);
   });
 
   it("refuses a condition in a collection the caller does not own", async () => {
-    await assert.rejects(() => setColnectConditionMapping("wrong-user", usedId, "1"), /access denied/i);
+    await assert.rejects(() => setColnectConditionMapping("wrong-user", collectionId, usedId, "1"), /access denied/i);
     await assert.rejects(() => getColnectConditionMappings("wrong-user", collectionId), /access denied/i);
   });
 
   it("goes away with the condition it maps", async () => {
-    await setColnectConditionMapping(userId, fdcId, "5");
+    await setColnectConditionMapping(userId, collectionId, fdcId, "5");
     await prisma.stampCondition.delete({ where: { id: fdcId } });
     assert.equal((await loadColnectConditionMap(collectionId)).has(fdcId), false);
   });

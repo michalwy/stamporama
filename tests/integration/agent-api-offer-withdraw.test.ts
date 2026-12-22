@@ -168,7 +168,7 @@ describe("withdraw_offer (#2511)", () => {
       status === "pending"
         ? `https://www.facebook.com/groups/251101/pending_posts/${n}`
         : `https://www.facebook.com/groups/251101/posts/${n}`;
-    await publishOfferOrPost(userId, lots[0], link, status);
+    await publishOfferOrPost(userId, collectionId, lots[0], link, status);
     return lots;
   }
 

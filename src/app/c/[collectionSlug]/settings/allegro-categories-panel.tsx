@@ -138,7 +138,7 @@ export function AllegroCategoriesPanel({
   function forgetParameter(row: AllegroCategoryParameterRow) {
     setNotice(null);
     startTransition(async () => {
-      const result = await deleteAllegroCategoryParameterMemoryAction(row.id);
+      const result = await deleteAllegroCategoryParameterMemoryAction(collectionId, row.id);
       if (result.status === "error") setNotice({ tone: "error", message: result.message });
       else afterWrite(`Forgot ${row.parameterName ?? row.parameterId}.`);
     });

@@ -440,7 +440,7 @@ export function useAssistantHandoff(
       let outcome: { ok: true } | { ok: false; reason: string };
       try {
         const { publishOfferAction } = await import("@/app/actions/offers");
-        const result = await publishOfferAction(offerId, url);
+        const result = await publishOfferAction(collectionId, offerId, url);
         outcome =
           result.status === "success" ? { ok: true } : { ok: false, reason: result.message ?? "unknown error" };
       } catch (e) {
@@ -464,7 +464,7 @@ export function useAssistantHandoff(
       });
       if (outcome.ok) onActivated?.(offerId);
     })();
-  }, [handoff, onActivated]);
+  }, [handoff, collectionId, onActivated]);
 
   // Kept awake in the background while a handoff is under way (#3245, as #3101 does for the market
   // run): the collector is on the platform's tab exactly then, and a frozen page cannot record the

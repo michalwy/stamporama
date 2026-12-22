@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
 import { publishOffer } from "./offers/listing-actions";
@@ -113,7 +113,7 @@ export async function importDelcampeActiveItems(
   text: string,
   fileName: string | null
 ): Promise<DelcampeImportOutcome> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -128,7 +128,7 @@ export async function importDelcampeActiveItems(
   // The currency the file's figures are in. Delcampe states it nowhere in the export — it is an
   // account-level setting — so it is the platform's own (#196), and a figure is carried onto
   // an offer only where the two agree.
-  const contact = await prisma.platform.findFirst({
+  const contact = await collectionDb(collectionId).platform.findFirst({
     where: { id: platform.id, collectionId },
     select: { platformCurrency: true },
   });
@@ -150,7 +150,7 @@ export async function importDelcampeActiveItems(
   // Every offer of the Delcampe platform, closed ones included: a listing still up against an offer
   // recorded as sold or withdrawn is exactly the disagreement worth reporting, and an offer left out
   // of the candidates would be reported as an *unknown* offer instead, which names the wrong fault.
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: { collectionId, platformId: platform.id },
     select: {
       id: true,
@@ -165,7 +165,7 @@ export async function importDelcampeActiveItems(
       endsAt: true,
     },
   });
-  const known = await prisma.delcampeListing.findMany({
+  const known = await collectionDb(collectionId).delcampeListing.findMany({
     where: { collectionId },
     select: { itemId: true, status: true, offerId: true, title: true, offer: { select: { offerNo: true } } },
   });
@@ -264,7 +264,7 @@ export async function importDelcampeActiveItems(
   // Marked `ENDED` rather than deleted, and `observedAt` is deliberately **not** restamped: an ended
   // row's only date is when the listing was last seen up.
   if (plan.cameDown.length > 0) {
-    await prisma.delcampeListing.updateMany({
+    await collectionDb(collectionId).delcampeListing.updateMany({
       where: { collectionId, itemId: { in: plan.cameDown.map((listing) => listing.itemId) } },
       data: { status: "ENDED" },
     });
@@ -280,7 +280,7 @@ export async function importDelcampeActiveItems(
     });
   }
 
-  await prisma.delcampeImportState.upsert({
+  await collectionDb(collectionId).delcampeImportState.upsert({
     where: { collectionId },
     create: { collectionId, lastImportedAt: now, lastFileName: fileName, lastRowCount: read.rows.length },
     update: { lastImportedAt: now, lastFileName: fileName, lastRowCount: read.rows.length },
@@ -308,10 +308,10 @@ async function recordListings(
   const data = entries.map((entry) => rowData(collectionId, entry, fileCurrency, now));
   for (let i = 0; i < data.length; i += LISTING_WRITE_CHUNK) {
     const chunk = data.slice(i, i + LISTING_WRITE_CHUNK);
-    await prisma.delcampeListing.deleteMany({
+    await collectionDb(collectionId).delcampeListing.deleteMany({
       where: { collectionId, itemId: { in: chunk.map((row) => row.itemId) } },
     });
-    await prisma.delcampeListing.createMany({ data: chunk });
+    await collectionDb(collectionId).delcampeListing.createMany({ data: chunk });
   }
 }
 

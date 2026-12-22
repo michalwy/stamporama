@@ -359,7 +359,7 @@ export function FacebookPostPanel({
     run(
       async () => {
         const { publishOfferAction } = await import("@/app/actions/offers");
-        return publishOfferAction(via, url, target, endsAt);
+        return publishOfferAction(collectionId, via, url, target, endsAt);
       },
       facebookPostPublishedMessage(postNo, lots, { approving, target })
     );
@@ -370,7 +370,7 @@ export function FacebookPostPanel({
   function refreshTexts() {
     startTransition(async () => {
       const { refreshFacebookPostTextsAction } = await import("@/app/actions/facebook");
-      const result = await refreshFacebookPostTextsAction(postId);
+      const result = await refreshFacebookPostTextsAction(collectionId, postId);
       if (result.status === "error") toast({ message: result.message, tone: "error" });
       invalidateAll(collectionId);
     });
@@ -400,7 +400,7 @@ export function FacebookPostPanel({
   function rename(next: string) {
     startTransition(async () => {
       const { setFacebookPostTitleAction } = await import("@/app/actions/facebook");
-      const result = await setFacebookPostTitleAction(postId, next);
+      const result = await setFacebookPostTitleAction(collectionId, postId, next);
       if (result.status === "error") {
         toast({ message: result.message, tone: "error" });
         return;
@@ -437,7 +437,7 @@ export function FacebookPostPanel({
     setError(undefined);
     startTransition(async () => {
       const { takeFacebookPostBackToPreparingAction } = await import("@/app/actions/facebook");
-      const result = await takeFacebookPostBackToPreparingAction(postId);
+      const result = await takeFacebookPostBackToPreparingAction(collectionId, postId);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -457,7 +457,7 @@ export function FacebookPostPanel({
     setError(undefined);
     startTransition(async () => {
       const { takeFacebookPostBackToReadyAction } = await import("@/app/actions/facebook");
-      const result = await takeFacebookPostBackToReadyAction(lots[0].offerId);
+      const result = await takeFacebookPostBackToReadyAction(collectionId, lots[0].offerId);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -475,7 +475,7 @@ export function FacebookPostPanel({
     run(
       async () => {
         const { removeFacebookLotAction } = await import("@/app/actions/facebook");
-        return removeFacebookLotAction(lot.offerId);
+        return removeFacebookLotAction(collectionId, lot.offerId);
       },
       `Offer #${lot.offerNo} taken out of post #${postNo} — it is a post of its own now`
     );
@@ -502,7 +502,7 @@ export function FacebookPostPanel({
     setNotAdded(null);
     startTransition(async () => {
       const { addFacebookLotsAction } = await import("@/app/actions/facebook");
-      const result = await addFacebookLotsAction(postId, offerIds);
+      const result = await addFacebookLotsAction(collectionId, postId, offerIds);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -984,6 +984,7 @@ export function FacebookPostPanel({
 
       {dialog.kind === "publish" && (
         <ActivateOfferDialog
+          collectionId={collectionId}
           offerLabel={`Post #${postNo}`}
           platformName={screen.platform.name}
           initialUrl={dialog.approving ? postLink : null}
@@ -1049,6 +1050,7 @@ export function FacebookPostPanel({
 
       {dialog.kind === "withdrawPost" && (
         <WithdrawFacebookPostDialog
+          collectionId={collectionId}
           postId={postId}
           onClose={() => setDialog({ kind: "none" })}
           onWithdrawn={(done) => {
@@ -1156,6 +1158,7 @@ export function FacebookPostPanel({
 
       {dialog.kind === "deletePost" && (
         <DeleteFacebookPostDialog
+          collectionId={collectionId}
           postId={postId}
           onClose={() => setDialog({ kind: "none" })}
           onDeleted={(deleted) => {

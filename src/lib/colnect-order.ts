@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
 import {
@@ -138,7 +138,7 @@ async function fillBuyerColnectUserId(
   colnectUserId: string | null
 ): Promise<void> {
   if (!colnectUserId) return;
-  await fillContactColnectUserIdTx(prisma, collectionId, contactId, colnectUserId);
+  await fillContactColnectUserIdTx(collectionDb(collectionId), collectionId, contactId, colnectUserId);
 }
 
 /** How many transactions one lookup may ask about. The transaction list shows a page of them, never
@@ -146,7 +146,7 @@ async function fillBuyerColnectUserId(
 const ORDER_LOOKUP_LIMIT = 200;
 
 async function collectionOf(ownerId: string, collectionId: string): Promise<{ slug: string }> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { slug: true },
   });
@@ -180,7 +180,7 @@ export async function findSalesForColnectOrders(
   const platform = await getModulePlatform(collectionId, COLNECT_PLATFORM_MODULE);
   if (!platform) return [];
 
-  const sales = await prisma.sale.findMany({
+  const sales = await collectionDb(collectionId).sale.findMany({
     where: { collectionId, platformId: platform.id, externalRef: { in: ids } },
     select: SALE_MATCH_SELECT,
   });
@@ -214,7 +214,7 @@ export async function recordColnectBuyerRating(
   const platform = await getModulePlatform(collectionId, COLNECT_PLATFORM_MODULE);
   if (!platform) throw new ColnectOrderError("This collection has no Colnect platform.");
 
-  const sale = await prisma.sale.findFirst({
+  const sale = await collectionDb(collectionId).sale.findFirst({
     where: { collectionId, platformId: platform.id, externalRef: orderId.trim() },
     select: SALE_MATCH_SELECT,
   });
@@ -224,12 +224,12 @@ export async function recordColnectBuyerRating(
   if (sale.buyerRating) return saleMatch(collection.slug, { ...sale, externalRef: sale.externalRef });
 
   // `buyerRating: null` in the filter makes the write-once rule hold under two tabs reporting at once.
-  await prisma.sale.updateMany({
-    where: { id: sale.id, buyerRating: null },
+  await collectionDb(collectionId).sale.updateMany({
+    where: { id: sale.id, collectionId, buyerRating: null },
     data: { buyerRating: rating, buyerRatedAt: new Date() },
   });
-  const stored = await prisma.sale.findUniqueOrThrow({
-    where: { id: sale.id },
+  const stored = await collectionDb(collectionId).sale.findUniqueOrThrow({
+    where: { id: sale.id, collectionId },
     select: SALE_MATCH_SELECT,
   });
   return saleMatch(collection.slug, { ...stored, externalRef: sale.externalRef });
@@ -255,15 +255,15 @@ export async function recordColnectBuyerUserId(
   const platform = await getModulePlatform(collectionId, COLNECT_PLATFORM_MODULE);
   if (!platform) throw new ColnectOrderError("This collection has no Colnect platform.");
 
-  const sale = await prisma.sale.findFirst({
+  const sale = await collectionDb(collectionId).sale.findFirst({
     where: { collectionId, platformId: platform.id, externalRef: orderId.trim() },
     select: { id: true, buyerId: true },
   });
   if (!sale) throw new ColnectOrderError("That Colnect transaction is not recorded as a sale here.");
   if (sale.buyerId) await fillBuyerColnectUserId(collectionId, sale.buyerId, uid);
 
-  const stored = await prisma.sale.findUniqueOrThrow({
-    where: { id: sale.id },
+  const stored = await collectionDb(collectionId).sale.findUniqueOrThrow({
+    where: { id: sale.id, collectionId },
     select: SALE_MATCH_SELECT,
   });
   return saleMatch(collection.slug, { ...stored, externalRef: stored.externalRef ?? orderId.trim() });
@@ -306,7 +306,7 @@ export async function importColnectOrder(
   // One transaction is one sale. The existing one is the answer, not a conflict: the collector
   // pressed *Import* on a page whose mark had not caught up, or on the same page twice.
   const buyerUserId = normalizeColnectUserId(order.buyerUserId);
-  const found = await prisma.sale.findFirst({
+  const found = await collectionDb(collectionId).sale.findFirst({
     where: { collectionId, platformId: platform.id, externalRef: orderId },
     select: { id: true, buyerId: true },
   });
@@ -314,8 +314,8 @@ export async function importColnectOrder(
     // Nothing about the sale is written again, but a buyer still missing their Colnect id gains the
     // one this page states (#2918) — the same fill the revisit report makes.
     if (found.buyerId) await fillBuyerColnectUserId(collectionId, found.buyerId, buyerUserId);
-    const existing = await prisma.sale.findUniqueOrThrow({
-      where: { id: found.id },
+    const existing = await collectionDb(collectionId).sale.findUniqueOrThrow({
+      where: { id: found.id, collectionId },
       select: SALE_MATCH_SELECT,
     });
     return {
@@ -325,7 +325,7 @@ export async function importColnectOrder(
     };
   }
 
-  const contact = await prisma.platform.findFirst({
+  const contact = await collectionDb(collectionId).platform.findFirst({
     where: { id: platform.id, collectionId },
     select: { platformCurrency: true },
   });
@@ -352,7 +352,7 @@ export async function importColnectOrder(
   // what a buyer is filed under here, and filing them under the printed legal name would quietly
   // make a second contact for somebody who is already in the book.
   const buyerId = plan.buyer.name
-    ? ((await findOrCreateContactTx(prisma, collectionId, { name: plan.buyer.name, role: "buyer" }))?.contactId ?? null)
+    ? ((await findOrCreateContactTx(collectionDb(collectionId), collectionId, { name: plan.buyer.name, role: "buyer" }))?.contactId ?? null)
     : null;
 
   // How it went, as Colnect printed it (#468). Matched against the platform's own shipping options
@@ -398,15 +398,15 @@ export async function importColnectOrder(
   // Only where the contact has no legal name of its own: an empty field gains what Colnect printed,
   // and a name the collector wrote is never overwritten by a marketplace.
   if (buyerId && plan.buyer.fullName) {
-    await fillContactBlanksTx(prisma, collectionId, buyerId, { fullName: plan.buyer.fullName });
+    await fillContactBlanksTx(collectionDb(collectionId), collectionId, buyerId, { fullName: plan.buyer.fullName });
   }
 
   // The buyer's Colnect user id (#2918), off the page's own "send message" link: what Colnect's
   // private-message address takes. Filled only where the contact has none.
   if (buyerId) await fillBuyerColnectUserId(collectionId, buyerId, buyerUserId);
 
-  const sale = await prisma.sale.findUniqueOrThrow({
-    where: { id: saleId },
+  const sale = await collectionDb(collectionId).sale.findUniqueOrThrow({
+    where: { id: saleId, collectionId },
     select: SALE_MATCH_SELECT,
   });
   return {
@@ -440,7 +440,7 @@ async function matchOrderItems(
 
   const [offers, sellable] = await Promise.all([
     saleCodes.length > 0
-      ? prisma.offer.findMany({
+      ? collectionDb(collectionId).offer.findMany({
           where: { collectionId, colnectSaleId: { in: saleCodes } },
           select: { id: true, offerNo: true, name: true, platformId: true, colnectSaleId: true },
         })

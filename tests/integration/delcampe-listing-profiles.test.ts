@@ -151,7 +151,7 @@ describe("Delcampe listing profiles (#608)", () => {
   });
 
   it("resolves the platform's default for an offer that names nothing", async () => {
-    const resolved = await resolveDelcampeListingProfileForOffer(offerId);
+    const resolved = await resolveDelcampeListingProfileForOffer(collectionId, offerId);
     assert.equal(resolved?.name, "Standard letter");
     assert.equal(resolved?.isDefault, true);
   });
@@ -160,14 +160,14 @@ describe("Delcampe listing profiles (#608)", () => {
     const list = await listDelcampeListingProfiles(userId, collectionId);
     const heavy = list.profiles.find((p) => p.name === "Heavy lot")!;
 
-    await setOfferDelcampeListingProfile(userId, offerId, heavy.id);
-    let config = await getDelcampeOfferListingConfig(userId, offerId);
+    await setOfferDelcampeListingProfile(userId, collectionId, offerId, heavy.id);
+    let config = await getDelcampeOfferListingConfig(userId, collectionId, offerId);
     assert.equal(config?.profile?.name, "Heavy lot");
     assert.equal(config?.profileIsOverride, true);
-    assert.equal((await resolveDelcampeListingProfileForOffer(offerId))?.name, "Heavy lot");
+    assert.equal((await resolveDelcampeListingProfileForOffer(collectionId, offerId))?.name, "Heavy lot");
 
-    await setOfferDelcampeListingProfile(userId, offerId, null);
-    config = await getDelcampeOfferListingConfig(userId, offerId);
+    await setOfferDelcampeListingProfile(userId, collectionId, offerId, null);
+    config = await getDelcampeOfferListingConfig(userId, collectionId, offerId);
     assert.equal(config?.profile?.name, "Standard letter");
     assert.equal(config?.profileIsOverride, false);
     assert.deepEqual(
@@ -186,7 +186,7 @@ describe("Delcampe listing profiles (#608)", () => {
       },
     });
     await assert.rejects(
-      () => setOfferDelcampeListingProfile(userId, offerId, foreign.id),
+      () => setOfferDelcampeListingProfile(userId, collectionId, offerId, foreign.id),
       /not one of this platform's/
     );
     await prisma.delcampeListingProfile.delete({ where: { id: foreign.id } });
@@ -202,7 +202,7 @@ describe("Delcampe listing profiles (#608)", () => {
         price: "5.00",
       },
     });
-    assert.equal(await getDelcampeOfferListingConfig(userId, offer.id), null);
+    assert.equal(await getDelcampeOfferListingConfig(userId, collectionId, offer.id), null);
     await prisma.offer.delete({ where: { id: offer.id } });
   });
 
@@ -211,6 +211,7 @@ describe("Delcampe listing profiles (#608)", () => {
     const heavy = before.profiles.find((p) => p.name === "Heavy lot")!;
     await updateDelcampeListingProfile(
       userId,
+      collectionId,
       heavy.id,
       values({
         name: "Heavy lot",
@@ -230,12 +231,12 @@ describe("Delcampe listing profiles (#608)", () => {
   it("moves the default when asked, and reports what a delete released", async () => {
     const list = await listDelcampeListingProfiles(userId, collectionId);
     const heavy = list.profiles.find((p) => p.name === "Heavy lot")!;
-    await setDefaultDelcampeListingProfile(userId, heavy.id);
+    await setDefaultDelcampeListingProfile(userId, collectionId, heavy.id);
     assert.equal((await listDelcampeListingProfiles(userId, collectionId)).defaultProfileId, heavy.id);
 
     // An offer pointing at it: deleting must release it rather than be blocked by it.
-    await setOfferDelcampeListingProfile(userId, offerId, heavy.id);
-    const { offersReleased } = await deleteDelcampeListingProfile(userId, heavy.id);
+    await setOfferDelcampeListingProfile(userId, collectionId, offerId, heavy.id);
+    const { offersReleased } = await deleteDelcampeListingProfile(userId, collectionId, heavy.id);
     assert.equal(offersReleased, 1);
 
     const after = await listDelcampeListingProfiles(userId, collectionId);
@@ -246,6 +247,6 @@ describe("Delcampe listing profiles (#608)", () => {
     // Nothing is promoted in its place — which settings the next upload carries is the collector's
     // decision, and a silently inherited default is how something unmeant gets listed.
     assert.equal(after.defaultProfileId, null);
-    assert.equal(await resolveDelcampeListingProfileForOffer(offerId), null);
+    assert.equal(await resolveDelcampeListingProfileForOffer(collectionId, offerId), null);
   });
 });

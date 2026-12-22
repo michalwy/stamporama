@@ -199,7 +199,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     await patchOffer(userId, collectionId, id, { name: "Polska 1951 — Plan 6-letni" });
     assert.equal((await postRow(id)).title, "Polska 1951 — Plan 6-letni", "renamed with its offer");
 
-    await setFacebookPostTitle(userId, (await postRow(id)).id, "Na wymianę");
+    await setFacebookPostTitle(userId, collectionId, (await postRow(id)).id, "Na wymianę");
     await patchOffer(userId, collectionId, id, { name: "Polska 1951 — po zmianie" });
     const renamed = await postRow(id);
     assert.equal(renamed.title, "Na wymianę", "renamed by hand, it keeps its own");
@@ -209,7 +209,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     const guest = await offer({ name: "Polska 1953" });
     const hostPost = await postRow(host);
     const guestPost = await postRow(guest);
-    await addFacebookLots(userId, hostPost.id, [guest]);
+    await addFacebookLots(userId, collectionId, hostPost.id, [guest]);
     await patchOffer(userId, collectionId, host, { name: "Polska 1952 — inna" });
     const grown = await postRow(host);
     assert.equal(grown.title, "Polska 1952", "a second lot ends the following; the title stays");
@@ -241,7 +241,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     const b = await offer({ name: "Lot B" });
     const post = await createFacebookPost(userId, collectionId, [a, b], "Two");
 
-    await removeFacebookLot(userId, a);
+    await removeFacebookLot(userId, collectionId, a);
     const out = await postRow(a);
     assert.notEqual(out.id, post.postId);
     assert.equal(out.title, "Lot A");
@@ -251,14 +251,14 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     assert.equal(left.title, "Two", "with the title it had");
     assert.equal(left.titleFollowsOffer, false);
 
-    await removeFacebookLot(userId, b);
+    await removeFacebookLot(userId, collectionId, b);
     assert.equal((await postRow(b)).id, post.postId, "the only lot of a post has nowhere to be taken out to");
   });
 
   it("publishes a post of one through its post, asking no title", async () => {
     const id = await offer({ name: "Polska 1954" });
     const before = await postRow(id);
-    await publishOfferOrPost(userId, id, "https://www.facebook.com/groups/198901/posts/1");
+    await publishOfferOrPost(userId, collectionId, id, "https://www.facebook.com/groups/198901/posts/1");
     const after = await postRow(id);
     assert.equal(after.id, before.id, "the post it was made with");
     assert.equal(after.title, "Polska 1954");
@@ -276,7 +276,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     });
     try {
       const id = await offer();
-      const kit = (await getFacebookOfferKit(id))!;
+      const kit = (await getFacebookOfferKit(collectionId, id))!;
       assert.ok(kit.post, "the kit names its post before it is published");
       assert.equal(kit.lots.length, 1);
       assert.equal(kit.lots[0].lotNo, null, "{lot} stays empty, as on a single post");
@@ -286,11 +286,11 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
         new RegExp(`/facebook-posts/${kit.post.id}/photos/zip$`),
         "↓ Photos is the post's download, named by the post, as for a post of several (#2133)"
       );
-      await publishOfferOrPost(userId, id, null);
+      await publishOfferOrPost(userId, collectionId, id, null);
       const snapshot = (await prisma.offer.findUniqueOrThrow({ where: { id }, select: { facebookPostSnapshot: true } }))
         .facebookPostSnapshot as { layout: string };
       assert.equal(snapshot.layout, "text", "and it was frozen so");
-      const screen = (await getFacebookPostScreen(userId, kit.post.id))!;
+      const screen = (await getFacebookPostScreen(userId, collectionId, kit.post.id))!;
       assert.deepEqual(screen.kit.lots.map((l) => l.offerId), [id], "its screen is the post's, with one row");
     } finally {
       await prisma.facebookGroup.update({ where: { id: groupId }, data: { multiLotLayout: "text", customSettings: [] } });
@@ -300,14 +300,14 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
   it("keeps its post through a submission for approval, a rejection and the approval", async () => {
     const id = await offer();
     const { facebookPostId } = await postOf(id);
-    await publishOfferOrPost(userId, id, "https://www.facebook.com/groups/198901/pending_posts/7", "pending");
+    await publishOfferOrPost(userId, collectionId, id, "https://www.facebook.com/groups/198901/pending_posts/7", "pending");
     assert.equal((await postOf(id)).facebookPostId, facebookPostId);
 
-    await rejectOfferOrPost(userId, id);
+    await rejectOfferOrPost(userId, collectionId, id);
     assert.equal((await postOf(id)).facebookPostId, facebookPostId, "turned down, it is still its post");
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id } })).state, "ready");
 
-    await publishOfferOrPost(userId, id, "https://www.facebook.com/groups/198901/posts/8");
+    await publishOfferOrPost(userId, collectionId, id, "https://www.facebook.com/groups/198901/posts/8");
     assert.equal((await postOf(id)).facebookPostId, facebookPostId, "published again, through the same post");
     assert.equal(await prisma.facebookPost.count({ where: { lots: { some: { id } } } }), 1);
   });
@@ -329,7 +329,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
   it("lists a post of one lot beside the posts of several, before it is published too", async () => {
     await offer({ name: "Alone, ready" });
     const published = await offer({ name: "Alone, up" });
-    await publishOfferOrPost(userId, published, null);
+    await publishOfferOrPost(userId, collectionId, published, null);
     const a = await offer();
     const b = await offer();
     const several = await createFacebookPost(userId, collectionId, [a, b], "Together");
@@ -349,7 +349,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     const a = await offer();
     const b = await offer();
     const post = await createFacebookPost(userId, collectionId, [a, b], "Up together");
-    await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/198901/posts/10");
+    await publishOfferOrPost(userId, collectionId, a, "https://www.facebook.com/groups/198901/posts/10");
 
     await deleteOffer(userId, collectionId, a);
     assert.deepEqual(await postOf(b), { facebookPostId: post.postId, facebookLotNo: 1 }, "a published lot stays in its post");
@@ -374,7 +374,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
   it("brings every following title back in step at boot, and leaves the rest (syncFollowingPostTitles)", async () => {
     const following = await offer({ name: "Polska 1955" });
     const own = await offer({ name: "Polska 1956" });
-    await setFacebookPostTitle(userId, (await postRow(own)).id, "Własny tytuł");
+    await setFacebookPostTitle(userId, collectionId, (await postRow(own)).id, "Własny tytuł");
     // Moved out of sight of the writes that keep it in step.
     await prisma.offer.updateMany({ where: { id: { in: [following, own] } }, data: { name: "Zmieniony" } });
 

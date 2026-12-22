@@ -45,9 +45,9 @@ export async function getPhonePost(ownerId: string, collectionId: string, postNo
   const postId = await findFacebookPostId(ownerId, collectionId, postNo);
   if (!postId) return null;
   const [kit, photos, proposal] = await Promise.all([
-    getFacebookPostKit(postId),
-    readFacebookPostPhotos(ownerId, postId),
-    readPostProposal(postId),
+    getFacebookPostKit(collectionId, postId),
+    readFacebookPostPhotos(ownerId, collectionId, postId),
+    readPostProposal(collectionId, postId),
   ]);
   if (!kit || !kit.post) return null;
   const { platformId } = await prisma.facebookGroup.findUniqueOrThrow({

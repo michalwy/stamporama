@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   COLNECT_LIST_SOURCES,
   COLNECT_STANDARD_LISTS,
@@ -32,7 +32,7 @@ import {
 // once against the whole collection rather than per list here (#686).
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -107,7 +107,7 @@ export async function getColnectListMappings(
   collectionId: string
 ): Promise<ColnectListMappingData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.colnectListMapping.findMany({
+  const rows = await collectionDb(collectionId).colnectListMapping.findMany({
     where: { collectionId, lt: { in: COLNECT_STANDARD_LISTS.map((l) => l.lt) } },
     select: { lt: true, label: true, source: true, sourceOfTruth: true, enabled: true },
   });
@@ -170,14 +170,14 @@ export async function setColnectListMapping(
     throw new ColnectListMappingValueError(`"${patch.sourceOfTruth}" is not a source of truth.`);
   }
 
-  const stored = await prisma.colnectListMapping.findUnique({
+  const stored = await collectionDb(collectionId).colnectListMapping.findUnique({
     where: { collectionId_lt: { collectionId, lt } },
     select: { source: true },
   });
   const source =
     patch.source ?? (stored && !isColnectListSource(stored.source) ? list.defaultSource : undefined);
 
-  await prisma.colnectListMapping.upsert({
+  await collectionDb(collectionId).colnectListMapping.upsert({
     where: { collectionId_lt: { collectionId, lt } },
     create: {
       collectionId,

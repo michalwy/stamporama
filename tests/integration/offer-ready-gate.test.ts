@@ -113,7 +113,7 @@ describe("marking an offer ready (#418)", () => {
       })
     ).id;
     // Only MNH is mapped: the Used case is what the unmapped-condition refusal rides on.
-    await setColnectConditionMapping(userId, mnhId, "1");
+    await setColnectConditionMapping(userId, collectionId, mnhId, "1");
   });
 
   after(async () => {
@@ -209,7 +209,7 @@ describe("marking an offer ready (#418)", () => {
         data: { collectionId, name: "Mint, toned gum", abbreviation: "MT", sortOrder: 8 },
       })
     ).id;
-    await setColnectConditionMapping(userId, graded, "2");
+    await setColnectConditionMapping(userId, collectionId, graded, "2");
     const withGrade = await preparingOffer([[await copy(await stamp("PL graded", "29101"), graded)]]);
     const without = await preparingOffer([[await copy(await stamp("PL ungraded", "29102"), ungraded)]]);
 

@@ -291,7 +291,7 @@ describe("quick-buy refresh (#1718)", () => {
       assert.ok(!waiting.includes(lot1) && !waiting.includes(lot2), "a pending quick buy is not marked");
 
       const final = "https://www.facebook.com/groups/1/posts/42";
-      await publishOfferOrPost(userId, lot2, final);
+      await publishOfferOrPost(userId, collectionId, lot2, final);
       for (const id of [lot1, lot2]) {
         const lot = await read(id);
         assert.equal(lot.state, "active");

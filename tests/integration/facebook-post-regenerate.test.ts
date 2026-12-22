@@ -110,7 +110,7 @@ describe("regenerating a Facebook post's lot texts (#1983)", () => {
   }
 
   async function lotTexts(postId: string) {
-    return (await getFacebookPostScreen(userId, postId))!.lotTexts;
+    return (await getFacebookPostScreen(userId, collectionId, postId))!.lotTexts;
   }
 
   async function texts(offerId: string) {
@@ -158,13 +158,13 @@ describe("regenerating a Facebook post's lot texts (#1983)", () => {
     await translate(a.stampId, "Mars PL");
     await translate(b.stampId, "Jowisz");
 
-    assert.equal(await regenerateFacebookLotTexts(userId, postId, [a.offerId, b.offerId], []), 2);
+    assert.equal(await regenerateFacebookLotTexts(userId, collectionId, postId, [a.offerId, b.offerId], []), 2);
     assert.equal((await texts(a.offerId)).name, "Mars PL");
     assert.deepEqual(await texts(b.offerId), { name: "Jupiter, by hand", nameEdited: true, description: "From Netherlands" });
     assert.equal((await lotTexts(postId))![a.offerId].outOfDate, false);
 
     // Ticked, the hand-written title is replaced by the template's and follows it again.
-    assert.equal(await regenerateFacebookLotTexts(userId, postId, [], [b.offerId]), 1);
+    assert.equal(await regenerateFacebookLotTexts(userId, collectionId, postId, [], [b.offerId]), 1);
     assert.deepEqual(await texts(b.offerId), { name: "Jowisz", nameEdited: false, description: "From Netherlands" });
     assert.deepEqual((await lotTexts(postId))![b.offerId], { handWritten: false, outOfDate: false });
   });
@@ -176,7 +176,7 @@ describe("regenerating a Facebook post's lot texts (#1983)", () => {
     await translate(a.stampId, "Saturn PL");
     await translate(b.stampId, "Uran");
 
-    await regenerateFacebookLotTexts(userId, postId, [a.offerId], []);
+    await regenerateFacebookLotTexts(userId, collectionId, postId, [a.offerId], []);
     assert.equal((await texts(a.offerId)).name, "Saturn PL");
     assert.equal((await texts(b.offerId)).name, "Uranus");
   });
@@ -187,19 +187,19 @@ describe("regenerating a Facebook post's lot texts (#1983)", () => {
     const stranger = await lot("Pallas");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId], "Strangers");
     await assert.rejects(
-      regenerateFacebookLotTexts(userId, postId, [a.offerId, stranger.offerId], []),
+      regenerateFacebookLotTexts(userId, collectionId, postId, [a.offerId, stranger.offerId], []),
       /this post's own lots/
     );
-    await assert.rejects(regenerateFacebookLotTexts(userId, postId, [], [stranger.offerId]), /this post's own lots/);
+    await assert.rejects(regenerateFacebookLotTexts(userId, collectionId, postId, [], [stranger.offerId]), /this post's own lots/);
   });
 
   it("is not offered once the post is up, and refused — the posted text is frozen (#1800)", async () => {
     const a = await lot("Neptune");
     const b = await lot("Pluto");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId], "Up");
-    await publishOfferOrPost(userId, a.offerId, "https://www.facebook.com/groups/189000/posts/2");
+    await publishOfferOrPost(userId, collectionId, a.offerId, "https://www.facebook.com/groups/189000/posts/2");
 
     assert.equal(await lotTexts(postId), null);
-    await assert.rejects(regenerateFacebookLotTexts(userId, postId, [a.offerId, b.offerId], []), /The post is up/);
+    await assert.rejects(regenerateFacebookLotTexts(userId, collectionId, postId, [a.offerId, b.offerId], []), /The post is up/);
   });
 });

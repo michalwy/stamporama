@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { NOT_PIECE } from "./multi-stamp";
 import { NOT_ACROSS_TREES } from "./candidate-set-predicates";
 import { syncedColnectListWhere } from "./colnect-list-sync";
@@ -85,7 +85,7 @@ export interface ColnectLocalFixResult {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -97,7 +97,7 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
 /** The list this fix is against, or a refusal. Every entry point starts here, so a stale list id
  *  answers "that list is not set up for sync" rather than fixing the wrong thing. */
 async function readMapping(collectionId: string, lt: number) {
-  const mapping = await prisma.colnectListMapping.findFirst({
+  const mapping = await collectionDb(collectionId).colnectListMapping.findFirst({
     where: syncedColnectListWhere(collectionId, lt),
     select: { id: true, label: true, source: true, sourceOfTruth: true },
   });
@@ -122,7 +122,7 @@ function assertBucket(bucket: string): ColnectListBucket {
 async function candidateStamp(collectionId: string, colnectId: string) {
   const trimmed = colnectId.trim();
   if (!trimmed) return null;
-  return prisma.stamp.findFirst({
+  return collectionDb(collectionId).stamp.findFirst({
     where: { collectionId, colnectId: trimmed },
     select: { id: true, name: true },
   });
@@ -136,7 +136,7 @@ async function copiesToTouch(
   flag: ColnectListSourceFlag,
   flagged: boolean
 ): Promise<ColnectLocalFixCopy[]> {
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: {
       collectionId,
       stampId,
@@ -248,7 +248,7 @@ export async function applyColnectLocalFix(
 
   const ids = preview.copies.map((copy) => copy.id);
   if (ids.length === 0) return { changed: 0 };
-  const updated = await prisma.item.updateMany({
+  const updated = await collectionDb(collectionId).item.updateMany({
     where: { id: { in: ids }, collectionId },
     data: { [colnectListSourceFlag(mapping.source)]: fix === "set" },
   });

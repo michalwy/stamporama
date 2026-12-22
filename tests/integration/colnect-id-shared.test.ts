@@ -251,7 +251,7 @@ describe("Same Colnect ID · N offers (#3055/#3073)", () => {
     // mapping, so two of our conditions mapped to one grade head for the same entry.
     const condition = async (name: string, abbreviation: string, sortOrder: number, grade: string) => {
       const { id } = await prisma.stampCondition.create({ data: { collectionId, name, abbreviation, sortOrder } });
-      await setColnectConditionMapping(userId, id, grade);
+      await setColnectConditionMapping(userId, collectionId, id, grade);
       return id;
     };
     const usedId = await condition("Used", "U", 1, "4");

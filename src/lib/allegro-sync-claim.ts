@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { SYNC_LOCK_TIMEOUT_MS } from "./allegro-sync-rules";
 import {
   askForLease,
@@ -38,8 +38,8 @@ function claimStore(collectionId: string, lastsMs: number): LeaseStore {
   return {
     async take() {
       // Not an upsert: of two that find no row, the second would fail.
-      await prisma.allegroSyncState.createMany({ data: { collectionId }, skipDuplicates: true });
-      const [taken] = await prisma.$queryRaw<{ startedMs: number }[]>`
+      await collectionDb(collectionId).allegroSyncState.createMany({ data: { collectionId }, skipDuplicates: true });
+      const [taken] = await collectionDb(collectionId).$queryRaw<{ startedMs: number }[]>`
         UPDATE "allegro_sync_state" SET "running" = true, "startedAt" = ${leavingLastsMs}
         WHERE "collectionId" = ${collectionId}
           AND (NOT "running" OR "startedAt" IS NULL OR "startedAt" <= ${clock} - ${ms(SYNC_LOCK_TIMEOUT_MS)})
@@ -48,14 +48,14 @@ function claimStore(collectionId: string, lastsMs: number): LeaseStore {
         mine = taken.startedMs;
         return { term: 1 };
       }
-      const [other] = await prisma.$queryRaw<{ leftMs: number }[]>`
+      const [other] = await collectionDb(collectionId).$queryRaw<{ leftMs: number }[]>`
         SELECT (EXTRACT(EPOCH FROM "startedAt" + ${ms(SYNC_LOCK_TIMEOUT_MS)} - ${clock}) * 1000)::double precision AS "leftMs"
         FROM "allegro_sync_state" WHERE "collectionId" = ${collectionId} AND "running"`;
       return { heldForMs: Math.max(0, other?.leftMs ?? 0) };
     },
 
     async renew() {
-      const [renewed] = await prisma.$queryRaw<{ startedMs: number }[]>`
+      const [renewed] = await collectionDb(collectionId).$queryRaw<{ startedMs: number }[]>`
         UPDATE "allegro_sync_state" SET "startedAt" = ${leavingLastsMs}
         WHERE ${isMine()} RETURNING ${inMs} AS "startedMs"`;
       if (renewed) mine = renewed.startedMs;
@@ -63,7 +63,7 @@ function claimStore(collectionId: string, lastsMs: number): LeaseStore {
     },
 
     async giveBack() {
-      await prisma.$executeRaw`UPDATE "allegro_sync_state" SET "running" = false WHERE ${isMine()}`;
+      await collectionDb(collectionId).$executeRaw`UPDATE "allegro_sync_state" SET "running" = false WHERE ${isMine()}`;
     },
   };
 }

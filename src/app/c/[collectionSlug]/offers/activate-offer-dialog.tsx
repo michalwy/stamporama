@@ -79,6 +79,7 @@ const CHECK_ROW: React.CSSProperties = {
 export type PublishTarget = "active" | "pending";
 
 export function ActivateOfferDialog({
+  collectionId,
   offerLabel,
   platformName,
   initialUrl,
@@ -93,6 +94,7 @@ export function ActivateOfferDialog({
   onClose,
   onConfirm,
 }: {
+  collectionId: string;
   offerLabel: string;
   platformName: string;
   /** A URL already on the offer — a re-listing starts from what is there, not from blank. */
@@ -127,6 +129,7 @@ export function ActivateOfferDialog({
         : initialTarget
   );
   const { closing, proposal, written, endsAtValue, setEndsAt, endsAtAnswer } = useApprovalEndsAt(
+    collectionId,
     approving ? offerId : undefined
   );
   const confirm = () => onConfirm(url, target, endsAtAnswer());
@@ -317,8 +320,8 @@ export function closingHint(closing: FacebookApprovalClosing): string {
  * an ISO instant, "" for none, or undefined when nothing was asked. Shared with the post's phone
  * screen (#2629), so the phone asks exactly what the dialog asks.
  */
-export function useApprovalEndsAt(offerId: string | undefined) {
-  const closing = useApprovalClosing(offerId);
+export function useApprovalEndsAt(collectionId: string, offerId: string | undefined) {
+  const closing = useApprovalClosing(collectionId, offerId);
   const [endsAt, setEndsAt] = useState<string | null>(null);
   const proposal =
     closing.value && closing.value.auctionDays !== null
@@ -341,7 +344,10 @@ export function useApprovalEndsAt(offerId: string | undefined) {
  * null where nothing is asked (off Facebook, a quick buy). The group's settings are read **now**,
  * the ones a new auction there would get.
  */
-function useApprovalClosing(offerId: string | undefined): {
+function useApprovalClosing(
+  collectionId: string,
+  offerId: string | undefined
+): {
   value: FacebookApprovalClosing | null;
   loading: boolean;
   error?: string;
@@ -353,7 +359,7 @@ function useApprovalClosing(offerId: string | undefined): {
     if (offerId === undefined) return;
     let live = true;
     import("@/app/actions/offers")
-      .then(({ readFacebookApprovalClosingAction }) => readFacebookApprovalClosingAction(offerId))
+      .then(({ readFacebookApprovalClosingAction }) => readFacebookApprovalClosingAction(collectionId, offerId))
       .then(
         (value) => {
           if (live) setState({ value, loading: false });
@@ -365,6 +371,6 @@ function useApprovalClosing(offerId: string | undefined): {
     return () => {
       live = false;
     };
-  }, [offerId]);
+  }, [collectionId, offerId]);
   return state;
 }

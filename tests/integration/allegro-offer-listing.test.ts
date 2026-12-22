@@ -101,12 +101,12 @@ describe("the offer's Allegro card", () => {
 
   it("stores the owner's category, one corrected answer and the profile", async () => {
     const offerId = await offer();
-    const chosen = await setAllegroOfferCategory(ownerId, offerId, CATEGORY);
+    const chosen = await setAllegroOfferCategory(ownerId, collectionId, offerId, CATEGORY);
     assert.equal(chosen?.categoryId, "260");
     assert.equal(chosen?.source, "manual");
     assert.deepEqual(chosen?.parameters, CATEGORY.parameters);
 
-    const answered = await setAllegroOfferParameter(ownerId, offerId, {
+    const answered = await setAllegroOfferParameter(ownerId, collectionId, offerId, {
       parameterId: "1",
       parameterName: "Condition",
       describesProduct: false,
@@ -117,44 +117,46 @@ describe("the offer's Allegro card", () => {
       CATEGORY.parameters[1],
     ]);
 
-    const profiled = await setAllegroOfferProfile(ownerId, offerId, profileId);
+    const profiled = await setAllegroOfferProfile(ownerId, collectionId, offerId, profileId);
     assert.equal(profiled?.profile?.id, profileId);
     assert.equal(profiled?.profileIsOverride, true);
-    assert.equal((await setAllegroOfferProfile(ownerId, offerId, null))?.profileIsOverride, false);
+    assert.equal((await setAllegroOfferProfile(ownerId, collectionId, offerId, null))?.profileIsOverride, false);
   });
 
   it("checks the collection, and leaves the offer as it is", async () => {
     const offerId = await offer();
-    await setAllegroOfferCategory(ownerId, offerId, CATEGORY);
-    await setAllegroOfferProfile(ownerId, offerId, profileId);
+    await setAllegroOfferCategory(ownerId, collectionId, offerId, CATEGORY);
+    await setAllegroOfferProfile(ownerId, collectionId, offerId, profileId);
     const stored = await prisma.offer.findUniqueOrThrow({ where: { id: offerId } });
 
     const calls: [string, () => Promise<unknown>][] = [
-      ["category", () => setAllegroOfferCategory(otherId, offerId, { ...CATEGORY, categoryId: "999" })],
+      ["category", () => setAllegroOfferCategory(otherId, collectionId, offerId, { ...CATEGORY, categoryId: "999" })],
       [
         "answer",
         () =>
-          setAllegroOfferParameter(otherId, offerId, {
+          setAllegroOfferParameter(otherId, collectionId, offerId, {
             parameterId: "1",
             parameterName: "Condition",
             describesProduct: false,
             value: null,
           }),
       ],
-      ["profile", () => setAllegroOfferProfile(otherId, offerId, null)],
-      ["match again", () => rematchAllegroOfferCategory(otherId, offerId)],
-      ["read", () => getAllegroOfferListingConfig(otherId, offerId)],
-      ["parameters", () => describeAllegroOfferParameters(otherId, otherCollectionId, offerId)],
+      ["profile", () => setAllegroOfferProfile(otherId, collectionId, offerId, null)],
+      ["match again", () => rematchAllegroOfferCategory(otherId, collectionId, offerId)],
+      ["read", () => getAllegroOfferListingConfig(otherId, collectionId, offerId)],
+      ["parameters", () => describeAllegroOfferParameters(otherId, collectionId, offerId)],
     ];
     for (const [name, call] of calls) {
       await assert.rejects(call, /Collection not found/, name);
       assert.deepEqual(await prisma.offer.findUniqueOrThrow({ where: { id: offerId } }), stored, name);
     }
+    // Asked for in a collection of their own, it is an offer that is not there.
+    assert.equal(await describeAllegroOfferParameters(otherId, otherCollectionId, offerId), null);
   });
 
   it("leaves an offer without a category alone when the backfill is not its owner's", async () => {
     const offerId = await offer();
-    await backfillAllegroCategory(otherId, offerId);
+    await backfillAllegroCategory(otherId, collectionId, offerId);
     const row = await prisma.offer.findUniqueOrThrow({ where: { id: offerId } });
     assert.equal(row.allegroCategoryId, null);
   });
