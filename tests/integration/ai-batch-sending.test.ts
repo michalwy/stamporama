@@ -13,25 +13,31 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 import {
   advanceBatchReads,
   cancelCompareRun,
-  nextDueCollection,
+  dueCollections,
   startNoHurrySuggestions,
 } from "../../src/lib/ai-suggestions/batch-reads";
 import { LOOKING_TEXT, UNKNOWN_BATCH_TEXT } from "../../src/lib/ai-suggestions/batch-send-rules";
-import { AI_BATCH_HANDLERS } from "../../src/lib/ai-suggestions/batch-worker";
+import { AI_BATCH_HANDLERS, batchRoundQueue } from "../../src/lib/ai-suggestions/batch-worker";
 import { pollAiBatches } from "../../src/lib/ai-suggestions/batches";
 import {
   cancelCatalogueFill,
-  claimNextCatalogueRun,
+  catalogueFillQueue,
   getCatalogueFillStatus,
-  prepareCatalogueRun,
-  requeueStalledCatalogueRuns,
   startCatalogueFill,
 } from "../../src/lib/ai-suggestions/catalogue-fill";
 import { getPhotoRead, startPhotoRead } from "../../src/lib/ai-suggestions/photo-identify";
 import { MAX_PHOTO_READS_KEPT, MAX_PHOTO_READ_ATTEMPTS, PHOTO_CUT_OFF_TEXT } from "../../src/lib/ai-suggestions/photo-identify-rules";
+import { STOPPED_THE_APP_TEXT } from "../../src/lib/ai-suggestions/shortlist-rules";
 import { prisma } from "../../src/lib/db";
 import { gcStaleUploads, uploadTtlMs } from "../../src/lib/photos";
-import { claimNextPhotoRead, requeueStalledPhotoReads, runPhotoRead } from "./fixtures/ai-claims";
+import {
+  claimNextCatalogueRun,
+  claimNextPhotoRead,
+  prepareCatalogueRun,
+  requeueStalledCatalogueRuns,
+  requeueStalledPhotoReads,
+  runPhotoRead,
+} from "./fixtures/ai-claims";
 import {
   aiCollection,
   aiUser,
@@ -79,6 +85,8 @@ after(async () => {
 });
 
 const look = () => pollAiBatches(AI_BATCH_HANDLERS, collectionId);
+/** The collection, while its reads need a round. */
+const due = async (now?: Date) => (await dueCollections({ collectionId: { in: [collectionId] } }, now)).map((row) => row.collectionId);
 const batchRows = () => prisma.aiBatch.findMany({ where: { collectionId }, orderBy: { createdAt: "asc" } });
 const reads = () => prisma.aiBatchRead.findMany({ where: { collectionId }, orderBy: { createdAt: "asc" } });
 /** The minute goes by for which reads are left alone after a round could not go out. */
@@ -125,12 +133,12 @@ describe("sending a round of tile reads (#3452)", () => {
     await advanceBatchReads(collectionId);
     assert.deepEqual(await batchRows(), [], "nothing was sent, so nothing is on record");
     assert.ok((await reads()).every((r) => r.status === "waiting" && r.error));
-    assert.equal(await nextDueCollection(new Date(), collectionId), null);
+    assert.deepEqual(await due(), []);
     await advanceBatchReads(collectionId);
     assert.equal(provider.batchRequests, 1);
 
     provider.onBatch = () => ({ taken: true, answer: "yes" });
-    assert.deepEqual(await nextDueCollection(afterTheHold(), collectionId), { collectionId });
+    assert.deepEqual(await due(afterTheHold()), [collectionId]);
     await advanceBatchReads(collectionId, afterTheHold());
     assert.ok((await reads()).every((r) => r.status === "sent" && r.error === null));
   });
@@ -201,6 +209,24 @@ describe("sending a round of tile reads (#3452)", () => {
     await advanceBatchReads(collectionId);
     assert.ok((await reads()).every((r) => r.status === "failed" && r.error === UNKNOWN_BATCH_TEXT));
     assert.equal(provider.batchRequests, 1);
+  });
+
+  it("ends the reads of a round that stopped every process it was in, and says so", async () => {
+    await twoReads();
+    assert.equal(await prisma.$transaction((tx) => batchRoundQueue.giveUp(tx, collectionId)), true);
+    await advanceBatchReads(collectionId);
+    assert.ok((await reads()).every((r) => r.status === "failed" && r.error === STOPPED_THE_APP_TEXT));
+    const tiles = await prisma.scanTileSuggestion.findMany({ where: { tileId: { in: (await reads()).map((r) => r.tileId) } } });
+    assert.deepEqual(tiles.map((t) => [t.status, t.error]), Array(2).fill(["failed", STOPPED_THE_APP_TEXT]));
+    assert.equal(provider.batchRequests, 0);
+    assert.deepEqual(await due(), []);
+  });
+
+  it("sends nothing once the round is another process's", async () => {
+    await twoReads();
+    await advanceBatchReads(collectionId, new Date(), () => false);
+    assert.equal(provider.batchRequests, 0);
+    assert.deepEqual(await due(), [collectionId]);
   });
 
   it("asks for the month's limit before each round, not only at the press", async () => {
@@ -278,6 +304,18 @@ describe("sending a catalogue fill (#3452)", () => {
     await prepareWaitingRun();
     assert.equal(provider.batchRequests, 2);
     assert.equal(new Set(provider.sent()).size, 4);
+  });
+
+  it("is given up when it stopped every process that prepared it, and says so", async () => {
+    await stampsToFill(collectionId, 2);
+    await startCatalogueFill(ownerId, collectionId);
+    const run = await claimNextCatalogueRun(collectionId);
+    assert.ok(run);
+    assert.equal(await prisma.$transaction((tx) => catalogueFillQueue.giveUp(tx, run.id)), true);
+    assert.equal(await claimNextCatalogueRun(collectionId), null);
+    const status = await getCatalogueFillStatus(ownerId, collectionId);
+    assert.equal(status.preparing, null);
+    assert.match(status.problem ?? "", /stopped the app/);
   });
 
   it("waits while a batch is looked for, and puts back what the provider never took", async () => {

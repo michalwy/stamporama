@@ -13,13 +13,12 @@ import { pollAiBatches } from "../../src/lib/ai-suggestions/batches";
 import {
   CATALOGUE_BATCH_HANDLER,
   acceptCatalogueProposals,
-  claimNextCatalogueRun,
   countCatalogueFillCandidates,
   listCatalogueProposals,
-  prepareCatalogueRun,
   rejectCatalogueProposals,
   startCatalogueFill,
 } from "../../src/lib/ai-suggestions/catalogue-fill";
+import { claimNextCatalogueRun, prepareCatalogueRun } from "./fixtures/ai-claims";
 
 // **Catalogue fill from photos** (#3265; ADR-0089 §12): a run sends each stamp's photo and catalogue
 // facts through the Batch API; the answers come back as proposals for the empty fields only, and

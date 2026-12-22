@@ -1,6 +1,7 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { prisma, type Db } from "../db";
-import { LEASE_TIMES, type LeaseStore } from "./lease-keeper";
+import { LEASE_TIMES, msSince, now, type LeaseStore } from "./lease-keeper";
 import { processId } from "./process-id";
 
 // Leases in the database (#3450; ADR-0094 decision 6): one row per name, saying who holds it, in which
@@ -32,7 +33,7 @@ export const BACKGROUND_WORK_LEASE = "background-work";
  * queue or a pass from one lease to another, that names claims differently, or that changes when a
  * running job is known to be nobody's. Most changes are none of these, and then both versions work.
  */
-export const SHARING_GENERATION = 2;
+export const SHARING_GENERATION = 3;
 
 /** The part of the client a lease needs, so a test can hold one from a second client. */
 type LeaseDb = Pick<Db, "$queryRaw" | "$executeRaw">;
@@ -170,6 +171,25 @@ export function leaseStore(
     async giveBack(term) {
       await db.$executeRaw`
         UPDATE "lease" SET "endsAt" = now()
+        WHERE "name" = ${name} AND "holder" = ${holder} AND "term" = ${term} AND "endsAt" > now()`;
+    },
+  };
+}
+
+/**
+ * The lease on work that is due once in `everyMs` (`when-due.ts`). Given back, it does not end now but
+ * when the work is **next due**, counted from when this store was made.
+ */
+export function dueLeaseStore(name: string, everyMs: number, lastsMs = LEASE_TIMES.lastsMs): LeaseStore {
+  const begun = now();
+  // Not the process's own name, under which it would get the lease again before the work is due.
+  const holder = `${processId()}/${randomUUID()}`;
+  return {
+    ...leaseStore(name, { holder, lastsMs }),
+    async giveBack(term) {
+      const leftMs = Math.max(0, everyMs - msSince(begun));
+      await prisma.$executeRaw`
+        UPDATE "lease" SET "endsAt" = now() + ${leftMs}::double precision * interval '1 millisecond'
         WHERE "name" = ${name} AND "holder" = ${holder} AND "term" = ${term} AND "endsAt" > now()`;
     },
   };
