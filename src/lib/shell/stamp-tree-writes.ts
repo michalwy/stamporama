@@ -20,8 +20,7 @@ import type { TranslationValueMap } from "../translations";
 import { pickStampAttributeWrites, type StampAttributeInput } from "../stamp-attribute-kinds";
 import {
   type CatalogPriceInput,
-  assertCollectionOwner,
-  resolveStampCollection,
+  assertStampOwner,
   syncStampTranslations,
 } from "../stamps";
 
@@ -89,11 +88,11 @@ async function deleteStampTreeTx(
 
 export async function deleteStamp(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   mode: "cascade" | "reparent" = "cascade"
 ): Promise<void> {
-  const collectionId = await resolveStampCollection(stampId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertStampOwner(ownerId, collectionId, stampId);
 
   // The photo files of every stamp actually removed and of the copies removed with it, read inside
   // the transaction before the rows go and deleted after the commit (Prisma's cascade drops the
@@ -142,6 +141,7 @@ async function hasParent(tx: DbTransaction, stampId: string): Promise<boolean> {
 
 export async function updateStampWithCatalog(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   data: {
     name?: string | null;
@@ -181,8 +181,7 @@ export async function updateStampWithCatalog(
     umbrellaPrices?: UmbrellaPricesPolicy;
   } & StampAttributeInput
 ): Promise<{ umbrellas: UmbrellaWithOwnPrices[] }> {
-  const collectionId = await resolveStampCollection(stampId);
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertStampOwner(ownerId, collectionId, stampId);
   await assertIssueFormatInCollection(collectionId, data.issueFormatId);
   await assertStampFormReferences(collectionId, data);
   // The parent this edit made an umbrella while it carried prices of its own, as the policy left

@@ -249,6 +249,7 @@ export function useIssueStampActions({
     const { stamp } = dialog;
     rendered = (
       <DeleteStampDialog
+        collectionId={collectionId}
         stampId={stamp.stampId}
         stampName={stamp.name ?? "(unnamed)"}
         isPending={isPending}
@@ -257,7 +258,7 @@ export function useIssueStampActions({
         onConfirm={(mode) =>
           startTransition(async () => {
             const { deleteStampAction } = await import("@/app/actions/stamps");
-            const result = await deleteStampAction(stamp.stampId, mode);
+            const result = await deleteStampAction(collectionId, stamp.stampId, mode);
             if (result.status === "success") onSaved();
             else if (result.status === "error") setError(result.message);
           })

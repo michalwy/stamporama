@@ -227,14 +227,14 @@ describe("updateCollectionArea", () => {
   });
 
   it("updates name and description", async () => {
-    await updateCollectionArea(userId, areaId, { name: "Updated", description: "New desc", primaryCatalogNameId: catalogNameId });
+    await updateCollectionArea(userId, collectionId, areaId, { name: "Updated", description: "New desc", primaryCatalogNameId: catalogNameId });
     const found = await prisma.collectionArea.findUniqueOrThrow({ where: { id: areaId } });
     assert.equal(found.name, "Updated");
     assert.equal(found.description, "New desc");
   });
 
   it("clears description but keeps primary catalog", async () => {
-    await updateCollectionArea(userId, areaId, { name: "Updated", description: null, primaryCatalogNameId: catalogNameId });
+    await updateCollectionArea(userId, collectionId, areaId, { name: "Updated", description: null, primaryCatalogNameId: catalogNameId });
     const found = await prisma.collectionArea.findUniqueOrThrow({ where: { id: areaId } });
     assert.equal(found.description, null);
     assert.equal(found.primaryCatalogNameId, catalogNameId);
@@ -242,7 +242,7 @@ describe("updateCollectionArea", () => {
 
   it("throws when clearing primary catalog on top-level area", async () => {
     await assert.rejects(
-      () => updateCollectionArea(userId, areaId, { name: "Updated", primaryCatalogNameId: null }),
+      () => updateCollectionArea(userId, collectionId, areaId, { name: "Updated", primaryCatalogNameId: null }),
       /primary catalog is required/i
     );
   });
@@ -252,7 +252,7 @@ describe("updateCollectionArea", () => {
     const a = await prisma.collectionArea.create({ data: { collectionId, name: `CycleA-${ts}`, primaryCatalogNameId: catalogNameId } });
     const b = await prisma.collectionArea.create({ data: { collectionId, name: `CycleB-${ts}`, parentId: a.id } });
     await assert.rejects(
-      () => updateCollectionArea(userId, a.id, { name: `CycleA-${ts}`, parentId: b.id, primaryCatalogNameId: catalogNameId }),
+      () => updateCollectionArea(userId, collectionId, a.id, { name: `CycleA-${ts}`, parentId: b.id, primaryCatalogNameId: catalogNameId }),
       /cannot set an area as its own ancestor/i
     );
   });
@@ -261,15 +261,15 @@ describe("updateCollectionArea", () => {
   // does not mention it leaves it alone.
   it("writes the forbidden-symbols flag, reads it back, and leaves it when not sent", async () => {
     const base = { name: "Updated", primaryCatalogNameId: catalogNameId };
-    await updateCollectionArea(userId, areaId, { ...base, coverSymbols: true });
+    await updateCollectionArea(userId, collectionId, areaId, { ...base, coverSymbols: true });
     const read = async () =>
       (await getCollectionAreas(userId, collectionId)).find((a) => a.id === areaId)?.coverSymbols;
     assert.equal(await read(), true);
-    await updateCollectionArea(userId, areaId, base);
+    await updateCollectionArea(userId, collectionId, areaId, base);
     assert.equal(await read(), true);
-    await updateCollectionArea(userId, areaId, { ...base, coverSymbols: false });
+    await updateCollectionArea(userId, collectionId, areaId, { ...base, coverSymbols: false });
     assert.equal(await read(), false);
-    await updateCollectionArea(userId, areaId, { ...base, coverSymbols: null });
+    await updateCollectionArea(userId, collectionId, areaId, { ...base, coverSymbols: null });
     assert.equal(await read(), null);
 
     const { id } = await createCollectionArea(userId, collectionId, {
@@ -287,7 +287,7 @@ describe("updateCollectionArea", () => {
 
   it("throws when collection is not owned by user", async () => {
     await assert.rejects(
-      () => updateCollectionArea("wrong-user", areaId, { name: "X" }),
+      () => updateCollectionArea("wrong-user", collectionId, areaId, { name: "X" }),
       /access denied/i
     );
   });
@@ -312,7 +312,7 @@ describe("deleteCollectionArea", () => {
     const area = await prisma.collectionArea.create({
       data: { collectionId, name: "ToDelete" },
     });
-    await deleteCollectionArea(userId, area.id);
+    await deleteCollectionArea(userId, collectionId, area.id);
     const found = await prisma.collectionArea.findUnique({ where: { id: area.id } });
     assert.equal(found, null);
   });
@@ -325,7 +325,7 @@ describe("deleteCollectionArea", () => {
       data: { collectionId, name: "Child", parentId: parent.id },
     });
     await assert.rejects(
-      () => deleteCollectionArea(userId, parent.id),
+      () => deleteCollectionArea(userId, collectionId, parent.id),
       /child area/i
     );
   });
@@ -339,7 +339,7 @@ describe("deleteCollectionArea", () => {
       data: { stampId: stamp.id, collectionAreaId: area.id },
     });
     await assert.rejects(
-      () => deleteCollectionArea(userId, area.id),
+      () => deleteCollectionArea(userId, collectionId, area.id),
       /assigned stamp/i
     );
   });
@@ -349,7 +349,7 @@ describe("deleteCollectionArea", () => {
       data: { collectionId, name: "Protected" },
     });
     await assert.rejects(
-      () => deleteCollectionArea("wrong-user", area.id),
+      () => deleteCollectionArea("wrong-user", collectionId, area.id),
       /access denied/i
     );
   });
@@ -415,8 +415,8 @@ describe("syncAreaCatalogBooks / syncAreaVendors (#675)", () => {
       primaryCatalogNameId: michelBookId,
       catalogPrefix: "DE",
     });
-    await syncAreaCatalogBooks(userId, areaId, [michelBookId, michelSpezialId]);
-    await syncAreaVendors(userId, areaId, [{ catalogVendorId: michelVendorId }]);
+    await syncAreaCatalogBooks(userId, collectionId, areaId, [michelBookId, michelSpezialId]);
+    await syncAreaVendors(userId, collectionId, areaId, [{ catalogVendorId: michelVendorId }]);
 
     const area = await areaById(areaId);
     assert.equal(area.catalogEntries.length, 2);
@@ -432,8 +432,8 @@ describe("syncAreaCatalogBooks / syncAreaVendors (#675)", () => {
       name: "NoBook",
       primaryCatalogNameId: michelBookId,
     });
-    await syncAreaCatalogBooks(userId, areaId, [michelBookId]);
-    await syncAreaVendors(userId, areaId, [
+    await syncAreaCatalogBooks(userId, collectionId, areaId, [michelBookId]);
+    await syncAreaVendors(userId, collectionId, areaId, [
       { catalogVendorId: michelVendorId },
       { catalogVendorId: scottVendorId, areaPrefix: "US" },
     ]);
@@ -451,7 +451,7 @@ describe("syncAreaCatalogBooks / syncAreaVendors (#675)", () => {
       primaryCatalogNameId: michelBookId,
       catalogPrefix: "  ",
     });
-    await syncAreaVendors(userId, areaId, [
+    await syncAreaVendors(userId, collectionId, areaId, [
       { catalogVendorId: michelVendorId, areaPrefix: "   " },
       { catalogVendorId: scottVendorId, areaPrefix: null },
     ]);
@@ -471,10 +471,10 @@ describe("syncAreaCatalogBooks / syncAreaVendors (#675)", () => {
       name: "ReplaceTest",
       primaryCatalogNameId: michelBookId,
     });
-    await syncAreaCatalogBooks(userId, areaId, [michelBookId]);
-    await syncAreaVendors(userId, areaId, [{ catalogVendorId: michelVendorId, areaPrefix: "old" }]);
-    await syncAreaCatalogBooks(userId, areaId, [scottBookId]);
-    await syncAreaVendors(userId, areaId, [{ catalogVendorId: scottVendorId, areaPrefix: "new" }]);
+    await syncAreaCatalogBooks(userId, collectionId, areaId, [michelBookId]);
+    await syncAreaVendors(userId, collectionId, areaId, [{ catalogVendorId: michelVendorId, areaPrefix: "old" }]);
+    await syncAreaCatalogBooks(userId, collectionId, areaId, [scottBookId]);
+    await syncAreaVendors(userId, collectionId, areaId, [{ catalogVendorId: scottVendorId, areaPrefix: "new" }]);
 
     const area = await areaById(areaId);
     assert.equal(area.catalogEntries.length, 1);
@@ -495,10 +495,10 @@ describe("syncAreaCatalogBooks / syncAreaVendors (#675)", () => {
       name: "ClearTest",
       primaryCatalogNameId: michelBookId,
     });
-    await syncAreaCatalogBooks(userId, areaId, [michelBookId]);
-    await syncAreaVendors(userId, areaId, [{ catalogVendorId: michelVendorId, areaPrefix: "x" }]);
-    await syncAreaCatalogBooks(userId, areaId, []);
-    await syncAreaVendors(userId, areaId, []);
+    await syncAreaCatalogBooks(userId, collectionId, areaId, [michelBookId]);
+    await syncAreaVendors(userId, collectionId, areaId, [{ catalogVendorId: michelVendorId, areaPrefix: "x" }]);
+    await syncAreaCatalogBooks(userId, collectionId, areaId, []);
+    await syncAreaVendors(userId, collectionId, areaId, []);
 
     const area = await areaById(areaId);
     assert.equal(area.catalogEntries.length, 0);
@@ -520,11 +520,11 @@ describe("syncAreaCatalogBooks / syncAreaVendors (#675)", () => {
       primaryCatalogNameId: michelBookId,
     });
     await assert.rejects(
-      () => syncAreaCatalogBooks(userId, areaId, [otherCn.id]),
+      () => syncAreaCatalogBooks(userId, collectionId, areaId, [otherCn.id]),
       /catalog name not found/i
     );
     await assert.rejects(
-      () => syncAreaVendors(userId, areaId, [{ catalogVendorId: otherVendor.id }]),
+      () => syncAreaVendors(userId, collectionId, areaId, [{ catalogVendorId: otherVendor.id }]),
       /catalog vendor not found/i
     );
     await prisma.collection.deleteMany({ where: { ownerId: otherUser.id } });
@@ -536,8 +536,8 @@ describe("syncAreaCatalogBooks / syncAreaVendors (#675)", () => {
       name: "AuthTest",
       primaryCatalogNameId: michelBookId,
     });
-    await assert.rejects(() => syncAreaCatalogBooks("wrong-user", areaId, []), /access denied/i);
-    await assert.rejects(() => syncAreaVendors("wrong-user", areaId, []), /access denied/i);
+    await assert.rejects(() => syncAreaCatalogBooks("wrong-user", collectionId, areaId, []), /access denied/i);
+    await assert.rejects(() => syncAreaVendors("wrong-user", collectionId, areaId, []), /access denied/i);
   });
 });
 
@@ -576,7 +576,7 @@ describe("area title translations", () => {
       translations: { pl: { titleName: "Niemcy" } },
       assignable: false,
     });
-    await updateCollectionArea(userId, id, {
+    await updateCollectionArea(userId, collectionId, id, {
       name: "Germany",
       titleName: "Germany",
       translations: { pl: { titleName: "Rzesza Niemiecka" } },
@@ -585,7 +585,7 @@ describe("area title translations", () => {
     let area = (await getCollectionAreas(userId, collectionId)).find((a) => a.id === id);
     assert.equal(area?.titleNameByLanguage.pl, "Rzesza Niemiecka");
 
-    await updateCollectionArea(userId, id, {
+    await updateCollectionArea(userId, collectionId, id, {
       name: "Germany",
       titleName: "Germany",
       translations: { pl: { titleName: "  " } },
@@ -601,7 +601,7 @@ describe("area title translations", () => {
       translations: { pl: { titleName: "Austria" }, de: { titleName: "Österreich" } },
       assignable: false,
     });
-    await updateCollectionArea(userId, id, {
+    await updateCollectionArea(userId, collectionId, id, {
       name: "Austria",
       translations: { pl: { titleName: "Austro-Węgry" } },
       assignable: false,
@@ -616,7 +616,7 @@ describe("area title translations", () => {
       translations: { pl: { titleName: "Węgry" } },
       assignable: false,
     });
-    await deleteCollectionArea(userId, id);
+    await deleteCollectionArea(userId, collectionId, id);
     const rows = await prisma.collectionAreaTranslation.findMany({
       where: { collectionAreaId: id },
     });
@@ -754,11 +754,11 @@ describe("area symbol (#1740)", () => {
 
   it("changes on update, clears when blank, and stays when the update leaves it out", async () => {
     const { id } = await createCollectionArea(userId, collectionId, { name: "Austria", symbol: "🇦🇹", assignable: false });
-    await updateCollectionArea(userId, id, { name: "Österreich", assignable: false });
+    await updateCollectionArea(userId, collectionId, id, { name: "Österreich", assignable: false });
     assert.equal((await read(id))?.symbol, "🇦🇹");
-    await updateCollectionArea(userId, id, { name: "Österreich", symbol: "🇵🇱", assignable: false });
+    await updateCollectionArea(userId, collectionId, id, { name: "Österreich", symbol: "🇵🇱", assignable: false });
     assert.equal((await read(id))?.symbol, "🇵🇱");
-    await updateCollectionArea(userId, id, { name: "Österreich", symbol: "", assignable: false });
+    await updateCollectionArea(userId, collectionId, id, { name: "Österreich", symbol: "", assignable: false });
     assert.equal((await read(id))?.symbol, null);
   });
 });

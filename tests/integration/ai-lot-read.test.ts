@@ -112,8 +112,8 @@ describe("Reading an auction lot with the AI (#3266)", () => {
       data: { collectionId, issueId, name: "Basic", kind: "standard", stamps: { create: [mi1, mi2].map((stampId, sortOrder) => ({ stampId, sortOrder })) } },
     });
     for (const stampId of [mi1, mi2]) {
-      await quickSetCatalogPrices(userId, stampId, mnh, null, [{ catalogNameId, amount: 10 }]);
-      await quickSetCatalogPrices(userId, stampId, mh, null, [{ catalogNameId, amount: 5 }]);
+      await quickSetCatalogPrices(userId, collectionId, stampId, mnh, null, [{ catalogNameId, amount: 10 }]);
+      await quickSetCatalogPrices(userId, collectionId, stampId, mh, null, [{ catalogNameId, amount: 5 }]);
     }
     const presetId = await createConditionPreset(userId, collectionId, { name: "Mint first", tiers: [[mnh], [mh], [used]], goodEnoughTiers: null });
     await createCollectingGoal(userId, collectionId, {

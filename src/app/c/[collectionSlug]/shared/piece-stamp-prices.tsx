@@ -122,7 +122,7 @@ export function usePiecePriceTyping({
     await queryClient.invalidateQueries({ queryKey: ["piecePriceFields", collectionId] });
     onSaved?.();
   };
-  const fullGrid = useVariantPriceGrid({ onSaved: () => void refresh() });
+  const fullGrid = useVariantPriceGrid({ collectionId, onSaved: () => void refresh() });
   return {
     fields,
     typed,

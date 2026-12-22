@@ -103,8 +103,8 @@ describe("a catalogue price can be marked as not applicable (#1615)", () => {
     await prisma.user.deleteMany({ where: { id: userId } });
   });
 
-  const cell = (stampId: string, amount: Parameters<typeof setVariantCatalogPrice>[1]["amount"]) =>
-    setVariantCatalogPrice(userId, {
+  const cell = (stampId: string, amount: Parameters<typeof setVariantCatalogPrice>[2]["amount"]) =>
+    setVariantCatalogPrice(userId, collectionId, {
       stampId,
       catalogEditionId: editionId,
       conditionId: mnhId,
@@ -142,7 +142,7 @@ describe("a catalogue price can be marked as not applicable (#1615)", () => {
     await cell(variantIds[0], "undeterminable");
     assert.deepEqual(await rowOf(variantIds[0]), { price: null, mark: "undeterminable", currency: "EUR" });
 
-    const grid = await getVariantPriceGrid(userId, { kind: "stamp", stampId: umbrellaId });
+    const grid = await getVariantPriceGrid(userId, collectionId, { kind: "stamp", stampId: umbrellaId });
     const record = grid.prices.find((p) => p.stampId === variantIds[0]);
     assert.equal(record?.mark, "undeterminable");
     assert.equal(record?.amount, "");
@@ -167,17 +167,17 @@ describe("a catalogue price can be marked as not applicable (#1615)", () => {
   });
 
   it("records a mark from the quick editor, and reads it back as its sign", async () => {
-    await quickSetCatalogPrices(userId, variantIds[1], mnhId, null, [{ catalogNameId, amount: "nonexistent" }]);
+    await quickSetCatalogPrices(userId, collectionId, variantIds[1], mnhId, null, [{ catalogNameId, amount: "nonexistent" }]);
     assert.deepEqual(await rowOf(variantIds[1]), { price: null, mark: "nonexistent", currency: "EUR" });
 
-    const context = await getQuickCatalogPriceContext(userId, variantIds[1], mnhId, null);
+    const context = await getQuickCatalogPriceContext(userId, collectionId, variantIds[1], mnhId, null);
     assert.equal(context.catalogs[0]?.amount, "—");
     assert.deepEqual(
       context.otherPrices.map((p) => [p.price, p.mark]),
       [["—", "nonexistent"]]
     );
 
-    await quickSetCatalogPrices(userId, variantIds[1], mnhId, null, [{ catalogNameId, amount: 4 }]);
+    await quickSetCatalogPrices(userId, collectionId, variantIds[1], mnhId, null, [{ catalogNameId, amount: 4 }]);
     const priced = await rowOf(variantIds[1]);
     assert.equal(priced?.price?.toFixed(2), "4.00");
     assert.equal(priced?.mark, null);

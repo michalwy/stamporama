@@ -2667,6 +2667,7 @@ function useCopyEditing(ctx: {
               async () => {
                 const { quickSetCatalogPricesAction } = await import("@/app/actions/stamps");
                 const r = await quickSetCatalogPricesAction(
+                  collectionId,
                   it.stampId,
                   it.conditionId,
                   it.certificateStatusId,

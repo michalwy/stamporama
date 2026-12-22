@@ -62,7 +62,8 @@ export function CatalogPricesCard({
     staleTime: 30_000,
     queryFn: async () => {
       const { getStampPriceDetailsAction } = await import("@/app/actions/stamps");
-      return getStampPriceDetailsAction((target as { stampId: string }).stampId);
+      const { collectionId, stampId } = target as Extract<PriceDetailsTarget, { kind: "stamp" }>;
+      return getStampPriceDetailsAction(collectionId, stampId);
     },
   });
 

@@ -160,7 +160,7 @@ describe("catalog sort key maintenance", () => {
     assert.equal(await keyOf(id), "0000000900"); // Michel leads
 
     // Repoint the area's leading vendor to Scott → the key should follow to Scott's number.
-    await updateCollectionArea(userId, area.id, {
+    await updateCollectionArea(userId, collectionId, area.id, {
       name: area.name,
       primaryCatalogNameId: scCatalogName.id,
       primaryCatalogVendorId: scVendorId,
@@ -225,7 +225,7 @@ describe("catalog sort key maintenance", () => {
       where: { id },
       data: { primaryCatalogSortKey: "stale" },
     });
-    await updateCollectionArea(userId, area.id, {
+    await updateCollectionArea(userId, collectionId, area.id, {
       name: area.name,
       primaryCatalogNameId: otherMichelBook.id,
       primaryCatalogVendorId: miVendorId,
@@ -233,7 +233,7 @@ describe("catalog sort key maintenance", () => {
     assert.equal(await keyOf(id), "stale");
 
     // …and the vendor edit that *does* affect it still recomputes the subtree.
-    await updateCollectionArea(userId, area.id, {
+    await updateCollectionArea(userId, collectionId, area.id, {
       name: area.name,
       primaryCatalogNameId: otherMichelBook.id,
       primaryCatalogVendorId: scVendorId,

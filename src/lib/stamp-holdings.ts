@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { countHeldCopyRowsByStamp, heldCopiesWhere } from "./copy-counts";
 import {
   compareLocation,
@@ -30,7 +30,7 @@ export interface StampHoldings {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -70,7 +70,7 @@ export async function listHeldCopyPictures(
   excludeItemId: string | null
 ): Promise<HeldCopyPicture[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: {
       ...heldCopiesWhere(collectionId, [stampId]),
       ...(excludeItemId ? { id: { not: excludeItemId } } : {}),
@@ -112,7 +112,7 @@ export async function listHeldCopyPictures(
     orderBy: { itemNo: "asc" },
   });
   const locations = rows.some((r) => r.locationId)
-    ? await prisma.location.findMany({
+    ? await collectionDb(collectionId).location.findMany({
         where: { collectionId },
         select: { id: true, name: true, parentId: true },
       })

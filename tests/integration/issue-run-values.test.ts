@@ -102,9 +102,9 @@ describe("a checklist run's values in one read (#2260)", () => {
   });
 
   it("reads several subtrees exactly as the grid draws each", async () => {
-    const trees = await getVariantSubtrees(userId, [ids["1270"], ids["1271"]]);
+    const trees = await getVariantSubtrees(userId, collectionId, [ids["1270"], ids["1271"]]);
     for (const umbrella of ["1270", "1271"]) {
-      const grid = await getVariantPriceGrid(userId, {
+      const grid = await getVariantPriceGrid(userId, collectionId, {
         kind: "stamp",
         stampId: ids[umbrella],
         subtree: true,
@@ -115,7 +115,7 @@ describe("a checklist run's values in one read (#2260)", () => {
 
   it("answers every row and every umbrella's variants in one read", async () => {
     const subject = (name: string) => ({ stampId: ids[name], conditionId, certificateStatusId: null });
-    const read = await getRunCatalogValues(userId, {
+    const read = await getRunCatalogValues(userId, collectionId, {
       subjects: [subject("1270"), subject("1271"), subject("1272")],
       umbrellaIds: [ids["1270"], ids["1271"]],
     });
@@ -130,7 +130,7 @@ describe("a checklist run's values in one read (#2260)", () => {
   });
 
   it("reads no tree for an umbrella the run does not ask about", async () => {
-    const read = await getRunCatalogValues(userId, {
+    const read = await getRunCatalogValues(userId, collectionId, {
       subjects: [{ stampId: ids["1272"], conditionId, certificateStatusId: null }],
       umbrellaIds: [ids["1270"]],
     });
@@ -139,7 +139,7 @@ describe("a checklist run's values in one read (#2260)", () => {
   });
 
   it("refuses another collector's stamps", async () => {
-    await assert.rejects(getVariantSubtrees(otherUserId, [ids["1270"]]));
+    await assert.rejects(getVariantSubtrees(otherUserId, collectionId, [ids["1270"]]));
   });
 
   // **What is already on file, beside each row's field** (#3213): the run's one read also says, per
@@ -168,7 +168,7 @@ describe("a checklist run's values in one read (#2260)", () => {
         },
       });
     const read = async (stamp: string, condition = conditionId) => {
-      const r = await getRunCatalogValues(userId, {
+      const r = await getRunCatalogValues(userId, collectionId, {
         subjects: [{ stampId: ids[stamp], conditionId: condition, certificateStatusId: null }],
         umbrellaIds: [],
       });
@@ -176,7 +176,7 @@ describe("a checklist run's values in one read (#2260)", () => {
     };
     /** The single tile's read of the same subject: what the line under its field is drawn from. */
     const single = async (stamp: string, condition = conditionId) => {
-      const context = await getQuickCatalogPriceContext(userId, ids[stamp], condition, null, null);
+      const context = await getQuickCatalogPriceContext(userId, collectionId, ids[stamp], condition, null, null);
       const primary = context.catalogs.find((c) => c.isPrimary);
       const { same, other } = splitValuesOnFile(context.otherPrices, catalogNameId);
       return { previousEdition: primary?.previousEdition ?? null, count: same.length + other.length };
@@ -271,7 +271,7 @@ describe("a checklist run's values in one read (#2260)", () => {
         mark: null,
         currency: "PLN",
       });
-      const field = (await getRunCatalogValues(userId, {
+      const field = (await getRunCatalogValues(userId, collectionId, {
         subjects: [{ stampId: ids["1281"], conditionId, certificateStatusId: null }],
         umbrellaIds: [],
       })).catalogs.find((c) => c.catalogNameId === catalogNameId);

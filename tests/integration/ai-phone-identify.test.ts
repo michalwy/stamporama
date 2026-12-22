@@ -103,7 +103,7 @@ describe("What stamp is this? — a phone photo read by the AI (#3267)", () => {
     };
     held = await stamp("100", "Uhlan 10 Mk");
     missing = await stamp("101", "Uhlan 20 Mk");
-    await quickSetCatalogPrices(userId, held.id, mnh, null, [{ catalogNameId, amount: 12 }]);
+    await quickSetCatalogPrices(userId, collectionId, held.id, mnh, null, [{ catalogNameId, amount: 12 }]);
     const item = await prisma.item.create({ data: { collectionId, stampId: held.id, itemNo: 1, conditionId: mnh } });
     const platformId = (await prisma.platform.create({ data: { collectionId, name: "Allegro", platformCurrency: "PLN" } })).id;
     await prisma.offer.create({

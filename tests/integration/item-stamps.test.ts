@@ -345,7 +345,7 @@ describe("the stamps a copy carries (#744)", () => {
     const stampId = (await prisma.stamp.create({ data: { collectionId, name: "Mi 900" } })).id;
     const itemId = await newCopy(stampId);
 
-    await deleteStamp(userId, stampId);
+    await deleteStamp(userId, collectionId, stampId);
 
     assert.equal(await prisma.item.count({ where: { id: itemId } }), 0);
     assert.equal(await prisma.itemStamp.count({ where: { itemId } }), 0);
@@ -359,7 +359,7 @@ describe("the stamps a copy carries (#744)", () => {
     const carrierId = await newCopy(mi200);
     await setItemStamps(userId, carrierId, [{ stampId: mi200 }, { stampId }]);
 
-    await assert.rejects(() => deleteStamp(userId, stampId), /one of the stamps on copy/);
+    await assert.rejects(() => deleteStamp(userId, collectionId, stampId), /one of the stamps on copy/);
 
     // The refusal rolls the whole transaction back: the stamp is still there, and so is the cover.
     assert.equal(await prisma.stamp.count({ where: { id: stampId } }), 1);

@@ -29,13 +29,14 @@ async function getSession() {
 }
 
 export async function getVariantPriceGridAction(
+  collectionId: string,
   scope: VariantPriceScope
 ): Promise<
   { status: "success"; grid: VariantPriceGridData } | { status: "error"; message: string }
 > {
   const session = await getSession();
   try {
-    return { status: "success", grid: await getVariantPriceGrid(session.user.id, scope) };
+    return { status: "success", grid: await getVariantPriceGrid(session.user.id, collectionId, scope) };
   } catch (err) {
     return {
       status: "error",
@@ -46,11 +47,12 @@ export async function getVariantPriceGridAction(
 
 /** One cell. A null amount clears it — see {@link setVariantCatalogPrice}. */
 export async function setVariantCatalogPriceAction(
+  collectionId: string,
   write: VariantPriceWrite
 ): Promise<VariantPriceActionState> {
   const session = await getSession();
   try {
-    await setVariantCatalogPrice(session.user.id, write);
+    await setVariantCatalogPrice(session.user.id, collectionId, write);
     return { status: "success" };
   } catch (err) {
     return {

@@ -132,7 +132,7 @@ describe("photo files of stamps and copies deleted with a stamp or an issue (#33
     const other = await stampWithPhoto();
     const otherCopy = await copyWithPhoto(other.stampId);
 
-    await deleteStamp(userId, parent.stampId, "cascade");
+    await deleteStamp(userId, collectionId, parent.stampId, "cascade");
 
     for (const gone of [parent, child, parentCopy, childCopy]) {
       assert.equal(await bytesExist(gone.photo), false);
@@ -147,7 +147,7 @@ describe("photo files of stamps and copies deleted with a stamp or an issue (#33
     const targetCopy = await copyWithPhoto(target.stampId);
     const childCopy = await copyWithPhoto(child.stampId);
 
-    await deleteStamp(userId, target.stampId, "reparent");
+    await deleteStamp(userId, collectionId, target.stampId, "reparent");
 
     assert.equal(await bytesExist(target.photo), false);
     assert.equal(await bytesExist(targetCopy.photo), false);
@@ -166,7 +166,7 @@ describe("photo files of stamps and copies deleted with a stamp or an issue (#33
       data: { itemId: piece.itemId, stampId: refused.stampId, sortOrder: 1 },
     });
 
-    await assert.rejects(() => deleteStamp(userId, refused.stampId), /stamps on copy/);
+    await assert.rejects(() => deleteStamp(userId, collectionId, refused.stampId), /stamps on copy/);
 
     assert.equal(await prisma.stamp.count({ where: { id: refused.stampId } }), 1);
     assert.equal(await prisma.item.count({ where: { id: refusedCopy.itemId } }), 1);

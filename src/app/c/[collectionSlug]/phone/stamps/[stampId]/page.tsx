@@ -34,11 +34,13 @@ interface PhoneStampPageProps {
 
 // The number leads the tab title, as on the record's desk screen (#2112).
 export async function generateMetadata({ params }: PhoneStampPageProps): Promise<Metadata> {
-  const { stampId } = await params;
+  const { collectionSlug, stampId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return { title: "Stamp" };
   try {
-    const stamp = await getStampListItem(session.user.id, stampId);
+    const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+    if (!collection) return { title: "Stamp" };
+    const stamp = await getStampListItem(session.user.id, collection.id, stampId);
     return { title: `Stamp ${formatEntityNo(stamp.stampNo)}` };
   } catch {
     return { title: "Stamp" };

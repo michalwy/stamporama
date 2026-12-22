@@ -131,7 +131,7 @@ export function OfferCatalogValuesDialog({
     queryKey: ["offerCatalogValues", subjectKey] as const,
     queryFn: async () => {
       const { getBulkQuickCatalogPriceContextAction } = await import("@/app/actions/stamps");
-      const r = await getBulkQuickCatalogPriceContextAction(subjects);
+      const r = await getBulkQuickCatalogPriceContextAction(collectionId, subjects);
       if (r.status === "error") throw new Error(r.message);
       return { catalogs: r.catalogs, rows: r.rows };
     },
@@ -286,7 +286,7 @@ function CatalogValuesGrid({
     setError(undefined);
     setIsSaving(true);
     const { quickSetCatalogPricesBulkAction } = await import("@/app/actions/stamps");
-    const r = await quickSetCatalogPricesBulkAction(changed);
+    const r = await quickSetCatalogPricesBulkAction(collectionId, changed);
     // The rows that did go in are recorded either way, in submission order — the action writes them
     // in the order it was given and says how many it reached, so a refusal part-way through leaves
     // the grid saying which figures are already on file rather than offering them all again.

@@ -374,8 +374,8 @@ export const holdingsActions: readonly ActionList[] = [
     file: "photo-measure",
     entries: {
       saveAnnotatedSnapshotAction: ({ id }) => [id("collection"), { photoId: id("photo"), region: { x: 0, y: 0, w: 60, h: 40 }, marks: [], title: TYPED, viewScale: 1 }],
-      setMeasuredStampSizeAction: ({ id }) => [id("stamp"), 25, 30, true, id("scanning_profile")],
-      getStampSizeSourcesAction: ids("stamp"),
+      setMeasuredStampSizeAction: ({ id }) => [id("collection"), id("stamp"), 25, 30, true, id("scanning_profile")],
+      getStampSizeSourcesAction: ids("collection", "stamp"),
       getPhotoMeasureTargetAction: ids("collection", "photo"),
     },
   },

@@ -709,7 +709,7 @@ export function AreasPanel({
           <form
             style={AREA_FORM_STYLE}
             onSubmit={(e) =>
-              submitAction((fd) => updateCollectionAreaAction(dialog.area.id, fd), e)
+              submitAction((fd) => updateCollectionAreaAction(collectionId, dialog.area.id, fd), e)
             }
           >
             <DialogBody>
@@ -793,7 +793,7 @@ export function AreasPanel({
                 actionLabel={isPending ? "Deleting…" : "Delete"}
                 variant="destructive"
                 onCancel={closeDialog}
-                onAction={() => submitDelete(() => deleteCollectionAreaAction(area.id))}
+                onAction={() => submitDelete(() => deleteCollectionAreaAction(collectionId, area.id))}
                 disabled={isPending}
                 error={error}
               />

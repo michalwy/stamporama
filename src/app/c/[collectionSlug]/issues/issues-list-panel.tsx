@@ -1036,6 +1036,7 @@ export function IssuesListPanel({
 
       {dialog.kind === "delete-stamp" && (
         <DeleteStampDialog
+          collectionId={collectionId}
           stampId={dialog.stampId}
           stampName={dialog.stampName}
           isPending={isPending}
@@ -1044,7 +1045,7 @@ export function IssuesListPanel({
           onConfirm={(mode) => {
             startTransition(async () => {
               const { deleteStampAction } = await import("@/app/actions/stamps");
-              const result = await deleteStampAction(dialog.stampId, mode);
+              const result = await deleteStampAction(collectionId, dialog.stampId, mode);
               if (result.status === "success") handleStampSuccess(dialog.issueId);
               else if (result.status === "error") setActionState(result);
             });

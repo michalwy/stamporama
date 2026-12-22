@@ -117,11 +117,13 @@ import { CertificateStatusChip, ConditionChip } from "./dictionary-chip";
  * per-stamp grid has it, so it stores nothing until typed over.
  */
 export function VariantPriceGridDialog({
+  collectionId,
   scope,
   restrict,
   onClose,
   onSaved,
 }: {
+  collectionId: string;
   scope: VariantPriceScope;
   /** The copy's own axes, where the grid was opened from an offer (#633). Omitted everywhere else,
    *  which draws the whole grid. */
@@ -141,7 +143,7 @@ export function VariantPriceGridDialog({
     queryKey: ["variantPriceGrid", scope.kind, scopeKey, scopeSubtree, scopeChecklist] as const,
     queryFn: async () => {
       const { getVariantPriceGridAction } = await import("@/app/actions/variant-prices");
-      const r = await getVariantPriceGridAction(scope);
+      const r = await getVariantPriceGridAction(collectionId, scope);
       if (r.status === "error") throw new Error(r.message);
       return r.grid;
     },
@@ -178,6 +180,7 @@ export function VariantPriceGridDialog({
           </p>
         ) : data ? (
           <VariantPriceGrid
+            collectionId={collectionId}
             grid={data}
             restrict={restrict}
             onWrote={() => (wroteRef.current = true)}
@@ -200,12 +203,14 @@ export function VariantPriceGridDialog({
 }
 
 function VariantPriceGrid({
+  collectionId,
   grid,
   restrict,
   onWrote,
   onDone,
   doneRef,
 }: {
+  collectionId: string;
   grid: VariantPriceGridData;
   restrict?: VariantPriceRestriction;
   onWrote: () => void;
@@ -350,7 +355,7 @@ function VariantPriceGrid({
     setPending((prev) => new Set(prev).add(key));
     setIn(setErrors, key, undefined);
     const { setVariantCatalogPriceAction } = await import("@/app/actions/variant-prices");
-    const r = await setVariantCatalogPriceAction({
+    const r = await setVariantCatalogPriceAction(collectionId, {
       stampId,
       catalogEditionId: editionId,
       conditionId,

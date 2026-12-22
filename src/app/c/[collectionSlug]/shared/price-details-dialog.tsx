@@ -46,7 +46,7 @@ import {
  *  **piece** (#2359), valued by its method from several prices and so not described by any one
  *  stamp's window. `areas` names the carried stamps' catalog numbers the way the row did. */
 export type PriceDetailsTarget =
-  | { kind: "stamp"; stampId: string }
+  | { kind: "stamp"; collectionId: string; stampId: string }
   | { kind: "checklist"; collectionId: string; checklistId: string }
   | { kind: "copy"; collectionId: string; itemId: string; areas: CollectionAreaData[] };
 
@@ -105,7 +105,8 @@ export function PriceDetailsDialog({
     staleTime: 30_000,
     queryFn: async () => {
       const { getStampPriceDetailsAction } = await import("@/app/actions/stamps");
-      return getStampPriceDetailsAction((target as { stampId: string }).stampId);
+      const { collectionId, stampId } = target as Extract<PriceDetailsTarget, { kind: "stamp" }>;
+      return getStampPriceDetailsAction(collectionId, stampId);
     },
   });
 

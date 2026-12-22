@@ -1188,7 +1188,7 @@ describe("the agent API's operation modules (#1540)", () => {
     for (const name of CATALOG_PRICE_WRITES) {
       assert.match(domain, new RegExp(`export async function ${name}\\(`), `\`${name}\` is not an export of src/lib/variant-prices.ts any more`);
     }
-    assert.match(domain, /if \(write\.amount == null\) \{\s*if \(existing\) await prisma\.stampCatalogPrice\.delete/);
+    assert.match(domain, /if \(write\.amount == null\) \{\s*if \(existing\) await tx\.stampCatalogPrice\.delete/);
   });
 });
 

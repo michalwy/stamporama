@@ -347,7 +347,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
       // The price columns only (#2374) too: this is the stamp's price grid.
       getStampConditionsAction(collectionId, true),
       getCertificateStatusesAction(collectionId),
-      stampId ? getStampCatalogPricesAction(stampId) : Promise.resolve([]),
+      stampId ? getStampCatalogPricesAction(collectionId, stampId) : Promise.resolve([]),
       getStampFormatPricingAction(collectionId, stampId ?? null),
     ]);
     return { tree, conditions, certificateStatuses, prices, formatPricing };
@@ -457,19 +457,19 @@ export function StampFormDialog(props: StampFormDialogProps) {
     if (!editStampId) return;
     let cancelled = false;
     import("@/app/actions/stamps")
-      .then((m) => m.getStampMainTypeOptionAction(editStampId))
+      .then((m) => m.getStampMainTypeOptionAction(collectionId, editStampId))
       .then((option) => {
         if (!cancelled) setMainTypeOption(option);
       });
     return () => { cancelled = true; };
-  }, [editStampId]);
+  }, [collectionId, editStampId]);
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([
       import("@/app/actions/subtypes").then((m) => m.getStampSubtypesAction(collectionId)),
       editStampId
-        ? import("@/app/actions/stamps").then((m) => m.getStampSubtypeAssignmentAction(editStampId))
+        ? import("@/app/actions/stamps").then((m) => m.getStampSubtypeAssignmentAction(collectionId, editStampId))
         : Promise.resolve(null),
     ]).then(([list, assignment]) => {
       if (cancelled) return;
@@ -567,7 +567,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
     if (!editStampId || titleLanguages.length === 0) return;
     let cancelled = false;
     import("@/app/actions/stamps")
-      .then((m) => m.getStampTranslationsAction(editStampId))
+      .then((m) => m.getStampTranslationsAction(collectionId, editStampId))
       .then((nameByLanguage) => {
         if (cancelled) return;
         setTranslations(
@@ -575,7 +575,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
         );
       });
     return () => { cancelled = true; };
-  }, [editStampId, titleLanguages]);
+  }, [collectionId, editStampId, titleLanguages]);
 
   const translationValues =
     translations ?? fillTranslationValues(titleLanguages, NAME_TRANSLATION_FIELDS, undefined);
@@ -1416,6 +1416,7 @@ export function StampFormDialog(props: StampFormDialogProps) {
               {/* The same option set from here, while adding the variant (#2877). */}
               {addProps && isChildContext && (
                 <ParentMainTypeCheckbox
+                  collectionId={collectionId}
                   parentStampId={addedParentId}
                   newStampIsVariant={newStampIsVariant}
                   disabled={isPending}

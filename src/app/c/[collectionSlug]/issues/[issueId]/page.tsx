@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
@@ -17,13 +18,20 @@ interface IssueDetailPageProps {
   params: Promise<{ collectionSlug: string; issueId: string }>;
 }
 
+/** The issue, read once for the title and the screen. */
+const readIssue = cache(async (ownerId: string, collectionId: string, issueId: string) =>
+  getIssueListItem(ownerId, collectionId, issueId, {
+    includeSpecialised: await readIncludeSpecialised(collectionId),
+  })
+);
+
 export async function generateMetadata({ params }: IssueDetailPageProps): Promise<Metadata> {
   const { collectionSlug, issueId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) return {};
-  const issue = await getIssueListItem(session.user.id, collection.id, issueId);
+  const issue = await readIssue(session.user.id, collection.id, issueId);
   if (!issue) return {};
   return {
     title: [`Issue ${formatEntityNo(issue.issueNo)}`, [issue.year, issue.name].filter(Boolean).join(", ")]
@@ -50,9 +58,7 @@ export default async function IssueDetailPage({ params }: IssueDetailPageProps) 
   // The specialised-checklists switch (#1617): the header, the tree and the completeness cards all
   // read the issue's checklists, and all three by the same answer.
   const includeSpecialised = await readIncludeSpecialised(collection.id);
-  const issue = await getIssueListItem(session.user.id, collection.id, issueId, {
-    includeSpecialised,
-  });
+  const issue = await readIssue(session.user.id, collection.id, issueId);
   if (!issue) notFound();
 
   const [areas, members, completeness] = await Promise.all([

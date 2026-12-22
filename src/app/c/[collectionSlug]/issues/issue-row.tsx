@@ -257,7 +257,7 @@ function StampTreeNode({
     collectionId,
     target: { kind: "stamp", stampId: node.stampId, label: popupLabel },
   });
-  const prices = usePriceDetailsAction({ kind: "stamp", stampId: node.stampId });
+  const prices = usePriceDetailsAction({ kind: "stamp", collectionId, stampId: node.stampId });
   // Quick-add a catalog value for exactly the condition the list is showing (#341): a
   // "+ catalog value" link in the price slot, as on the Copies list (#228), shown only while
   // this stamp has no price at that condition. The certificate axis is "none", matching the
@@ -807,6 +807,7 @@ export function IssueRow({
   // answers which one. Writing prices moves the row's own totals and every member's headline price,
   // so both caches are refreshed once the grid closes.
   const variantPrices = useVariantPriceGrid({
+    collectionId,
     defaultScope: { kind: "issue", issueId: issue.id },
     onSaved: async () => {
       await invalidateStampsAndIssues(collectionId);
@@ -818,6 +819,7 @@ export function IssueRow({
   // reason. Each write moves the stamps' chips and the issue's declared range, so both caches are
   // refreshed once it closes.
   const catalogNumbers = useCatalogNumberGrid({
+    collectionId,
     issueId: issue.id,
     onSaved: async () => {
       await invalidateStampsAndIssues(collectionId);

@@ -223,6 +223,7 @@ export function QuickPriceDialog({
     (async () => {
       const { getQuickCatalogPriceContextAction } = await import("@/app/actions/stamps");
       const r = await getQuickCatalogPriceContextAction(
+        collectionId,
         stampId,
         conditionId,
         certificateStatusId,
@@ -244,7 +245,7 @@ export function QuickPriceDialog({
     return () => {
       active = false;
     };
-  }, [stampId, conditionId, certificateStatusId, displayFormatId]);
+  }, [collectionId, stampId, conditionId, certificateStatusId, displayFormatId]);
 
   const filledEntries = useMemo(
     () =>

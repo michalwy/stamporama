@@ -160,7 +160,7 @@ describe("a checklist branch's scoped actions (#1520)", () => {
   });
 
   it("draws the catalogue-number grid over the branch's rows, named after the checklist", async () => {
-    const grid = await getIssueCatalogNumberGrid(userId, issueId, vertical);
+    const grid = await getIssueCatalogNumberGrid(userId, collectionId, issueId, vertical);
     assert.deepEqual(
       grid.rows.map((r) => [r.stampId, r.depth]),
       [
@@ -169,20 +169,20 @@ describe("a checklist branch's scoped actions (#1520)", () => {
       ]
     );
     assert.equal(grid.scopeLabel, "Red Cross — Vertical se-tenants");
-    const whole = await getIssueCatalogNumberGrid(userId, issueId);
+    const whole = await getIssueCatalogNumberGrid(userId, collectionId, issueId);
     assert.equal(whole.rows.length, 4);
   });
 
   it("draws the variant price grid over the branch's rows", async () => {
-    const grid = await getVariantPriceGrid(userId, { kind: "issue", issueId, checklistId: redCross });
+    const grid = await getVariantPriceGrid(userId, collectionId, { kind: "issue", issueId, checklistId: redCross });
     assert.deepEqual(grid.rows.map((r) => r.stampId).sort(), [s1, s2].sort());
     assert.equal(grid.scopeLabel, "Red Cross — Red Cross");
   });
 
   it("refuses a checklist of another issue in either grid", async () => {
-    await assert.rejects(() => getIssueCatalogNumberGrid(userId, issueId, foreignChecklist));
+    await assert.rejects(() => getIssueCatalogNumberGrid(userId, collectionId, issueId, foreignChecklist));
     await assert.rejects(() =>
-      getVariantPriceGrid(userId, { kind: "issue", issueId, checklistId: foreignChecklist })
+      getVariantPriceGrid(userId, collectionId, { kind: "issue", issueId, checklistId: foreignChecklist })
     );
   });
 
@@ -309,14 +309,14 @@ describe("a checklist's variant price grid carries its umbrellas' variants (#267
   });
 
   it("shows a listed umbrella's variants at any depth, and not the entry filed under it", async () => {
-    const grid = await getVariantPriceGrid(userId, { kind: "issue", issueId, checklistId: perforated });
+    const grid = await getVariantPriceGrid(userId, collectionId, { kind: "issue", issueId, checklistId: perforated });
     assert.deepEqual(grid.rows.map((r) => r.stampId).sort(), [u, ua, ub, ubx, p].sort());
     const row = new Map(grid.rows.map((r) => [r.stampId, r]));
     // The umbrella is a rolled-up row, its variants roll up into it — as on the issue's grid.
     assert.equal(row.get(u)!.identified, false);
     assert.equal(row.get(ua)!.isVariant, true);
     assert.equal(row.get(ubx)!.isVariant, true);
-    const whole = await getVariantPriceGrid(userId, { kind: "issue", issueId });
+    const whole = await getVariantPriceGrid(userId, collectionId, { kind: "issue", issueId });
     const wholeRow = new Map(whole.rows.map((r) => [r.stampId, r]));
     for (const id of [u, ua, ub, ubx]) {
       assert.deepEqual(
@@ -327,7 +327,7 @@ describe("a checklist's variant price grid carries its umbrellas' variants (#267
   });
 
   it("shows the same rows as before for a checklist with no umbrellas", async () => {
-    const grid = await getVariantPriceGrid(userId, { kind: "issue", issueId, checklistId: plain });
+    const grid = await getVariantPriceGrid(userId, collectionId, { kind: "issue", issueId, checklistId: plain });
     assert.deepEqual(grid.rows.map((r) => r.stampId), [p]);
   });
 });

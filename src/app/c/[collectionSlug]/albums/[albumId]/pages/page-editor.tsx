@@ -1881,7 +1881,7 @@ function StampSizeSection({ collectionId, box }: { collectionId: string; box: Al
     queryKey,
     staleTime: 0,
     queryFn: async () => {
-      const state = await getStampSizeSourcesAction(box.stampId);
+      const state = await getStampSizeSourcesAction(collectionId, box.stampId);
       if (state.status === "error") throw new Error(state.message);
       return state.sources;
     },
@@ -1907,6 +1907,7 @@ function StampSizeSection({ collectionId, box }: { collectionId: string; box: Al
     setError(undefined);
     startTransition(async () => {
       const state = await setMeasuredStampSizeAction(
+        collectionId,
         box.stampId,
         size.widthMm,
         size.heightMm,

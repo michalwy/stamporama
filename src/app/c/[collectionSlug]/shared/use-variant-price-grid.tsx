@@ -21,16 +21,18 @@ import { VariantPriceGridDialog } from "./variant-price-grid-dialog";
  * opens it the same way over the umbrella being identified (#1317), at the step's own answers.
  */
 export function useVariantPriceGrid({
+  collectionId,
   defaultScope,
   onSaved,
 }: {
+  collectionId: string;
   /** The scope the row action opens. Omit where the caller opens the grid over a scope it only
    *  knows at the moment of the click. */
   defaultScope?: VariantPriceScope;
   /** Called once per dialog that actually wrote something — whatever list shows these prices is
    *  stale then. */
   onSaved?: () => void;
-} = {}): {
+}): {
   action: RowAction;
   open: (scope: VariantPriceScope, restrict?: VariantPriceRestriction) => void;
   dialog: React.ReactNode;
@@ -56,6 +58,7 @@ export function useVariantPriceGrid({
     open: (scope, restrict) => setOpening({ scope, restrict }),
     dialog: opening ? (
       <VariantPriceGridDialog
+        collectionId={collectionId}
         scope={opening.scope}
         restrict={opening.restrict}
         onClose={() => setOpening(null)}

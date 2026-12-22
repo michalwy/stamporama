@@ -5,7 +5,8 @@ import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { assertIssueFormatInCollection } from "./stamp-issue-formats";
 import { stampSizeProfileWrite } from "./catalog/stamp-size-profile";
 import { assertCollectionReferences, assertStampFormReferences } from "./catalog/collection-references";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { type TagSummary } from "./tags";
 import { type TagFilterMode } from "./tag-filter";
 import type { CatalogPriceMark } from "./catalog-price-mark";
@@ -57,12 +58,10 @@ import {
   type IssuePriceTotal,
   type RawCatalogPrice,
   buildDescendantMap,
-  buildEffectivePrimaryCatalogMap,
   pickHeadlineCatalogPrice,
   getLatestEditionYearByName,
   safeRateMap,
-  getCollectionBaseCurrency,
-  resolveDisplayConditionId,
+  getHeadlineBasis,
 } from "./pricing";
 import { foldChecklistPrices, type ChecklistPricePick } from "./catalog-price";
 
@@ -78,7 +77,7 @@ export async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -87,20 +86,26 @@ export async function assertCollectionOwner(
   }
 }
 
-export async function resolveIssueArea(issueId: string): Promise<{ collectionId: string; collectionAreaId: string }> {
-  const issue = await prisma.issue.findUnique({
-    where: { id: issueId },
-    select: { collectionId: true, collectionAreaId: true },
+/** The issue of the collection the caller names, and the area it is in. An issue of another collection
+ * is one that does not exist. `what` names it in the sentence a screen shows. */
+export async function resolveIssueArea(
+  collectionId: string,
+  issueId: string,
+  what = "Issue"
+): Promise<{ collectionAreaId: string }> {
+  const issue = await collectionDb(collectionId).issue.findFirst({
+    where: { id: issueId, collectionId },
+    select: { collectionAreaId: true },
   });
-  if (!issue) throw new Error("Issue not found.");
+  if (!issue) throw new Error(`${what} not found.`);
   return issue;
 }
 
 /** The area an issue belongs to, or null if the issue is missing. Used to resolve the
  * catalog-number prefix context for duplicate detection when adding a stamp (#85). */
-export async function getIssueAreaId(issueId: string): Promise<string | null> {
-  const issue = await prisma.issue.findUnique({
-    where: { id: issueId },
+export async function getIssueAreaId(collectionId: string, issueId: string): Promise<string | null> {
+  const issue = await collectionDb(collectionId).issue.findFirst({
+    where: { id: issueId, collectionId },
     select: { collectionAreaId: true },
   });
   return issue?.collectionAreaId ?? null;
@@ -175,7 +180,7 @@ export async function loadVariantPricesForUmbrellas(
   for (const set of descendantsByStamp.values()) for (const id of set) descendantIds.add(id);
   if (descendantIds.size === 0) return { variantPricesByStamp, currencies };
 
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: [...descendantIds] } },
     select: {
       id: true,
@@ -233,7 +238,7 @@ export async function findDuplicateIssuesByName(
   await assertCollectionOwner(ownerId, collectionId);
   const trimmed = name.trim();
   if (!trimmed) return [];
-  return prisma.issue.findMany({
+  return collectionDb(collectionId).issue.findMany({
     where: {
       collectionId,
       collectionAreaId: areaId,
@@ -270,7 +275,7 @@ export async function getIssueHeadersByIds(
 ): Promise<IssueHeader[]> {
   await assertCollectionOwner(ownerId, collectionId);
   if (issueIds.length === 0) return [];
-  const rows = await prisma.issue.findMany({
+  const rows = await collectionDb(collectionId).issue.findMany({
     where: { id: { in: issueIds }, collectionId },
     select: {
       id: true,
@@ -458,13 +463,11 @@ export async function getSpanningChecklistTotals(
     for (const c of checklists) out.set(c.id, { priceTotal: null, priceStale: false });
     return out;
   }
-  const [primaryCatalogByArea, baseCurrency, latestYearByName, displayConditionId, stamps] =
+  const [{ primaryCatalogByArea, baseCurrency, displayConditionId }, latestYearByName, stamps] =
     await Promise.all([
-      buildEffectivePrimaryCatalogMap(collectionId),
-      getCollectionBaseCurrency(collectionId),
+      getHeadlineBasis(collectionId, null),
       getLatestEditionYearByName(collectionId),
-      resolveDisplayConditionId(collectionId, null),
-      prisma.stamp.findMany({
+      collectionDb(collectionId).stamp.findMany({
         where: { id: { in: stampIds }, collectionId },
         select: {
           id: true,
@@ -572,13 +575,13 @@ async function syncIssueTranslations(
  *  issue can be unmarked under a marked area. Set by the issue's Edit dialog (#2385). */
 export async function setIssueStillValidForPostage(
   ownerId: string,
+  collectionId: string,
   issueId: string,
   value: boolean | null
 ): Promise<void> {
-  const issue = await prisma.issue.findUnique({ where: { id: issueId }, select: { collectionId: true } });
-  if (!issue) throw new Error("Issue not found.");
-  await assertCollectionOwner(ownerId, issue.collectionId);
-  await prisma.issue.update({ where: { id: issueId }, data: { stillValidForPostage: value } });
+  await resolveIssueArea(collectionId, issueId);
+  await assertCollectionOwner(ownerId, collectionId);
+  await collectionDb(collectionId).issue.update({ where: { id: issueId }, data: { stillValidForPostage: value } });
 }
 
 export interface IssueListFilterOpts {
@@ -668,7 +671,7 @@ export async function searchIssues(
   areaIds?: string[]
 ): Promise<IssueSearchItem[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const issues = await prisma.issue.findMany({
+  const issues = await collectionDb(collectionId).issue.findMany({
     where: {
       collectionId,
       ...(areaIds && areaIds.length > 0 ? { collectionAreaId: { in: areaIds } } : {}),
@@ -853,7 +856,7 @@ export async function createIssue(
   } = {}
 ): Promise<{ id: string; stampIds: string[] }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const area = await prisma.collectionArea.findUnique({
+  const area = await collectionDb(collectionId).collectionArea.findUnique({
     where: { id: areaId },
     select: { collectionId: true, assignable: true },
   });
@@ -879,7 +882,7 @@ export async function createIssue(
       ? await getStampSizePresetPair(collectionId, data.sizePresetId)
       : null;
 
-  const created = await prisma.$transaction(async (tx) => {
+  const created = await collectionDb(collectionId).$transaction(async (tx) => {
     const issue = await tx.issue.create({
       data: {
         collectionId,
@@ -954,8 +957,7 @@ export async function addStampRangeToIssue(
     checklistId?: string | null;
   } = {}
 ): Promise<string[]> {
-  const { collectionId: issueCollection, collectionAreaId } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  const { collectionAreaId } = await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
   assertAutoCreateInput(input, options.maxStamps);
   await assertCollectionReferences(collectionId, { catalogVendor: input.vendors.map((v) => v.catalogVendorId) });
@@ -963,12 +965,12 @@ export async function addStampRangeToIssue(
     ? await getStampSizePresetPair(collectionId, options.sizePresetId)
     : null;
 
-  const issue = await prisma.issue.findUnique({
+  const issue = await collectionDb(collectionId).issue.findUnique({
     where: { id: issueId },
     select: { year: true },
   });
 
-  const stampIds = await prisma.$transaction((tx) =>
+  const stampIds = await collectionDb(collectionId).$transaction((tx) =>
     createRangeStamps(tx, {
       collectionId,
       areaId: collectionAreaId,
@@ -1016,15 +1018,14 @@ export async function addVariantRangeToStamp(
     parentCanBeMainType?: boolean;
   }
 ): Promise<{ stampIds: string[]; umbrellas: UmbrellaWithOwnPrices[] }> {
-  const { collectionId: issueCollection, collectionAreaId } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  const { collectionAreaId } = await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
   assertAutoCreateInput(
     { count: input.numbers.length, vendors: [{ catalogVendorId: input.catalogVendorId, numbers: input.numbers }] }
   );
   await assertCollectionReferences(collectionId, { catalogVendor: [input.catalogVendorId] });
 
-  const parent = await prisma.stamp.findFirst({
+  const parent = await collectionDb(collectionId).stamp.findFirst({
     where: { id: parentStampId, collectionId },
     select: { id: true, issuedYear: true, issueMemberships: { where: { issueId }, select: { issueId: true } } },
   });
@@ -1037,20 +1038,20 @@ export async function addVariantRangeToStamp(
   // — {@link addStampToIssue}'s own rule for a child stamp.
   let subtypeId = input.subtypeId ?? null;
   if (subtypeId) {
-    const sub = await prisma.stampSubtype.findFirst({
+    const sub = await collectionDb(collectionId).stampSubtype.findFirst({
       where: { id: subtypeId, collectionId },
       select: { id: true },
     });
     if (!sub) throw new Error("Subtype not found in this collection.");
   } else {
-    const def = await prisma.stampSubtype.findFirst({
+    const def = await collectionDb(collectionId).stampSubtype.findFirst({
       where: { collectionId, isDefault: true },
       select: { id: true },
     });
     subtypeId = def?.id ?? null;
   }
 
-  const { stampIds, umbrellas } = await prisma.$transaction(async (tx) => {
+  const { stampIds, umbrellas } = await collectionDb(collectionId).$transaction(async (tx) => {
     const umbrellas = (await wouldActAsVariant(tx, subtypeId, null))
       ? await settleUmbrellaPrices(
           tx,
@@ -1104,7 +1105,7 @@ async function loadStoredVariants(
   const seen = new Set<string>([rootStampId]);
   let frontier = [rootStampId];
   while (frontier.length > 0) {
-    const rows = await prisma.stamp.findMany({
+    const rows = await collectionDb(collectionId).stamp.findMany({
       where: { collectionId, parentId: { in: frontier } },
       select: {
         id: true,
@@ -1164,10 +1165,9 @@ async function loadTreeBase(
   stampId: string,
   catalogVendorId: string
 ) {
-  const { collectionId: issueCollection, collectionAreaId } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  const { collectionAreaId } = await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
-  const base = await prisma.stamp.findFirst({
+  const base = await collectionDb(collectionId).stamp.findFirst({
     where: { id: stampId, collectionId },
     select: {
       id: true,
@@ -1263,14 +1263,14 @@ export async function addVariantTreeToStamp(
   const kinds = input.kinds ?? {};
   const chosen = [...new Set(tree.created.map((n) => kinds[n.key]).filter(Boolean))];
   if (chosen.length > 0) {
-    const found = await prisma.stampSubtype.count({
+    const found = await collectionDb(collectionId).stampSubtype.count({
       where: { collectionId, id: { in: chosen } },
     });
     if (found !== chosen.length) throw new Error("Subtype not found in this collection.");
   }
   const defaultSubtypeId =
     (
-      await prisma.stampSubtype.findFirst({
+      await collectionDb(collectionId).stampSubtype.findFirst({
         where: { collectionId, isDefault: true },
         select: { id: true },
       })
@@ -1288,7 +1288,7 @@ export async function addVariantTreeToStamp(
   };
   index(stored);
 
-  const createdIds = await prisma.$transaction(
+  const createdIds = await collectionDb(collectionId).$transaction(
     async (tx) => {
       // Parents are created before their children (`created` is in that order), so a new line's
       // parent always has an id by the time the line is written.
@@ -1406,13 +1406,12 @@ export async function updateIssue(
     translations?: TranslationValueMap;
   }
 ): Promise<void> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
   await assertCollectionReferences(collectionId, {
     catalogVendor: [...(data.catalogNumbers ?? []), ...(data.catalogPrefixes ?? [])].map((v) => v.catalogVendorId),
   });
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.issue.update({
       where: { id: issueId },
       data: { name: data.name ?? null, year: data.year ?? null },
@@ -1457,19 +1456,18 @@ export async function fillIssueDetails(
   issueId: string,
   data: { name?: string | null; year?: number | null }
 ): Promise<void> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
   const name = data.name?.trim() || null;
   if (name) {
     // An issue "has no name" when the column is null *or* blank — the same test the plan applied.
-    await prisma.issue.updateMany({
+    await collectionDb(collectionId).issue.updateMany({
       where: { id: issueId, OR: [{ name: null }, { name: "" }] },
       data: { name },
     });
   }
   if (data.year != null) {
-    await prisma.issue.updateMany({ where: { id: issueId, year: null }, data: { year: data.year } });
+    await collectionDb(collectionId).issue.updateMany({ where: { id: issueId, year: null }, data: { year: data.year } });
   }
 }
 
@@ -1483,12 +1481,11 @@ export async function getIssueRangeSuggestions(
   collectionId: string,
   issueId: string
 ): Promise<IssueRangeSuggestion[]> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
 
   const [issue, vendors] = await Promise.all([
-    prisma.issue.findUnique({
+    collectionDb(collectionId).issue.findUnique({
       where: { id: issueId },
       select: {
         catalogNumbers: { select: { catalogVendorId: true, firstNumber: true, lastNumber: true } },
@@ -1513,7 +1510,7 @@ export async function getIssueRangeSuggestions(
         },
       },
     }),
-    prisma.catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
+    collectionDb(collectionId).catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
   ]);
   if (!issue) return [];
   const vendorAbbrev = new Map(vendors.map((v) => [v.id, v.abbreviation]));
@@ -1540,19 +1537,18 @@ export async function setIssueCatalogRange(
   firstNumber: string,
   lastNumber: string | null
 ): Promise<void> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
   const first = firstNumber.trim();
   if (!first) throw new Error("First catalog number is required.");
   const last = lastNumber?.trim() || null;
   // Guard the vendor belongs to this collection before writing.
-  const vendor = await prisma.catalogVendor.findFirst({
+  const vendor = await collectionDb(collectionId).catalogVendor.findFirst({
     where: { id: catalogVendorId, collectionId },
     select: { id: true },
   });
   if (!vendor) throw new Error("Catalog vendor not found.");
-  await prisma.issueCatalogNumber.upsert({
+  await collectionDb(collectionId).issueCatalogNumber.upsert({
     where: { issueId_catalogVendorId: { issueId, catalogVendorId } },
     create: { issueId, catalogVendorId, firstNumber: first, lastNumber: last },
     update: { firstNumber: first, lastNumber: last },
@@ -1569,13 +1565,12 @@ export async function deleteIssue(
    *  empty must not take stamps added since. The screen deletes them with it. */
   options: { onlyIfEmpty?: boolean } = {}
 ): Promise<void> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
 
   // The photo files of the stamps deleted with the issue and of their copies, which the cascade
   // takes with them: read before the rows go, deleted after the commit (#3347).
-  const files = await prisma.$transaction(async (tx) => {
+  const files = await collectionDb(collectionId).$transaction(async (tx) => {
     const members = await tx.issueMember.findMany({
       where: { issueId },
       select: { stampId: true },
@@ -1605,7 +1600,7 @@ export async function deleteIssue(
 }
 
 async function deleteStampsDepthFirst(
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  tx: DbTransaction,
   stampIds: string[]
 ): Promise<void> {
   const idSet = new Set(stampIds);
@@ -1648,11 +1643,10 @@ export async function previewIssueDeletion(
   collectionId: string,
   issueId: string
 ): Promise<IssueDeletionPreview> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
 
-  const members = await prisma.issueMember.findMany({
+  const members = await collectionDb(collectionId).issueMember.findMany({
     where: { issueId },
     select: { stampId: true },
   });
@@ -1662,7 +1656,7 @@ export async function previewIssueDeletion(
   }
 
   const stampIds = members.map((m) => m.stampId);
-  const shared = await prisma.issueMember.groupBy({
+  const shared = await collectionDb(collectionId).issueMember.groupBy({
     by: ["stampId"],
     where: { stampId: { in: stampIds }, issueId: { not: issueId } },
   });
@@ -1722,14 +1716,13 @@ export async function addStampToIssue(
   issueId: string,
   data: AddStampData
 ): Promise<{ stampId: string }> {
-  const { collectionId: issueCollection, collectionAreaId } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  const { collectionAreaId } = await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
   await assertIssueFormatInCollection(collectionId, data.issueFormatId);
   await assertStampFormReferences(collectionId, data);
 
   if (data.parentStampId) {
-    const parentMember = await prisma.issueMember.findUnique({
+    const parentMember = await collectionDb(collectionId).issueMember.findUnique({
       where: { issueId_stampId: { issueId, stampId: data.parentStampId } },
     });
     if (!parentMember) {
@@ -1737,7 +1730,7 @@ export async function addStampToIssue(
     }
   }
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await collectionDb(collectionId).$transaction(async (tx) => {
     // Children carry a subtype (chosen or the collection default) and an optional
     // per-stamp actsAsVariant override; top-level stamps stay unclassified.
     let subtypeId: string | null = null;
@@ -1872,11 +1865,10 @@ export async function reorderIssueMembers(
   issueId: string,
   orderedStampIds: string[]
 ): Promise<void> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
 
-  const members = await prisma.issueMember.findMany({
+  const members = await collectionDb(collectionId).issueMember.findMany({
     where: { issueId },
     select: { stampId: true, stamp: { select: { parentId: true } } },
   });
@@ -1886,7 +1878,7 @@ export async function reorderIssueMembers(
   );
   if (!check.ok) throw new Error(check.reason);
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     for (const { stampId, sortOrder } of sortOrderAssignments(orderedStampIds)) {
       await tx.issueMember.update({
         where: { issueId_stampId: { issueId, stampId } },
@@ -1904,10 +1896,9 @@ export async function removeStampFromIssue(
   issueId: string,
   stampId: string
 ): Promise<void> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.issueMember.delete({
+  await collectionDb(collectionId).issueMember.delete({
     where: { issueId_stampId: { issueId, stampId } },
   });
 }
@@ -1943,14 +1934,12 @@ export async function moveStampNode(
   targetIssueId: string,
   options: MoveStampNodeOptions = {}
 ): Promise<MovedStampNode> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
-  const { collectionId: targetCollection } = await resolveIssueArea(targetIssueId);
-  if (targetCollection !== collectionId) throw new Error("Target issue not found.");
+  await resolveIssueArea(collectionId, issueId);
+  await resolveIssueArea(collectionId, targetIssueId, "Target issue");
   await assertCollectionOwner(ownerId, collectionId);
 
   // Collect the stamp and all its descendants that are members of this issue
-  const allMembers = await prisma.issueMember.findMany({
+  const allMembers = await collectionDb(collectionId).issueMember.findMany({
     where: { issueId },
     // `requiredForCompleteness` was selected here until #549's tests reached this path: the column
     // went away with #531's checklists, the value was never read, and Prisma rejects the query.
@@ -1974,7 +1963,7 @@ export async function moveStampNode(
 
   const stampIds = collectSubtree(stampId);
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     // The subtree lands at the end of the target issue, keeping its own internal order (#549) —
     // arriving stamps are the newest members there, whatever position they held where they came
     // from, and a position is a statement about one issue's tree.
@@ -2077,11 +2066,11 @@ async function computeMergeConflicts(
   targetIssueId: string
 ): Promise<IssueMergeConflict[]> {
   const [sourceNumbers, targetNumbers] = await Promise.all([
-    prisma.stampCatalogNumber.findMany({
+    collectionDb(collectionId).stampCatalogNumber.findMany({
       where: { stamp: { issueMemberships: { some: { issueId: sourceIssueId } } } },
       select: { catalogVendorId: true, number: true },
     }),
-    prisma.stampCatalogNumber.findMany({
+    collectionDb(collectionId).stampCatalogNumber.findMany({
       where: { stamp: { issueMemberships: { some: { issueId: targetIssueId } } } },
       select: { catalogVendorId: true, number: true },
     }),
@@ -2098,7 +2087,7 @@ async function computeMergeConflicts(
   if (conflictKeys.size === 0) return [];
 
   const vendorIds = [...new Set([...conflictKeys.values()].map((c) => c.catalogVendorId))];
-  const vendors = await prisma.catalogVendor.findMany({
+  const vendors = await collectionDb(collectionId).catalogVendor.findMany({
     where: { id: { in: vendorIds }, collectionId },
     select: { id: true, abbreviation: true },
   });
@@ -2129,16 +2118,14 @@ export async function previewIssueMerge(
   targetIssueId: string
 ): Promise<IssueMergePreview> {
   if (sourceIssueId === targetIssueId) throw new Error("Cannot merge an issue into itself.");
-  const { collectionId: sourceCollection } = await resolveIssueArea(sourceIssueId);
-  if (sourceCollection !== collectionId) throw new Error("Issue not found.");
-  const { collectionId: targetCollection } = await resolveIssueArea(targetIssueId);
-  if (targetCollection !== collectionId) throw new Error("Target issue not found.");
+  await resolveIssueArea(collectionId, sourceIssueId);
+  await resolveIssueArea(collectionId, targetIssueId, "Target issue");
   await assertCollectionOwner(ownerId, collectionId);
 
   const [source, target, stampCount, conflicts] = await Promise.all([
-    prisma.issue.findUnique({ where: { id: sourceIssueId }, select: { name: true } }),
-    prisma.issue.findUnique({ where: { id: targetIssueId }, select: { name: true } }),
-    prisma.issueMember.count({ where: { issueId: sourceIssueId } }),
+    collectionDb(collectionId).issue.findUnique({ where: { id: sourceIssueId }, select: { name: true } }),
+    collectionDb(collectionId).issue.findUnique({ where: { id: targetIssueId }, select: { name: true } }),
+    collectionDb(collectionId).issueMember.count({ where: { issueId: sourceIssueId } }),
     computeMergeConflicts(collectionId, sourceIssueId, targetIssueId),
   ]);
 
@@ -2166,19 +2153,17 @@ export async function mergeIssues(
   targetIssueId: string
 ): Promise<void> {
   if (sourceIssueId === targetIssueId) throw new Error("Cannot merge an issue into itself.");
-  const { collectionId: sourceCollection } = await resolveIssueArea(sourceIssueId);
-  if (sourceCollection !== collectionId) throw new Error("Issue not found.");
-  const { collectionId: targetCollection } = await resolveIssueArea(targetIssueId);
-  if (targetCollection !== collectionId) throw new Error("Target issue not found.");
+  await resolveIssueArea(collectionId, sourceIssueId);
+  await resolveIssueArea(collectionId, targetIssueId, "Target issue");
   await assertCollectionOwner(ownerId, collectionId);
 
   const [sourceMembers, targetMembers] = await Promise.all([
-    prisma.issueMember.findMany({
+    collectionDb(collectionId).issueMember.findMany({
       where: { issueId: sourceIssueId },
       select: { stampId: true, sortOrder: true },
       orderBy: [{ sortOrder: "asc" }, { stampId: "asc" }],
     }),
-    prisma.issueMember.findMany({ where: { issueId: targetIssueId }, select: { stampId: true } }),
+    collectionDb(collectionId).issueMember.findMany({ where: { issueId: targetIssueId }, select: { stampId: true } }),
   ]);
   const targetStampIds = new Set(targetMembers.map((m) => m.stampId));
   // Stamps not already in the target move over; stamps already shared with the target
@@ -2187,7 +2172,7 @@ export async function mergeIssues(
     .map((m) => m.stampId)
     .filter((stampId) => !targetStampIds.has(stampId));
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     if (stampIdsToMove.length > 0) {
       // The source's stamps append after the target's, keeping the order they had among
       // themselves (#549) — the same rule moving a single node follows, applied to a whole issue.
@@ -2222,16 +2207,15 @@ export async function listIssueReferencedVendors(
   collectionId: string,
   issueId: string
 ): Promise<IssueReferencedVendor[]> {
-  const { collectionId: issueCollection } = await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
 
   const [issueNumbers, memberNumbers] = await Promise.all([
-    prisma.issueCatalogNumber.findMany({
+    collectionDb(collectionId).issueCatalogNumber.findMany({
       where: { issueId },
       select: { catalogVendorId: true },
     }),
-    prisma.stampCatalogNumber.findMany({
+    collectionDb(collectionId).stampCatalogNumber.findMany({
       where: { stamp: { issueMemberships: { some: { issueId } } } },
       select: { catalogVendorId: true },
     }),
@@ -2243,7 +2227,7 @@ export async function listIssueReferencedVendors(
   ]);
   if (vendorIds.size === 0) return [];
 
-  const vendors = await prisma.catalogVendor.findMany({
+  const vendors = await collectionDb(collectionId).catalogVendor.findMany({
     where: { id: { in: [...vendorIds] }, collectionId },
     select: { id: true, name: true, abbreviation: true },
     orderBy: { name: "asc" },
@@ -2272,14 +2256,12 @@ export async function moveIssueToArea(
   issueId: string,
   targetAreaId: string
 ): Promise<void> {
-  const { collectionId: issueCollection, collectionAreaId: currentAreaId } =
-    await resolveIssueArea(issueId);
-  if (issueCollection !== collectionId) throw new Error("Issue not found.");
+  const { collectionAreaId: currentAreaId } = await resolveIssueArea(collectionId, issueId);
   await assertCollectionOwner(ownerId, collectionId);
 
   if (targetAreaId === currentAreaId) return;
 
-  const targetArea = await prisma.collectionArea.findUnique({
+  const targetArea = await collectionDb(collectionId).collectionArea.findUnique({
     where: { id: targetAreaId },
     select: { collectionId: true, assignable: true },
   });
@@ -2292,7 +2274,7 @@ export async function moveIssueToArea(
     );
   }
 
-  const members = await prisma.issueMember.findMany({
+  const members = await collectionDb(collectionId).issueMember.findMany({
     where: { issueId },
     select: {
       stampId: true,
@@ -2307,7 +2289,7 @@ export async function moveIssueToArea(
     },
   });
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.issue.update({
       where: { id: issueId },
       data: { collectionAreaId: targetAreaId },

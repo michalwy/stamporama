@@ -401,6 +401,7 @@ function ListingBlockers({
 }) {
   const { invalidateAll } = useInvalidateOffers();
   const variantPrices = useVariantPriceGrid({
+    collectionId,
     onSaved: () => void invalidateAll(collectionId),
   });
   if (blockers.length === 0) return null;

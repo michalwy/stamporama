@@ -243,7 +243,7 @@ describe("a copy that is one of several candidate stamps (#1651)", () => {
     it("refuses to delete a stamp still named as a candidate", async () => {
       const copy = await copyOn("85");
       await setCopyStamp(userId, copy, [s["85"], s["101"]]);
-      await assert.rejects(deleteStamp(userId, s["101"]), /possible variants of copy/);
+      await assert.rejects(deleteStamp(userId, collectionId, s["101"]), /possible variants of copy/);
     });
 
     it("re-derives the tree count when the catalogue stops treating the children as variants", async () => {

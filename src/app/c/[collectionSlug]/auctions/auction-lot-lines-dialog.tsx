@@ -575,6 +575,7 @@ export function AuctionLotLinesDialog({
               // it by that format's factor, and only the stamp's Prices tab writes a format row
               // (#343).
               const result = await quickSetCatalogPricesAction(
+                collectionId,
                 line.stampId,
                 line.conditionId,
                 line.certificateStatusId,
@@ -611,7 +612,7 @@ export function AuctionLotLinesDialog({
         typeof document !== "undefined" &&
         createPortal(
           <PriceDetailsDialog
-            target={{ kind: "stamp", stampId: valuationStampId }}
+            target={{ kind: "stamp", collectionId, stampId: valuationStampId }}
             onClose={() => setValuationStampId(null)}
           />,
           document.body

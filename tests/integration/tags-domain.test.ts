@@ -233,7 +233,7 @@ describe("tags on issues and stamps (#152)", () => {
 
   it("puts tags on a stamp and reads them back on its row and in its issue's tree", async () => {
     await setStampTags(userId, collectionId, parentStampId, [birdsId]);
-    const stamp = await getStampListItem(userId, parentStampId);
+    const stamp = await getStampListItem(userId, collectionId, parentStampId);
     assert.deepEqual(stamp.tags.map((t) => t.name), ["Birds"]);
     const members = await listIssueMembers(userId, collectionId, issueId);
     const node = members.find((m) => m.stampId === parentStampId)!;
@@ -246,10 +246,10 @@ describe("tags on issues and stamps (#152)", () => {
     await setStampTags(userId, collectionId, variantStampId, []);
 
     // The issue's tag reaches neither of its stamps.
-    assert.deepEqual((await getStampListItem(userId, parentStampId)).tags.map((t) => t.name), [
+    assert.deepEqual((await getStampListItem(userId, collectionId, parentStampId)).tags.map((t) => t.name), [
       "Birds",
     ]);
-    assert.deepEqual((await getStampListItem(userId, variantStampId)).tags, []);
+    assert.deepEqual((await getStampListItem(userId, collectionId, variantStampId)).tags, []);
 
     // And the parent's tag reaches neither the variant below it nor the issue above it.
     const members = await listIssueMembers(userId, collectionId, issueId);
@@ -261,7 +261,7 @@ describe("tags on issues and stamps (#152)", () => {
 
     // Nor the other way: a tag on a variant is not on its parent.
     await setStampTags(userId, collectionId, variantStampId, [expertiseId]);
-    assert.deepEqual((await getStampListItem(userId, parentStampId)).tags.map((t) => t.name), [
+    assert.deepEqual((await getStampListItem(userId, collectionId, parentStampId)).tags.map((t) => t.name), [
       "Birds",
     ]);
   });
@@ -269,7 +269,7 @@ describe("tags on issues and stamps (#152)", () => {
   it("drops an id that is not this collection's tag rather than storing it", async () => {
     const strangerId = `${checkId}-not-a-tag`;
     await setStampTags(userId, collectionId, parentStampId, [birdsId, strangerId]);
-    assert.deepEqual((await getStampListItem(userId, parentStampId)).tags.map((t) => t.name), [
+    assert.deepEqual((await getStampListItem(userId, collectionId, parentStampId)).tags.map((t) => t.name), [
       "Birds",
     ]);
   });
@@ -297,7 +297,7 @@ describe("tags on issues and stamps (#152)", () => {
     assert.equal(await prisma.stampTag.count({ where: { tagId: checkId } }), 0);
 
     // What else those things carried is untouched.
-    assert.deepEqual((await getStampListItem(userId, parentStampId)).tags.map((t) => t.name), [
+    assert.deepEqual((await getStampListItem(userId, collectionId, parentStampId)).tags.map((t) => t.name), [
       "Birds",
     ]);
     assert.deepEqual((await getIssueListItem(userId, collectionId, issueId))!.tags, []);
@@ -414,7 +414,7 @@ describe("tags on copies (#1181)", () => {
 
     assert.deepEqual(await tagNamesOn(itemId), ["Swap box"]);
     assert.deepEqual(
-      (await getStampListItem(userId, stampId)).tags.map((t) => t.name),
+      (await getStampListItem(userId, collectionId, stampId)).tags.map((t) => t.name),
       ["To check"]
     );
     await setStampTags(userId, collectionId, stampId, []);

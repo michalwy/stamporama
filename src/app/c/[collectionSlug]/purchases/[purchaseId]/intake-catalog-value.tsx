@@ -93,6 +93,7 @@ interface Target {
 }
 
 export function IntakeCatalogValueField({
+  collectionId,
   stampId,
   conditionId,
   certificateStatusId,
@@ -105,6 +106,7 @@ export function IntakeCatalogValueField({
   onChange,
   variantGrid,
 }: {
+  collectionId: string;
   stampId: string;
   conditionId: string;
   certificateStatusId: string;
@@ -165,6 +167,7 @@ export function IntakeCatalogValueField({
       // Read at the single, for the reason the write goes there — the format picked beside this
       // field never moves which row is being read or shown.
       const r = await getQuickCatalogPriceContextAction(
+        collectionId,
         stampId,
         conditionId,
         certificateStatusId || null,

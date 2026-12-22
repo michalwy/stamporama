@@ -394,7 +394,7 @@ async function describeCandidates(
   for (const c of candidates) {
     let stamp;
     try {
-      stamp = await getStampListItem(ownerId, c.stampId);
+      stamp = await getStampListItem(ownerId, collectionId, c.stampId);
     } catch {
       continue; // gone since the read
     }

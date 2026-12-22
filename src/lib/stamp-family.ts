@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
 import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
 import { familyUmbrellaId } from "./other-copies-rules";
@@ -22,7 +22,7 @@ export async function loadStampFamilies(
   if (ids.length === 0) return families;
 
   // Each stamp's ancestors, nearest first, in one recursive walk up the `parentId` edges.
-  const rows = await prisma.$queryRaw<Array<{ origin: string; id: string; depth: number }>>`
+  const rows = await collectionDb(collectionId).$queryRaw<Array<{ origin: string; id: string; depth: number }>>`
     WITH RECURSIVE chain AS (
       SELECT s."id" AS origin, s."id" AS id, s."parentId" AS "parentId", 0 AS depth
       FROM "stamp" s
@@ -36,7 +36,7 @@ export async function loadStampFamilies(
     )
     SELECT origin, id, depth FROM chain ORDER BY origin, depth
   `;
-  const flags = await variantFlags(rows.map((r) => r.id));
+  const flags = await variantFlags(collectionId, rows.map((r) => r.id));
   const chains = new Map<string, { id: string; isVariant: boolean }[]>();
   for (const row of rows) {
     const chain = chains.get(row.origin) ?? [];
@@ -47,6 +47,7 @@ export async function loadStampFamilies(
   const umbrellaOf = new Map([...chains].map(([origin, chain]) => [origin, familyUmbrellaId(chain)]));
   const descendants = await buildDescendantMap(collectionId, new Set(umbrellaOf.values()));
   const descendantFlags = await variantFlags(
+    collectionId,
     [...descendants.values()].flatMap((set) => [...set])
   );
   for (const [origin, umbrella] of umbrellaOf) {
@@ -56,10 +57,10 @@ export async function loadStampFamilies(
   return families;
 }
 
-async function variantFlags(stampIds: string[]): Promise<Map<string, boolean>> {
+async function variantFlags(collectionId: string, stampIds: string[]): Promise<Map<string, boolean>> {
   if (stampIds.length === 0) return new Map();
-  const stamps = await prisma.stamp.findMany({
-    where: { id: { in: [...new Set(stampIds)] } },
+  const stamps = await collectionDb(collectionId).stamp.findMany({
+    where: { id: { in: [...new Set(stampIds)] }, collectionId },
     select: { id: true, ...VARIANT_FLAG_SELECT },
   });
   return new Map(stamps.map((s) => [s.id, childIsVariant(s)]));

@@ -230,7 +230,7 @@ describe("markets and anchoring (#1634)", () => {
   });
 
   it("anchors German material on the markets set on Germany, inherited by Danzig", async () => {
-    await updateCollectionArea(userId, germanyId, {
+    await updateCollectionArea(userId, collectionId, germanyId, {
       name: "Germany",
       parentId: europeId,
       anchorMarkets: ["de", "AT"],
@@ -255,7 +255,7 @@ describe("markets and anchoring (#1634)", () => {
   });
 
   it("takes an own lot's market from its sale's seller, else the sale's platform", async () => {
-    await updateCollectionArea(userId, polandId, { name: "Poland", parentId: europeId, anchorMarkets: ["CH"] });
+    await updateCollectionArea(userId, collectionId, polandId, { name: "Poland", parentId: europeId, anchorMarkets: ["CH"] });
     await updatePlatform(userId, platformId, { name: "Philasearch.com", platformCurrency: "EUR", market: "CH" });
     await closedLot(polishStampId, "30.00");
     let [value] = await getStampMarketValue(userId, collectionId, polishStampId);
@@ -269,7 +269,7 @@ describe("markets and anchoring (#1634)", () => {
     assert.equal(evidence.hints[0].kind === "lot" && evidence.hints[0].lot.market, "PL");
 
     // An update that does not mention the anchors leaves them alone.
-    await updateCollectionArea(userId, polandId, { name: "Poland", parentId: europeId });
+    await updateCollectionArea(userId, collectionId, polandId, { name: "Poland", parentId: europeId });
     [value] = (await getStampMarketEvidenceByStamp(userId, polishStampId)).values;
     assert.equal(value, undefined);
     assert.deepEqual(
@@ -294,7 +294,7 @@ describe("markets and anchoring (#1634)", () => {
     await createPriceObservation(userId, polishStampId, raw({ price: "40" }));
     assert.equal((await loadRealizationRatios(collectionId)).observationCount, 0);
 
-    await updateCollectionArea(userId, polandId, { name: "Poland", parentId: europeId, anchorMarkets: ["DE"] });
+    await updateCollectionArea(userId, collectionId, polandId, { name: "Poland", parentId: europeId, anchorMarkets: ["DE"] });
     assert.equal((await loadRealizationRatios(collectionId)).observationCount, 1);
   });
 
@@ -303,7 +303,7 @@ describe("markets and anchoring (#1634)", () => {
       updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "Deutschland" })
     );
     await assert.rejects(() =>
-      updateCollectionArea(userId, polandId, { name: "Poland", parentId: europeId, anchorMarkets: ["POL"] })
+      updateCollectionArea(userId, collectionId, polandId, { name: "Poland", parentId: europeId, anchorMarkets: ["POL"] })
     );
   });
 

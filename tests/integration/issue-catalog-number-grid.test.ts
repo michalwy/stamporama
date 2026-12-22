@@ -126,7 +126,7 @@ describe("issue catalogue-number grid (#1346)", () => {
   });
 
   it("draws every member in the tree's own order, a column per catalogue of the area", async () => {
-    const grid = await getIssueCatalogNumberGrid(userId, issueId);
+    const grid = await getIssueCatalogNumberGrid(userId, collectionId, issueId);
     assert.deepEqual(
       grid.rows.map((r) => [r.stampId, r.depth]),
       [
@@ -145,38 +145,38 @@ describe("issue catalogue-number grid (#1346)", () => {
   });
 
   it("refuses another owner", async () => {
-    await assert.rejects(() => getIssueCatalogNumberGrid(otherUserId, issueId));
+    await assert.rejects(() => getIssueCatalogNumberGrid(otherUserId, collectionId, issueId));
     await assert.rejects(() =>
-      setIssueStampCatalogNumber(otherUserId, { issueId, stampId: baseA, catalogVendorId: fischerId, number: "1" })
+      setIssueStampCatalogNumber(otherUserId, collectionId, { issueId, stampId: baseA, catalogVendorId: fischerId, number: "1" })
     );
   });
 
   it("refuses a stamp that is not a member of the issue", async () => {
     await assert.rejects(
-      () => setIssueStampCatalogNumber(userId, { issueId, stampId: outsider, catalogVendorId: michelId, number: "5" }),
+      () => setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: outsider, catalogVendorId: michelId, number: "5" }),
       /no longer part of the issue/
     );
   });
 
   it("adds a second catalogue's numbers and creates its declared range", async () => {
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: baseA, catalogVendorId: fischerId, number: " 2895 " });
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: baseB, catalogVendorId: fischerId, number: "2896" });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: baseA, catalogVendorId: fischerId, number: " 2895 " });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: baseB, catalogVendorId: fischerId, number: "2896" });
     assert.equal(await number(baseA, fischerId), "2895");
     assert.deepEqual(await range(fischerId), { firstNumber: "2895", lastNumber: "2896" });
   });
 
   it("widens and narrows the range as numbers change, and ignores extras", async () => {
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: baseB, catalogVendorId: michelId, number: "104" });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: baseB, catalogVendorId: michelId, number: "104" });
     assert.deepEqual(await range(michelId), { firstNumber: "100", lastNumber: "104" });
     // A block on no checklist never defines the range.
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: extraBlock, catalogVendorId: michelId, number: "150" });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: extraBlock, catalogVendorId: michelId, number: "150" });
     assert.deepEqual(await range(michelId), { firstNumber: "100", lastNumber: "104" });
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: baseB, catalogVendorId: michelId, number: "101" });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: baseB, catalogVendorId: michelId, number: "101" });
     assert.deepEqual(await range(michelId), { firstNumber: "100", lastNumber: "101" });
   });
 
   it("accepts a number repeated within the issue in warn mode", async () => {
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: extraBlock, catalogVendorId: michelId, number: "101" });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: extraBlock, catalogVendorId: michelId, number: "101" });
     assert.equal(await number(extraBlock, michelId), "101");
   });
 
@@ -184,7 +184,7 @@ describe("issue catalogue-number grid (#1346)", () => {
     await prisma.collection.update({ where: { id: collectionId }, data: { duplicateCatalogMode: "block" } });
     try {
       await assert.rejects(() =>
-        setIssueStampCatalogNumber(userId, { issueId, stampId: variantA1, catalogVendorId: michelId, number: "100" })
+        setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: variantA1, catalogVendorId: michelId, number: "100" })
       );
       assert.equal(await number(variantA1, michelId), "100a");
     } finally {
@@ -193,15 +193,15 @@ describe("issue catalogue-number grid (#1346)", () => {
   });
 
   it("removes the number when the cell is emptied, and the range with the last one", async () => {
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: baseA, catalogVendorId: fischerId, number: "" });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: baseA, catalogVendorId: fischerId, number: "" });
     assert.equal(await number(baseA, fischerId), null);
     assert.deepEqual(await range(fischerId), { firstNumber: "2896", lastNumber: null });
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: baseB, catalogVendorId: fischerId, number: null });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: baseB, catalogVendorId: fischerId, number: null });
     assert.equal(await range(fischerId), null);
   });
 
   it("keeps the stamp's sort key in step with its numbers", async () => {
-    await setIssueStampCatalogNumber(userId, { issueId, stampId: baseA, catalogVendorId: michelId, number: "99" });
+    await setIssueStampCatalogNumber(userId, collectionId, { issueId, stampId: baseA, catalogVendorId: michelId, number: "99" });
     const stamp = await prisma.stamp.findUniqueOrThrow({
       where: { id: baseA },
       select: { primaryCatalogSortKey: true },

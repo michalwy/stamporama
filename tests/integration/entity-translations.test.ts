@@ -273,14 +273,14 @@ describe("issue and stamp name translations (#295, #296)", () => {
       catalogNumbers: [],
       translations: { pl: { name: "5 kr niebieski" } },
     });
-    assert.deepEqual(await getStampTranslations(userId, stampId), { pl: "5 kr niebieski" });
+    assert.deepEqual(await getStampTranslations(userId, collectionId, stampId), { pl: "5 kr niebieski" });
 
-    await updateStampWithCatalog(userId, stampId, {
+    await updateStampWithCatalog(userId, collectionId, stampId, {
       name: "5 kr blue",
       catalogNumbers: [],
       translations: { pl: { name: "5 koron niebieski" } },
     });
-    assert.deepEqual(await getStampTranslations(userId, stampId), { pl: "5 koron niebieski" });
+    assert.deepEqual(await getStampTranslations(userId, collectionId, stampId), { pl: "5 koron niebieski" });
   });
 
   it("leaves stamp translations untouched when the caller does not manage them", async () => {
@@ -292,8 +292,8 @@ describe("issue and stamp name translations (#295, #296)", () => {
       translations: { pl: { name: "10 kr zielony" } },
     });
     // No `translations` key at all — e.g. a form that doesn't render the field.
-    await updateStampWithCatalog(userId, stampId, { name: "10 kr green", catalogNumbers: [] });
-    assert.deepEqual(await getStampTranslations(userId, stampId), { pl: "10 kr zielony" });
+    await updateStampWithCatalog(userId, collectionId, stampId, { name: "10 kr green", catalogNumbers: [] });
+    assert.deepEqual(await getStampTranslations(userId, collectionId, stampId), { pl: "10 kr zielony" });
   });
 
   it("cascade-deletes stamp translations with the stamp", async () => {

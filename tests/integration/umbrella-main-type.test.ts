@@ -49,7 +49,7 @@ async function setOption(stampId: string, on: boolean) {
     where: { id: stampId },
     select: { name: true, issuedDay: true, issuedMonth: true, issuedYear: true },
   });
-  await updateStampWithCatalog(userId, stampId, { ...s, catalogNumbers: [], canBeMainType: on });
+  await updateStampWithCatalog(userId, collectionId, stampId, { ...s, catalogNumbers: [], canBeMainType: on });
 }
 
 async function row(itemId: string) {
@@ -166,7 +166,7 @@ describe("an umbrella that can also be the main type (#2873)", () => {
     const copy = await createItem(userId, collectionId, { stampId: main, conditionId, asMainType: false });
     assert.equal((await row(copy.id)).unknownVariant, true);
 
-    await setVariantCatalogPrice(userId, {
+    await setVariantCatalogPrice(userId, collectionId, {
       stampId: unsettledRowId(main),
       catalogEditionId,
       conditionId,
@@ -179,7 +179,7 @@ describe("an umbrella that can also be the main type (#2873)", () => {
     assert.equal(v.uncertain, true);
 
     // The grid draws the umbrella open to typing, with its unsettled row and that price beneath it.
-    const grid = await getVariantPriceGrid(userId, { kind: "stamp", stampId: main });
+    const grid = await getVariantPriceGrid(userId, collectionId, { kind: "stamp", stampId: main });
     const umbrellaRow = grid.rows.find((r) => r.stampId === main)!;
     assert.equal(umbrellaRow.identified, true);
     assert.equal(umbrellaRow.mainType, true, "labelled the main type's row (#3202)");
@@ -188,12 +188,12 @@ describe("an umbrella that can also be the main type (#2873)", () => {
 
     // The subtree read prices the main type on the umbrella's own row (#3202), and has the
     // unsettled row only for a reader that asks for it — the checklist run does (#3214).
-    const tree = (await getVariantSubtrees(userId, [main]))[main];
+    const tree = (await getVariantSubtrees(userId, collectionId, [main]))[main];
     const runRow = tree.find((r) => r.stampId === main)!;
     assert.equal(runRow.identified, true);
     assert.equal(runRow.mainType, true);
     assert.ok(!tree.some((r) => r.stampId === unsettledRowId(main)));
-    const withUnsettled = (await getVariantSubtrees(userId, [main], { unsettled: true }))[main];
+    const withUnsettled = (await getVariantSubtrees(userId, collectionId, [main], { unsettled: true }))[main];
     assert.deepEqual(withUnsettled, grid.rows, "the grid's own rows, unsettled row included");
   });
 
@@ -201,7 +201,7 @@ describe("an umbrella that can also be the main type (#2873)", () => {
     const catalogNameOf = async () =>
       (await prisma.catalogEdition.findUniqueOrThrow({ where: { id: catalogEditionId } })).catalogNameId;
     const read = async (stampId: string) =>
-      getRunCatalogValues(userId, {
+      getRunCatalogValues(userId, collectionId, {
         subjects: [{ stampId, conditionId, certificateStatusId: null }],
         umbrellaIds: [stampId],
       });
@@ -242,7 +242,7 @@ describe("an umbrella that can also be the main type (#2873)", () => {
       const { main } = await fischerTree();
       await setOption(main, true);
       const catalogNameId = await catalogNameOf();
-      await quickSetRowCatalogPrices(userId, unsettledRowId(main), conditionId, null, [
+      await quickSetRowCatalogPrices(userId, collectionId, unsettledRowId(main), conditionId, null, [
         { catalogNameId, amount: 3.2 },
       ]);
       // On the catalogue's latest edition, at the single — where the run writes every value.
@@ -261,7 +261,7 @@ describe("an umbrella that can also be the main type (#2873)", () => {
       assert.equal(rows.find((r) => r.stampId === unsettledRowId(main))?.amounts[catalogNameId], "3.20");
 
       // Typed over, it replaces the one on file — never a second row.
-      await quickSetRowCatalogPrices(userId, unsettledRowId(main), conditionId, null, [
+      await quickSetRowCatalogPrices(userId, collectionId, unsettledRowId(main), conditionId, null, [
         { catalogNameId, amount: 4 },
       ]);
       assert.deepEqual((await unsettledOnFile(main)).map((p) => p.price?.toFixed(2)), ["4.00"]);
@@ -273,7 +273,7 @@ describe("an umbrella that can also be the main type (#2873)", () => {
     it("writes an ordinary stamp's row as the quick editor does", async () => {
       const { a } = await fischerTree();
       const catalogNameId = await catalogNameOf();
-      await quickSetRowCatalogPrices(userId, a, conditionId, null, [{ catalogNameId, amount: 12 }]);
+      await quickSetRowCatalogPrices(userId, collectionId, a, conditionId, null, [{ catalogNameId, amount: 12 }]);
       const own = await prisma.stampCatalogPrice.findMany({ where: { stampId: a } });
       assert.deepEqual(own.map((p) => p.price?.toFixed(2)), ["12.00"]);
       assert.equal((await prisma.stampUnsettledPrice.count({ where: { stampId: a } })), 0);
@@ -283,14 +283,14 @@ describe("an umbrella that can also be the main type (#2873)", () => {
       const { main } = await fischerTree();
       const catalogNameId = await catalogNameOf();
       await assert.rejects(
-        quickSetRowCatalogPrices(userId, unsettledRowId(main), conditionId, null, [
+        quickSetRowCatalogPrices(userId, collectionId, unsettledRowId(main), conditionId, null, [
           { catalogNameId, amount: 3 },
         ]),
         /can also be the main type/
       );
       await setOption(main, true);
       await assert.rejects(
-        quickSetRowCatalogPrices("someone-else", unsettledRowId(main), conditionId, null, [
+        quickSetRowCatalogPrices("someone-else", collectionId, unsettledRowId(main), conditionId, null, [
           { catalogNameId, amount: 3 },
         ])
       );
@@ -331,7 +331,7 @@ describe("an umbrella that can also be the main type (#2873)", () => {
   it("only an umbrella with the option takes an unsettled price", async () => {
     const { main } = await fischerTree();
     await assert.rejects(
-      setVariantCatalogPrice(userId, {
+      setVariantCatalogPrice(userId, collectionId, {
         stampId: unsettledRowId(main),
         catalogEditionId,
         conditionId,

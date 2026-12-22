@@ -1094,10 +1094,10 @@ describe("collecting goals — the reads (#3124)", () => {
   });
 
   it("takes the threshold value from the reader behind the Set condition field", async () => {
-    await quickSetCatalogPrices(userId, s226y, d.mnh, null, [{ catalogNameId, amount: 350 }]);
+    await quickSetCatalogPrices(userId, d.collectionId, s226y, d.mnh, null, [{ catalogNameId, amount: 350 }]);
     // A price with a certificate is another row: the threshold reads the one without.
-    await quickSetCatalogPrices(userId, s226y, d.mnh, d.photo, [{ catalogNameId, amount: 900 }]);
-    await quickSetCatalogPrices(userId, s227, d.used, null, [{ catalogNameId, amount: 12.5 }]);
+    await quickSetCatalogPrices(userId, d.collectionId, s226y, d.mnh, d.photo, [{ catalogNameId, amount: 900 }]);
+    await quickSetCatalogPrices(userId, d.collectionId, s227, d.used, null, [{ catalogNameId, amount: 12.5 }]);
 
     const values = await getGoalThresholdValues(userId, d.collectionId, [
       { stampId: s226y, conditionId: d.mnh },
@@ -1111,7 +1111,7 @@ describe("collecting goals — the reads (#3124)", () => {
       [s226y, d.mnh],
       [s227, d.used],
     ]) {
-      const shown = (await getQuickCatalogPriceContext(userId, stampId, conditionId, null)).catalogs.find(
+      const shown = (await getQuickCatalogPriceContext(userId, d.collectionId, stampId, conditionId, null)).catalogs.find(
         (c) => c.isPrimary
       );
       assert.ok(shown?.amount);
@@ -1134,12 +1134,12 @@ describe("collecting goals — the reads (#3124)", () => {
       );
     assert.equal(await umbrella(d.mnh), 1400);
     // A cheaper variant is the value.
-    await quickSetCatalogPrices(userId, s226x, d.mnh, null, [{ catalogNameId, amount: 100 }]);
+    await quickSetCatalogPrices(userId, d.collectionId, s226x, d.mnh, null, [{ catalogNameId, amount: 100 }]);
     assert.equal(await umbrella(d.mnh), 400);
     // No variant priced in that condition: still not checked.
     assert.equal(await umbrella(d.used), null);
     // The umbrella's own price, once there is one, is the value.
-    await quickSetCatalogPrices(userId, s226, d.mnh, null, [{ catalogNameId, amount: 500 }]);
+    await quickSetCatalogPrices(userId, d.collectionId, s226, d.mnh, null, [{ catalogNameId, amount: 500 }]);
     assert.equal(await umbrella(d.mnh), 2000);
     await prisma.stampCatalogPrice.deleteMany({ where: { stampId: { in: [s226, s226x] } } });
     assert.equal(await umbrella(d.mnh), 1400);
@@ -1171,13 +1171,13 @@ describe("collecting goals — the reads (#3124)", () => {
       assert.deepEqual(at(r, s227, d.mnh), [null, undefined]);
 
       // A figure on the new edition is the value, and is not marked.
-      await quickSetCatalogPrices(userId, s227, d.used, null, [{ catalogNameId, amount: 20 }]);
+      await quickSetCatalogPrices(userId, d.collectionId, s227, d.used, null, [{ catalogNameId, amount: 20 }]);
       r = await read();
       assert.deepEqual(at(r, s227, d.used), [80, undefined]);
 
       // A mark on the new edition is the catalogue's current word: no value, the older figure does
       // not stand in.
-      await quickSetCatalogPrices(userId, s226y, d.mnh, null, [{ catalogNameId, amount: "nonexistent" }]);
+      await quickSetCatalogPrices(userId, d.collectionId, s226y, d.mnh, null, [{ catalogNameId, amount: "nonexistent" }]);
       r = await read();
       assert.deepEqual(at(r, s226y, d.mnh), [null, undefined]);
       assert.deepEqual(at(r, s226, d.mnh), [null, undefined]);
@@ -1665,7 +1665,7 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     stock4 = await copy(p4, d.mnh, false);
     // In the collection, and outside the goal.
     await copy(g1, d.mnh);
-    await quickSetCatalogPrices(userId, p5, d.mnh, null, [{ catalogNameId, amount: 350 }]);
+    await quickSetCatalogPrices(userId, collectionId, p5, d.mnh, null, [{ catalogNameId, amount: 350 }]);
 
     presetId = await createConditionPreset(userId, collectionId, {
       name: "Mint first",

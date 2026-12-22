@@ -67,6 +67,7 @@ export function useQuickPriceDialog({
             // No format: the quick editor prices the single wherever it is opened from, and
             // `subject.formatId` is only what the calling screen is showing (#343).
             const r = await quickSetCatalogPricesAction(
+              collectionId,
               subject.stampId,
               subject.conditionId,
               subject.certificateStatusId,

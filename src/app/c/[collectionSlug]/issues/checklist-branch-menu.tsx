@@ -82,10 +82,12 @@ export function ChecklistBranchMenu({
   });
   const prices = useChecklistPriceActions({ collectionId, checklists: [checklist] });
   const variantPrices = useVariantPriceGrid({
+    collectionId,
     defaultScope: { kind: "issue", issueId: issue.id, checklistId: checklist.id },
     onSaved: refresh,
   });
   const catalogNumbers = useCatalogNumberGrid({
+    collectionId,
     issueId: issue.id,
     checklistId: checklist.id,
     onSaved: refresh,

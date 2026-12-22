@@ -10,10 +10,12 @@ import { CatalogNumberGridDialog } from "./catalog-number-grid-dialog";
  * price grid's hook there is no per-click scope to pass.
  */
 export function useCatalogNumberGrid({
+  collectionId,
   issueId,
   checklistId,
   onSaved,
 }: {
+  collectionId: string;
   issueId: string;
   /** Narrow the grid to one checklist's stamps — a checklist's branch on the Issues list (#1520). */
   checklistId?: string;
@@ -32,6 +34,7 @@ export function useCatalogNumberGrid({
     open: () => setOpen(true),
     dialog: open ? (
       <CatalogNumberGridDialog
+        collectionId={collectionId}
         issueId={issueId}
         checklistId={checklistId}
         onClose={() => setOpen(false)}

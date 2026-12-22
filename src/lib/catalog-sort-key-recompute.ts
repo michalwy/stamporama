@@ -1,13 +1,13 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildPrimaryVendorByAreaMap } from "./pricing";
 import { computeCatalogSortKey } from "./catalog-sort-key";
 
 // Maintenance of the denormalized `primaryCatalogSortKey` column on `issue` / `stamp` (#181;
 // ADR-0014). Callers invoke these after a mutation that can change a row's catalog numbers or its
-// area, and after an area's effective primary catalog changes. Recompute runs post-commit with the
-// plain client (not inside the caller's transaction): the window where a key is briefly stale is a
+// area, and after an area's effective primary catalog changes. Recompute runs post-commit, in
+// transactions of its own (not inside the caller's): the window where a key is briefly stale is a
 // single-user, sub-second gap that the very next read closes, and it keeps callers free of
 // transaction-client threading.
 
@@ -15,6 +15,7 @@ const CHUNK = 5000;
 
 /** Write the computed keys in bulk with a single `UPDATE ... FROM (VALUES ...)` per chunk. */
 async function applyKeys(
+  collectionId: string,
   table: "issue" | "stamp",
   pairs: { id: string; key: string | null }[]
 ): Promise<void> {
@@ -25,7 +26,7 @@ async function applyKeys(
     );
     // The table name is a compile-time literal, never user input.
     const tbl = Prisma.raw(`"${table}"`);
-    await prisma.$executeRaw`
+    await collectionDb(collectionId).$executeRaw`
       UPDATE ${tbl} AS t
       SET "primaryCatalogSortKey" = v.key
       FROM (VALUES ${values}) AS v(id, key)
@@ -42,7 +43,7 @@ export async function recomputeIssueSortKeys(
 ): Promise<void> {
   if (issueIds && issueIds.length === 0) return;
   const primaryVendorByArea = await buildPrimaryVendorByAreaMap(collectionId);
-  const issues = await prisma.issue.findMany({
+  const issues = await collectionDb(collectionId).issue.findMany({
     where: { collectionId, ...(issueIds ? { id: { in: issueIds } } : {}) },
     select: {
       id: true,
@@ -57,7 +58,7 @@ export async function recomputeIssueSortKeys(
       primaryVendorByArea.get(i.collectionAreaId) ?? null
     ),
   }));
-  await applyKeys("issue", pairs);
+  await applyKeys(collectionId, "issue", pairs);
 }
 
 /** Recompute the sort key for the given stamps (or every stamp in the collection when `stampIds`
@@ -68,7 +69,7 @@ export async function recomputeStampSortKeys(
 ): Promise<void> {
   if (stampIds && stampIds.length === 0) return;
   const primaryVendorByArea = await buildPrimaryVendorByAreaMap(collectionId);
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(collectionId).stamp.findMany({
     where: { collectionId, ...(stampIds ? { id: { in: stampIds } } : {}) },
     select: {
       id: true,
@@ -87,7 +88,7 @@ export async function recomputeStampSortKeys(
       ),
     };
   });
-  await applyKeys("stamp", pairs);
+  await applyKeys(collectionId, "stamp", pairs);
 }
 
 /** Recompute every issue and stamp whose area is one of `areaIds` — used after an area's effective
@@ -99,11 +100,11 @@ export async function recomputeSortKeysForAreas(
 ): Promise<void> {
   if (areaIds.length === 0) return;
   const [issues, stamps] = await Promise.all([
-    prisma.issue.findMany({
+    collectionDb(collectionId).issue.findMany({
       where: { collectionId, collectionAreaId: { in: areaIds } },
       select: { id: true },
     }),
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { collectionId, stampAreaLinks: { some: { collectionAreaId: { in: areaIds } } } },
       select: { id: true },
     }),

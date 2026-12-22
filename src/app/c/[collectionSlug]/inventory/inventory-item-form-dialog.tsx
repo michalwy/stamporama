@@ -477,13 +477,13 @@ export function InventoryItemFormDialog({
     if (!leadingStampId) return;
     let cancelled = false;
     import("@/app/actions/stamps")
-      .then((m) => m.getStampMainTypeOptionAction(leadingStampId))
+      .then((m) => m.getStampMainTypeOptionAction(collectionId, leadingStampId))
       .then((option) => {
         if (cancelled) return;
         setMainTypeOffered(option.isUmbrella && option.canBeMainType ? leadingStampId : null);
       });
     return () => { cancelled = true; };
-  }, [leadingStampId]);
+  }, [collectionId, leadingStampId]);
   const [mainTypeChoice, setMainTypeChoice] = useState<{ stampId: string; asMainType: boolean } | null>(
     null
   );

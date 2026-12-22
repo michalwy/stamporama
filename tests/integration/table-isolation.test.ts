@@ -116,8 +116,9 @@ describe("every policy works for a role it binds", () => {
   });
 
   // A link between two rows belongs to one of them, and its policy asks about that one: a tag's links
-  // are the tag's collection's, whatever they point at. That the other end is the same collection's is
-  // checked where the link is written, not here.
+  // are the tag's collection's, whatever they point at; a member is its issue's, an area on a stamp is
+  // the stamp's, a catalogue or a vendor on an area is the area's. That the other end is the same
+  // collection's is checked where the link is written, not here.
   for (const [table, parent, parentTable, end, endTable] of [
     ["issue_tag", "tagId", "tag", "issueId", "issue"],
     ["stamp_tag", "tagId", "tag", "stampId", "stamp"],
@@ -125,6 +126,10 @@ describe("every policy works for a role it binds", () => {
     ["auction_lot_tag", "tagId", "tag", "auctionLotId", "auction_lot"],
     ["item_fault", "faultId", "fault", "itemId", "item"],
     ["checklist_stamp", "checklistId", "checklist", "stampId", "stamp"],
+    ["issue_member", "issueId", "issue", "stampId", "stamp"],
+    ["stamp_collection_area", "stampId", "stamp", "collectionAreaId", "collection_area"],
+    ["collection_area_catalog", "collectionAreaId", "collection_area", "catalogNameId", "catalog_name"],
+    ["collection_area_vendor", "collectionAreaId", "collection_area", "catalogVendorId", "catalog_vendor"],
   ] as const) {
     it(`holds for a link across two collections in ${table}`, async () => {
       const { client } = database;

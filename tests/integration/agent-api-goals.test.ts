@@ -214,7 +214,7 @@ describe("the collecting goal reads of the agent API (#3132)", () => {
     stock4 = await copy(collectionId, p4, mnh, false);
     await copy(collectionId, g1, mnh);
     cStray = await copy(collectionId, stray, mnh);
-    await quickSetCatalogPrices(userId, p5, mnh, null, [{ catalogNameId, amount: 350 }]);
+    await quickSetCatalogPrices(userId, collectionId, p5, mnh, null, [{ catalogNameId, amount: 350 }]);
 
     presetId = await createConditionPreset(userId, collectionId, {
       name: "Mint first",

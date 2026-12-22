@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
 import { sizeProfileAfterWrite, type StampSizeFields } from "../stamp-size";
 
 // What a stamp's size was measured with (#1443): the check that a scanning profile is this
@@ -12,7 +12,7 @@ export class ScanningProfileError extends Error {}
 /** Whether a profile id is one of this collection's — for a write that records what a size was
  * measured with, which must never record another collection's scanner. */
 export async function assertCollectionProfile(
-  client: DbTransaction | typeof prisma,
+  client: DbTransaction,
   collectionId: string,
   profileId: string
 ): Promise<void> {

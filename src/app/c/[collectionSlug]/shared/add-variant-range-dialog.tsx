@@ -457,6 +457,7 @@ export function AddVariantRangeDialog({
                 }}
               >
                 <ParentMainTypeCheckbox
+                  collectionId={collectionId}
                   parentStampId={parent.stampId}
                   newStampIsVariant={
                     !!subtypes.find((s) => s.id === subtypeId)?.actsAsVariant

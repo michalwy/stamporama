@@ -81,7 +81,7 @@ export async function readStamp(
   await assertStampInCollection(stampId, context.collectionId);
 
   const [stamp, labelling, umbrella, goals] = await Promise.all([
-    getStampListItem(context.ownerId, stampId, { includeSpecialised: includeSpecialisedParam(params) }),
+    getStampListItem(context.ownerId, context.collectionId, stampId, { includeSpecialised: includeSpecialisedParam(params) }),
     loadCatalogLabelling(context.collectionId),
     // An umbrella's own option (#2873), stated on umbrellas only.
     prisma.stamp.findUniqueOrThrow({

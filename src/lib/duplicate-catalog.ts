@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { catalogIdentityKey, formatCatalogNumber, type ResolvedCatalogPrefix } from "./catalog-number";
 import {
   buildAreaPrefixNodes,
@@ -27,7 +27,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -44,7 +44,7 @@ export async function getCollectionDuplicateMode(
   collectionId: string
 ): Promise<DuplicateCatalogMode> {
   await assertCollectionOwner(ownerId, collectionId);
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { duplicateCatalogMode: true },
   });
@@ -71,7 +71,7 @@ export interface CatalogPrefixContext {
 }
 
 async function loadAreaNodes(collectionId: string): Promise<Map<string, AreaPrefixNode>> {
-  const areaRows = await prisma.collectionArea.findMany({
+  const areaRows = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: {
       id: true,
@@ -226,13 +226,13 @@ export async function findCatalogDuplicatesForCandidates(
   if (clean.length === 0) return [];
 
   const [vendors, nodes, issuePrefixes, contextIssuePrefixes] = await Promise.all([
-    prisma.catalogVendor.findMany({
+    collectionDb(collectionId).catalogVendor.findMany({
       where: { collectionId },
       select: { id: true, abbreviation: true },
     }),
     loadAreaNodes(collectionId),
     loadIssuePrefixMap(collectionId),
-    context.issueId ? loadIssuePrefixes(context.issueId) : Promise.resolve(new Map<string, ResolvedCatalogPrefix>()),
+    context.issueId ? loadIssuePrefixes(collectionId, context.issueId) : Promise.resolve(new Map<string, ResolvedCatalogPrefix>()),
   ]);
   const vendorAbbr = new Map(vendors.map((v) => [v.id, v.abbreviation]));
 
@@ -254,7 +254,7 @@ export async function findCatalogDuplicatesForCandidates(
 
   // Pull existing rows that match on the coarse (vendor, number) filter, then
   // confirm on the full identity (prefix must match too).
-  const rows = await prisma.stampCatalogNumber.findMany({
+  const rows = await collectionDb(collectionId).stampCatalogNumber.findMany({
     where: {
       catalogVendorId: { in: clean.map((c) => c.catalogVendorId) },
       number: { in: clean.map((c) => c.number) },
@@ -289,7 +289,7 @@ export async function findCatalogDuplicatesForStamp(
   candidates: DuplicateCandidate[]
 ): Promise<CatalogDuplicateGroup[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: stampId, collectionId },
     select: {
       stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
@@ -352,7 +352,7 @@ export async function findCatalogDuplicatesForStamps(
   if (items.length === 0) return out;
 
   const [vendors, nodes, issuePrefixes] = await Promise.all([
-    prisma.catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
+    collectionDb(collectionId).catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
     loadAreaNodes(collectionId),
     loadIssuePrefixMap(collectionId),
   ]);
@@ -362,7 +362,7 @@ export async function findCatalogDuplicatesForStamps(
   const contexts = new Map<string, { areaId: string | null; issueId: string | null }>();
   const stampIds = [...new Set(items.map((item) => item.stampId))];
   for (let i = 0; i < stampIds.length; i += DUPLICATE_LOOKUP_BATCH) {
-    const rows = await prisma.stamp.findMany({
+    const rows = await collectionDb(collectionId).stamp.findMany({
       where: { id: { in: stampIds.slice(i, i + DUPLICATE_LOOKUP_BATCH) }, collectionId },
       select: {
         id: true,
@@ -412,7 +412,7 @@ export async function findCatalogDuplicatesForStamps(
   const holders = new Map<string, Map<string, DuplicateStampRef>>();
   const wanted = [...numbers];
   for (let i = 0; i < wanted.length; i += DUPLICATE_LOOKUP_BATCH) {
-    const rows = await prisma.stampCatalogNumber.findMany({
+    const rows = await collectionDb(collectionId).stampCatalogNumber.findMany({
       where: {
         catalogVendorId: { in: [...vendorIds] },
         number: { in: wanted.slice(i, i + DUPLICATE_LOOKUP_BATCH) },
@@ -468,7 +468,7 @@ export async function findCatalogDuplicatesForContexts(
   if (items.every((item) => item.candidates.length === 0)) return out;
 
   const [vendors, nodes, issuePrefixes] = await Promise.all([
-    prisma.catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
+    collectionDb(collectionId).catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
     loadAreaNodes(collectionId),
     loadIssuePrefixMap(collectionId),
   ]);
@@ -504,7 +504,7 @@ export async function findCatalogDuplicatesForContexts(
   const holders = new Map<string, Map<string, DuplicateStampRef>>();
   const wanted = [...numbers];
   for (let i = 0; i < wanted.length; i += DUPLICATE_LOOKUP_BATCH) {
-    const rows = await prisma.stampCatalogNumber.findMany({
+    const rows = await collectionDb(collectionId).stampCatalogNumber.findMany({
       where: {
         catalogVendorId: { in: [...vendorIds] },
         number: { in: wanted.slice(i, i + DUPLICATE_LOOKUP_BATCH) },
@@ -555,21 +555,22 @@ export async function enforceCandidateCatalogDuplicates(
   return groups.length > 0 ? formatDuplicateBlockMessage(groups) : null;
 }
 
-/** Enforce block mode when editing an existing stamp (collection + primary area
- * resolved from the stamp; the stamp itself is excluded). */
+/** Enforce block mode when editing an existing stamp (its primary area resolved from the stamp;
+ * the stamp itself is excluded). */
 export async function enforceStampCatalogDuplicates(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   candidates: DuplicateCandidate[]
 ): Promise<string | null> {
   if (candidates.length === 0) return null;
-  const stamp = await prisma.stamp.findFirst({
-    where: { id: stampId, collection: { ownerId } },
-    select: { collectionId: true },
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
+    where: { id: stampId, collectionId, collection: { ownerId } },
+    select: { id: true },
   });
   if (!stamp) return null;
-  if ((await getCollectionDuplicateMode(ownerId, stamp.collectionId)) !== "block") return null;
-  const groups = await findCatalogDuplicatesForStamp(ownerId, stamp.collectionId, stampId, candidates);
+  if ((await getCollectionDuplicateMode(ownerId, collectionId)) !== "block") return null;
+  const groups = await findCatalogDuplicatesForStamp(ownerId, collectionId, stampId, candidates);
   return groups.length > 0 ? formatDuplicateBlockMessage(groups) : null;
 }
 
@@ -587,13 +588,13 @@ export async function listCatalogDuplicates(
   await assertCollectionOwner(ownerId, collectionId);
 
   const [vendors, nodes, issuePrefixes, rows] = await Promise.all([
-    prisma.catalogVendor.findMany({
+    collectionDb(collectionId).catalogVendor.findMany({
       where: { collectionId },
       select: { id: true, abbreviation: true },
     }),
     loadAreaNodes(collectionId),
     loadIssuePrefixMap(collectionId),
-    prisma.stampCatalogNumber.findMany({
+    collectionDb(collectionId).stampCatalogNumber.findMany({
       where: { stamp: { collectionId } },
       select: { catalogVendorId: true, number: true, stamp: { select: STAMP_SELECT } },
     }),

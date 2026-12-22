@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { groupIssuePrefixRows, type IssuePrefixMap, type IssuePrefixRow } from "./area-vendor";
 import type { ResolvedCatalogPrefix } from "./catalog-number";
 
@@ -29,14 +30,14 @@ export async function getIssueCatalogPrefixes(
   ownerId: string,
   collectionId: string
 ): Promise<IssueCatalogPrefixRow[]> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
   if (!col || col.ownerId !== ownerId) {
     throw new Error("Collection not found or access denied.");
   }
-  return prisma.issueCatalogPrefix.findMany({
+  return collectionDb(collectionId).issueCatalogPrefix.findMany({
     where: { issue: { collectionId } },
     select: { issueId: true, catalogVendorId: true, areaPrefix: true, prefixJoined: true },
     orderBy: [{ issueId: "asc" }, { catalogVendorId: "asc" }],
@@ -45,7 +46,7 @@ export async function getIssueCatalogPrefixes(
 
 /** Every per-issue prefix override in a collection, as `issueId → (vendorId → prefix)`, each with its
  * joining (#2657). */
-export async function loadIssuePrefixMap(collectionId: string, db: DbTransaction = prisma): Promise<IssuePrefixMap> {
+export async function loadIssuePrefixMap(collectionId: string, db: DbTransaction = collectionDb(collectionId)): Promise<IssuePrefixMap> {
   const rows = await db.issueCatalogPrefix.findMany({
     where: { issue: { collectionId } },
     select: { issueId: true, catalogVendorId: true, areaPrefix: true, prefixJoined: true },
@@ -57,9 +58,10 @@ export async function loadIssuePrefixMap(collectionId: string, db: DbTransaction
  * only one issue is in play (the duplicate check's context issue), so the collection-wide load
  * would read rows nothing asks about. */
 export async function loadIssuePrefixes(
+  collectionId: string,
   issueId: string
 ): Promise<Map<string, ResolvedCatalogPrefix>> {
-  const rows = await prisma.issueCatalogPrefix.findMany({
+  const rows = await collectionDb(collectionId).issueCatalogPrefix.findMany({
     where: { issueId },
     select: { catalogVendorId: true, areaPrefix: true, prefixJoined: true },
   });

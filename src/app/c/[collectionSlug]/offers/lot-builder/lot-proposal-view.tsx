@@ -326,6 +326,7 @@ export function LotProposalView({
             startSavingPrice(async () => {
               const { quickSetCatalogPricesAction } = await import("@/app/actions/stamps");
               const result = await quickSetCatalogPricesAction(
+                collectionId,
                 item.stampId,
                 item.conditionId,
                 item.certificateStatusId,

@@ -148,7 +148,7 @@ describe("effective area catalogs inherit down the tree (#675)", () => {
   });
 
   it("offers the leaf the same variant-grid editions as the area that declares the books", async () => {
-    const grid = await getVariantPriceGrid(userId, { kind: "stamp", stampId: leafStampId });
+    const grid = await getVariantPriceGrid(userId, collectionId, { kind: "stamp", stampId: leafStampId });
     assert.deepEqual(
       grid.editions.map((e) => e.catalogNameId).sort(),
       [michelBookId, michelSpezialId, fischerBookId].sort()
@@ -161,6 +161,7 @@ describe("effective area catalogs inherit down the tree (#675)", () => {
   it("offers the leaf the same catalog-prices targets as that area", async () => {
     const context = await getQuickCatalogPriceContext(
       userId,
+      collectionId,
       leafStampId,
       conditionId,
       null,

@@ -158,13 +158,13 @@ export async function getOneStampRunAction(
 }
 
 /** A run's catalogue values, its umbrellas' trees with them, in one read (#2260). */
-export async function getRunCatalogValuesAction(request: {
+export async function getRunCatalogValuesAction(collectionId: string, request: {
   subjects: RunReadSubject[];
   umbrellaIds: string[];
 }): Promise<({ status: "success" } & RunCatalogValues) | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await getRunCatalogValues(session.user.id, request)) };
+    return { status: "success", ...(await getRunCatalogValues(session.user.id, collectionId, request)) };
   } catch (e) {
     return {
       status: "error",

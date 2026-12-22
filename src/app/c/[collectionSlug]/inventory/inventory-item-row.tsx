@@ -775,7 +775,7 @@ export function InventoryItemRow({
   const prices = usePriceDetailsAction(
     item.value.piece
       ? { kind: "copy", collectionId, itemId: item.id, areas }
-      : { kind: "stamp", stampId: item.stampId }
+      : { kind: "stamp", collectionId, stampId: item.stampId }
   );
 
   // The rest of this copy's set (#2308): one entry per issue the copy carries — a stamp filed in two

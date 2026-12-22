@@ -2651,6 +2651,7 @@ export function InventoryListPanel({
             startTransition(async () => {
               const { quickSetCatalogPricesAction } = await import("@/app/actions/stamps");
               const result = await quickSetCatalogPricesAction(
+                collectionId,
                 it.stampId,
                 it.conditionId,
                 it.certificateStatusId,

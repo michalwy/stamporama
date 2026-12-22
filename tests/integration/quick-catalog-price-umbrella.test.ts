@@ -10,6 +10,7 @@ import { getQuickCatalogPriceContext } from "../../src/lib/shell/stamp-reads";
 
 describe("quick catalog price context says whether the stamp is an umbrella (#1317)", () => {
   let userId: string;
+  let collectionId: string;
   let conditionId: string;
   let umbrellaId: string;
   let variantId: string;
@@ -28,7 +29,7 @@ describe("quick catalog price context says whether the stamp is an umbrella (#13
         updatedAt: new Date(),
       },
     });
-    const collectionId = (
+    collectionId = (
       await prisma.collection.create({
         data: { slug: `col-qcu-${ts}`, name: `Collection qcu-${ts}`, baseCurrency: "EUR", ownerId: userId },
       })
@@ -74,17 +75,17 @@ describe("quick catalog price context says whether the stamp is an umbrella (#13
   });
 
   it("is true for a stamp with a variant child", async () => {
-    const context = await getQuickCatalogPriceContext(userId, umbrellaId, conditionId, null);
+    const context = await getQuickCatalogPriceContext(userId, collectionId, umbrellaId, conditionId, null);
     assert.equal(context.isUmbrella, true);
   });
 
   it("is false for the variant itself, which has none of its own", async () => {
-    const context = await getQuickCatalogPriceContext(userId, variantId, conditionId, null);
+    const context = await getQuickCatalogPriceContext(userId, collectionId, variantId, conditionId, null);
     assert.equal(context.isUmbrella, false);
   });
 
   it("is false for a stamp whose children do not act as variants", async () => {
-    const context = await getQuickCatalogPriceContext(userId, plainParentId, conditionId, null);
+    const context = await getQuickCatalogPriceContext(userId, collectionId, plainParentId, conditionId, null);
     assert.equal(context.isUmbrella, false);
   });
 });

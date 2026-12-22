@@ -104,11 +104,7 @@ export const WAITING_TABLES: readonly string[] = [
   "collecting_goal_format_row",
   "collecting_goal_scope",
   "collecting_goal_scope_format_row",
-  "collection_area",
-  "collection_area_catalog",
-  "collection_area_translation",
   "collection_area_value_snapshot",
-  "collection_area_vendor",
   "collection_value_snapshot",
   "colnect_catalog_mapping",
   "colnect_condition_mapping",
@@ -136,11 +132,6 @@ export const WAITING_TABLES: readonly string[] = [
   "feedback_attachment",
   "feedback_report",
   "hawid_strip",
-  "issue",
-  "issue_catalog_number",
-  "issue_catalog_prefix",
-  "issue_member",
-  "issue_translation",
   "item",
   "item_candidate",
   "item_location_move",
@@ -204,15 +195,9 @@ export const WAITING_TABLES: readonly string[] = [
   "share_link",
   "share_link_visit",
   "shipping_option",
-  "stamp",
-  "stamp_catalog_number",
-  "stamp_catalog_price",
-  "stamp_collection_area",
   "stamp_condition",
   "stamp_condition_translation",
   "stamp_format_factor",
-  "stamp_translation",
-  "stamp_unsettled_price",
   "supply_own_use",
   "supply_own_use_take",
   "trade",
@@ -260,27 +245,9 @@ export const WAITING_MODULES: readonly string[] = [
  * What is left of a module whose tables get their policies in more than one step: the files in which
  * `prisma` still reads or writes a collection's tables. The module is off `WAITING_MODULES`, so every
  * other file of it, a new one included, is held as a moved module's is. **Only ever shorter**, and
- * empty with the module's last step: the catalogue's areas, issues, stamps and prices are #3464.
+ * empty with the module's last step. The catalogue was the first to need it (#3463, #3464).
  */
-export const WAITING_FILES: readonly string[] = [
-  "src/lib/areas.ts",
-  "src/lib/catalog-import.ts",
-  "src/lib/catalog-sort-key-recompute.ts",
-  "src/lib/catalog/stamp-size-profile.ts",
-  "src/lib/catalogue-export.ts",
-  "src/lib/duplicate-catalog.ts",
-  "src/lib/issue-catalog-numbers.ts",
-  "src/lib/issue-prefix.ts",
-  "src/lib/issue-run-values.ts",
-  "src/lib/issues.ts",
-  "src/lib/pricing.ts",
-  "src/lib/stamp-family.ts",
-  "src/lib/stamp-holdings.ts",
-  "src/lib/stamp-measured-size.ts",
-  "src/lib/stamp-selection.ts",
-  "src/lib/stamps.ts",
-  "src/lib/variant-prices.ts",
-];
+export const WAITING_FILES: readonly string[] = [];
 
 /**
  * Files of the modules that have been moved where `prisma` is used for more than a call on a table a

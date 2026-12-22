@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
@@ -18,12 +19,21 @@ interface StampDetailPageProps {
   params: Promise<{ collectionSlug: string; stampId: string }>;
 }
 
+/** The stamp, read once for the title and the screen. */
+const readStamp = cache(async (ownerId: string, collectionId: string, stampId: string) =>
+  getStampListItem(ownerId, collectionId, stampId, {
+    includeSpecialised: await readIncludeSpecialised(collectionId),
+  })
+);
+
 export async function generateMetadata({ params }: StampDetailPageProps): Promise<Metadata> {
-  const { stampId } = await params;
+  const { collectionSlug, stampId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
   try {
-    const stamp = await getStampListItem(session.user.id, stampId);
+    const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+    if (!collection) return {};
+    const stamp = await readStamp(session.user.id, collection.id, stampId);
     return {
       title: `Stamp ${formatEntityNo(stamp.stampNo)} — ${stamp.name ?? stamp.catalogNumbers[0]?.number ?? "untitled"}`,
     };
@@ -51,7 +61,7 @@ export default async function StampDetailPage({ params }: StampDetailPageProps) 
   const includeSpecialised = await readIncludeSpecialised(collection.id);
   let stamp;
   try {
-    stamp = await getStampListItem(session.user.id, stampId, { includeSpecialised });
+    stamp = await readStamp(session.user.id, collection.id, stampId);
   } catch {
     notFound();
   }
@@ -60,7 +70,7 @@ export default async function StampDetailPage({ params }: StampDetailPageProps) 
 
   const [areas, relatives, copyPhotos] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
-    getStampRelatives(session.user.id, stampId, { includeSpecialised }),
+    getStampRelatives(session.user.id, collection.id, stampId, { includeSpecialised }),
     listStampCopyPhotos(session.user.id, stampId),
   ]);
   // The issue the Variants card writes against (#630), read through the Issues list' own

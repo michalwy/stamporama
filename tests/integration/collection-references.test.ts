@@ -142,7 +142,7 @@ describe("what a write names is in its collection", () => {
   it("an area's primary catalogue and leading vendor", async () => {
     const data = (r: Rows) => ({ name: "Area", primaryCatalogNameId: r.book, primaryCatalogVendorId: r.vendor });
     await check(["book", "vendor"], (r) => createCollectionArea(ownerId, mine.collectionId, data(r)), areas);
-    await check(["book", "vendor"], (r) => updateCollectionArea(ownerId, mine.area, data(r)), areas);
+    await check(["book", "vendor"], (r) => updateCollectionArea(ownerId, mine.collectionId, mine.area, data(r)), areas);
     // With no vendor said, it follows the book's.
     await assert.rejects(
       () => createCollectionArea(ownerId, mine.collectionId, { name: "Area", primaryCatalogNameId: other.book }),
@@ -222,8 +222,8 @@ describe("what a write names is in its collection", () => {
       issueFormatId: r.issueFormat,
     });
     await check(names, (r) => addStampToIssue(ownerId, mine.collectionId, mine.issue, { ...data(r), checklistIds: [] }), catalogue);
-    await check(names, (r) => updateStampWithCatalog(ownerId, mine.stamp, data(r)), catalogue);
-    await check(["vendor"], (r) => upsertStampCatalogNumber(ownerId, mine.stamp, r.vendor, "11"), catalogue);
+    await check(names, (r) => updateStampWithCatalog(ownerId, mine.collectionId, mine.stamp, data(r)), catalogue);
+    await check(["vendor"], (r) => upsertStampCatalogNumber(ownerId, mine.collectionId, mine.stamp, r.vendor, "11"), catalogue);
   });
 
   it("a lot preset's conditions, formats, platform and group", async () => {

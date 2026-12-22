@@ -174,8 +174,8 @@ export async function createCollectionAreaAction(
       translations: parseTranslationValues(formData, AREA_TRANSLATION_FIELDS),
       assignable: bool(formData, "assignable"),
     });
-    await syncAreaCatalogBooks(session.user.id, id, parseCatalogNameIds(formData));
-    await syncAreaVendors(session.user.id, id, parseAreaVendors(formData));
+    await syncAreaCatalogBooks(session.user.id, collectionId, id, parseCatalogNameIds(formData));
+    await syncAreaVendors(session.user.id, collectionId, id, parseAreaVendors(formData));
     return { status: "success" };
   } catch (e) {
     return {
@@ -186,6 +186,7 @@ export async function createCollectionAreaAction(
 }
 
 export async function updateCollectionAreaAction(
+  collectionId: string,
   areaId: string,
   formData: FormData
 ): Promise<AreaActionState> {
@@ -200,7 +201,7 @@ export async function updateCollectionAreaAction(
   }
   const stillValid = parseStillValid(formData);
   try {
-    await updateCollectionArea(session.user.id, areaId, {
+    await updateCollectionArea(session.user.id, collectionId, areaId, {
       name,
       parentId: optionalStr(formData, "parentId"),
       description: optionalStr(formData, "description"),
@@ -215,13 +216,13 @@ export async function updateCollectionAreaAction(
       translations: parseTranslationValues(formData, AREA_TRANSLATION_FIELDS),
       assignable: bool(formData, "assignable"),
     });
-    await syncAreaCatalogBooks(session.user.id, areaId, parseCatalogNameIds(formData));
-    await syncAreaVendors(session.user.id, areaId, parseAreaVendors(formData));
+    await syncAreaCatalogBooks(session.user.id, collectionId, areaId, parseCatalogNameIds(formData));
+    await syncAreaVendors(session.user.id, collectionId, areaId, parseAreaVendors(formData));
     if (method !== undefined) {
       await setAreaValuationMethod(session.user.id, areaId, isValuationMethod(method) ? method : null);
     }
     if (stillValid !== undefined) {
-      await setAreaStillValidForPostage(session.user.id, areaId, stillValid);
+      await setAreaStillValidForPostage(session.user.id, collectionId, areaId, stillValid);
     }
     return { status: "success" };
   } catch (e) {
@@ -233,11 +234,12 @@ export async function updateCollectionAreaAction(
 }
 
 export async function deleteCollectionAreaAction(
+  collectionId: string,
   areaId: string
 ): Promise<AreaActionState> {
   const session = await getSession();
   try {
-    await deleteCollectionArea(session.user.id, areaId);
+    await deleteCollectionArea(session.user.id, collectionId, areaId);
     return { status: "success" };
   } catch (e) {
     return {

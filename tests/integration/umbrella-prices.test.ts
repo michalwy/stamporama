@@ -286,7 +286,7 @@ describe("a priced stamp gaining its first variant (#1573)", () => {
       const base = await pricedBase(issue.id, "950");
       const child = await addStamp(issue.id, "950E", { parentStampId: base, subtypeId: distinctSubtypeId });
       const edit = (umbrellaPrices: "ask" | "clear") =>
-        updateStampWithCatalog(userId, child, {
+        updateStampWithCatalog(userId, collectionId, child, {
           catalogNumbers: [{ catalogVendorId: vendorId, number: "950E" }],
           subtypeId: variantSubtypeId,
           umbrellaPrices,

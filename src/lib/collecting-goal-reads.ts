@@ -554,6 +554,7 @@ async function loadOwnThresholdValues(
 
   const { catalogs, rows } = await getBulkQuickCatalogPriceContext(
     ownerId,
+    collectionId,
     [...unique.values()].map((s) => ({ ...s, certificateStatusId: null }))
   );
   const currencyOf = new Map(catalogs.map((c) => [c.catalogNameId, c.currency]));

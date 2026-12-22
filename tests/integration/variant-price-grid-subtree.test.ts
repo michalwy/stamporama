@@ -99,7 +99,7 @@ describe("variant price grid scoped to a subtree (#679)", () => {
   });
 
   it("draws the whole tree from any node when no subtree is asked for", async () => {
-    const grid = await getVariantPriceGrid(userId, { kind: "stamp", stampId: umbrellaId });
+    const grid = await getVariantPriceGrid(userId, collectionId, { kind: "stamp", stampId: umbrellaId });
     assert.deepEqual(
       grid.rows.map((r) => r.stampId).sort(),
       [rootId, siblingId, umbrellaId, variantAId, variantBId].sort()
@@ -108,7 +108,7 @@ describe("variant price grid scoped to a subtree (#679)", () => {
   });
 
   it("draws only the umbrella and its own descendants under a subtree scope", async () => {
-    const grid = await getVariantPriceGrid(userId, {
+    const grid = await getVariantPriceGrid(userId, collectionId, {
       kind: "stamp",
       stampId: umbrellaId,
       subtree: true,
@@ -127,7 +127,7 @@ describe("variant price grid scoped to a subtree (#679)", () => {
   });
 
   it("still offers the editions of the area an ancestor is filed in", async () => {
-    const grid = await getVariantPriceGrid(userId, {
+    const grid = await getVariantPriceGrid(userId, collectionId, {
       kind: "stamp",
       stampId: umbrellaId,
       subtree: true,
@@ -140,7 +140,7 @@ describe("variant price grid scoped to a subtree (#679)", () => {
   });
 
   it("draws a leaf alone when the leaf itself is the subtree", async () => {
-    const grid = await getVariantPriceGrid(userId, {
+    const grid = await getVariantPriceGrid(userId, collectionId, {
       kind: "stamp",
       stampId: variantAId,
       subtree: true,
