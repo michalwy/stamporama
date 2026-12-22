@@ -43,6 +43,12 @@ export function stagingPrefix(uploadId: string): string {
   return `staging/${uploadId}`;
 }
 
+/** The key of one part of a card scan on its way in (#3455): `staging/<uploadId>/part-000000`. Under the
+ * staging prefix like any other upload nobody has saved yet. */
+export function scanPartKey(uploadId: string, index: number): string {
+  return `${stagingPrefix(uploadId)}/part-${String(index).padStart(6, "0")}`;
+}
+
 /** The concrete key of one variant under a stored prefix: `<prefix>/{full,thumb}.<ext>`. */
 export function variantKey(
   prefix: string,

@@ -147,7 +147,8 @@ anticipated — no schema change, no caller edits:
 
 > Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 10 (#3442), which
 > answers the reasoning below: parts stay on local disk, except where a remote backend is used and the
-> process that receives them leaves background work to another. Not implemented yet.
+> process that receives them leaves background work to another. Implemented in #3455; what is said below
+> of parts never reaching a backend holds for every other arrangement.
 
 A card scanned at 1200 dpi is 100–200 MB, and the request never reached the app: Cloudflare caps a
 body at 100 MB and nginx defaults `client_max_body_size` to 1 MB, so `MAX_UPLOAD_BYTES` (200 MB) was

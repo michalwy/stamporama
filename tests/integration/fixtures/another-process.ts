@@ -1,6 +1,8 @@
 import { startAllegroCodeFlow, startAllegroDeviceFlow } from "../../../src/lib/allegro-connection";
 import { followGeneration } from "../../../src/lib/offer-generation-progress";
 import type { GenerationStepReport } from "../../../src/lib/offer-generation-progress-rules";
+import { failScanUpload, prepareScanUpload } from "../../../src/lib/scan-uploads";
+import { installBucket } from "./shared-bucket";
 
 // Another process of the app (#3451): it begins one thing, says what came of it and is gone, taking
 // everything it held in memory with it. What the test can still read or finish was in the database.
@@ -8,7 +10,9 @@ import type { GenerationStepReport } from "../../../src/lib/offer-generation-pro
 export type AnotherProcessTask =
   | { do: "device-flow"; ownerId: string; collectionId: string; deviceCode: string }
   | { do: "code-flow"; ownerId: string; collectionId: string; sessionId: string }
-  | { do: "generation"; ownerId: string; collectionId: string; runId: string; reports: GenerationStepReport[] };
+  | { do: "generation"; ownerId: string; collectionId: string; runId: string; reports: GenerationStepReport[] }
+  /** Prepare a scan claimed for it, with a data directory of its own and the bucket, if there is one. */
+  | { do: "prepare-scan"; uploadId: string; dataDir: string; bucket: string | null };
 
 const task = JSON.parse(process.argv[2]) as AnotherProcessTask;
 
@@ -35,6 +39,16 @@ async function run(): Promise<unknown> {
       }
       return null;
     }
+    case "prepare-scan":
+      process.env.STAMPORAMA_DATA_DIR = task.dataDir;
+      process.env.STAMPORAMA_BACKGROUND_JOBS = "on";
+      if (task.bucket) installBucket(task.bucket);
+      try {
+        return { sheetId: (await prepareScanUpload(task.uploadId)).id };
+      } catch (err) {
+        await failScanUpload(task.uploadId, err);
+        return { sheetId: null };
+      }
   }
 }
 
