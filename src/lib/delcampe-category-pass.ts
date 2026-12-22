@@ -5,6 +5,7 @@ import type { DelcampePassReport, DelcampePassState } from "./delcampe-category-
 import { kickQueue } from "./platform/jobs";
 import { type HeldLease, LEASE_TIMES, takeLease } from "./platform/lease-keeper";
 import { leaseStore } from "./platform/leases";
+import type { QueueLoad } from "./platform/turns";
 
 // One pass over Delcampe's category pages at a time, for the whole installation (#3453; ADR-0094
 // decisions 6 and 8): the daily one, the one *Read it now* asks for and the one
@@ -87,9 +88,12 @@ export async function askForDelcampePass(): Promise<void> {
   kickQueue(DELCAMPE_CATEGORY_WORKER);
 }
 
-/** Whether one was asked for and waits. */
-export async function delcampePassAskedFor(): Promise<boolean> {
-  return (await prisma.lease.count({ where: { name: LEASE, holder: ASKED } })) > 0;
+/** The queue of one: a pass that was asked for and waits, or one that somebody makes, asked for or not. */
+export async function delcampePassLoad(): Promise<QueueLoad> {
+  const [row] = await prisma.$queryRaw<{ asked: boolean; lasts: boolean; endsAt: Date }[]>`
+    SELECT "holder" = ${ASKED} AS "asked", "endsAt" > now() AS "lasts", "endsAt" FROM "lease" WHERE "name" = ${LEASE}`;
+  if (row?.asked) return { waiting: 1, since: row.endsAt, inHand: 0 };
+  return { waiting: 0, since: null, inHand: row?.lasts ? 1 : 0 };
 }
 
 /** What there is to say about passes: whether one runs, and what the last one brought. */

@@ -528,14 +528,20 @@ const readyToPrepare = {
   ],
 } satisfies Prisma.ScanUploadWhereInput;
 
-/** The collections with a scan to prepare, and since when. */
+/** The collections with scans to prepare, how many, and since when. */
 export async function collectionsWithScansToPrepare(only: Narrowing): Promise<Waiting[]> {
   const rows = await instanceTaskDb("background_work").scanUpload.groupBy({
     by: ["collectionId"],
     where: { ...readyToPrepare, ...only },
+    _count: { _all: true },
     _min: { queuedAt: true },
   });
-  return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.queuedAt ?? new Date(), asked: false }));
+  return rows.map(({ collectionId, _count, _min }) => ({
+    collectionId,
+    asked: false,
+    jobs: _count._all,
+    since: _min.queuedAt!,
+  }));
 }
 
 /** Take the collection's scan that has waited longest and mark it being prepared, or null when none is

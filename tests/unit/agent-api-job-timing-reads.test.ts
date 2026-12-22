@@ -39,6 +39,7 @@ describe("toJobTimingAnswer", () => {
             lastFailure: { startedAt: new Date("2026-12-17T11:00:00.000Z"), error: "boom" },
           },
           queueDepth: null,
+          load: null,
         },
         {
           job: "mail-worker",
@@ -46,6 +47,15 @@ describe("toJobTimingAnswer", () => {
           lastRun: null,
           window: { runs: 0, averageMs: null, longestMs: null, failures: 0, lastFailure: null },
           queueDepth: 0,
+          load: { waiting: 0, since: null, inHand: 1 },
+        },
+        {
+          job: "scan-upload-worker",
+          kind: "queue",
+          lastRun: null,
+          window: { runs: 0, averageMs: null, longestMs: null, failures: 0, lastFailure: null },
+          queueDepth: 5,
+          load: { waiting: 2, since: new Date("2026-12-17T11:59:15.000Z"), inHand: 3 },
         },
       ],
       eventLoop: {
@@ -72,7 +82,17 @@ describe("toJobTimingAnswer", () => {
           lastFailureAt: "2026-12-17T11:00:00.000Z",
           lastError: "boom",
         },
-        { job: "mail-worker", kind: "queue", runs: 0, failures: 0, queueDepth: 0 },
+        { job: "mail-worker", kind: "queue", runs: 0, failures: 0, queueDepth: 0, canStart: 0, inHand: 1 },
+        {
+          job: "scan-upload-worker",
+          kind: "queue",
+          runs: 0,
+          failures: 0,
+          queueDepth: 5,
+          canStart: 2,
+          canStartForMs: 45_000,
+          inHand: 3,
+        },
       ],
       eventLoop: {
         latestAt: "2026-12-17T12:00:00.000Z",

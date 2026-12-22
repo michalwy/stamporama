@@ -3,7 +3,8 @@
 //
 // It is the app's own job list, shared with every other process that works, and nothing about the work is different here.
 // What a web server would bring along is below: the two health addresses, on a port of their own, the
-// stop, and not dying of an error nobody caught.
+// stop, and not dying of an error nobody caught. The port has a third address, `/metrics`, which says how
+// much work waits that another worker could do (#3540).
 //
 // **Ready says that it could work, not that it does**: a version that must not work beside this one may
 // still be at it. So a new worker can start, and be counted as started, before the old one has stopped.
@@ -16,6 +17,7 @@ import { healthServer } from "./lib/platform/health-server";
 import { BACKGROUND_JOBS_ENV, stopBackgroundJobs } from "./lib/platform/jobs";
 import { workerPort } from "./lib/platform/process-settings";
 import { STOP_WORKER_JOBS_WITHIN_MS } from "./lib/platform/shutdown";
+import { queueMetrics } from "./lib/queue-workers";
 
 async function main(): Promise<void> {
   // The command says what this process is for. The setting may come from an environment it shares with
@@ -37,7 +39,7 @@ async function main(): Promise<void> {
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
 
-  const server = healthServer(isReady).listen(workerPort());
+  const server = healthServer(isReady, queueMetrics).listen(workerPort());
   await once(server, "listening"); // or throws: the port may be taken
   console.log(`[worker] health addresses on port ${(server.address() as AddressInfo).port}`);
 

@@ -75,14 +75,20 @@ export async function enqueueMail(
   return row.id;
 }
 
-/** The collections with a message due. */
+/** The collections with messages due, how many, and since when. */
 export async function collectionsWithDueMail(only: Narrowing): Promise<Waiting[]> {
   const rows = await instanceTaskDb("background_work").mailMessage.groupBy({
     by: ["collectionId"],
     where: { status: "queued", nextAttemptAt: { lte: new Date() }, ...only },
+    _count: { _all: true },
     _min: { nextAttemptAt: true },
   });
-  return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.nextAttemptAt ?? new Date(), asked: false }));
+  return rows.map(({ collectionId, _count, _min }) => ({
+    collectionId,
+    asked: false,
+    jobs: _count._all,
+    since: _min.nextAttemptAt!,
+  }));
 }
 
 /** Take the collection's message that has been due longest for one attempt, or null when none is due. */

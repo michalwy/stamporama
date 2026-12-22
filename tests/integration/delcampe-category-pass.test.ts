@@ -190,11 +190,17 @@ describe("reading Delcampe's category list once at a time (#3453)", () => {
     });
 
     it("asks again for a pass that a clean stop interrupted", async () => {
-      assert.equal(await delcampeCategoryWorker.queueDepth(), 0);
+      const idle = { waiting: 0, since: null, inHand: 0 };
+      assert.deepEqual([await delcampeCategoryWorker.queueDepth(), await delcampeCategoryWorker.load()], [0, idle]);
+      const before = Date.now();
       await askForDelcampePass();
       assert.equal(await delcampeCategoryWorker.queueDepth(), 1);
+      const asked = await delcampeCategoryWorker.load();
+      assert.deepEqual({ ...asked, since: null }, { ...idle, waiting: 1 });
+      assert.ok(Math.abs(asked!.since!.getTime() - before) < 60_000, "since it was asked for");
       const pass = await beginDelcampePass({ onlyIfAsked: true });
       assert.ok(pass);
+      assert.deepEqual(await delcampeCategoryWorker.load(), { ...idle, inHand: 1 });
       assert.equal(await beginDelcampePass({ onlyIfAsked: true }), null, "one asked for is one made");
       await delcampeCategoryWorker.giveBack(pass);
       assert.equal(pass.held(), false, "so its walk ends before the next page");

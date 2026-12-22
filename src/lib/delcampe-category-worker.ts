@@ -4,7 +4,7 @@ import {
   beginDelcampePass,
   type DelcampePass,
   DELCAMPE_CATEGORY_WORKER,
-  delcampePassAskedFor,
+  delcampePassLoad,
 } from "./delcampe-category-pass";
 import { queueWorker } from "./platform/jobs";
 
@@ -29,5 +29,6 @@ export const delcampeCategoryWorker = queueWorker<DelcampePass>({
     const result = await refreshDelcampeCategories(pass);
     if (result) console.log(`[delcampe-categories] asked for: ${describeDelcampeRefresh(result)}`);
   },
-  queueDepth: async () => ((await delcampePassAskedFor()) ? 1 : 0),
+  queueDepth: async () => (await delcampePassLoad()).waiting,
+  load: delcampePassLoad,
 });

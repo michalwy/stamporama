@@ -32,14 +32,14 @@ export const getJobTimingOperation: Operation = {
   method: "GET",
   path: "/admin/jobs",
   description:
-    "Instance administrators only. How the server's background jobs are doing — the same figures as the Background jobs section of the administrator's panel. Per job: its last run (when, how long, ok or failed), the last 24 hours' runs, average and longest duration, failures and the last error, and for a queue worker how many jobs wait now. Plus how long the event loop was blocked: the latest five-minute sample and the longest in 24 hours. Runs are kept for 30 days; read them one by one with list_job_runs.",
+    "Instance administrators only. How the server's background jobs are doing — the same figures as the Background jobs section of the administrator's panel. Per job: its last run (when, how long, ok or failed), the last 24 hours' runs, average and longest duration, failures and the last error, and for a queue how many jobs wait now, how many of them another worker could start at once and for how long the first of those has been able to, and how many are being done. Plus how long the event loop was blocked: the latest five-minute sample and the longest in 24 hours. Runs are kept for 30 days; read them one by one with list_job_runs.",
   writes: false,
   instance: true,
   parameters: [],
   result: {
     kind: "object",
     description:
-      "`jobs`: one entry per job id, sorted — `kind` (periodic, queue, boot), `lastRunAt`, `lastDurationMs`, `lastOutcome`, `runs`, `averageMs`, `longestMs`, `failures`, `lastFailureAt`, `lastError`, `queueDepth`; a field is absent when there is nothing to say. `eventLoop`: `latestMaxMs`, `latestP99Ms`, `latestMeanMs`, `latestAt`, `longestMs`, `longestAt`, `samples`. Durations are milliseconds, times ISO 8601 UTC.",
+      "`jobs`: one entry per job id, sorted — `kind` (periodic, queue, boot), `lastRunAt`, `lastDurationMs`, `lastOutcome`, `runs`, `averageMs`, `longestMs`, `failures`, `lastFailureAt`, `lastError`, `queueDepth`, `canStart`, `canStartForMs`, `inHand`; a field is absent when there is nothing to say. `eventLoop`: `latestMaxMs`, `latestP99Ms`, `latestMeanMs`, `latestAt`, `longestMs`, `longestAt`, `samples`. Durations are milliseconds, times ISO 8601 UTC.",
   },
   handler: async (context: OperationContext) => {
     const summary = await asAdmin(() => getJobTimingSummary(context.ownerId));

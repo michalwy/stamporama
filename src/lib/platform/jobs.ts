@@ -50,6 +50,7 @@
 // drive it with fake work and mocked timers.
 
 import { keepLease, type LeaseKeeper, type LeaseStore, type LeaseTimes, type LeaseWords } from "./lease-keeper";
+import type { QueueLoad } from "./turns";
 
 /** What a job is, as the registry and its timing (#3315) see it. */
 interface JobBase {
@@ -83,6 +84,8 @@ export interface QueueWorker<T = unknown> extends JobBase {
   giveBack(job: T): Promise<void>;
   /** How many jobs wait in its queue now (#3315), or null when the worker cannot say. */
   queueDepth(): Promise<number | null>;
+  /** How much of it another process could start now (#3540), or null when the worker cannot say. */
+  load(): Promise<QueueLoad | null>;
 }
 
 export interface BootJob extends JobBase {
@@ -419,6 +422,9 @@ export function queueWorker<T>(spec: {
   run: (job: T) => Promise<JobOutcome>;
   /** How many jobs wait in the queue now, for the timing table (#3315). */
   queueDepth?: () => Promise<number>;
+  /** How much another process could start now, and how much is in hand (#3540). Every queue of the app
+   * says so. */
+  load?: () => Promise<QueueLoad>;
   /** Called on every poll before the queue is drained (not on a kick): work the poll also owns. */
   onPoll?: () => Promise<void>;
 }): QueueWorker<T> {
@@ -504,6 +510,9 @@ export function queueWorker<T>(spec: {
     giveBack: (job) => spec.giveBack(job),
     async queueDepth() {
       return spec.queueDepth ? spec.queueDepth() : null;
+    },
+    async load() {
+      return spec.load ? spec.load() : null;
     },
     async start() {
       const state = stateOf(spec.id);

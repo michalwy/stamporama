@@ -11,6 +11,7 @@ import {
   recordJobRun,
 } from "../../src/lib/platform/job-runs";
 import { bootJob, setJobRunRecorder, stopBackgroundJobsForTests } from "../../src/lib/platform/jobs";
+import { QUEUE_WORKERS } from "../../src/lib/queue-workers";
 import { JOB_ERROR_MAX, JOB_TIMING_RETENTION_MS } from "../../src/lib/platform/job-timing-rules";
 
 // Background job timing end to end (#3315): the registry's runs written by the recorder the process
@@ -130,14 +131,16 @@ describe("job timing", () => {
     assert.deepEqual(processes, [{ process: processId() }, { process: processId() }]);
   });
 
-  it("shows the administrator every queue worker with its depth, and refuses anyone else", async () => {
+  it("shows the administrator every queue with what it holds, and refuses anyone else", async () => {
     const summary = await getJobTimingSummary(adminId, NOW);
-    for (const worker of ["offer-photo-worker", "mail-worker", "scan-upload-worker", "ai-suggestion-worker"]) {
-      const row = summary.jobs.find((job) => job.job === worker);
-      assert.ok(row, `${worker} is listed`);
-      assert.equal(typeof row.queueDepth, "number");
+    for (const { id } of QUEUE_WORKERS) {
+      const row = summary.jobs.find((job) => job.job === id);
+      assert.ok(row, `${id} is listed`);
+      assert.equal(typeof row.queueDepth, "number", id);
+      assert.deepEqual([typeof row.load?.waiting, typeof row.load?.inHand], ["number", "number"], id);
     }
-    assert.equal(summary.jobs.find((job) => job.job === jobId("sweep"))?.queueDepth, null);
+    const notAQueue = summary.jobs.find((job) => job.job === jobId("sweep"));
+    assert.deepEqual([notAQueue?.queueDepth, notAQueue?.load], [null, null]);
     const ids = summary.jobs.map((job) => job.job);
     assert.deepEqual(ids, [...ids].sort((a, b) => a.localeCompare(b)));
 

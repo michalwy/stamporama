@@ -7,6 +7,7 @@ import { readTile, type TileRead } from "./read-tile";
 import { applySuggestion } from "./apply-suggestion";
 import { ESCALATION_MODEL } from "./models";
 import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
+import { together } from "../platform/turns";
 
 export { applySuggestion };
 import {
@@ -314,16 +315,19 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
   lane: { any: CONCURRENCY, asked: ASKED_SLOTS },
   async waiting(only) {
     const rows = await prisma.scanTileSuggestion.groupBy({
-      by: ["collectionId"],
+      by: ["collectionId", "priority", "notBefore"],
       where: { ...due(new Date()), ...only },
+      _count: { _all: true },
       _min: { queuedAt: true },
-      _max: { priority: true },
     });
-    return rows.map(({ collectionId, _min, _max }) => ({
-      collectionId,
-      since: _min.queuedAt!,
-      asked: _max.priority! >= ASKED_PRIORITY,
-    }));
+    return together(
+      rows.map(({ collectionId, priority, notBefore, _count, _min }) => ({
+        collectionId,
+        jobs: _count._all,
+        asked: priority >= ASKED_PRIORITY,
+        since: notBefore ?? _min.queuedAt!,
+      }))
+    );
   },
   take: takeNext,
   idOf: ({ tileId }) => tileId,

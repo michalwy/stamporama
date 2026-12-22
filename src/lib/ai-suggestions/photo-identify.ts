@@ -249,9 +249,15 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
     const rows = await prisma.aiPhotoRead.groupBy({
       by: ["collectionId"],
       where: { ...WAITING, ...only },
+      _count: { _all: true },
       _min: { createdAt: true },
     });
-    return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.createdAt!, asked: false }));
+    return rows.map(({ collectionId, _count, _min }) => ({
+      collectionId,
+      asked: false,
+      jobs: _count._all,
+      since: _min.createdAt!,
+    }));
   },
   take: takeNext,
   idOf: ({ id }) => id,

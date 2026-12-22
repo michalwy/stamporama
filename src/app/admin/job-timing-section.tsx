@@ -4,7 +4,7 @@ import { formatJobDuration } from "@/lib/platform/job-timing-rules";
 
 // Background job timing on the administrator's panel (#3315): one row per job of the registry —
 // its last run, how long it took, the last 24 hours' average and longest, failures with the last
-// error, and the queue depth of a queue worker — and how long the event loop was blocked. Read when
+// error, and what a queue holds — and how long the event loop was blocked. Read when
 // the page is opened; nothing here changes anything.
 
 const card: CSSProperties = {
@@ -63,7 +63,8 @@ export function JobTimingSection({ summary }: { summary: AdminJobTimingSummary }
       </h2>
       <p style={{ margin: "0 0 0.75rem", fontSize: "0.8125rem", ...muted }}>
         Every run of every background job, kept for 30 days. Average, longest and failures
-        count the last 24 hours. Times are UTC.
+        count the last 24 hours. Times are UTC. Of the queued jobs, <em>can start</em> counts those
+        another worker would take now; the others wait for their time or for their turn.
       </p>
 
       <p style={{ margin: "0 0 1rem", fontSize: "0.875rem", color: "var(--color-text-primary)" }}>
@@ -101,6 +102,8 @@ export function JobTimingSection({ summary }: { summary: AdminJobTimingSummary }
                 <th style={{ ...th, textAlign: "right" }}>Failures</th>
                 <th style={th}>Last error</th>
                 <th style={{ ...th, textAlign: "right" }}>Queued</th>
+                <th style={{ ...th, textAlign: "right" }}>Can start</th>
+                <th style={{ ...th, textAlign: "right" }}>In hand</th>
               </tr>
             </thead>
             <tbody>
@@ -148,6 +151,15 @@ export function JobTimingSection({ summary }: { summary: AdminJobTimingSummary }
                       )}
                     </td>
                     <td style={{ ...td, ...numeric }}>{job.queueDepth ?? "—"}</td>
+                    <td style={{ ...td, ...numeric }}>
+                      {job.load?.waiting ?? "—"}
+                      {job.load?.since && (
+                        <div style={{ fontSize: "0.75rem", ...muted }}>
+                          for {formatJobDuration(Math.max(0, summary.at.getTime() - job.load.since.getTime()))}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ ...td, ...numeric }}>{job.load?.inHand ?? "—"}</td>
                   </tr>
                 );
               })}

@@ -22,6 +22,7 @@ import {
   type OfferUploadPlanImage,
 } from "./offer-photo-generation";
 import type { JobsOf } from "./platform/shared-queue";
+import { together } from "./platform/turns";
 import { facebookPostLayout, readFacebookGroupSettings } from "./facebook-auctions";
 import {
   arrangeFacebookLotPhoto,
@@ -522,14 +523,11 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
   async waiting({ collectionId }) {
     const rows = await prisma.facebookLotPhoto.findMany({
       where: { ...readyToDraw, offer: { ...readyToDraw.offer, collectionId } },
-      orderBy: { queuedAt: "asc" },
       select: { queuedAt: true, offer: { select: { collectionId: true } } },
     });
-    const first = new Map<string, Date>();
-    for (const { queuedAt, offer } of rows) {
-      if (!first.has(offer.collectionId)) first.set(offer.collectionId, queuedAt);
-    }
-    return [...first].map(([id, since]) => ({ collectionId: id, since, asked: false }));
+    return together(
+      rows.map(({ queuedAt, offer }) => ({ collectionId: offer.collectionId, asked: false, jobs: 1, since: queuedAt }))
+    );
   },
   take: (tx, collectionId) => takeNextFacebookLotPhoto(tx, collectionId),
   idOf: ({ offerId }) => offerId,

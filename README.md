@@ -293,6 +293,26 @@ each pass that comes round by the clock. You can add and remove workers whenever
 is left. What a process had in hand, the others take over at once when it is stopped, within a minute when
 it is killed.
 
+**How many workers there should be** can be read from any one of them, by you or by an autoscaler: `/metrics`
+on its port (3001) answers, in the format of Prometheus and for the installation as a whole,
+
+| Figure, for each `queue` | What it says |
+|---|---|
+| `stamporama_queue_waiting_jobs` | How many jobs another worker could start now. Those that are not due yet, are paused, or wait for others of their collection are not counted: they would not start any sooner |
+| `stamporama_queue_oldest_waiting_seconds` | For how long the first of those has been able to start |
+| `stamporama_queue_jobs_in_hand` | How many jobs are being done, by all workers together |
+
+- **Add a worker** when the longest of these waits is more than people should have, 30 seconds say, and stays
+  so for a minute. A single high figure means little: a scan that was behind another counts its whole wait
+  in the moment before it is taken.
+- **Take one away** when nothing has waited for ten minutes or so, and keep one: the passes that come round
+  by the clock are in no queue.
+- All workers say the same, so take the highest answer, never the sum. The figures are read anew every five
+  seconds at most, however often you ask.
+
+They name nobody, and only workers have the address, `app` does not. There is no reason to let anyone outside
+reach a worker's port.
+
 Everything else is yours to arrange: the proxy and its certificates, where the copies run, the database and
 its backups.
 
@@ -397,7 +417,8 @@ networks your `app` has, and `STAMPORAMA_BACKGROUND_JOBS: "off"` in `app`'s own 
       test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3001/api/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
 ```
 
-It serves no pages, only the two addresses below, on port 3001 (`STAMPORAMA_WORKER_PORT`).
+It serves no pages, only the two addresses below and
+[`/metrics`](#several-copies-and-updates-nobody-notices), on port 3001 (`STAMPORAMA_WORKER_PORT`).
 
 A proxy or a monitor can ask the same two addresses; neither needs signing in, and neither says more
 than its status:

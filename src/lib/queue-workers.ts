@@ -1,0 +1,59 @@
+import "server-only";
+import { aiBatchWorker } from "./ai-suggestions/batch-worker";
+import { catalogueFillWorker } from "./ai-suggestions/catalogue-fill";
+import { aiConditionWorker } from "./ai-suggestions/condition-check";
+import { photoReadWorker } from "./ai-suggestions/photo-identify";
+import { aiSuggestionWorker } from "./ai-suggestions/worker";
+import { delcampeCategoryWorker } from "./delcampe-category-worker";
+import { mailWorker } from "./mail/worker";
+import { offerPhotoWorker } from "./offer-photo-worker";
+import type { QueueWorker } from "./platform/jobs";
+import { onceEvery, queueMetricsText, type QueueFigures } from "./platform/metrics";
+import { scanUploadWorker } from "./scan-upload-worker";
+
+/**
+ * Every queue of the app, in the order in which they start (#3540). The job list
+ * (`instrumentation-node.ts`) ends with these, the administrator's panel shows them, and the worker counts
+ * them for an autoscaler, so a queue that is added here is in all three.
+ */
+export const QUEUE_WORKERS: readonly QueueWorker[] = [
+  // Offer photo generation (#311), then the Facebook lot photos behind it (#1861): Generate only
+  // enqueues, and this renders. One at a time.
+  offerPhotoWorker,
+  // Mail to the collector (#1372): sends what features queue and brings failures back round.
+  mailWorker,
+  // Card scan preparation (#1567): finalizing an upload only queues the scan, and this prepares it.
+  scanUploadWorker,
+  // AI suggestions for card-scan tiles (#3181): a cut only queues the tiles, and this reads them.
+  aiSuggestionWorker,
+  // The condition mark check (#3425): what is seen on a tile, read after its cut and kept.
+  aiConditionWorker,
+  // AI work a press starts (#3452), so that no request does it in its own process: a photo taken on the
+  // phone read, a catalogue fill prepared and sent, and what goes through the provider's Batch API sent,
+  // looked for when its sending was cut off, and collected.
+  photoReadWorker,
+  catalogueFillWorker,
+  aiBatchWorker,
+  // The walk of Delcampe's category list when *Read it now* asks for it (#3453). One runs at a time,
+  // whoever begins it.
+  delcampeCategoryWorker,
+];
+
+/** What every queue holds at this moment, in all processes (ADR-0097 decision 10). */
+export async function readQueueFigures(workers: readonly QueueWorker[] = QUEUE_WORKERS): Promise<QueueFigures[]> {
+  const figures = await Promise.all(
+    workers.map(async (worker) => {
+      const load = await worker.load();
+      return load ? [{ queue: worker.id, ...load }] : [];
+    })
+  );
+  return figures.flat();
+}
+
+/** Often enough to scale by, and however many ask, it is two small reads per queue. */
+const READ_EVERY_MS = 5_000;
+
+const lastFigures = onceEvery(READ_EVERY_MS, () => readQueueFigures());
+
+/** What the worker answers at `/metrics`. */
+export const queueMetrics = async (): Promise<string> => queueMetricsText(await lastFigures(), new Date());

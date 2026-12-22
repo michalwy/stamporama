@@ -52,6 +52,9 @@ export function toJobTimingAnswer(summary: AdminJobTimingSummary) {
         lastFailureAt: job.window.lastFailure?.startedAt.toISOString() ?? null,
         lastError: job.window.lastFailure?.error ?? null,
         queueDepth: job.queueDepth,
+        canStart: job.load?.waiting,
+        canStartForMs: job.load?.since && Math.max(0, summary.at.getTime() - job.load.since.getTime()),
+        inHand: job.load?.inHand,
       })
     ),
     eventLoop: present({

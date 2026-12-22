@@ -2076,17 +2076,18 @@ export const OFFER_PHOTOS_STOPPED_THE_APP_TEXT =
 /** The row of a run, for as long as the run is this one. */
 export const rowOfRun = ({ offerId, startedAt }: OfferPhotoRun) => ({ offerId, status: "running", startedAt });
 
-/** The collections with a run that could start now, and since when. `notNow` are offers for which
+/** The collections with runs that could start now, how many, and since when. `notNow` are offers for which
  * something else is being drawn. */
 export async function collectionsWithOfferPhotosToMake(only: Narrowing, notNow: readonly string[] = []): Promise<Waiting[]> {
   const rows = await instanceTaskDb("background_work").offerPhotoGeneration.groupBy({
     by: ["collectionId"],
     where: { status: "queued", offerId: { notIn: [...notNow] }, ...only },
+    _count: { _all: true },
     _min: { queuedAt: true },
   });
   // Every row has its collection (a trigger writes it); the column is only nullable until a later release.
-  return rows.flatMap(({ collectionId, _min }) =>
-    collectionId ? [{ collectionId, since: _min.queuedAt!, asked: false }] : []
+  return rows.flatMap(({ collectionId, _count, _min }) =>
+    collectionId ? [{ collectionId, asked: false, jobs: _count._all, since: _min.queuedAt! }] : []
   );
 }
 
