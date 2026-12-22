@@ -121,7 +121,8 @@ breaks nothing today and shows in the tests that connect as a restricted role.
   Reads that belong together go into one `handle.$transaction(async (tx) => …)`, one after another. A
   list of queries is refused there, since each would run in a transaction of its own before it. A
   transaction has one connection, so two or three reads that each take long are quicker beside one
-  another, each on the handle (`readStampMarketEvidence`, #3465).
+  another, each on the handle (`readStampMarketEvidence`, #3465). So is a select with some thirty
+  relations: Prisma reads them one after another on that connection (`completeItemRows`, #3466).
 - **Inside a handle's transaction use `tx` and nothing else.** Another handle, or `prisma`, waits for a
   second connection while the first is held; when every connection of the pool is held that way, nobody
   goes on. So a helper called in there takes the transaction, and one that is called alone as well takes
@@ -183,12 +184,13 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
 - **A policy through the parent is slow where many rows of the child are read** (#3464): PostgreSQL runs
   its `EXISTS` once for each row, or reads the whole parent first, and the cost it then expects can
   switch compiling (`JIT`) on, which takes longer than the query. On 20,000 stamps the search went from
-  100 to 336 ms. So eight tables have the parent's `collectionId` in a column of their own, kept by
+  100 to 336 ms. So eleven tables have the parent's `collectionId` in a column of their own, kept by
   triggers: `stamp_translation`, `stamp_collection_area`, `stamp_catalog_number`, `stamp_catalog_price`,
-  `stamp_unsettled_price`, `issue_translation`, `issue_catalog_number` and `issue_member`. **Their
-  policies still go through the parent**: a column has a release of its own before a policy relies on it
-  (decision 1). A table joins them on a measurement as the restricted role, never as a rule: an area's
-  translations, catalogues and vendors are few and stay with their parent.
+  `stamp_unsettled_price`, `issue_translation`, `issue_catalog_number`, `issue_member` and, of a copy's
+  (#3466), `item_stamp`, `item_platform_exclusion` and `item_variant_history`. **Their policies still go
+  through the parent**: a column has a release of its own before a policy relies on it (decision 1). A
+  table joins them on a measurement as the restricted role, never as a rule: an area's translations,
+  catalogues and vendors, and the stamps a copy may be, are few and stay with their parent.
 - A way through is a policy of its own, `FOR SELECT`, called what the table above calls it.
 - No policy, and no other statement of a migration, names a role: an installation chooses the names.
 - A view needs `security_invoker`, and no function is `SECURITY DEFINER`: both would read as the owner. A
