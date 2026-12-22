@@ -250,7 +250,10 @@ describe("AI work started by a press, with several processes (#3452)", () => {
       assert.equal(provider.batchRequests, requests);
       assert.equal(provider.batches.length, 2, "two rounds, one batch each");
       once(provider.sent());
-      assert.equal(await prisma.aiUsage.count({ where: { collectionId, purpose: "suggest_batch" } }), 2, "each tile is paid for once");
+      // What a read cost is written down just after the read counts as done.
+      const paid = () => prisma.aiUsage.count({ where: { collectionId, purpose: "suggest_batch" } });
+      await until("what each tile cost is written down", async () => (await paid()) >= 2);
+      assert.equal(await paid(), 2, "each tile is paid for once");
     });
   }
 
