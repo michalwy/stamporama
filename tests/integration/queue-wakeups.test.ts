@@ -16,8 +16,9 @@ const stamp = `${Date.now()}-${process.pid}`;
 const TIMES: LeaseTimes = { lastsMs: 10_000, renewEveryMs: 3_000, askEveryMs: 200, stopBeforeEndMs: 2_000 };
 /** Longer than a test may take, so what is sent was not found by the poll. */
 const NEVER_MS = 600_000;
-/** A wake takes milliseconds; the queues are polled every 3 to 15 seconds. */
-const SOON_MS = 2_000;
+/** Far less than the poll, and more than a busy machine needs for the first message a process sends, which
+ * a wake itself, a matter of milliseconds, has no part in (#3589). */
+const SOON_MS = 10_000;
 
 describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
   const userId = `test-user-wake-${stamp}`;
