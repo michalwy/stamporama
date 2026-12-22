@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { prisma, type DbTransaction } from "../../db";
 import { appBaseUrl } from "../../app-url";
 import { agentFileLinkUrl } from "../../agent-file-link-rules";
 import { mintAgentFileLink } from "../../agent-file-links";
@@ -306,10 +306,10 @@ function inFileOrder(lines: readonly ImportFileRow[], verdicts: ReadonlyMap<numb
   });
 }
 
-async function labelsOf(context: OperationContext, stampIds: readonly string[]): Promise<Map<string, StampLabel>> {
+async function labelsOf(context: OperationContext, stampIds: readonly string[], db?: DbTransaction): Promise<Map<string, StampLabel>> {
   const labels = new Map<string, StampLabel>();
   for (const chunk of batches(stampIds)) {
-    for (const [id, label] of await loadStampLabels(context, chunk)) labels.set(id, label);
+    for (const [id, label] of await loadStampLabels(context, chunk, db)) labels.set(id, label);
   }
   return labels;
 }
@@ -951,7 +951,8 @@ async function previewChecklists(context: OperationContext, lines: readonly Impo
 async function checklistApplied(
   context: OperationContext,
   update: ChecklistUpdate,
-  outcome: Awaited<ReturnType<typeof applyChecklistImportRow>>
+  outcome: Awaited<ReturnType<typeof applyChecklistImportRow>>,
+  tx?: DbTransaction
 ): Promise<Applied> {
   if (outcome.status === "unchanged") return { outcome: "unchanged" };
   if (outcome.status !== "refused") return { outcome: "written" };
@@ -962,7 +963,7 @@ async function checklistApplied(
   if (refusal.code === "unknown_checklist" && update.kind === "change") {
     return { outcome: "changed_since_preview", reason: "The checklist is no longer in this collection, so the row was left alone." };
   }
-  const labels = await labelsOf(context, [...refusalStampIds(refusal)]);
+  const labels = await labelsOf(context, [...refusalStampIds(refusal)], tx);
   return {
     outcome: "refused",
     reason: checklistRowSpelling(checklistRefusalSentence(refusal, (stampId) => stampLabelText(labels, stampId))),
@@ -989,7 +990,7 @@ export async function applyChecklistRow(
   try {
     let recorded: Applied | null = null;
     const outcome = await applyChecklistImportRow(context, payload.update, async (tx, written) => {
-      const applied = await checklistApplied(context, payload.update, written);
+      const applied = await checklistApplied(context, payload.update, written, tx);
       // A checklist the row made is named in the row's detail from here on (#3110).
       const made = written.status === "created" && written.checklistId ? { checklistId: written.checklistId } : null;
       const detail = made ? importDetailWithMade(row.detail, made) : undefined;

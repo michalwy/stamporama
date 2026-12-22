@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { prisma, type DbTransaction } from "./db";
 import { groupIssuePrefixRows, type IssuePrefixMap, type IssuePrefixRow } from "./area-vendor";
 import type { ResolvedCatalogPrefix } from "./catalog-number";
 
@@ -45,8 +45,8 @@ export async function getIssueCatalogPrefixes(
 
 /** Every per-issue prefix override in a collection, as `issueId → (vendorId → prefix)`, each with its
  * joining (#2657). */
-export async function loadIssuePrefixMap(collectionId: string): Promise<IssuePrefixMap> {
-  const rows = await prisma.issueCatalogPrefix.findMany({
+export async function loadIssuePrefixMap(collectionId: string, db: DbTransaction = prisma): Promise<IssuePrefixMap> {
+  const rows = await db.issueCatalogPrefix.findMany({
     where: { issue: { collectionId } },
     select: { issueId: true, catalogVendorId: true, areaPrefix: true, prefixJoined: true },
   });

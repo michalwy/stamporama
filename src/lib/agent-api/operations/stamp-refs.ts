@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { prisma, type DbTransaction } from "../../db";
 import { invalidRequest, notFound } from "../errors";
 import { parseStampNoRef } from "../../quick-jump";
 import { unresolvedStampReason } from "../catalog-prices";
@@ -181,11 +181,12 @@ export interface StampLabel {
  *  with its short number beside them. */
 export async function loadStampLabels(
   context: OperationContext,
-  stampIds: readonly string[]
+  stampIds: readonly string[],
+  db: DbTransaction = prisma
 ): Promise<Map<string, StampLabel>> {
   if (stampIds.length === 0) return new Map();
   const [rows, labelling] = await Promise.all([
-    prisma.stamp.findMany({
+    db.stamp.findMany({
       where: { id: { in: [...stampIds] }, collectionId: context.collectionId },
       select: {
         id: true,
@@ -197,7 +198,7 @@ export async function loadStampLabels(
         issueMemberships: { select: { issueId: true }, orderBy: { issueId: "asc" }, take: 1 },
       },
     }),
-    loadCatalogLabelling(context.collectionId),
+    loadCatalogLabelling(context.collectionId, db),
   ]);
   return new Map(
     rows.map((row) => {

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { prisma, type DbTransaction } from "./db";
 import { auctionLotScreenUrl } from "./app-url";
 import {
   composeReminderMessage,
@@ -119,10 +119,11 @@ export async function setAuctionReminder(
 
 /** The open lots of one collection ending in the window, as the reminder reads them. */
 async function readReminderLots(
+  db: DbTransaction,
   collectionId: string,
   window: { from: Date; until: Date }
 ): Promise<ReminderLot[]> {
-  const rows = await prisma.auctionLot.findMany({
+  const rows = await db.auctionLot.findMany({
     where: {
       status: "open",
       endsAt: { gt: window.from, lt: window.until },
@@ -220,7 +221,7 @@ export async function runAuctionReminderFor(
     if (claimed.count !== 1) return { status: "claimed-elsewhere" } as const;
 
     const { listed, outpricedCount } = selectReminderLots(
-      await readReminderLots(collectionId, reminderWindow(day, timeZone, now))
+      await readReminderLots(tx, collectionId, reminderWindow(day, timeZone, now))
     );
     const message = composeReminderMessage({
       day,

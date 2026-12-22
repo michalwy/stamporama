@@ -206,7 +206,7 @@ export async function writeFacebookPost(
   const groupId = lots.find((l) => l.facebookGroupId !== null)?.facebookGroupId ?? null;
   const refusal = facebookPostRefusal(
     lots,
-    { mixedListingTypes: groupId ? await facebookGroupMixesTypes(groupId) : false },
+    { mixedListingTypes: groupId ? await facebookGroupMixesTypes(groupId, tx) : false },
     options.allowOneLot ? 1 : 2
   );
   if (refusal) throw new OfferActionBlockedError("facebook-group", refusal);
@@ -432,7 +432,7 @@ async function joinPostAsNextLot(tx: DbTransaction, postId: string, offerId: str
   const reason = facebookLotAddRefusal(offer, {
     postId,
     groupId: post.groupId,
-    mixedListingTypes: await facebookGroupMixesTypes(post.groupId),
+    mixedListingTypes: await facebookGroupMixesTypes(post.groupId, tx),
     lotTypes: [...new Set(post.lots.map((l) => normalizeListingType(l.listingType)))],
   });
   if (reason) throw new OfferActionBlockedError("facebook-group", `The new lot ${reason}.`);
