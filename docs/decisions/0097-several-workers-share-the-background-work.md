@@ -3,8 +3,8 @@
 ## Status
 
 Accepted (#3531) and implemented step by step, by the issues of the milestone *Several workers at once*:
-decisions 1 to 5 and 7 to 9 in #3533 to #3537, 6 and the end of the second lease in #3538. What is left is
-Allegro connection by connection (decision 6, #3539) and the number for an autoscaler (decision 10, #3540).
+decisions 1 to 5 and 7 to 9 in #3533 to #3537, 6 and the end of the second lease in #3538 and, for Allegro,
+in #3539, and the figures for an autoscaler (decision 10) in #3540.
 
 The owner decided on 2026-12-22 that several workers of one installation work at the same time, and that
 this is done now: one person must not hold up another, an autoscaler has to be able to help by adding
@@ -156,6 +156,12 @@ through the collections one after another today, so somebody's long list of orde
 after them. Each collection becomes due by itself, with a lease of its own, and a process reads a few of
 them at once. The claim on the collection's sync state stays, because *Sync now* is a request and takes
 no lease. What is asked of Allegro, and how often, does not change.
+
+*As built (#3539): the lease is `pass/<id>/<collection>`, and a process reads up to three accounts at once in
+each of the two passes. The claim is renewed by whoever holds it, *Sync now* too, and is then only as long
+as a lease, so an account whose process died is read again within half a minute and not after ten. The row
+needed no column for that: a claim has always ended ten minutes after its `startedAt`, for older versions
+too, so `startedAt` is written as far back as leaves it half a minute.*
 
 ### 7. Beside a version that knows one lease only
 

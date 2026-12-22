@@ -1,4 +1,5 @@
 import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import {
   AllegroApiError,
@@ -17,9 +18,11 @@ import {
   getAllegroAccessToken,
   markAllegroConnectionRejected,
 } from "./allegro-connection";
+import { AllegroClaimLostError, claimAllegroAccount } from "./allegro-sync-claim";
 import { getModulePlatform } from "./module-platform";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 import { recordObservedBidding } from "./offers/marketplace-writes";
+import type { HeldLease, LeaseTimes } from "./platform/lease-keeper";
 import {
   ACTIVE_PUBLICATION_STATUSES,
   BID_DETAIL_BATCH,
@@ -30,7 +33,6 @@ import {
   type ObservedBidding,
   ORDER_EVENT_TYPES,
   paymentStatusFor,
-  SYNC_LOCK_TIMEOUT_MS,
   supersededOrders,
   SYNC_MAX_ORDERS_PER_PASS,
   SYNC_WINDOW_DAYS,
@@ -114,28 +116,28 @@ const MAX_LISTING_PAGES = 100;
 // The pass
 // ---------------------------------------------------------------------------
 
-/** Claim the collection for this pass, or report that somebody else has it. A claim older than
- *  {@link SYNC_LOCK_TIMEOUT_MS} is taken anyway: it belongs to a process that is gone, and a lock
- *  nothing can release would end the sync for good. */
-async function claim(collectionId: string, now: Date): Promise<boolean> {
-  await prisma.allegroSyncState.upsert({
-    where: { collectionId },
-    create: { collectionId },
-    update: {},
-  });
-  const claimed = await prisma.allegroSyncState.updateMany({
-    where: {
-      collectionId,
-      OR: [
-        { running: false },
-        { startedAt: null },
-        { startedAt: { lt: new Date(now.getTime() - SYNC_LOCK_TIMEOUT_MS) } },
-      ],
+/**
+ * A connection in hand. Every request takes its credentials from here and every step is saved through
+ * here, so a pass whose claim is no longer its own (its process stood still, or lost the database) asks
+ * Allegro for nothing more and moves no cursor: whoever has the claim now does both.
+ */
+function inHand(collectionId: string, token: AllegroCallCredentials, claim: HeldLease) {
+  const stillMine = () => {
+    if (!claim.held()) throw new AllegroClaimLostError();
+  };
+  return {
+    credentials(): AllegroCallCredentials {
+      stillMine();
+      return token;
     },
-    data: { running: true, startedAt: now },
-  });
-  return claimed.count > 0;
+    async save(data: Prisma.AllegroSyncStateUpdateInput): Promise<void> {
+      stillMine();
+      await prisma.allegroSyncState.update({ where: { collectionId }, data });
+    },
+  };
 }
+
+type InHand = ReturnType<typeof inHand>;
 
 /**
  * One sync pass for one collection.
@@ -146,7 +148,9 @@ async function claim(collectionId: string, now: Date): Promise<boolean> {
  */
 export async function runAllegroSync(
   ownerId: string,
-  collectionId: string
+  collectionId: string,
+  /** For the tests, which cannot wait as long as a claim lasts. */
+  times?: LeaseTimes
 ): Promise<AllegroSyncOutcome> {
   const now = new Date();
 
@@ -163,29 +167,22 @@ export async function runAllegroSync(
     throw err;
   }
 
-  if (!(await claim(collectionId, now))) {
-    return { status: "skipped", message: "A sync is already running.", ...EMPTY };
-  }
+  const claim = await claimAllegroAccount(collectionId, times);
+  if (!claim) return { status: "skipped", message: "A sync is already running.", ...EMPTY };
+  const connection = inHand(collectionId, token, claim);
 
   try {
     const state = await prisma.allegroSyncState.findUnique({ where: { collectionId } });
     const offers = await loadMatchableOffers(collectionId);
 
-    const orders = await syncOrders(collectionId, token, state ?? null, offers, now);
-    const listings = await sweepListings(collectionId, token, offers, now);
+    const orders = await syncOrders(collectionId, connection, state ?? null, offers, now);
+    const listings = await sweepListings(collectionId, connection, offers, now);
     const rematched = await rematchUnmatched(collectionId, offers);
 
-    await prisma.allegroSyncState.update({
-      where: { collectionId },
-      data: {
-        running: false,
-        lastSucceededAt: new Date(),
-        lastFailedAt: null,
-        lastError: null,
-      },
-    });
+    await connection.save({ lastSucceededAt: new Date(), lastFailedAt: null, lastError: null });
     return { status: "ok", message: null, ...orders, ...listings, rematched };
   } catch (err) {
+    if (err instanceof AllegroClaimLostError) return { status: "skipped", message: err.message, ...EMPTY };
     const message = describeSyncError(err);
     // A 401 during a background pass is the grant having been withdrawn, and the fix is the same
     // reconnection every other unusable state points at (ADR-0023) — so it latches there rather than
@@ -194,44 +191,55 @@ export async function runAllegroSync(
     if (err instanceof AllegroApiError && err.unauthorized) {
       await markAllegroConnectionRejected(collectionId, token.accessToken, message);
     }
-    await prisma.allegroSyncState.update({
-      where: { collectionId },
-      data: { running: false, lastFailedAt: new Date(), lastError: message },
-    });
+    if (claim.held()) await connection.save({ lastFailedAt: new Date(), lastError: message });
     return { status: "failed", message, ...EMPTY };
+  } finally {
+    await claim.release();
   }
 }
 
-/**
- * One pass over every collection with a working Allegro grant — what the background poll runs.
- *
- * A collection needing a reconnection is skipped rather than attempted: the grant is known bad, and
- * calling on it every quarter of an hour would spend requests to rediscover a fact the settings
- * panel is already stating. One collection's failure never stops the next one's pass.
- */
-export async function syncAllAllegroCollections(): Promise<
-  { collectionId: string; outcome: AllegroSyncOutcome }[]
-> {
-  const connections = await prisma.allegroConnection.findMany({
-    where: { refreshTokenSealed: { not: null }, needsReconnect: false },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
-  });
+/** What makes a connection worth reading: it was made, and does not need to be made again. */
+const USABLE = { refreshTokenSealed: { not: null }, needsReconnect: false } as const;
 
-  const results: { collectionId: string; outcome: AllegroSyncOutcome }[] = [];
-  for (const connection of connections) {
-    try {
-      results.push({
-        collectionId: connection.collectionId,
-        outcome: await runAllegroSync(connection.collection.ownerId, connection.collectionId),
-      });
-    } catch (err) {
-      results.push({
-        collectionId: connection.collectionId,
-        outcome: { status: "failed", message: describeSyncError(err), ...EMPTY },
-      });
-    }
-  }
-  return results;
+/**
+ * The collections whose Allegro account is read in the background (`allegro-passes.ts`).
+ *
+ * A collection needing a reconnection is not among them: the grant is known bad, and calling on it
+ * every quarter of an hour would spend requests to rediscover a fact the settings panel is already
+ * stating.
+ */
+export async function collectionsReadOnAllegro(): Promise<string[]> {
+  const connections = await prisma.allegroConnection.findMany({
+    where: USABLE,
+    select: { collectionId: true },
+  });
+  return connections.map((connection) => connection.collectionId);
+}
+
+/** {@link runAllegroSync} in the background, or null when the connection has gone or stopped working. */
+export async function syncAllegroInBackground(
+  collectionId: string,
+  times?: LeaseTimes
+): Promise<AllegroSyncOutcome | null> {
+  const ownerId = await ownerOfUsableConnection(collectionId);
+  return ownerId === null ? null : runAllegroSync(ownerId, collectionId, times);
+}
+
+/** The same for {@link runAllegroEventPoll}. */
+export async function pollAllegroEventsInBackground(
+  collectionId: string,
+  times?: LeaseTimes
+): Promise<AllegroEventPollOutcome | null> {
+  const ownerId = await ownerOfUsableConnection(collectionId);
+  return ownerId === null ? null : runAllegroEventPoll(ownerId, collectionId, times);
+}
+
+async function ownerOfUsableConnection(collectionId: string): Promise<string | null> {
+  const connection = await prisma.allegroConnection.findUnique({
+    where: { collectionId, ...USABLE },
+    select: { collection: { select: { ownerId: true } } },
+  });
+  return connection?.collection.ownerId ?? null;
 }
 
 function describeSyncError(err: unknown): string {
@@ -301,7 +309,8 @@ const NOTHING_POLLED: Omit<AllegroEventPollOutcome, "status" | "message"> = {
  */
 export async function runAllegroEventPoll(
   ownerId: string,
-  collectionId: string
+  collectionId: string,
+  times?: LeaseTimes
 ): Promise<AllegroEventPollOutcome> {
   const now = new Date();
 
@@ -315,9 +324,9 @@ export async function runAllegroEventPoll(
     throw err;
   }
 
-  if (!(await claim(collectionId, now))) {
-    return { status: "skipped", message: "A sync is already running.", ...NOTHING_POLLED };
-  }
+  const claim = await claimAllegroAccount(collectionId, times);
+  if (!claim) return { status: "skipped", message: "A sync is already running.", ...NOTHING_POLLED };
+  const connection = inHand(collectionId, token, claim);
 
   try {
     const state = await prisma.allegroSyncState.findUnique({
@@ -325,13 +334,13 @@ export async function runAllegroEventPoll(
       select: { offerEventCursor: true, orderCursor: true },
     });
 
-    const bids = await followOfferEvents(token, state?.offerEventCursor ?? null);
+    const bids = await followOfferEvents(connection, state?.offerEventCursor ?? null);
 
     // Only where the full pass has already established one. A missing or aged-out order cursor means
     // a window import, which belongs to the pass that is built for it — replaying a month of orders
     // on a two-minute timer would be the opposite of what this poll is for.
     const orders = state?.orderCursor
-      ? await followOrderEventsSafely(token, state.orderCursor)
+      ? await followOrderEventsSafely(connection, state.orderCursor)
       : { orders: [], cursor: state?.orderCursor ?? null, eventsRead: 0 };
 
     let offersRead = 0;
@@ -347,7 +356,7 @@ export async function runAllegroEventPoll(
       for (let at = 0; at < bids.offerIds.length; at += BID_DETAIL_BATCH) {
         const batch = bids.offerIds.slice(at, at + BID_DETAIL_BATCH);
         const { offers: listings } = await listAllegroSellerOffers({
-          ...token,
+          ...connection.credentials(),
           // No status filter: a bid landing on an auction that ends moments later is precisely the
           // one worth reading, and asking only for active listings would drop it.
           offerIds: batch,
@@ -370,22 +379,18 @@ export async function runAllegroEventPoll(
       await markSupersededOrders(collectionId);
     }
 
-    await prisma.allegroSyncState.update({
-      where: { collectionId },
-      data: {
-        running: false,
-        offerEventCursor: bids.cursor,
-        // Advanced even where the poll wrote nothing: the events were read, and re-reading them on
-        // the next poll would be work already done.
-        orderCursor: orders.cursor,
-        // `ordersSyncedAt` moves **only** when the stream was actually followed, because it is the
-        // floor a later window read starts from. Stamping it on a *refused* cursor would tell the
-        // full pass that the orders are current as of now, and its fallback would then import a
-        // single day instead of the month an aged-out cursor is exactly the case for.
-        ...(orders.cursor && orders.cursor !== state?.orderCursor ? { ordersSyncedAt: now } : {}),
-        eventPolledAt: now,
-        eventPollError: null,
-      },
+    await connection.save({
+      offerEventCursor: bids.cursor,
+      // Advanced even where the poll wrote nothing: the events were read, and re-reading them on
+      // the next poll would be work already done.
+      orderCursor: orders.cursor,
+      // `ordersSyncedAt` moves **only** when the stream was actually followed, because it is the
+      // floor a later window read starts from. Stamping it on a *refused* cursor would tell the
+      // full pass that the orders are current as of now, and its fallback would then import a
+      // single day instead of the month an aged-out cursor is exactly the case for.
+      ...(orders.cursor && orders.cursor !== state?.orderCursor ? { ordersSyncedAt: now } : {}),
+      eventPolledAt: now,
+      eventPollError: null,
     });
     return {
       status: "ok",
@@ -398,15 +403,17 @@ export async function runAllegroEventPoll(
       linesWritten,
     };
   } catch (err) {
+    if (err instanceof AllegroClaimLostError) {
+      return { status: "skipped", message: err.message, ...NOTHING_POLLED };
+    }
     const message = describeSyncError(err);
     if (err instanceof AllegroApiError && err.unauthorized) {
       await markAllegroConnectionRejected(collectionId, token.accessToken, message);
     }
-    await prisma.allegroSyncState.update({
-      where: { collectionId },
-      data: { running: false, eventPollError: message },
-    });
+    if (claim.held()) await connection.save({ eventPollError: message });
     return { status: "failed", message, ...NOTHING_POLLED };
+  } finally {
+    await claim.release();
   }
 }
 
@@ -419,11 +426,11 @@ export async function runAllegroEventPoll(
  * cursor, does the window read it is built for, and mints a fresh one.
  */
 async function followOrderEventsSafely(
-  token: AllegroCallCredentials,
+  connection: InHand,
   cursor: string
 ): Promise<{ orders: AllegroOrder[]; cursor: string | null; eventsRead: number }> {
   try {
-    const followed = await followEvents(token, cursor);
+    const followed = await followEvents(connection, cursor);
     return { orders: followed.orders, cursor: followed.cursor, eventsRead: followed.eventsRead };
   } catch (err) {
     if (err instanceof AllegroApiError && CURSOR_REJECTED.includes(err.status ?? 0)) {
@@ -443,7 +450,7 @@ async function followOrderEventsSafely(
  * position rather than from the beginning of the stream every two minutes.
  */
 async function followOfferEvents(
-  token: AllegroCallCredentials,
+  connection: InHand,
   cursor: string | null
 ): Promise<{ offerIds: string[]; eventsRead: number; cursor: string | null }> {
   const seeking = cursor === null;
@@ -456,7 +463,7 @@ async function followOfferEvents(
     let events;
     try {
       events = await listAllegroOfferEvents({
-        ...token,
+        ...connection.credentials(),
         after: at,
         limit: PAGE,
         types: [...BID_EVENT_TYPES],
@@ -467,7 +474,7 @@ async function followOfferEvents(
       // ever once — a refusal with no cursor to blame is a real refusal, and retrying it here would
       // be a loop rather than a recovery.
       if (!seeking && err instanceof AllegroApiError && CURSOR_REJECTED.includes(err.status ?? 0)) {
-        const sought = await followOfferEvents(token, null);
+        const sought = await followOfferEvents(connection, null);
         return { offerIds: [], eventsRead: eventsRead + sought.eventsRead, cursor: sought.cursor };
       }
       throw err;
@@ -487,41 +494,6 @@ async function followOfferEvents(
   }
 
   return { offerIds, eventsRead, cursor: at };
-}
-
-/**
- * One bidding poll over every collection with a working Allegro grant.
- *
- * Same rule as the full sync's own pass: a connection known to need reconnecting is skipped rather
- * than called on every two minutes to rediscover it, and one collection's failure never stops the
- * next one's poll.
- */
-export async function pollAllAllegroEvents(): Promise<
-  { collectionId: string; outcome: AllegroEventPollOutcome }[]
-> {
-  const connections = await prisma.allegroConnection.findMany({
-    where: { refreshTokenSealed: { not: null }, needsReconnect: false },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
-  });
-
-  const results: { collectionId: string; outcome: AllegroEventPollOutcome }[] = [];
-  for (const connection of connections) {
-    try {
-      results.push({
-        collectionId: connection.collectionId,
-        outcome: await runAllegroEventPoll(
-          connection.collection.ownerId,
-          connection.collectionId
-        ),
-      });
-    } catch (err) {
-      results.push({
-        collectionId: connection.collectionId,
-        outcome: { status: "failed", message: describeSyncError(err), ...NOTHING_POLLED },
-      });
-    }
-  }
-  return results;
 }
 
 // ---------------------------------------------------------------------------
@@ -575,7 +547,7 @@ async function loadMatchableOffers(collectionId: string): Promise<SyncOffer[]> {
 
 async function syncOrders(
   collectionId: string,
-  token: AllegroCallCredentials,
+  connection: InHand,
   state: { orderCursor: string | null; ordersSyncedAt: Date | null } | null,
   offers: MatchableOffer[],
   now: Date
@@ -585,7 +557,7 @@ async function syncOrders(
 
   if (cursor) {
     try {
-      const followed = await followEvents(token, cursor);
+      const followed = await followEvents(connection, cursor);
       orders = followed.orders;
       cursor = followed.cursor;
     } catch (err) {
@@ -607,8 +579,8 @@ async function syncOrders(
   if (!cursor) {
     // The cursor is taken *before* the window read, so an order that lands while it runs is picked
     // up by the next pass instead of falling between the two.
-    const latest = await getAllegroLatestOrderEventId(token);
-    orders = await readWindow(token, windowFloor(now, state?.ordersSyncedAt ?? null));
+    const latest = await getAllegroLatestOrderEventId(connection.credentials());
+    orders = await readWindow(connection, windowFloor(now, state?.ordersSyncedAt ?? null));
     cursor = latest;
   }
 
@@ -619,17 +591,14 @@ async function syncOrders(
 
   await markSupersededOrders(collectionId);
 
-  await prisma.allegroSyncState.update({
-    where: { collectionId },
-    data: { orderCursor: cursor, ordersSyncedAt: now },
-  });
+  await connection.save({ orderCursor: cursor, ordersSyncedAt: now });
 
   return { ordersRead: orders.length, linesWritten };
 }
 
 /** Follow the event stream from the cursor, and fetch each order it names exactly once. */
 async function followEvents(
-  token: AllegroCallCredentials,
+  connection: InHand,
   cursor: string
 ): Promise<{ orders: AllegroOrder[]; cursor: string; eventsRead: number }> {
   const orderIds: string[] = [];
@@ -639,7 +608,7 @@ async function followEvents(
 
   for (;;) {
     const events = await listAllegroOrderEvents({
-      ...token,
+      ...connection.credentials(),
       after: at,
       limit: PAGE,
       types: [...ORDER_EVENT_TYPES],
@@ -659,7 +628,7 @@ async function followEvents(
 
   const orders: AllegroOrder[] = [];
   for (const orderId of orderIds) {
-    const order = await getAllegroOrder({ ...token, orderId });
+    const order = await getAllegroOrder({ ...connection.credentials(), orderId });
     if (order) orders.push(order);
   }
   return { orders, cursor: at, eventsRead };
@@ -667,12 +636,17 @@ async function followEvents(
 
 /** The dated read: every order bought since the floor, paged to the end. */
 async function readWindow(
-  token: AllegroCallCredentials,
+  connection: InHand,
   boughtAtGte: Date
 ): Promise<AllegroOrder[]> {
   const orders: AllegroOrder[] = [];
   for (let offset = 0; offset < SYNC_MAX_ORDERS_PER_PASS; offset += PAGE) {
-    const page = await listAllegroOrders({ ...token, boughtAtGte, limit: PAGE, offset });
+    const page = await listAllegroOrders({
+      ...connection.credentials(),
+      boughtAtGte,
+      limit: PAGE,
+      offset,
+    });
     orders.push(...page);
     if (page.length < PAGE) break;
   }
@@ -858,7 +832,7 @@ async function rematchUnmatched(collectionId: string, offers: MatchableOffer[]):
 
 async function sweepListings(
   collectionId: string,
-  token: AllegroCallCredentials,
+  connection: InHand,
   offers: SyncOffer[],
   now: Date
 ): Promise<{
@@ -874,7 +848,7 @@ async function sweepListings(
   for (let pageIndex = 0; pageIndex < MAX_LISTING_PAGES; pageIndex++) {
     const offset = pageIndex * PAGE;
     const { offers: page } = await listAllegroSellerOffers({
-      ...token,
+      ...connection.credentials(),
       publicationStatus: [...ACTIVE_PUBLICATION_STATUSES],
       limit: PAGE,
       offset,
@@ -906,10 +880,7 @@ async function sweepListings(
     },
   });
 
-  await prisma.allegroSyncState.update({
-    where: { collectionId },
-    data: { listingsSweptAt: now },
-  });
+  await connection.save({ listingsSweptAt: now });
 
   return { listingsSeen: seen, listingsEnded: ended.count, biddingFlagged, bidsRefreshed };
 }

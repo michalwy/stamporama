@@ -58,11 +58,9 @@ import { purgeClosedFeedbackPictures } from "@/lib/feedback";
 import { CLOSED_FEEDBACK_PICTURE_DAYS } from "@/lib/feedback-attachment-rules";
 import { describeMailConfig, readMailConfig } from "@/lib/mail/config";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
-import { deleteExpiredAllegroFlows } from "@/lib/allegro-pending-flows";
-import { pollAllAllegroEvents, syncAllAllegroCollections } from "@/lib/allegro-sync";
+import { allegroEventPoll, allegroLeftovers, allegroSync } from "@/lib/allegro-passes";
 import { describeDelcampeRefresh, refreshDelcampeCategoriesIfStale } from "@/lib/delcampe-category-catalog";
 import { QUEUE_WORKERS } from "@/lib/queue-workers";
-import { EVENT_POLL_INTERVAL_MS, SYNC_INTERVAL_MS } from "@/lib/allegro-sync-rules";
 import { valueSnapshotSweep } from "@/lib/value-snapshot-sweep";
 import { auctionReminderSweep } from "@/lib/auction-reminder-sweep";
 import { freezeUnfrozenFacebookPosts } from "@/lib/facebook-auctions";
@@ -319,56 +317,11 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     },
   }),
 
-  // The Allegro sold-listing sync (#467): every connected collection, which is what makes the
-  // worklist fill itself. A failed pass is already latched onto the collection's own sync state,
-  // which the worklist reads and shows.
-  periodicJob({
-    id: "allegro-sync",
-    tag: "allegro-sync",
-    firstRunAfterMs: 60_000,
-    everyMs: SYNC_INTERVAL_MS,
-    failure: "pass failed",
-    async run() {
-      const results = await syncAllAllegroCollections();
-      const failed = results.filter((r) => r.outcome.status === "failed");
-      const written = results.reduce((sum, r) => sum + r.outcome.linesWritten, 0);
-      const rematched = results.reduce((sum, r) => sum + r.outcome.rematched, 0);
-      if (written > 0 || rematched > 0 || failed.length > 0) {
-        console.log(
-          `[allegro-sync] ${results.length} collection(s), ${written} order line(s), ` +
-            `${rematched} rematched, ${failed.length} failed`
-        );
-      }
-    },
-  }),
-
-  // The Allegro event poll (#481): both of Allegro's event streams, so a bid on one of your auctions,
-  // and an order landing, show within minutes. Its own job rather than a faster sync: it reads what
-  // *changed*, two requests when nothing did. Quiet unless something moved — at thirty polls an hour,
-  // anything else would bury the lines that matter.
-  periodicJob({
-    id: "allegro-events",
-    tag: "allegro-events",
-    firstRunAfterMs: 90_000,
-    everyMs: EVENT_POLL_INTERVAL_MS,
-    failure: "poll failed",
-    async run() {
-      // Connections somebody began and never finished (#3451): they live ten minutes, so they go here,
-      // with the pass that comes round every couple of minutes anyway.
-      await deleteExpiredAllegroFlows();
-      const results = await pollAllAllegroEvents();
-      const failed = results.filter((r) => r.outcome.status === "failed");
-      const flagged = results.reduce((sum, r) => sum + r.outcome.biddingFlagged, 0);
-      const refreshed = results.reduce((sum, r) => sum + r.outcome.bidsRefreshed, 0);
-      const written = results.reduce((sum, r) => sum + r.outcome.linesWritten, 0);
-      if (flagged > 0 || refreshed > 0 || written > 0 || failed.length > 0) {
-        console.log(
-          `[allegro-events] ${flagged} auction(s) marked in bidding, ` +
-            `${refreshed} bid(s) refreshed, ${written} order line(s), ${failed.length} failed`
-        );
-      }
-    },
-  }),
+  // What is read from Allegro: the sold-listing sync (#467) and the event poll (#481), each connected
+  // account by itself and several side by side (#3539).
+  allegroSync,
+  allegroEventPoll,
+  allegroLeftovers,
 
   // Delcampe's published category list (#609): a daily walk of somebody else's site, so it is careful
   // — `refreshDelcampeCategoriesIfStale` declines with no Delcampe platform and while the snapshot is

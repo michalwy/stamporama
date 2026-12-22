@@ -91,7 +91,8 @@ mail, card scan preparation, AI suggestions, the hourly sweeps, the Allegro and 
 row per job:
 
 - **Last run** and its **duration**, marked *failed* when it failed;
-- **Runs 24 h**, **Average** and **Longest** — the runs of the last 24 hours;
+- **Runs 24 h**, **Average** and **Longest** — the runs of the last 24 hours. The two jobs that read
+  Allegro run once for each connected account;
 - **Failures** in the last 24 hours and the **last error**;
 - **Queued** — how many jobs wait, for a job that works through a queue;
 - **Can start** — how many of those another [worker](../../README.md#several-copies-and-updates-nobody-notices)
