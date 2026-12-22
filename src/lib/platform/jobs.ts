@@ -175,6 +175,8 @@ interface JobState {
   started: boolean;
   /** A queue worker's requeue is behind it. Claiming sooner would have the job put back mid-run. */
   requeued: boolean;
+  /** A queue was asked to look while every slot was taken, and no claim has begun since. */
+  askedAgain: boolean;
   timers: ReturnType<typeof setTimeout>[];
 }
 
@@ -218,7 +220,7 @@ function stateOf(id: string): JobState {
   if (!globalForJobs.backgroundJobs) globalForJobs.backgroundJobs = new Map();
   let state = globalForJobs.backgroundJobs.get(id);
   if (!state) {
-    state = { running: 0, started: false, requeued: false, timers: [] };
+    state = { running: 0, started: false, requeued: false, askedAgain: false, timers: [] };
     globalForJobs.backgroundJobs.set(id, state);
   }
   return state;
@@ -375,7 +377,11 @@ export function queueWorker<T>(spec: {
   /** Fill the free slots with claimed jobs; each slot takes the next job when its own is done. */
   const drain = async (): Promise<void> => {
     const state = stateOf(spec.id);
+    // A claim under way may have looked before the job this is about was there, and come back with
+    // nothing: it then looks once more, or the job would wait for the poll (#3462).
+    if (state.running >= concurrency) state.askedAgain = true;
     while (state.running < concurrency && state.requeued && working()) {
+      state.askedAgain = false;
       const running = state.running;
       state.running += 1;
       let job: T | null;
@@ -391,6 +397,7 @@ export function queueWorker<T>(spec: {
       }
       if (job === null) {
         state.running -= 1;
+        if (state.askedAgain) continue;
         return;
       }
       const claimed = job;
