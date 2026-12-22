@@ -9,13 +9,9 @@ import {
   resolveFacebookOffer,
 } from "./facebook-auctions";
 import {
-  claimNextFacebookLotPhoto,
-  countQueuedFacebookLotPhotos,
-  failFacebookLotPhoto,
+  facebookLotPhotoJobs,
   pruneFacebookLotPhotos,
   refreshFacebookLotPhotosForOffer,
-  requeueStalledFacebookLotPhotos,
-  runFacebookLotPhoto,
   syncFacebookPostLotPhotos,
 } from "./facebook-lot-photos";
 import { readFacebookBuyerMessageTemplate, readFacebookGroupRefreshThresholds } from "./facebook-groups";
@@ -52,10 +48,6 @@ export const FACEBOOK_SERVER_MODULE: ServerPlatformModule = {
     syncLotPhotos: syncFacebookPostLotPhotos,
     pruneLotPhotos: pruneFacebookLotPhotos,
     refreshLotPhotosForOffer: refreshFacebookLotPhotosForOffer,
-    claimNextLotPhoto: claimNextFacebookLotPhoto,
-    runLotPhoto: runFacebookLotPhoto,
-    failLotPhoto: failFacebookLotPhoto,
-    requeueStalledLotPhotos: requeueStalledFacebookLotPhotos,
-    countQueuedLotPhotos: countQueuedFacebookLotPhotos,
+    lotPhotoJobs: facebookLotPhotoJobs,
   },
 };

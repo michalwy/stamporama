@@ -44,13 +44,9 @@ import {
   resolveFacebookOffer,
 } from "../../src/lib/facebook-auctions";
 import {
-  claimNextFacebookLotPhoto,
-  countQueuedFacebookLotPhotos,
-  failFacebookLotPhoto,
+  facebookLotPhotoJobs,
   pruneFacebookLotPhotos,
   refreshFacebookLotPhotosForOffer,
-  requeueStalledFacebookLotPhotos,
-  runFacebookLotPhoto,
   syncFacebookPostLotPhotos,
 } from "../../src/lib/facebook-lot-photos";
 import {
@@ -124,11 +120,7 @@ const WIRING: { [K in keyof GroupPostHandlers]: unknown } = {
   syncLotPhotos: syncFacebookPostLotPhotos,
   pruneLotPhotos: pruneFacebookLotPhotos,
   refreshLotPhotosForOffer: refreshFacebookLotPhotosForOffer,
-  claimNextLotPhoto: claimNextFacebookLotPhoto,
-  runLotPhoto: runFacebookLotPhoto,
-  failLotPhoto: failFacebookLotPhoto,
-  requeueStalledLotPhotos: requeueStalledFacebookLotPhotos,
-  countQueuedLotPhotos: countQueuedFacebookLotPhotos,
+  lotPhotoJobs: facebookLotPhotoJobs,
 };
 
 /** Every member of Colnect's group (#3313), beside what the cores imported by name until then. The

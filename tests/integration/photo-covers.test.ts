@@ -17,17 +17,16 @@ import { getOfferDetail } from "../../src/lib/offers/detail";
 import { readPublishPhotoHold } from "../../src/lib/offers/ready-blockers";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import {
-  claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,
   getOfferPhotoPlanState,
   markOfferPhotosNothingToCover,
   OfferPhotoGenerationError,
   readOfferCoverWalk,
-  runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { listItemPhotoCovers, PhotoCoverValidationError, savePhotoCovers } from "../../src/lib/photo-covers";
 import { getStorage, variantKey } from "../../src/lib/storage";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
+import { makeOfferPhotos } from "./fixtures/offer-photos";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-photo-covers-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
@@ -162,8 +161,7 @@ describe("covering symbols on offer photos (#1665)", () => {
 
   async function generate(offerId: string): Promise<void> {
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    await claimNextOfferPhotoGeneration({ offerId });
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
   }
 
   async function fullBytes(photoId: string): Promise<Buffer> {
@@ -434,8 +432,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).state, "ready");
 
     // Once they are done it publishes, with the new covers drawn in.
-    await claimNextOfferPhotoGeneration({ offerId });
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
     assert.ok((await generatedCentre(offerId)).every((c) => c < 40), "the regenerated image shows the bar");
     assert.equal(await readPublishPhotoHold(collectionId, offerId), null);
     await publishOffer(userId, collectionId, offerId, "https://example.com/l/1");

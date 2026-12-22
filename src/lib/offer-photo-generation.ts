@@ -1,6 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
+import type { Narrowing } from "./platform/shared-queue";
+import type { Waiting } from "./platform/turns";
 import {
   extForMime,
   getActiveStorage,
@@ -2058,65 +2061,101 @@ export async function regenerateCleanedUpOfferPhotos(
 
 // ── Queue mechanics ──────────────────────────────────────────────────────────
 
-/** A run of the queue: the offer it renders, and the collection to act for from there. */
-export interface ClaimedOfferPhotoGeneration {
+/** A run of the queue: the offer it draws for, the collection to act for, and when it was taken, which
+ * with *running* says whether the row is still at this run. A Facebook lot photo's is the same. */
+export interface OfferPhotoRun {
   offerId: string;
   collectionId: string;
+  startedAt: Date;
 }
 
-/**
- * Claim the oldest queued run, or null when the queue is empty. The claim is a conditional update, so
- * two callers cannot claim the same row even though only one worker exists today. Finding the run is
- * background work, which reads the queue across collections; claiming it already acts for its own.
- *
- * `only` narrows the claim to one offer. The worker never passes it — the queue is global by design;
- * it exists for tests, which share a single database across concurrently-running files and would
- * otherwise claim each other's runs.
- */
-export async function claimNextOfferPhotoGeneration(only?: {
-  offerId: string;
-}): Promise<ClaimedOfferPhotoGeneration | null> {
-  const next = await instanceTaskDb("background_work").offerPhotoGeneration.findFirst({
-    where: { status: "queued", ...(only ? { offerId: only.offerId } : {}) },
-    orderBy: { queuedAt: "asc" },
-    select: { id: true, offerId: true, collectionId: true },
+/** What a run says that stopped every process that took it (`platform/shared-queue.ts`). */
+export const OFFER_PHOTOS_STOPPED_THE_APP_TEXT =
+  "Making the photos stopped the app more than once, so it was given up. The scans may be too large for the memory the app has.";
+
+/** The row of a run, for as long as the run is this one. */
+export const rowOfRun = ({ offerId, startedAt }: OfferPhotoRun) => ({ offerId, status: "running", startedAt });
+
+/** The collections with a run that could start now, and since when. `notNow` are offers for which
+ * something else is being drawn. */
+export async function collectionsWithOfferPhotosToMake(only: Narrowing, notNow: readonly string[] = []): Promise<Waiting[]> {
+  const rows = await instanceTaskDb("background_work").offerPhotoGeneration.groupBy({
+    by: ["collectionId"],
+    where: { status: "queued", offerId: { notIn: [...notNow] }, ...only },
+    _min: { queuedAt: true },
   });
   // Every row has its collection (a trigger writes it); the column is only nullable until a later release.
-  if (!next?.collectionId) return null;
-  const { offerId, collectionId } = next;
-  const { count } = await collectionDb(collectionId).offerPhotoGeneration.updateMany({
-    where: { id: next.id, status: "queued" },
-    data: { status: "running", startedAt: new Date(), renderedCount: 0, error: null },
-  });
-  return count === 1 ? { offerId, collectionId } : null;
+  return rows.flatMap(({ collectionId, _min }) =>
+    collectionId ? [{ collectionId, since: _min.queuedAt!, asked: false }] : []
+  );
 }
 
 /**
- * Requeue runs left `running` by a process that went away (a container restart mid-render). Called each
- * time this process gains the background work (#3450): a render is a full replacement, so re-running it
- * is always safe. Returns how many.
+ * Take the collection's run that has waited longest and mark it running, or null when none can start.
+ * **What is drawn for one offer is drawn one after another** (ADR-0097 decision 3): its lot photo is made
+ * of these images, so while that one is being drawn they wait.
  *
- * `only` narrows it to one offer, for the same test-isolation reason as
- * {@link claimNextOfferPhotoGeneration}; the worker passes nothing.
+ * `offerId` takes that offer's and no other, for a test that draws one offer's photos itself.
  */
-export async function requeueStalledOfferPhotoGenerations(only?: { offerId: string }): Promise<number> {
-  const where = { status: "running", ...(only ? { offerId: only.offerId } : {}) };
-  const stalled = await instanceTaskDb("background_work").offerPhotoGeneration.findMany({
-    where,
-    distinct: ["collectionId"],
-    select: { collectionId: true },
+export async function takeNextOfferPhotoRun(
+  tx: DbTransaction,
+  collectionId: string,
+  { offerId }: { offerId?: string } = {}
+): Promise<OfferPhotoRun | null> {
+  const next = await tx.offerPhotoGeneration.findFirst({
+    where: {
+      status: "queued",
+      offerId,
+      offer: { collectionId, NOT: { facebookLotPhoto: { is: { status: "running" } } } },
+    },
+    orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
+    select: { id: true, offerId: true },
   });
-  let requeued = 0;
-  for (const { collectionId } of stalled) {
-    if (!collectionId) continue;
-    const { count } = await collectionDb(collectionId).offerPhotoGeneration.updateMany({
-      where: { ...where, collectionId },
-      data: { status: "queued", startedAt: null, renderedCount: 0 },
-    });
-    requeued += count;
-  }
-  return requeued;
+  if (!next) return null;
+  const startedAt = new Date();
+  const { count } = await tx.offerPhotoGeneration.updateMany({
+    where: { id: next.id, status: "queued" },
+    data: { status: "running", startedAt, renderedCount: 0, error: null },
+  });
+  return count === 1 ? { offerId: next.offerId, collectionId, startedAt } : null;
 }
+
+/** Does the row still say that this run goes on? */
+export async function isOfferPhotoRunGoingOn(run: OfferPhotoRun): Promise<boolean> {
+  return (await collectionDb(run.collectionId).offerPhotoGeneration.count({ where: rowOfRun(run) })) > 0;
+}
+
+/** The offers whose photos say they are being made. */
+export async function offerPhotosBeingMade(only: Narrowing): Promise<{ offerId: string; collectionId: string }[]> {
+  const rows = await instanceTaskDb("background_work").offerPhotoGeneration.findMany({
+    where: { status: "running", ...only },
+    select: { offerId: true, collectionId: true },
+  });
+  return rows.flatMap(({ offerId, collectionId }) => (collectionId ? [{ offerId, collectionId }] : []));
+}
+
+/** Put a run that nobody is at any more back in the queue, in its old place. A render is a full
+ * replacement, so doing it again is always safe. */
+export async function putOfferPhotoRunBack(tx: DbTransaction, offerId: string): Promise<boolean> {
+  const { count } = await tx.offerPhotoGeneration.updateMany({
+    where: { offerId, status: "running" },
+    data: { status: "queued", startedAt: null, renderedCount: 0 },
+  });
+  return count > 0;
+}
+
+/** Fail a run that stopped every process that took it. The card offers to generate again. */
+export async function giveUpOfferPhotoRun(tx: DbTransaction, offerId: string): Promise<boolean> {
+  const { count } = await tx.offerPhotoGeneration.updateMany({
+    where: { offerId, status: "running" },
+    data: { status: "failed", error: OFFER_PHOTOS_STOPPED_THE_APP_TEXT, finishedAt: new Date() },
+  });
+  return count > 0;
+}
+
+/** How many runs wait, whether or not they could start now. */
+export const countQueuedOfferPhotoRuns = (): Promise<number> =>
+  instanceTaskDb("background_work").offerPhotoGeneration.count({ where: { status: "queued" } });
 
 // ── Bytes ────────────────────────────────────────────────────────────────────
 
@@ -2606,31 +2645,23 @@ async function renderPlannedAttachment(
 
 /**
  * Render an offer's whole photo plan and replace whatever it had. Runs in the worker, so it takes no
- * `ownerId`: the caller is the queue, and the row it claimed is authorization enough.
+ * `ownerId`: the caller is the queue, and the row it took is authorization enough.
  *
  * Everything is rendered before anything is replaced, so a failure leaves the previous images intact.
  * Progress is written per image (`renderedCount`) purely so the panel can show it.
  *
- * **Safe when two processes render one offer** (#3450): one that stalled long enough to lose the
- * background work may come back to a run another has since taken over. The run answers for the row as
- * it found it, status and start; once the row says otherwise it stops at the next image, drops what it
- * rendered and records nothing, a failure included: `superseded`.
+ * **Safe when two processes render one offer** (#3450): one that stalled long enough to lose its claim
+ * may come back to a run another has since taken over. The run answers for the row as it was taken,
+ * status and start; once the row says otherwise it stops at the next image, drops what it rendered and
+ * records nothing, a failure included: `superseded`.
  *
  * @throws whatever the renderer or storage throws; the worker records it on the row.
  */
-export async function runOfferPhotoGeneration(
-  collectionId: string,
-  offerId: string
-): Promise<"done" | "superseded"> {
+export async function runOfferPhotoGeneration(run: OfferPhotoRun): Promise<"done" | "superseded"> {
+  const { offerId, collectionId } = run;
+  const ours = rowOfRun(run);
   const inputs = await readInputs(collectionId, offerId);
   if (!inputs) throw new OfferPhotoGenerationError("Offer not found.");
-  const ours = {
-    offerId,
-    ...(await collectionDb(collectionId).offerPhotoGeneration.findUniqueOrThrow({
-      where: { offerId },
-      select: { status: true, startedAt: true },
-    })),
-  };
   const rendered: RenderedImage[] = [];
   const dropRendered = () =>
     Promise.all(rendered.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime)));
@@ -2736,17 +2767,13 @@ export async function runOfferPhotoGeneration(
   return "done";
 }
 
-/** Record a failed run on its row, so the panel can show why. Never throws. */
-export async function failOfferPhotoGeneration(
-  collectionId: string,
-  offerId: string,
-  err: unknown
-): Promise<void> {
+/** Record a failed run on its row, so the panel can show why. False when the row is at another run by
+ * now, or gone: the failure is not that one's. */
+export async function failOfferPhotoGeneration(run: OfferPhotoRun, err: unknown): Promise<boolean> {
   const message = err instanceof Error ? err.message : String(err);
-  await collectionDb(collectionId).offerPhotoGeneration
-    .update({
-      where: { offerId },
-      data: { status: "failed", error: message.slice(0, 500), finishedAt: new Date() },
-    })
-    .catch(() => {});
+  const { count } = await collectionDb(run.collectionId).offerPhotoGeneration.updateMany({
+    where: rowOfRun(run),
+    data: { status: "failed", error: message.slice(0, 500), finishedAt: new Date() },
+  });
+  return count > 0;
 }

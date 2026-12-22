@@ -13,9 +13,7 @@ import { createOffer } from "../../src/lib/offers/create";
 import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import {
-  claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,
-  runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { createDelcampeListingProfile } from "../../src/lib/delcampe-listing-profile";
 import { DELCAMPE_PROFILE_DEFAULTS } from "../../src/lib/delcampe-listing-profile-rules";
@@ -26,6 +24,7 @@ import {
 } from "../../src/lib/delcampe-export";
 import { DELCAMPE_UPLOAD_CSV_NAME } from "../../src/lib/delcampe-export-rules";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
+import { makeOfferPhotos } from "./fixtures/offer-photos";
 
 // Bytes go through the filesystem backend, so point it at a throwaway directory rather than the
 // repo's `.data`, exactly as the photo-generation test does.
@@ -133,8 +132,7 @@ describe("Delcampe Easy Uploader export (#610)", () => {
   /** Stand in for the worker: queue the run, claim it, render it. */
   async function generatePhotos(id: string): Promise<void> {
     await enqueueOfferPhotoGeneration(userId, collectionId, id);
-    await claimNextOfferPhotoGeneration({ offerId: id });
-    await runOfferPhotoGeneration(collectionId, id);
+    await makeOfferPhotos(collectionId, id);
   }
 
   before(async () => {

@@ -8,6 +8,7 @@ import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { giveCataloguePrice } from "./fixtures/catalogue-price";
+import { makeOfferPhotos, takeOfferPhotos } from "./fixtures/offer-photos";
 import { addOfferSet } from "../../src/lib/offers/sets";
 import { createOffer } from "../../src/lib/offers/create";
 import {
@@ -20,7 +21,6 @@ import { getOfferDetail } from "../../src/lib/offers/detail";
 import { listPreparingOffers } from "../../src/lib/offers/prepare";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import {
-  claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,
   failOfferPhotoGeneration,
   runOfferPhotoGeneration,
@@ -509,8 +509,7 @@ describe("marking an offer ready with listing photos (#311)", () => {
   /** Stand in for the worker: enqueue, claim, render. */
   async function generate(offerId: string): Promise<void> {
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    await claimNextOfferPhotoGeneration({ offerId });
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
   }
 
   const stateOf = async (offerId: string) =>
@@ -566,11 +565,11 @@ describe("marking an offer ready with listing photos (#311)", () => {
 
   /** Stand in for the worker on a run already queued: claim, render, end the wait. */
   async function workerRun(offerId: string): Promise<void> {
-    await claimNextOfferPhotoGeneration({ offerId });
+    const run = (await takeOfferPhotos(collectionId, offerId))!;
     try {
-      await runOfferPhotoGeneration(collectionId, offerId);
+      await runOfferPhotoGeneration(run);
     } catch (err) {
-      await failOfferPhotoGeneration(collectionId, offerId, err);
+      await failOfferPhotoGeneration(run, err);
       await settleReadyAfterPhotos(collectionId, offerId, err instanceof Error ? err.message : String(err));
       return;
     }
@@ -618,10 +617,10 @@ describe("marking an offer ready with listing photos (#311)", () => {
   it("Mark ready joins a run already in flight rather than stacking one (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    await claimNextOfferPhotoGeneration({ offerId });
+    const run = (await takeOfferPhotos(collectionId, offerId))!;
     assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
     assert.equal(await runStatusOf(offerId), "running");
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await runOfferPhotoGeneration(run);
     await settleReadyAfterPhotos(collectionId, offerId, null);
     assert.equal((await waitOf(offerId)).state, "ready");
   });
@@ -647,8 +646,8 @@ describe("marking an offer ready with listing photos (#311)", () => {
   it("leaves the offer unready with the reason when the run fails (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
     assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
-    await claimNextOfferPhotoGeneration({ offerId });
-    await failOfferPhotoGeneration(collectionId, offerId, new Error("the scan could not be read"));
+    const run = (await takeOfferPhotos(collectionId, offerId))!;
+    assert.equal(await failOfferPhotoGeneration(run, new Error("the scan could not be read")), true);
     await settleReadyAfterPhotos(collectionId, offerId, "the scan could not be read");
 
     const after = await waitOf(offerId);

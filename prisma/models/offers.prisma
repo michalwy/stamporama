@@ -761,9 +761,9 @@ model OfferPosting {
 // job queue entry and the state the panel reads.
 //
 // Generation is **explicit**: nothing renders until the collector presses Generate, which only
-// enqueues (`status = 'queued'`). An in-process worker started from `instrumentation.ts` `register()`
-// drains the queue, so a large offer never blocks a request. A row left `running` by a container
-// restart is requeued at boot — the render is idempotent (it replaces everything it finds).
+// enqueues (`status = 'queued'`). The processes that do background work drain the queue
+// (`offer-photo-worker.ts`), so a large offer never blocks a request. A row left `running` by one that
+// is gone goes back in the queue — the render is idempotent (it replaces everything it finds).
 //
 // `fingerprint` is the hash of the inputs the *stored* images were produced from (composition and
 // order, source photo ids, the offer's photo configuration, the platform's limits). Comparing it with

@@ -136,18 +136,21 @@ export async function markOfferReady(
  * the images were rendering — a price cleared, a set sold elsewhere, a set added that put the new
  * images out of date at once — refuses the move, and the refusal is kept on the offer in its own
  * words. An offer that left Preparing meanwhile is left alone; leaving it cleared the wait already.
+ *
+ * A failure can be settled in the transaction that records it, `db`.
  */
 export async function settleReadyAfterPhotos(
   collectionId: string,
   offerId: string,
-  failure: string | null
+  failure: string | null,
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<void> {
-  const { count } = await collectionDb(collectionId).offer.updateMany({
+  const { count } = await db.offer.updateMany({
     where: { id: offerId, collectionId, readyAfterPhotosAt: { not: null } },
     data: { readyAfterPhotosAt: null },
   });
   if (count === 0) return;
-  const offer = await collectionDb(collectionId).offer.findUnique({
+  const offer = await db.offer.findUnique({
     where: { id: offerId, collectionId },
     select: { state: true, collection: { select: { ownerId: true } } },
   });
@@ -163,7 +166,7 @@ export async function settleReadyAfterPhotos(
     }
   }
   if (refusal !== null) {
-    await collectionDb(collectionId).offer.updateMany({
+    await db.offer.updateMany({
       where: { id: offerId, collectionId, state: "preparing" },
       data: { readyAfterPhotosRefusal: refusal.slice(0, 1000) },
     });

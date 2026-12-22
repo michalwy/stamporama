@@ -11,14 +11,13 @@ import { createOffer } from "../../src/lib/offers/create";
 import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import {
-  claimNextOfferPhotoGeneration,
   getOfferPhotoPlanState,
-  runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { makeLotGroupPhotos } from "../../src/lib/offer-lot-groups";
 import type { LotGroup } from "../../src/lib/offer-lot-group-rules";
 import type { OfferState } from "../../src/lib/offer-rules";
 import { addProposalLots, createProposal, getDirectPlatform, moveProposal } from "../../src/lib/proposals";
+import { makeOfferPhotos } from "./fixtures/offer-photos";
 
 // A throwaway directory for the filesystem backend, as the other photo-generation tests use.
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-lot-group-photos-"));
@@ -125,8 +124,7 @@ describe("Make photos over a group's lots (#2323)", () => {
 
   /** Drain this offer's queued run, as the worker would. */
   async function render(offerId: string): Promise<void> {
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
   }
 
   const status = async (offerId: string) => (await getOfferPhotoPlanState(userId, collectionId, offerId)).status;

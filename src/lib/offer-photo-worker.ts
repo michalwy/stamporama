@@ -1,75 +1,62 @@
 import "server-only";
+import { collectionDb } from "./db-handles";
 import {
-  claimNextOfferPhotoGeneration,
+  collectionsWithOfferPhotosToMake,
+  countQueuedOfferPhotoRuns,
   failOfferPhotoGeneration,
-  requeueStalledOfferPhotoGenerations,
+  giveUpOfferPhotoRun,
+  isOfferPhotoRunGoingOn,
+  OFFER_PHOTOS_STOPPED_THE_APP_TEXT,
+  offerPhotosBeingMade,
+  putOfferPhotoRunBack,
   runOfferPhotoGeneration,
-  type ClaimedOfferPhotoGeneration,
+  takeNextOfferPhotoRun,
+  type OfferPhotoRun,
 } from "./offer-photo-generation";
 import { settleReadyAfterPhotos } from "./offers/lifecycle";
 import { groupPosts } from "./platform-module-registry";
-import { queueWorker, type JobOutcome } from "./platform/jobs";
-import { instanceTaskDb } from "./db-handles";
+import type { JobOutcome } from "./platform/jobs";
+import { sharedQueue, type SharedQueueSpec } from "./platform/shared-queue";
 
 /**
- * In-process worker draining the offer photo generation queue (#311).
+ * Making the listing photos of offers (#311; ADR-0018): the queue is `offer_photo_generation`, and every
+ * process that does background work takes offers from it (#3534, `platform/shared-queue.ts`).
  *
- * Why in-process
- * --------------
- * Same reasoning as the photo orphan-GC sweep: a self-hosted single-container deployment should not
- * grow a second compose service (or a broker) to render a few collages. The queue is a table, the
- * worker is a timer inside the app process, a queue worker of the job registry (`platform/jobs.ts`)
- * listed in `instrumentation-node.ts`. Concurrency is deliberately **one job at a time** — rendering is CPU-bound through
- * `sharp`, so running several in parallel would only make the web requests sharing this process slower.
+ * **One offer at a time in a process**: rendering is CPU-bound through `sharp`, so several at once would
+ * only make the web requests sharing the process slower. Different offers, of one collection too, are
+ * drawn side by side by different processes.
  *
- * Crash safety comes from the queue, not from the worker: a run left `running` by a restart is
- * requeued when the background work is next gained (#3450), and a render is a full replacement, so repeating one is always safe.
+ * Behind the offers come the captioned Facebook lot photos (#1861), jobs of a table of their own in the
+ * same queue. Each is drawn from its offer's images, so the two of one offer never run beside each other
+ * (ADR-0097 decision 3): each looks at the other's row as it is taken. In a collection the offers go
+ * first, since a lot photo drawn from images about to be replaced would only be drawn again — and an
+ * offer run that succeeds brings its post's lot photos in line, which queues them.
+ *
+ * Crash safety comes from the queue, not from the worker: a run left `running` by a process that went
+ * away goes back in its place, and a render is a full replacement, so repeating one is always safe.
  *
  * `kick` exists so pressing Generate feels immediate rather than waiting out the poll interval. It is
  * best-effort and unawaited — the poll is what guarantees the job runs.
- *
- * It drains a second queue behind the first (#1861): the captioned Facebook lot photos, each drawn
- * from its offer's images. The offer queue always goes first, since a lot photo drawn from images
- * about to be replaced would only be drawn again — and an offer run that succeeds brings its post's
- * lot photos in line, which queues them.
  */
 
-export type OfferPhotoJob =
-  | ({ kind: "offer" } & ClaimedOfferPhotoGeneration)
-  | { kind: "lot"; offerId: string };
+export type OfferPhotoJob = { kind: "offer" | "lot" } & OfferPhotoRun;
 
-/** The offer queue first, then the lot photos behind it. `only` narrows both to one offer, for tests
- * sharing one database. */
-export async function claimNextOfferPhotoJob(only?: { offerId: string }): Promise<OfferPhotoJob | null> {
-  const claimed = await claimNextOfferPhotoGeneration(only);
-  if (claimed) return { kind: "offer", ...claimed };
-  const lotOfferId = await (await groupPosts()).claimNextLotPhoto(only);
-  return lotOfferId ? { kind: "lot", offerId: lotOfferId } : null;
-}
+const lotPhotos = async () => (await groupPosts()).lotPhotoJobs;
 
-/** Run one claimed job. Never throws: a failing job is recorded on its row, and said to the job's
- * timing (#3315). */
-export async function runOfferPhotoJob(job: OfferPhotoJob): Promise<JobOutcome> {
-  const { offerId } = job;
-  if (job.kind === "lot") {
-    try {
-      await (await groupPosts()).runLotPhoto(offerId);
-    } catch (err) {
-      console.error(`[offer-photos] the Facebook lot photo of offer ${offerId} failed`, err);
-      await (await groupPosts()).failLotPhoto(offerId, err);
-      return { failed: `Facebook lot photo: ${err instanceof Error ? err.message : String(err)}` };
-    }
-    return;
-  }
-  const { collectionId } = job;
+/** An offer and its lot photo have one id between them, so a job's says which of the two it is. */
+const LOT = "lot:";
+const lotOf = (job: string) => (job.startsWith(LOT) ? job.slice(LOT.length) : null);
+
+/** Never throws: a failing run is recorded on its row, and said to the job's timing (#3315). */
+async function makeOfferPhotos(run: OfferPhotoRun): Promise<JobOutcome> {
+  const { offerId, collectionId } = run;
+  const superseded = () =>
+    console.warn(`[offer-photos] another process took over the generation for offer ${offerId}; this one is dropped`);
   try {
-    if ((await runOfferPhotoGeneration(collectionId, offerId)) === "superseded") {
-      console.warn(`[offer-photos] another process took over the generation for offer ${offerId}; this one is dropped`);
-      return;
-    }
+    if ((await runOfferPhotoGeneration(run)) === "superseded") return superseded();
   } catch (err) {
     console.error(`[offer-photos] generation failed for offer ${offerId}`, err);
-    await failOfferPhotoGeneration(collectionId, offerId, err);
+    if (!(await failOfferPhotoGeneration(run, err))) return superseded();
     const message = err instanceof Error ? err.message : String(err);
     await settleReady(collectionId, offerId, message);
     return { failed: message };
@@ -92,45 +79,59 @@ async function settleReady(collectionId: string, offerId: string, failure: strin
   }
 }
 
-/** Put back in both queues what a restart left running, and say how many of each. `only` narrows
- * both to one offer, for tests sharing one database. */
-export async function requeueStalledOfferPhotoJobs(only?: {
-  offerId: string;
-}): Promise<{ offers: number; lots: number }> {
-  const offers = await requeueStalledOfferPhotoGenerations(only);
-  if (offers > 0) {
-    console.log(`[offer-photos] requeued ${offers} generation(s) left running by a restart`);
-  }
-  const lots = await (await groupPosts()).requeueStalledLotPhotos(only);
-  if (lots > 0) {
-    console.log(`[offer-photos] requeued ${lots} Facebook lot photo(s) left running by a restart`);
-  }
-  return { offers, lots };
-}
-
-export const offerPhotoWorker = queueWorker<OfferPhotoJob>({
+export const offerPhotoQueue: SharedQueueSpec<OfferPhotoJob> = {
   id: "offer-photo-worker",
   tag: "offer-photos",
   pollEveryMs: 5_000,
-  async requeueStalled() {
-    await requeueStalledOfferPhotoJobs();
+  slots: { any: 1 },
+  acting: collectionDb,
+  async waiting(only) {
+    const lots = await lotPhotos();
+    const drawn = (await lots.running(only)).map(({ job }) => job);
+    const [offers, behind] = await Promise.all([collectionsWithOfferPhotosToMake(only, drawn), lots.waiting(only)]);
+    const first = new Map(offers.map((row) => [row.collectionId, row]));
+    for (const row of behind) {
+      const other = first.get(row.collectionId);
+      if (!other || row.since < other.since) first.set(row.collectionId, row);
+    }
+    return [...first.values()];
   },
-  async giveBack({ kind, offerId }) {
-    if (kind === "lot") await (await groupPosts()).requeueStalledLotPhotos({ offerId });
-    else await requeueStalledOfferPhotoGenerations({ offerId });
+  async take(tx, collectionId, taking) {
+    const offer = await takeNextOfferPhotoRun(tx, collectionId);
+    if (offer) return { kind: "offer", ...offer };
+    const lot = await (await lotPhotos()).take(tx, collectionId, taking);
+    return lot && { kind: "lot", ...lot };
   },
-  // Not the function itself: the registry hands a claim how many jobs are in flight, which is not
-  // the offer this one narrows to.
-  claim: () => claimNextOfferPhotoJob(),
-  run: runOfferPhotoJob,
+  idOf: ({ kind, offerId }) => (kind === "lot" ? LOT + offerId : offerId),
+  goesOn: async (job) => (job.kind === "lot" ? (await lotPhotos()).goesOn(job) : isOfferPhotoRunGoingOn(job)),
+  async running(only) {
+    const [offers, lots] = await Promise.all([offerPhotosBeingMade(only), (await lotPhotos()).running(only)]);
+    return [
+      ...offers.map(({ offerId, collectionId }) => ({ job: offerId, collectionId })),
+      ...lots.map(({ job, collectionId }) => ({ job: LOT + job, collectionId })),
+    ];
+  },
+  async putBack(tx, job) {
+    const lot = lotOf(job);
+    return lot ? (await lotPhotos()).putBack(tx, lot) : putOfferPhotoRunBack(tx, job);
+  },
+  async giveUp(tx, job) {
+    const lot = lotOf(job);
+    if (lot) return (await lotPhotos()).giveUp(tx, lot);
+    if (!(await giveUpOfferPhotoRun(tx, job))) return false;
+    // An offer that waits for its photos to become Ready would wait for ever.
+    const { collectionId } = await tx.offer.findUniqueOrThrow({ where: { id: job }, select: { collectionId: true } });
+    await settleReadyAfterPhotos(collectionId, job, OFFER_PHOTOS_STOPPED_THE_APP_TEXT, tx);
+    return true;
+  },
+  run: async (job, held) => (job.kind === "lot" ? (await lotPhotos()).run(job, held) : makeOfferPhotos(job)),
   async queueDepth() {
-    const [offers, lots] = await Promise.all([
-      instanceTaskDb("background_work").offerPhotoGeneration.count({ where: { status: "queued" } }),
-      (await groupPosts()).countQueuedLotPhotos(),
-    ]);
+    const [offers, lots] = await Promise.all([countQueuedOfferPhotoRuns(), (await lotPhotos()).queueDepth()]);
     return offers + lots;
   },
-});
+};
+
+export const offerPhotoWorker = sharedQueue(offerPhotoQueue);
 
 /** Nudge the worker after enqueuing, so Generate starts rendering now instead of on the next poll.
  * Fire-and-forget by design. */

@@ -7,6 +7,7 @@ import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import sharp from "sharp";
 import { prisma } from "../../src/lib/db";
+import { collectionDb } from "../../src/lib/db-handles";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer } from "../../src/lib/offers/create";
 import { deleteOffer, setOfferState } from "../../src/lib/offers/lifecycle";
@@ -28,31 +29,26 @@ import {
   renderFacebookCaptionedPost,
 } from "../../src/lib/facebook-post-rules";
 import {
-  claimNextOfferPhotoGeneration,
   deleteVariants,
   enqueueOfferPhotoGeneration,
+  OFFER_PHOTOS_STOPPED_THE_APP_TEXT,
   purgeClosedOfferPhotos,
   readOfferUploadPlan,
   runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import {
   buildFacebookPostPhotos,
-  claimNextFacebookLotPhoto,
+  facebookLotPhotoJobs,
   FacebookLotPhotosNotReadyError,
   readFacebookPostLotPhotos,
   readFacebookPostPhotos,
-  runFacebookLotPhoto,
   type FacebookPostLotPhoto,
 } from "../../src/lib/facebook-lot-photos";
 import { removeFacebookLot } from "../../src/lib/facebook-posts";
-import {
-  claimNextOfferPhotoJob,
-  offerPhotoWorker,
-  requeueStalledOfferPhotoJobs,
-  runOfferPhotoJob,
-} from "../../src/lib/offer-photo-worker";
+import { offerPhotoQueue, type OfferPhotoJob } from "../../src/lib/offer-photo-worker";
 import { getStorage, variantKey } from "../../src/lib/storage";
 import { duringNextPut } from "./fixtures/during-next-put";
+import { makeOfferPhotos, putLotPhotoBack, takeLotPhoto, takeNextFor, takeOfferPhotos } from "./fixtures/offer-photos";
 
 // Bytes go through the filesystem backend, pointed at a throwaway directory (the photo tests' rule).
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-fb-captions-"));
@@ -217,8 +213,7 @@ describe("a captioned Facebook post (#1841)", () => {
 
   async function generate(offerId: string, photoSides: "front" | "both") {
     await queueGeneration(offerId, photoSides);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
   }
 
   it("lays a post out as its group says, and as the post says once it overrides it", async () => {
@@ -276,8 +271,9 @@ describe("a captioned Facebook post (#1841)", () => {
   /** Draw every queued lot photo of these offers, as the worker would. */
   async function drawLotPhotos(...offerIds: string[]) {
     for (const offerId of offerIds) {
-      assert.equal(await claimNextFacebookLotPhoto({ offerId }), offerId, `lot photo of ${offerId} queued`);
-      await runFacebookLotPhoto(offerId);
+      const run = await takeLotPhoto(collectionId, offerId);
+      assert.ok(run, `lot photo of ${offerId} queued`);
+      assert.equal(await facebookLotPhotoJobs.run(run, () => true), undefined);
     }
   }
 
@@ -344,7 +340,7 @@ describe("a captioned Facebook post (#1841)", () => {
     // Reading again draws nothing: the same photo, and no run queued.
     const again = await readFacebookPostLotPhotos(userId, postId);
     assert.deepEqual(byOffer(again, a).state, lotA.state);
-    assert.equal(await claimNextFacebookLotPhoto({ offerId: a }), null);
+    assert.equal(await takeLotPhoto(collectionId, a), null);
 
     const archive = readZipEntries((await buildFacebookPostPhotos(userId, postId)).bytes);
     assert.deepEqual(
@@ -492,7 +488,7 @@ describe("a captioned Facebook post (#1841)", () => {
     await generate(a, "front");
     const kept = await readFacebookPostLotPhotos(userId, postId);
     assert.deepEqual(byOffer(kept, a).state, posted, "published, it keeps the photo it went up with");
-    assert.equal(await claimNextFacebookLotPhoto({ offerId: a }), null, "and nothing is queued");
+    assert.equal(await takeLotPhoto(collectionId, a), null, "and nothing is queued");
 
     // Closed long enough, the offer's generated images go — the lot photo with them.
     if (posted.status !== "ready") return;
@@ -563,65 +559,129 @@ describe("a captioned Facebook post (#1841)", () => {
     assert.deepEqual(await readFacebookPostLotPhotos(userId, second), []);
   });
 
+  it("draws a lot's photo and its offer's images one after the other, whatever process asks (#3534)", async () => {
+    await updateFacebookGroup(userId, groupId, groupValues());
+    const a = await offer();
+    await generate(a, "both");
+    const { postId } = await createFacebookPost(userId, collectionId, [a, await offer()], "Test post");
+    await readFacebookPostLotPhotos(userId, postId, [a]);
+    const statuses = async () => {
+      const row = await prisma.offer.findUniqueOrThrow({ where: { id: a }, select: { photoGeneration: true, facebookLotPhoto: true } });
+      return [row.photoGeneration?.status, row.facebookLotPhoto?.status];
+    };
+    const now = async () => {
+      const waiting = await offerPhotoQueue.waiting({ collectionId: { in: [collectionId] } });
+      return waiting.map((row) => row.since);
+    };
+    // Whatever else of this collection an earlier test left waiting would hide what is asked here.
+    const others = { where: { offerId: { not: a }, offer: { collectionId }, status: "queued" }, data: { status: "failed" } };
+    await prisma.facebookLotPhoto.updateMany(others);
+    await prisma.offerPhotoGeneration.updateMany(others);
+
+    // Both wait: the images are first, and the lot photo waits for as long as they are on their way.
+    await queueGeneration(a, "front");
+    assert.deepEqual(await statuses(), ["queued", "queued"]);
+    assert.equal(await takeLotPhoto(collectionId, a), null);
+    const images = await takeOfferPhotos(collectionId, a);
+    assert.ok(images);
+    assert.equal(await takeLotPhoto(collectionId, a), null);
+    assert.deepEqual(await now(), [], "nothing another process could start");
+    assert.equal(await runOfferPhotoGeneration(images), "done");
+
+    // The other way round, the images wait for the lot photo.
+    const lot = await takeLotPhoto(collectionId, a);
+    assert.ok(lot);
+    await queueGeneration(a, "both");
+    assert.deepEqual(await statuses(), ["queued", "running"]);
+    assert.equal(await takeOfferPhotos(collectionId, a), null);
+    assert.deepEqual(await now(), []);
+    assert.equal(await facebookLotPhotoJobs.run(lot, () => true), undefined);
+    assert.equal((await now()).length, 1);
+    assert.ok(await takeOfferPhotos(collectionId, a));
+    await prisma.offerPhotoGeneration.update({ where: { offerId: a }, data: { status: "ready" } });
+  });
+
+  it("gives up a lot photo that stops the app every time, until what it is drawn from changes (#3534)", async () => {
+    await updateFacebookGroup(userId, groupId, groupValues());
+    const a = await offer();
+    await generate(a, "both");
+    const { postId } = await createFacebookPost(userId, collectionId, [a, await offer()], "Test post");
+    const state = async () => byOffer(await readFacebookPostLotPhotos(userId, postId, [a]), a).state;
+    assert.equal((await state()).status, "generating");
+
+    const run = (await takeLotPhoto(collectionId, a))!;
+    const met = duringNextPut(async () => {
+      assert.equal(await collectionDb(collectionId).$transaction((tx) => offerPhotoQueue.giveUp(tx, `lot:${a}`)), true);
+    });
+    assert.equal(await facebookLotPhotoJobs.run(run, () => true), undefined);
+    assert.ok(met());
+    // Looking at the post does not queue it again: it would only stop the app again.
+    assert.deepEqual(await state(), { status: "failed", error: OFFER_PHOTOS_STOPPED_THE_APP_TEXT });
+    assert.equal(await takeLotPhoto(collectionId, a), null);
+
+    await generate(a, "front");
+    assert.equal((await state()).status, "generating", "new images are another matter");
+  });
+
   it("drains the lot photos behind the offers' own runs, as the worker does (#3311)", async () => {
     await updateFacebookGroup(userId, groupId, groupValues());
     const a = await offer();
     const b = await offer();
     const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");
-    const only = { offerId: a };
+    const next = () => takeNextFor(collectionId, a);
+    const draw = (job: OfferPhotoJob | null) => offerPhotoQueue.run(job!, () => true);
+    const isLot = (job: OfferPhotoJob | null) => assert.deepEqual([job?.kind, job?.offerId], ["lot", a]);
 
     // The offer's own run goes first; done, it brings its post in line, which queues its lot photo.
     await queueGeneration(a, "both");
-    const run = await claimNextOfferPhotoJob(only);
-    assert.deepEqual(run, { kind: "offer", offerId: a, collectionId });
-    assert.equal(await runOfferPhotoJob(run!), undefined);
+    const run = await next();
+    assert.deepEqual([run?.kind, run?.offerId], ["offer", a]);
+    assert.equal(await draw(run), undefined);
     assert.equal((await prisma.facebookLotPhoto.findUniqueOrThrow({ where: { offerId: a } })).status, "queued");
 
-    // Claimed and then left running by a restart, it is put back in the queue and claimed again.
-    const lot = await claimNextOfferPhotoJob(only);
-    assert.deepEqual(lot, { kind: "lot", offerId: a });
-    assert.equal(await claimNextOfferPhotoJob(only), null, "nothing else waits for this offer");
-    assert.deepEqual(await requeueStalledOfferPhotoJobs(only), { offers: 0, lots: 1 });
-    assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
-    // A stopping process puts it back the same way (#3447).
-    await offerPhotoWorker.giveBack(lot!);
-    assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
-    assert.equal(await runOfferPhotoJob(lot!), undefined);
+    // Taken by a process that then went away, it is put back in the queue and taken again.
+    isLot(await next());
+    assert.equal(await next(), null, "nothing else waits for this offer");
+    assert.equal(await putLotPhotoBack(collectionId, a), true);
+    const lot = await next();
+    isLot(lot);
+    assert.equal(await draw(lot), undefined);
     const drawn = await readyPhoto(postId, a);
 
     // A process that stalled and comes back to a lot photo another has taken over drops its own (#3450),
     // whether it was drawn or failed.
     await prisma.facebookLotPhoto.update({ where: { offerId: a }, data: { status: "queued" } });
     for (const failure of [null, new Error("the disk went away")]) {
-      assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
+      const stalled = await next();
+      isLot(stalled);
       const met = duringNextPut(async () => {
-        assert.deepEqual(await requeueStalledOfferPhotoJobs(only), { offers: 0, lots: 1 });
+        assert.equal(await putLotPhotoBack(collectionId, a), true);
         await new Promise((resolve) => setTimeout(resolve, 2));
-        assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
+        isLot(await next());
         if (failure) throw failure;
       });
-      assert.equal(await runOfferPhotoJob(lot!), undefined);
+      assert.equal(await draw(stalled), undefined);
       assert.ok(met());
       const row = await prisma.facebookLotPhoto.findUniqueOrThrow({ where: { offerId: a } });
       assert.equal(row.status, "running", "the other process's drawing is untouched");
       assert.equal(row.photoId, drawn.id);
-      await requeueStalledOfferPhotoJobs(only);
+      await putLotPhotoBack(collectionId, a);
     }
     await prisma.facebookLotPhoto.update({ where: { offerId: a }, data: { status: "ready" } });
 
     // New images make the photo stale, so it is queued again behind them — and a run that cannot read
     // them is recorded as failed, said to the job's timing, and leaves the photo it had.
     await queueGeneration(a, "front");
-    await runOfferPhotoJob((await claimNextOfferPhotoJob(only))!);
+    await draw(await next());
     const images = await prisma.photo.findMany({
       where: { offerId: a, kind: "generated", facebookLotPhoto: null },
       select: { storageBackend: true, storageKey: true, mime: true },
     });
     assert.ok(images.length > 0);
     for (const image of images) await deleteVariants(image.storageBackend, image.storageKey, image.mime);
-    const again = await claimNextOfferPhotoJob(only);
-    assert.deepEqual(again, lot);
-    const outcome = await runOfferPhotoJob(again!);
+    const again = await next();
+    isLot(again);
+    const outcome = await draw(again);
     assert.match((outcome as { failed: string }).failed, /^Facebook lot photo: /);
     const failed = await prisma.facebookLotPhoto.findUniqueOrThrow({ where: { offerId: a } });
     assert.equal(failed.status, "failed");
