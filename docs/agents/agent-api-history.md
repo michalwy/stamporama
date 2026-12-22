@@ -4787,3 +4787,14 @@ and after). **The order was kept, not regrouped**: it is the order an agent meet
 and five modules (`attention`, `offers`, `proposals`, `checklists`, `purchases`) have operations in
 more than one place in it, so each of those exports one list per place rather than the registry
 being reordered by module. No file moved into a module folder: the split produced no new file.
+
+## Photo and attachment links carry the instance's address (#3498)
+
+From #706 these links were bare paths, on the reasoning that the agent had reached the instance at some
+address and could resolve against it, and that the app had no public address of its own to state. Both
+stopped holding: `BETTER_AUTH_URL` is that address, and the one-time file links state it since #3107;
+and a client that connected through another address resolved the path against that one and got a 404.
+So `photo-url.ts` puts `appBaseUrl()` in front, and an instance with none configured still answers the
+path. **Not taken from the request**: a header is the caller's to write, and the address a client
+connected through is exactly the one that may not serve the file. **A record's `path` stays
+relative**: it names a screen and nothing fetches it.

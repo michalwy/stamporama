@@ -94,7 +94,7 @@ export function agentFileLinkPath(key: string): string {
 /**
  * The address an answer states: absolute where the instance knows its own address (`appBaseUrl`),
  * because the program that follows it is usually not the one that asked and has no origin to
- * resolve a path against; the bare path otherwise, which is `agentPhotoUrl`'s spelling.
+ * resolve a path against; the bare path otherwise, as `agentPhotoUrl` spells a photo.
  */
 export function agentFileLinkUrl(base: string | null, key: string): string {
   return `${base ?? ""}${agentFileLinkPath(key)}`;

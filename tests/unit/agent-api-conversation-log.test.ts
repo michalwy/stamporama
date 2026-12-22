@@ -22,6 +22,9 @@ import { checkConversationText, MAX_SUMMARY_LENGTH } from "../../src/lib/convers
 // as it is named, and what an entry reads back as — and its files (#2150): what a file is, the name it
 // is kept under, and a file as the agent sends it.
 
+// CI sets an address of its own; a file's link carries whichever the instance has (#3498).
+process.env.BETTER_AUTH_URL = "https://stamps.example";
+
 describe("checkConversationText", () => {
   it("requires a summary and reads a blank quote or link as none", () => {
     assert.deepEqual(checkConversationText({ summary: "  Paid by BLIK ", quote: " ", url: "" }), {
@@ -165,13 +168,13 @@ describe("agentConversationEntry", () => {
       "col 1"
     );
     assert.deepEqual(entry.attachments, [
-      { id: "a1", name: "blik.png", type: "image", bytes: 2048, url: "/api/collections/col%201/conversation-attachments/a1" },
+      { id: "a1", name: "blik.png", type: "image", bytes: 2048, url: "https://stamps.example/api/collections/col%201/conversation-attachments/a1" },
       {
         id: "a2",
         name: "certificate.pdf",
         type: "pdf",
         bytes: 90000,
-        url: "/api/collections/col%201/conversation-attachments/a2",
+        url: "https://stamps.example/api/collections/col%201/conversation-attachments/a2",
       },
     ]);
   });

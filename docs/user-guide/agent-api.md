@@ -136,6 +136,11 @@ what it does. If the client shows nothing, it is nearly always one of three thin
 - **Reachability.** If the assistant runs somewhere other than your own machine, `localhost` means
   *its* machine and not yours.
 
+If the assistant works but a **photo or an attached file** it links to does not open, check the address
+at the start of the link. It is the one your instance was installed with (`BETTER_AUTH_URL`), whatever
+address the assistant itself connected through, so that address has to be the one you open Stamporama
+at.
+
 Then ask it something small — *"what conditions are set up in this collection?"* — which is the one
 call every assistant makes first anyway. Each condition comes back with its name, its abbreviation
 and, where you set one, its catalogue symbol (`**`).

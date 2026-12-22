@@ -1,3 +1,5 @@
+import { appBaseUrl } from "../app-url";
+
 // Photos are URLs, never bytes (#706).
 //
 // An agent's context window is the binding constraint on this surface, and an inlined image is the
@@ -13,16 +15,24 @@
 export type AgentPhotoVariant = "full" | "thumb";
 
 /**
- * A collection-relative photo URL. Relative on purpose: the agent reached this instance at some
- * origin and can resolve against it, and the app has no configured public base URL to state instead
- * — inventing one from a request header would be a header the caller controls.
+ * A route of this instance as an answer states it: absolute where the instance knows its own address
+ * ({@link appBaseUrl}), the bare path otherwise (#3498) — `agentFileLinkUrl`'s rule. A client may have
+ * connected through another address, or hand the link to a program or a person with no address to
+ * resolve a path against. Never built from a request header, which the caller controls.
  */
+function instanceUrl(path: string): string {
+  return `${appBaseUrl() ?? ""}${path}`;
+}
+
+/** A photo on the collection's photo route. */
 export function agentPhotoUrl(
   collectionId: string,
   photoId: string,
   variant: AgentPhotoVariant = "full"
 ): string {
-  return `/api/collections/${encodeURIComponent(collectionId)}/photos/${encodeURIComponent(photoId)}/${variant}`;
+  return instanceUrl(
+    `/api/collections/${encodeURIComponent(collectionId)}/photos/${encodeURIComponent(photoId)}/${variant}`
+  );
 }
 
 /**
@@ -31,7 +41,9 @@ export function agentPhotoUrl(
  * files by link, and the agent fetches one only if it needs what is in it.
  */
 export function agentConversationAttachmentUrl(collectionId: string, attachmentId: string): string {
-  return `/api/collections/${encodeURIComponent(collectionId)}/conversation-attachments/${encodeURIComponent(attachmentId)}`;
+  return instanceUrl(
+    `/api/collections/${encodeURIComponent(collectionId)}/conversation-attachments/${encodeURIComponent(attachmentId)}`
+  );
 }
 
 /**
@@ -39,5 +51,7 @@ export function agentConversationAttachmentUrl(collectionId: string, attachmentI
  * which takes the same bearer token, so a *read only* token fetches it, as an entry's files (#2150).
  */
 export function agentSaleAttachmentUrl(collectionId: string, attachmentId: string): string {
-  return `/api/collections/${encodeURIComponent(collectionId)}/sale-attachments/${encodeURIComponent(attachmentId)}`;
+  return instanceUrl(
+    `/api/collections/${encodeURIComponent(collectionId)}/sale-attachments/${encodeURIComponent(attachmentId)}`
+  );
 }
