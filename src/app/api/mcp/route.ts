@@ -17,7 +17,7 @@ import { operationsForMcpCaller } from "@/lib/agent-api/admin-registry";
 import { MCP_VIEWS } from "@/lib/agent-api/view-registry";
 import { getAppVersion } from "@/lib/version";
 import { clientAddress } from "@/lib/rate-limit";
-import { rateLimit } from "@/lib/rate-limit-store";
+import { rateLimit, rateLimitLeft } from "@/lib/rate-limit-store";
 import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
 
 // `POST /api/mcp` (#709) — the remote MCP endpoint, served by the app itself.
@@ -35,7 +35,7 @@ import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
 // #3235 (ADR-0090), and it is reached through the pure `src/lib/agent-api/mcp.ts` — the tool
 // schemas, which failures are JSON-RPC errors and which are tool errors, and the adapter that hands
 // one parsed message to the SDK — where `pnpm test:unit` can hold it. What is here is the part that
-// genuinely needs a request, and it runs **before** the SDK sees anything: the rate limit, the
+// genuinely needs a request, and it runs **before** the SDK sees anything: the rate limits, the
 // credential and its `401`, the body parsed as JSON; and afterwards, an outcome turned into a
 // `Response`.
 //
@@ -86,26 +86,39 @@ function unauthenticated(request: NextRequest, credentialRefused: boolean): Next
   });
 }
 
+function tooManyRequests(retryAfter: number): NextResponse {
+  return NextResponse.json(
+    { error: "Too many requests. Wait a moment and try again." },
+    { status: 429, headers: { "Retry-After": String(retryAfter) } }
+  );
+}
+
 export async function POST(request: NextRequest): Promise<NextResponse | Response> {
-  // Before the credential is looked at (#2745): `endpoint-rate-limits.ts` has the figure and why.
-  const limited = await rateLimit(`mcp:${clientAddress(request.headers)}`, MCP_LIMIT.limit, MCP_LIMIT.windowMs);
-  if (!limited.ok) {
-    return NextResponse.json(
-      { error: "Too many requests. Wait a moment and try again." },
-      { status: 429, headers: { "Retry-After": String(limited.retryAfter) } }
-    );
-  }
+  // An address that has sent too many calls without a valid credential is refused before this one's is
+  // looked at (#2745, #3524): `endpoint-rate-limits.ts` has the figure and why.
+  const addressKey = `mcp:address:${clientAddress(request.headers)}`;
+  const address = await rateLimitLeft(addressKey, MCP_LIMIT.limit);
+  if (!address.ok) return tooManyRequests(address.retryAfter);
 
   let resolved: McpCallerResolution;
   try {
     resolved = await resolveMcpCaller(request);
   } catch (error) {
-    // Whether the token is good cannot be told now. A `401` would make a client drop it.
+    // Whether the token is good cannot be told now. A `401` would make a client drop it, and the
+    // call is counted for nobody.
     if (isApiError(error)) return apiErrorResponse(error, request, "api/mcp");
     throw error;
   }
-  if (resolved.kind !== "caller") return unauthenticated(request, resolved.kind === "refused");
+  if (resolved.kind !== "caller") {
+    const counted = await rateLimit(addressKey, MCP_LIMIT.limit, MCP_LIMIT.windowMs);
+    if (!counted.ok) return tooManyRequests(counted.retryAfter);
+    return unauthenticated(request, resolved.kind === "refused");
+  }
   const caller = resolved.caller;
+
+  // The person's own count, whatever address or token the call came with (#3524).
+  const person = await rateLimit(`mcp:person:${caller.ownerId}`, MCP_LIMIT.limit, MCP_LIMIT.windowMs);
+  if (!person.ok) return tooManyRequests(person.retryAfter);
 
   let message: unknown;
   try {

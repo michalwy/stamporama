@@ -187,7 +187,8 @@ names what would make each wrong. Both lists were re-read against this change:
   Allow, for one app — and is revoked in the same panel as a token. The second, *more than one
   person's agent on one instance*, is no nearer than it was: each account's grants reach only its own
   collections. **If the instance ever serves collectors who do not trust each other's load, both the
-  OAuth grant and the Assistant token meet that retirement together.**
+  OAuth grant and the Assistant token meet that retirement together.** *Retired by #3524: calls are
+  counted per person.*
 
 ## Consequences
 

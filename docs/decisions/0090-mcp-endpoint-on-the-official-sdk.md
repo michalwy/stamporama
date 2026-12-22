@@ -178,7 +178,8 @@ rather than something to write. ADR-0084 §6 re-read this against the OAuth cred
 inside a tool error and may never reach it from `error.data` — and it is why the tools are not
 registered through the SDK's validating API (§1).
 
-**Deviation 3 — tool calls are not limited per credential.** ADR-0051 recorded *no rate limit at
+**Deviation 3 — tool calls are not limited per credential** *(retired by #3524: a valid credential's
+calls are counted per person, and only calls without one per address)*. ADR-0051 recorded *no rate limit at
 all*, ratified by the owner on 2026-09-13. Since #2745 the route counts requests per client address
 before the credential is read ([`platform-auth.md`](../agents/platform-auth.md)), so what is left of the deviation is that no
 limit is keyed on the token. Its retirements stand as ADR-0051 named them: a token that reaches

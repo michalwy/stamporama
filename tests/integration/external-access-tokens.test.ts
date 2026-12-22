@@ -385,6 +385,8 @@ describe("the provider's keys", () => {
     const log = t.mock.method(console, "error", () => {});
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 4 * HOUR });
     const token = await tokenFor(ned);
+    const counts = await import("../../src/lib/rate-limit-store");
+    counts.resetRateLimits();
     await provider.stop();
     try {
       for (const response of [await mcp(token, "tools/list"), await api(token, "/contacts")]) {
@@ -396,6 +398,11 @@ describe("the provider's keys", () => {
       await provider.start();
     }
     assert.ok(log.mock.calls.every((call) => String(call.arguments[0]).includes("keys cannot be read")));
+    // Nor is it counted as a call without a good token (#3524).
+    const key = counts.storedRateLimitKey("mcp:address:unknown");
+    assert.equal(await app.prisma.rateLimitWindow.count({ where: { key } }), 0);
+    assert.equal((await mcp(null, "tools/list")).status, 401);
+    assert.equal(await app.prisma.rateLimitWindow.count({ where: { key } }), 1, "which one without a token is");
     assert.equal((await mcp(token, "tools/list")).status, 200);
   });
 });
