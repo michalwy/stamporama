@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { getAlbumChapters } from "../../album-chapter-edits";
 import { getAlbumGathering, getAlbums } from "../../albums";
 import { getAlbumSheetCounts } from "../../goal-albums";
@@ -51,7 +51,7 @@ export async function readAlbums(
   const page = albums.slice(window.offset, window.offset + window.limit);
   if (page.length === 0) return listResponse([], albums.length, window);
 
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(context.collectionId).collectionArea.findMany({
     where: { collectionId: context.collectionId },
     select: { id: true, name: true },
   });

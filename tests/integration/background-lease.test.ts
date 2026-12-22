@@ -1,6 +1,6 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { keepLease, type LeaseKeeper, type LeaseTimes } from "../../src/lib/platform/lease-keeper";
 import { backgroundWorkLease, countProcessesAtWork, leaseStore } from "../../src/lib/platform/leases";
 import type { BackgroundProcessOptions } from "./fixtures/background-process";

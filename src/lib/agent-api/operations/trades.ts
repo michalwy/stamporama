@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { COMMON_CURRENCIES } from "../../currencies";
 import {
   countTrades,
@@ -150,7 +150,7 @@ async function assertTrade(
   context: OperationContext,
   tradeId: string
 ): Promise<{ status: TradeStatus; tradeNo: number }> {
-  const row = await prisma.trade.findFirst({
+  const row = await collectionDb(context.collectionId).trade.findFirst({
     where: {
       id: tradeId,
       collectionId: context.collectionId,
@@ -174,7 +174,7 @@ async function assertSection(
   context: OperationContext,
   sectionId: string
 ): Promise<{ tradeId: string; status: TradeStatus }> {
-  const row = await prisma.tradeSection.findFirst({
+  const row = await collectionDb(context.collectionId).tradeSection.findFirst({
     where: {
       id: sectionId,
       trade: { collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
@@ -777,7 +777,7 @@ export async function serveRequirement(
   }
 
   if (stampId !== null) {
-    const stamp = await prisma.stamp.findFirst({
+    const stamp = await collectionDb(context.collectionId).stamp.findFirst({
       where: { id: stampId, collectionId: context.collectionId },
       select: { id: true },
     });
@@ -787,7 +787,7 @@ export async function serveRequirement(
       );
     }
   } else {
-    const checklist = await prisma.checklist.findFirst({
+    const checklist = await collectionDb(context.collectionId).checklist.findFirst({
       where: { id: checklistId!, collectionId: context.collectionId },
       select: { id: true },
     });
@@ -882,11 +882,11 @@ export async function addReceiveLines(
   const target = stampId ?? checklistId!;
   const found =
     stampId !== null
-      ? await prisma.stamp.findFirst({
+      ? await collectionDb(context.collectionId).stamp.findFirst({
           where: { id: stampId, collectionId: context.collectionId },
           select: { id: true },
         })
-      : await prisma.checklist.findFirst({
+      : await collectionDb(context.collectionId).checklist.findFirst({
           where: { id: checklistId!, collectionId: context.collectionId },
           select: { id: true },
         });
@@ -993,7 +993,7 @@ export async function removeTradeLine(
   params: ParsedParams
 ): Promise<{ removed: number }> {
   const lineId = requiredString(params, "lineId");
-  const row = await prisma.tradeLine.findFirst({
+  const row = await collectionDb(context.collectionId).tradeLine.findFirst({
     where: {
       id: lineId,
       trade: { collectionId: context.collectionId, collection: { ownerId: context.ownerId } },

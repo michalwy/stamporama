@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { setItemStamps } from "../../src/lib/item-stamps";
 import { setColnectListMapping } from "../../src/lib/colnect-list-sync";
 import {

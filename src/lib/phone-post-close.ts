@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertCollectionOwner } from "./platform-category";
 import { addSaleLines, createSaleWithLines, readSaleHeadline } from "./sales/sale-core";
 import { listSellableOffers } from "./sales/sale-line-pickers";
@@ -55,11 +55,11 @@ async function readTickedLots(
   offerIds: readonly string[]
 ): Promise<{ ok: true; lots: PostLot[] } | { ok: false; message: string }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const post = await prisma.facebookPost.findFirst({ where: { id: postId, collectionId }, select: { id: true } });
+  const post = await collectionDb(collectionId).facebookPost.findFirst({ where: { id: postId, collectionId }, select: { id: true } });
   if (!post) return { ok: false, message: "The post is not in this collection." };
   const wanted = [...new Set(offerIds)];
   if (wanted.length === 0) return { ok: false, message: "No lot is ticked." };
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { facebookPostId: postId, id: { in: wanted } },
     orderBy: { facebookLotNo: "asc" },
     select: {

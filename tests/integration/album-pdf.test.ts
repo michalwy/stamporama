@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import sharp from "sharp";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAlbum, gatherAlbumEntries } from "../../src/lib/albums";
 import { planAlbum } from "../../src/lib/album-plan";
 import { DEFAULT_ALBUM_PRESET } from "../../src/lib/album-template-rules";

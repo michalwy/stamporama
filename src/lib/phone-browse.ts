@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   getIssueListItem,
   listIssueMembers,
@@ -22,7 +22,7 @@ export const PHONE_BROWSE_ISSUE_LIMIT = 200;
 
 /** The collection's area tree as browsing reads it, in the desk's order (`readCollectionAreas`'). */
 async function readAreaTree(collectionId: string): Promise<PhoneBrowseAreaSource[]> {
-  return prisma.collectionArea.findMany({
+  return collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: { id: true, name: true, parentId: true },
@@ -31,7 +31,7 @@ async function readAreaTree(collectionId: string): Promise<PhoneBrowseAreaSource
 
 /** Each area's **own** issues, counted — the rows' roll-up is `phoneAreaChildren`'s. */
 async function readOwnIssueCounts(collectionId: string): Promise<Map<string, number>> {
-  const groups = await prisma.issue.groupBy({
+  const groups = await collectionDb(collectionId).issue.groupBy({
     by: ["collectionAreaId"],
     where: { collectionId },
     _count: { _all: true },
@@ -95,7 +95,7 @@ export async function getPhoneBrowseIssues(
   areaId: string,
   year: number | null
 ): Promise<PhoneBrowseIssues | null> {
-  const area = await prisma.collectionArea.findFirst({
+  const area = await collectionDb(collectionId).collectionArea.findFirst({
     where: { id: areaId, collectionId },
     select: { id: true, name: true, parentId: true },
   });
@@ -131,11 +131,11 @@ export async function getPhoneBrowseIssue(
   if (!issue) return null;
   const [members, vendors, area] = await Promise.all([
     listIssueMembers(ownerId, collectionId, issueId, null, null, includeSpecialised),
-    prisma.catalogVendor.findMany({
+    collectionDb(collectionId).catalogVendor.findMany({
       where: { collectionId },
       select: { id: true, abbreviation: true },
     }),
-    prisma.collectionArea.findUnique({
+    collectionDb(collectionId).collectionArea.findUnique({
       where: { id: issue.collectionAreaId },
       select: { name: true },
     }),

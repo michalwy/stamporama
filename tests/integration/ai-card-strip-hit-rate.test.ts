@@ -13,7 +13,7 @@ process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-ai-strip-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { commitCut, listScans, uploadSheet } from "../../src/lib/scan-sheets";
@@ -189,7 +189,7 @@ describe("AI suggestions on the card strip and the hit rate (#3182)", () => {
     await read(tileIds[2], "failed");
     await parkTiles(userId, collectionId, [tileIds[3]]);
 
-    const sent = await requestWaitingSuggestions(userId, tileIds);
+    const sent = await requestWaitingSuggestions(userId, collectionId, tileIds);
     assert.equal(sent, 2, "the never-read tile and the failed one");
     const rows = await prisma.scanTileSuggestion.findMany({
       where: { tileId: { in: tileIds } },
@@ -206,14 +206,14 @@ describe("AI suggestions on the card strip and the hit rate (#3182)", () => {
     assert.equal(byTile.has(tileIds[3]), false, "a set-aside tile is never sent");
 
     // Pressed again while they are in line: nothing more is sent.
-    assert.equal(await requestWaitingSuggestions(userId, tileIds), 0);
+    assert.equal(await requestWaitingSuggestions(userId, collectionId, tileIds), 0);
   });
 
   it("refuses with suggestions off, and for someone else's card", async () => {
     await updateAiSuggestionSettings(userId, collectionId, { enabled: false });
-    await assert.rejects(requestWaitingSuggestions(userId, [tileIds[1]]), /Switch AI suggestions on/);
+    await assert.rejects(requestWaitingSuggestions(userId, collectionId, [tileIds[1]]), /Switch AI suggestions on/);
     await updateAiSuggestionSettings(userId, collectionId, { enabled: true });
-    await assert.rejects(requestWaitingSuggestions("nobody", [tileIds[1]]), /not found or access denied/);
+    await assert.rejects(requestWaitingSuggestions("nobody", collectionId, [tileIds[1]]), /not found or access denied/);
   });
 
   it("scores the last read on its ledger row when the tile is identified", async () => {

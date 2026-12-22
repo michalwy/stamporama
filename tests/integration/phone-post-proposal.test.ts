@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer } from "../../src/lib/offers/create";
 import { setOfferState } from "../../src/lib/offers/lifecycle";

@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { saveAiApiKey } from "../../../src/lib/ai-suggestions/settings";
-import { prisma } from "../../../src/lib/db";
+import { prisma } from "../owner-db";
 import { createPurchase } from "../../../src/lib/purchases";
 import type { Box } from "../../../src/lib/scan-boxes";
 import { commitCut, uploadSheet } from "../../../src/lib/scan-sheets";

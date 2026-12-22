@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { areaSubtreeIds } from "../../areas";
 import { normalizeMarketCode } from "../../market-anchoring";
 import { parseStampNoRef } from "../../quick-jump";
@@ -131,7 +131,7 @@ interface HouseTerms {
 
 async function loadHouseTerms(context: OperationContext, houseIds: readonly string[]): Promise<Map<string, HouseTerms>> {
   if (houseIds.length === 0) return new Map();
-  const rows = await prisma.contact.findMany({
+  const rows = await collectionDb(context.collectionId).contact.findMany({
     where: { id: { in: [...new Set(houseIds)] }, collectionId: context.collectionId },
     select: { id: true, buyerPremiumPercent: true, buyerPremiumFixed: true, defaultCurrency: true },
   });
@@ -188,7 +188,7 @@ async function resolveRowStamps(
   const byNo =
     numbers.length === 0
       ? []
-      : await prisma.stamp.findMany({
+      : await collectionDb(context.collectionId).stamp.findMany({
           where: { collectionId: context.collectionId, stampNo: { in: numbers } },
           select: { id: true, stampNo: true },
         });
@@ -199,7 +199,7 @@ async function resolveRowStamps(
   });
 
   const rest = wanted.filter((ref) => !out.has(ref));
-  const byId = await prisma.stamp.findMany({
+  const byId = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: rest }, collectionId: context.collectionId },
     select: { id: true },
   });

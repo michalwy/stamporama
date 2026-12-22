@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { listIssueAreaFacets, listIssuesPaginated } from "../../src/lib/shell/issue-reads";
 import { listStampAreaFacets, listStampsPaginated } from "../../src/lib/shell/stamp-reads";
 import { readYearFilter } from "../../src/lib/list-area-year-filter";

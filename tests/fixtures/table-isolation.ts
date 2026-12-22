@@ -1,19 +1,13 @@
-// Which tables keep one collection's rows from another by themselves, and what still waits (#3462,
-// ADR-0095).
+// Which tables keep one collection's rows from another by themselves, and which have none to keep (#3462,
+// #3473; ADR-0095).
 //
 // **A table has a policy, or a place in `INSTALLATION_TABLES`.** The database is asked for every
 // table there is (`tests/integration/table-isolation.test.ts`); these lists say what it may answer,
-// and `tests/unit/table-isolation-lists.test.ts` holds them against the source.
-//
-// **`WAITING_TABLES`, `WAITING_MODULES` and `WAITING_FILES` only get shorter.** They are what was there
-// before the first policies. A table gets its policy, or its place and reason among the installation's own, in
-// the migration that adds it, and is never put here; a module that has been moved never comes back.
-// How a module is moved: `docs/agents/platform-prisma.md`, *Acting for one collection*.
+// and `tests/unit/table-isolation-lists.test.ts` holds them against the source. A new table gets its policy,
+// or its place and reason here, in the migration that adds it: `docs/agents/platform-prisma.md`, *Acting for
+// one collection*.
 //
 // Pure on purpose: no imports.
-
-/** The last migration a waiting table may come from: the one that brought the first policies. */
-export const FIRST_POLICIES = "20261222070000_act_for_one_collection";
 
 /** The installation's own tables, each with the reason why it has no policy. */
 export const INSTALLATION_TABLES: Readonly<Record<string, string>> = {
@@ -44,58 +38,21 @@ export type Command = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
  */
 export const COMMANDS_WITHOUT_A_POLICY: Readonly<Record<string, Partial<Record<Command, string>>>> = {};
 
-/** The tables that hold a collection's data and have no policy yet. **Only ever shorter.** */
-export const WAITING_TABLES: readonly string[] = [
-  "agent_file_link",
-  "agent_import",
-  "agent_import_row",
-  "ai_batch",
-  "ai_batch_read",
-  "ai_catalogue_fill_run",
-  "ai_catalogue_proposal",
-  "ai_compare_run",
-  "ai_photo_read",
-  "ai_photo_read_candidate",
-  "ai_suggestion_settings",
-  "ai_usage",
-  "assistant_registration_code",
-  "assistant_token",
-  "feedback_attachment",
-  "feedback_report",
-  "oauth_authorization_code",
-  "oauth_grant",
-  "oauth_grant_collection",
-  "scan_tile_condition_read",
-  "scan_tile_suggestion",
-];
+/**
+ * Tables with a policy that belong to no collection and no person but to whoever runs the installation, and
+ * why. The administration reads and changes them, and anybody may add a row.
+ */
+export const TABLES_OF_THE_ADMINISTRATION: Readonly<Record<string, string>> = {
+  feedback_attachment: "the pictures sent with a report",
+  feedback_report: "what people say about the app; most are signed in, and a report outlives its sender",
+};
 
 /**
- * The modules of `src/lib/modules.ts` in which `prisma` still reads or writes a collection's tables,
- * with `src/app` and `scripts` for the code outside them. **Only ever shorter.**
+ * Files where `prisma` is used for more than a call on a table a reader can see: handed on whole, or used
+ * for a statement written by hand, which its type cannot hold to the installation's own tables. What each
+ * reaches with it is the installation's own, and this says what.
  */
-export const WAITING_MODULES: readonly string[] = [
-  "admin",
-  "agent-api",
-  "ai",
-  "phone",
-  "scripts",
-  "src/app",
-];
-
-/**
- * What is left of a module whose tables get their policies in more than one step: the files in which
- * `prisma` still reads or writes a collection's tables. The module is off `WAITING_MODULES`, so every
- * other file of it, a new one included, is held as a moved module's is. **Only ever shorter**, and
- * empty with the module's last step. The catalogue was the first to need it (#3463, #3464).
- */
-export const WAITING_FILES: readonly string[] = [];
-
-/**
- * Files of the modules that have been moved where `prisma` is used for more than a call on a table a
- * reader can see: handed on whole, or used for a statement written by hand. What each reaches with it
- * is the installation's own, and this says what.
- */
-export const WHOLE_CLIENT_IN_MOVED_MODULES: Readonly<Record<string, string>> = {
+export const WHOLE_CLIENT: Readonly<Record<string, string>> = {
   "src/lib/allegro-passes.ts": "clears away the leases that finished passes left",
   "src/lib/auth.ts": "the sign-in library, which reads and writes the accounts and sessions",
   "src/lib/db-handles.ts": "the handles themselves, which say whom they act for first",
@@ -104,7 +61,7 @@ export const WHOLE_CLIENT_IN_MOVED_MODULES: Readonly<Record<string, string>> = {
   "src/lib/platform/health.ts": "reads which migrations have run",
   "src/lib/platform/job-runs.ts": "sums up the background jobs' durations",
   "src/lib/platform/leases.ts": "takes and keeps the lease",
-  "src/lib/platform/shared-queue.ts": "takes and keeps the claims on jobs, and is a waiting module's way to its transactions",
+  "src/lib/platform/shared-queue.ts": "takes and keeps the claims on jobs",
   "src/lib/platform/wakeups.ts": "sends a notification, which touches no table",
   "src/lib/rate-limit-store.ts": "keeps the counts of requests",
 };

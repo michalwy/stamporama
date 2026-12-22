@@ -1,7 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "pg";
-import { COMMANDS_WITHOUT_A_POLICY, INSTALLATION_TABLES, WAITING_TABLES } from "../fixtures/table-isolation";
+import { COMMANDS_WITHOUT_A_POLICY, INSTALLATION_TABLES } from "../fixtures/table-isolation";
 import { createIsolationDatabase, type IsolationDatabase } from "./isolation/database";
 import { coverageProblems, guardedTables, rolledBack, tableProblems } from "./isolation/policies";
 import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
@@ -36,7 +36,7 @@ describe("every table has a policy or a reason", () => {
     assert.deepEqual(await coverageProblems(client), []);
   });
 
-  const lists = { installation: Object.keys(INSTALLATION_TABLES), waiting: WAITING_TABLES, without: COMMANDS_WITHOUT_A_POLICY };
+  const lists = { installation: Object.keys(INSTALLATION_TABLES), without: COMMANDS_WITHOUT_A_POLICY };
   const problemsAfter = (sql: string, changed: Partial<typeof lists> = {}) =>
     rolledBack(client, async () => {
       await client.query(sql);
@@ -71,7 +71,7 @@ describe("every table has a policy or a reason", () => {
   }
 
   it("finds what a list says and the database does not", async () => {
-    assert.match((await problemsAfter(table + guarded, { waiting: [...WAITING_TABLES, "made_up"] })).join("\n"), /^made_up has a policy: take it off WAITING_TABLES$/);
+    assert.match((await problemsAfter(table + guarded, { installation: [...lists.installation, "made_up"] })).join("\n"), /^made_up has a policy: take it off INSTALLATION_TABLES$/);
     assert.match((await problemsAfter("", { installation: [...lists.installation, "gone"] })).join("\n"), /^gone is no table of the database: take it off INSTALLATION_TABLES$/);
     assert.match(
       (await problemsAfter(table + guarded, { without: { made_up: { DELETE: "a reason" } } })).join("\n"),
@@ -127,8 +127,9 @@ describe("every policy works for a role it binds", () => {
   // condition a section begins with, a stamp wanted and a copy kept out of a trade are the trade's; a stamp
   // in a lot is the lot's, and a condition it may be in the line's; a checklist in an album is the
   // album's, an area of a chapter the chapter's, what is said of a stamp's box the entry's, a picture on a
-  // page the page's and what is on a printed card the card's. That the other end is the same collection's
-  // is checked where the link is written, not here. What a link has to say besides its two ends comes last.
+  // page the page's and what is on a printed card the card's; a stamp the AI saw in a photo is the
+  // reading's. That the other end is the same collection's is checked where the link is written, not here.
+  // What a link has to say besides its two ends comes last.
   const links: readonly (readonly [string, string, string, string, string, Readonly<Record<string, string>>?])[] = [
     ["issue_tag", "tagId", "tag", "issueId", "issue"],
     ["stamp_tag", "tagId", "tag", "stampId", "stamp"],
@@ -176,6 +177,7 @@ describe("every policy works for a role it binds", () => {
     ["album_free_page_element", "freePageId", "album_free_page", "pictureId", "album_picture", { id: "gen_random_uuid()", kind: "'picture'", xMm: "7", yMm: "7", widthMm: "7" }],
     ["album_printed_page_stamp", "albumPrintedPageId", "album_printed_page", "stampId", "stamp", { albumEntryId: "(select min(id) from album_entry)", sortOrder: "7" }],
     ["album_printed_page_picture", "albumPrintedPageId", "album_printed_page", "pictureId", "album_picture"],
+    ["ai_photo_read_candidate", "readId", "ai_photo_read", "stampId", "stamp", { rank: "7", likelihood: "'possible'", reason: "'7'" }],
   ];
   for (const [table, parent, parentTable, end, endTable, more = {}] of links) {
     it(`holds for a link across two collections in ${table}`, async () => {

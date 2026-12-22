@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAlbum, gatherAlbumEntries, getAlbumEntries } from "../../src/lib/albums";
 import { albumPlanContext, albumPlanOverview, planAlbum, planAlbumFrom } from "../../src/lib/album-plan";
 import { albumSheetSummaries, getAlbumEditorData } from "../../src/lib/album-editor";

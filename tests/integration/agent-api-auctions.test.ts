@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { auctionLotExposure, listAuctionLots } from "../../src/lib/auctions";
 import { setAuctionLotTags } from "../../src/lib/tags";

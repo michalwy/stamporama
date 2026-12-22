@@ -1264,7 +1264,7 @@ export function ScansCard({
   const suggestWaiting = (tileIds: string[]) => {
     setError(null);
     startTransition(async () => {
-      const result = await requestWaitingSuggestionsAction(tileIds);
+      const result = await requestWaitingSuggestionsAction(collectionId, tileIds);
       if (result.status === "error") setError(result.message);
       else refresh();
     });
@@ -1274,7 +1274,7 @@ export function ScansCard({
   const checkMarks = (tileIds: string[]) => {
     setError(null);
     startTransition(async () => {
-      const result = await requestConditionChecksAction(tileIds);
+      const result = await requestConditionChecksAction(collectionId, tileIds);
       if (result.status === "error") setError(result.message);
       else {
         toast({

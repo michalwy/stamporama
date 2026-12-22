@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { createStampSubtype, updateStampSubtype } from "../../subtypes";
 import { invalidRequest } from "../errors";
 import { optionalBoolean, requiredString } from "../params";
@@ -24,7 +24,7 @@ import type { Operation, OperationContext, ParsedParams } from "../types";
 
 /** A subtype as `subtypes` in `get_collection_vocabulary` gives it, less the translated label. */
 async function subtypeById(context: OperationContext, subtypeId: string): Promise<SubtypeVocabularyEntry> {
-  const row = await prisma.stampSubtype.findFirstOrThrow({
+  const row = await collectionDb(context.collectionId).stampSubtype.findFirstOrThrow({
     where: { id: subtypeId, collectionId: context.collectionId },
     select: { id: true, name: true, actsAsVariant: true, isDefault: true },
   });
@@ -32,7 +32,7 @@ async function subtypeById(context: OperationContext, subtypeId: string): Promis
 }
 
 async function loadSubtypes(context: OperationContext) {
-  return prisma.stampSubtype.findMany({
+  return collectionDb(context.collectionId).stampSubtype.findMany({
     where: { collectionId: context.collectionId },
     orderBy: { sortOrder: "asc" },
     select: { id: true, name: true },

@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb, instanceTaskDb } from "../db-handles";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
 import { setReadProgress } from "./progress";
 import { AI_SUGGESTION_WORKER, ASKED_PRIORITY } from "./queue";
@@ -98,7 +99,7 @@ const stillOurs = ({ tileId, startedAt }: ClaimedRow) => ({ tileId, status: "run
 /** Whether the read is another's by now: this process stalled and its claim ended, or the tile was queued
  *  again. What a read writes is conditional anyway; this is asked before what costs money. */
 async function takenOver(row: ClaimedRow, held: () => boolean): Promise<boolean> {
-  const ours = held() ? await prisma.scanTileSuggestion.count({ where: stillOurs(row) }).catch(() => 1) : 0;
+  const ours = held() ? await collectionDb(row.collectionId).scanTileSuggestion.count({ where: stillOurs(row) }).catch(() => 1) : 0;
   if (ours === 0) console.warn(`[ai-suggestions] the read of tile ${row.tileId} was taken over; this one stops`);
   return ours === 0;
 }
@@ -108,7 +109,7 @@ async function finish(
   data: { status: "failed" | "paused" | "skipped" | "queued"; blockedReason?: AiBlockedReason; error?: string; notBefore?: Date },
   read?: { model: string; costMicroUsd: number }
 ) {
-  await prisma.scanTileSuggestion.updateMany({
+  await collectionDb(row.collectionId).scanTileSuggestion.updateMany({
     where: stillOurs(row),
     data: {
       status: data.status,
@@ -123,8 +124,8 @@ async function finish(
 }
 
 /** Put the answer on the tile, while the read is still this one's. */
-const apply = (row: ClaimedRow, answer: Parameters<typeof applySuggestion>[1]) =>
-  applySuggestion(row.tileId, answer, new Date(), stillOurs(row));
+const apply = (row: ClaimedRow, answer: Parameters<typeof applySuggestion>[2]) =>
+  applySuggestion(row.collectionId, row.tileId, answer, new Date(), stillOurs(row));
 
 const NO_ANSWER_TEXT: Record<"turns" | "cost" | "refusal" | "cut_short", string> = {
   turns: "The model did not settle on an answer.",
@@ -214,7 +215,7 @@ export async function runSuggestion(row: ClaimedRow, held: () => boolean): Promi
     await finish(row, { status: "paused", blockedReason: access.reason });
     return;
   }
-  const tile = await prisma.scanTile.findUnique({
+  const tile = await collectionDb(row.collectionId).scanTile.findUnique({
     where: { id: row.tileId },
     select: { state: true, frontSheetId: true, collection: { select: { ownerId: true } } },
   });
@@ -225,7 +226,7 @@ export async function runSuggestion(row: ClaimedRow, held: () => boolean): Promi
     return;
   }
   const ruledOut = new Set(
-    (await prisma.scanTileRuledOut.findMany({ where: { tileId: row.tileId }, select: { stampId: true } })).map((r) => r.stampId)
+    (await collectionDb(row.collectionId).scanTileRuledOut.findMany({ where: { tileId: row.tileId }, select: { stampId: true } })).map((r) => r.stampId)
   );
 
   const context = { ownerId: tile.collection.ownerId, collectionId: row.collectionId };
@@ -287,12 +288,12 @@ export async function runSuggestion(row: ClaimedRow, held: () => boolean): Promi
  * that works again, a new month or a higher limit. One check per collection with paused tiles.
  */
 export async function resumePausedSuggestions(): Promise<number> {
-  const paused = await prisma.scanTileSuggestion.groupBy({ by: ["collectionId"], where: { status: "paused" } });
+  const paused = await instanceTaskDb("background_work").scanTileSuggestion.groupBy({ by: ["collectionId"], where: { status: "paused" } });
   let resumed = 0;
   for (const { collectionId } of paused) {
     const access = await openAiAccess(collectionId, "suggest");
     if (!access.ok) continue;
-    const r = await prisma.scanTileSuggestion.updateMany({
+    const r = await collectionDb(collectionId).scanTileSuggestion.updateMany({
       where: { collectionId, status: "paused" },
       data: { status: "queued", blockedReason: null, notBefore: null, attempts: 0 },
     });
@@ -314,7 +315,7 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
   slots: { any: CONCURRENCY, asked: ASKED_SLOTS },
   lane: { any: CONCURRENCY, asked: ASKED_SLOTS },
   async waiting(only) {
-    const rows = await prisma.scanTileSuggestion.groupBy({
+    const rows = await instanceTaskDb("background_work").scanTileSuggestion.groupBy({
       by: ["collectionId", "priority", "notBefore"],
       where: { ...due(new Date()), ...only },
       _count: { _all: true },
@@ -331,9 +332,9 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
   },
   take: takeNext,
   idOf: ({ tileId }) => tileId,
-  goesOn: async (row) => (await prisma.scanTileSuggestion.count({ where: stillOurs(row) })) > 0,
+  goesOn: async (row) => (await collectionDb(row.collectionId).scanTileSuggestion.count({ where: stillOurs(row) })) > 0,
   async running(only) {
-    const rows = await prisma.scanTileSuggestion.findMany({
+    const rows = await instanceTaskDb("background_work").scanTileSuggestion.findMany({
       where: { status: "running", ...only },
       select: { tileId: true, collectionId: true },
     });
@@ -362,7 +363,7 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
       return { failed: err instanceof Error ? err.message : String(err) };
     }
   },
-  queueDepth: () => prisma.scanTileSuggestion.count({ where: { status: "queued" } }),
+  queueDepth: () => instanceTaskDb("background_work").scanTileSuggestion.count({ where: { status: "queued" } }),
   onPoll: poll,
 };
 

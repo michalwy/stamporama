@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { prisma } from "./db";
+import { instanceTaskDb, personDb } from "./db-handles";
 import { AdminError, assertAdmin } from "./admin-access";
 import { getActiveStorage, getStorage } from "./storage";
 import { attachmentExtension } from "./conversation-attachment-rules";
@@ -33,6 +33,9 @@ import { getAppVersion } from "./version";
 // anonymous visitor of a shared page; **reading and updating are an administrator's**, checked here
 // whichever surface asks — the admin panel's actions or the admin MCP tools.
 
+/** What reads the reports and keeps what became of them. */
+const administration = instanceTaskDb("administration");
+
 export interface FeedbackSender {
   /** The signed-in account, or null for an anonymous visitor. */
   userId: string | null;
@@ -52,7 +55,7 @@ export async function createFeedbackReport(
   const prepared = await prepareFeedbackFiles(files);
   const collection =
     sender.userId && submission.collectionSlug
-      ? await prisma.collection.findUnique({
+      ? await personDb(sender.userId).collection.findUnique({
           where: { ownerId_slug: { ownerId: sender.userId, slug: submission.collectionSlug } },
           select: { id: true },
         })
@@ -136,30 +139,37 @@ async function storeReport(
   submission: FeedbackSubmission,
   source: FeedbackSource,
   collectionId: string | null,
-  attachments: Prisma.FeedbackAttachmentCreateWithoutReportInput[]
+  attachments: Omit<Prisma.FeedbackAttachmentCreateManyInput, "feedbackReportId">[]
 ): Promise<{ id: string }> {
-  return prisma.feedbackReport.create({
-    data: {
-      source,
-      kind: submission.kind,
-      message: submission.message,
-      // A signed-in collector is reachable through their account; the field is the visitor's.
-      contact: sender.userId ? null : submission.contact,
-      userId: sender.userId,
-      collectionId,
-      route: submission.route,
-      sharedPage: submission.sharedPage,
-      appVersion: getAppVersion(),
-      userAgent: submission.userAgent,
-      viewport: submission.viewport,
-      language: submission.language,
-      timeZone: submission.timeZone,
-      theme: submission.theme,
-      recentErrors: submission.recentErrors,
-      ...(attachments.length > 0 ? { attachments: { create: attachments } } : {}),
-    },
-    select: { id: true },
+  // The id is made here because nothing is read back: who sends a report may not read one.
+  const id = randomUUID();
+  await instanceTaskDb("feedback").$transaction(async (tx) => {
+    await tx.feedbackReport.createMany({
+      data: {
+        id,
+        source,
+        kind: submission.kind,
+        message: submission.message,
+        // A signed-in collector is reachable through their account; the field is the visitor's.
+        contact: sender.userId ? null : submission.contact,
+        userId: sender.userId,
+        collectionId,
+        route: submission.route,
+        sharedPage: submission.sharedPage,
+        appVersion: getAppVersion(),
+        userAgent: submission.userAgent,
+        viewport: submission.viewport,
+        language: submission.language,
+        timeZone: submission.timeZone,
+        theme: submission.theme,
+        recentErrors: submission.recentErrors,
+      },
+    });
+    if (attachments.length > 0) {
+      await tx.feedbackAttachment.createMany({ data: attachments.map((file) => ({ ...file, feedbackReportId: id })) });
+    }
   });
+  return { id };
 }
 
 /** A report's pictures in the order they were sent. */
@@ -246,14 +256,14 @@ export async function listFeedbackReports(
   await assertAdmin(adminId);
   const where = options.status ? { status: options.status } : {};
   const [reports, total] = await Promise.all([
-    prisma.feedbackReport.findMany({
+    administration.feedbackReport.findMany({
       where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: options.offset,
       take: options.limit,
       select: REPORT_SELECT,
     }),
-    prisma.feedbackReport.count({ where }),
+    administration.feedbackReport.count({ where }),
   ]);
   return { reports, total };
 }
@@ -261,13 +271,13 @@ export async function listFeedbackReports(
 /** How many reports nobody has read yet. Administrators only. */
 export async function countNewFeedbackReports(adminId: string): Promise<number> {
   await assertAdmin(adminId);
-  return prisma.feedbackReport.count({ where: { status: "new" } });
+  return administration.feedbackReport.count({ where: { status: "new" } });
 }
 
 /** One report with everything sent with it. Administrators only. */
 export async function getFeedbackReport(adminId: string, id: string): Promise<FeedbackReportView> {
   await assertAdmin(adminId);
-  const report = await prisma.feedbackReport.findUnique({ where: { id }, select: REPORT_SELECT });
+  const report = await administration.feedbackReport.findUnique({ where: { id }, select: REPORT_SELECT });
   if (!report) throw new AdminError("not_found", "That report no longer exists.");
   return report;
 }
@@ -309,9 +319,9 @@ export async function updateFeedbackReport(
     }
     data.adminNote = note.length > 0 ? note : null;
   }
-  const existing = await prisma.feedbackReport.findUnique({ where: { id }, select: { id: true } });
+  const existing = await administration.feedbackReport.findUnique({ where: { id }, select: { id: true } });
   if (!existing) throw new AdminError("not_found", "That report no longer exists.");
-  return prisma.feedbackReport.update({ where: { id }, data, select: REPORT_SELECT });
+  return administration.feedbackReport.update({ where: { id }, data, select: REPORT_SELECT });
 }
 
 /** Where a report's picture is, for the panel's serving route. Administrators only. */
@@ -320,7 +330,7 @@ export async function getFeedbackAttachmentForServing(
   attachmentId: string
 ): Promise<{ fileName: string; contentType: string; storageBackend: string; storageKey: string; thumbKey: string | null } | null> {
   await assertAdmin(adminId);
-  return prisma.feedbackAttachment.findUnique({
+  return administration.feedbackAttachment.findUnique({
     where: { id: attachmentId },
     select: { fileName: true, contentType: true, storageBackend: true, storageKey: true, thumbKey: true },
   });
@@ -343,7 +353,7 @@ export async function readFeedbackAttachmentForAgent(
   attachmentId: string
 ): Promise<{ attachment: FeedbackAttachmentView & { feedbackReportId: string }; mimeType: string; bytes: Buffer; reduced: boolean }> {
   await assertAdmin(adminId);
-  const row = await prisma.feedbackAttachment.findUnique({
+  const row = await administration.feedbackAttachment.findUnique({
     where: { id: attachmentId },
     select: {
       id: true,
@@ -396,7 +406,7 @@ const CLOSED_PICTURE_PURGE_BATCH = 500;
 export async function purgeClosedFeedbackPictures(
   now: Date = new Date()
 ): Promise<{ reports: number; pictures: number; bytes: number }> {
-  const rows = await prisma.feedbackAttachment.findMany({
+  const rows = await administration.feedbackAttachment.findMany({
     where: {
       report: {
         status: { in: [...CLOSED_FEEDBACK_STATUSES] },
@@ -423,6 +433,6 @@ export async function purgeClosedFeedbackPictures(
     reports.add(row.feedbackReportId);
     bytes += row.sizeBytes;
   }
-  if (gone.length > 0) await prisma.feedbackAttachment.deleteMany({ where: { id: { in: gone } } });
+  if (gone.length > 0) await administration.feedbackAttachment.deleteMany({ where: { id: { in: gone } } });
   return { reports: reports.size, pictures: gone.length, bytes };
 }

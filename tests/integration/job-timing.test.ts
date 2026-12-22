@@ -1,6 +1,6 @@
 import { describe, it, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { processId } from "../../src/lib/platform/process-id";
 import { AdminError } from "../../src/lib/admin-access";
 import { getJobTimingSummary } from "../../src/lib/admin-job-timing";

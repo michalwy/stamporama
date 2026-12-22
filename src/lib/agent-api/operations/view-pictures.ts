@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { readThumbnailForView, type StoredPhotoRef } from "../../agent-pictures";
 import { compareSets, sortSetItems } from "../../offer-set-order";
 import { normalizeRole, sortPhotos } from "../../photos";
@@ -85,19 +85,19 @@ async function choosePhotos(
   const [stamps, copies, offers] = await Promise.all([
     stampIds.length === 0
       ? []
-      : prisma.stamp.findMany({
+      : collectionDb(context.collectionId).stamp.findMany({
           where: { id: { in: stampIds }, ...mine },
           select: { id: true, photos: { select: PHOTO_SELECT } },
         }),
     copyIds.length === 0
       ? []
-      : prisma.item.findMany({
+      : collectionDb(context.collectionId).item.findMany({
           where: { id: { in: copyIds }, ...mine },
           select: { id: true, photos: { select: PHOTO_SELECT } },
         }),
     offerIds.length === 0
       ? []
-      : prisma.offer.findMany({
+      : collectionDb(context.collectionId).offer.findMany({
           where: { id: { in: offerIds }, ...mine },
           select: {
             id: true,

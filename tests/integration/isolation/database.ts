@@ -11,6 +11,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
 import { createWithCascadesInOrder } from "./cascade-order";
+import { OWNER_VARIABLE } from "./owner-variable";
+import { createRestrictedRole, type RestrictedRole } from "./restricted-role";
 
 const MIGRATIONS = path.join(process.cwd(), "prisma", "migrations");
 
@@ -80,10 +82,18 @@ begin
 end $$;
 `;
 
+/** The rights a statement of the restricted role needs for its rows to be noted. */
+const noteAs = (role: string) => `
+grant usage on schema isolation to ${role};
+grant insert on isolation.journal to ${role};
+grant usage on sequence isolation.journal_seq_seq to ${role};`;
+
 /** Create the database, point `DATABASE_URL` at it, and journal every table unless told not to. Call
- *  it before anything that opens the app's own client is imported. */
+ *  it before anything that opens the app's own client is imported. Where the app is to connect as the
+ *  restricted role (`restricted-run.ts`), `DATABASE_URL` is that role's. */
 export async function createIsolationDatabase(name: string, { journal = true } = {}): Promise<IsolationDatabase> {
-  const base = process.env.DATABASE_URL;
+  const restricted = process.env[OWNER_VARIABLE];
+  const base = restricted ?? process.env.DATABASE_URL;
   if (!base) throw new Error("DATABASE_URL is not set: run this through `pnpm test:integration`.");
   const database = `isolation_${name}_${process.pid}_${Date.now()}`;
   const server = new Client({ connectionString: base });
@@ -107,6 +117,13 @@ export async function createIsolationDatabase(name: string, { journal = true } =
   const client = new Client({ connectionString: url.toString() });
   await client.connect();
   if (journal) await client.query(JOURNAL_SQL);
+  let role: RestrictedRole | undefined;
+  if (restricted) {
+    role = await createRestrictedRole(client, url.toString());
+    if (journal) await client.query(noteAs(role.name));
+    process.env[OWNER_VARIABLE] = url.toString();
+    process.env.DATABASE_URL = role.url;
+  }
 
   return {
     client,
@@ -125,6 +142,7 @@ export async function createIsolationDatabase(name: string, { journal = true } =
     async drop() {
       await client.end();
       await server.query(`drop database if exists ${database} with (force)`);
+      await role?.drop(server);
       await server.end();
     },
   };

@@ -17,7 +17,7 @@ let app: App;
 
 async function loadApp() {
   const [db, source, placeholder, admission, auth] = await Promise.all([
-    import("../../src/lib/db"),
+    import("./owner-db"),
     import("../../src/lib/auth-source"),
     import("../../src/lib/auth-placeholder-address"),
     import("../../src/lib/auth-admission"),

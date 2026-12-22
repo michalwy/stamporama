@@ -6,7 +6,7 @@ import { ProviderKeysError } from "./auth-provider-keys";
 import { externalProvider, type ExternalProvider } from "./auth-source";
 import type { TokenSurface } from "./auth-token-rules";
 import { personOfToken } from "./auth-tokens";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { recordAssistantTokenUse, verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
 // From `mcp-reach.ts`, never from `mcp.ts`: that one loads the MCP SDK, and this module is in the
@@ -86,7 +86,7 @@ export async function authorizeCollectionCaller(
   const token = bearerToken(authorization);
 
   if (sessionUserId) {
-    const owned = await prisma.collection.findFirst({
+    const owned = await collectionDb(collectionId).collection.findFirst({
       where: { id: collectionId, ownerId: sessionUserId },
       select: { id: true },
     });

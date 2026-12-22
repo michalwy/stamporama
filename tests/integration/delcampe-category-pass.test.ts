@@ -2,7 +2,7 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from "node:t
 import assert from "node:assert/strict";
 import { fork, type ChildProcess } from "node:child_process";
 import path from "node:path";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { refreshDelcampeCategories } from "../../src/lib/delcampe-category-catalog";
 import {
   askForDelcampePass,

@@ -7,7 +7,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { STORED_KINDS } from "../../scripts/stored-files/kinds";
 import { checkStoredFiles, moveStoredFiles, type MoveOptions } from "../../scripts/stored-files/mover";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { FilesystemStorage } from "../../src/lib/storage/filesystem";
 import type { ResolveResult, Storage, StorageInput, StorageObject } from "../../src/lib/storage/types";
 

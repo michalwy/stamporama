@@ -13,7 +13,7 @@ process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-ai-tiles-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { commitCut, listScans, tileAiReads, uploadSheet } from "../../src/lib/scan-sheets";
@@ -316,7 +316,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     await addTileCandidate(userId, collectionId, [tileIds[0]], umbrella.id);
     assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[0], stampId: umbrella.id } }), 0);
 
-    await requestTileSuggestions(userId, [tileIds[0]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[0]]);
     const queued = await suggestion(tileIds[0]);
     assert.equal(queued.status, "queued");
     assert.equal(queued.trigger, "asked");
@@ -389,7 +389,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     await issue(9807, "Sowing Man", 1921, [["125", null]]);
     const uhlan = unification.get("100")!;
 
-    await requestTileSuggestions(userId, [tileIds[0]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[0]]);
     stubProvider([
       { body: message([toolUse("t1", "search_catalogue", { text: "horseman", area: "Poland" })]) },
       {
@@ -434,7 +434,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     // Tile 0 was read, and tile 1 is being read by another process: what it is doing is on the row.
     const startedAt = new Date();
     await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[1] }, data: { status: "running", startedAt } });
-    await setReadProgress({ tileId: tileIds[1], startedAt }, "searching “uhlan”…");
+    await setReadProgress({ tileId: tileIds[1], collectionId, startedAt }, "searching “uhlan”…");
     await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[0] }, data: { progress: "a line left behind" } });
     try {
       const { tiles } = await tileAiReads(userId, { collectionId, purchaseId }, [tileIds[0], tileIds[1], tileIds[1], "not-a-tile"]);
@@ -466,7 +466,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   it("keeps a slot for an asked tile, answers a turn's calls side by side, and says what the read is doing (#3191)", async () => {
     // The slot kept for asked tiles takes nothing of the card's queue.
     assert.equal(await claimNextSuggestion(new Date(), collectionId, true), null);
-    await requestTileSuggestions(userId, [tileIds[0]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[0]]);
     const row = await claimNextSuggestion(new Date(), collectionId, true);
     assert.equal(row?.tileId, tileIds[0]);
 
@@ -523,7 +523,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     await prisma.checklist.create({
       data: { collectionId, name: "With left tab", ownOrder: true, stamps: { create: { stampId: other.id } } },
     });
-    await requestTileSuggestions(userId, [tileIds[0]], new Date(), "  only postage dues,\n 1970s  ");
+    await requestTileSuggestions(userId, collectionId, [tileIds[0]], new Date(), "  only postage dues,\n 1970s  ");
     assert.equal((await suggestion(tileIds[0])).hint, "only postage dues, 1970s");
     const row = await claimNextSuggestion(new Date(), collectionId, true);
     assert.equal(row?.tileId, tileIds[0]);
@@ -557,7 +557,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     assert.equal(tiles[0].aiSuggestion?.hint, "only postage dues, 1970s");
 
     // A plain Suggest again sends none, and the last one goes with the read it was given for.
-    await requestTileSuggestions(userId, [tileIds[0]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[0]]);
     assert.equal((await suggestion(tileIds[0])).hint, null);
     const plain = await claimNextSuggestion(new Date(), collectionId, true);
     stubProvider([
@@ -577,8 +577,8 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("refuses a suggestion for someone else's tile", async () => {
-    await assert.rejects(requestTileSuggestions("nobody", [tileIds[0]]), /not found or access denied/);
-    await assert.rejects(bumpTileSuggestion("nobody", tileIds[0]), /not found or access denied/);
+    await assert.rejects(requestTileSuggestions("nobody", collectionId, [tileIds[0]]), /not found or access denied/);
+    await assert.rejects(bumpTileSuggestion("nobody", collectionId, tileIds[0]), /not found or access denied/);
   });
 
   it("pauses on the monthly limit without sending anything, and goes on when it is raised", async () => {
@@ -638,11 +638,11 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("never sends a set-aside tile, even when asked; put back, it can be", async () => {
-    await assert.rejects(requestTileSuggestions(userId, [tileIds[1]]), /set-aside tile is not sent/);
+    await assert.rejects(requestTileSuggestions(userId, collectionId, [tileIds[1]]), /set-aside tile is not sent/);
     await returnTilesToQueue(userId, collectionId, [tileIds[1]]);
     // Putting it back forgets the read it had.
     assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: tileIds[1] } }), 0);
-    await requestTileSuggestions(userId, [tileIds[1]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[1]]);
     stubProvider([
       { body: message([toolUse("t1", "submit_shortlist", { reads: "A green parrot, 5 zł.", candidates: [] })]) },
     ]);
@@ -665,7 +665,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("puts a read a restart left running back in line", async () => {
-    await requestTileSuggestions(userId, [tileIds[1]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[1]]);
     const row = await claimNextSuggestion(new Date(), collectionId);
     assert.equal(row?.tileId, tileIds[1]);
     assert.equal((await suggestion(tileIds[1])).status, "running");
@@ -675,7 +675,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("puts back the tile a stopping process had in hand, and no other (#3447)", async () => {
-    await requestTileSuggestions(userId, [tileIds[0], tileIds[1]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[0], tileIds[1]]);
     const first = (await claimNextSuggestion(new Date(), collectionId))!;
     const second = (await claimNextSuggestion(new Date(), collectionId))!;
     assert.equal(await requeueStalledSuggestions({ tileId: first.tileId }), 1);
@@ -716,7 +716,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
       await prisma.scanTileCandidate.deleteMany({ where: { tileId: tileIds[1] } });
       await prisma.scanTileRuledOut.deleteMany({ where: { tileId: tileIds[1] } });
       await prisma.scanTileSuggestion.deleteMany({ where: { tileId: tileIds[1] } });
-      await requestTileSuggestions(userId, [tileIds[1]]);
+      await requestTileSuggestions(userId, collectionId, [tileIds[1]]);
       return (await claimNextSuggestion(new Date(), collectionId))!;
     }
     const spent = () => prisma.aiUsage.count({ where: { tileId: tileIds[1], purpose: "suggest" } });

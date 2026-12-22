@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getFacebookPostKit, type FacebookOfferKit } from "./facebook-auctions";
 import { readFacebookPostPhotos, type FacebookPostPhotos } from "./facebook-lot-photos";
 import { facebookPostAuctionsEnd } from "./facebook-post-list-figures";
@@ -50,7 +50,7 @@ export async function getPhonePost(ownerId: string, collectionId: string, postNo
     readPostProposal(collectionId, postId),
   ]);
   if (!kit || !kit.post) return null;
-  const { platformId } = await prisma.facebookGroup.findUniqueOrThrow({
+  const { platformId } = await collectionDb(collectionId).facebookGroup.findUniqueOrThrow({
     where: { id: kit.group.id },
     select: { platformId: true },
   });

@@ -1,7 +1,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "pg";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import type { LeaseTimes } from "../../src/lib/platform/lease-keeper";
 import { databaseWakeups } from "../../src/lib/platform/wakeups";
 import type { BackgroundProcessOptions } from "./fixtures/background-process";

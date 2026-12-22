@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { normalizeFacebookProfileUrl } from "../../facebook-profile-rules";
 import {
   SaleActionBlockedError,
@@ -139,7 +139,7 @@ async function assertSale(
   context: OperationContext,
   saleId: string
 ): Promise<{ buyerId: string | null; currency: string; status: string }> {
-  const sale = await prisma.sale.findFirst({
+  const sale = await collectionDb(context.collectionId).sale.findFirst({
     where: { id: saleId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { buyerId: true, currency: true, status: true },
   });
@@ -153,7 +153,7 @@ async function assertSale(
 
 /** Every contact that is a buyer, reduced to what a buyer is matched against. */
 async function loadBuyerCandidates(context: OperationContext): Promise<SellerCandidate[]> {
-  return prisma.contact.findMany({
+  return collectionDb(context.collectionId).contact.findMany({
     where: { collectionId: context.collectionId, collection: { ownerId: context.ownerId }, buyer: true },
     select: { id: true, name: true, fullName: true },
     orderBy: { name: "asc" },
@@ -322,7 +322,7 @@ export async function readSaleById(context: OperationContext, saleId: string): P
     );
   }
   const offerIds = [...new Set(detail.lines.flatMap((line) => (line.offerId ? [line.offerId] : [])))];
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(context.collectionId).offer.findMany({
     where: { id: { in: offerIds } },
     select: { id: true, offerNo: true },
   });
@@ -388,13 +388,13 @@ export async function readSalesToHandle(context: OperationContext, now: Date = n
     ],
   };
   const [rows, candidates] = await Promise.all([
-    prisma.sale.findMany({
+    collectionDb(context.collectionId).sale.findMany({
       where,
       orderBy: [{ soldAt: "asc" }, { createdAt: "asc" }],
       take: MAX_SALES_TO_HANDLE,
       select: { id: true },
     }),
-    prisma.sale.count({ where }),
+    collectionDb(context.collectionId).sale.count({ where }),
   ]);
   const baseUrl = appBaseUrl();
   const sales: SaleToHandle[] = [];
@@ -470,7 +470,7 @@ export async function findOrCreateBuyerFor(
   // Nobody found: a new buyer — refused while their name is close to somebody already here, unless
   // the agent says they are a different person (#1390's rule for `create_seller`).
   if (!lookup.contact && name && optionalBoolean(params, "different_person") !== true) {
-    const candidates = await prisma.contact.findMany({
+    const candidates = await collectionDb(context.collectionId).contact.findMany({
       where: { collectionId: context.collectionId },
       select: { id: true, name: true, fullName: true },
       orderBy: { name: "asc" },
@@ -489,7 +489,7 @@ export async function findOrCreateBuyerFor(
 
   const resolved = await findOrCreateBuyer(context.collectionId, { name, profileUrl: profile });
   if (!resolved.ok) throw invalidRequest(`${resolved.message} Nobody was found or created.`);
-  const contact = await prisma.contact.findUniqueOrThrow({
+  const contact = await collectionDb(context.collectionId).contact.findUniqueOrThrow({
     where: { id: resolved.buyerId! },
     select: {
       id: true,
@@ -581,7 +581,7 @@ async function sell(
   setId: string | null
 ): Promise<AgentSale> {
   const offerId = requiredString(params, "offerId");
-  const offer = await prisma.offer.findFirst({
+  const offer = await collectionDb(context.collectionId).offer.findFirst({
     where: { id: offerId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: {
       offerNo: true,
@@ -780,10 +780,10 @@ async function resolveCopies(
   const scope = { collectionId: context.collectionId, collection: { ownerId: context.ownerId } };
   const [byId, byNo] = await Promise.all([
     refs.ids.length > 0
-      ? prisma.item.findMany({ where: { ...scope, id: { in: [...refs.ids] } }, select: { id: true, itemNo: true } })
+      ? collectionDb(context.collectionId).item.findMany({ where: { ...scope, id: { in: [...refs.ids] } }, select: { id: true, itemNo: true } })
       : [],
     refs.numbers.length > 0
-      ? prisma.item.findMany({ where: { ...scope, itemNo: { in: [...refs.numbers] } }, select: { id: true, itemNo: true } })
+      ? collectionDb(context.collectionId).item.findMany({ where: { ...scope, itemNo: { in: [...refs.numbers] } }, select: { id: true, itemNo: true } })
       : [],
   ]);
   const missing = [
@@ -845,7 +845,7 @@ export async function sellCopies(context: OperationContext, params: ParsedParams
       parameter: "platform",
     });
     const [platform, header] = await Promise.all([
-      prisma.platform.findFirstOrThrow({
+      collectionDb(context.collectionId).platform.findFirstOrThrow({
         where: { id: platformId, collectionId: context.collectionId },
         select: { platformCurrency: true },
       }),
@@ -1066,7 +1066,7 @@ export async function moveSaleSets(context: OperationContext, params: ParsedPara
     if (ref.kind === "none") {
       throw invalidRequest(`"to" takes \`${NEW_SALE}\` or a sale's number or id. Nothing was moved.`);
     }
-    const target = await prisma.sale.findFirst({
+    const target = await collectionDb(context.collectionId).sale.findFirst({
       where: {
         collectionId: context.collectionId,
         collection: { ownerId: context.ownerId },

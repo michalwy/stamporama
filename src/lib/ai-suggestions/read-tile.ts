@@ -1,6 +1,6 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { ApiError } from "../agent-api/errors";
 import { listIssuesOperation } from "../agent-api/operations/issue-list";
 import { getScanTileImageOperation, getStampImagesOperation } from "../agent-api/operations/scan-tiles";
@@ -81,7 +81,7 @@ export function providerTools(definitions: readonly AiToolDefinition[] = AI_TOOL
 
 /** Every area as its path, in the catalogue's own order (#3187). */
 export async function areaPaths(collectionId: string): Promise<AiAreaPath[]> {
-  const rows = await prisma.collectionArea.findMany({
+  const rows = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: { id: true, name: true, parentId: true, sortOrder: true },
   });
@@ -127,7 +127,7 @@ function stampLine(
 async function checklistNames(collectionId: string, stampIds: readonly string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (stampIds.length === 0) return out;
-  const rows = await prisma.checklistStamp.findMany({
+  const rows = await collectionDb(collectionId).checklistStamp.findMany({
     where: { stampId: { in: [...stampIds] }, checklist: { collectionId } },
     select: { stampId: true, checklist: { select: { name: true } } },
     orderBy: [{ checklist: { sortOrder: "asc" } }, { checklist: { name: "asc" } }],
@@ -180,7 +180,7 @@ async function runSearch(state: ReadState, input: Record<string, unknown>): Prom
   const refOf = new Map<string, string>(page.items.map((row) => [row.stampId, `st ${row.stampNo}`]));
   const missing = [...new Set(rows.map((r) => r.parentStampId).filter((id): id is string => !!id && !refOf.has(id)))];
   if (missing.length > 0) {
-    const parents = await prisma.stamp.findMany({
+    const parents = await collectionDb(state.context.collectionId).stamp.findMany({
       where: { id: { in: missing }, collectionId: state.context.collectionId },
       select: { id: true, stampNo: true },
     });
@@ -246,7 +246,7 @@ async function runBrowse(state: ReadState, input: Record<string, unknown>): Prom
   const mainOf = (row: AgentIssueListRow) =>
     (row.stamps ?? []).filter((st) => !st.isVariant && !state.ruledOut.has(st.stampId));
   const named = page.items.flatMap((row) => mainOf(row).slice(0, AI_BROWSE_STAMPS_PER_ISSUE));
-  const photos = await prisma.photo.findMany({
+  const photos = await collectionDb(state.context.collectionId).photo.findMany({
     where: { stampId: { in: named.map((st) => st.stampId) } },
     select: { stampId: true },
     distinct: ["stampId"],

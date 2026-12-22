@@ -2,7 +2,7 @@ import { describe, it, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
 import {
   createTrade,

@@ -948,7 +948,7 @@ export async function reidentifyTileCopy(
   if (input.stampPhotoTileId === undefined) await seedStampImage(ownerId, collectionId, item.id);
   if (stampPhotoFrom) await giveStampTilePhoto(ownerId, collectionId, stampPhotoFrom);
   // A correction says what the piece really is, so the AI's read is scored again against it (#3182).
-  await recordReadOutcome(tile.id, item.id);
+  await recordReadOutcome(collectionId, tile.id, item.id);
   return { itemId: item.id, itemNo: item.itemNo };
 }
 
@@ -1268,7 +1268,7 @@ async function consumeTile(collectionId: string, tileId: string, itemId: string)
   });
   await stampBatchIfFinished(tile, tile.batchNo);
   // Every identification passes here, so this is where the AI's read of the tile is scored (#3182).
-  await recordReadOutcome(tileId, itemId);
+  await recordReadOutcome(collectionId, tileId, itemId);
 }
 
 /**

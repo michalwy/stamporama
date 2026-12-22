@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { getIssueCatalogNumberGrid } from "../../src/lib/issue-catalog-numbers";
 import { getVariantPriceGrid } from "../../src/lib/variant-prices";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";

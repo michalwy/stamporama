@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { normalizeFacebookProfileUrl } from "../../facebook-profile-rules";
 import {
   ConversationEntryError,
@@ -76,7 +76,7 @@ const BUYER_NEWCOMER = { who: "buyer", operation: "find_or_create_buyer" } as co
 
 /** Every contact that is a buyer, reduced to what a buyer is matched against. */
 async function loadBuyerCandidates(context: OperationContext): Promise<SellerCandidate[]> {
-  return prisma.contact.findMany({
+  return collectionDb(context.collectionId).contact.findMany({
     where: { collectionId: context.collectionId, collection: { ownerId: context.ownerId }, buyer: true },
     select: { id: true, name: true, fullName: true },
     orderBy: { name: "asc" },
@@ -92,7 +92,7 @@ async function resolveBuyer(context: OperationContext, value: string, parameter:
         `${profile.ok ? "That is not a profile link." : profile.message} Send the buyer's name or id as "${parameter}" instead.`
       );
     }
-    const held = await prisma.contactFacebookProfile.findFirst({
+    const held = await collectionDb(context.collectionId).contactFacebookProfile.findFirst({
       where: { collectionId: context.collectionId, url: profile.value },
       select: { contact: { select: { id: true, buyer: true } } },
     });
@@ -114,7 +114,7 @@ interface SaleOfCollection {
 
 async function findSale(context: OperationContext, ref: SaleRef): Promise<SaleOfCollection | null> {
   if (ref.kind === "none") return null;
-  return prisma.sale.findFirst({
+  return collectionDb(context.collectionId).sale.findFirst({
     where: {
       collectionId: context.collectionId,
       collection: { ownerId: context.ownerId },

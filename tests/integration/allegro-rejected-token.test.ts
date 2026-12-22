@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 // A key of this process's own, before anything reads it: the tokens below are stored sealed.
 process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import {
   AllegroNotConnectedError,
   saveAllegroCredentials,

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { SECRET_KEY_ENV, SecretKeyMissingError, sealSecret, secretKeyConfigured } from "../secret-box";
 import {
   AI_KEY_PROBLEMS,
@@ -22,7 +22,7 @@ import { medianMs } from "./status-text";
 // not its last four characters. The status says only *that* a key is saved and how it last fared.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -126,7 +126,7 @@ function emptyMonth(month: string): AiUsageMonth {
 
 async function usageByMonth(collectionId: string, now: Date): Promise<AiUsageMonth[]> {
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 12, 1));
-  const rows = await prisma.aiUsage.findMany({
+  const rows = await collectionDb(collectionId).aiUsage.findMany({
     where: { collectionId, createdAt: { gte: since } },
     select: { createdAt: true, costMicroUsd: true, purpose: true, model: true, outcome: true, durationMs: true, tileId: true },
   });
@@ -195,7 +195,7 @@ export async function getAiSuggestionStatus(
 ): Promise<AiSuggestionStatus> {
   await assertCollectionOwner(ownerId, collectionId);
   const [row, months] = await Promise.all([
-    prisma.aiSuggestionSettings.findUnique({ where: { collectionId } }),
+    collectionDb(collectionId).aiSuggestionSettings.findUnique({ where: { collectionId } }),
     usageByMonth(collectionId, now),
   ]);
   const thisKey = monthKeyUtc(monthStartUtc(now));
@@ -255,12 +255,12 @@ export async function saveAiApiKey(
     );
   }
   const sealed = sealSecret(key);
-  const existing = await prisma.aiSuggestionSettings.findUnique({
+  const existing = await collectionDb(collectionId).aiSuggestionSettings.findUnique({
     where: { collectionId },
     select: { apiKeySealed: true },
   });
   const fresh = { apiKeySealed: sealed, keyAddedAt: now, keyWorkedAt: null, keyProblem: null, keyProblemAt: null };
-  await prisma.aiSuggestionSettings.upsert({
+  await collectionDb(collectionId).aiSuggestionSettings.upsert({
     where: { collectionId },
     create: { collectionId, ...fresh, enabled: true },
     update: existing?.apiKeySealed ? fresh : { ...fresh, enabled: true },
@@ -273,7 +273,7 @@ export async function saveAiApiKey(
 /** Forget the key and switch suggestions off. The ledger stays: money spent stays spent. */
 export async function removeAiApiKey(ownerId: string, collectionId: string): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.aiSuggestionSettings.updateMany({
+  await collectionDb(collectionId).aiSuggestionSettings.updateMany({
     where: { collectionId },
     data: {
       apiKeySealed: null,
@@ -342,13 +342,13 @@ export async function updateAiSuggestionSettings(
   }
   if (input.enabled !== undefined) data.enabled = input.enabled;
   if (data.enabled) {
-    const row = await prisma.aiSuggestionSettings.findUnique({
+    const row = await collectionDb(collectionId).aiSuggestionSettings.findUnique({
       where: { collectionId },
       select: { apiKeySealed: true },
     });
     if (!row?.apiKeySealed) throw new Error("Add an API key first.");
   }
-  await prisma.aiSuggestionSettings.upsert({
+  await collectionDb(collectionId).aiSuggestionSettings.upsert({
     where: { collectionId },
     create: { collectionId, ...data },
     update: data,

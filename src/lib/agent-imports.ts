@@ -1,6 +1,7 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
-import { claimAgentFileLink } from "./agent-file-links";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
+import { agentFileLinkCollection, claimAgentFileLink } from "./agent-file-links";
 import type { AgentFileLinkRefusal } from "./agent-file-link-rules";
 import {
   IMPORT_ABANDONED_AFTER_MS,
@@ -46,16 +47,20 @@ export interface AgentImportRecord {
 const IMPORT_SELECT = { id: true, kind: true, status: true, rowCount: true, appliedAt: true, createdAt: true } as const;
 
 /**
- * Delete the imports nobody can use any more: one never applied a week after it was made, as dead
- * file links are swept by the next mint — an abandoned import is up to ten thousand rows nobody will
- * read again — and one that was applied once it can no longer be reverted (#3111; the owner,
- * 2026-12-13): seven days after its apply finished, or after it was made where its apply never
+ * Delete a collection's imports that nobody can use any more: one never applied a week after it was
+ * made, as dead file links are swept by the next mint — an abandoned import is up to ten thousand
+ * rows nobody will read again — and one that was applied once it can no longer be reverted (#3111; the
+ * owner, 2026-12-13): seven days after its apply finished, or after it was made where its apply never
  * finished. Its rows say what each write replaced, and past that they are not kept.
  */
-export async function sweepAgentImports(now: Date = new Date()): Promise<void> {
+export async function sweepAgentImports(
+  collectionId: string,
+  now: Date = new Date()
+): Promise<void> {
   const revertCutoff = new Date(now.getTime() - IMPORT_REVERTIBLE_MS);
-  await prisma.agentImport.deleteMany({
+  await collectionDb(collectionId).agentImport.deleteMany({
     where: {
+      collectionId,
       OR: [
         { status: { in: UNAPPLIED }, createdAt: { lt: new Date(now.getTime() - IMPORT_ABANDONED_AFTER_MS) } },
         { status: { in: WRITTEN_FROM }, appliedAt: { lt: revertCutoff } },
@@ -67,7 +72,7 @@ export async function sweepAgentImports(now: Date = new Date()): Promise<void> {
 
 /** Delete one import of this collection — one past its time to be reverted (#3111). */
 export async function deleteAgentImport(collectionId: string, importId: string): Promise<void> {
-  await prisma.agentImport.deleteMany({ where: { id: importId, collectionId } });
+  await collectionDb(collectionId).agentImport.deleteMany({ where: { id: importId, collectionId } });
 }
 
 /**
@@ -75,14 +80,14 @@ export async function deleteAgentImport(collectionId: string, importId: string):
  * ({@link sweepAgentImports}).
  */
 export async function createAgentImport(collectionId: string, kind: ImportKind, now: Date = new Date()): Promise<string> {
-  await sweepAgentImports(now);
-  const created = await prisma.agentImport.create({ data: { collectionId, kind }, select: { id: true } });
+  await sweepAgentImports(collectionId, now);
+  const created = await collectionDb(collectionId).agentImport.create({ data: { collectionId, kind }, select: { id: true } });
   return created.id;
 }
 
 /** An import of this collection, or null — an id from another collection names nothing here. */
 export async function findAgentImport(collectionId: string, importId: string): Promise<AgentImportRecord | null> {
-  return prisma.agentImport.findFirst({ where: { id: importId, collectionId }, select: IMPORT_SELECT });
+  return collectionDb(collectionId).agentImport.findFirst({ where: { id: importId, collectionId }, select: IMPORT_SELECT });
 }
 
 /** Thrown inside the upload's transaction to undo the link's claim when there is nothing to upload to. */
@@ -105,8 +110,10 @@ export async function storeAgentImportUpload(
   rows: readonly ImportFileRow[],
   now: Date = new Date()
 ): Promise<StoredImportUpload> {
+  const collectionId = await agentFileLinkCollection(rawKey);
+  if (!collectionId) return { ok: false, reason: "unknown" };
   try {
-    return await prisma.$transaction(
+    return await collectionDb(collectionId).$transaction(
       async (tx) => {
         const claimed = await claimAgentFileLink(rawKey, now, tx);
         if (!claimed.ok) return claimed;
@@ -144,7 +151,7 @@ export async function holdAgentImport(
   from: readonly ImportStatus[],
   now: Date = new Date()
 ): Promise<boolean> {
-  const held = await prisma.agentImport.updateMany({
+  const held = await collectionDb(collectionId).agentImport.updateMany({
     where: {
       id: importId,
       collectionId,
@@ -158,15 +165,19 @@ export async function holdAgentImport(
 
 /** Let go of an import, leaving it at `status` when the work moved it on. */
 export async function releaseAgentImport(
+  collectionId: string,
   importId: string,
   moved: { readonly status?: ImportStatus; readonly previewedAt?: Date; readonly appliedAt?: Date; readonly revertedAt?: Date } = {}
 ): Promise<void> {
-  await prisma.agentImport.update({ where: { id: importId }, data: { busyUntil: null, ...moved } });
+  await collectionDb(collectionId).agentImport.update({ where: { id: importId }, data: { busyUntil: null, ...moved } });
 }
 
 /** Every line of the import's file, in the order of the file. */
-export async function loadAgentImportLines(importId: string): Promise<ImportFileRow[]> {
-  return prisma.agentImportRow.findMany({ where: { importId }, select: { line: true, raw: true }, orderBy: { line: "asc" } });
+export async function loadAgentImportLines(
+  collectionId: string,
+  importId: string
+): Promise<ImportFileRow[]> {
+  return collectionDb(collectionId).agentImportRow.findMany({ where: { importId }, select: { line: true, raw: true }, orderBy: { line: "asc" } });
 }
 
 /**
@@ -175,12 +186,13 @@ export async function loadAgentImportLines(importId: string): Promise<ImportFile
  * nothing of the first.
  */
 export async function storeAgentImportVerdicts(
+  collectionId: string,
   importId: string,
   lines: readonly ImportFileRow[],
   verdicts: readonly ImportRowVerdict[]
 ): Promise<void> {
   const byLine = new Map(verdicts.map((verdict) => [verdict.line, verdict]));
-  await prisma.$transaction(
+  await collectionDb(collectionId).$transaction(
     async (tx) => {
       await tx.agentImportRow.deleteMany({ where: { importId } });
       for (let i = 0; i < lines.length; i += ROW_BATCH) {
@@ -207,15 +219,16 @@ export async function storeAgentImportVerdicts(
 
 /** How many of the import's rows carry each verdict, each outcome, and — of the rows the apply
  *  wrote — each revert outcome (#3111). */
-export async function countAgentImportRows(importId: string): Promise<{
+export async function countAgentImportRows(collectionId: string, importId: string): Promise<{
   statuses: { value: string | null; count: number }[];
   outcomes: { value: string | null; count: number }[];
   reverts: { value: string | null; count: number }[];
 }> {
+  const db = collectionDb(collectionId);
   const [statuses, outcomes, reverts] = await Promise.all([
-    prisma.agentImportRow.groupBy({ by: ["status"], where: { importId }, _count: { _all: true } }),
-    prisma.agentImportRow.groupBy({ by: ["outcome"], where: { importId, status: "write" }, _count: { _all: true } }),
-    prisma.agentImportRow.groupBy({ by: ["revertOutcome"], where: { importId, outcome: "written" }, _count: { _all: true } }),
+    db.agentImportRow.groupBy({ by: ["status"], where: { importId }, _count: { _all: true } }),
+    db.agentImportRow.groupBy({ by: ["outcome"], where: { importId, status: "write" }, _count: { _all: true } }),
+    db.agentImportRow.groupBy({ by: ["revertOutcome"], where: { importId, outcome: "written" }, _count: { _all: true } }),
   ]);
   return {
     statuses: statuses.map((row) => ({ value: row.status, count: row._count._all })),
@@ -236,8 +249,11 @@ const STORED_ROW_SELECT = {
 } as const;
 
 /** The first rows the preview would not write, in the order of the file. */
-export async function firstAgentImportProblems(importId: string): Promise<StoredImportRow[]> {
-  return prisma.agentImportRow.findMany({
+export async function firstAgentImportProblems(
+  collectionId: string,
+  importId: string
+): Promise<StoredImportRow[]> {
+  return collectionDb(collectionId).agentImportRow.findMany({
     where: { importId, status: { in: ["refused", "conflict"] } },
     select: STORED_ROW_SELECT,
     orderBy: { line: "asc" },
@@ -246,8 +262,11 @@ export async function firstAgentImportProblems(importId: string): Promise<Stored
 }
 
 /** The first rows the apply did not write, in the order of the file. */
-export async function firstAgentImportApplyProblems(importId: string): Promise<StoredImportRow[]> {
-  return prisma.agentImportRow.findMany({
+export async function firstAgentImportApplyProblems(
+  collectionId: string,
+  importId: string
+): Promise<StoredImportRow[]> {
+  return collectionDb(collectionId).agentImportRow.findMany({
     where: { importId, status: "write", outcome: { in: ["changed_since_preview", "refused"] } },
     select: STORED_ROW_SELECT,
     orderBy: { line: "asc" },
@@ -256,8 +275,11 @@ export async function firstAgentImportApplyProblems(importId: string): Promise<S
 }
 
 /** The first rows the revert did not put back, in the order of the file (#3111). */
-export async function firstAgentImportRevertProblems(importId: string): Promise<StoredImportRow[]> {
-  return prisma.agentImportRow.findMany({
+export async function firstAgentImportRevertProblems(
+  collectionId: string,
+  importId: string
+): Promise<StoredImportRow[]> {
+  return collectionDb(collectionId).agentImportRow.findMany({
     where: { importId, outcome: "written", revertOutcome: { in: ["changed_since_import", "refused"] } },
     select: STORED_ROW_SELECT,
     orderBy: { line: "asc" },
@@ -271,10 +293,11 @@ export async function firstAgentImportRevertProblems(importId: string): Promise<
  * are undone the other way round, a renumbered run from its near end.
  */
 export async function nextAgentImportReverts(
+  collectionId: string,
   importId: string,
   take: number
 ): Promise<{ line: number; payload: string | null; detail: string | null }[]> {
-  return prisma.agentImportRow.findMany({
+  return collectionDb(collectionId).agentImportRow.findMany({
     where: { importId, outcome: "written", revertOutcome: null },
     select: { line: true, payload: true, detail: true },
     orderBy: { line: "desc" },
@@ -288,11 +311,12 @@ export async function nextAgentImportReverts(
  * in one, so that a row answered for meanwhile takes its writes back with it.
  */
 export async function recordAgentImportRevert(
+  collectionId: string,
   importId: string,
   line: number,
   outcome: string,
   reason: string | null,
-  db: Pick<DbTransaction, "agentImportRow"> = prisma
+  db: Pick<DbTransaction, "agentImportRow"> = collectionDb(collectionId)
 ): Promise<boolean> {
   const recorded = await db.agentImportRow.updateMany({
     where: { importId, line, outcome: "written", revertOutcome: null },
@@ -303,10 +327,11 @@ export async function recordAgentImportRevert(
 
 /** The next rows the preview meant to write that no apply has reached, in the order of the file. */
 export async function nextAgentImportWrites(
+  collectionId: string,
   importId: string,
   take: number
 ): Promise<{ line: number; payload: string | null; detail: string | null }[]> {
-  return prisma.agentImportRow.findMany({
+  return collectionDb(collectionId).agentImportRow.findMany({
     where: { importId, status: "write", outcome: null },
     select: { line: true, payload: true, detail: true },
     orderBy: { line: "asc" },
@@ -324,11 +349,12 @@ export async function nextAgentImportWrites(
  * the checklist as the row left it.
  */
 export async function recordAgentImportOutcome(
+  collectionId: string,
   importId: string,
   line: number,
   outcome: string,
   outcomeReason: string | null,
-  db: Pick<DbTransaction, "agentImportRow"> = prisma,
+  db: Pick<DbTransaction, "agentImportRow"> = collectionDb(collectionId),
   detail?: string,
   payload?: string
 ): Promise<boolean> {
@@ -340,8 +366,12 @@ export async function recordAgentImportOutcome(
 }
 
 /** The import's rows from `afterLine` on, a page at a time — for the result file. */
-export async function readAgentImportRows(importId: string, afterLine: number): Promise<StoredImportRow[]> {
-  return prisma.agentImportRow.findMany({
+export async function readAgentImportRows(
+  collectionId: string,
+  importId: string,
+  afterLine: number
+): Promise<StoredImportRow[]> {
+  return collectionDb(collectionId).agentImportRow.findMany({
     where: { importId, line: { gt: afterLine } },
     select: STORED_ROW_SELECT,
     orderBy: { line: "asc" },

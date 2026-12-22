@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "./db";
+import { collectionDb, credentialDb, personDb, type PersonTransaction } from "./db-handles";
 import { isAssistantTokenScope, type AssistantTokenScope } from "./assistant-token-scope";
 import {
   OAUTH_ACCESS_TOKEN_PREFIX,
@@ -106,7 +107,7 @@ export class CollectionAccessError extends Error {
 }
 
 async function ownedCollectionIds(userId: string): Promise<string[]> {
-  const rows = await prisma.collection.findMany({ where: { ownerId: userId }, select: { id: true } });
+  const rows = await personDb(userId).collection.findMany({ where: { ownerId: userId }, select: { id: true } });
   return rows.map((row) => row.id);
 }
 
@@ -137,10 +138,10 @@ export async function createAuthorizationCode(
   const access = await assertCollectionAccess(input.userId, input.access);
 
   const code = mint(OAUTH_CODE_PREFIX);
-  await prisma.$transaction([
+  await personDb(input.userId).$transaction(async (tx) => {
     // The sweep that keeps the table from growing: a code is dead two minutes after it was minted.
-    prisma.oAuthAuthorizationCode.deleteMany({ where: { expiresAt: { lt: now } } }),
-    prisma.oAuthAuthorizationCode.create({
+    await tx.oAuthAuthorizationCode.deleteMany({ where: { userId: input.userId, expiresAt: { lt: now } } });
+    await tx.oAuthAuthorizationCode.create({
       data: {
         codeHash: hash(code),
         clientId: input.clientId,
@@ -152,8 +153,8 @@ export async function createAuthorizationCode(
         codeChallenge: input.codeChallenge,
         expiresAt: new Date(now.getTime() + OAUTH_CODE_TTL_MS),
       },
-    }),
-  ]);
+    });
+  });
   return code;
 }
 
@@ -179,12 +180,13 @@ export async function exchangeAuthorizationCode(
   const refuse = () => new OAuthTokenError("invalid_grant", INVALID_CODE);
   if (!input.code.startsWith(OAUTH_CODE_PREFIX)) throw refuse();
 
-  const row = await prisma.oAuthAuthorizationCode.findUnique({
-    where: { codeHash: hash(input.code) },
-  });
+  const codeHash = hash(input.code);
+  const row = await credentialDb(codeHash).oAuthAuthorizationCode.findUnique({ where: { codeHash } });
   if (!row) throw refuse();
+  // The code says whose connection it is; from here on everything is done for that person.
+  const db = personDb(row.userId);
   if (row.usedAt) {
-    if (row.grantId) await prisma.oAuthGrant.deleteMany({ where: { id: row.grantId } });
+    if (row.grantId) await db.oAuthGrant.deleteMany({ where: { id: row.grantId } });
     throw refuse();
   }
   if (row.expiresAt.getTime() <= now.getTime()) throw refuse();
@@ -198,7 +200,7 @@ export async function exchangeAuthorizationCode(
   const collectionIds = row.allCollections
     ? []
     : (
-        await prisma.collection.findMany({
+        await db.collection.findMany({
           where: { id: { in: chosen }, ownerId: row.userId },
           select: { id: true },
         })
@@ -207,7 +209,7 @@ export async function exchangeAuthorizationCode(
 
   // The claim. Two requests racing with the same code both pass every check above; only one of them
   // changes this row.
-  const claimed = await prisma.oAuthAuthorizationCode.updateMany({
+  const claimed = await db.oAuthAuthorizationCode.updateMany({
     where: { id: row.id, usedAt: null },
     data: { usedAt: now },
   });
@@ -217,12 +219,12 @@ export async function exchangeAuthorizationCode(
   const refreshToken = mint(OAUTH_REFRESH_TOKEN_PREFIX);
   const scope = assistantTokenScopeOrRead(row.scope);
 
-  const [, grant] = await prisma.$transaction([
+  await db.$transaction(async (tx) => {
     // One connection per app and account: allowing the same app again replaces what it had —
     // collections and scope both — rather than leaving a second row the collector would have to
     // tell apart in Settings (#2728; before it, one per app, account and collection).
-    prisma.oAuthGrant.deleteMany({ where: { clientId: row.clientId, userId: row.userId } }),
-    prisma.oAuthGrant.create({
+    await tx.oAuthGrant.deleteMany({ where: { clientId: row.clientId, userId: row.userId } });
+    const grant = await tx.oAuthGrant.create({
       data: {
         clientId: row.clientId,
         userId: row.userId,
@@ -234,15 +236,12 @@ export async function exchangeAuthorizationCode(
         refreshTokenHash: hash(refreshToken),
       },
       select: { id: true },
-    }),
-    prisma.oAuthClient.updateMany({
+    });
+    await tx.oAuthClient.updateMany({
       where: { id: row.clientId, authorizedAt: null },
       data: { authorizedAt: now },
-    }),
-  ]);
-  await prisma.oAuthAuthorizationCode.update({
-    where: { id: row.id },
-    data: { grantId: grant.id },
+    });
+    await tx.oAuthAuthorizationCode.update({ where: { id: row.id }, data: { grantId: grant.id } });
   });
 
   return { accessToken, refreshToken, scope };
@@ -277,15 +276,16 @@ export async function refreshOAuthTokens(
   if (!input.refreshToken.startsWith(OAUTH_REFRESH_TOKEN_PREFIX)) throw refuse();
   const presented = hash(input.refreshToken);
 
-  const grant = await prisma.oAuthGrant.findFirst({
+  const grant = await credentialDb(presented).oAuthGrant.findFirst({
     where: { OR: [{ refreshTokenHash: presented }, { previousRefreshTokenHash: presented }] },
   });
   if (!grant || grant.clientId !== input.clientId) throw refuse();
+  const db = personDb(grant.userId);
 
   // A grant for chosen collections that reaches none of them any more — each deleted, or no longer
   // the account's — is over, as a grant whose one collection had gone was before #2728.
-  if (!grant.allCollections && (await reachableCollections(grant)).length === 0) {
-    await prisma.oAuthGrant.deleteMany({ where: { id: grant.id } });
+  if (!grant.allCollections && (await reachableCollections(db, grant)).length === 0) {
+    await db.oAuthGrant.deleteMany({ where: { id: grant.id } });
     throw refuse();
   }
 
@@ -294,7 +294,7 @@ export async function refreshOAuthTokens(
     now
   );
   if (kind === "replayed") {
-    await prisma.oAuthGrant.deleteMany({ where: { id: grant.id } });
+    await db.oAuthGrant.deleteMany({ where: { id: grant.id } });
     throw refuse();
   }
 
@@ -303,7 +303,7 @@ export async function refreshOAuthTokens(
   // Conditional on the row still being as it was read, so two refreshes at the same instant cannot
   // both believe they rotated it. On a retry the previous hash stays what it is — the token the
   // client is still holding — and only the grace period's clock is left alone.
-  const rotated = await prisma.oAuthGrant.updateMany({
+  const rotated = await db.oAuthGrant.updateMany({
     where: { id: grant.id, refreshTokenHash: grant.refreshTokenHash },
     data: {
       accessTokenHash: hash(accessToken),
@@ -350,12 +350,11 @@ const REACHABLE_SELECT = { id: true, slug: true, name: true } as const;
  * given — which is also what makes a collection made afterwards reachable by a grant for all, and a
  * change in Settings take effect on the app's next call.
  */
-async function reachableCollections(grant: {
-  id: string;
-  userId: string;
-  allCollections: boolean;
-}): Promise<ReachableCollection[]> {
-  return prisma.collection.findMany({
+async function reachableCollections(
+  db: Pick<PersonTransaction, "collection">,
+  grant: { id: string; userId: string; allCollections: boolean }
+): Promise<ReachableCollection[]> {
+  return db.collection.findMany({
     where: grant.allCollections
       ? { ownerId: grant.userId }
       : { ownerId: grant.userId, oauthGrantCollections: { some: { grantId: grant.id } } },
@@ -377,8 +376,9 @@ export async function verifyOAuthAccessToken(
 ): Promise<VerifiedOAuthAccessToken | null> {
   const token = rawToken.trim();
   if (!token.startsWith(OAUTH_ACCESS_TOKEN_PREFIX)) return null;
-  const grant = await prisma.oAuthGrant.findUnique({
-    where: { accessTokenHash: hash(token) },
+  const accessTokenHash = hash(token);
+  const grant = await credentialDb(accessTokenHash).oAuthGrant.findUnique({
+    where: { accessTokenHash },
     select: {
       id: true,
       userId: true,
@@ -389,9 +389,13 @@ export async function verifyOAuthAccessToken(
   });
   if (!grant) return null;
   if (grant.accessTokenExpiresAt.getTime() <= now.getTime()) return null;
-  const collections = await reachableCollections(grant);
-  if (!grant.allCollections && collections.length === 0) return null;
-  await prisma.oAuthGrant.updateMany({ where: { id: grant.id }, data: { lastUsedAt: now } });
+  const collections = await personDb(grant.userId).$transaction(async (tx) => {
+    const reached = await reachableCollections(tx, grant);
+    if (!grant.allCollections && reached.length === 0) return null;
+    await tx.oAuthGrant.updateMany({ where: { id: grant.id }, data: { lastUsedAt: now } });
+    return reached;
+  });
+  if (!collections) return null;
   return {
     ownerId: grant.userId,
     scope: assistantTokenScopeOrRead(grant.scope),
@@ -402,7 +406,7 @@ export async function verifyOAuthAccessToken(
 
 /** The one collection an Assistant token is pinned to, in the shape a grant's are read in. */
 export async function findReachableCollection(collectionId: string): Promise<ReachableCollection | null> {
-  return prisma.collection.findUnique({ where: { id: collectionId }, select: REACHABLE_SELECT });
+  return collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: REACHABLE_SELECT });
 }
 
 // ── Revocation ───────────────────────────────────────────────────────────────
@@ -420,9 +424,11 @@ export async function revokeOAuthToken(rawToken: string): Promise<void> {
     return;
   }
   const presented = hash(token);
-  await prisma.oAuthGrant.deleteMany({
+  const grant = await credentialDb(presented).oAuthGrant.findFirst({
     where: { OR: [{ accessTokenHash: presented }, { refreshTokenHash: presented }] },
+    select: { id: true, userId: true },
   });
+  if (grant) await personDb(grant.userId).oAuthGrant.deleteMany({ where: { id: grant.id } });
 }
 
 // ── Settings → Assistant & API ───────────────────────────────────────────────
@@ -447,7 +453,7 @@ export interface OAuthGrantData {
  * connection that reaches *another* collection is widened to this one.
  */
 export async function listOAuthGrants(userId: string): Promise<OAuthGrantData[]> {
-  const rows = await prisma.oAuthGrant.findMany({
+  const rows = await personDb(userId).oAuthGrant.findMany({
     where: { userId },
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     select: {
@@ -487,19 +493,20 @@ export async function updateOAuthGrantAccess(
   grantId: string,
   choice: { readonly all: unknown; readonly collectionIds: unknown }
 ): Promise<void> {
-  const grant = await prisma.oAuthGrant.findUnique({ where: { id: grantId }, select: { userId: true } });
+  const db = personDb(userId);
+  const grant = await db.oAuthGrant.findUnique({ where: { id: grantId }, select: { userId: true } });
   if (!grant || grant.userId !== userId) throw new Error("Connected app not found or access denied.");
   const access = await assertCollectionAccess(userId, choice);
-  await prisma.$transaction([
-    prisma.oAuthGrant.update({ where: { id: grantId }, data: { allCollections: access.all } }),
-    prisma.oAuthGrantCollection.deleteMany({ where: { grantId } }),
-    prisma.oAuthGrantCollection.createMany({
+  await db.$transaction(async (tx) => {
+    await tx.oAuthGrant.update({ where: { id: grantId }, data: { allCollections: access.all } });
+    await tx.oAuthGrantCollection.deleteMany({ where: { grantId } });
+    await tx.oAuthGrantCollection.createMany({
       data: access.all ? [] : access.collectionIds.map((collectionId) => ({ grantId, collectionId })),
-    }),
-  ]);
+    });
+  });
 }
 
 /** Disconnect an app from the account. Its tokens stop working at once. */
 export async function revokeOAuthGrant(userId: string, grantId: string): Promise<void> {
-  await prisma.oAuthGrant.deleteMany({ where: { id: grantId, userId } });
+  await personDb(userId).oAuthGrant.deleteMany({ where: { id: grantId, userId } });
 }

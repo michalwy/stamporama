@@ -1,6 +1,6 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { followGeneration, readGenerationProgress } from "../../src/lib/offer-generation-progress";
 import type { GenerationStepReport } from "../../src/lib/offer-generation-progress-rules";
 import { inAnotherProcess } from "./fixtures/in-another-process";

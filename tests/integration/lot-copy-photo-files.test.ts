@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { deleteLot, removeLotItem, removeLotItems } from "../../src/lib/lots";
 import { removeLotCopyByApi } from "../../src/lib/lot-copies-api";
 import { createPurchase } from "../../src/lib/purchases";

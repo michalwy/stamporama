@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createChecklist, setChecklistStamps } from "../../src/lib/checklists";
 import { matchPath, pickMethod } from "../../src/lib/agent-api/registry";
 import { parseParameters } from "../../src/lib/agent-api/params";

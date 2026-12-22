@@ -10,7 +10,7 @@ const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-scans-parallel-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 process.env.STAMPORAMA_STORAGE_BACKEND = "filesystem";
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import type { LeaseTimes } from "../../src/lib/platform/lease-keeper";
 import { finalizeScanUpload, openScanUpload, receiveScanChunk, retryScanUpload } from "../../src/lib/scan-uploads";
 import { until, wait } from "./fixtures/background-workers";

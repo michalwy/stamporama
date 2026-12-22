@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { areaSubtreeIds } from "../../areas";
 import { parseCatalogSearch } from "../../catalog-number";
 import { getStampConditions } from "../../conditions";
@@ -73,7 +73,7 @@ async function listIssues(
 
   const vendors =
     text !== null || catalogue !== null
-      ? await prisma.catalogVendor.findMany({
+      ? await collectionDb(context.collectionId).catalogVendor.findMany({
           where: { collectionId: context.collectionId },
           select: { id: true, name: true, abbreviation: true },
           orderBy: { name: "asc" },
@@ -121,7 +121,7 @@ async function listIssues(
     getStampConditions(context.ownerId, context.collectionId, { withPriceOnly: true }),
   ]);
 
-  const members = await prisma.issueMember.findMany({
+  const members = await collectionDb(context.collectionId).issueMember.findMany({
     where: { issueId: { in: page.items.map((issue) => issue.id) } },
     select: { issueId: true, stampId: true },
   });
@@ -160,7 +160,7 @@ async function loadIssueStamps(
   issues: readonly { readonly id: string; readonly collectionAreaId: string }[]
 ): Promise<Map<string, AgentIssueStamp[]>> {
   const [members, labelling] = await Promise.all([
-    prisma.issueMember.findMany({
+    collectionDb(context.collectionId).issueMember.findMany({
       where: { issueId: { in: issues.map((issue) => issue.id) }, stamp: { collectionId: context.collectionId } },
       select: {
         issueId: true,

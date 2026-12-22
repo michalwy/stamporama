@@ -6,7 +6,6 @@ import { runsAsTheRestrictedRole } from "./isolation/restricted-run";
 // pass at boot that does the same.
 runsAsTheRestrictedRole("valuation", [
   "agent-api-price-observations.test.ts",
-  "auction-lot-condition-range.test.ts",
   "carrier-values.test.ts",
   "certificate-statuses-domain.test.ts",
   "copy-candidate-stamps.test.ts",

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 
 // What a tile's AI read is doing right now (#3191): one short line per tile being read, such as
 // *searching “uhlan” in Poland, 1919–1921…*, which the tile dialog shows while it waits.
@@ -14,11 +14,11 @@ import { prisma } from "../db";
 /** Say what the read claimed at `startedAt` is doing. A read another process has taken over changes
  *  nothing. Never throws: a line on a screen is no reason to fail a read that is paid for. */
 export async function setReadProgress(
-  { tileId, startedAt }: { tileId: string; startedAt: Date },
+  { tileId, collectionId, startedAt }: { tileId: string; collectionId: string; startedAt: Date },
   text: string
 ): Promise<void> {
   try {
-    await prisma.scanTileSuggestion.updateMany({
+    await collectionDb(collectionId).scanTileSuggestion.updateMany({
       where: { tileId, status: "running", startedAt },
       data: { progress: text },
     });

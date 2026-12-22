@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { CopyEditRefusedError, editCopyByApi, type CopyEditChanges } from "../../copy-edits-api";
 import { getLocationRefUsage, locationRefSchemeInfo } from "../../locations";
 import { checkBatchSize, countStatuses, parseLineFields, refusalOf, refused, type BatchRefusal } from "../batch";
@@ -120,7 +120,7 @@ const EDIT_PARAMETERS: readonly ParameterSpec[] = [
 
 /** The copy a call is about: a copy of the token's collection. */
 async function assertCopy(context: OperationContext, copyId: string): Promise<void> {
-  const copy = await prisma.item.findFirst({
+  const copy = await collectionDb(context.collectionId).item.findFirst({
     where: { id: copyId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true },
   });
@@ -211,7 +211,7 @@ async function applyEdit(
     throw err;
   }
   if (!changed.includes("ref") && !changed.includes("location")) return { changed };
-  const filed = await prisma.item.findUniqueOrThrow({
+  const filed = await collectionDb(context.collectionId).item.findUniqueOrThrow({
     where: { id: copyId },
     select: {
       locationRef: true,

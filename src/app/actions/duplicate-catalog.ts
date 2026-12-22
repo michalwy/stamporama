@@ -14,7 +14,7 @@ import {
   type DuplicateCandidate,
   type DuplicateCatalogMode,
 } from "@/lib/duplicate-catalog";
-import { prisma } from "@/lib/db";
+import { collectionDb } from "@/lib/db-handles";
 import type { ResolvedCatalogPrefix } from "@/lib/catalog-number";
 
 async function getSession() {
@@ -89,14 +89,15 @@ export async function updateDuplicateCatalogModeAction(
   if (mode !== "warn" && mode !== "block") {
     return { status: "error", message: "Invalid duplicate mode." };
   }
-  const col = await prisma.collection.findUnique({
+  const db = collectionDb(collectionId);
+  const col = await db.collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, slug: true },
   });
   if (!col || col.ownerId !== session.user.id) {
     return { status: "error", message: "Collection not found or access denied." };
   }
-  await prisma.collection.update({
+  await db.collection.update({
     where: { id: collectionId },
     data: { duplicateCatalogMode: mode },
   });

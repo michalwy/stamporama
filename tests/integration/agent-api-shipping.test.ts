@@ -1,7 +1,7 @@
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
 import { GET, PATCH, POST } from "../../src/app/api/v1/[...path]/route";

@@ -15,7 +15,7 @@ const provider = new OidcProvider();
 /** What the page hands its form. The form itself needs a browser, so a walk sees only this of it. */
 const FORM = /granted slug/;
 
-let prisma: typeof import("../../src/lib/db").prisma;
+let prisma: typeof import("./owner-db").prisma;
 
 const person = (label: string): Person => ({
   sub: `${RUN}-${label}`,
@@ -83,7 +83,7 @@ async function withFirstCollection(label: string) {
 before(async () => {
   await provider.start();
   configureExternalInstallation(provider, { STAMPORAMA_OIDC_NEW_COLLECTION_URL: NEW_COLLECTION_URL });
-  ({ prisma } = await import("../../src/lib/db"));
+  ({ prisma } = await import("./owner-db"));
 });
 
 after(async () => {

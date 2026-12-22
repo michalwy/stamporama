@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { areaSubtreeIds } from "../../areas";
 import { parseCatalogSearch } from "../../catalog-number";
 import { STAMP_CHILD_ACTS_AS_VARIANT, type StampListFilterOpts } from "../../stamps";
@@ -76,7 +76,7 @@ async function listStamps(context: OperationContext, params: ParsedParams): Prom
   if (text !== null) {
     // A number written with its catalogue in front (`Mi 200`) is that catalogue's number, as the
     // Stamps list's catalogue filter takes it; anything else is the list's search box.
-    const vendors = await prisma.catalogVendor.findMany({
+    const vendors = await collectionDb(context.collectionId).catalogVendor.findMany({
       where: { collectionId: context.collectionId },
       select: { id: true, abbreviation: true },
     });
@@ -97,7 +97,7 @@ async function listStamps(context: OperationContext, params: ParsedParams): Prom
   // Which rows are umbrellas (#3103), in one read over the page, on the filter's own rule.
   const umbrellas = new Set(
     (
-      await prisma.stamp.findMany({
+      await collectionDb(context.collectionId).stamp.findMany({
         where: {
           collectionId: context.collectionId,
           id: { in: page.items.map((stamp) => stamp.id) },

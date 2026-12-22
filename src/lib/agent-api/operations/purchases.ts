@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { COMMON_CURRENCIES } from "../../currencies";
 import { ContactNameTakenError, createContact } from "../../contacts";
 import {
@@ -116,7 +116,7 @@ interface PurchaseRef {
  * opening balance answers as not found: it is the same table, and not something this surface reads.
  */
 async function assertPurchase(context: OperationContext, purchaseId: string): Promise<PurchaseRef> {
-  const row = await prisma.purchase.findFirst({
+  const row = await collectionDb(context.collectionId).purchase.findFirst({
     where: {
       id: purchaseId,
       kind: "purchase",
@@ -143,7 +143,7 @@ function assertEditable(ref: PurchaseRef, what: string): void {
 
 /** Every contact, reduced to what a seller is matched against. */
 export async function loadSellerCandidates(context: OperationContext): Promise<SellerCandidate[]> {
-  return prisma.contact.findMany({
+  return collectionDb(context.collectionId).contact.findMany({
     where: { collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true, name: true, fullName: true },
     orderBy: { name: "asc" },
@@ -268,7 +268,7 @@ async function loadPurchase(
   const [detail, header, linked] = await Promise.all([
     getPurchaseDetail(context.ownerId, context.collectionId, purchaseId),
     loadCollectionHeader(context),
-    prisma.purchaseLot.findMany({
+    collectionDb(context.collectionId).purchaseLot.findMany({
       where: {
         purchaseId,
         OR: [{ auctionLot: { isNot: null } }, { tradeLineId: { not: null } }],
@@ -531,7 +531,7 @@ export async function addPurchase(
     status: "preparing",
   });
 
-  const row = await prisma.purchase.findUniqueOrThrow({
+  const row = await collectionDb(context.collectionId).purchase.findUniqueOrThrow({
     where: { id: created.id },
     select: { purchaseNo: true },
   });
@@ -768,7 +768,7 @@ interface LotRef {
 
 /** The lot this call is about, on a purchase in the token's collection. */
 async function assertLot(context: OperationContext, lotId: string): Promise<LotRef> {
-  const row = await prisma.purchaseLot.findFirst({
+  const row = await collectionDb(context.collectionId).purchaseLot.findFirst({
     where: {
       id: lotId,
       purchase: {
@@ -983,7 +983,7 @@ async function assertExpense(
   context: OperationContext,
   expenseId: string
 ): Promise<{ purchaseId: string; purchase: PurchaseRef; label: string; price: string }> {
-  const row = await prisma.purchaseExpense.findFirst({
+  const row = await collectionDb(context.collectionId).purchaseExpense.findFirst({
     where: {
       id: expenseId,
       purchase: {

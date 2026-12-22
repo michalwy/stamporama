@@ -614,7 +614,7 @@ function EntryRow({
             {entry.quote}
           </blockquote>
         )}
-        {aiAvailable && entry.direction === "from_buyer" && <BuyerMessageAi entryId={entry.id} />}
+        {aiAvailable && entry.direction === "from_buyer" && <BuyerMessageAi collectionId={collectionId} entryId={entry.id} />}
         {entry.attachments.length > 0 && (
           <AttachmentStrip
             collectionId={collectionId}

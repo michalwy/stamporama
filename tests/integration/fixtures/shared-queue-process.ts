@@ -1,7 +1,7 @@
 import { conditionQueue } from "../../../src/lib/ai-suggestions/condition-check";
 import { photoReadQueue, type ClaimedPhotoRead } from "../../../src/lib/ai-suggestions/photo-identify";
 import { suggestionQueue } from "../../../src/lib/ai-suggestions/worker";
-import { prisma } from "../../../src/lib/db";
+import { prisma } from "../owner-db";
 import { offerPhotoQueue } from "../../../src/lib/offer-photo-worker";
 import { scanUploadQueue } from "../../../src/lib/scan-upload-worker";
 import { startBackgroundJobs, stopBackgroundJobs } from "../../../src/lib/platform/jobs";

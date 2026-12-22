@@ -1,6 +1,7 @@
 import "server-only";
 import sharp from "sharp";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb, instanceTaskDb } from "../db-handles";
 import { discardStagedUploads, readWorkPicture, stageWorkPicture } from "../photos";
 import { kickQueue, type JobOutcome } from "../platform/jobs";
 import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
@@ -39,7 +40,7 @@ import {
 // sweep of unsaved uploads.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
+  const owned = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
   if (!owned) throw new Error("Collection not found.");
 }
 
@@ -78,7 +79,7 @@ export async function startPhotoRead(
   const hint = cleanPhotoHint(input.hint);
   const { width, height } = sent.info;
   const uploadId = await stageWorkPicture(collectionId, { bytes: sent.data, mime: "image/jpeg", width, height });
-  const row = await prisma.aiPhotoRead.create({
+  const row = await collectionDb(collectionId).aiPhotoRead.create({
     data: { collectionId, hint, model: access.model, thumbnail: new Uint8Array(thumbnail), uploadId },
     select: { id: true },
   });
@@ -89,7 +90,7 @@ export async function startPhotoRead(
 
 /** Keep the collection's latest reads only: a fair's afternoon, not an archive. */
 async function pruneOldReads(collectionId: string): Promise<void> {
-  const old = await prisma.aiPhotoRead.findMany({
+  const old = await collectionDb(collectionId).aiPhotoRead.findMany({
     where: { collectionId },
     orderBy: { createdAt: "desc" },
     skip: MAX_PHOTO_READS_KEPT,
@@ -97,7 +98,7 @@ async function pruneOldReads(collectionId: string): Promise<void> {
   });
   if (old.length === 0) return;
   await discardStagedUploads(collectionId, old.flatMap((r) => r.uploadId ?? []));
-  await prisma.aiPhotoRead.deleteMany({ where: { id: { in: old.map((r) => r.id) } } });
+  await collectionDb(collectionId).aiPhotoRead.deleteMany({ where: { id: { in: old.map((r) => r.id) } } });
 }
 
 // ── Reading ───────────────────────────────────────────────────────────────────────────────────────
@@ -145,7 +146,7 @@ async function endPhotoRead(
   data: { status: "done" | "no_answer" | "failed"; message: string | null; readout?: string | null; costMicroUsd?: number },
   candidates: readonly { stampId: string; rank: number; likelihood: string; reason: string }[] = []
 ): Promise<void> {
-  const ours = await prisma.$transaction(async (tx) => {
+  const ours = await collectionDb(claimed.collectionId).$transaction(async (tx) => {
     const { count } = await tx.aiPhotoRead.updateMany({ where: stillOurs(claimed), data: { ...data, finishedAt: new Date() } });
     if (count === 0) return false;
     await tx.aiPhotoReadCandidate.createMany({
@@ -181,7 +182,7 @@ export async function runPhotoRead(claimed: ClaimedPhotoRead, held: () => boolea
   let read: TileRead;
   let takenOver = false;
   try {
-    const { ownerId } = await prisma.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { ownerId: true } });
+    const { ownerId } = await collectionDb(collectionId).collection.findUniqueOrThrow({ where: { id: collectionId }, select: { ownerId: true } });
     const picture = await readWorkPicture(collectionId, claimed.uploadId);
     read = await readTile({
       client: access.client,
@@ -192,7 +193,7 @@ export async function runPhotoRead(claimed: ClaimedPhotoRead, held: () => boolea
       hint: claimed.hint,
       // Before every paid request.
       goOn: async () =>
-        !(takenOver = !held() || (await prisma.aiPhotoRead.count({ where: stillOurs(claimed) }).catch(() => 1)) === 0),
+        !(takenOver = !held() || (await collectionDb(collectionId).aiPhotoRead.count({ where: stillOurs(claimed) }).catch(() => 1)) === 0),
     });
   } catch (err) {
     console.error(`[ai-photo-read] read ${claimed.id} could not start`, err);
@@ -246,7 +247,7 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
   slots: { any: CONCURRENCY },
   lane: { any: CONCURRENCY },
   async waiting(only) {
-    const rows = await prisma.aiPhotoRead.groupBy({
+    const rows = await instanceTaskDb("background_work").aiPhotoRead.groupBy({
       by: ["collectionId"],
       where: { ...WAITING, ...only },
       _count: { _all: true },
@@ -261,9 +262,9 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
   },
   take: takeNext,
   idOf: ({ id }) => id,
-  goesOn: async (claimed) => (await prisma.aiPhotoRead.count({ where: stillOurs(claimed) })) > 0,
+  goesOn: async (claimed) => (await collectionDb(claimed.collectionId).aiPhotoRead.count({ where: stillOurs(claimed) })) > 0,
   async running(only) {
-    const rows = await prisma.aiPhotoRead.findMany({
+    const rows = await instanceTaskDb("background_work").aiPhotoRead.findMany({
       where: { ...UNDER_WAY, ...only },
       select: { id: true, collectionId: true },
     });
@@ -290,7 +291,7 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
       return { failed: err instanceof Error ? err.message : String(err) };
     }
   },
-  queueDepth: () => prisma.aiPhotoRead.count({ where: WAITING }),
+  queueDepth: () => instanceTaskDb("background_work").aiPhotoRead.count({ where: WAITING }),
 };
 
 export const photoReadWorker = sharedQueue(photoReadQueue);
@@ -335,7 +336,7 @@ export interface PhotoReadView {
 /** One read as the screen shows it, or null when it is not this collection's. */
 export async function getPhotoRead(ownerId: string, collectionId: string, readId: string, now = new Date()): Promise<PhotoReadView | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const read = await prisma.aiPhotoRead.findFirst({
+  const read = await collectionDb(collectionId).aiPhotoRead.findFirst({
     where: { id: readId, collectionId },
     select: {
       id: true,
@@ -368,7 +369,7 @@ export async function listPhotoReads(
   now = new Date()
 ): Promise<{ id: string; status: PhotoReadStatus; readout: string | null; createdAt: string }[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.aiPhotoRead.findMany({
+  const rows = await collectionDb(collectionId).aiPhotoRead.findMany({
     where: { collectionId },
     orderBy: { createdAt: "desc" },
     take: MAX_PHOTO_READS_KEPT,
@@ -385,7 +386,7 @@ export async function listPhotoReads(
 /** The photo's thumbnail, or null. */
 export async function getPhotoReadThumbnail(ownerId: string, collectionId: string, readId: string): Promise<Buffer | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.aiPhotoRead.findFirst({ where: { id: readId, collectionId }, select: { thumbnail: true } });
+  const row = await collectionDb(collectionId).aiPhotoRead.findFirst({ where: { id: readId, collectionId }, select: { thumbnail: true } });
   return row?.thumbnail ? Buffer.from(row.thumbnail) : null;
 }
 
@@ -398,10 +399,10 @@ async function describeCandidates(
   if (candidates.length === 0) return [];
   const ids = candidates.map((c) => c.stampId);
   const [vendors, thumbs, goals, offers] = await Promise.all([
-    prisma.catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
+    collectionDb(collectionId).catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
     loadStampThumbs(collectionId, ids),
     getGoalMarks(ownerId, collectionId, ids).then((marks) => marks.byStamp),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: {
         collectionId,
         state: { in: [...OPEN_OFFER_STATES] },

@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { addStampToIssue, createIssue } from "../../src/lib/issues";
 import { listIssueMembers } from "../../src/lib/shell/issue-reads";

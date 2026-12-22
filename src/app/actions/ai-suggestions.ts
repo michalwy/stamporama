@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { collectionDb } from "@/lib/db-handles";
 import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
 import { acceptCertificateRead } from "@/lib/ai-suggestions/certificate-read";
 import { proposeConditionTraits, type ConditionTraitsProposal } from "@/lib/ai-suggestions/condition-fill";
@@ -114,7 +114,7 @@ export async function updateAiSuggestionSettingsAction(
  */
 export async function aiActionsAvailableAction(collectionId: string): Promise<boolean> {
   const session = await getSession();
-  const owned = await prisma.collection.findFirst({
+  const owned = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId: session.user.id },
     select: { id: true },
   });

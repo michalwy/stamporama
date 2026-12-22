@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 
 process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { aiActionsAvailable } from "../../src/lib/ai-suggestions/structured-call";
 import { suggestTranslations } from "../../src/lib/ai-suggestions/translate-texts";

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { appBaseUrl } from "../../app-url";
 import { countHeldCopyRowsByStamp } from "../../copy-counts";
 import { copyDeliveryBucket } from "../../delivery-state";
@@ -66,7 +66,7 @@ async function sheetEdition(context: OperationContext, areaId: string | null) {
   if (areaId === null) return null;
   const book = (await buildEffectivePrimaryCatalogMap(context.collectionId)).get(areaId);
   if (!book) return null;
-  const newest = await prisma.catalogEdition.findFirst({
+  const newest = await collectionDb(context.collectionId).catalogEdition.findFirst({
     where: { catalogNameId: book },
     orderBy: { year: "desc" },
     select: { id: true },
@@ -108,7 +108,7 @@ async function loadHoldings(context: OperationContext, stampIds: readonly string
 export async function readIssueSheet(context: OperationContext, params: ParsedParams): Promise<IssueSheet> {
   const issueId = requiredString(params, "issue_id").trim();
   const includeSpecialised = includeSpecialisedParam(params);
-  const found = await prisma.issue.findFirst({
+  const found = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issueId, collectionId: context.collectionId },
     select: { id: true, collectionAreaId: true },
   });
@@ -143,7 +143,7 @@ export async function readIssueSheet(context: OperationContext, params: ParsedPa
     readChecklistGaps(context, { issueId: found.id, ...specialised }),
     findIssueTranslationGaps(context, found.id, includeSpecialised),
     loadStampLabels(context, stampIds),
-    prisma.stamp.findMany({
+    collectionDb(context.collectionId).stamp.findMany({
       where: { id: { in: stampIds }, collectionId: context.collectionId },
       select: { id: true, denomination: true, _count: { select: { photos: true } } },
     }),

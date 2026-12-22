@@ -706,10 +706,14 @@ export async function removeTileCandidateAction(
 /** Have the AI read these tiles now (#3181) — *Suggest what it could be* on a collection that reads
  * on demand, or *Suggest again*, with the collector's hint when they gave one (#3206). The read
  * lands on the tiles' shortlists a few seconds later. */
-export async function requestTileSuggestionsAction(tileIds: string[], hint?: string): Promise<ScanActionState> {
+export async function requestTileSuggestionsAction(
+  collectionId: string,
+  tileIds: string[],
+  hint?: string
+): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await requestTileSuggestions(session.user.id, tileIds, new Date(), hint);
+    await requestTileSuggestions(session.user.id, collectionId, tileIds, new Date(), hint);
     return { status: "success" };
   } catch (e) {
     return {
@@ -720,10 +724,13 @@ export async function requestTileSuggestionsAction(tileIds: string[], hint?: str
 }
 
 /** *Suggest for waiting tiles* on a card (#3182): the card's tiles still without a shortlist. */
-export async function requestWaitingSuggestionsAction(tileIds: string[]): Promise<ScanActionState> {
+export async function requestWaitingSuggestionsAction(
+  collectionId: string,
+  tileIds: string[]
+): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await requestWaitingSuggestions(session.user.id, tileIds);
+    await requestWaitingSuggestions(session.user.id, collectionId, tileIds);
     return { status: "success" };
   } catch (e) {
     return {
@@ -736,11 +743,12 @@ export async function requestWaitingSuggestionsAction(tileIds: string[]): Promis
 /** *✦ Check marks* on a card (#3427): the card's tiles with no condition read yet. Says how many
  *  were put in line. */
 export async function requestConditionChecksAction(
+  collectionId: string,
   tileIds: string[]
 ): Promise<{ status: "success"; queued: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", queued: await requestConditionChecks(session.user.id, tileIds) };
+    return { status: "success", queued: await requestConditionChecks(session.user.id, collectionId, tileIds) };
   } catch (e) {
     return {
       status: "error",
@@ -750,9 +758,12 @@ export async function requestConditionChecksAction(
 }
 
 /** A tile still waiting in the card's AI queue was opened: read it next. Best-effort and silent. */
-export async function bumpTileSuggestionAction(tileId: string): Promise<void> {
+export async function bumpTileSuggestionAction(
+  collectionId: string,
+  tileId: string
+): Promise<void> {
   const session = await getSession();
-  await bumpTileSuggestion(session.user.id, tileId).catch(() => {});
+  await bumpTileSuggestion(session.user.id, collectionId, tileId).catch(() => {});
 }
 
 /** Put a discarded or parked tile back in the queue — a mis-clicked discard undone, or a parked

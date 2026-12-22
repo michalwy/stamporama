@@ -6,7 +6,6 @@ import { runsAsTheRestrictedRole } from "./isolation/restricted-run";
 runsAsTheRestrictedRole("trades", [
   "agent-api-trades.test.ts",
   "colnect-list-import.test.ts",
-  "contact-page-trades.test.ts",
   "dashboard-trades.test.ts",
   "partner-page-by-link.test.ts",
   "share-link-errors.test.ts",

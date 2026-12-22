@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { recordAgentImportOutcome } from "../../src/lib/agent-imports";
 import { findCatalogDuplicatesForCandidates, findCatalogDuplicatesForContexts } from "../../src/lib/duplicate-catalog";
@@ -396,7 +396,7 @@ describe("files of new issues and of translations (#3110)", () => {
       assert.ok(payload, "the preview kept what the apply writes");
       const world = await loadCatalogueWorld(context());
 
-      assert.equal(await recordAgentImportOutcome(importId, 1, "written", null), true);
+      assert.equal(await recordAgentImportOutcome(collectionId, importId, 1, "written", null), true);
       await applyIssueRow(context(), world, importId, { line: 1, detail: stored.detail }, payload);
       assert.equal((await issuesNamed(`Made once ${from}`)).length, 0, "the issue went with the record that was refused");
 

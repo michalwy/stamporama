@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { listCollectingGoals } from "../../collecting-goals";
 import { goalLineReadings, goalLineText, hintFormatNames } from "../../collecting-goal-line-rules";
 import type { GoalLine } from "../../collecting-goal-line-rules";
@@ -87,9 +87,9 @@ import { readCollectionVocabulary } from "./vocabulary";
 export async function loadGoalNames(collectionId: string): Promise<GoalNames> {
   const select = { id: true, name: true } as const;
   const [conditions, certificateStatuses, formats] = await Promise.all([
-    prisma.stampCondition.findMany({ where: { collectionId }, select }),
-    prisma.certificateStatus.findMany({ where: { collectionId }, select }),
-    prisma.stampFormat.findMany({ where: { collectionId }, select }),
+    collectionDb(collectionId).stampCondition.findMany({ where: { collectionId }, select }),
+    collectionDb(collectionId).certificateStatus.findMany({ where: { collectionId }, select }),
+    collectionDb(collectionId).stampFormat.findMany({ where: { collectionId }, select }),
   ]);
   const byId = (rows: readonly { id: string; name: string }[]) => new Map(rows.map((row) => [row.id, row.name]));
   return {
@@ -464,7 +464,7 @@ export async function readGoalMatches(
   const asked = stampIds.slice(window.offset, window.offset + window.limit);
 
   const [stamps, hints, labelling] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(context.collectionId).stamp.findMany({
       where: { id: { in: asked }, collectionId: context.collectionId },
       select: {
         id: true,

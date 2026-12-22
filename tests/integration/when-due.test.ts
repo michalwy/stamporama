@@ -1,6 +1,6 @@
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { leaseStore } from "../../src/lib/platform/leases";
 import { whenDue } from "../../src/lib/platform/when-due";
 import { wait } from "./fixtures/background-workers";

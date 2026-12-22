@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createLot } from "../../src/lib/lots";
 import { countPurchases, createPurchase, listPurchasesPaginated } from "../../src/lib/purchases";
 import { discardTile, identifyTileAsNewCopy, parkTile } from "../../src/lib/scan-tiles";

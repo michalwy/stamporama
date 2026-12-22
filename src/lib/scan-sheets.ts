@@ -1742,7 +1742,7 @@ export async function resolveTileMarkFlag(
 ): Promise<void> {
   if ("changeTo" in answer) {
     await setTileMarks(ownerId, collectionId, [tileId], { conditionId: answer.changeTo });
-    if (answer.red) await noteConditionOutcome(tileId, "changed");
+    if (answer.red) await noteConditionOutcome(collectionId, tileId, "changed");
     return;
   }
   const traits = [...new Set(answer.keep)];
@@ -1761,7 +1761,7 @@ export async function resolveTileMarkFlag(
   if (!tile.conditionRead) throw new ScanValidationError("Nothing was read on that tile yet.");
   const dismissed = [...new Set([...tile.conditionRead.dismissed, ...traits])];
   await collectionDb(collectionId).scanTileConditionRead.update({ where: { tileId }, data: { dismissed } });
-  if (answer.red) await noteConditionOutcome(tileId, "kept");
+  if (answer.red) await noteConditionOutcome(collectionId, tileId, "kept");
 }
 
 /**

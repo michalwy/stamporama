@@ -11,7 +11,7 @@ process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-ai-batch-tiles-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { commitCut, uploadSheet } from "../../src/lib/scan-sheets";

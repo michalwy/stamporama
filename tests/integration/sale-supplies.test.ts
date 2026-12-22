@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { deleteSale, getSaleDetail } from "../../src/lib/sales/sale-core";
 import { listSalesPaginated } from "../../src/lib/sales/sale-list";
 import { deletePurchase } from "../../src/lib/purchases";

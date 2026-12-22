@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { notFound } from "../errors";
 import { listCollectingGoals } from "../../collecting-goals";
 import { listCertificatePresets } from "../../certificate-presets";
@@ -82,9 +82,8 @@ function entry(
 /**
  * Read the collection's vocabulary.
  *
- * One `Promise.all`, because these are fourteen independent reads and nothing here depends on anything
- * else here — except the collection row itself, which has to come first: it carries the
- * `defaultLanguage` every translation is selected by, and it is where ownership is proved.
+ * Nothing here depends on anything else here, except the collection row itself, which has to come first:
+ * it carries the `defaultLanguage` every translation is selected by, and it is where ownership is proved.
  */
 export async function readCollectionVocabulary(
   context: OperationContext
@@ -94,7 +93,7 @@ export async function readCollectionVocabulary(
   // Scoped by owner as well as by id, so the ownership check costs nothing extra. The token is
   // pinned to one collection (#706), so this can only fail if the collection was deleted between
   // the token being minted and now — which is a `not_found`, not a 500.
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { baseCurrency: true, defaultLanguage: true },
   });
@@ -105,7 +104,169 @@ export async function readCollectionVocabulary(
   }
   const language = collection.defaultLanguage;
 
-  const [
+  const [own, presets, goals, certificatePresets] = await Promise.all([
+      // The small dictionaries, one after another in one transaction: each by itself would be a
+      // transaction of its own, which takes longer than the reading.
+      collectionDb(collectionId).$transaction(async (tx) => ({
+        conditions: await tx.stampCondition.findMany({
+          where: { collectionId },
+          orderBy: { sortOrder: "asc" },
+          select: {
+            id: true,
+            name: true,
+            abbreviation: true,
+            symbol: true,
+            priceOnly: true,
+            translations: { where: { language }, select: { name: true } },
+          },
+        }),
+        formats: await tx.stampFormat.findMany({
+          where: { collectionId },
+          orderBy: { sortOrder: "asc" },
+          select: {
+            id: true,
+            name: true,
+            abbreviation: true,
+            translations: { where: { language }, select: { name: true } },
+          },
+        }),
+        certificateStatuses: await tx.certificateStatus.findMany({
+          where: { collectionId },
+          orderBy: { sortOrder: "asc" },
+          select: {
+            id: true,
+            name: true,
+            abbreviation: true,
+            translations: { where: { language }, select: { name: true } },
+          },
+        }),
+        subtypes: await tx.stampSubtype.findMany({
+          where: { collectionId },
+          orderBy: { sortOrder: "asc" },
+          select: {
+            id: true,
+            name: true,
+            actsAsVariant: true,
+            isDefault: true,
+            translations: { where: { language }, select: { name: true } },
+          },
+        }),
+        areas: await tx.collectionArea.findMany({
+          where: { collectionId },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          select: {
+            id: true,
+            name: true,
+            parentId: true,
+            assignable: true,
+            titleName: true,
+            translations: { where: { language }, select: { titleName: true } },
+          },
+        }),
+        locations: await tx.location.findMany({
+          where: { collectionId },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true, parentId: true, assignable: true },
+        }),
+        vendors: await tx.catalogVendor.findMany({
+          where: { collectionId },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true, abbreviation: true },
+        }),
+        catalogs: await tx.catalogName.findMany({
+          where: { vendor: { collectionId } },
+          orderBy: [{ vendor: { name: "asc" } }, { name: "asc" }],
+          select: { id: true, name: true, vendorId: true, currency: true },
+        }),
+        // The platforms (#1955; ADR-0071), every one — a switched-off platform still names the records
+        // on it, so a read must be able to filter by it. **Three guards** over what leaves: this
+        // `where` decides *whose rows*, the `select` *which columns*, and the mapper below *what reaches
+        // the agent*, naming each field rather than spreading the row. The mapper is the one that
+        // holds — the row carries the collector's private notes — so do not "simplify" it into a spread.
+        platforms: await tx.platform.findMany({
+          where: { collectionId },
+          orderBy: { name: "asc" },
+          select: {
+            id: true,
+            name: true,
+            platformCurrency: true,
+            platformModule: true,
+            enabled: true,
+            // The groups a Facebook offer may be in (#1663) — in use only, as the offer form offers them.
+            facebookGroups: { where: { archivedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } },
+          },
+        }),
+        // **The same three guards, and here the mapper matters more** (#712). A platform is a
+        // marketplace; an exchange partner is a **person** — and `Contact` is the row that carries
+        // `email`, `phone`, `fullName` and `notes`. Two fields leave this query and two
+        // reach the agent. The role flags are independent and combinable (ADR-0007 §4), so a contact
+        // who is both a partner and a seller is returned; their personal columns still are not.
+        exchangePartners: await tx.contact.findMany({
+          where: { collectionId, exchangePartner: true },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true },
+        }),
+        // The four attribute dictionaries (#71), for `update_stamp` (#1438), in the collector's order.
+        colors: await tx.stampColor.findMany({
+          where: { collectionId },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, translations: { where: { language }, select: { name: true } } },
+        }),
+        watermarks: await tx.stampWatermark.findMany({
+          where: { collectionId },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, translations: { where: { language }, select: { name: true } } },
+        }),
+        papers: await tx.stampPaper.findMany({
+          where: { collectionId },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, translations: { where: { language }, select: { name: true } } },
+        }),
+        printings: await tx.stampPrinting.findMany({
+          where: { collectionId },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, translations: { where: { language }, select: { name: true } } },
+        }),
+        // The issue formats (#2439), for `update_stamp`, `update_stamps` and the stamp and copy
+        // filters (#2445), in the collector's order.
+        issueFormats: await tx.stampIssueFormat.findMany({
+          where: { collectionId },
+          orderBy: { sortOrder: "asc" },
+          select: {
+            id: true,
+            name: true,
+            abbreviation: true,
+            color: true,
+            countsTowardsSeries: true,
+            translations: { where: { language }, select: { name: true } },
+          },
+        }),
+        // The collector's tags (#152, #1181), for `update_copy` and `update_copies` (#2985), in the
+        // dictionary's own alphabetical order.
+        tags: await tx.tag.findMany({
+          where: { collectionId },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true },
+        }),
+        // The albums made from a goal (#3264), named on the goal: a handful of rows, and none in a
+        // collection whose albums all gather from an area.
+        goalAlbums: await tx.album.findMany({
+          where: { collectionId, goalId: { not: null } },
+          select: { id: true, name: true, goalId: true, yearFrom: true, yearTo: true },
+        }),
+      })),
+      // The condition priority presets and the collecting goals (#3124), for the goal reads
+      // (#3132). **Through their own readers, unlike the rest of this file**, and for the reason the
+      // header gives for the opposite choice: those two derive something — the tiers and the line
+      // from ranks, the ladder's steps from rows — and a second derivation here is the second source
+      // of truth this file refuses to be. They are narrow already: a handful of rows each.
+      listConditionPresets(ownerId, collectionId),
+      listCollectingGoals(ownerId, collectionId),
+      // The certificate requirement sets (#3171), which goals name and #3177 writes — through their
+      // reader for the same reason.
+      listCertificatePresets(ownerId, collectionId),
+    ]);
+  const {
     conditions,
     formats,
     certificateStatuses,
@@ -122,168 +283,8 @@ export async function readCollectionVocabulary(
     printings,
     issueFormats,
     tags,
-    presets,
-    goals,
-    certificatePresets,
     goalAlbums,
-  ] = await Promise.all([
-      prisma.stampCondition.findMany({
-        where: { collectionId },
-        orderBy: { sortOrder: "asc" },
-        select: {
-          id: true,
-          name: true,
-          abbreviation: true,
-          symbol: true,
-          priceOnly: true,
-          translations: { where: { language }, select: { name: true } },
-        },
-      }),
-      prisma.stampFormat.findMany({
-        where: { collectionId },
-        orderBy: { sortOrder: "asc" },
-        select: {
-          id: true,
-          name: true,
-          abbreviation: true,
-          translations: { where: { language }, select: { name: true } },
-        },
-      }),
-      prisma.certificateStatus.findMany({
-        where: { collectionId },
-        orderBy: { sortOrder: "asc" },
-        select: {
-          id: true,
-          name: true,
-          abbreviation: true,
-          translations: { where: { language }, select: { name: true } },
-        },
-      }),
-      prisma.stampSubtype.findMany({
-        where: { collectionId },
-        orderBy: { sortOrder: "asc" },
-        select: {
-          id: true,
-          name: true,
-          actsAsVariant: true,
-          isDefault: true,
-          translations: { where: { language }, select: { name: true } },
-        },
-      }),
-      prisma.collectionArea.findMany({
-        where: { collectionId },
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        select: {
-          id: true,
-          name: true,
-          parentId: true,
-          assignable: true,
-          titleName: true,
-          translations: { where: { language }, select: { titleName: true } },
-        },
-      }),
-      prisma.location.findMany({
-        where: { collectionId },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, parentId: true, assignable: true },
-      }),
-      prisma.catalogVendor.findMany({
-        where: { collectionId },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, abbreviation: true },
-      }),
-      prisma.catalogName.findMany({
-        where: { vendor: { collectionId } },
-        orderBy: [{ vendor: { name: "asc" } }, { name: "asc" }],
-        select: { id: true, name: true, vendorId: true, currency: true },
-      }),
-      // The platforms (#1955; ADR-0071), every one — a switched-off platform still names the records
-      // on it, so a read must be able to filter by it. **Three guards** over what leaves: this
-      // `where` decides *whose rows*, the `select` *which columns*, and the mapper below *what reaches
-      // the agent*, naming each field rather than spreading the row. The mapper is the one that
-      // holds — the row carries the collector's private notes — so do not "simplify" it into a spread.
-      prisma.platform.findMany({
-        where: { collectionId },
-        orderBy: { name: "asc" },
-        select: {
-          id: true,
-          name: true,
-          platformCurrency: true,
-          platformModule: true,
-          enabled: true,
-          // The groups a Facebook offer may be in (#1663) — in use only, as the offer form offers them.
-          facebookGroups: { where: { archivedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } },
-        },
-      }),
-      // **The same three guards, and here the mapper matters more** (#712). A platform is a
-      // marketplace; an exchange partner is a **person** — and `Contact` is the row that carries
-      // `email`, `phone`, `fullName` and `notes`. Two fields leave this query and two
-      // reach the agent. The role flags are independent and combinable (ADR-0007 §4), so a contact
-      // who is both a partner and a seller is returned; their personal columns still are not.
-      prisma.contact.findMany({
-        where: { collectionId, exchangePartner: true },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true },
-      }),
-      // The four attribute dictionaries (#71), for `update_stamp` (#1438), in the collector's order.
-      prisma.stampColor.findMany({
-        where: { collectionId },
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, translations: { where: { language }, select: { name: true } } },
-      }),
-      prisma.stampWatermark.findMany({
-        where: { collectionId },
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, translations: { where: { language }, select: { name: true } } },
-      }),
-      prisma.stampPaper.findMany({
-        where: { collectionId },
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, translations: { where: { language }, select: { name: true } } },
-      }),
-      prisma.stampPrinting.findMany({
-        where: { collectionId },
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, translations: { where: { language }, select: { name: true } } },
-      }),
-      // The issue formats (#2439), for `update_stamp`, `update_stamps` and the stamp and copy
-      // filters (#2445), in the collector's order.
-      prisma.stampIssueFormat.findMany({
-        where: { collectionId },
-        orderBy: { sortOrder: "asc" },
-        select: {
-          id: true,
-          name: true,
-          abbreviation: true,
-          color: true,
-          countsTowardsSeries: true,
-          translations: { where: { language }, select: { name: true } },
-        },
-      }),
-      // The collector's tags (#152, #1181), for `update_copy` and `update_copies` (#2985), in the
-      // dictionary's own alphabetical order.
-      prisma.tag.findMany({
-        where: { collectionId },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true },
-      }),
-      // The condition priority presets and the collecting goals (#3124), for the goal reads
-      // (#3132). **Through their own readers, unlike the rest of this file**, and for the reason the
-      // header gives for the opposite choice: those two derive something — the tiers and the line
-      // from ranks, the ladder's steps from rows — and a second derivation here is the second source
-      // of truth this file refuses to be. They are narrow already: a handful of rows each.
-      listConditionPresets(ownerId, collectionId),
-      listCollectingGoals(ownerId, collectionId),
-      // The certificate requirement sets (#3171), which goals name and #3177 writes — through their
-      // reader for the same reason.
-      listCertificatePresets(ownerId, collectionId),
-      // The albums made from a goal (#3264), named on the goal: a handful of rows, and none in a
-      // collection whose albums all gather from an area.
-      prisma.album.findMany({
-        where: { collectionId, goalId: { not: null } },
-        select: { id: true, name: true, goalId: true, yearFrom: true, yearTo: true },
-      }),
-    ]);
+  } = own;
   const albumsOfGoal = goalAlbumsByGoal(
     goalAlbums.flatMap((album) => (album.goalId === null ? [] : [{ ...album, goalId: album.goalId }]))
   );

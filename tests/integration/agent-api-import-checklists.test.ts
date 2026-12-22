@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { recordAgentImportOutcome } from "../../src/lib/agent-imports";
 import { resetRateLimits } from "../../src/lib/rate-limit-store";
@@ -564,8 +564,8 @@ describe("a file of checklist changes (#3109)", () => {
       assert.ok(payload, "the preview kept what the apply writes");
 
       // The row as this call read it has no outcome; another call records one before the write.
-      assert.equal(await recordAgentImportOutcome(importId, 1, "written", null), true);
-      assert.equal(await recordAgentImportOutcome(importId, 1, "refused", "late"), false, "a row is answered for once");
+      assert.equal(await recordAgentImportOutcome(collectionId, importId, 1, "written", null), true);
+      assert.equal(await recordAgentImportOutcome(collectionId, importId, 1, "refused", "late"), false, "a row is answered for once");
       await applyChecklistRow(context(), importId, { line: 1, detail: stored.detail }, payload);
       assert.deepEqual(await checklistsOf(issue.issueId), ["Answered"], "the checklist went with the record that was refused");
       const row = await prisma.agentImportRow.findFirstOrThrow({ where: { importId, line: 1 }, select: { outcome: true, outcomeReason: true } });

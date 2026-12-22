@@ -11,7 +11,7 @@ process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-ai-condition-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { commitCut, listScans, resolveTileMarkFlag, setTileMarks, uploadSheet } from "../../src/lib/scan-sheets";
@@ -451,14 +451,14 @@ describe("The condition mark check (#3425)", () => {
     await prisma.scanTileConditionRead.delete({ where: { tileId: c } });
 
     await updateAiSuggestionSettings(userId, collectionId, { checkConditionMarks: false });
-    await assert.rejects(requestConditionChecks(userId, [a, b, c]), /switched off/);
+    await assert.rejects(requestConditionChecks(userId, collectionId, [a, b, c]), /switched off/);
     assert.equal(await prisma.scanTileConditionRead.count({ where: { collectionId, status: "queued" } }), 0);
     await updateAiSuggestionSettings(userId, collectionId, { checkConditionMarks: true });
 
-    assert.equal(await requestConditionChecks(userId, [a, b, c]), 1);
+    assert.equal(await requestConditionChecks(userId, collectionId, [a, b, c]), 1);
     const queued = await prisma.scanTileConditionRead.findMany({ where: { collectionId, status: "queued" }, select: { tileId: true } });
     assert.deepEqual(queued.map((r) => r.tileId), [b]);
-    await assert.rejects(requestConditionChecks("someone-else", [b]));
+    await assert.rejects(requestConditionChecks("someone-else", collectionId, [b]));
     await prisma.scanTile.update({ where: { id: c }, data: { state: "unidentified" } });
   });
 

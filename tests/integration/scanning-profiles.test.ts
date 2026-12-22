@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { getCollectionBySlug } from "../../src/lib/shell/collection-access";
 import { createPurchase } from "../../src/lib/purchases";

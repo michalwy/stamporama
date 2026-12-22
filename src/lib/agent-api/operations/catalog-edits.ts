@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../../db";
+import type { DbTransaction } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { effectivePrimaryVendorId, effectiveVendorsForArea } from "../../area-vendor";
 import { readCollectionAreas, type CollectionAreaData } from "../../areas";
 import {
@@ -104,7 +105,7 @@ export interface CatalogueWorld {
 export async function loadCatalogueWorld(context: OperationContext): Promise<CatalogueWorld> {
   const [areas, vendors] = await Promise.all([
     readCollectionAreas(context.collectionId),
-    prisma.catalogVendor.findMany({
+    collectionDb(context.collectionId).catalogVendor.findMany({
       where: { collectionId: context.collectionId },
       orderBy: { name: "asc" },
       select: { id: true, name: true, abbreviation: true },
@@ -318,7 +319,7 @@ async function refusePrefixCollisions(
     .filter((entry) => resolvedPrefix(entry, current) !== resolvedPrefix(entry, next))
     .map((entry) => entry.catalogVendorId);
   if (changed.length === 0) return;
-  const members = await prisma.stamp.findMany({
+  const members = await collectionDb(context.collectionId).stamp.findMany({
     where: { collectionId: context.collectionId, issueMemberships: { some: { issueId: issue.id } } },
     select: {
       id: true,
@@ -682,7 +683,7 @@ export const createIssueOperation: Operation = {
 // ── Adding stamps and variants ─────────────────────────────────────────────
 
 async function loadIssue(context: OperationContext, issueId: string) {
-  const issue = await prisma.issue.findFirst({
+  const issue = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issueId, collectionId: context.collectionId },
     select: {
       id: true,
@@ -750,7 +751,7 @@ export const addIssueStampsOperation: Operation = {
  * accepts too.
  */
 async function resolveSubtype(context: OperationContext, ref: string): Promise<string> {
-  const subtypes = await prisma.stampSubtype.findMany({
+  const subtypes = await collectionDb(context.collectionId).stampSubtype.findMany({
     where: { collectionId: context.collectionId },
     orderBy: { sortOrder: "asc" },
     select: { id: true, name: true },
@@ -774,7 +775,7 @@ function ownPricesKept(umbrellas: readonly { priceCount: number; editions: strin
 }
 
 async function loadStamp(context: OperationContext, stampId: string) {
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(context.collectionId).stamp.findFirst({
     where: { id: stampId, collectionId: context.collectionId },
     select: {
       id: true,
@@ -880,18 +881,18 @@ export async function addStampVariantsFromParams(
     const kind =
       subtypeId ??
       (
-        await prisma.stampSubtype.findFirst({
+        await collectionDb(context.collectionId).stampSubtype.findFirst({
           where: { collectionId: context.collectionId, isDefault: true },
           select: { id: true },
         })
       )?.id ??
       null;
     const kindIsVariant = kind
-      ? ((await prisma.stampSubtype.findUnique({ where: { id: kind }, select: { actsAsVariant: true } }))
+      ? ((await collectionDb(context.collectionId).stampSubtype.findUnique({ where: { id: kind }, select: { actsAsVariant: true } }))
           ?.actsAsVariant ?? false)
       : false;
     if (!kindIsVariant) {
-      const flags = await prisma.stamp.findUniqueOrThrow({
+      const flags = await collectionDb(context.collectionId).stamp.findUniqueOrThrow({
         where: { id: stamp.id },
         select: { variants: { select: VARIANT_FLAG_SELECT } },
       });
@@ -1398,7 +1399,7 @@ export async function updateStampFromParams(
   // a stamp with variants. Turning it on or off changes no copy already filed under it.
   const canBeMainType = optionalBoolean(params, "can_be_main_type");
   if (canBeMainType === true) {
-    const flags = await prisma.stamp.findUniqueOrThrow({
+    const flags = await collectionDb(context.collectionId).stamp.findUniqueOrThrow({
       where: { id: stamp.id },
       select: { variants: { select: VARIANT_FLAG_SELECT } },
     });

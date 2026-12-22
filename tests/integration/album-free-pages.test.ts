@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import {
   addAlbumFreePage,
   addAlbumFreePageElement,

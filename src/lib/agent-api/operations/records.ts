@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { readCollectionAreas } from "../../areas";
 import type { ResolvedCatalogPrefix } from "../../catalog-number";
 import { getIssueListItem } from "../../shell/issue-reads";
@@ -54,7 +54,7 @@ import { loadGoalSayings } from "./goals";
  * `getIssueListItem` takes the collection already and needs no help; it is called with the token's.
  */
 async function assertStampInCollection(stampId: string, collectionId: string): Promise<void> {
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: stampId, collectionId },
     select: { id: true },
   });
@@ -84,7 +84,7 @@ export async function readStamp(
     getStampListItem(context.ownerId, context.collectionId, stampId, { includeSpecialised: includeSpecialisedParam(params) }),
     loadCatalogLabelling(context.collectionId),
     // An umbrella's own option (#2873), stated on umbrellas only.
-    prisma.stamp.findUniqueOrThrow({
+    collectionDb(context.collectionId).stamp.findUniqueOrThrow({
       where: { id: stampId },
       select: { canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
     }),

@@ -5,7 +5,7 @@ import { POST as MCP } from "../../src/app/api/mcp/route";
 import { GET } from "../../src/app/api/v1/[...path]/route";
 import { GET as DOCUMENT } from "../../src/app/api/v1/openapi.json/route";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { API_ADDRESS_LIMIT, API_LIMIT } from "../../src/lib/endpoint-rate-limits";
 import { resetRateLimits, storedRateLimitKey } from "../../src/lib/rate-limit-store";
 

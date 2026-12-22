@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { reparentStampNode } from "../../shell/issue-tree-writes";
 import { deleteStamp } from "../../shell/stamp-tree-writes";
 import { invalidRequest, notFound } from "../errors";
@@ -44,7 +44,7 @@ function spoken(stamp: AgentTreeStamp): string {
 }
 
 async function loadTreeStamp(context: OperationContext, stampId: string) {
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(context.collectionId).stamp.findFirst({
     where: { id: stampId, collectionId: context.collectionId },
     select: {
       id: true,
@@ -215,7 +215,7 @@ export const moveStampVariantOperation: Operation = {
 async function loadVariantHolders(context: OperationContext, stampId: string): Promise<VariantHolders> {
   const { collectionId } = context;
   const [copies, offers, counts, variants] = await Promise.all([
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: {
         collectionId,
         OR: [{ stampId }, { stamps: { some: { stampId } } }, { candidates: { some: { stampId } } }],
@@ -223,16 +223,16 @@ async function loadVariantHolders(context: OperationContext, stampId: string): P
       select: { itemNo: true },
       orderBy: { itemNo: "asc" },
     }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { collectionId, listedVariants: { some: { OR: [{ stampId }, { variantStampId: stampId }] } } },
       select: { offerNo: true },
       orderBy: { offerNo: "asc" },
     }),
-    prisma.stamp.findUniqueOrThrow({
+    collectionDb(collectionId).stamp.findUniqueOrThrow({
       where: { id: stampId },
       select: { _count: { select: { auctionLotLines: true, priceObservations: true, tradeLines: true } } },
     }),
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { parentId: stampId, collectionId },
       select: { stampNo: true },
       orderBy: { stampNo: "asc" },
@@ -267,8 +267,8 @@ export async function deleteStampVariantFromParams(
   if (message) throw invalidRequest(message);
 
   const [cataloguePrices, counts] = await Promise.all([
-    prisma.stampCatalogPrice.count({ where: { stampId: stamp.id } }),
-    prisma.stamp.findUniqueOrThrow({
+    collectionDb(context.collectionId).stampCatalogPrice.count({ where: { stampId: stamp.id } }),
+    collectionDb(context.collectionId).stamp.findUniqueOrThrow({
       where: { id: stamp.id },
       select: { _count: { select: { translations: true, checklistEntries: true, photos: true } } },
     }),
@@ -329,12 +329,12 @@ export async function deleteStampFromParams(
   if (message) throw invalidRequest(message);
 
   const [cataloguePrices, counts, places] = await Promise.all([
-    prisma.stampCatalogPrice.count({ where: { stampId: stamp.id } }),
-    prisma.stamp.findUniqueOrThrow({
+    collectionDb(context.collectionId).stampCatalogPrice.count({ where: { stampId: stamp.id } }),
+    collectionDb(context.collectionId).stamp.findUniqueOrThrow({
       where: { id: stamp.id },
       select: { _count: { select: { translations: true, checklistEntries: true, photos: true } } },
     }),
-    prisma.checklistStamp.findMany({
+    collectionDb(context.collectionId).checklistStamp.findMany({
       where: { stampId: stamp.id },
       select: { checklist: { select: { id: true, name: true, issueId: true } } },
       orderBy: { checklist: { name: "asc" } },
@@ -385,7 +385,7 @@ export const deleteStampOperation: Operation = {
  * anything that has since gained copies. The sentence names the first stamps held.
  */
 export async function importedStampsHeldMessage(context: OperationContext, stampIds: readonly string[]): Promise<string | null> {
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: [...stampIds] }, collectionId: context.collectionId },
     select: { id: true, stampNo: true, parentId: true },
   });
@@ -410,7 +410,7 @@ export async function importedStampsHeldMessage(context: OperationContext, stamp
  * variant added between that check and this write.
  */
 export async function deleteImportedStamps(context: OperationContext, stampIds: readonly string[]): Promise<void> {
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: [...stampIds] }, collectionId: context.collectionId },
     select: { id: true, parentId: true },
   });

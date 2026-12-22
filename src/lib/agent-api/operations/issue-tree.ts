@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { effectiveVendorsForArea } from "../../area-vendor";
 import { readCollectionAreas } from "../../areas";
 import { findCatalogDuplicatesForCandidates } from "../../duplicate-catalog";
@@ -66,7 +66,7 @@ const ISSUE_SELECT = {
 } as const;
 
 async function loadIssue(context: OperationContext, issueId: string, parameter: string) {
-  const issue = await prisma.issue.findFirst({
+  const issue = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issueId, collectionId: context.collectionId },
     select: ISSUE_SELECT,
   });
@@ -148,7 +148,7 @@ async function refuseMoveCollisions(
     .map((entry) => entry.catalogVendorId);
   if (changed.length === 0) return;
 
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: [...stampIds] }, collectionId: context.collectionId },
     select: {
       id: true,
@@ -185,8 +185,8 @@ function rangeText(range: { firstNumber: string; lastNumber: string | null } | u
   return range.lastNumber ? `${range.firstNumber}-${range.lastNumber}` : range.firstNumber;
 }
 
-async function declaredRanges(issueId: string) {
-  const rows = await prisma.issueCatalogNumber.findMany({
+async function declaredRanges(collectionId: string, issueId: string) {
+  const rows = await collectionDb(collectionId).issueCatalogNumber.findMany({
     where: { issueId },
     select: { catalogVendorId: true, firstNumber: true, lastNumber: true, catalogVendor: { select: { abbreviation: true } } },
   });
@@ -199,12 +199,12 @@ async function declaredRanges(issueId: string) {
  * checklists' stamps, an issue with no checklist stamp left alone. Answers the catalogues that changed.
  */
 async function updateRanges(context: OperationContext, issueId: string, areaId: string) {
-  const before = await declaredRanges(issueId);
+  const before = await declaredRanges(context.collectionId, issueId);
   const areas = await readCollectionAreas(context.collectionId);
   const vendorIds = new Set([...effectiveVendorsForArea(areas, areaId).map((entry) => entry.catalogVendorId), ...before.keys()]);
   for (const vendorId of vendorIds) await refreshIssueDeclaredRange(context.collectionId, issueId, vendorId);
-  const after = await declaredRanges(issueId);
-  const vendors = await prisma.catalogVendor.findMany({
+  const after = await declaredRanges(context.collectionId, issueId);
+  const vendors = await collectionDb(context.collectionId).catalogVendor.findMany({
     where: { id: { in: [...vendorIds] } },
     select: { id: true, abbreviation: true },
     orderBy: { abbreviation: "asc" },
@@ -231,7 +231,7 @@ export async function moveStampToIssueFromParams(
   path: string;
 }> {
   const [stampId] = await resolveStampRefs(context, [requiredString(params, "stamp_id")], "stamp_id");
-  const stamp = await prisma.stamp.findFirstOrThrow({
+  const stamp = await collectionDb(context.collectionId).stamp.findFirstOrThrow({
     where: { id: stampId, collectionId: context.collectionId },
     select: { id: true, parentId: true, issueMemberships: { select: { issueId: true }, orderBy: { issueId: "asc" } } },
   });
@@ -245,7 +245,7 @@ export async function moveStampToIssueFromParams(
     );
   }
 
-  const members = await prisma.issueMember.findMany({
+  const members = await collectionDb(context.collectionId).issueMember.findMany({
     where: { issueId: source.id },
     select: { stampId: true, stamp: { select: { parentId: true } } },
   });
@@ -258,7 +258,7 @@ export async function moveStampToIssueFromParams(
   }
   const stampIds = subtreeIds(tree, stamp.id);
 
-  const alreadyThere = await prisma.issueMember.findMany({
+  const alreadyThere = await collectionDb(context.collectionId).issueMember.findMany({
     where: { issueId: target.id, stampId: { in: stampIds } },
     select: { stampId: true },
   });
@@ -272,7 +272,7 @@ export async function moveStampToIssueFromParams(
   // Among the stamps standing at the top of the target's tree, where the moved stamp will stand.
   const position = optionalInteger(params, "position");
   if (position !== null) {
-    const targetMembers = await prisma.issueMember.findMany({
+    const targetMembers = await collectionDb(context.collectionId).issueMember.findMany({
       where: { issueId: target.id },
       select: { stampId: true, stamp: { select: { parentId: true } } },
     });
@@ -303,9 +303,9 @@ export async function moveStampToIssueFromParams(
   const checklistIds = [...moved.checklistsLeft.map((row) => row.checklistId), moved.checklistJoined!.checklistId];
   const [labels, checklistRows, header, finalOrder] = await Promise.all([
     loadStampLabels(context, moved.stampIds),
-    prisma.checklist.findMany({ where: { id: { in: checklistIds } }, select: { id: true, name: true } }),
+    collectionDb(context.collectionId).checklist.findMany({ where: { id: { in: checklistIds } }, select: { id: true, name: true } }),
     loadCollectionHeader(context),
-    prisma.issueMember.findMany({
+    collectionDb(context.collectionId).issueMember.findMany({
       where: { issueId: target.id },
       select: { stampId: true, stamp: { select: { parentId: true } } },
       orderBy: [{ sortOrder: "asc" }, { stampId: "asc" }],
@@ -401,7 +401,7 @@ export async function deleteIssueFromParams(
   removedWithIt: { checklists: string[]; catalogueRanges: number; ownPrefixes: number; translations: number; tags: number };
 }> {
   const issueId = requiredString(params, "issue_id");
-  const issue = await prisma.issue.findFirst({
+  const issue = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issueId, collectionId: context.collectionId },
     select: {
       id: true,
@@ -492,7 +492,7 @@ export async function checkImportedIssueRevert(
   issueId: string,
   stampIds: readonly string[]
 ): Promise<{ state: "gone" | "ready" } | { state: "changed" | "refused"; reason: string }> {
-  const issue = await prisma.issue.findFirst({
+  const issue = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issueId, collectionId: context.collectionId },
     select: {
       issueNo: true,
@@ -518,7 +518,7 @@ export async function checkImportedIssueRevert(
   // A stamp it made that is no longer filed under it, or is filed under another issue as well: a
   // delete would take it from there too.
   const members = new Set(issue.members.map((member) => member.stampId));
-  const movedAway = await prisma.stamp.count({
+  const movedAway = await collectionDb(context.collectionId).stamp.count({
     where: {
       collectionId: context.collectionId,
       OR: [

@@ -96,18 +96,22 @@ shows it was applied. Migrations written before #3446 do not all follow it and a
 
 The database itself keeps one collection's rows from another (#3462,
 [ADR-0095](../decisions/0095-collection-isolation-in-the-database.md)): the tables that hold a
-collection's data get row-level security, one module after another. A transaction says whom it acts for,
-and one that has not said so reads no guarded row and writes none. **The app still connects as the owner
-of the tables, whom no policy binds**, until every module has been moved (#3475). So a mistake here
-breaks nothing today and shows in the tests that connect as a restricted role.
+collection's data have row-level security, and the code of every module goes through the handles (#3463 to #3473). A
+transaction says whom it acts for, and one that has not said so reads no guarded row and writes none.
+**The app still connects as the owner of the tables, whom no policy binds**, until an installation connects
+it as the restricted role (#3475). So a mistake here breaks nothing today and shows in the tests, which run
+the app as both.
 
 | Code asks for (`src/lib/db-handles.ts`) | It reaches | Policy |
 | --- | --- | --- |
 | `collectionDb(collectionId)` | one collection's rows, to read and to write | `collection_scope` |
-| `personDb(userId)` | the rows of a person's own collections, and nothing inside them; reading | `person_scope` |
-| `credentialDb(hash)` | the row whose stored hash it is; reading. The links of an offer's specification, a sale's choice, a proposal, a trade and a Facebook post, the record of every link given out, and an Allegro sign-in on its way back | `credential` |
-| `instanceTaskDb(task)` | rows across collections for `background_work` or `administration`; reading | the task's name |
-| `prisma` | the installation's own tables. In a module that has not been moved, still everything | none |
+| `personDb(userId)` | the rows of a person's own collections, and nothing inside them; reading. And the apps they have connected by signing in, with their codes and the collections each reaches; to read and to write | `person_scope` |
+| `credentialDb(hash)` | the row whose stored hash it is; reading. The links of an offer's specification, a sale's choice, a proposal, a trade and a Facebook post, the record of every link given out, an Allegro sign-in on its way back, the extension's tokens and registration codes, the codes and tokens of connected apps, and one-time file links | `credential` |
+| `instanceTaskDb("background_work")` | the rows that wait for the background work, in every collection; reading | `background_work` |
+| `instanceTaskDb("administration")` | every collection's row, reading; and what people report about the app, to read and to write | `administration` |
+| `instanceTaskDb("feedback")` | nothing; it adds a report, which anybody may send | `feedback` |
+| `inTurnFor(work)` | one collection after another in one transaction: an account deleted with all its collections | `collection_scope` |
+| `prisma` | the installation's own tables, and its type offers no others | none |
 
 - **The caller names the collection, always.** Never take it from an ambient context: Prisma joins the
   `findUnique` calls of one moment into one statement, whoever made them. A handle does not ask whether
@@ -168,6 +172,14 @@ out in `src/lib/platform/app-role.ts` and nowhere else.
 - **A refused role stops the update only where the installation chose it** (`STAMPORAMA_APP_DATABASE_ROLE`,
   `STAMPORAMA_APP_DATABASE_URL`). One that set nothing is updated without the role.
 
+- **An app connected by signing in belongs to a person** (#3473), because one connection may reach several of
+  their collections. Its token is found by its hash, says whose it is, and is used acting for that person;
+  what the app then asks for is read acting for the collection it names. What has expired, a code, a link or
+  an import, is swept when the same person or collection next makes one.
+- **A report about the app belongs to nobody in it**: `feedback` can add one and read none, so its id is
+  made before the row (`submitFeedback`), and `administration` reads and changes them. The tables like this
+  are in `TABLES_OF_THE_ADMINISTRATION`.
+
 **A migration that adds a table brings its protection**, in the same file:
 
 - the policy, written as below, and a row for each of the two collections in
@@ -175,9 +187,7 @@ out in `src/lib/platform/app-role.ts` and nowhere else.
 - for a table that belongs to the installation and to no collection, its place and its reason in
   `INSTALLATION_TABLES` (`tests/fixtures/table-isolation.ts`).
 
-It never goes on `WAITING_TABLES`, which is what was there before the first policies and only gets
-shorter. A table where one kind of statement is closed on purpose says why in
-`COMMANDS_WITHOUT_A_POLICY`.
+A table where one kind of statement is closed on purpose says why in `COMMANDS_WITHOUT_A_POLICY`.
 
 ```sql
 ALTER TABLE "sidebar_pin" ENABLE ROW LEVEL SECURITY;
@@ -227,22 +237,6 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
   under the same policies and needs nothing of its own (`item_record_location_move`, #3466).
 - `prisma migrate diff` sees none of this. The tests below do.
 
-**How a module is moved** (its issue; one at a time, since each brings a migration):
-
-1. The migration gives each of the module's tables its policy, and they leave `WAITING_TABLES`.
-2. The module's code goes from `prisma` to the handles, statements written by hand included, and the
-   module leaves `WAITING_MODULES`. A file that hands the client on whole for the installation's own
-   tables is named, with the reason, in `WHOLE_CLIENT_IN_MOVED_MODULES`. A module moved in more than one
-   step leaves the list with the first, and the files that still wait are named in `WAITING_FILES`,
-   which is empty between such modules.
-3. The module's own integration tests are run as the restricted role as well, triggers and hand-written
-   statements included: name their files in a `runsAsTheRestrictedRole` of
-   `tests/integration/restricted-role-*.test.ts`. Each runs a second time, unchanged, with everything
-   that goes through a handle done as the role, and `prisma` as before, so the fixtures still set up
-   both collections. What the module asks of one that still waits is asked as the owner there, or
-   answers whole because the table has no policy yet.
-4. The largest lists are measured before and after, and the numbers go into the pull request.
-
 **What holds it:**
 
 - `tests/integration/table-isolation.test.ts` asks the database for every table there is. One with
@@ -252,9 +246,15 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
   sentence says who reached what.
 - `tests/integration/database-handles.test.ts` runs the handles and the moved code on a database whose
   owner is no superuser and to which nobody else may connect.
-- `tests/integration/restricted-role-*.test.ts` runs the moved modules' own tests as the restricted role.
-  A test that passes in the ordinary run and fails in this one has found code that reads or writes a
+- `tests/integration/restricted-role-*.test.ts` runs the whole integration suite a second time, with the
+  app's code connected as the restricted role and the tests' own rows made by the owner of the tables. **A new
+  test file goes on one of their lists**, or says in `tests/unit/restricted-role-lists.test.ts` why it runs
+  once. A test that passes in the ordinary run and fails in this one has found code that reads or writes a
   guarded row without saying whom it acts for, or for another collection than the row's.
-- `tests/unit/table-isolation-lists.test.ts` holds the lists against the source and the migrations.
+- **A test makes and reads its rows with `prisma` of `tests/integration/owner-db.ts`**, which has every table;
+  the app's own offers the installation's only. What is under test is never handed the test's client.
+- `tests/unit/table-isolation-lists.test.ts` holds the source to what the type of `prisma` cannot see: a
+  statement written by hand, the client handed on whole, for which the file has its reason in `WHOLE_CLIENT`,
+  and a collection's rows asked for through a relation of a user or a client.
 - `tests/integration/app-role.test.ts` runs the step that makes the app's role, and every kind of role it
   refuses.

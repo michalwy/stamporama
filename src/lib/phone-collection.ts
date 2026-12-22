@@ -5,6 +5,7 @@
 // goes with it is `phoneStart` (`phone.ts`, pure).
 
 import { prisma } from "./db";
+import { personDb } from "./db-handles";
 
 /** The collection the collector last opened on the phone, or null when none is remembered. */
 export async function getPhoneCollectionId(userId: string): Promise<string | null> {
@@ -20,7 +21,7 @@ export async function getPhoneCollectionId(userId: string): Promise<string | nul
  * it is already the remembered one, so opening the next screen of the same collection writes nothing.
  */
 export async function rememberPhoneCollection(userId: string, collectionSlug: string): Promise<void> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await personDb(userId).collection.findUnique({
     where: { ownerId_slug: { ownerId: userId, slug: collectionSlug } },
     select: { id: true },
   });

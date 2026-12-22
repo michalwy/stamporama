@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { areaSubtreeIds } from "../../areas";
 import { countItems, listItemsPaginated } from "../../holdings/copy-list";
 import { copyMarketMedian, marketStampIdsOf } from "../../market-value";
@@ -131,7 +131,7 @@ async function assertOffer(
   context: OperationContext,
   offerId: string
 ): Promise<{ offerNo: number; listingType: OfferListingType }> {
-  const offer = await prisma.offer.findFirst({
+  const offer = await collectionDb(context.collectionId).offer.findFirst({
     where: {
       id: offerId,
       collectionId: context.collectionId,
@@ -819,12 +819,12 @@ export async function withdrawOffers(
       const numbers =
         others.length === 0
           ? []
-          : await prisma.offer.findMany({
+          : await collectionDb(context.collectionId).offer.findMany({
               where: { id: { in: others }, collectionId: context.collectionId },
               select: { id: true, offerNo: true },
               orderBy: { offerNo: "asc" },
             });
-      const now = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { state: true } });
+      const now = await collectionDb(context.collectionId).offer.findUniqueOrThrow({ where: { id: offerId }, select: { state: true } });
       offers.push({
         index,
         offerId,

@@ -1,4 +1,4 @@
-import { prisma } from "../../../src/lib/db";
+import { prisma } from "../owner-db";
 import { attemptMail, collectionsWithDueMail } from "../../../src/lib/mail/messages";
 import { MailSendError } from "../../../src/lib/mail/provider";
 import { mailQueue } from "../../../src/lib/mail/worker";

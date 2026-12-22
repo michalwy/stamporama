@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { COMMON_CURRENCIES } from "../../currencies";
 import {
   AuctionActionBlockedError,
@@ -121,7 +121,7 @@ async function runBlocked<T>(write: () => Promise<T>): Promise<T> {
 
 /** The lot this call is about, proved to be in the token's collection. */
 async function assertLot(context: OperationContext, lotId: string): Promise<void> {
-  const found = await prisma.auctionLot.findFirst({
+  const found = await collectionDb(context.collectionId).auctionLot.findFirst({
     where: { id: lotId, auctionSale: { collectionId: context.collectionId, collection: { ownerId: context.ownerId } } },
     select: { id: true },
   });
@@ -171,7 +171,7 @@ export interface AgentAuctionSale {
 
 async function loadSale(context: OperationContext, saleId: string): Promise<AgentAuctionSale> {
   const header = await loadCollectionHeader(context);
-  const sale = await prisma.auctionSale.findFirstOrThrow({
+  const sale = await collectionDb(context.collectionId).auctionSale.findFirstOrThrow({
     where: { id: saleId, collectionId: context.collectionId },
     select: {
       id: true,
@@ -565,7 +565,7 @@ export async function updateAuctionLot(context: OperationContext, params: Parsed
       throw invalidRequest(`"not_stamps_description" describes a lot that is not stamps, and "not_stamps" is false.`);
     }
     if (notStamps === null) {
-      const current = await prisma.auctionLot.findUniqueOrThrow({ where: { id: lotId }, select: { notStamps: true } });
+      const current = await collectionDb(context.collectionId).auctionLot.findUniqueOrThrow({ where: { id: lotId }, select: { notStamps: true } });
       if (!current.notStamps) {
         throw invalidRequest(`"not_stamps_description" describes a lot that is not stamps, and this lot is not marked. Send "not_stamps": true with it.`);
       }
@@ -781,7 +781,7 @@ export async function updateAuctionSale(
   params: ParsedParams
 ): Promise<{ sale: AgentAuctionSale; changed: readonly string[] }> {
   const saleId = requiredString(params, "saleId");
-  const found = await prisma.auctionSale.findFirst({
+  const found = await collectionDb(context.collectionId).auctionSale.findFirst({
     where: { id: saleId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true },
   });

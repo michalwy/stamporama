@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { isAdmin } from "../../src/lib/admin-access";
 import { ADMIN_ADDRESS_REFUSED_MESSAGE, signUpGuard } from "../../src/lib/registration";
 import { instanceHasAccounts } from "../../src/lib/registration-server";

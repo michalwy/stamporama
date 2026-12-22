@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma, type DbTransaction } from "../db";
-import { instanceTaskDb } from "../db-handles";
+import { collectionDb, instanceTaskDb } from "../db-handles";
 import { claimKeeper, type ClaimKeeper, type HeldClaim } from "./claim-keeper";
 import { queueWorker, type JobOutcome, type QueueWorker } from "./jobs";
 import { LEASE_TIMES, now, type LeaseTimes } from "./lease-keeper";
@@ -80,14 +80,7 @@ export interface SharedQueueSpec<T> extends JobsOf<T> {
    * as many as they have slots: what must not run beside what is then for `take` to see from the rows,
    * which say *running* until a dead process's job is put back. */
   lane?: Lane;
-  /** Runs a transaction that acts for one collection. Until a module acts through the handles, its
-   * queue uses `prisma`. */
-  acting?: (collectionId: string) => Transactions;
   onPoll?: () => Promise<void>;
-}
-
-interface Transactions {
-  $transaction<R>(work: (tx: DbTransaction) => Promise<R>, options?: { maxWait?: number; timeout?: number }): Promise<R>;
 }
 
 /** A job and the claim on it. */
@@ -150,7 +143,6 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
   const ofCollection = (collectionId: string) => `${ofQueue}${collectionId}/`;
   const ofLane = (collectionId: string) => (lane.of === "installation" ? ofQueue : ofCollection(collectionId));
   const looksIn = (collectionId: string) => !only.collectionId || only.collectionId.in.includes(collectionId);
-  const acting = (collectionId: string): Transactions => spec.acting?.(collectionId) ?? prisma;
   const collectionOf = (name: string) => name.split("/")[2];
   const jobOf = (name: string) => name.slice(ofCollection(collectionOf(name)).length);
 
@@ -180,7 +172,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     const asked = now();
     let taken: Omit<Claimed<T>, "claim"> | "none" | "busy";
     try {
-      taken = await acting(collectionId).$transaction(async (tx) => {
+      taken = await collectionDb(collectionId).$transaction(async (tx) => {
         const [lock] = await tx.$queryRaw<{ taken: boolean }[]>`
           SELECT pg_try_advisory_xact_lock(hashtextextended(${beside}, 0)) AS "taken",
                  set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
@@ -257,7 +249,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     for (const { name, holder, term } of ended) {
       if (!looksIn(collectionOf(name))) continue;
       const job = jobOf(name);
-      const what = await acting(collectionOf(name)).$transaction(async (tx) => {
+      const what = await collectionDb(collectionOf(name)).$transaction(async (tx) => {
         // Conditional on the claim that was read, so of several processes one does it, and none to a job
         // that somebody has taken again since.
         const won = await tx.$executeRaw`
@@ -279,7 +271,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
   async function putBackUnclaimed(): Promise<void> {
     for (const { job, collectionId } of await spec.running(only)) {
       const name = ofCollection(collectionId) + job;
-      const back = await acting(collectionId).$transaction(async (tx) => {
+      const back = await collectionDb(collectionId).$transaction(async (tx) => {
         if ((await claimOn(tx, name)) || !(await spec.putBack(tx, job))) return false;
         // A job and its claim are written together, so one that was taken in between has one by now.
         if (await claimOn(tx, name)) throw new Error(`${name} was taken in the meantime.`);
@@ -315,7 +307,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       }
     },
     async giveBack({ job, name, claim }) {
-      await acting(collectionOf(name)).$transaction(async (tx) => {
+      await collectionDb(collectionOf(name)).$transaction(async (tx) => {
         const own = await tx.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
         if (own === 1) await spec.putBack(tx, spec.idOf(job));
       }, CLAIM_LIMITS);

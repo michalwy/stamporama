@@ -19,7 +19,7 @@ const provider = new OidcProvider();
 
 async function loadApp() {
   const [db, source, tokens, mcp, api, openapi, resource] = await Promise.all([
-    import("../../src/lib/db"),
+    import("./owner-db"),
     import("../../src/lib/auth-source"),
     import("../../src/lib/api-tokens"),
     import("../../src/app/api/mcp/route"),

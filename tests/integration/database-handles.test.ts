@@ -18,7 +18,7 @@ const mine = own.id("collection");
 const theirs = other.id("collection");
 
 let database: MigratedDatabase;
-let db: typeof import("../../src/lib/db");
+let db: typeof import("./owner-db");
 let handles: typeof import("../../src/lib/db-handles");
 
 /** A value as the superuser reads it: whatever a handle did or did not do. */
@@ -35,7 +35,7 @@ before(async () => {
   for (const world of [own, other]) await fillWorld(database.client, world);
   process.env.DATABASE_URL = database.role.url;
   process.env.STAMPORAMA_BACKGROUND_JOBS = "off";
-  db = await import("../../src/lib/db");
+  db = await import("./owner-db");
   handles = await import("../../src/lib/db-handles");
 });
 
@@ -112,8 +112,10 @@ describe("the handles", () => {
     await assert.rejects(scoped.listPreset.updateMany({ data: { collectionId: theirs } }), blocked);
     const [{ count }] = await scoped.$queryRaw<{ count: number }[]>`SELECT count(*)::int AS "count" FROM "mail_message" WHERE "collectionId" = ${theirs}`;
     assert.equal(count, 0);
-    // A table that still waits for its policy is read as before.
-    assert.equal(await scoped.aiUsage.count({ where: { collectionId: theirs } }) > 0, true);
+    // Of a table where both collections have rows, only its own.
+    const usage = await scoped.aiUsage.groupBy({ by: ["collectionId"] });
+    assert.deepEqual(usage.map((row) => row.collectionId), [mine]);
+    assert.notEqual(await value("select count(*)::int from ai_usage where \"collectionId\" = $1", [theirs]), 0);
   });
 
   it("run several operations as one", async () => {

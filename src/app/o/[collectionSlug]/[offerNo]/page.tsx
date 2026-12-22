@@ -3,7 +3,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
-import { prisma } from "@/lib/db";
+import { collectionDb } from "@/lib/db-handles";
 
 // The short address of an offer (#416): `/o/<collectionSlug>/<offerNo>` → the canonical
 // `/c/<collectionSlug>/offers/<offerId>`.
@@ -43,7 +43,7 @@ export default async function ShortOfferLink({ params }: ShortOfferLinkProps) {
   const parsed = /^\d+$/.test(offerNo) ? Number(offerNo) : null;
   if (parsed === null || !Number.isSafeInteger(parsed)) notFound();
 
-  const offer = await prisma.offer.findUnique({
+  const offer = await collectionDb(collection.id).offer.findUnique({
     where: { collectionId_offerNo: { collectionId: collection.id, offerNo: parsed } },
     select: { id: true },
   });

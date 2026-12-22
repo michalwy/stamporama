@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { addStampToIssue, addVariantRangeToStamp } from "../../src/lib/issues";
 import { DEFAULT_CHECKLIST } from "../../src/lib/checklist-vocabulary";
 

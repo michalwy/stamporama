@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { buildAreaPrefixNodes, effectivePrefixFor } from "../../area-prefix";
 import { catalogNumberRuns, formatCatalogNumber, normalizeCatalogKey } from "../../catalog-number";
 import { loadIssuePrefixMap } from "../../issue-prefix";
@@ -128,7 +128,7 @@ export async function readCatalogResolutions(
     );
   }
 
-  const vendors: Vendor[] = await prisma.catalogVendor.findMany({
+  const vendors: Vendor[] = await collectionDb(context.collectionId).catalogVendor.findMany({
     where: { collectionId: context.collectionId },
     select: { id: true, name: true, abbreviation: true },
     orderBy: { name: "asc" },
@@ -165,7 +165,7 @@ export async function resolveCatalogStrings(
   if (inputs.length === 0) return [];
   const vendors: readonly Vendor[] =
     options.vendors ??
-    (await prisma.catalogVendor.findMany({
+    (await collectionDb(context.collectionId).catalogVendor.findMany({
       where: { collectionId: context.collectionId },
       select: { id: true, name: true, abbreviation: true },
       orderBy: { name: "asc" },
@@ -174,7 +174,7 @@ export async function resolveCatalogStrings(
 
   const [header, areaRows, issuePrefixes, labelling] = await Promise.all([
     loadCollectionHeader(context),
-    prisma.collectionArea.findMany({
+    collectionDb(context.collectionId).collectionArea.findMany({
       where: { collectionId: context.collectionId },
       select: {
         id: true,
@@ -233,7 +233,7 @@ async function loadCandidateStamps(
   collectionId: string,
   parsed: readonly ParsedForeignNumber[]
 ): Promise<StampRow[]> {
-  const rows = await prisma.stampCatalogNumber.findMany({
+  const rows = await collectionDb(collectionId).stampCatalogNumber.findMany({
     where: { stamp: { collectionId }, OR: parsed.map(recallClause) },
     select: { stampId: true, number: true },
   });
@@ -246,7 +246,7 @@ async function loadCandidateStamps(
   }
   if (ids.size === 0) return [];
 
-  return prisma.stamp.findMany({
+  return collectionDb(collectionId).stamp.findMany({
     where: { id: { in: [...ids] }, collectionId },
     select: STAMP_SELECT,
   });

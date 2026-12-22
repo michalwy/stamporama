@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "../../generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import type { AiShortlistRow } from "./shortlist-rules";
 
 // Putting a read's answer on its tile, shared by the live queue (`worker.ts`) and the no-hurry
@@ -11,12 +11,13 @@ import type { AiShortlistRow } from "./shortlist-rules";
  *  `whileRow`, that the tile's row still answers it (#3450): an answer that comes after another
  *  process took the read over is dropped, `superseded`. */
 export async function applySuggestion(
+  collectionId: string,
   tileId: string,
   input: { model: string; costMicroUsd: number; rows: AiShortlistRow[]; readout: string },
   now = new Date(),
   whileRow?: Prisma.ScanTileSuggestionWhereInput
 ): Promise<"done" | "nothing" | "skipped" | "superseded"> {
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     if (whileRow) {
       // An update, though it changes nothing: it holds the row until the answer is on the tile.
       const { count } = await tx.scanTileSuggestion.updateMany({

@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb, instanceTaskDb } from "../db-handles";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, tokenUsageOf } from "./access";
 import {
   LOOKING_TEXT,
@@ -124,7 +125,7 @@ export async function submitAiBatch(
   const createdAt = new Date();
   let batch: AiBatchRow;
   try {
-    batch = await prisma.$transaction(
+    batch = await collectionDb(input.collectionId).$transaction(
       async (tx) => {
         const row = await tx.aiBatch.create({
           data: {
@@ -160,7 +161,7 @@ export async function submitAiBatch(
     return { outcome: "refused", failure };
   }
   // Failing here leaves the row `sending`, and the batch is found by looking for it.
-  await prisma.aiBatch.updateMany({ where: { id: batch.id, status: "sending" }, data: { status: "in_progress", providerBatchId } });
+  await collectionDb(input.collectionId).aiBatch.updateMany({ where: { id: batch.id, status: "sending" }, data: { status: "in_progress", providerBatchId } });
   return { outcome: "sent", batch };
 }
 
@@ -191,7 +192,7 @@ async function sendRecorded(client: Anthropic, requests: readonly AiBatchRequest
 
 /** Undo a batch the provider never took. */
 async function takeBack(handler: AiBatchHandler, batch: AiBatchRow): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(batch.collectionId).$transaction(async (tx) => {
     const { count } = await tx.aiBatch.deleteMany({ where: { id: batch.id, status: "sending" } });
     if (count === 1) await handler.giveBack(tx, batch);
   });
@@ -199,7 +200,7 @@ async function takeBack(handler: AiBatchHandler, batch: AiBatchRow): Promise<voi
 
 /** Ask the provider to stop a batch. What it had already answered is still billed and collected. */
 export async function cancelAiBatch(collectionId: string, batchId: string): Promise<void> {
-  const row = await prisma.aiBatch.findFirst({ where: { id: batchId, collectionId, status: "in_progress" } });
+  const row = await collectionDb(collectionId).aiBatch.findFirst({ where: { id: batchId, collectionId, status: "in_progress" } });
   if (!row?.providerBatchId) return;
   const access = await openAiAccess(collectionId, "check");
   if (!access.ok) throw new Error("The batch cannot be stopped without the API key.");
@@ -230,9 +231,10 @@ async function lookForBatch(client: Anthropic, row: AiBatchRow & { createdAt: Da
     if (Date.parse(batch.created_at) < from) break;
     if (requestTotal(batch.request_counts) === row.requestCount) sameSize.push(batch);
   }
+  // Of every collection: one key may be given to more than one, and the provider lists by the key.
   const known = new Set(
     (
-      await prisma.aiBatch.findMany({
+      await instanceTaskDb("background_work").aiBatch.findMany({
         where: { providerBatchId: { in: sameSize.map((b) => b.id) } },
         select: { providerBatchId: true },
       })
@@ -256,7 +258,7 @@ async function lookForBatch(client: Anthropic, row: AiBatchRow & { createdAt: Da
 /** Find out what became of every batch whose sending was cut off, once no request for it can still be
  *  on its way. */
 async function settleSending(handlers: AiBatchHandlers, collectionId: string | undefined, now: Date): Promise<void> {
-  const rows = await prisma.aiBatch.findMany({
+  const rows = await instanceTaskDb("background_work").aiBatch.findMany({
     where: {
       status: "sending",
       createdAt: { lt: new Date(now.getTime() - LOOK_FOR_AFTER_MS) },
@@ -267,16 +269,16 @@ async function settleSending(handlers: AiBatchHandlers, collectionId: string | u
       ...ROW,
       createdAt: true,
       requestCount: true,
-      collection: { select: { aiSuggestionSettings: { select: { keyAddedAt: true } } } },
     },
   });
   for (const row of rows) {
     const handler = handlers[row.purpose as AiBatchPurpose];
     if (!handler) continue;
+    const db = collectionDb(row.collectionId);
     const stillSending = { id: row.id, status: "sending" };
-    const note = (error: string) => prisma.aiBatch.updateMany({ where: stillSending, data: { error } });
+    const note = (error: string) => db.aiBatch.updateMany({ where: stillSending, data: { error } });
     const lose = () =>
-      prisma.$transaction(async (tx) => {
+      db.$transaction(async (tx) => {
         const { count } = await tx.aiBatch.updateMany({
           where: stillSending,
           data: { status: "failed", error: UNKNOWN_BATCH_TEXT },
@@ -293,14 +295,18 @@ async function settleSending(handlers: AiBatchHandlers, collectionId: string | u
         await note(WAITING_FOR_KEY_TEXT);
         continue;
       }
-      const keyAddedAt = row.collection.aiSuggestionSettings?.keyAddedAt;
+      const settings = await db.aiSuggestionSettings.findUnique({
+        where: { collectionId: row.collectionId },
+        select: { keyAddedAt: true },
+      });
+      const keyAddedAt = settings?.keyAddedAt;
       const found = await lookForBatch(access.client, row, Boolean(keyAddedAt && keyAddedAt > row.createdAt));
       console.log(`[ai-batches] batch ${row.id}, whose sending was interrupted: ${found.verdict}`);
       if (found.verdict === "wait") await note(LOOKING_TEXT);
       else if (found.verdict === "unknown") await lose();
       else if (found.verdict === "never_taken") await takeBack(handler, row);
       else {
-        await prisma.aiBatch.updateMany({
+        await db.aiBatch.updateMany({
           where: stillSending,
           data: { status: "in_progress", providerBatchId: found.providerBatchId, error: null },
         });
@@ -340,7 +346,7 @@ async function readResults(client: Anthropic, row: { providerBatchId: string; mo
  */
 export async function pollAiBatches(handlers: AiBatchHandlers, collectionId?: string, now = new Date()): Promise<number> {
   await settleSending(handlers, collectionId, now);
-  const open = await prisma.aiBatch.findMany({
+  const open = await instanceTaskDb("background_work").aiBatch.findMany({
     where: { status: "in_progress", ...(collectionId ? { collectionId } : {}) },
     orderBy: { createdAt: "asc" },
     select: { ...ROW, providerBatchId: true },
@@ -349,17 +355,18 @@ export async function pollAiBatches(handlers: AiBatchHandlers, collectionId?: st
   for (const { providerBatchId, ...row } of open) {
     const handler = handlers[row.purpose as AiBatchPurpose];
     if (!handler || !providerBatchId) continue;
+    const db = collectionDb(row.collectionId);
     const stillOpen = { id: row.id, status: "in_progress" };
     const access = await openAiAccess(row.collectionId, "check");
     if (!access.ok) {
-      await prisma.aiBatch.updateMany({ where: stillOpen, data: { error: WAITING_FOR_KEY_TEXT } });
+      await db.aiBatch.updateMany({ where: stillOpen, data: { error: WAITING_FOR_KEY_TEXT } });
       continue;
     }
     try {
       const batch = await access.client.messages.batches.retrieve(providerBatchId);
       if (batch.processing_status !== "ended") continue;
       const { results, usage, costMicroUsd, succeeded } = await readResults(access.client, { ...row, providerBatchId });
-      const ours = await prisma.$transaction(
+      const ours = await db.$transaction(
         async (tx) => {
           // First, and only from `in_progress`: of two processes collecting it, one writes.
           const { count } = await tx.aiBatch.updateMany({
@@ -399,7 +406,7 @@ export async function pollAiBatches(handlers: AiBatchHandlers, collectionId?: st
       if (ours) collected += 1;
     } catch (err) {
       const failure = await noteAiFailure(row.collectionId, err, now);
-      await prisma.aiBatch.updateMany({ where: stillOpen, data: { error: failure.message } });
+      await db.aiBatch.updateMany({ where: stillOpen, data: { error: failure.message } });
     }
   }
   return collected;

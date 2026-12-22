@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import {
   LotCopyRefusedError,
   addLotCopiesByApi,
@@ -33,7 +33,7 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 
 /** The purchase lot this call is about, proved to be on a purchase in the token's collection. */
 async function assertPurchaseLot(context: OperationContext, lotId: string): Promise<void> {
-  const lot = await prisma.purchaseLot.findFirst({
+  const lot = await collectionDb(context.collectionId).purchaseLot.findFirst({
     where: {
       id: lotId,
       purchase: { kind: "purchase", collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
@@ -49,7 +49,7 @@ async function assertPurchaseLot(context: OperationContext, lotId: string): Prom
 
 /** The lot copy this call is about: a copy of the token's collection on a lot of a purchase. */
 async function assertLotCopy(context: OperationContext, copyId: string): Promise<{ lotId: string }> {
-  const copy = await prisma.item.findFirst({
+  const copy = await collectionDb(context.collectionId).item.findFirst({
     where: {
       id: copyId,
       collectionId: context.collectionId,
@@ -86,7 +86,7 @@ export async function loadLotCopies(
   only?: readonly string[]
 ): Promise<Map<string, AgentLotCopy[]>> {
   if (lotIds.length === 0) return new Map();
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(context.collectionId).item.findMany({
     where: {
       collectionId: context.collectionId,
       lotId: { in: [...lotIds] },
@@ -145,8 +145,8 @@ async function loadCopy(context: OperationContext, lotId: string, copyId: string
   return copy;
 }
 
-async function lotCopyCount(lotId: string): Promise<number> {
-  return prisma.item.count({ where: { lotId } });
+async function lotCopyCount(collectionId: string, lotId: string): Promise<number> {
+  return collectionDb(collectionId).item.count({ where: { lotId } });
 }
 
 // ── Naming what a copy is ────────────────────────────────────────────────────
@@ -181,7 +181,7 @@ async function resolveChecklist(
   checklist: string | null
 ): Promise<{ id: string; stamps: number }> {
   if (checklist !== null) {
-    const row = await prisma.checklist.findFirst({
+    const row = await collectionDb(context.collectionId).checklist.findFirst({
       where: { id: checklist, collectionId: context.collectionId, ...(issue !== null ? { issueId: issue } : {}) },
       select: { id: true, _count: { select: { stamps: { where: COUNTING_CHECKLIST_MEMBER } } } },
     });
@@ -192,7 +192,7 @@ async function resolveChecklist(
     }
     return { id: row.id, stamps: row._count.stamps };
   }
-  const row = await prisma.issue.findFirst({
+  const row = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issue!, collectionId: context.collectionId },
     select: {
       name: true,
@@ -289,7 +289,7 @@ export async function addLotCopies(
     })
   );
   const listed = await loadLotCopies(context, [lotId], created.map((copy) => copy.itemId));
-  return { added: listed.get(lotId) ?? [], lotCopies: await lotCopyCount(lotId) };
+  return { added: listed.get(lotId) ?? [], lotCopies: await lotCopyCount(context.collectionId, lotId) };
 }
 
 export const addPurchaseLotCopiesOperation: Operation = {
@@ -409,7 +409,7 @@ export async function removeLotCopy(
   const copyId = requiredString(params, "copyId");
   const { lotId } = await assertLotCopy(context, copyId);
   await relayRefusals(() => removeLotCopyByApi(context.ownerId, context.collectionId, copyId));
-  return { removed: 1, lotCopies: await lotCopyCount(lotId) };
+  return { removed: 1, lotCopies: await lotCopyCount(context.collectionId, lotId) };
 }
 
 export const removePurchaseLotCopyOperation: Operation = {

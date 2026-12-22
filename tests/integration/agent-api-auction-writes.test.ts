@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { ALLEGRO_PLATFORM_MODULE, PHILASEARCH_PLATFORM_MODULE } from "../../src/lib/platform-modules";
 import {

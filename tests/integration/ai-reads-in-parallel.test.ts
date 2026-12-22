@@ -12,7 +12,7 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
 import { startPhotoRead } from "../../src/lib/ai-suggestions/photo-identify";
 import { requestTileSuggestions } from "../../src/lib/ai-suggestions/requests";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import type { LeaseTimes } from "../../src/lib/platform/lease-keeper";
 import { aiCollection, aiUser, phonePhoto, removeAiUser, waitingTiles } from "./fixtures/ai-collection";
 import { AiProvider, reachProviderAt } from "./fixtures/ai-provider";
@@ -106,9 +106,9 @@ describe("AI reads of several collections with several processes (#3536)", () =>
 
     await prisma.scanTileSuggestion.createMany({ data: rows(collectionIds[1], ofB) });
     await settlesAt([4, 1]);
-    await requestTileSuggestions(people[0], [ofA[6]]);
+    await requestTileSuggestions(people[0], collectionIds[0], [ofA[6]]);
     await settlesAt([5, 1]);
-    await requestTileSuggestions(people[0], [ofA[7]]);
+    await requestTileSuggestions(people[0], collectionIds[0], [ofA[7]]);
     await settlesAt([5, 1]);
     assert.equal((await prisma.scanTileSuggestion.findUniqueOrThrow({ where: { tileId: ofA[7] } })).status, "queued");
 
@@ -162,10 +162,10 @@ describe("AI reads of several collections with several processes (#3536)", () =>
     const tiles = await waitingTiles(people[0], collectionIds[0], 3);
     await prisma.scanTileConditionRead.deleteMany({ where: { collectionId: { in: collectionIds } } });
     const killed = start();
-    await requestTileSuggestions(people[0], [tiles[0]]);
+    await requestTileSuggestions(people[0], collectionIds[0], [tiles[0]]);
     await settlesAt([1, 0]);
     start();
-    await requestTileSuggestions(people[0], tiles.slice(1));
+    await requestTileSuggestions(people[0], collectionIds[0], tiles.slice(1));
     await settlesAt([3, 0]);
     const before = await prisma.scanTileSuggestion.findMany({ where: { tileId: { in: tiles } }, select: { tileId: true, startedAt: true } });
 

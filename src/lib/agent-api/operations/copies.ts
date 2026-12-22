@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { setCopyStamp } from "../../item-candidates";
 import { setPieceValuation } from "../../carrier-values";
 import {
@@ -30,7 +30,7 @@ export async function setCopyStampFromParams(
   params: ParsedParams
 ): Promise<AgentCopyDetail> {
   const copyId = requiredString(params, "copy_id");
-  const copy = await prisma.item.findFirst({
+  const copy = await collectionDb(context.collectionId).item.findFirst({
     where: { id: copyId, collectionId: context.collectionId },
     select: { id: true },
   });
@@ -47,7 +47,7 @@ export async function setCopyStampFromParams(
     );
   }
   const stampIds = [...new Set(await stampIdsFromRefs(context, refs, "stamp_ids"))];
-  const known = await prisma.stamp.count({
+  const known = await collectionDb(context.collectionId).stamp.count({
     where: { id: { in: stampIds }, collectionId: context.collectionId },
   });
   if (known !== stampIds.length) {
@@ -64,7 +64,7 @@ export async function setCopyStampFromParams(
         '"main_type" is said of one stamp, and "stamp_ids" names several. Send one stamp, or leave "main_type" out. Nothing was changed.'
       );
     }
-    const stamp = await prisma.stamp.findUniqueOrThrow({
+    const stamp = await collectionDb(context.collectionId).stamp.findUniqueOrThrow({
       where: { id: stampIds[0] },
       select: { canBeMainType: true, variants: { select: VARIANT_FLAG_SELECT } },
     });
@@ -150,7 +150,7 @@ export async function setCopyValuationFromParams(
   params: ParsedParams
 ): Promise<AgentCopyDetail> {
   const copyId = requiredString(params, "copy_id");
-  const copy = await prisma.item.findFirst({
+  const copy = await collectionDb(context.collectionId).item.findFirst({
     where: { id: copyId, collectionId: context.collectionId },
     select: { id: true },
   });

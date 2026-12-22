@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { clearColnectMatch, confirmColnectMatch, findColnectIdHolders, matchColnectItems, moveColnectMatch } from "../../colnect";
 import { checkBatchSize, parsePairFields, refusalOf, refused } from "../batch";
 import {
@@ -85,7 +85,7 @@ export async function writeStampColnectId(
   colnectId: string | null
 ): Promise<AgentColnectIdWrite> {
   const before = (
-    await prisma.stamp.findUniqueOrThrow({ where: { id: stampId }, select: { colnectId: true } })
+    await collectionDb(context.collectionId).stamp.findUniqueOrThrow({ where: { id: stampId }, select: { colnectId: true } })
   ).colnectId;
 
   let status: AgentColnectIdWrite["status"];
@@ -290,7 +290,7 @@ export async function matchColnectIds(context: OperationContext, params: ParsedP
   const holderRows =
     readable.length === 0
       ? []
-      : await prisma.stamp.findMany({
+      : await collectionDb(context.collectionId).stamp.findMany({
           where: { collectionId: context.collectionId, colnectId: { in: [...new Set(readable.map((e) => e.colnectId))] } },
           select: { id: true, colnectId: true },
           orderBy: { id: "asc" },
@@ -333,7 +333,7 @@ export async function matchColnectIds(context: OperationContext, params: ParsedP
     loadStampLabels(context, [...named]),
     named.size === 0
       ? []
-      : prisma.stamp.findMany({
+      : collectionDb(context.collectionId).stamp.findMany({
           where: { id: { in: [...named] }, collectionId: context.collectionId },
           select: { id: true, colnectId: true },
         }),
@@ -418,8 +418,8 @@ async function moveColnectId(context: OperationContext, params: ParsedParams): P
 
   const select = { id: true, colnectId: true } as const;
   const [source, target] = await Promise.all([
-    prisma.stamp.findUniqueOrThrow({ where: { id: fromId }, select }),
-    prisma.stamp.findUniqueOrThrow({ where: { id: toId }, select }),
+    collectionDb(context.collectionId).stamp.findUniqueOrThrow({ where: { id: fromId }, select }),
+    collectionDb(context.collectionId).stamp.findUniqueOrThrow({ where: { id: toId }, select }),
   ]);
   const labels = await loadStampLabels(context, [fromId, toId]);
   const holder = (stampId: string): ColnectIdHolder => ({
@@ -442,7 +442,7 @@ async function moveColnectId(context: OperationContext, params: ParsedParams): P
   if (!moved) throw colnectMoveOvertaken();
 
   // The source's variants listed on Colnect under its ID (#3053) lose it with the move: say so.
-  const flagged = await prisma.stamp.findMany({
+  const flagged = await collectionDb(context.collectionId).stamp.findMany({
     where: {
       collectionId: context.collectionId,
       parentId: fromId,

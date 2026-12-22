@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { replaceAuctionLotLines } from "../auctions";
 import type { AuctionLotLineInput } from "../auction-lines";
 import { recommendBidForLines } from "../bid-recommendations";
@@ -60,7 +60,7 @@ export interface LotReadProposal {
 export type LotReadAnswer = { ok: true; proposal: LotReadProposal } | { ok: false; message: string };
 
 async function findLot(ownerId: string, collectionId: string, lotId: string) {
-  return prisma.auctionLot.findFirst({
+  return collectionDb(collectionId).auctionLot.findFirst({
     where: { id: lotId, auctionSale: { collectionId, collection: { ownerId } } },
     select: {
       id: true,
@@ -83,7 +83,7 @@ async function findLot(ownerId: string, collectionId: string, lotId: string) {
 }
 
 async function gradesOf(collectionId: string): Promise<LotGrade[]> {
-  const rows = await prisma.stampCondition.findMany({
+  const rows = await collectionDb(collectionId).stampCondition.findMany({
     where: { collectionId },
     select: { id: true, name: true, abbreviation: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -93,7 +93,7 @@ async function gradesOf(collectionId: string): Promise<LotGrade[]> {
 
 /** What the collector reads about each proposed stamp: its numbers, name and issue. */
 async function describeStamps(collectionId: string, stampIds: readonly string[]) {
-  const rows = await prisma.stamp.findMany({
+  const rows = await collectionDb(collectionId).stamp.findMany({
     where: { id: { in: [...stampIds] }, collectionId },
     select: {
       id: true,

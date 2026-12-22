@@ -1,7 +1,7 @@
 import { describe, it, before, beforeEach, after } from "node:test";
 import { forgetRealizationRatios } from "@/lib/realization-ratio-cache";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import {
   pricedFromResults,
   resolveAuctionLotAnchors,

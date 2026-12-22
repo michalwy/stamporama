@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 
 // `20261101120000_proposals` (#2287; ADR-0075) gives every collection the Direct module platform.
 // `prisma migrate deploy` runs it against a fresh database, where there is no collection to give one

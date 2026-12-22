@@ -1,4 +1,4 @@
-import { prisma } from "../../../src/lib/db";
+import { prisma } from "../owner-db";
 
 // A catalogue price for a test stamp (#3052). An offer holding a stamp with no catalogue price is
 // neither priced by a strategy nor listed, so a fixture that is to be listed needs one: the stamp in

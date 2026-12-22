@@ -11,7 +11,7 @@ process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-ai-escalation-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createLot } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { commitCut, uploadSheet } from "../../src/lib/scan-sheets";
@@ -212,7 +212,7 @@ describe("A second read by Sonnet when Haiku is unsure (#3272)", () => {
     await prisma.scanTileCandidate.deleteMany({ where: { tileId: tileIds[2] } });
     await prisma.scanTileSuggestion.delete({ where: { tileId: tileIds[2] } });
     await prisma.aiUsage.deleteMany({ where: { tileId: tileIds[2] } });
-    await requestTileSuggestions(userId, [tileIds[2]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[2]]);
     stubProvider([
       ...read([{ ref: `st ${a.no}`, likelihood: "possible" }]),
       message([toolUse("s", "search_catalogue", { text: "Birds" })]),
@@ -231,7 +231,7 @@ describe("A second read by Sonnet when Haiku is unsure (#3272)", () => {
   });
 
   it("does not escalate Suggest again on a tile already read", async () => {
-    await requestTileSuggestions(userId, [tileIds[1]]);
+    await requestTileSuggestions(userId, collectionId, [tileIds[1]]);
     stubProvider([...read([{ ref: `st ${b.no}`, likelihood: "possible" }]), ...read([{ ref: `st ${a.no}`, likelihood: "most_likely" }])]);
     await workTile(tileIds[1]);
     assert.equal(sent.length, 2);
