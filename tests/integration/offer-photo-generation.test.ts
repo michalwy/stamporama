@@ -22,22 +22,21 @@ import { inflateRawSync } from "node:zlib";
 import {
   buildOfferPhotoArchive,
   buildOffersPhotoArchive,
-  claimNextOfferPhotoGeneration,
   deleteOfferPhotoBytes,
   enqueueOfferPhotoGeneration,
+  failOfferPhotoGeneration,
   getOfferPhotoPlanState,
   OfferPhotoGenerationError,
   readOfferPhotoReadiness,
   readOfferPhotoReadinessMany,
   readOfferUploadPlan,
   readOfferUploadPlans,
-  requeueStalledOfferPhotoGenerations,
   runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
-import { offerPhotoWorker } from "../../src/lib/offer-photo-worker";
 import { getStorage, variantKey } from "../../src/lib/storage";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 import { duringNextPut } from "./fixtures/during-next-put";
+import { makeOfferPhotos, putOfferPhotosBack, takeOfferPhotos } from "./fixtures/offer-photos";
 
 // Bytes go through the filesystem backend, so point it at a throwaway directory rather than the repo's
 // `.data`. `dataDir()` reads the env var on every call, so setting it here — before any test body runs
@@ -249,11 +248,11 @@ describe("offer photo generation (#311)", () => {
     assert.equal(queued.status, "queued");
     assert.equal(queued.plannedCount, 2);
 
-    // Stand in for the worker: claim the job, then run it.
-    const claimed = await claimNextOfferPhotoGeneration({ offerId });
-    assert.deepEqual(claimed, { offerId, collectionId });
+    // Stand in for the worker: take the run, then do it.
+    const run = await takeOfferPhotos(collectionId, offerId);
+    assert.ok(run);
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "running");
-    await runOfferPhotoGeneration(collectionId, offerId);
+    assert.equal(await runOfferPhotoGeneration(run), "done");
 
     const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready");
@@ -326,8 +325,7 @@ describe("offer photo generation (#311)", () => {
     });
 
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
 
     const after = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(after.status, "ready");
@@ -407,25 +405,20 @@ describe("offer photo generation (#311)", () => {
     );
   });
 
-  it("requeues a run left running by a restart", async () => {
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+  it("requeues a run left running by a process that is gone", async () => {
+    assert.ok(await takeOfferPhotos(collectionId, offerId));
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "running");
+    const { queuedAt } = await prisma.offerPhotoGeneration.findUniqueOrThrow({ where: { offerId } });
 
-    // The process went away mid-render; the next boot picks it back up.
-    assert.equal(await requeueStalledOfferPhotoGenerations({ offerId }), 1);
+    assert.equal(await putOfferPhotosBack(collectionId, offerId), true);
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "queued");
+    assert.deepEqual((await prisma.offerPhotoGeneration.findUniqueOrThrow({ where: { offerId } })).queuedAt, queuedAt, "in its old place");
 
-    // A process that stops cleanly puts it back itself (#3447).
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await offerPhotoWorker.giveBack({ kind: "offer", offerId, collectionId });
-    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "queued");
-
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "ready");
-    await offerPhotoWorker.giveBack({ kind: "offer", offerId, collectionId });
+    assert.equal(await putOfferPhotosBack(collectionId, offerId), false);
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "ready", "a finished run is left alone");
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), null, "the queue is drained");
+    assert.equal(await takeOfferPhotos(collectionId, offerId), null, "the queue is drained");
   });
 
   it("a process that stalled drops its run once another has taken it over (#3450)", async () => {
@@ -433,18 +426,19 @@ describe("offer photo generation (#311)", () => {
       prisma.photo.findMany({ where: { offerId, kind: "generated" }, orderBy: { sortOrder: "asc" }, select: { id: true } });
     const kept = await generated();
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    const stalled = (await takeOfferPhotos(collectionId, offerId))!;
 
-    // The second process claims it while this one renders its first image.
+    // The second process takes it while this one renders its first image.
+    let other = stalled;
     const takeOver = async () => {
-      assert.equal(await requeueStalledOfferPhotoGenerations({ offerId }), 1);
+      assert.equal(await putOfferPhotosBack(collectionId, offerId), true);
       await new Promise((resolve) => setTimeout(resolve, 2));
-      assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+      other = (await takeOfferPhotos(collectionId, offerId))!;
     };
     const files = async () => (await readdir(DATA_DIR, { recursive: true })).length;
     const filesBefore = await files();
     let met = duringNextPut(takeOver);
-    assert.equal(await runOfferPhotoGeneration(collectionId, offerId), "superseded");
+    assert.equal(await runOfferPhotoGeneration(stalled), "superseded");
     assert.ok(met());
     const row = await prisma.offerPhotoGeneration.findUniqueOrThrow({ where: { offerId } });
     assert.equal(row.status, "running", "the other process's run is untouched");
@@ -452,16 +446,18 @@ describe("offer photo generation (#311)", () => {
     assert.deepEqual(await generated(), kept, "the images are left to the other process");
     assert.ok((await files()) <= filesBefore + 2, "what it rendered is deleted, but for its empty folders");
 
-    // Its own failure is not the other run's either.
+    // Its own failure is not the other run's either, wherever it comes from.
+    const second = other;
     met = duringNextPut(async () => {
       await takeOver();
       throw new Error("the disk went away");
     });
-    assert.equal(await runOfferPhotoGeneration(collectionId, offerId), "superseded");
+    assert.equal(await runOfferPhotoGeneration(second), "superseded");
     assert.ok(met());
+    assert.equal(await failOfferPhotoGeneration(second, new Error("the disk went away")), false);
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "running");
 
-    assert.equal(await runOfferPhotoGeneration(collectionId, offerId), "done");
+    assert.equal(await runOfferPhotoGeneration(other), "done");
     assert.equal((await generated()).length, kept.length);
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "ready");
   });
@@ -501,8 +497,7 @@ describe("offer photo generation (#311)", () => {
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, true);
 
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
     const labelled = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(labelled.status, "ready");
     assert.equal(labelled.outOfDate, false);
@@ -524,8 +519,7 @@ describe("offer photo generation (#311)", () => {
       photoLabelRightTemplate: null,
     });
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
     const unlabelled = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(unlabelled.status, "ready");
     assert.equal(unlabelled.images.length, 1, "unlabelled tiles still render");
@@ -649,8 +643,7 @@ describe("offer photo generation (#311)", () => {
     });
     await addOfferSet(userId, collectionId, secondId, [item.id]);
     await enqueueOfferPhotoGeneration(userId, collectionId, secondId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId: secondId }))?.offerId, secondId);
-    await runOfferPhotoGeneration(collectionId, secondId);
+    await makeOfferPhotos(collectionId, secondId);
 
     // A third offer that was never generated: it belongs to the batch, has nothing to upload, and
     // must not deny the other two their archive.
@@ -786,8 +779,7 @@ describe("offer photo generation (#311)", () => {
       },
     });
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
 
     const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(before.outOfDate, false);
@@ -847,8 +839,7 @@ describe("offer photo generation (#311)", () => {
 
     // Regenerating renders what is still available.
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
 
     const regenerated = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(regenerated.status, "ready");
@@ -935,8 +926,7 @@ describe("offer photo generation (#311)", () => {
 
     // And the regeneration renders what is left, not what went.
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
     const regenerated = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(regenerated.status, "ready");
     assert.equal(
@@ -957,8 +947,7 @@ describe("offer photo generation (#311)", () => {
   it("shapes the collage from its tile count in auto mode", async () => {
     const regenerate = async () => {
       await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-      assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-      await runOfferPhotoGeneration(collectionId, offerId);
+      await makeOfferPhotos(collectionId, offerId);
       const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
       assert.equal(state.error, null);
       return state.images[0];
@@ -1127,8 +1116,7 @@ describe("offer photo generation (#311)", () => {
       assert.equal(readiness.get(selling)?.plannedCount, 1, "the one set left");
 
       await enqueueOfferPhotoGeneration(userId, collectionId, selling);
-      assert.equal((await claimNextOfferPhotoGeneration({ offerId: selling }))?.offerId, selling);
-      await runOfferPhotoGeneration(collectionId, selling);
+      await makeOfferPhotos(collectionId, selling);
       const plans = await readOfferUploadPlans(userId, collectionId, [selling, bidding]);
       const own = await readOfferUploadPlan(userId, collectionId, selling);
       assert.ok(!("reason" in own), "the selling offer has its image");

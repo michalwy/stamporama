@@ -50,17 +50,8 @@ export interface RunningJob {
   collectionId: string;
 }
 
-export interface SharedQueueSpec<T> {
-  id: string;
-  tag: string;
-  pollEveryMs: number;
-  /** Jobs at a time in one process. */
-  slots: Places;
-  /** Jobs at a time in one collection, in all processes together; without it, as many as they have slots. */
-  lane?: Places;
-  /** Runs a transaction that acts for one collection. Until a module acts through the handles, its
-   * queue uses `prisma`. */
-  acting?: (collectionId: string) => Transactions;
+/** The jobs of one table, by the queries that say what is waiting and move a job on. */
+export interface JobsOf<T> {
   /** The collections with a job that could start now. */
   waiting(only: Narrowing): Promise<Waiting[]>;
   /**
@@ -82,6 +73,21 @@ export interface SharedQueueSpec<T> {
    * whatever must not be done twice. */
   run(job: T, held: () => boolean): Promise<JobOutcome>;
   queueDepth(): Promise<number>;
+}
+
+export interface SharedQueueSpec<T> extends JobsOf<T> {
+  id: string;
+  tag: string;
+  pollEveryMs: number;
+  /** Jobs at a time in one process. */
+  slots: Places;
+  /** Jobs at a time in one collection, in all processes together. Without it, as many as they have slots:
+   * what must not run beside what is then for `take` to see from the rows, which say *running* until a
+   * dead process's job is put back. */
+  lane?: Places;
+  /** Runs a transaction that acts for one collection. Until a module acts through the handles, its
+   * queue uses `prisma`. */
+  acting?: (collectionId: string) => Transactions;
   onPoll?: () => Promise<void>;
 }
 

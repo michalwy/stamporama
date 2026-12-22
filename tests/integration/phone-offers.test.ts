@@ -12,13 +12,12 @@ import { createOffer } from "../../src/lib/offers/create";
 import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
 import {
-  claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,
   readOfferUploadPlan,
-  runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { getPhoneOffer } from "../../src/lib/phone-offers";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
+import { makeOfferPhotos } from "./fixtures/offer-photos";
 
 // A throwaway data directory for the photos, as the photo-generation tests do.
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-phone-offers-"));
@@ -158,8 +157,7 @@ describe("the phone offer read (#2008)", () => {
       remove: [],
     });
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
 
     const plan = await readOfferUploadPlan(userId, collectionId, offerId);
     assert.ok(!("reason" in plan), "the run produced images to upload");

@@ -899,7 +899,7 @@ export async function updateOfferPhotoConfigAction(
 
 /**
  * Queue this offer's photo generation (#311). Generation is explicit and never implicit, and it does
- * **not** happen in this request: the action validates and enqueues, an in-process worker renders, and
+ * **not** happen in this request: the action validates and enqueues, the background worker renders, and
  * the panel polls the resulting state. Pressing it again while a run is queued or in flight is a no-op,
  * so a double click renders once.
  */

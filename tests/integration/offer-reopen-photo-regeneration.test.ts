@@ -19,13 +19,12 @@ import {
   setSaleStatus,
 } from "../../src/lib/sales/sale-core";
 import {
-  claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,
   getOfferPhotoPlanState,
   purgeClosedOfferPhotos,
-  runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
+import { makeOfferPhotos } from "./fixtures/offer-photos";
 
 // As in the cleanup test: a throwaway directory for the filesystem backend.
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-reopen-offer-photos-"));
@@ -96,8 +95,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
 
   /** Drain this offer's queued run, as the worker would. */
   async function render(offerId: string): Promise<void> {
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
   }
 
   /**

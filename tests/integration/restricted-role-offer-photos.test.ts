@@ -14,6 +14,7 @@ runsAsTheRestrictedRole("offer photos", [
   "offer-generator-facebook-post.test.ts",
   "offer-photo-checklist-groups.test.ts",
   "offer-photo-config.test.ts",
+  "offer-photos-in-parallel.test.ts",
   "offer-reopen-photo-regeneration.test.ts",
   "offer-specification.test.ts",
   "offer-specification-share.test.ts",

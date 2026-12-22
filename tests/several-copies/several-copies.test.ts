@@ -1,5 +1,6 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import { Bucket } from "../fixtures/outside/bucket";
 import { Collector, Installation, until, wait, type Copy } from "./fixtures/installation";
 
@@ -130,6 +131,56 @@ describe("an installation of several copies (#3460)", () => {
       bucket.held = null;
     }
     await until("both runs are written down", async () => (await scansPrepared()).runs === 8);
+  });
+
+  it("makes the listing photos of two offers of one collection in two workers, each offer's once", async () => {
+    const { db } = installation;
+    const scan = await sharp({ create: { width: 120, height: 160, channels: 3, background: "#2878c8" } }).jpeg().toBuffer();
+    const offers = ["offer1", "offer2"];
+    for (const [i, offer] of offers.entries()) {
+      const [item, scanned] = [`for ${offer}`, `photos/c/scan of ${offer}`];
+      bucket.objects.set(`${scanned}/full.jpg`, { bytes: scan, type: "image/jpeg" });
+      await db.query(
+        `insert into item (id, "itemNo", "stampId", "conditionId", "forSale", "deliveryState", "collectionId") values ($1, $2, 'stamp', 'mnh', true, 'delivered', 'c')`,
+        [item, 100 + i]
+      );
+      await db.query(
+        `insert into photo (id, "itemId", role, "storageBackend", "storageKey", mime, width, height, "sizeBytes") values ($1, $1, 'front', 'gcs', $2, 'image/jpeg', 120, 160, $3)`,
+        [item, scanned, scan.length]
+      );
+      await db.query(
+        `insert into offer (id, "collectionId", "offerNo", "platformId", price, currency, "collageRows", "collageColumns", "collageGapPercent", "collageBackground", "collageLabelPercent")
+         values ($1, 'c', $2, 'platform', 9, 'PLN', 1, 1, 0, '#ffffff', 0)`,
+        [offer, 100 + i]
+      );
+      await db.query(`insert into offer_set (id, "offerId") values ($1, $1)`, [offer]);
+      await db.query(`insert into offer_set_item ("offerSetId", "itemId") values ($1, $2)`, [offer, item]);
+    }
+    const statuses = async () =>
+      (await db.query<{ status: string }>(`select status from offer_photo_generation where "offerId" = any($1) order by "offerId"`, [offers])).rows
+        .map(({ status }) => status)
+        .join();
+    let letGo = () => {};
+    // A process makes the photos of one offer at a time, and gets no further than the scans.
+    bucket.held = { prefix: "photos/c/scan of ", until: new Promise<void>((resolve) => (letGo = resolve)) };
+    try {
+      for (const offer of offers) {
+        assert.deepEqual(await collector.act(a, "/c/c/offers", "generateOfferPhotosAction", ["c", offer]), { status: "success" });
+      }
+      await until("both offers are in hand", async () => (await statuses()) === "running,running");
+    } finally {
+      letGo();
+      bucket.held = null;
+    }
+    await until("both have their photos", async () => (await statuses()) === "ready,ready");
+    const made = await installation.one<{ photos: number; offers: number }>(
+      `select count(*)::int as photos, count(distinct "offerId")::int as offers from photo where "offerId" = any($1)`,
+      [offers]
+    );
+    assert.deepEqual(made, { photos: 2, offers: 2 });
+    const runs = () => installation.one<{ n: number }>(`select count(*)::int as n from background_job_run where job = 'offer-photo-worker'`);
+    await until("both runs are written down", async () => (await runs()).n >= 2);
+    assert.equal((await runs()).n, 2);
   });
 
   it("does a job once, and does it again after its worker was killed in the middle of it", async () => {

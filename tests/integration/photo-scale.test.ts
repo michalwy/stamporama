@@ -22,16 +22,15 @@ import { addOfferSet } from "../../src/lib/offers/sets";
 import { createOffer } from "../../src/lib/offers/create";
 import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import {
-  claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,
   getOfferPhotoPlanState,
-  runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { makeCopiesCollage, type CopiesCollageRequest } from "../../src/lib/copies-collage";
 import { deleteScanningProfile } from "../../src/lib/scanning-profiles";
 import { ScanningProfileError } from "../../src/lib/catalog/stamp-size-profile";
 import { commitCut, uploadSheet } from "../../src/lib/scan-sheets";
 import type { PhotoScaleInput } from "../../src/lib/photo-scale";
+import { makeOfferPhotos } from "./fixtures/offer-photos";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-photo-scale-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
@@ -229,8 +228,7 @@ describe("a copy photo's scale (#2061)", () => {
     await updateOfferPhotoConfig(userId, collectionId, offerId, collage(itemIds).config);
     await addOfferSet(userId, collectionId, offerId, itemIds);
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    await claimNextOfferPhotoGeneration({ offerId });
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).outOfDate, false);
 
     await prisma.collection.update({ where: { id: collectionId }, data: { defaultScanningProfileId: coarse } });

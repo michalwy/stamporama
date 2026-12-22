@@ -2,6 +2,7 @@ import { conditionQueue } from "../../../src/lib/ai-suggestions/condition-check"
 import { photoReadQueue, type ClaimedPhotoRead } from "../../../src/lib/ai-suggestions/photo-identify";
 import { suggestionQueue } from "../../../src/lib/ai-suggestions/worker";
 import { prisma } from "../../../src/lib/db";
+import { offerPhotoQueue } from "../../../src/lib/offer-photo-worker";
 import { scanUploadQueue } from "../../../src/lib/scan-upload-worker";
 import { startBackgroundJobs, stopBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
@@ -10,8 +11,9 @@ import { setClaimTimes, sharedQueue, type Places, type SharedQueueSpec } from ".
 import { reachProviderAt } from "./ai-provider";
 
 // One of several processes that take jobs from shared queues (#3534 to #3536), as `shared-queue.test.ts`,
-// `ai-reads-in-parallel.test.ts` and `scan-uploads-in-parallel.test.ts` start them: the app's own registry, leases and claims, narrowed to the
-// test's collections, and looking all the time where the app takes seconds.
+// `ai-reads-in-parallel.test.ts`, `scan-uploads-in-parallel.test.ts` and `offer-photos-in-parallel.test.ts`
+// start them: the app's own registry, leases and claims, narrowed to the test's collections, and looking
+// all the time where the app takes seconds.
 
 export interface SharedQueueProcessOptions {
   lease: string;
@@ -19,6 +21,8 @@ export interface SharedQueueProcessOptions {
   collectionIds: string[];
   /** The card scans to prepare, as they are. */
   scans?: true;
+  /** Or the listing photos to make, as they are. */
+  offerPhotos?: true;
   /** Or the AI's reads, as they are, with the provider at this address. */
   providerUrl?: string;
   /**
@@ -74,6 +78,7 @@ if (options.providerUrl) reachProviderAt(options.providerUrl);
 const queues = () => {
   if (options.jobs) return [sharedQueue({ ...jobs(options.jobs), pollEveryMs }, only)];
   if (options.scans) return [sharedQueue({ ...scanUploadQueue, pollEveryMs }, only)];
+  if (options.offerPhotos) return [sharedQueue({ ...offerPhotoQueue, pollEveryMs }, only)];
   return [
     sharedQueue({ ...suggestionQueue, onPoll: undefined, pollEveryMs }, only),
     sharedQueue({ ...conditionQueue, onPoll: undefined, pollEveryMs }, only),

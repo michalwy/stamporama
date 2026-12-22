@@ -1,7 +1,8 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import sharp, { type OverlayOptions } from "sharp";
-import { prisma } from "./db";
+import type { Prisma } from "@/generated/prisma/client";
+import { prisma, type DbTransaction } from "./db";
 import { getActiveStorage, permanentPrefix, variantKey } from "./storage";
 import { zip, type ZipEntry } from "./zip";
 import { COLLAGE_MIME, COLLAGE_QUALITY_MAX, COLLAGE_QUALITY_MIN } from "./photos/collage";
@@ -11,12 +12,16 @@ import { offerFileSlug } from "./offer-rules";
 import {
   buildFacebookPostPhotoArchive,
   deleteVariants,
+  OFFER_PHOTOS_STOPPED_THE_APP_TEXT,
   OfferPhotoGenerationError,
   readFullBytes,
   readOfferUploadPlans,
+  rowOfRun,
   type OfferPhotoGenerationStatus,
+  type OfferPhotoRun,
   type OfferUploadPlanImage,
 } from "./offer-photo-generation";
+import type { JobsOf } from "./platform/shared-queue";
 import { facebookPostLayout, readFacebookGroupSettings } from "./facebook-auctions";
 import {
   arrangeFacebookLotPhoto,
@@ -484,86 +489,114 @@ export async function buildFacebookPostPhotos(
 
 // ── The queue ───────────────────────────────────────────────────────────────────────────────────
 
-/** How many lot photos wait to be drawn, for the worker's own account of its queue. */
-export function countQueuedFacebookLotPhotos(): Promise<number> {
-  return prisma.facebookLotPhoto.count({ where: { status: "queued" } });
-}
+/** The lot photos that can be drawn: they are made of their offers' images, so not while those are on
+ * their way. */
+const readyToDraw = {
+  status: "queued",
+  offer: { NOT: { photoGeneration: { is: { status: { in: ACTIVE_STATUSES } } } } },
+} satisfies Prisma.FacebookLotPhotoWhereInput;
 
-/**
- * Claim the oldest queued lot photo, or null when none waits. A conditional update, as the offer
- * photo queue's claim. `only` narrows it to one offer, for tests sharing one database.
- */
-export async function claimNextFacebookLotPhoto(only?: { offerId: string }): Promise<string | null> {
-  const next = await prisma.facebookLotPhoto.findFirst({
-    where: { status: "queued", ...(only ? { offerId: only.offerId } : {}) },
-    orderBy: { queuedAt: "asc" },
+/** Take the lot photo of the collection that has waited longest and mark it running, or null when none
+ * can be drawn. `offerId` takes that offer's and no other, for a test that draws it itself. */
+export async function takeNextFacebookLotPhoto(
+  tx: DbTransaction,
+  collectionId: string,
+  { offerId }: { offerId?: string } = {}
+): Promise<OfferPhotoRun | null> {
+  const next = await tx.facebookLotPhoto.findFirst({
+    where: { ...readyToDraw, offerId, offer: { ...readyToDraw.offer, collectionId } },
+    orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
     select: { id: true, offerId: true },
   });
   if (!next) return null;
-  const { count } = await prisma.facebookLotPhoto.updateMany({
+  const startedAt = new Date();
+  const { count } = await tx.facebookLotPhoto.updateMany({
     where: { id: next.id, status: "queued" },
-    data: { status: "running", startedAt: new Date(), error: null },
+    data: { status: "running", startedAt, error: null },
   });
-  return count === 1 ? next.offerId : null;
+  return count === 1 ? { offerId: next.offerId, collectionId, startedAt } : null;
 }
 
-/** Requeue lot photos left `running` by a process that went away. Called each time this process gains
- *  the background work (#3450); drawing one replaces it whole, so running it again is always safe. */
-export async function requeueStalledFacebookLotPhotos(only?: { offerId: string }): Promise<number> {
-  const { count } = await prisma.facebookLotPhoto.updateMany({
-    where: { status: "running", ...(only ? { offerId: only.offerId } : {}) },
-    data: { status: "queued", startedAt: null },
-  });
-  return count;
-}
-
-/** Record a failed run on its row — with what it tried to draw, when that was read, so the same
- *  failure is not queued again until it changes. Never throws. */
-export async function failFacebookLotPhoto(offerId: string, err: unknown, fingerprint?: string): Promise<void> {
-  const message = err instanceof Error ? err.message : String(err);
-  await prisma.facebookLotPhoto
-    .update({
-      where: { offerId },
-      data: {
-        status: "failed",
-        error: message.slice(0, 500),
-        finishedAt: new Date(),
-        ...(fingerprint ? { fingerprint } : {}),
-      },
-    })
-    .catch(() => {});
-}
+/** The lot photos as jobs of the offer photo worker, which takes them behind the offers' own images. */
+export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
+  async waiting({ collectionId }) {
+    const rows = await prisma.facebookLotPhoto.findMany({
+      where: { ...readyToDraw, offer: { ...readyToDraw.offer, collectionId } },
+      orderBy: { queuedAt: "asc" },
+      select: { queuedAt: true, offer: { select: { collectionId: true } } },
+    });
+    const first = new Map<string, Date>();
+    for (const { queuedAt, offer } of rows) {
+      if (!first.has(offer.collectionId)) first.set(offer.collectionId, queuedAt);
+    }
+    return [...first].map(([id, since]) => ({ collectionId: id, since, asked: false }));
+  },
+  take: (tx, collectionId) => takeNextFacebookLotPhoto(tx, collectionId),
+  idOf: ({ offerId }) => offerId,
+  goesOn: async (run) => (await prisma.facebookLotPhoto.count({ where: rowOfRun(run) })) > 0,
+  async running({ collectionId }) {
+    const rows = await prisma.facebookLotPhoto.findMany({
+      where: { status: "running", offer: { collectionId } },
+      select: { offerId: true, offer: { select: { collectionId: true } } },
+    });
+    return rows.map(({ offerId, offer }) => ({ job: offerId, collectionId: offer.collectionId }));
+  },
+  /** In its old place. Drawing one replaces it whole, so doing it again is always safe. */
+  async putBack(tx, offerId) {
+    const { count } = await tx.facebookLotPhoto.updateMany({
+      where: { offerId, status: "running" },
+      data: { status: "queued", startedAt: null },
+    });
+    return count > 0;
+  },
+  async giveUp(tx, offerId) {
+    const { count } = await tx.facebookLotPhoto.updateMany({
+      where: { offerId, status: "running" },
+      data: { status: "failed", error: OFFER_PHOTOS_STOPPED_THE_APP_TEXT, finishedAt: new Date() },
+    });
+    return count > 0;
+  },
+  /** Never throws: a failure is recorded on the row, and said to the job's timing (#3315). */
+  async run(run) {
+    try {
+      await runFacebookLotPhoto(run);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Nothing when the row is at another drawing by now, or gone.
+      const { count } = await prisma.facebookLotPhoto.updateMany({
+        where: rowOfRun(run),
+        data: { status: "failed", error: message.slice(0, 500), finishedAt: new Date() },
+      });
+      if (count === 0) return;
+      console.error(`[offer-photos] the Facebook lot photo of offer ${run.offerId} failed`, err);
+      return { failed: `Facebook lot photo: ${message}` };
+    }
+  },
+  queueDepth: () => prisma.facebookLotPhoto.count({ where: { status: "queued" } }),
+};
 
 /**
  * Draw a lot's photo and store it in place of the one it had (#1861). Runs in the worker, so it takes
- * no `ownerId`: the row it claimed is authorization enough. The new image is written before the old
- * one goes, so a failure leaves the previous photo where it was; a failure is recorded on the row.
+ * no `ownerId`: the row it took is authorization enough. The new image is written before the old
+ * one goes, so a failure leaves the previous photo where it was; a failure is thrown, and recorded by
+ * {@link facebookLotPhotoJobs}.
  *
- * As an offer's own run (#3450), it answers for the row as it found it: once another process has taken
+ * As an offer's own run (#3450), it answers for the row as it was taken: once another process has taken
  * the drawing over, or the lot has left its post, what was drawn is dropped and nothing is recorded.
  */
-export async function runFacebookLotPhoto(offerId: string): Promise<void> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
-    select: {
-      collectionId: true,
-      collection: { select: { ownerId: true } },
-      facebookLotPhoto: { select: { status: true, startedAt: true } },
-    },
-  });
-  if (!offer?.facebookLotPhoto) return; // Deleted since it was queued, or no longer a post's lot.
-  const ours = { offerId, ...offer.facebookLotPhoto };
-  const superseded = async () => (await prisma.facebookLotPhoto.count({ where: ours })) === 0;
-
-  const source = await readLotPhotoSource(offer.collection.ownerId, offer.collectionId, offerId);
-  if ("reason" in source) {
-    if (await superseded()) return;
-    await failFacebookLotPhoto(offerId, new OfferPhotoGenerationError(source.reason));
-    return;
-  }
+async function runFacebookLotPhoto(run: OfferPhotoRun): Promise<void> {
+  const { offerId, collectionId } = run;
+  const ours = rowOfRun(run);
+  const { ownerId } = await prisma.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { ownerId: true } });
+  const source = await readLotPhotoSource(ownerId, collectionId, offerId);
+  if ("reason" in source) throw new OfferPhotoGenerationError(source.reason);
+  // What is tried is written down before it is: a photo that fails, or stops the app every time, is not
+  // queued again until something it is drawn from changes.
+  const { count } = await prisma.facebookLotPhoto.updateMany({ where: ours, data: { fingerprint: source.fingerprint } });
+  if (count === 0) return;
 
   const photoId = randomUUID();
-  const prefix = permanentPrefix(offer.collectionId, photoId);
+  const prefix = permanentPrefix(collectionId, photoId);
   const storage = getActiveStorage();
   let writtenMime: string | null = null;
   try {
@@ -593,7 +626,7 @@ export async function runFacebookLotPhoto(offerId: string): Promise<void> {
       // The row first: it is held until the photo is in, so of two runs only one stores its own.
       const { count } = await tx.facebookLotPhoto.updateMany({
         where: ours,
-        data: { status: "ready", fingerprint: source.fingerprint, error: null, finishedAt: new Date() },
+        data: { status: "ready", error: null, finishedAt: new Date() },
       });
       if (count === 0) return null;
       const previous = await tx.facebookLotPhoto.findUniqueOrThrow({
@@ -628,8 +661,6 @@ export async function runFacebookLotPhoto(offerId: string): Promise<void> {
     }
   } catch (err) {
     if (writtenMime) await deleteVariants(storage.backend, prefix, writtenMime);
-    if (await superseded()) return;
-    await failFacebookLotPhoto(offerId, err, source.fingerprint);
     throw err;
   }
 }

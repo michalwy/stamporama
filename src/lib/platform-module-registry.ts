@@ -11,8 +11,10 @@ import type { ColnectParentItem } from "./colnect-parent-item";
 import type { DbTransaction } from "./db";
 import type { DelcampeOfferListingConfig } from "./delcampe-offer-listing";
 import type { FacebookKitLot, FacebookOfferKit, FacebookOfferResolution } from "./facebook-auctions";
+import type { OfferPhotoRun } from "./offer-photo-generation";
 import type { OfferListingType } from "./offer-rules";
 import type { UnrecordedPlatformSale } from "./offers/needs-action";
+import type { JobsOf } from "./platform/shared-queue";
 
 // The server-side registry of the platform modules (#3311, #3313, ADR-0093) — the half of
 // `platform-modules.ts` that reaches the database.
@@ -149,15 +151,9 @@ export interface GroupPostHandlers {
   /** Queue again the lot photo an offer's new images make out of date. */
   refreshLotPhotosForOffer(offerId: string): Promise<void>;
 
-  /** The lot photo queue the offer photo worker drains behind its own: claim the next one (its
-   *  offer's id, or null), draw it, record that drawing it failed, and requeue what a restart left
-   *  running. `only` narrows a claim or a requeue to one offer, for tests sharing one database. */
-  claimNextLotPhoto(only?: { offerId: string }): Promise<string | null>;
-  runLotPhoto(offerId: string): Promise<void>;
-  failLotPhoto(offerId: string, err: unknown): Promise<void>;
-  requeueStalledLotPhotos(only?: { offerId: string }): Promise<number>;
-  /** How many lot photos wait to be drawn. */
-  countQueuedLotPhotos(): Promise<number>;
+  /** The lot photos waiting to be drawn, as jobs the offer photo worker takes behind the offers' own
+   *  images. */
+  readonly lotPhotoJobs: JobsOf<OfferPhotoRun>;
 }
 
 /**

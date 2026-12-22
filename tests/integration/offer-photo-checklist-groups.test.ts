@@ -14,12 +14,11 @@ import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { getOfferDetail } from "../../src/lib/offers/detail";
 import { stageUpload, applyPhotoChangeSet } from "../../src/lib/photos";
 import {
-  claimNextOfferPhotoGeneration,
   enqueueOfferPhotoGeneration,
   getOfferPhotoPlanState,
-  runOfferPhotoGeneration,
 } from "../../src/lib/offer-photo-generation";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
+import { makeOfferPhotos } from "./fixtures/offer-photos";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-offer-photo-groups-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
@@ -65,8 +64,7 @@ describe("offer photos grouped by checklist (#1673)", () => {
 
   async function generate() {
     await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
-    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
-    await runOfferPhotoGeneration(collectionId, offerId);
+    await makeOfferPhotos(collectionId, offerId);
     const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready", state.error ?? "not ready");
     return state;

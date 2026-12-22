@@ -106,6 +106,9 @@ middle of a claim holds up those jobs and nothing else. A job whose claim has en
 is back in its queue, so that the next one of the lane never overtakes it: card scans are numbered in the
 order they came (added with #3535, which found it).
 
+The offer's lane needs no count: an offer has at most one row for each of its two photos, and taking one
+passes over an offer whose other is running (#3534).
+
 ### 4. People take turns
 
 Within a queue the next job belongs to, in this order:
