@@ -365,11 +365,12 @@ export async function listItemStamps(
   itemId: string
 ): Promise<ItemStampEntry[]> {
   await assertItemOwner(ownerId, collectionId, itemId);
-  return collectionDb(collectionId).itemStamp.findMany({
-    where: { itemId },
-    orderBy: ENTRY_ORDER,
-    select: ENTRY_SELECT,
-  });
+  return readItemStamps(itemId, collectionDb(collectionId));
+}
+
+/** {@link listItemStamps}, for a caller that has checked whose the copy is. */
+export async function readItemStamps(itemId: string, db: DbTransaction): Promise<ItemStampEntry[]> {
+  return db.itemStamp.findMany({ where: { itemId }, orderBy: ENTRY_ORDER, select: ENTRY_SELECT });
 }
 
 /** The entries of many copies at once, keyed by copy — one query for a whole page of rows, which is
