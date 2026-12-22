@@ -167,9 +167,10 @@ category in its own right *and* has categories under it.
 The list you are searching is **Delcampe's own**, read from the page Delcampe publishes it on.
 Delcampe has no interface for this that Stamporama can use, so the list is fetched once a day and
 kept locally. The **Categories** tab of Settings → Delcampe says, beside what has been learned, how
-many categories the list holds and when it was last read, and has a **Read it now** button — worth
-pressing when you have just set the instance up, since until the first read the picker searches the
-list this release was built with.
+many categories the list holds, when it was last read and what that read brought, and has a **Read it
+now** button — worth pressing when you have just set the instance up, since until the first read the
+picker searches the list this release was built with. A read takes a few minutes. It goes on when you
+leave the page, and the tab says so while it runs.
 
 A **number you type is always accepted**, whether or not it is in that list. Delcampe's own selling
 form is the authority; a category created since the last read still works.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { DialogShell, DialogBody, DialogActions } from "@/app/dialog-shell";
 import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
@@ -9,11 +9,13 @@ import {
   type DelcampeCategoryChoice,
 } from "@/app/c/[collectionSlug]/shared/delcampe-category-picker";
 import type { DelcampeLearnedCategoryList } from "@/lib/delcampe-categories";
+import { delcampePassWords } from "@/lib/delcampe-category-catalog-rules";
 import type { PlatformCategoryLessonRow } from "@/lib/platform-category";
 import { InfoHint } from "./list-detail";
 import {
+  askForDelcampeCategoriesAction,
+  delcampeCategoryCatalogStatusAction,
   deleteDelcampeCategoryLessonAction,
-  refreshDelcampeCategoriesAction,
   updateDelcampeCategoryLessonAction,
 } from "@/app/actions/delcampe";
 
@@ -32,8 +34,10 @@ import {
 // category list**, which this app snapshots because Delcampe has no API to ask. That is not a
 // setting either, but it is the one thing on this page that can be *stale*, and a picker searching a
 // list nobody has read looks broken rather than empty — so it says how many categories were read and
-// when, and offers to read them again. It stands with no platform chosen too: reading the list is
-// what an instance being set up needs first. What learning does, and how a near miss is widened, is
+// when, and offers to read them again. A read takes minutes and is the background work's (#3453), so the
+// card only asks for one and then looks how it is going: it shows the same whoever asked, and on a page
+// opened in the middle of it. It stands with no platform chosen too: reading the list is what an
+// instance being set up needs first. What learning does, and how a near miss is widened, is
 // behind the ⓘ and in the user guide (#1479, following #1430).
 
 const helpTextStyle: React.CSSProperties = {
@@ -76,6 +80,9 @@ const LINK_BTN: React.CSSProperties = {
   fontSize: "0.8125rem",
   cursor: "pointer",
 };
+
+/** How often the card looks while a read is on its way. It takes about five minutes. */
+const LOOK_EVERY_MS = 5_000;
 
 type Notice = { tone: "ok" | "error"; message: string } | null;
 
@@ -146,24 +153,37 @@ export function DelcampeCategoriesPanel({
     });
   }
 
-  // The walk is a few hundred pages of somebody else's site and takes minutes, so the button says so
-  // rather than looking hung. It is offered whether or not a platform is named: reading the list is
-  // the thing an instance being set up needs first.
-  function refreshCatalog() {
-    setNotice({ tone: "ok", message: "Reading Delcampe's category list — this takes a few minutes." });
+  // What a look or a press found, newer than what the page came with.
+  const [seen, setSeen] = useState<Pick<DelcampeLearnedCategoryList, "catalog" | "pass"> | null>(null);
+  const { catalog, pass } = seen ?? list;
+  const reading = pass.state === "asked" || pass.state === "running";
+
+  useEffect(() => {
+    if (!reading) return;
+    let live = true;
+    const timer = setInterval(async () => {
+      const result = await delcampeCategoryCatalogStatusAction().catch(() => null);
+      // One look that fails says nothing; the next one may.
+      if (live && result?.status === "success") setSeen(result);
+    }, LOOK_EVERY_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [reading]);
+
+  // Offered whether or not a platform is named: reading the list is the thing an instance being set up
+  // needs first.
+  function readCatalogNow() {
+    setNotice(null);
     startTransition(async () => {
-      const result = await refreshDelcampeCategoriesAction();
-      if (result.status === "error") {
-        setNotice({ tone: "error", message: result.message });
-        return;
-      }
-      afterWrite(
-        result.complete
-          ? `Read ${result.read} categories from Delcampe — ${result.changed}.`
-          : `Read ${result.read} categories, then stopped — ${result.changed}, and nothing deleted. ${result.message ?? ""}`.trim()
-      );
+      const result = await askForDelcampeCategoriesAction();
+      if (result.status === "error") setNotice({ tone: "error", message: result.message });
+      else setSeen(result);
     });
   }
+
+  const passWords = delcampePassWords(pass);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -275,22 +295,27 @@ export function DelcampeCategoriesPanel({
           </h3>
           <div style={{ ...CARD_STYLE, marginTop: "0.5rem" }}>
             <p style={{ margin: 0, fontSize: "0.9375rem", color: "var(--color-text-primary)" }}>
-              {list.catalog.count.toLocaleString()} categories
+              {catalog.count.toLocaleString()} categories
             </p>
             <p style={{ ...helpTextStyle, margin: "0.25rem 0 0" }}>
-              {list.catalog.source === "bundled"
-                ? `Not read here yet — the list this release was built with (${list.catalog.lastRefreshedAt ?? "undated"}).`
+              {catalog.source === "bundled"
+                ? `Not read here yet — the list this release was built with (${catalog.lastRefreshedAt ?? "undated"}).`
                 : `Last read ${
-                    list.catalog.lastRefreshedAt
-                      ? new Date(list.catalog.lastRefreshedAt).toLocaleString()
+                    catalog.lastRefreshedAt
+                      ? new Date(catalog.lastRefreshedAt).toLocaleString()
                       : "at an unknown time"
                   }.`}
             </p>
+            {passWords && (
+              <p role="status" style={{ ...helpTextStyle, margin: "0.25rem 0 0" }}>
+                {passWords}
+              </p>
+            )}
             <button
               type="button"
               style={{ ...LINK_BTN, marginTop: "0.5rem" }}
-              disabled={isPending}
-              onClick={refreshCatalog}
+              disabled={isPending || reading}
+              onClick={readCatalogNow}
             >
               Read it now
             </button>

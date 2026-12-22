@@ -409,3 +409,52 @@ export function diffDelcampeCategories(
   const removed = complete ? previous.filter((row) => !seen.has(row.id)).length : 0;
   return { added, removed, changed, unchanged };
 }
+
+/** One line's worth of what a pass changed, the same in the log, the command and the settings panel. */
+export function describeDelcampeCatalogChanges(changes: DelcampeCatalogChanges): string {
+  return (
+    `${changes.added} added, ${changes.removed} removed, ` +
+    `${changes.changed} changed, ${changes.unchanged} unchanged`
+  );
+}
+
+/** What a pass says of itself when it ends. */
+export interface DelcampePassReport {
+  /** Rows read. Not necessarily rows stored: see {@link complete}. */
+  read: number;
+  /** How the stored catalogue changed, in counts. */
+  changes: DelcampeCatalogChanges;
+  /** Whether the walk finished. Only a complete pass may delete: a pass cut short by a refusal has
+   *  no opinion about the categories it never reached, and treating it as one would empty the picker
+   *  of everything below the page it stopped at. */
+  complete: boolean;
+  /** Why it stopped short, in words, for the panel that offers **Read it now**. */
+  message: string | null;
+}
+
+/** What there is to say about passes (#3453): whether one runs or is about to, and otherwise what the
+ *  last one brought. `cut-off` is one that ended without a word, by a kill for example. */
+export type DelcampePassState =
+  | { state: "none" | "asked" | "running" | "cut-off" }
+  | { state: "done"; report: DelcampePassReport };
+
+/** That, for the settings panel. Null while there is nothing to say. */
+export function delcampePassWords(pass: DelcampePassState): string | null {
+  switch (pass.state) {
+    case "none":
+      return null;
+    case "asked":
+      return "A new read was asked for and is about to start.";
+    case "running":
+      return "Reading Delcampe's list now. It takes a few minutes, and goes on if you leave this page.";
+    case "cut-off":
+      return "The last read was cut off before its end. The list is as it was.";
+    case "done": {
+      const { read, changes, complete, message } = pass.report;
+      const changed = describeDelcampeCatalogChanges(changes);
+      return complete
+        ? `The last read brought ${read} categories: ${changed}.`
+        : `The last read brought ${read} categories, then stopped: ${changed}, and nothing deleted. ${message ?? ""}`.trim();
+    }
+  }
+}

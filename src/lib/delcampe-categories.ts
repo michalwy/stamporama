@@ -10,6 +10,8 @@ import {
   type DelcampeCatalogStatus,
   delcampeCategoryCatalogStatus,
 } from "./delcampe-category-catalog";
+import type { DelcampePassState } from "./delcampe-category-catalog-rules";
+import { delcampePassState } from "./delcampe-category-pass";
 
 // What Settings → Delcampe shows about categories (#609; ADR-0035 §5) — the collection's own learned
 // associations, and how current Delcampe's published list is.
@@ -35,6 +37,8 @@ export interface DelcampeLearnedCategoryList {
    *  read here or is the snapshot this release shipped with. The two are different states and read
    *  differently: one is dated by a pass, the other by a release. */
   catalog: DelcampeCatalogStatus;
+  /** Whether it is being read now, and what the last read brought (#3453). */
+  pass: DelcampePassState;
 }
 
 export async function listDelcampeLearnedCategories(
@@ -51,13 +55,14 @@ export async function listDelcampeLearnedCategories(
   // The catalogue is instance-wide and is read either way: an instance that has not yet named a
   // Delcampe platform still wants to be told the list has never been fetched, that being the thing
   // it is about to need.
-  const catalog = await delcampeCategoryCatalogStatus();
+  const [catalog, pass] = await Promise.all([delcampeCategoryCatalogStatus(), delcampePassState()]);
   if (!platform) {
     return {
       platformId: null,
       platformName: null,
       lessons: [],
       catalog,
+      pass,
     };
   }
 
@@ -66,5 +71,6 @@ export async function listDelcampeLearnedCategories(
     platformName: platform.name,
     lessons: await listPlatformCategoryLessons(platform.id),
     catalog,
+    pass,
   };
 }
