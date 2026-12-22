@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
+import { PictureNeedsTooMuchMemoryError, withDecodeRoomFor } from "@/lib/photos/decode-room";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { readAuctionLotWithAi } from "@/lib/ai-suggestions/lot-ai";
 import {
@@ -30,12 +31,16 @@ async function uploadedPhotos(files: readonly File[]): Promise<LotPhoto[] | stri
     if (file.size > MAX_LOT_PHOTO_BYTES) return `${file.name || "A picture"} is larger than 5 MB.`;
     let data: Buffer;
     try {
-      data = await sharp(Buffer.from(await file.arrayBuffer()))
-        .rotate()
-        .resize(LOT_PHOTO_EDGE, LOT_PHOTO_EDGE, { fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 85 })
-        .toBuffer();
-    } catch {
+      const bytes = Buffer.from(await file.arrayBuffer());
+      data = await withDecodeRoomFor(bytes, () =>
+        sharp(bytes)
+          .rotate()
+          .resize(LOT_PHOTO_EDGE, LOT_PHOTO_EDGE, { fit: "inside", withoutEnlargement: true })
+          .jpeg({ quality: 85 })
+          .toBuffer()
+      );
+    } catch (err) {
+      if (err instanceof PictureNeedsTooMuchMemoryError) return `${file.name || "A picture"}: ${err.message}`;
       return `${file.name || "A picture"} could not be read.`;
     }
     out.push({ kind: "base64", mediaType: "image/jpeg", data: data.toString("base64") });

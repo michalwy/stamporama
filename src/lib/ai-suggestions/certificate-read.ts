@@ -1,5 +1,6 @@
 import "server-only";
 import sharp from "sharp";
+import { PictureNeedsTooMuchMemoryError, withDecodeRoomFor } from "../photos/decode-room";
 import { collectionDb } from "../db-handles";
 import { updateItem } from "../holdings/copies";
 import {
@@ -68,12 +69,15 @@ export async function readCertificate(
   if (kind === "image") {
     let jpeg: Buffer;
     try {
-      jpeg = await sharp(file.bytes)
-        .rotate()
-        .resize({ width: CERTIFICATE_PHOTO_EDGE, height: CERTIFICATE_PHOTO_EDGE, fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 85 })
-        .toBuffer();
-    } catch {
+      jpeg = await withDecodeRoomFor(file.bytes, () =>
+        sharp(file.bytes)
+          .rotate()
+          .resize({ width: CERTIFICATE_PHOTO_EDGE, height: CERTIFICATE_PHOTO_EDGE, fit: "inside", withoutEnlargement: true })
+          .jpeg({ quality: 85 })
+          .toBuffer()
+      );
+    } catch (err) {
+      if (err instanceof PictureNeedsTooMuchMemoryError) return { ok: false, message: err.message };
       return { ok: false, message: "The picture could not be read." };
     }
     const answer = await callStructured<RawCertificateAnswer>({

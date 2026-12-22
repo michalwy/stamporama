@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
+import { withDecodeRoomFor } from "./photos/decode-room";
 import { instanceTaskDb, personDb } from "./db-handles";
 import { AdminError, assertAdmin } from "./admin-access";
 import { getActiveStorage, getStorage } from "./storage";
@@ -385,11 +386,13 @@ export async function readFeedbackAttachmentForAgent(
   if (original.length <= AGENT_IMAGE_MAX_BYTES && longest > 0 && longest <= AGENT_IMAGE_MAX_EDGE) {
     return { attachment, mimeType: row.contentType, bytes: original, reduced: false };
   }
-  const bytes = await sharp(original, { limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS })
-    .rotate()
-    .resize(AGENT_IMAGE_MAX_EDGE, AGENT_IMAGE_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 90 })
-    .toBuffer();
+  const bytes = await withDecodeRoomFor(original, () =>
+    sharp(original, { limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS })
+      .rotate()
+      .resize(AGENT_IMAGE_MAX_EDGE, AGENT_IMAGE_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 90 })
+      .toBuffer()
+  );
   return { attachment, mimeType: "image/webp", bytes, reduced: true };
 }
 

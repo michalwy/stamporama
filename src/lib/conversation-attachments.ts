@@ -4,6 +4,7 @@ import sharp from "sharp";
 import type { Prisma } from "@/generated/prisma/client";
 import { collectionDb } from "./db-handles";
 import { getActiveStorage, getStorage } from "./storage";
+import { PictureNeedsTooMuchMemoryError, withDecodeRoom } from "./photos/decode-room";
 import { MAX_UPLOAD_BYTES, THUMB_MAX_EDGE } from "./photos/process";
 import {
   MAX_ATTACHMENTS_PER_ENTRY,
@@ -131,12 +132,14 @@ export async function prepareConversationAttachment(input: ConversationAttachmen
   try {
     // `rotate()` with no angle turns by the EXIF orientation, so a phone's photo thumbnails upright;
     // the stored original keeps its tag and a browser honours it when it is opened.
-    const { data, info } = await sharp(input.bytes, { failOn: "error", limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS })
-      .rotate()
-      .resize(THUMB_MAX_EDGE, THUMB_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
-      .webp()
-      .toBuffer({ resolveWithObject: true });
     const meta = await sharp(input.bytes, { limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS }).metadata();
+    const { data, info } = await withDecodeRoom(meta, () =>
+      sharp(input.bytes, { failOn: "error", limitInputPixels: ATTACHMENT_MAX_INPUT_PIXELS })
+        .rotate()
+        .resize(THUMB_MAX_EDGE, THUMB_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
+        .webp()
+        .toBuffer({ resolveWithObject: true })
+    );
     const turned = (meta.orientation ?? 1) >= 5;
     const width = meta.width ?? info.width;
     const height = meta.height ?? info.height;
@@ -148,7 +151,10 @@ export async function prepareConversationAttachment(input: ConversationAttachmen
       widthPx: turned ? height : width,
       heightPx: turned ? width : height,
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof PictureNeedsTooMuchMemoryError) {
+      throw new ConversationAttachmentError(`"${fileName}": ${err.message}`);
+    }
     throw new ConversationAttachmentError(`"${fileName}" could not be read as a picture.`);
   }
 }

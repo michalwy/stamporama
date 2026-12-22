@@ -124,8 +124,9 @@ The failure this prevents is silent. Tiles cut the wrong way round look fine, me
 the time anyone notices, the stockbook has been broken up. Hence this decision written down, and
 hence `photos/sheet.ts` carrying the reasoning at the only place that could get it wrong.
 
-Crops are `extract`ed from a single shared decode, so a card of forty decodes the sheet once.
-Orientation is normalised by `.rotate()` on every read and the sheet's recorded dimensions are the
+Crops are `extract`ed from strips of neighbouring boxes, one decode of the sheet for each strip (since
+#3573; before it every crop was a decode of its own, whatever this paragraph said).
+Orientation is applied on every read and the sheet's recorded dimensions are the
 oriented ones, so a box drawn on screen and a box handed to `extract` mean the same thing.
 
 ### 5. Pairing is by position, and there is no mirroring

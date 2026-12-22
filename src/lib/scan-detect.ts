@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { orientedSize } from "./photos/process";
+import { orientedSize, readInRoom } from "./photos/process";
 import { readingOrder, type Box } from "./scan-boxes";
 
 /**
@@ -383,13 +383,15 @@ async function separateSheet(original: Buffer, kind: SheetKind): Promise<Separat
   const base = sharp(original, { failOn: "error" }).rotate();
   const meta = await base.metadata();
 
-  const { data, info } = await base
-    .clone()
-    .resize(WORKING_MAX_EDGE, WORKING_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
-    .removeAlpha()
-    .toColorspace("srgb")
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+  const { data, info } = await readInRoom(meta, () =>
+    base
+      .clone()
+      .resize(WORKING_MAX_EDGE, WORKING_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
+      .removeAlpha()
+      .toColorspace("srgb")
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+  );
 
   const w = info.width;
   const h = info.height;

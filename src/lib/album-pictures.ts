@@ -1,5 +1,6 @@
 import "server-only";
 import sharp, { type Metadata } from "sharp";
+import { PictureNeedsTooMuchMemoryError, withDecodeRoomFor } from "./photos/decode-room";
 import { Prisma } from "@/generated/prisma/client";
 import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
@@ -264,7 +265,12 @@ export async function uploadAlbumPicture(
     // The PDF embeds pixels and ignores the tag, so a picture that looked upright here would print on
     // its side: turned once, now, and stored upright.
     if (format === "jpeg" && meta.orientation && meta.orientation > 1) {
-      original = await sharp(bytes).rotate().jpeg({ quality: 95 }).toBuffer();
+      try {
+        original = await withDecodeRoomFor(bytes, () => sharp(bytes).rotate().jpeg({ quality: 95 }).toBuffer());
+      } catch (err) {
+        if (err instanceof PictureNeedsTooMuchMemoryError) throw new AlbumPictureError(err.message);
+        throw err;
+      }
       meta = await sharp(original).metadata();
     }
     widthPx = meta.width ?? null;
