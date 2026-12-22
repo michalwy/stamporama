@@ -44,6 +44,9 @@ collection's name (or the account's email) to confirm.
 - **Deleting an account** removes every collection it owns the same way, and the account itself with
   its sign-in, its Assistant tokens and its connected apps.
 
+Photos and card scans that were dropped there and not saved yet go too. If a stored file cannot be deleted
+just then, the panel says so, and the instance tries again every hour.
+
 **Neither can be undone.** An administrator cannot delete their own account from the panel.
 
 ## Closed collections and deleted accounts

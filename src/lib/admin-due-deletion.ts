@@ -1,15 +1,14 @@
 import "server-only";
-import { rm } from "node:fs/promises";
 import { prisma } from "./db";
 import { CLOSED_TOO, collectionDb, instanceTaskDb, personDb } from "./db-handles";
 import { DELETE_TRANSACTION_TIMEOUT_MS, deleteCollectionRows } from "./admin";
+import { deleteFilesLeft } from "./admin-deleted-files";
 import { Prisma } from "../generated/prisma/client";
-import { scanUploadsOf, uploadDir } from "./scan-upload-parts";
-import { RESTORABLE_HOURS, isWholeIdentifier } from "./shell/closing-rules";
-import { getConfiguredStorages, stagingPrefix } from "./storage";
+import { RESTORABLE_HOURS } from "./shell/closing-rules";
 
 // Deleting for good what was closed long enough ago (#3485; ADR-0098). The hourly job of
-// `instrumentation-node.ts`; the panel's own deletion (`admin.ts`) is at once and has nothing to do with this.
+// `instrumentation-node.ts`; the panel's own deletion (`admin.ts`) is at once and leaves this only the files
+// that it could not delete, or that came later (#3571).
 //
 // **What is due is the database's to say, by its own clock**: a collection archived at least thirty days ago
 // or whose deletion was asked for, an account deleted at least thirty days ago. A date still to come is not
@@ -86,7 +85,7 @@ export async function deleteWhatIsDue({ only }: DueDeletionOptions = {}): Promis
   const files = await prisma.deletedCollectionFiles.findMany({ orderBy: { rowsDeletedAt: "asc" } });
   for (const { collectionId, stagedIds } of files) {
     if (only && !only.collections.includes(collectionId)) continue;
-    await attempt("the files of collection", collectionId, () => deleteFiles(collectionId, stagedIds), done.files);
+    await attempt("the files of collection", collectionId, () => deleteNotedFiles(collectionId, stagedIds), done.files);
   }
   return done;
 }
@@ -137,15 +136,7 @@ async function deleteStartedCollection(collectionId: string): Promise<boolean> {
             OR (u."deletionStartedAt" IS NOT NULL AND ${ACCOUNT_DUE}))
         FOR UPDATE OF c`;
       if (!begun) return false;
-      // What nobody has saved yet waits outside the collection's own files, under the identifier of the upload.
-      const scans = await scanUploadsOf({ collectionId }, tx);
-      const photos = await tx.photoUpload.findMany({ where: { collectionId }, select: { id: true } });
       await deleteCollectionRows(tx, collectionId);
-      // These say which collection they are in and are no part of it, so they do not go with it.
-      await tx.photoUpload.deleteMany({ where: { collectionId } });
-      await tx.deletedCollectionFiles.create({
-        data: { collectionId, stagedIds: [...scans, ...photos].map(({ id }) => id) },
-      });
       return true;
     },
     { timeout: DELETE_TRANSACTION_TIMEOUT_MS }
@@ -154,31 +145,9 @@ async function deleteStartedCollection(collectionId: string): Promise<boolean> {
 
 /** Delete the files of a collection whose rows are gone, and the note about them once nothing is left and
  *  nothing can be added. Whether the note is gone. */
-async function deleteFiles(collectionId: string, stagedIds: readonly string[]): Promise<boolean> {
-  const wrong = [collectionId, ...stagedIds].find((id) => !isWholeIdentifier(id));
-  if (wrong !== undefined) throw new Error(`"${wrong}" is not a whole identifier, so nothing was deleted.`);
-  const everywhere = instanceTaskDb("background_work", CLOSED_TOO);
-  const there = await everywhere.collection.count({ where: { id: collectionId } });
-  if (there > 0) throw new Error("The collection is there, so its files stay.");
-
-  const prefixes = [collectionId, ...stagedIds.map(stagingPrefix)];
-  const refused: unknown[] = [];
-  for (const storage of getConfiguredStorages()) {
-    try {
-      for (const prefix of prefixes) {
-        await storage.deletePrefix(prefix);
-        const { objects } = await storage.usage(prefix);
-        if (objects > 0) throw new Error(`${objects} file(s) are still there under ${prefix}.`);
-      }
-    } catch (error) {
-      refused.push(new Error(`Not all files are gone from ${storage.backend}.`, { cause: error }));
-    }
-  }
-  // A scan's parts wait on this machine's disk, beside the storage and not in it.
-  for (const id of stagedIds) await rm(uploadDir(id), { recursive: true, force: true });
-  if (refused.length > 0) throw refused.length === 1 ? refused[0] : new AggregateError(refused, "Not all files are gone.");
-
-  const forgotten = await everywhere.$queryRaw<{ id: string }[]>`
+async function deleteNotedFiles(collectionId: string, stagedIds: readonly string[]): Promise<boolean> {
+  await deleteFilesLeft(collectionId, stagedIds);
+  const forgotten = await instanceTaskDb("background_work", CLOSED_TOO).$queryRaw<{ id: string }[]>`
     DELETE FROM "deleted_collection_files" n WHERE n."collectionId" = ${collectionId} AND ${NOTHING_UNDER_WAY}
     RETURNING n."collectionId" AS "id"`;
   return forgotten.length > 0;

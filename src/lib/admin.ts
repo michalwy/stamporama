@@ -2,8 +2,8 @@ import "server-only";
 import { prisma, type DbTransaction } from "./db";
 import { CLOSED_TOO, collectionDb, instanceTaskDb, inTurnFor } from "./db-handles";
 import { AdminError, assertAdmin } from "./admin-access";
+import { deleteFilesLeft, noteFilesLeft } from "./admin-deleted-files";
 import { externalProvider } from "./auth-source";
-import { scanUploadsOf, tryRemoveParts, type PartsPlace } from "./scan-upload-parts";
 import { restoreAccount, restoreCollection } from "./shell/closing";
 import { accountClosing, collectionClosing, type Closing } from "./shell/closing-rules";
 import { getConfiguredStorages } from "./storage";
@@ -250,12 +250,16 @@ async function collectionTables(tx: DbTransaction): Promise<CollectionTable[]> {
  * constraints, so a table added next month is covered without anyone remembering this function.
  * When a pass gets nowhere the one statement is tried again, and if it is still refused the whole
  * transaction rolls back and nothing is deleted.
+ *
+ * It also writes down whose files are left (`admin-deleted-files.ts`), so whoever deletes a collection's
+ * rows cannot forget them. Answers its unsaved uploads, whose files are not among the collection's own.
  */
-export async function deleteCollectionRows(tx: DbTransaction, collectionId: string): Promise<void> {
+export async function deleteCollectionRows(tx: DbTransaction, collectionId: string): Promise<string[]> {
+  const stagedIds = await noteFilesLeft(tx, collectionId);
   const whole = () => tx.$executeRaw`DELETE FROM "collection" WHERE "id" = ${collectionId}`;
-  if (await attempt(tx, whole)) return;
+  if (await attempt(tx, whole)) return stagedIds;
   const { left } = await emptyCollectionTableByTable(tx, collectionId);
-  if (await attempt(tx, whole)) return;
+  if (await attempt(tx, whole)) return stagedIds;
   throw new AdminError(
     "refused",
     `The collection could not be deleted${left.length > 0 ? `: ${left.join(", ")} could not be emptied` : ""}. Nothing was deleted.`
@@ -296,34 +300,23 @@ export async function emptyCollectionTableByTable(
   return { passes, left: remaining.map((entry) => entry.table) };
 }
 
-/** Delete a collection's bytes from every backend. Reports instead of throwing: the rows are gone. */
-async function deleteCollectionBytes(collectionId: string): Promise<boolean> {
-  let clean = true;
-  for (const storage of getConfiguredStorages()) {
-    try {
-      await storage.deletePrefix(collectionId);
-    } catch (error) {
-      clean = false;
-      console.error(`[admin] could not delete the bytes of ${collectionId} on ${storage.backend}`, error);
-    }
+/** Delete the files of a collection that is gone. Reports instead of throwing: so are its rows, and the hourly
+ *  deletion tries again (`admin-due-deletion.ts`). */
+async function deleteFilesAtOnce(collectionId: string, stagedIds: readonly string[]): Promise<boolean> {
+  try {
+    await deleteFilesLeft(collectionId, stagedIds);
+    return true;
+  } catch (error) {
+    console.error(`[admin] not every file of ${collectionId} could be deleted; the next hourly deletion tries again`, error);
+    return false;
   }
-  return clean;
-}
-
-/** The parts of card scans still on their way in (#3455), which are not under a collection's prefix. */
-async function deleteUploadedParts(uploads: readonly PartsPlace[]): Promise<boolean> {
-  let clean = true;
-  for (const upload of uploads) {
-    if (!(await tryRemoveParts(upload))) clean = false;
-  }
-  return clean;
 }
 
 export interface AdminDeletion {
   /** How many collections went. */
   collections: number;
-  /** False when some stored bytes could not be removed; the rows are gone either way, and the log
-   *  names the collection whose prefix is left behind. */
+  /** False when some stored bytes could not be removed; the rows are gone either way, the log names the
+   *  collection, and the hourly deletion tries again. */
   bytesDeleted: boolean;
 }
 
@@ -338,13 +331,11 @@ export async function deleteCollectionAsAdmin(adminId: string, collectionId: str
   await assertAdmin(adminId);
   const collection = await administration.collection.findUnique({ where: { id: collectionId }, select: { id: true } });
   if (!collection) throw new AdminError("not_found", "That collection no longer exists.");
-  const uploads = await scanUploadsOf({ collectionId }, collectionDb(collectionId, CLOSED_TOO));
 
-  await collectionDb(collectionId, CLOSED_TOO).$transaction((tx) => deleteCollectionRows(tx, collectionId), {
+  const stagedIds = await collectionDb(collectionId, CLOSED_TOO).$transaction((tx) => deleteCollectionRows(tx, collectionId), {
     timeout: DELETE_TRANSACTION_TIMEOUT_MS,
   });
-  const partsDeleted = await deleteUploadedParts(uploads);
-  return { collections: 1, bytesDeleted: (await deleteCollectionBytes(collectionId)) && partsDeleted };
+  return { collections: 1, bytesDeleted: await deleteFilesAtOnce(collectionId, stagedIds) };
 }
 
 /**
@@ -362,21 +353,22 @@ export async function deleteAccountAsAdmin(adminId: string, userId: string): Pro
 
   const collections = await administration.collection.findMany({ where: { ownerId: userId }, select: { id: true } });
   const collectionIds = collections.map((collection) => collection.id);
-  const uploads = (await Promise.all(collectionIds.map((collectionId) => scanUploadsOf({ collectionId }, collectionDb(collectionId, CLOSED_TOO))))).flat();
-  await inTurnFor(
+  const deleted = await inTurnFor(
     async (tx, actFor) => {
+      const gone: { collectionId: string; stagedIds: string[] }[] = [];
       for (const collectionId of collectionIds) {
         await actFor(collectionId);
-        await deleteCollectionRows(tx, collectionId);
+        gone.push({ collectionId, stagedIds: await deleteCollectionRows(tx, collectionId) });
       }
       await tx.user.delete({ where: { id: userId } });
+      return gone;
     },
     { timeout: DELETE_TRANSACTION_TIMEOUT_MS }
   );
 
-  let bytesDeleted = await deleteUploadedParts(uploads);
-  for (const collectionId of collectionIds) {
-    if (!(await deleteCollectionBytes(collectionId))) bytesDeleted = false;
+  let bytesDeleted = true;
+  for (const { collectionId, stagedIds } of deleted) {
+    if (!(await deleteFilesAtOnce(collectionId, stagedIds))) bytesDeleted = false;
   }
   return { collections: collectionIds.length, bytesDeleted };
 }

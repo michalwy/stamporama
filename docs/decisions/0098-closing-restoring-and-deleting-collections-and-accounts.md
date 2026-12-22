@@ -98,7 +98,9 @@ that was not.
 
 ### 6. The panel's own deletion stays as it is
 
-It is at once and for good, after typing the name, and does not go through the marks. The panel also shows
+It is at once and for good, after typing the name, and does not go through the marks. It writes the same note
+of the files (#3571), so what it could not delete, and what somebody was uploading meanwhile, goes with the
+job's next runs. The panel also shows
 what is closed, with the day it will be deleted, and offers *Restore*.
 
 ## Consequences

@@ -14,6 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
 const REACHES_WHAT_IS_CLOSED: Record<string, string> = {
   "scripts/stored-files/mover.ts": "moves every stored file to another storage: a restored collection needs its own",
+  "src/lib/admin-deleted-files.ts": "asks whether a collection is there, closed or not, so as to delete no file of one",
   "src/lib/admin-due-deletion.ts": "deletes what is due",
   "src/lib/admin.ts": "the administrator deletes at once, closed or not",
   "src/lib/ai-suggestions/batches.ts": "asks which batches at the AI service are known here, so as to take none for a stranger's",

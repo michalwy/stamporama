@@ -64,7 +64,12 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
   counter, different after a dump and restore, compared as text.
 - **Rows first, bytes after the commit.** Bytes cannot be rolled back, so `deletePrefix` runs only
   once nothing refers to them. If it fails the rows are still gone, the action's answer says so
-  (`bytesDeleted: false`) and the log names the collection whose prefix was left.
+  (`bytesDeleted: false`), the log names the collection, and the hourly deletion tries again.
+- **`deleteCollectionRows` remembers the files itself** (#3571): `noteFilesLeft` in
+  `admin-deleted-files.ts` writes them down in the same transaction, for the panel as for the hourly
+  deletion. Never delete a collection's rows past it. A row that names a collection without a foreign
+  key to it (an unsaved photo in `photo_upload`) is deleted there too: no cascade reaches it, and no
+  sweep comes to a collection that is not there.
 - **This is an administrator's action in the app, not a migration** (the owner, 2026-11-27, #2719):
   the *destructive migration* guardrail is about `prisma/migrations/`, and this adds none.
 - **An administrator cannot delete their own account from the panel** — it would leave nobody able
@@ -73,7 +78,7 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
   `src/lib/shell/closing.ts` archives a collection, asks for its deletion or deletes an account, and
   takes the first and the last back within thirty days; the job in `admin-due-deletion.ts` deletes what
   is due ([`storage-and-jobs.md`](storage-and-jobs.md)). **The panel's deletion does not go through it**
-  and stays at once and for good. No screen closes anything yet. The panel shows what is closed, with
+  and stays at once and for good; only the files it could not delete are left to the same job. No screen closes anything yet. The panel shows what is closed, with
   the day it will be deleted (`collectionClosing`, `accountClosing` in `shell/closing-rules.ts`), and
   *Restore* (`restoreCollectionAsAdmin`, `restoreAccountAsAdmin`). A collection under a deleted account
   says so and offers none: restoring it would leave it closed.
