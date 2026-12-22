@@ -54,6 +54,7 @@ const NOT_A_COLLECTIONS = new Set([
   "session",
   "account",
   "verification",
+  "spent_grant",
   "instance_settings",
   "delcampe_category",
   "rate_limit_window",

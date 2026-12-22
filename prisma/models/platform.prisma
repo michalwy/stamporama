@@ -73,6 +73,9 @@ model Session {
   @@map("session")
 }
 
+// How a person signs in: one row per person of a provider (#3478; ADR-0096 decision 3), so that two
+// first arrivals at once cannot make two. With a password, `providerId` is `credential` and `accountId`
+// the person's own id.
 model Account {
   id                    String    @id
   accountId             String
@@ -89,6 +92,7 @@ model Account {
   createdAt             DateTime
   updatedAt             DateTime
 
+  @@unique([providerId, accountId])
   @@map("account")
 }
 
@@ -101,6 +105,17 @@ model Verification {
   updatedAt  DateTime?
 
   @@map("verification")
+}
+
+// A grant to create a collection that has been used (#3478; ADR-0096 decision 6), by the identifier it
+// carries, so that it cannot be used again. The installation's own table: no collection. A row is needed
+// until the grant would have ended by itself (`endsAt`). Nothing reads or writes it yet (#3480 will).
+model SpentGrant {
+  jti    String   @id
+  endsAt DateTime @db.Timestamptz(3)
+
+  @@index([endsAt])
+  @@map("spent_grant")
 }
 
 // One client's current window under one of the app's own rate limits (#3449; ADR-0094 §9), counted by

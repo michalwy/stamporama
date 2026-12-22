@@ -153,6 +153,10 @@ above the message is what to put in an issue. Nothing takes a backup first — *
 before an update**, or schedule the update after your nightly backup. A scheduled update with a pinned
 `TAG` changes nothing but the compose files.
 
+A migration that failed is not tried again by itself. Once its cause is gone, say so with
+`docker compose run --rm migrate pnpm exec prisma migrate resolve --rolled-back <name of the migration>`,
+and update again.
+
 `docker compose ps -a` shows the step as a second container, `migrate`, which has exited with `0`; that
 is how it should look. If an overlay of your own gives `app` something it needs to reach the database —
 a network, `extra_hosts`, a `DATABASE_URL` — give the same to `migrate`.

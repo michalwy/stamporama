@@ -98,9 +98,9 @@ connections. A new collection gets its id first and is created acting for it.
 
 `User`, `Session`, `Account`, `Verification`, `OAuthClient`, `InstanceSettings`, `DelcampeCategory`,
 `StorageCacheEntry`, `BackgroundJobRun` and `EventLoopSample`, with the tables ADR-0094 adds for the
-lease and the counters, have no row-level security. The list, with the reason for each, lives beside
-the test that checks it: **a table has a policy or a place on the list**, and a migration that adds a
-table gives it one of the two in the same change.
+lease and the counters and ADR-0096's `SpentGrant`, have no row-level security. The list, with the
+reason for each, lives beside the test that checks it: **a table has a policy or a place on the
+list**, and a migration that adds a table gives it one of the two in the same change.
 
 ### 5. Handles instead of one client
 

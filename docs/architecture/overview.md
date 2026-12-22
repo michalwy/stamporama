@@ -924,7 +924,14 @@ Stamporama uses [Better Auth](https://better-auth.com/) with the email/password 
 
 **Session lifetime:** `src/lib/session-lifetime.ts` — being signed in lasts until the collector signs out (#1175). Better Auth's defaults were seven days with a daily refresh, and the refresh only ever reached the **stored row**: `auth.api.getSession({ headers })` discards the `Set-Cookie` it produces, and nothing here calls Better Auth through a path that would apply it. So the cookie expired on a clock that started at sign-in and nothing the collector did reset it. The module holds the spans (`expiresIn` 400 days — the most a cookie's `Max-Age` may state, above which Better Auth's sign-in throws (#1468) — and `updateAge` one day), the two cookie names, and the pure rules behind the sign-in screen's explanation; `src/lib/session-end.ts` performs the lookup that chooses between them.
 
-**Prisma schema:** Better Auth manages four tables — `user`, `session`, `account`, `verification` — added in migration `20260714190000_add_better_auth_schema`.
+**Prisma schema:** Better Auth manages four tables — `user`, `session`, `account`, `verification` — added in migration `20260714190000_add_better_auth_schema`. `account` has one row per person of a provider, held by a unique key on `providerId` and `accountId` (#3478; [ADR-0096](../decisions/0096-accounts-from-an-external-identity-provider.md)); with a password they are `credential` and the person's own id. `spent_grant` is the installation's own table for grants already used to create a collection, each by its identifier until it would have ended; nothing reads or writes it yet.
+
+The migration that adds the key, `20261222060000_account_key_and_spent_grants`, stops with nothing changed if two rows are equal, and names them. The app has never written such rows. This asks beforehand and changes nothing; `0` is the expected answer:
+
+```sql
+SELECT count(*) AS "repeated"
+FROM (SELECT 1 FROM "account" GROUP BY "providerId", "accountId" HAVING count(*) > 1) AS "equal";
+```
 
 **Session check in Server Components:** call `auth.api.getSession({ headers: await headers() })` directly (Node.js runtime, safe outside the proxy). This is also where route protection lives — each collection layout, page and server action redirects to `redirect(await signInPath())` on a `null` session, which is `/sign-in` carrying the screen to come back to (#1176). `signInPath()` is the one line that reads the proxy's header; every rule it applies is pure, in `src/lib/sign-in-return.ts`.
 

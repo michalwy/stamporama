@@ -4,7 +4,8 @@
 
 Accepted (#3476), not implemented yet: the issues of the milestone *Sign-in through an external
 identity provider* carry it out, and the last section says which builds what. Until they land, an
-installation keeps its own accounts, and that is all the app can do.
+installation keeps its own accounts, and that is all the app can do. The unique key and the table of
+spent grants are there (#3478); nothing uses the table yet.
 
 A statement marked **(the owner, 2026-12-21)** is the owner's decision. Everything else is the chosen
 reading of #3476; an issue that builds it may refine it, with the reason in its pull request and this
@@ -200,7 +201,8 @@ checked without a call to it:
 
 - An installation that changes nothing stays local and notices nothing (the owner, 2026-12-21). The
   migration only adds the unique key of decision 3, which every present row satisfies, and the table of
-  spent grants.
+  spent grants. Should an installation hold two equal rows after all, the migration names them and stops
+  with nothing changed: they can hold different passwords, so it never picks one.
 - **Turning an installation with accounts into an external one is not supported by a setting alone.**
   Nothing is lost by trying: the old rows are not reachable while the source is external, and are back
   when it is local again. Carrying people over with their collections would be a decision of its own.
