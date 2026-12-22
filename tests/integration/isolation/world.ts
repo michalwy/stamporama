@@ -839,6 +839,12 @@ export async function fillWorld(client: Client, world: World): Promise<void> {
     }
   }
   if (problems.length > 0) throw new Error(`The isolation world cannot be written:\n${problems.join("\n")}`);
+  // No trigger ran above. The ones that write a row's collection beside it run now, over every row.
+  await client.query("set local session_replication_role = origin");
+  const { rows: written } = await client.query<{ child: string }>(
+    `select tgrelid::regclass::text as child from pg_trigger where not tgisinternal and tgfoid::regproc::text ~ '_row_collection"?$'`
+  );
+  for (const { child } of written) await client.query(`update ${child} set "collectionId" = null`);
   await client.query("commit");
   await checkReferences(client);
 }

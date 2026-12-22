@@ -1,6 +1,6 @@
 import "server-only";
 import { atLeastMinimum } from "../price-floor";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { describePartialEstimate } from "../offer-price-table";
 import { type OfferListingType, isAuctionListing, pricingReadyFor } from "../offer-rules";
 import { countsForRefresh, lastPostedOn } from "../offer-refresh-rules";
@@ -72,7 +72,7 @@ export async function applyFigurePrices(
     }
     const { price, raised: wasRaised } = atLeastMinimum(figure, offer.platformMinimumPrice);
     try {
-      await patchOffer(ownerId, offerId, auction ? { startingPrice: price } : { price });
+      await patchOffer(ownerId, collectionId, offerId, auction ? { startingPrice: price } : { price });
       succeeded.push(offerId);
       if (wasRaised) raised.push(offerId);
     } catch (e) {
@@ -96,7 +96,7 @@ export async function clearOfferPrices(
   offerIds: readonly string[]
 ): Promise<{ succeeded: string[]; skipped: { offerId: string; message: string }[] }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId },
     select: { id: true, state: true, listingType: true, price: true, startingPrice: true },
   });
@@ -120,7 +120,7 @@ export async function clearOfferPrices(
       continue;
     }
     try {
-      await patchOffer(ownerId, offerId, auction ? { startingPrice: null } : { price: "0.00" });
+      await patchOffer(ownerId, collectionId, offerId, auction ? { startingPrice: null } : { price: "0.00" });
       succeeded.push(offerId);
     } catch (e) {
       skipped.push({ offerId, message: e instanceof Error ? e.message : "Failed to clear the price." });
@@ -155,6 +155,7 @@ export async function applyEstimatedPrices(
  */
 export async function publishOffer(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   url: string | null,
   to: "active" | "pending" = "active"
@@ -162,12 +163,12 @@ export async function publishOffer(
   // Asked **before** the transition (#696), even though `patchOffer` asks it again on the way in: a
   // collision refused after the offer had already gone Active would leave a live listing with no
   // address recorded on it, which is the very thing the URL-after-transition order exists to avoid.
-  const ref = await assertOfferOwner(ownerId, offerId);
-  await resolveColnectSaleId(ref.collectionId, offerId, url);
-  const photoHold = await readPublishPhotoHold(offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  await resolveColnectSaleId(collectionId, offerId, url);
+  const photoHold = await readPublishPhotoHold(collectionId, offerId);
   if (photoHold) throw new OfferActionBlockedError("photos-generating", photoHold);
-  await setOfferState(ownerId, offerId, to);
-  await patchOffer(ownerId, offerId, { url });
+  await setOfferState(ownerId, collectionId, offerId, to);
+  await patchOffer(ownerId, collectionId, offerId, { url });
 }
 
 /** What recording a listing did, so the caller can say so rather than guess (#412). */
@@ -202,19 +203,16 @@ export async function recordOfferListed(
   if (!trimmed) {
     throw new OfferActionBlockedError("no-url", "A listing URL is required.");
   }
-  const ref = await assertOfferOwner(ownerId, offerId);
-  // The route's caller was authorized for one collection; an offer of another is not reached through
-  // it, even the same owner's (#2743).
-  if (ref.collectionId !== collectionId) throw new Error("Offer not found or access denied.");
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
 
   if (ref.state === "ready") {
-    await publishOffer(ownerId, offerId, trimmed);
+    await publishOffer(ownerId, collectionId, offerId, trimmed);
     return "activated";
   }
   if (ref.state === "active" || ref.state === "pending") {
-    const row = await prisma.offer.findUnique({ where: { id: offerId }, select: { url: true } });
+    const row = await collectionDb(collectionId).offer.findUnique({ where: { id: offerId, collectionId }, select: { url: true } });
     if (row?.url) return "unchanged";
-    await patchOffer(ownerId, offerId, { url: trimmed });
+    await patchOffer(ownerId, collectionId, offerId, { url: trimmed });
     return "url-recorded";
   }
   throw new OfferActionBlockedError(
@@ -247,6 +245,7 @@ export async function recordOfferListed(
  */
 export async function repostOffer(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   url: string,
   to: "active" | "pending" = "active"
@@ -255,18 +254,18 @@ export async function repostOffer(
   if (!trimmed) {
     throw new OfferActionBlockedError("no-url", "Paste the link of the new post.");
   }
-  const ref = await assertOfferOwner(ownerId, offerId);
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
   if (!countsForRefresh(ref)) {
     throw new OfferActionBlockedError(
       "bad-transition",
       "Only an active quick buy is posted again — an auction ends of its own accord."
     );
   }
-  const own = await prisma.offer.findUniqueOrThrow({
-    where: { id: offerId },
+  const own = await collectionDb(collectionId).offer.findUniqueOrThrow({
+    where: { id: offerId, collectionId },
     select: { facebookPostId: true },
   });
-  const listings = await prisma.offer.findMany({
+  const listings = await collectionDb(collectionId).offer.findMany({
     where: own.facebookPostId
       ? { facebookPostId: own.facebookPostId, state: "active", listingType: "fixed" }
       : { id: offerId },
@@ -275,27 +274,27 @@ export async function repostOffer(
   // The listing's own id follows its address (#696), as on every URL write. A post of several lots
   // is a Facebook post, whose link names no Colnect sale; one that did would be refused by the
   // unique index rather than written to several offers.
-  const colnectSaleId = await resolveColnectSaleId(ref.collectionId, offerId, trimmed);
+  const colnectSaleId = await resolveColnectSaleId(collectionId, offerId, trimmed);
   const now = new Date();
-  await prisma.$transaction([
-    prisma.offerPosting.createMany({
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.offerPosting.createMany({
       data: listings.map((listing) => ({
         offerId: listing.id,
         url: listing.url,
         postedAt: lastPostedOn(listing.listingDate, listing.lastPostedAt),
         endedAt: now,
       })),
-    }),
-    prisma.offer.updateMany({
-      where: { id: { in: listings.map((listing) => listing.id) } },
+    });
+    await tx.offer.updateMany({
+      where: { id: { in: listings.map((listing) => listing.id) }, collectionId },
       data: {
         url: trimmed,
         colnectSaleId,
         listingContentChangedAt: null,
         ...(to === "pending" ? { state: "pending", stateChangedAt: now } : { lastPostedAt: now }),
       },
-    }),
-  ]);
+    });
+  });
   // A repost is a new publication (#1800): what went up again is the current template and figures —
   // the text the repost dialog showed — and that is what is frozen now, in place of the old post's.
   await (await groupPosts()).freezePostText(

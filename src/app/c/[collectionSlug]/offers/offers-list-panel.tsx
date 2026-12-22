@@ -496,7 +496,7 @@ export function OffersListPanel({
       const result =
         kind === "withdraw"
           ? await withdrawOffersAction(batch.map((o) => o.id))
-          : await deleteOffersAction(batch.map((o) => o.id));
+          : await deleteOffersAction(collectionId, batch.map((o) => o.id));
       invalidateAll(collectionId);
       const skips = result.skipped.map((s) => ({
         offerNo: noById.get(s.offerId) ?? 0,
@@ -548,7 +548,7 @@ export function OffersListPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { markOffersReadyAction } = await import("@/app/actions/offers");
-      const result = await markOffersReadyAction(batch.map((o) => o.id));
+      const result = await markOffersReadyAction(collectionId, batch.map((o) => o.id));
       invalidateAll(collectionId);
       setBulkSkips(
         result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message }))
@@ -770,6 +770,7 @@ export function OffersListPanel({
   async function removeSoldElsewhere(entries: OfferListItem[]) {
     const { removeOffersSetsSoldElsewhereAction } = await import("@/app/actions/offers");
     return removeOffersSetsSoldElsewhereAction(
+      collectionId,
       entries.map((o) => ({ offerId: o.id, setIds: o.soldElsewhere?.setIds ?? [] }))
     );
   }
@@ -893,7 +894,7 @@ export function OffersListPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { setOfferInActiveBiddingAction } = await import("@/app/actions/offers");
-      const result = await setOfferInActiveBiddingAction(offer.id, value);
+      const result = await setOfferInActiveBiddingAction(collectionId, offer.id, value);
       if (result.status === "success") {
         invalidateAll(collectionId);
         toast({
@@ -931,7 +932,7 @@ export function OffersListPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offer.id, next);
+      const result = await setOfferStateAction(collectionId, offer.id, next);
       if (result.status === "success") {
         invalidateAll(collectionId);
         toast({
@@ -1724,7 +1725,7 @@ export function OffersListPanel({
             startTransition(async () => {
               const { setOfferStateAction } = await import("@/app/actions/offers");
               const offerNo = dialog.offer.offerNo;
-              const result = await setOfferStateAction(dialog.offer.id, "withdrawn");
+              const result = await setOfferStateAction(collectionId, dialog.offer.id, "withdrawn");
               if (result.status === "success") {
                 handleSuccess();
                 // No link: a withdrawn offer is not somewhere the collector is being sent, and the
@@ -1780,7 +1781,7 @@ export function OffersListPanel({
             startTransition(async () => {
               const { deleteOfferAction } = await import("@/app/actions/offers");
               const offerNo = dialog.offer.offerNo;
-              const result = await deleteOfferAction(dialog.offer.id);
+              const result = await deleteOfferAction(collectionId, dialog.offer.id);
               if (result.status === "success") {
                 handleSuccess();
                 // Nothing to link to — the record is gone. The copies staying put is the part worth

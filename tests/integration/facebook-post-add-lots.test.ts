@@ -98,7 +98,7 @@ describe("adding offers to an existing multi-lot post (#1870)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    if ((opts.state ?? "ready") === "ready") await setOfferState(userId, offerId, "ready");
+    if ((opts.state ?? "ready") === "ready") await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 

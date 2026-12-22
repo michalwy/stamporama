@@ -143,7 +143,7 @@ export async function recordColnectMarketRead(ownerId: string, offerId: string, 
   // The collector's verdicts on listings (#3085) outlive the read, for every listing still on sale.
   const read = carryMarketVerdicts(readStoredColnectMarketRead(offer.colnectMarketRead), stored.read);
 
-  await writeColnectOfferColumns(offerId, {
+  await writeColnectOfferColumns(offer.collectionId, offerId, {
     colnectMarketRead: read as unknown as Prisma.InputJsonValue,
     colnectMarketReadAt: new Date(),
   });
@@ -167,7 +167,7 @@ export async function setColnectMarketVerdict(
   }
   const offer = await prisma.offer.findUnique({
     where: { id: offerId },
-    select: { colnectMarketRead: true, collection: { select: { ownerId: true } } },
+    select: { collectionId: true, colnectMarketRead: true, collection: { select: { ownerId: true } } },
   });
   if (!offer || offer.collection.ownerId !== ownerId) throw new ColnectMarketReadError("Offer not found.");
   const stored = readStoredColnectMarketRead(offer.colnectMarketRead);
@@ -175,7 +175,7 @@ export async function setColnectMarketVerdict(
   if (!next) {
     throw new ColnectMarketReadError("That listing is not in this offer's last Colnect read — read the market again.");
   }
-  await writeColnectOfferColumns(offerId, {
+  await writeColnectOfferColumns(offer.collectionId, offerId, {
     colnectMarketRead: next as unknown as Prisma.InputJsonValue,
   });
 }

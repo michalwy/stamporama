@@ -82,8 +82,8 @@ describe("A proposal becomes a sale (#2289)", () => {
     );
     // Every offer starts Preparing (#2322) and goes up through its ordinary life.
     if (opts.state === "active") {
-      await setOfferState(userId, offerId, "ready");
-      await setOfferState(userId, offerId, "active");
+      await setOfferState(userId, collectionId, offerId, "ready");
+      await setOfferState(userId, collectionId, offerId, "active");
     }
     return offerId;
   }
@@ -274,7 +274,7 @@ describe("A proposal becomes a sale (#2289)", () => {
     const pair = await offer(directId, "3.00", { copies: 2 });
     const gone = await offer(directId, "2.00");
     await addProposalLots(userId, proposalId, [pair, gone]);
-    await setOfferState(userId, gone, "withdrawn");
+    await setOfferState(userId, collectionId, gone, "withdrawn");
 
     const { lots } = await getProposalSaleOptions(userId, proposalId);
     assert.deepEqual(
@@ -381,8 +381,8 @@ describe("A proposal becomes a sale (#2289)", () => {
       },
       { seedItemIds: [lotCopy.itemId] }
     );
-    await setOfferState(userId, elsewhere, "ready");
-    await setOfferState(userId, elsewhere, "active");
+    await setOfferState(userId, collectionId, elsewhere, "ready");
+    await setOfferState(userId, collectionId, elsewhere, "active");
     const buyer = (await prisma.contact.create({ data: { collectionId, name: "Other buyer", buyer: true } })).id;
     const saleId = await createSale(userId, collectionId, header(facebookId, buyer));
     const [sellable] = await listSellableOffers(userId, collectionId, { offerId: elsewhere });

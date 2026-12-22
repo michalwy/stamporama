@@ -154,8 +154,8 @@ export function personDb(userId: string): PersonDb {
   return handleFor<PersonDb>("stamporama.person_id", userId);
 }
 
-/** The policies called `credential`. No table has one yet: the links and tokens still wait. */
-export type CredentialDb = WayThrough<never>;
+/** The policies called `credential`. The other links and the tokens still wait. */
+export type CredentialDb = WayThrough<"offerSpecificationShareToken">;
 
 /** Reads the one row whose stored hash is `hash`. Knowing the secret is the permission; the row says
  *  which collection to act for from there. */
@@ -167,7 +167,7 @@ export function credentialDb(hash: string): CredentialDb {
 interface InstanceTasks {
   /** Finding the next piece of queued work, and which collections a sweep has to visit. Claiming the
    *  work and doing it is then done acting for its collection. */
-  background_work: WayThrough<"collection" | "mailMessage" | "scanUpload">;
+  background_work: WayThrough<"collection" | "mailMessage" | "offerPhotoGeneration" | "scanUpload">;
   /** The administrator's lists. */
   administration: WayThrough<"collection">;
 }

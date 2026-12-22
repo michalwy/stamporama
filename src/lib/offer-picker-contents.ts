@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { STAMP_LABEL_SELECT, makeOfferLabeller, orderedLabelItems } from "./offer-labels";
 import { offerPickerContents, type OfferPickerContents } from "./offer-picker-contents-rules";
 
@@ -14,7 +14,7 @@ export async function readOfferPickerContents(
 ): Promise<Map<string, OfferPickerContents>> {
   if (offerIds.length === 0) return new Map();
   const [offers, labeller] = await Promise.all([
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { id: { in: [...offerIds] }, collectionId },
       select: {
         id: true,

@@ -93,9 +93,9 @@ describe("an offer's cost counts opening values (#2333)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [openingA, bought]);
-    await addOfferSet(userId, offerId, [openingB, noValue]);
-    await addOfferSet(userId, offerId, [loose]);
+    await addOfferSet(userId, collectionId, offerId, [openingA, bought]);
+    await addOfferSet(userId, collectionId, offerId, [openingB, noValue]);
+    await addOfferSet(userId, collectionId, offerId, [loose]);
 
     // An opening balance that is still open (#2437): its only copy has an estimate and no basis yet.
     const openLot = await createLot(userId, collectionId, opening.id, 5, null);
@@ -107,7 +107,7 @@ describe("an offer's cost counts opening values (#2333)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, openOfferId, [stillOpen]);
+    await addOfferSet(userId, collectionId, openOfferId, [stillOpen]);
   });
 
   after(async () => {
@@ -116,7 +116,7 @@ describe("an offer's cost counts opening values (#2333)", () => {
   });
 
   it("counts each set's opening values, marked, and the copies still without a cost by why", async () => {
-    const detail = (await getOfferDetail(userId, offerId))!;
+    const detail = (await getOfferDetail(userId, collectionId, offerId))!;
     const [mixed, opening, none] = detail.sets;
 
     assert.equal(mixed.cost.amount, "7.00");
@@ -154,7 +154,7 @@ describe("an offer's cost counts opening values (#2333)", () => {
   });
 
   it("counts a copy on a still-open opening balance at its estimate, with both marks (#2437)", async () => {
-    const detail = (await getOfferDetail(userId, openOfferId))!;
+    const detail = (await getOfferDetail(userId, collectionId, openOfferId))!;
     const [set] = detail.sets;
     assert.equal(set.cost.amount, "5.00");
     assert.equal(set.cost.estimatedCount, 1);

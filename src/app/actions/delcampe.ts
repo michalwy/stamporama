@@ -208,12 +208,13 @@ export async function rematchDelcampeOfferCategoryAction(
  *  preparing something wrong again. The register is shared with Allegro (#609), so both are the same
  *  two calls; they are exposed per tab because a panel should not have to know that. */
 export async function updateDelcampeCategoryLessonAction(
+  collectionId: string,
   lessonId: string,
   category: { categoryId: string; categoryName?: string | null; categoryPath?: string | null }
 ): Promise<DelcampeActionState> {
   const session = await getSession();
   try {
-    await updatePlatformCategoryLesson(session.user.id, lessonId, category);
+    await updatePlatformCategoryLesson(session.user.id, collectionId, lessonId, category);
     return { status: "success" };
   } catch (err) {
     return failure(err, "That learned category could not be changed.");
@@ -222,11 +223,12 @@ export async function updateDelcampeCategoryLessonAction(
 
 /** Forget one association. Rows already uploaded keep the category they went out with. */
 export async function deleteDelcampeCategoryLessonAction(
+  collectionId: string,
   lessonId: string
 ): Promise<DelcampeActionState> {
   const session = await getSession();
   try {
-    await deletePlatformCategoryLesson(session.user.id, lessonId);
+    await deletePlatformCategoryLesson(session.user.id, collectionId, lessonId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "That learned category could not be deleted.");

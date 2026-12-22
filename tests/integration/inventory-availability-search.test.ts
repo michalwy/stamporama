@@ -135,10 +135,10 @@ describe("inventory availability + location-ref search", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, allegro, [bidHeld]);
-    await setOfferState(userId, allegro, "ready");
-    await setOfferState(userId, allegro, "active"); // only a live offer can take a bid
-    await setOfferInActiveBidding(userId, allegro, true);
+    await addOfferSet(userId, collectionId, allegro, [bidHeld]);
+    await setOfferState(userId, collectionId, allegro, "ready");
+    await setOfferState(userId, collectionId, allegro, "active"); // only a live offer can take a bid
+    await setOfferInActiveBidding(userId, collectionId, allegro, true);
 
     const delcampe = await createOffer(userId, collectionId, {
       platformId: delcampeId,
@@ -147,8 +147,8 @@ describe("inventory availability + location-ref search", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, delcampe, [bidHeld]);
-    await setOfferState(userId, delcampe, "withdrawn"); // pulled after the bid landed elsewhere
+    await addOfferSet(userId, collectionId, delcampe, [bidHeld]);
+    await setOfferState(userId, collectionId, delcampe, "withdrawn"); // pulled after the bid landed elsewhere
   });
 
   after(async () => {
@@ -187,9 +187,9 @@ describe("inventory availability + location-ref search", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, other, [plain]);
-    await setOfferState(userId, other, "ready");
-    await setOfferState(userId, other, "active");
+    await addOfferSet(userId, collectionId, other, [plain]);
+    await setOfferState(userId, collectionId, other, "ready");
+    await setOfferState(userId, collectionId, other, "active");
 
     const { items } = await listItemsPaginated(userId, collectionId, {
       notOfferedPlatformId: delcampeId,

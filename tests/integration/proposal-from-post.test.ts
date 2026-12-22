@@ -105,7 +105,7 @@ describe("a Facebook post made into a proposal (#2602)", () => {
     const item = await createItem(userId, collectionId, { stampId, conditionId, forSale: true });
     const offerId = await createOffer(userId, collectionId, input(), { seedItemIds: [item.id] });
     await prisma.offer.update({ where: { id: offerId }, data: { price: "3.00" } });
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 
@@ -325,7 +325,7 @@ describe("a Facebook post made into a proposal (#2602)", () => {
         [3, 3],
       ]
     );
-    await reorderLotGroup(userId, { kind: "proposal", id: proposalId }, [lots[2]!, lots[1]!, added]);
+    await reorderLotGroup(userId, collectionId, { kind: "proposal", id: proposalId }, [lots[2]!, lots[1]!, added]);
     assert.deepEqual(
       (await rows([lots[2]!, lots[1]!, added])).map((r) => [r.facebookLotNo, r.proposalLotNo]),
       [

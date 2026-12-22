@@ -83,8 +83,8 @@ describe("recording a listing's URL (#412)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [itemId]);
-    await setOfferState(userId, offerId, "ready");
+    await addOfferSet(userId, collectionId, offerId, [itemId]);
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 
@@ -107,7 +107,7 @@ describe("recording a listing's URL (#412)", () => {
     assert.equal(row.colnectSaleId, url.slice(url.lastIndexOf("/") + 1));
     // …and the offer's own screen reads the stored id, which is what Close via Assistant names the
     // listing by (#729).
-    assert.equal((await getOfferDetail(userId, offerId))?.colnectSaleId, row.colnectSaleId);
+    assert.equal((await getOfferDetail(userId, collectionId, offerId))?.colnectSaleId, row.colnectSaleId);
   });
 
   it("is a no-op the second time — the two deliverers must not collide", async () => {
@@ -125,7 +125,7 @@ describe("recording a listing's URL (#412)", () => {
 
   it("fills a blank URL on an offer that is already active", async () => {
     const offerId = await readyOffer();
-    await setOfferState(userId, offerId, "active"); // activated by hand, no URL to hand over yet
+    await setOfferState(userId, collectionId, offerId, "active"); // activated by hand, no URL to hand over yet
     assert.equal((await offerRow(offerId)).url, null);
 
     const url = saleUrl();
@@ -138,7 +138,7 @@ describe("recording a listing's URL (#412)", () => {
 
   it("refuses an offer no marketplace submission may take live", async () => {
     const offerId = await readyOffer();
-    await setOfferState(userId, offerId, "preparing");
+    await setOfferState(userId, collectionId, offerId, "preparing");
     await assert.rejects(
       () => recordOfferListed(userId, collectionId, offerId, saleUrl()),
       (e: unknown) =>

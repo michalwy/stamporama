@@ -123,7 +123,7 @@ describe("closed-offer photo cleanup (#512)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -157,21 +157,21 @@ describe("closed-offer photo cleanup (#512)", () => {
       update: [],
       remove: [],
     });
-    setId = await addOfferSet(userId, offerId, [itemId]);
+    setId = await addOfferSet(userId, collectionId, offerId, [itemId]);
 
     // An image of the collector's own, uploaded to the offer: its original is a source, not output.
     const own = await stageUpload(userId, collectionId, {
       bytes: await scan(200),
       mime: "image/png",
     });
-    const attachment = await attachOfferUpload(userId, offerId, own.id, "Envelope");
+    const attachment = await attachOfferUpload(userId, collectionId, offerId, own.id, "Envelope");
     assert.ok(attachment.photoId, "an uploaded attachment owns its original");
     uploadedPhotoId = attachment.photoId;
 
     // Render the plan: one collage of the single copy, plus the attachment.
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
   });
 
   after(async () => {
@@ -192,7 +192,7 @@ describe("closed-offer photo cleanup (#512)", () => {
   });
 
   it("stamps `closedAt` when the listing is withdrawn", async () => {
-    await setOfferState(userId, offerId, "withdrawn");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     const offer = await prisma.offer.findUniqueOrThrow({
       where: { id: offerId },
       select: { state: true, closedAt: true },
@@ -258,7 +258,7 @@ describe("closed-offer photo cleanup (#512)", () => {
   });
 
   it("says the images were cleaned up rather than never made", async () => {
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "purged");
     assert.equal(state.images.length, 0);
     assert.equal(state.outOfDate, false, "there is nothing stored left to be stale");
@@ -272,24 +272,24 @@ describe("closed-offer photo cleanup (#512)", () => {
   });
 
   it("regenerates on demand after a purge — a closed listing is not frozen out of its own images", async () => {
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready");
     assert.equal(state.images.length, 2);
   });
 
   it("skips an offer with a run in flight — those rows are the worker's", async () => {
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
     const freed = await purgeClosedOfferPhotos(new Date(Date.now() + 30 * DAY_MS), { offerId });
     assert.deepEqual(freed, { offers: 0, photos: 0, bytes: 0 });
     assert.equal(await prisma.photo.count({ where: { offerId, kind: "generated" } }), 2);
 
     // Drain the queue again so the offer is left in a settled state.
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
   });
 
   it("stamps `closedAt` on a sale and clears it when the sale is deleted", async () => {
@@ -309,7 +309,7 @@ describe("closed-offer photo cleanup (#512)", () => {
       conditionId,
       forSale: true,
     });
-    const soldSetId = await addOfferSet(userId, soldOfferId, [item.id]);
+    const soldSetId = await addOfferSet(userId, collectionId, soldOfferId, [item.id]);
     await prisma.offer.update({ where: { id: soldOfferId }, data: { state: "active" } });
 
     const saleId = await createSale(userId, collectionId, {
@@ -363,7 +363,7 @@ describe("closed-offer photo cleanup (#512)", () => {
         update: [],
         remove: [],
       });
-      return { itemId: item.id, setId: await addOfferSet(userId, target, [item.id]) };
+      return { itemId: item.id, setId: await addOfferSet(userId, collectionId, target, [item.id]) };
     }
 
     async function newSale(): Promise<string> {
@@ -400,7 +400,7 @@ describe("closed-offer photo cleanup (#512)", () => {
         currency: "EUR",
         listingDate: null,
       });
-      await updateOfferPhotoConfig(userId, soldOfferId, {
+      await updateOfferPhotoConfig(userId, collectionId, soldOfferId, {
         photoSides: "front",
         preferSingles: false,
         photoLabelLeftTemplate: null,
@@ -418,9 +418,9 @@ describe("closed-offer photo cleanup (#512)", () => {
       // Two sets sold to two buyers: the offer is done only when both parcels have arrived.
       const first = await copyOnOffer(soldOfferId, 11);
       const second = await copyOnOffer(soldOfferId, 12);
-      await enqueueOfferPhotoGeneration(userId, soldOfferId);
-      assert.equal(await claimNextOfferPhotoGeneration({ offerId: soldOfferId }), soldOfferId);
-      await runOfferPhotoGeneration(soldOfferId);
+      await enqueueOfferPhotoGeneration(userId, collectionId, soldOfferId);
+      assert.equal((await claimNextOfferPhotoGeneration({ offerId: soldOfferId }))?.offerId, soldOfferId);
+      await runOfferPhotoGeneration(collectionId, soldOfferId);
       assert.ok((await generatedCount()) > 0, "the offer holds generated images");
 
       await prisma.offer.update({ where: { id: soldOfferId }, data: { state: "active" } });
@@ -487,11 +487,11 @@ describe("closed-offer photo cleanup (#512)", () => {
       await deleteSale(userId, firstSaleId);
       await deleteSale(userId, secondSaleId);
       const run = await claimNextOfferPhotoGeneration({ offerId: soldOfferId });
-      if (run) await runOfferPhotoGeneration(soldOfferId);
+      if (run) await runOfferPhotoGeneration(collectionId, soldOfferId);
       else {
-        await enqueueOfferPhotoGeneration(userId, soldOfferId);
-        assert.equal(await claimNextOfferPhotoGeneration({ offerId: soldOfferId }), soldOfferId);
-        await runOfferPhotoGeneration(soldOfferId);
+        await enqueueOfferPhotoGeneration(userId, collectionId, soldOfferId);
+        assert.equal((await claimNextOfferPhotoGeneration({ offerId: soldOfferId }))?.offerId, soldOfferId);
+        await runOfferPhotoGeneration(collectionId, soldOfferId);
       }
       assert.ok((await generatedCount()) > 0);
       await prisma.offer.update({ where: { id: soldOfferId }, data: { state: "sold", closedAt: new Date() } });

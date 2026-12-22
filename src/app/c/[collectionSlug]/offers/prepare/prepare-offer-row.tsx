@@ -144,7 +144,7 @@ export const PrepareOfferRow = forwardRef<
     setTitleError(null);
     startTitle(async () => {
       const { regenerateOfferTextAction } = await import("@/app/actions/offers");
-      const result = await regenerateOfferTextAction(offer.id, "name");
+      const result = await regenerateOfferTextAction(collectionId, offer.id, "name");
       if (result.status === "error") setTitleError(result.message);
       onChanged();
     });
@@ -265,7 +265,7 @@ export const PrepareOfferRow = forwardRef<
               >
                 {formatEntityNo(offer.offerNo)}
               </RowTitleLink>
-              <PrepareTitleField offer={offer} onChanged={onChanged} />
+              <PrepareTitleField collectionId={collectionId} offer={offer} onChanged={onChanged} />
             </div>
             {titleError && <span style={{ fontSize: "0.75rem", color: "var(--color-error)" }}>{titleError}</span>}
             {/* The names the title prints in the default language, each translatable from here
@@ -334,6 +334,7 @@ export const PrepareOfferRow = forwardRef<
 
           <PreparePriceField
             ref={ref}
+            collectionId={collectionId}
             offer={offer}
             onStep={onStep}
             onSaved={onSaved}

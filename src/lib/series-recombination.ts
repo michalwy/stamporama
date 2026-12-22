@@ -1,6 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildItemFilterWhere, type ItemListFiltersPaginated } from "./holdings/copy-list";
 import { listableOnPlatformFilters, loadPoolChecklists } from "./lot-builder";
 import { loadVariantChains } from "./checklist-variant-rollup";
@@ -75,7 +75,7 @@ import {
 // screen lists from: the commit re-reads them rather than trusting what the screen showed (#717).
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -221,7 +221,7 @@ async function readRecombinationPool(
   opts: { stopWithoutSingles: boolean }
 ): Promise<RecombinationPool> {
   await assertCollectionOwner(ownerId, collectionId);
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { name: true },
   });
@@ -231,8 +231,8 @@ async function readRecombinationPool(
     buildItemFilterWhere(collectionId, {
       ...listableOnPlatformFilters(platformId),
       ...criteriaFilters(criteria),
-    }).then((where) => prisma.item.findMany({ where, select: POOL_COPY_SELECT })),
-    prisma.offerSet.findMany({
+    }).then((where) => collectionDb(collectionId).item.findMany({ where, select: POOL_COPY_SELECT })),
+    collectionDb(collectionId).offerSet.findMany({
       where: {
         offer: { collectionId, platformId, state: { in: [...RECOMBINABLE_OFFER_STATES] } },
       },
@@ -272,7 +272,7 @@ async function readRecombinationPool(
   const singleRows =
     singleIds.length === 0
       ? []
-      : await prisma.item.findMany({
+      : await collectionDb(collectionId).item.findMany({
           where: {
             AND: [
               await buildItemFilterWhere(collectionId, {
@@ -427,7 +427,7 @@ export async function composeSeriesOffer(
     input.criteria ?? DEFAULT_SERIES_CRITERIA,
     { stopWithoutSingles: false }
   );
-  const checklist = await prisma.checklist.findFirst({
+  const checklist = await collectionDb(collectionId).checklist.findFirst({
     where: { id: input.checklistId, collectionId },
     select: { stamps: { where: COUNTING_CHECKLIST_MEMBER, select: { stampId: true }, orderBy: { sortOrder: "asc" } } },
   });
@@ -507,13 +507,13 @@ export async function composeSeriesOffer(
 
     if (withdrawnIds.length > 0) {
       const withdrawn = await tx.offer.updateMany({
-        where: { id: { in: withdrawnIds }, sets: { none: {} } },
+        where: { id: { in: withdrawnIds }, collectionId, sets: { none: {} } },
         // `closedAt` (#512) is stamped with the state, as on a withdrawal by hand.
         data: { state: "withdrawn", stateChangedAt: new Date(), closedAt: new Date() },
       });
       if (withdrawn.count !== withdrawnIds.length) throw changedSince();
     }
-    await markListingContentChanged(keptIds, tx);
+    await markListingContentChanged(collectionId, keptIds, tx);
   };
 
   let offerId: string;
@@ -568,11 +568,11 @@ export async function composeSeriesOffer(
   // The offers not withdrawn list fewer sets now — an emptied live one none; texts still following a
   // template say so, exactly as after a set is removed by hand. A withdrawn offer's texts are a record
   // and stay. A target that also lost a single was synced with the set it received.
-  for (const id of keptIds) if (id !== target?.offerId) await syncGeneratedTexts(ownerId, id);
+  for (const id of keptIds) if (id !== target?.offerId) await syncGeneratedTexts(ownerId, collectionId, id);
 
   const offerNo =
     target?.offerNo ??
-    (await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { offerNo: true } })).offerNo;
+    (await collectionDb(collectionId).offer.findUniqueOrThrow({ where: { id: offerId, collectionId }, select: { offerNo: true } })).offerNo;
 
   return {
     offerId,
@@ -591,7 +591,7 @@ async function readTargetOffers(
   offerIds: readonly string[]
 ): Promise<Map<string, ComposeTargetOffer>> {
   if (offerIds.length === 0) return new Map();
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId, state: { in: [...RECOMBINABLE_OFFER_STATES] } },
     select: { id: true, offerNo: true, state: true, inActiveBidding: true, _count: { select: { sets: true } } },
   });
@@ -619,7 +619,7 @@ async function readComposeTargets(collectionId: string, platformId: string, item
 }
 
 async function targetChanged(collectionId: string, offerId: string): Promise<OfferActionBlockedError> {
-  const offer = await prisma.offer.findFirst({ where: { id: offerId, collectionId }, select: { offerNo: true } });
+  const offer = await collectionDb(collectionId).offer.findFirst({ where: { id: offerId, collectionId }, select: { offerNo: true } });
   const ref = offer ? `Offer ${formatEntityNo(offer.offerNo)}` : "An offer";
   return new OfferActionBlockedError(
     "not-eligible",
@@ -630,7 +630,7 @@ async function targetChanged(collectionId: string, offerId: string): Promise<Off
 /** A refusal in the collector's words: the copy by its number, the slot by its stamp. */
 async function describeRefusal(collectionId: string, refusal: CompositionRefusal): Promise<string> {
   const [stamp, labeller] = await Promise.all([
-    prisma.stamp.findFirst({
+    collectionDb(collectionId).stamp.findFirst({
       where: { id: refusal.stampId, collectionId },
       select: STAMP_LABEL_SELECT.stamp.select,
     }),
@@ -643,7 +643,7 @@ async function describeRefusal(collectionId: string, refusal: CompositionRefusal
     case "not-a-slot":
       return `${slot} is not part of this series.`;
     case "stale": {
-      const item = await prisma.item.findFirst({
+      const item = await collectionDb(collectionId).item.findFirst({
         where: { id: refusal.itemId, collectionId },
         select: { itemNo: true },
       });
@@ -682,9 +682,9 @@ async function nameSeries(
 
   const dictionarySelect = { id: true, name: true, sortOrder: true } as const;
   const [conditions, certificates, formats] = await Promise.all([
-    prisma.stampCondition.findMany({ where: { id: { in: [...conditionIds] }, collectionId }, select: dictionarySelect }),
-    prisma.certificateStatus.findMany({ where: { id: { in: [...certificateIds] }, collectionId }, select: dictionarySelect }),
-    prisma.stampFormat.findMany({ where: { id: { in: [...formatIds] }, collectionId }, select: dictionarySelect }),
+    collectionDb(collectionId).stampCondition.findMany({ where: { id: { in: [...conditionIds] }, collectionId }, select: dictionarySelect }),
+    collectionDb(collectionId).certificateStatus.findMany({ where: { id: { in: [...certificateIds] }, collectionId }, select: dictionarySelect }),
+    collectionDb(collectionId).stampFormat.findMany({ where: { id: { in: [...formatIds] }, collectionId }, select: dictionarySelect }),
   ]);
   const conditionById = new Map(conditions.map((row) => [row.id, row]));
   const certificateById = new Map(certificates.map((row) => [row.id, row]));
@@ -730,7 +730,7 @@ async function nameSeries(
   for (const offerId of targetOffers.keys()) offerIds.add(offerId);
 
   const [checklists, stamps, items, offers, commitments, labeller] = await Promise.all([
-    prisma.checklist.findMany({
+    collectionDb(collectionId).checklist.findMany({
       where: { id: { in: found.map((series) => series.checklistId) }, collectionId },
       select: {
         id: true,
@@ -739,11 +739,11 @@ async function nameSeries(
         issue: { select: { id: true, name: true, year: true, primaryCatalogSortKey: true } },
       },
     }),
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: [...stampIds] }, collectionId },
       select: { id: true, ...STAMP_LABEL_SELECT.stamp.select },
     }),
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: { id: { in: [...itemIds] }, collectionId },
       select: {
         id: true,
@@ -752,7 +752,7 @@ async function nameSeries(
         photos: { select: { id: true, role: true, title: true, sortOrder: true } },
       },
     }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { id: { in: [...offerIds] }, collectionId },
       select: {
         id: true,

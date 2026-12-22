@@ -234,7 +234,7 @@ export function ProposalPanel({
     setError(undefined);
     startTransition(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(lot.offerId, "preparing");
+      const result = await setOfferStateAction(collectionId, lot.offerId, "preparing");
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -478,6 +478,7 @@ export function ProposalPanel({
                       lotNo={tools.lotNoAt(toolLot, index)}
                       drag={tools.drag}
                       index={index}
+                      collectionId={collectionId}
                       collectionSlug={collectionSlug}
                       lot={lot}
                       photos={

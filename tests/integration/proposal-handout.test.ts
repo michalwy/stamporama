@@ -167,27 +167,27 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     assert.deepEqual([none.text, none.unknownPlaceholders, none.language], [null, [], "pl"]);
 
     const direct = await prisma.platform.findUniqueOrThrow({ where: { id: directId } });
-    await updatePlatform(userId, directId, {
+    await updatePlatform(userId, collectionId, directId, {
       name: direct.name,
       platformCurrency: "PLN",
       proposalMessageTemplates: { pl: "  Hi {buyer}\n{lots}\nTotal {total} {oops}  " },
     });
-    await setOfferState(userId, offerIds[1], "withdrawn");
+    await setOfferState(userId, collectionId, offerIds[1], "withdrawn");
     const message = await readProposalMessage(userId, proposalId);
     assert.equal(message.text, "Hi Jan Kowalski\n1. Austria — 25 zł\n3. Untitled\nTotal 25 zł {oops}");
     assert.deepEqual(message.unknownPlaceholders, ["{oops}"]);
     await assert.rejects(readProposalMessage(otherUserId, proposalId), /not found/);
 
     // Saving the form without the field leaves the templates as they are.
-    await updatePlatform(userId, directId, { name: direct.name, platformCurrency: "PLN" });
+    await updatePlatform(userId, collectionId, directId, { name: direct.name, platformCurrency: "PLN" });
     assert.equal(await prisma.platformProposalMessage.count({ where: { platformId: directId } }), 1);
-    await updatePlatform(userId, directId, { name: direct.name, platformCurrency: "PLN", proposalMessageTemplates: { pl: "" } });
+    await updatePlatform(userId, collectionId, directId, { name: direct.name, platformCurrency: "PLN", proposalMessageTemplates: { pl: "" } });
     assert.equal(await prisma.platformProposalMessage.count({ where: { platformId: directId } }), 0);
   });
 
   it("keeps the template on Direct alone", async () => {
     const other = await prisma.platform.create({ data: { collectionId, name: `Other ${ts}`, platformCurrency: "PLN" } });
-    await updatePlatform(userId, other.id, { name: other.name, platformCurrency: "PLN", proposalMessageTemplates: { pl: "{lots}" } });
+    await updatePlatform(userId, collectionId, other.id, { name: other.name, platformCurrency: "PLN", proposalMessageTemplates: { pl: "{lots}" } });
     assert.equal(await prisma.platformProposalMessage.count({ where: { platformId: other.id } }), 0);
   });
 
@@ -208,7 +208,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     const { proposalId, proposalNo, offerIds } = await proposalWith(["Austria", "25.00"], ["Gone", "9.00"], ["Free"]);
     const photo = await generated(offerIds[0]);
     await generated(offerIds[1]);
-    await setOfferState(userId, offerIds[1], "withdrawn");
+    await setOfferState(userId, collectionId, offerIds[1], "withdrawn");
 
     const document = (await readProposalDocument(userId, proposalId, collectionId))!;
     assert.equal(document.proposalNo, proposalNo);
@@ -304,7 +304,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
         data: { itemId, role: "front", storageKey: `proposal-handout-${Math.random()}.jpg`, mime: "image/jpeg", width: 10, height: 10, sizeBytes: 100 },
       })
     ).id;
-    await setOfferState(userId, offerIds[1], "withdrawn");
+    await setOfferState(userId, collectionId, offerIds[1], "withdrawn");
 
     assert.equal(await canServeProposalSharePhoto(access, lotImage), true);
     assert.equal(await canServeProposalSharePhoto(access, withdrawnImage), false);
@@ -322,7 +322,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     await prisma.stampConditionTranslation.create({ data: { stampConditionId: conditionId, language: "de", name: "Gestempelt" } });
     const hans = (await prisma.contact.create({ data: { collectionId, name: "Hans Müller", buyer: true, language: "de" } })).id;
     const direct = await prisma.platform.findUniqueOrThrow({ where: { id: directId } });
-    await updatePlatform(userId, directId, {
+    await updatePlatform(userId, collectionId, directId, {
       name: direct.name,
       platformCurrency: "PLN",
       titleTemplate: "{condition}",
@@ -348,7 +348,7 @@ describe("what a proposal's buyer is sent (#2288)", () => {
     assert.equal(german.text, null);
     assert.deepEqual(german.languages, ["pl", "de"]);
 
-    await updatePlatform(userId, directId, {
+    await updatePlatform(userId, collectionId, directId, {
       name: direct.name,
       platformCurrency: "PLN",
       titleTemplate: "{condition}",

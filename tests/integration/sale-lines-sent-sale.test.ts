@@ -69,10 +69,10 @@ describe("adding sold sets to a sent sale (#1950)", () => {
     for (let i = 0; i < 3; i++) {
       const item = await createItem(userId, collectionId, { stampId: stamp.id, conditionId: condition.id, forSale: true });
       itemIds.push(item.id);
-      setIds.push(await addOfferSet(userId, offerId, [item.id]));
+      setIds.push(await addOfferSet(userId, collectionId, offerId, [item.id]));
     }
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
   });
 
   after(async () => {

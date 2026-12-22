@@ -377,7 +377,7 @@ describe("find_missing_translations and set_translations (#1452)", () => {
         kept: [],
       });
 
-      const preview = await previewOfferTitle(userId, offerId, [copyId]);
+      const preview = await previewOfferTitle(userId, collectionId, offerId, [copyId]);
       assert.equal(preview?.segments.map((s) => s.text).join(""), "Merkur Verfassung **");
       assert.equal(preview?.gaps.length, 0);
 

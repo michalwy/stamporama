@@ -73,7 +73,7 @@ import { EVENT_POLL_INTERVAL_MS, SYNC_INTERVAL_MS } from "@/lib/allegro-sync-rul
 import { valueSnapshotSweep } from "@/lib/value-snapshot-sweep";
 import { auctionReminderSweep } from "@/lib/auction-reminder-sweep";
 import { freezeUnfrozenFacebookPosts } from "@/lib/facebook-auctions";
-import { syncFollowingPostTitles } from "@/lib/offers/one-lot-post";
+import { syncEveryFollowingPostTitle } from "@/lib/offers/one-lot-post";
 import { convertRecordedPieceValues } from "@/lib/piece-value-conversion";
 import { backfillScanHashes } from "@/lib/scan-hash-backfill";
 
@@ -118,7 +118,7 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
     failure: "titling posts of one offer failed",
     wait: true,
     async run() {
-      const titled = await syncFollowingPostTitles();
+      const titled = await syncEveryFollowingPostTitle();
       if (titled > 0) console.log(`[facebook] brought ${titled} post(s) of one offer in step with the offer's title`);
     },
   }),

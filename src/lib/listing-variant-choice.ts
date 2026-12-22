@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
 import { valuateItemRows } from "./item-valuation";
 import { makeOfferLabeller, STAMP_LABEL_SELECT, type OfferLabeller } from "./offer-labels";
@@ -84,19 +84,18 @@ export interface ListedVariantChoice {
  *  is resolved at come off that copy, exactly as the card's own row reports the first copy's answer. */
 async function readSubject(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   stampId: string,
   conditionId: string
 ): Promise<{
-  collectionId: string;
   itemId: string;
   certificateStatusId: string | null;
   formatId: string | null;
 }> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
-      collectionId: true,
       collection: { select: { ownerId: true } },
       sets: {
         select: {
@@ -123,7 +122,6 @@ async function readSubject(
     throw new Error("This offer holds no copy of that stamp in that condition.");
   }
   return {
-    collectionId: offer.collectionId,
     itemId: copy.itemId,
     certificateStatusId: copy.item.certificateStatusId,
     formatId: copy.item.formatId,
@@ -135,7 +133,7 @@ async function readSubject(
  *  nothing to choose between. */
 async function readTree(collectionId: string, stampId: string) {
   const [umbrella, labeller] = await Promise.all([
-    prisma.stamp.findFirst({
+    collectionDb(collectionId).stamp.findFirst({
       where: { id: stampId, collectionId },
       select: {
         id: true,
@@ -157,7 +155,7 @@ async function readTree(collectionId: string, stampId: string) {
   const descendants =
     descendantIds.length === 0
       ? []
-      : await prisma.stamp.findMany({
+      : await collectionDb(collectionId).stamp.findMany({
           where: { id: { in: descendantIds }, collectionId },
           select: {
             id: true,
@@ -242,19 +240,19 @@ async function automaticFor(
  */
 export async function getOfferListedVariantChoice(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   stampId: string,
   conditionId: string
 ): Promise<ListedVariantChoice> {
-  const subject = await readSubject(ownerId, offerId, stampId, conditionId);
-  const { collectionId } = subject;
+  const subject = await readSubject(ownerId, collectionId, offerId, stampId, conditionId);
   const [{ umbrella, ordered, labeller }, condition, chosen] = await Promise.all([
     readTree(collectionId, stampId),
-    prisma.stampCondition.findFirst({
+    collectionDb(collectionId).stampCondition.findFirst({
       where: { id: conditionId, collectionId },
       select: { name: true },
     }),
-    prisma.offerListedVariant.findUnique({
+    collectionDb(collectionId).offerListedVariant.findUnique({
       where: { offerId_stampId_conditionId: { offerId, stampId, conditionId } },
       select: { variantStampId: true },
     }),
@@ -332,29 +330,30 @@ export async function getOfferListedVariantChoice(
  */
 export async function setOfferListedVariant(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   stampId: string,
   conditionId: string,
   variantStampId: string | null
 ): Promise<void> {
-  const { collectionId } = await readSubject(ownerId, offerId, stampId, conditionId);
+  await readSubject(ownerId, collectionId, offerId, stampId, conditionId);
 
   if (variantStampId === null) {
-    await prisma.offerListedVariant.deleteMany({ where: { offerId, stampId, conditionId } });
+    await collectionDb(collectionId).offerListedVariant.deleteMany({ where: { offerId, stampId, conditionId } });
   } else {
     const descendants = (await buildDescendantMap(collectionId, new Set([stampId]))).get(stampId);
     if (!descendants?.has(variantStampId)) {
       throw new Error("That stamp is not a variant of the one being listed.");
     }
-    await prisma.offerListedVariant.upsert({
+    await collectionDb(collectionId).offerListedVariant.upsert({
       where: { offerId_stampId_conditionId: { offerId, stampId, conditionId } },
       create: { offerId, stampId, conditionId, variantStampId },
       update: { variantStampId },
     });
   }
 
-  const platform = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const platform = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       platform: {
         select: { descriptionTemplate: true, privateNoteTemplate: true },
@@ -365,7 +364,7 @@ export async function setOfferListedVariant(
     platform?.platform.descriptionTemplate,
     platform?.platform.privateNoteTemplate,
   ].some((t) => templateUsesListedAs(t ?? null));
-  if (names) await syncGeneratedTexts(ownerId, offerId);
+  if (names) await syncGeneratedTexts(ownerId, collectionId, offerId);
 }
 
 /** The key one choice is stored under, re-exported so a caller holding a card row does not have to

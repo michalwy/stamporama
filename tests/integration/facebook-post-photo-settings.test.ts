@@ -85,7 +85,7 @@ describe("a Facebook post's photo settings for every lot (#2032)", () => {
       { seedItemIds: [item.id] }
     );
     await prisma.offer.update({ where: { id: offerId }, data: { photoSides: sides, photoLabelLeftTemplate: label } });
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 

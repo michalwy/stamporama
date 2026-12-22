@@ -103,7 +103,7 @@ export function PlatformsPanel({
               context={current ? usage(current) : undefined}
               isNew={!current}
               onSave={(fd) =>
-                current ? updatePlatformAction(current.id, fd) : createPlatformAction(collectionId, fd)
+                current ? updatePlatformAction(collectionId, current.id, fd) : createPlatformAction(collectionId, fd)
               }
               onSaved={() => {
                 if (!current) sel.expectCreated();
@@ -120,7 +120,7 @@ export function PlatformsPanel({
                           This cannot be undone.
                         </>
                       ),
-                      run: () => deletePlatformAction(current.id),
+                      run: () => deletePlatformAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

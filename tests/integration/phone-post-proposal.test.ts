@@ -102,7 +102,7 @@ describe("making a proposal of a post from the phone (#2632)", () => {
       const item = await createItem(userId, collectionId, { stampId, conditionId, forSale: true });
       const offerId = await createOffer(userId, collectionId, input(), { seedItemIds: [item.id] });
       await prisma.offer.update({ where: { id: offerId }, data: { price: "3.00" } });
-      await setOfferState(userId, offerId, "ready");
+      await setOfferState(userId, collectionId, offerId, "ready");
       lots.push(offerId);
     }
     const { postId, postNo } = await createFacebookPost(userId, collectionId, lots, "Test post");

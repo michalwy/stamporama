@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { isTerminalState, requiresPrice, hasPrice, isAuctionListing } from "../offer-rules";
 import { sentProposalLotRefusal } from "../proposal-rules";
 import { headerChangeIsDrift, isListedState } from "../offer-listing-drift";
@@ -33,9 +33,12 @@ import { placeInOneLotFacebookPost, syncFollowingPostTitles } from "./one-lot-po
  * it is in no proposal, or in one that is not sent. A sent proposal stays as the buyer saw it, and the
  * offer's own screen is the other way its lots could change.
  */
-async function sentProposalLot(offerId: string): Promise<{ refusal: string; startingPrice: string | null } | null> {
-  const row = await prisma.offer.findUnique({
-    where: { id: offerId },
+async function sentProposalLot(
+  collectionId: string,
+  offerId: string
+): Promise<{ refusal: string; startingPrice: string | null } | null> {
+  const row = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       offerNo: true,
       proposalLotNo: true,
@@ -52,14 +55,15 @@ async function sentProposalLot(offerId: string): Promise<{ refusal: string; star
 
 export async function updateOffer(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   input: OfferInput
 ): Promise<void> {
-  const ref = await assertOfferOwner(ownerId, offerId);
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
   if (isTerminalState(ref.state)) {
     throw new OfferActionBlockedError("terminal", `A ${ref.state} offer is read-only and cannot be edited.`);
   }
-  const platform = await assertPlatform(ref.collectionId, input.platformId);
+  const platform = await assertPlatform(collectionId, input.platformId);
   // The Facebook half (#1544): the group stays editable — an archived one may be kept, not chosen —
   // and none of its defaults are read again. A lot of a multi-lot post shares its post's group, so
   // it moves to another only by leaving the post first; a post of one not yet up moves with its
@@ -67,20 +71,20 @@ export async function updateOffer(
   const posts = await groupPosts();
   const facebook = facebookOrRefuse(
     await posts.resolveOffer(
-      ref.collectionId,
+      collectionId,
       { id: input.platformId, platformModule: platform.platformModule },
       input,
       { create: false, currentGroupId: ref.facebookGroupId }
     )
   );
-  const current = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const current = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { facebookPostId: true, facebookLotNo: true },
   });
   const postId = current?.facebookPostId ?? null;
   const regrouped = !!postId && !!facebook.facebookGroupId && facebook.facebookGroupId !== ref.facebookGroupId;
   if (regrouped) {
-    const lots = await prisma.offer.findMany({ where: { facebookPostId: postId }, select: { state: true } });
+    const lots = await collectionDb(collectionId).offer.findMany({ where: { facebookPostId: postId }, select: { state: true } });
     if (lots.length > 1) {
       throw new OfferActionBlockedError(
         "facebook-group",
@@ -119,7 +123,7 @@ export async function updateOffer(
     throw new OfferActionBlockedError("unpriced", `A ${ref.state} offer must keep an ${missing}.`);
   }
   // A lot of a sent proposal keeps what the buyer was sent (#2307): the rest of the form still saves.
-  const sentLot = await sentProposalLot(offerId);
+  const sentLot = await sentProposalLot(collectionId, offerId);
   if (
     sentLot &&
     (input.platformId !== ref.platformId ||
@@ -139,8 +143,8 @@ export async function updateOffer(
   // change to the record of where it is, not to what it says.
   const listedBefore = isListedState(ref.state);
   // Read in every state since #3046: whether the stated figure moved also dates the price.
-  const before = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const before = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { startingPrice: true },
   });
   // The figure the listing states moved (#3046) — the price of a quick buy, the starting price of an
@@ -150,18 +154,18 @@ export async function updateOffer(
   const statedAfter = isAuctionListing(pricing.listingType) ? pricing.startingPrice : pricing.price;
   const statedPriceChanged = amountOrNull(statedBefore) !== amountOrNull(statedAfter);
   // The listing's own id follows its address (#696), exactly as it does on the in-place edit.
-  const colnectSaleId = await resolveColnectSaleId(ref.collectionId, offerId, input.url);
+  const colnectSaleId = await resolveColnectSaleId(collectionId, offerId, input.url);
   const endsAt = isAuctionListing(pricing.listingType) ? (input.endsAt ?? null) : null;
   // An offer's own post template (#1780) was written for the type it had — its placeholders are that
   // type's — so a change of type, or a move off Facebook, drops it and the post follows the group's
   // template again. The form warns before saving; nothing is translated between the two types.
   const dropsOwnTemplate = !facebook.facebookGroupId || pricing.listingType !== ref.listingType;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     // Moved off Facebook: a lot leaves its post, which renumbers or goes (ADR-0061 §2) — a post of
     // one goes with it (#2116).
     if (postId && !facebook.facebookGroupId) await posts.detachLot(tx, offerId);
     // A post of one not yet up follows its offer into another group (#2116).
-    if (regrouped) await tx.facebookPost.update({ where: { id: postId }, data: { groupId: facebook.facebookGroupId! } });
+    if (regrouped) await tx.facebookPost.update({ where: { id: postId, collectionId }, data: { groupId: facebook.facebookGroupId! } });
     // The lots of one post close together (ADR-0061 §2), so a closing time written on one is the
     // post's — written to every auction among its lots, which is where everything reading an
     // auction's end looks. A quick buy closes at no time, so it neither writes one nor takes one.
@@ -172,7 +176,7 @@ export async function updateOffer(
       });
     }
     await tx.offer.update({
-    where: { id: offerId },
+    where: { id: offerId, collectionId },
     data: {
       platformId: input.platformId,
       url: input.url,
@@ -202,11 +206,11 @@ export async function updateOffer(
   // Off Facebook, it is no lot any more: its captioned photo goes, and so does the last lot's of a post
   // it left with one (#1861).
   if (postId && !facebook.facebookGroupId) {
-    await posts.pruneLotPhotos(ref.collectionId);
+    await posts.pruneLotPhotos(collectionId);
     await posts.syncLotPhotos(postId);
   }
   // Moved onto Facebook, it is a Facebook offer, so it is in a post (#2116) — one of its own.
-  if (!postId && facebook.facebookGroupId) await placeInOneLotFacebookPost(offerId);
+  if (!postId && facebook.facebookGroupId) await placeInOneLotFacebookPost(collectionId, offerId);
 
   // The header form writes no texts, so the only question is the price — and on an auction, only the
   // *starting* one (#542): the current figure is where the bidding stands, and noting a bid is not a
@@ -223,7 +227,7 @@ export async function updateOffer(
       textChanged: false,
     })
   ) {
-    await markListingContentChanged(offerId);
+    await markListingContentChanged(collectionId, offerId);
   }
 }
 
@@ -262,6 +266,7 @@ function amountOrNull(value: string | null): string | null {
  * in every state for record-keeping (#213, #209); a changed platform is re-validated. */
 export async function patchOffer(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   patch: OfferPatch,
   options: {
@@ -270,7 +275,7 @@ export async function patchOffer(
     pricedByStrategyId?: string;
   } = {}
 ): Promise<void> {
-  const ref = await assertOfferOwner(ownerId, offerId);
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
   const touchesFrozenField =
     patch.platformId !== undefined || patch.price !== undefined || patch.startingPrice !== undefined;
   if (isTerminalState(ref.state) && touchesFrozenField) {
@@ -278,7 +283,7 @@ export async function patchOffer(
   }
   // A lot of a sent proposal keeps the title and price the buyer was sent (#2307).
   if (touchesFrozenField || patch.name !== undefined) {
-    const sentLot = await sentProposalLot(offerId);
+    const sentLot = await sentProposalLot(collectionId, offerId);
     if (sentLot) throw new OfferActionBlockedError("not-eligible", sentLot.refusal);
   }
   // A ready or active offer always keeps the figure its format states (#336, #449) — the asking
@@ -314,7 +319,7 @@ export async function patchOffer(
     );
   }
   if (patch.platformId !== undefined) {
-    const target = await assertPlatform(ref.collectionId, patch.platformId);
+    const target = await assertPlatform(collectionId, patch.platformId);
     // A Facebook auction names its group, which only the offer form asks for (#1544): moving an
     // offer onto Facebook, or off it, in place would leave it without one or with one it no longer
     // means.
@@ -351,8 +356,8 @@ export async function patchOffer(
   // for the price review (#3046).
   const before =
     (listedBefore && touchesText) || patch.startingPrice !== undefined
-      ? await prisma.offer.findUnique({
-          where: { id: offerId },
+      ? await collectionDb(collectionId).offer.findUnique({
+          where: { id: offerId, collectionId },
           select: {
             name: true,
             description: true,
@@ -373,7 +378,7 @@ export async function patchOffer(
   // writes, and cleared by one that names no sale, so the pair can never drift apart.
   const colnectSaleId =
     patch.url !== undefined
-      ? await resolveColnectSaleId(ref.collectionId, offerId, patch.url)
+      ? await resolveColnectSaleId(collectionId, offerId, patch.url)
       : null;
   // The figure the listing states changed (#3046): a quick buy's price, an auction's starting price
   // — never an auction's current bid, which is an observation. It dates the price for the review
@@ -382,8 +387,8 @@ export async function patchOffer(
     ? patch.startingPrice !== undefined &&
       amountOrNull(patch.startingPrice) !== amountOrNull(before?.startingPrice?.toFixed(2) ?? null)
     : patch.price !== undefined && amountOrNull(patch.price) !== amountOrNull(ref.price);
-  await prisma.offer.update({
-    where: { id: offerId },
+  await collectionDb(collectionId).offer.update({
+    where: { id: offerId, collectionId },
     data: {
       ...(patch.platformId !== undefined ? { platformId: patch.platformId } : {}),
       ...(patch.url !== undefined ? { url: patch.url, colnectSaleId } : {}),
@@ -414,7 +419,7 @@ export async function patchOffer(
     },
   });
   // A post of one following its offer's title takes the new one (#2116).
-  if (patch.name !== undefined) await syncFollowingPostTitles([offerId]);
+  if (patch.name !== undefined) await syncFollowingPostTitles(collectionId, [offerId]);
 
   if (
     listedBefore &&
@@ -427,7 +432,7 @@ export async function patchOffer(
       textChanged,
     })
   ) {
-    await markListingContentChanged(offerId);
+    await markListingContentChanged(collectionId, offerId);
   }
 }
 
@@ -441,12 +446,13 @@ export async function patchOffer(
  */
 export async function updateOfferPhotoConfig(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   config: OfferPhotoConfigInput
 ): Promise<void> {
-  await assertOfferOwner(ownerId, offerId);
-  await prisma.offer.update({
-    where: { id: offerId },
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  await collectionDb(collectionId).offer.update({
+    where: { id: offerId, collectionId },
     data: {
       photoSides: config.photoSides,
       photoPreferSingles: config.preferSingles,
@@ -502,23 +508,17 @@ export async function updateOfferPhotoConfig(
  */
 export async function markOfferListingSynced(
   ownerId: string,
-  offerId: string,
-  /** The collection the caller was authorized for, when a route names one (#2806): an offer of
-   *  another collection is not reached through it, even the same owner's — `recordOfferListed`'s
-   *  rule (#2743). The offer screen's own action names none, its session reaching every one. */
-  collectionId?: string
+  collectionId: string,
+  offerId: string
 ): Promise<void> {
-  const ref = await assertOfferOwner(ownerId, offerId);
-  if (collectionId !== undefined && ref.collectionId !== collectionId) {
-    throw new Error("Offer not found or access denied.");
-  }
-  if (isListedState(ref.state) && (await prisma.offerSet.count({ where: { offerId } })) === 0) {
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
+  if (isListedState(ref.state) && (await collectionDb(collectionId).offerSet.count({ where: { offerId } })) === 0) {
     throw new OfferActionBlockedError(
       "empty",
       "This offer has no sets left, so its listing cannot match it. Take the listing down on the platform, then withdraw the offer."
     );
   }
-  await clearListingContentChanged(offerId);
+  await clearListingContentChanged(collectionId, offerId);
 }
 
 /**
@@ -526,10 +526,14 @@ export async function markOfferListingSynced(
  * that sold here through a sale on another platform. Clears `listingToCloseAt` and nothing else — the
  * offer stays `sold`. A no-op on an offer carrying no such flag.
  */
-export async function markOfferListingClosed(ownerId: string, offerId: string): Promise<void> {
-  await assertOfferOwner(ownerId, offerId);
-  await prisma.offer.updateMany({
-    where: { id: offerId, listingToCloseAt: { not: null } },
+export async function markOfferListingClosed(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  await collectionDb(collectionId).offer.updateMany({
+    where: { id: offerId, collectionId, listingToCloseAt: { not: null } },
     data: { listingToCloseAt: null },
   });
 }

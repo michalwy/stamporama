@@ -101,9 +101,9 @@ describe("cancelling a sale (#2500)", () => {
       listingDate: null,
     });
     const itemId = await copy();
-    const setId = await addOfferSet(userId, offerId, [itemId]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    const setId = await addOfferSet(userId, collectionId, offerId, [itemId]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return { offerId, setId, itemId };
   }
 

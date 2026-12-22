@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { toBaseAmount } from "./contact-page-rules";
 import { getOrFetchRate } from "./exchange-rates";
 import type { LotGroup } from "./offer-lot-group-rules";
@@ -24,14 +24,14 @@ async function groupLots(
   group: LotGroup
 ): Promise<{ id: string; state: string }[]> {
   if (group.kind === "post") {
-    const post = await prisma.facebookPost.findFirst({
+    const post = await collectionDb(collectionId).facebookPost.findFirst({
       where: { id: group.id, collectionId, collection: { ownerId } },
       select: { lots: { select: LOT_SELECT, orderBy: { facebookLotNo: "asc" } } },
     });
     if (!post) throw new Error("Post not found.");
     return post.lots;
   }
-  const proposal = await prisma.proposal.findFirst({
+  const proposal = await collectionDb(collectionId).proposal.findFirst({
     where: { id: group.id, collectionId, collection: { ownerId } },
     select: { lots: { select: LOT_SELECT, orderBy: [{ proposalLotNo: "asc" }, { offerNo: "asc" }] } },
   });
@@ -41,13 +41,14 @@ async function groupLots(
 
 /** What each lot's sold sets brought in, keyed by offer id — base currency at each sale's own rate. */
 async function readLotProceeds(
+  collectionId: string,
   offerIds: readonly string[],
   baseCurrency: string
 ): Promise<Map<string, { sets: number; amount: string | null }>> {
   const lines =
     offerIds.length === 0
       ? []
-      : await prisma.saleLine.findMany({
+      : await collectionDb(collectionId).saleLine.findMany({
           where: { offerId: { in: [...offerIds] } },
           select: { offerId: true, price: true, sale: { select: { currency: true, fxRateToBase: true } } },
         });
@@ -79,13 +80,13 @@ export async function getLotGroupSummary(
   const groupRows = await groupLots(ownerId, collectionId, group);
   const states = new Map(groupRows.map((l) => [l.id, l.state as OfferState]));
   const ids = groupRows.filter((l) => l.state !== "withdrawn").map((l) => l.id);
-  const { baseCurrency } = await prisma.collection.findUniqueOrThrow({
+  const { baseCurrency } = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
   const [rows, proceeds] = await Promise.all([
     readPrepareOffers(ownerId, collectionId, ids, COUNTED_STATES),
-    readLotProceeds(ids, baseCurrency),
+    readLotProceeds(collectionId, ids, baseCurrency),
   ]);
 
   // lot currency → base, once per currency; null where no rate is known.

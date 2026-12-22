@@ -111,7 +111,7 @@ export function MergeOffersDialog({
     let live = true;
     void (async () => {
       const { getColnectMergeGroupAction } = await import("@/app/actions/offers");
-      const r = await getColnectMergeGroupAction(offerId);
+      const r = await getColnectMergeGroupAction(collectionId, offerId);
       if (!live) return;
       if (r.status === "error") {
         setError(r.message);
@@ -124,7 +124,7 @@ export function MergeOffersDialog({
     return () => {
       live = false;
     };
-  }, [offerId]);
+  }, [collectionId, offerId]);
 
   const kept = offers?.find((o) => o.offerId === keep) ?? null;
   const others = offers?.filter((o) => o.offerId !== keep) ?? [];
@@ -137,6 +137,7 @@ export function MergeOffersDialog({
     startTransition(async () => {
       const { mergeOffersIntoAction } = await import("@/app/actions/offers");
       const r = await mergeOffersIntoAction(
+        collectionId,
         kept.offerId,
         others.filter((o) => !o.posted).map((o) => o.offerId)
       );

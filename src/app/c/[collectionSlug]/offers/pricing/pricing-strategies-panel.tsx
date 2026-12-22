@@ -231,7 +231,7 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
       const result =
         isNew || !saved
           ? await actions.createPricingStrategyAction(collectionId, name, doc)
-          : await actions.updatePricingStrategyAction(saved.id, name, doc);
+          : await actions.updatePricingStrategyAction(collectionId, saved.id, name, doc);
       if (result.status === "error") return setError(result.message);
       await invalidate();
       if (result.id) writeSelection(result.id);
@@ -244,7 +244,7 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
     setError(undefined);
     startTransition(async () => {
       const { setDefaultPricingStrategyAction } = await import("@/app/actions/pricing-strategies");
-      const result = await setDefaultPricingStrategyAction(strategy.id);
+      const result = await setDefaultPricingStrategyAction(collectionId, strategy.id);
       if (result.status === "error") return setError(result.message);
       await invalidate();
       toast({ message: `“${strategy.name}” is now the default strategy` });
@@ -271,7 +271,7 @@ export function PricingStrategiesPanel({ collectionId }: { collectionId: string 
     setError(undefined);
     startTransition(async () => {
       const { deletePricingStrategyAction } = await import("@/app/actions/pricing-strategies");
-      const result = await deletePricingStrategyAction(strategy.id);
+      const result = await deletePricingStrategyAction(collectionId, strategy.id);
       if (result.status === "error") return setError(result.message);
       setAsking({ kind: "none" });
       await invalidate();

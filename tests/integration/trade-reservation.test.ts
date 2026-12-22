@@ -157,13 +157,13 @@ async function offerOver(itemIds: string[]): Promise<string> {
     currency: "EUR",
     listingDate: null,
   });
-  await addOfferSet(f.userId, offerId, itemIds);
+  await addOfferSet(f.userId, f.collectionId, offerId, itemIds);
   return offerId;
 }
 
 async function activate(offerId: string): Promise<void> {
-  await setOfferState(f.userId, offerId, "ready");
-  await setOfferState(f.userId, offerId, "active");
+  await setOfferState(f.userId, f.collectionId, offerId, "ready");
+  await setOfferState(f.userId, f.collectionId, offerId, "active");
 }
 
 /** Both `TradeLine.itemId` and `SaleLineItem.itemId` are `Restrict`, so a collection holding a copy
@@ -197,7 +197,7 @@ describe("reserving committed copies (#639)", () => {
 
     const offerId = await offerOver([itemId]);
     // The prepared state is untouched: what is refused is going live, not getting ready to.
-    await setOfferState(f.userId, offerId, "ready");
+    await setOfferState(f.userId, f.collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
 
     const tradeNo = (await prisma.trade.findUnique({
@@ -205,7 +205,7 @@ describe("reserving committed copies (#639)", () => {
       select: { tradeNo: true },
     }))!.tradeNo;
     await assert.rejects(
-      () => setOfferState(f.userId, offerId, "active"),
+      () => setOfferState(f.userId, f.collectionId, offerId, "active"),
       (err: Error) => {
         assert.match(err.message, /promised in an agreed trade/);
         assert.match(err.message, new RegExp(`#${tradeNo} \\(Karel\\)`));
@@ -238,7 +238,7 @@ describe("reserving committed copies (#639)", () => {
       select: { id: true },
     }))!.id;
     await assert.rejects(
-      () => addItemsToOfferSet(f.userId, liveSet, [promised]),
+      () => addItemsToOfferSet(f.userId, f.collectionId, liveSet, [promised]),
       /promised in an agreed trade/
     );
 
@@ -249,7 +249,7 @@ describe("reserving committed copies (#639)", () => {
       where: { offerId: draftOffer },
       select: { id: true },
     }))!.id;
-    assert.equal(await addItemsToOfferSet(f.userId, draftSet, [promised]), 1);
+    assert.equal(await addItemsToOfferSet(f.userId, f.collectionId, draftSet, [promised]), 1);
   });
 
   it("states the commitment on the offer's own screen, before anything is pressed", async () => {
@@ -258,7 +258,7 @@ describe("reserving committed copies (#639)", () => {
     await agree(tradeId);
     const offerId = await offerOver([itemId]);
 
-    const detail = (await getOfferDetail(f.userId, offerId))!;
+    const detail = (await getOfferDetail(f.userId, f.collectionId, offerId))!;
     assert.equal(detail.tradeCommitments.length, 1);
     assert.equal(detail.tradeCommitments[0].trade.partnerName, "Karel");
   });
@@ -285,7 +285,7 @@ describe("reserving committed copies (#639)", () => {
     await assert.rejects(() => activate(offerId), /promised in an agreed trade/);
 
     await setTradeStatus(f.userId, tradeId, "cancelled");
-    await setOfferState(f.userId, offerId, "active");
+    await setOfferState(f.userId, f.collectionId, offerId, "active");
     assert.equal(await stateOf(offerId), "active");
   });
 });
@@ -328,15 +328,15 @@ describe("gating a trade on live listings (#639)", () => {
     const { tradeId: agreedId } = await tradePromising([promised]);
     await agree(agreedId);
     const blocked = await offerOver([promised]);
-    await setOfferState(f.userId, blocked, "ready");
-    await assert.rejects(() => setOfferState(f.userId, blocked, "pending"), /promised in an agreed trade/);
+    await setOfferState(f.userId, f.collectionId, blocked, "ready");
+    await assert.rejects(() => setOfferState(f.userId, f.collectionId, blocked, "pending"), /promised in an agreed trade/);
     assert.equal(await stateOf(blocked), "ready");
 
     // …and a copy in a pending listing cannot be promised.
     const itemId = await copy();
     const offerId = await offerOver([itemId]);
-    await setOfferState(f.userId, offerId, "ready");
-    await setOfferState(f.userId, offerId, "pending");
+    await setOfferState(f.userId, f.collectionId, offerId, "ready");
+    await setOfferState(f.userId, f.collectionId, offerId, "pending");
     const { tradeId } = await tradePromising([itemId]);
     await setTradeStatus(f.userId, tradeId, "shared");
     await assert.rejects(() => setTradeStatus(f.userId, tradeId, "agreed"), /live on a marketplace/);
@@ -351,7 +351,7 @@ describe("gating a trade on live listings (#639)", () => {
     await setTradeStatus(f.userId, tradeId, "shared");
     await assert.rejects(() => setTradeStatus(f.userId, tradeId, "agreed"), /live on a marketplace/);
 
-    await setOfferState(f.userId, offerId, "paused");
+    await setOfferState(f.userId, f.collectionId, offerId, "paused");
     await setTradeStatus(f.userId, tradeId, "agreed");
     assert.equal(await statusOf(tradeId), "agreed");
   });

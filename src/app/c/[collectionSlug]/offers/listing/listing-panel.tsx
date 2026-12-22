@@ -492,7 +492,7 @@ export function ListingPanel({
     if (fromBar) setMarkingReady(batch.length);
     startTransition(async () => {
       const { markOffersReadyAction } = await import("@/app/actions/offers");
-      const result = await markOffersReadyAction(batch.map((o) => o.id));
+      const result = await markOffersReadyAction(collectionId, batch.map((o) => o.id));
       setMarkingReady(null);
       invalidateAll(collectionId);
       setBulkSkips(result.skipped.map((s) => ({ offerNo: noById.get(s.offerId) ?? 0, message: s.message })));
@@ -557,7 +557,7 @@ export function ListingPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { deleteOffersAction } = await import("@/app/actions/offers");
-      const result = await deleteOffersAction(batch.map((o) => o.id));
+      const result = await deleteOffersAction(collectionId, batch.map((o) => o.id));
       invalidateAll(collectionId);
       if (result.succeeded.length === 0) {
         // Nothing went: the reason stays in the dialog, next to the decision that met it.
@@ -617,7 +617,7 @@ export function ListingPanel({
     }
     void startHandoff(offer.id, "create", async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offer.id, "ready");
+      const result = await setOfferStateAction(collectionId, offer.id, "ready");
       if (result.status !== "success") return result.message;
       settleRow(offer.id);
       if (result.awaitingPhotos) {
@@ -648,7 +648,7 @@ export function ListingPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offer.id, "preparing");
+      const result = await setOfferStateAction(collectionId, offer.id, "preparing");
       if (result.status === "success") refresh();
       else setActionError(result.message);
     });
@@ -789,7 +789,7 @@ export function ListingPanel({
     setBulkPending("regenerate");
     startTransition(async () => {
       const { generateOffersPhotosAction } = await import("@/app/actions/offers");
-      const result = await generateOffersPhotosAction(ids);
+      const result = await generateOffersPhotosAction(collectionId, ids);
       setBulkPending(null);
       setConfirmRegenerate(false);
       if (result.status === "error" && !result.result) {

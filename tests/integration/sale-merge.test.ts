@@ -152,9 +152,9 @@ describe("merging two sales (#2041)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [offered]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, [offered]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const offerSet = await prisma.offerSet.findFirstOrThrow({ where: { offerId } });
     await addSaleLines(userId, there, [{ offerId, offerSetId: offerSet.id, price: "12.00", itemIds: [offered] }]);
     await addSaleCopySet(userId, there, { itemIds: [await newCopy()], price: "3.50" });
@@ -191,9 +191,9 @@ describe("merging two sales (#2041)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [offered]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, [offered]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const offerSet = await prisma.offerSet.findFirstOrThrow({ where: { offerId } });
     await addSaleLines(userId, other, [{ offerId, offerSetId: offerSet.id, price: "30.00", itemIds: [offered] }]);
     const loose = await newCopy();

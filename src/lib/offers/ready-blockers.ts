@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { candidateIdsOf } from "../candidate-set-rules";
 import { copiesWithoutCataloguePrice } from "../copy-estimates";
 import type { OfferState } from "../offer-rules";
@@ -133,7 +133,7 @@ export async function resolveSetCatalogItemIds(
   // for the whole batch, and none at all for a platform listing against no catalogue — a choice
   // about a catalogue entry has nothing to say where there is no catalogue.
   const [chosen, unpriced] = await Promise.all([
-    catalogued ? loadOfferListedVariants(sets.map((set) => set.offerId)) : new Map<string, string>(),
+    catalogued ? loadOfferListedVariants(collectionId, sets.map((set) => set.offerId)) : new Map<string, string>(),
     // Copies with no catalogue price (#3052), which the ready gate refuses on — read with the ids,
     // so every surface judging the gate has them without a read of its own.
     copiesWithoutCataloguePrice(
@@ -243,7 +243,7 @@ export async function loadColnectEntryPeers(
    *  narrowing. Absent: every Colnect offer in those states (the Listing screen's one read). */
   stampIds?: readonly string[]
 ): Promise<Map<string, ColnectEntryPeer[]>> {
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: {
       collectionId,
       state: { in: COLNECT_ENTRY_STATES },
@@ -303,7 +303,7 @@ export async function loadColnectEntryPeersOf(
   collectionId: string,
   offerId: string
 ): Promise<ColnectEntryPeer[]> {
-  const copies = await prisma.offerSetItem.findMany({
+  const copies = await collectionDb(collectionId).offerSetItem.findMany({
     where: { offerSet: { offerId } },
     select: { item: { select: { stampId: true, candidates: { select: { stampId: true } } } } },
   });
@@ -351,7 +351,7 @@ async function stampTreeIds(collectionId: string, stampIds: readonly string[]): 
   const roots = new Set<string>();
   let frontier = [...stampIds];
   for (let depth = 0; frontier.length > 0 && depth < 32; depth++) {
-    const rows = await prisma.stamp.findMany({
+    const rows = await collectionDb(collectionId).stamp.findMany({
       where: { id: { in: frontier }, collectionId },
       select: { id: true, parentId: true },
     });
@@ -367,7 +367,7 @@ async function stampTreeIds(collectionId: string, stampIds: readonly string[]): 
   const tree = new Set(roots);
   frontier = [...roots];
   for (let depth = 0; frontier.length > 0 && depth < 32; depth++) {
-    const kids = await prisma.stamp.findMany({
+    const kids = await collectionDb(collectionId).stamp.findMany({
       where: { parentId: { in: frontier }, collectionId },
       select: { id: true },
     });
@@ -408,8 +408,8 @@ export function colnectSharedBlockers(
  * something to render at all; see {@link evaluatePhotoReadiness}.
  */
 export async function readReadyBlockers(collectionId: string, offerId: string): Promise<ReadyBlocker[]> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       name: true,
       description: true,
@@ -456,7 +456,7 @@ export async function readReadyBlockers(collectionId: string, offerId: string): 
           : []),
       ];
     })(),
-    readOfferPhotoBlockers(offerId),
+    readOfferPhotoBlockers(collectionId, offerId),
   ]);
   return [...preconditions, ...textBlockers, ...photos];
 }
@@ -464,9 +464,10 @@ export async function readReadyBlockers(collectionId: string, offerId: string): 
 /** The photo half of the ready gate (#311) for one offer: the plan's state, judged by the pure
  *  rules. Empty for an offer that has vanished under the read. */
 export async function readOfferPhotoBlockers(
+  collectionId: string,
   offerId: string
 ): Promise<(PhotoReadinessBlocker | CoverReadinessBlocker)[]> {
-  return (await readOfferPhotoGate(offerId)).blockers;
+  return (await readOfferPhotoGate(collectionId, offerId)).blockers;
 }
 
 interface OfferPhotoGate {
@@ -477,8 +478,8 @@ interface OfferPhotoGate {
 export const NO_COVERS: OfferPhotoCoverState = { needed: false, photoCount: 0, uncheckedCount: 0, otherCount: 0 };
 
 /** {@link readOfferPhotoBlockers} with the covers counted beside them (#2114), from the one read. */
-async function readOfferPhotoGate(offerId: string): Promise<OfferPhotoGate> {
-  return photoGateOf(await readOfferPhotoReadiness(offerId));
+async function readOfferPhotoGate(collectionId: string, offerId: string): Promise<OfferPhotoGate> {
+  return photoGateOf(await readOfferPhotoReadiness(collectionId, offerId));
 }
 
 export function photoGateOf(readiness: OfferPhotoReadiness | null | undefined): OfferPhotoGate {
@@ -496,9 +497,12 @@ export function photoGateOf(readiness: OfferPhotoReadiness | null | undefined): 
  * with the old set. Asked by every *Publish…* / *Activate* before anything moves; never of an approval
  * or of the Assistant's capture, which record a listing already made.
  */
-export async function readPublishPhotoHold(offerId: string): Promise<string | null> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function readPublishPhotoHold(
+  collectionId: string,
+  offerId: string
+): Promise<string | null> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { state: true, photoGeneration: { select: { status: true } } },
   });
   if (offer?.state !== "ready") return null;

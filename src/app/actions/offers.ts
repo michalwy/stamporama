@@ -469,6 +469,7 @@ export async function createLotBuilderPresetAction(
 }
 
 export async function updateLotBuilderPresetAction(
+  collectionId: string,
   presetId: string,
   name: string,
   search: string
@@ -479,6 +480,7 @@ export async function updateLotBuilderPresetAction(
   try {
     const preset = await updateLotBuilderPreset(
       session.user.id,
+      collectionId,
       presetId,
       parsed.name,
       recipeFromSearch(search)
@@ -490,11 +492,12 @@ export async function updateLotBuilderPresetAction(
 }
 
 export async function deleteLotBuilderPresetAction(
+  collectionId: string,
   presetId: string
 ): Promise<{ status: "success" } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    await deleteLotBuilderPreset(session.user.id, presetId);
+    await deleteLotBuilderPreset(session.user.id, collectionId, presetId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to delete the preset. Please try again.");
@@ -587,7 +590,7 @@ export async function duplicateOfferAction(
   const parsed = await readNewOfferInput(collectionId, formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    const result = await duplicateOffer(session.user.id, sourceOfferId, parsed.input);
+    const result = await duplicateOffer(session.user.id, collectionId, sourceOfferId, parsed.input);
     return { status: "success", id: result.id, skippedCopies: result.skippedCopies };
   } catch (e) {
     return fail(e, "Failed to duplicate the offer. Please try again.");
@@ -599,6 +602,7 @@ export async function duplicateOfferAction(
  * generates the set titles in a language other than the platform's; omitted, the platform's own
  * listing language applies. */
 export async function addOfferSetAction(
+  collectionId: string,
   offerId: string,
   itemIds: string[],
   opts: { perCopy?: boolean; title?: string | null; language?: string | null } = {}
@@ -607,9 +611,9 @@ export async function addOfferSetAction(
   if (itemIds.length === 0) return { status: "error", message: "Pick at least one copy." };
   try {
     if (opts.perCopy) {
-      await addOfferSetsPerCopy(session.user.id, offerId, itemIds, opts.language);
+      await addOfferSetsPerCopy(session.user.id, collectionId, offerId, itemIds, opts.language);
     } else {
-      await addOfferSet(session.user.id, offerId, itemIds, opts.title ?? null, opts.language);
+      await addOfferSet(session.user.id, collectionId, offerId, itemIds, opts.title ?? null, opts.language);
     }
     return { status: "success" };
   } catch (e) {
@@ -674,13 +678,14 @@ export async function previewCopyChecklistSlotsAction(
  * entity fields behind them, for filling in place (#299). Null when the platform has no title
  * template, i.e. there is no generated title to preview. */
 export async function previewOfferTitleAction(
+  collectionId: string,
   offerId: string,
   itemIds: string[],
   language?: string | null
 ): Promise<OfferTitlePreview | null> {
   const session = await getSession();
   try {
-    return await previewOfferTitle(session.user.id, offerId, itemIds, language);
+    return await previewOfferTitle(session.user.id, collectionId, offerId, itemIds, language);
   } catch {
     // A preview is never worth an error banner — the compose dialog simply shows nothing.
     return null;
@@ -691,11 +696,12 @@ export async function previewOfferTitleAction(
  * (#299) — what the offer detail screen offers to fill in place. Empty rather than an error when
  * anything goes wrong: this is an assist, never a blocker. */
 export async function offerTranslationGapsAction(
+  collectionId: string,
   offerId: string
 ): Promise<{ language: string | null; gaps: TitleFallback[] }> {
   const session = await getSession();
   try {
-    return await offerTranslationGaps(session.user.id, offerId);
+    return await offerTranslationGaps(session.user.id, collectionId, offerId);
   } catch {
     return { language: null, gaps: [] };
   }
@@ -706,13 +712,14 @@ export async function offerTranslationGapsAction(
  * already-composed set (#188). Copies that have since sold or are already in the offer are dropped
  * rather than failing the add. */
 export async function addItemsToOfferSetAction(
+  collectionId: string,
   setId: string,
   itemIds: string[]
 ): Promise<OfferActionState> {
   const session = await getSession();
   if (itemIds.length === 0) return { status: "error", message: "Pick at least one copy." };
   try {
-    await addItemsToOfferSet(session.user.id, setId, itemIds);
+    await addItemsToOfferSet(session.user.id, collectionId, setId, itemIds);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to add the copies to the set.");
@@ -720,12 +727,13 @@ export async function addItemsToOfferSetAction(
 }
 
 export async function updateOfferSetAction(
+  collectionId: string,
   setId: string,
   title: string | null
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await updateOfferSet(session.user.id, setId, title);
+    await updateOfferSet(session.user.id, collectionId, setId, title);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to rename the set.");
@@ -734,12 +742,13 @@ export async function updateOfferSetAction(
 
 /** Persist a hand-dragged set order for an offer (#306). `setIds` is the full new order. */
 export async function reorderOfferSetsAction(
+  collectionId: string,
   offerId: string,
   setIds: string[]
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await reorderOfferSets(session.user.id, offerId, setIds);
+    await reorderOfferSets(session.user.id, collectionId, offerId, setIds);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to reorder the sets.");
@@ -748,12 +757,13 @@ export async function reorderOfferSetsAction(
 
 /** Hand-correct the copy order inside one set (#306). `itemIds` is the full new order. */
 export async function reorderOfferSetItemsAction(
+  collectionId: string,
   setId: string,
   itemIds: string[]
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await reorderOfferSetItems(session.user.id, setId, itemIds);
+    await reorderOfferSetItems(session.user.id, collectionId, setId, itemIds);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to reorder the copies.");
@@ -761,10 +771,13 @@ export async function reorderOfferSetItemsAction(
 }
 
 /** Drop a set's hand-corrected copy order back to derived catalog order (#306). */
-export async function resetOfferSetItemOrderAction(setId: string): Promise<OfferActionState> {
+export async function resetOfferSetItemOrderAction(
+  collectionId: string,
+  setId: string
+): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await resetOfferSetItemOrder(session.user.id, setId);
+    await resetOfferSetItemOrder(session.user.id, collectionId, setId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to reset the copy order.");
@@ -773,11 +786,12 @@ export async function resetOfferSetItemOrderAction(setId: string): Promise<Offer
 
 /** The offers on the same Colnect entry as this one, for the Merge window (#3073). */
 export async function getColnectMergeGroupAction(
+  collectionId: string,
   offerId: string
 ): Promise<{ status: "success"; offers: ColnectMergeCandidate[] } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", offers: await listColnectMergeGroup(session.user.id, offerId) };
+    return { status: "success", offers: await listColnectMergeGroup(session.user.id, collectionId, offerId) };
   } catch (e) {
     return { status: "error", message: e instanceof Error ? e.message : "Could not read the offers." };
   }
@@ -785,21 +799,25 @@ export async function getColnectMergeGroupAction(
 
 /** Merge (#3073): move the other offers' sets into the one the owner kept; the emptied ones go. */
 export async function mergeOffersIntoAction(
+  collectionId: string,
   keepId: string,
   otherIds: string[]
 ): Promise<{ status: "success"; merged: number; skippedPosted: number[] } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await mergeOffersInto(session.user.id, keepId, otherIds)) };
+    return { status: "success", ...(await mergeOffersInto(session.user.id, collectionId, keepId, otherIds)) };
   } catch (e) {
     return { status: "error", message: e instanceof Error ? e.message : "Failed to merge the offers." };
   }
 }
 
-export async function removeOfferSetAction(setId: string): Promise<OfferActionState> {
+export async function removeOfferSetAction(
+  collectionId: string,
+  setId: string
+): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await removeOfferSet(session.user.id, setId);
+    await removeOfferSet(session.user.id, collectionId, setId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to remove the set.");
@@ -808,12 +826,13 @@ export async function removeOfferSetAction(setId: string): Promise<OfferActionSt
 
 /** Remove every set sold elsewhere (#1805) — of the `setIds` the confirmation listed, those still so. */
 export async function removeOfferSetsSoldElsewhereAction(
+  collectionId: string,
   offerId: string,
   setIds: string[]
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await removeOfferSetsSoldElsewhere(session.user.id, offerId, setIds);
+    await removeOfferSetsSoldElsewhere(session.user.id, collectionId, offerId, setIds);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to remove the sets.");
@@ -826,6 +845,7 @@ export async function removeOfferSetsSoldElsewhereAction(
  * `descriptionFormat` (#319) says how the description is read; an unknown value normalises to plain
  * text. Currency is not editable here (#196) — it is inherited and locked from the platform. */
 export async function patchOfferAction(
+  collectionId: string,
   offerId: string,
   field: "price" | "startingPrice" | "url" | "descriptionFormat" | OfferTextField,
   rawValue: string
@@ -833,7 +853,7 @@ export async function patchOfferAction(
   const session = await getSession();
   try {
     if (field === "descriptionFormat") {
-      await patchOffer(session.user.id, offerId, { descriptionFormat: rawValue });
+      await patchOffer(session.user.id, collectionId, offerId, { descriptionFormat: rawValue });
     } else if (field === "startingPrice" || field === "price") {
       // The stored figure is the one the offer's screen already shows (#2413). An auction's opening
       // figure (#449) clears on blank, unlike the price, because an auction whose opening was never
@@ -842,14 +862,15 @@ export async function patchOfferAction(
       if (!stated.ok) return { status: "error", message: stated.message };
       await patchOffer(
         session.user.id,
+        collectionId,
         offerId,
         field === "price" ? { price: stated.value ?? "0.00" } : { startingPrice: stated.value }
       );
     } else if (field === "url") {
-      await patchOffer(session.user.id, offerId, { url: normalizeUrl(rawValue) });
+      await patchOffer(session.user.id, collectionId, offerId, { url: normalizeUrl(rawValue) });
     } else {
       // The three generated texts share one contract: trimmed, blank clears back to null.
-      await patchOffer(session.user.id, offerId, { [field]: rawValue.trim() || null });
+      await patchOffer(session.user.id, collectionId, offerId, { [field]: rawValue.trim() || null });
     }
     return { status: "success" };
   } catch (e) {
@@ -861,6 +882,7 @@ export async function patchOfferAction(
  * template and the collage numbers copied from a template. One dialog, one save — the whole
  * configuration is replaced, and an all-blank collage group clears the numbers. */
 export async function updateOfferPhotoConfigAction(
+  collectionId: string,
   offerId: string,
   formData: FormData
 ): Promise<OfferActionState> {
@@ -868,7 +890,7 @@ export async function updateOfferPhotoConfigAction(
   const parsed = parseOfferPhotoConfigInput(readPhotoConfigFields((name) => str(formData, name)));
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateOfferPhotoConfig(session.user.id, offerId, parsed.value);
+    await updateOfferPhotoConfig(session.user.id, collectionId, offerId, parsed.value);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to save the photo settings.");
@@ -881,10 +903,13 @@ export async function updateOfferPhotoConfigAction(
  * the panel polls the resulting state. Pressing it again while a run is queued or in flight is a no-op,
  * so a double click renders once.
  */
-export async function generateOfferPhotosAction(offerId: string): Promise<OfferActionState> {
+export async function generateOfferPhotosAction(
+  collectionId: string,
+  offerId: string
+): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await enqueueOfferPhotoGeneration(session.user.id, offerId);
+    await enqueueOfferPhotoGeneration(session.user.id, collectionId, offerId);
     // Best-effort nudge so rendering starts now rather than on the worker's next poll.
     kickOfferPhotoWorker();
     return { status: "success" };
@@ -914,6 +939,7 @@ export type BulkPhotoGenerationActionState =
  * left alone rather than stacked, and the worker is nudged once for the whole batch.
  */
 export async function generateOffersPhotosAction(
+  collectionId: string,
   offerIds: string[]
 ): Promise<BulkPhotoGenerationActionState> {
   const session = await getSession();
@@ -924,7 +950,7 @@ export async function generateOffersPhotosAction(
   // latency-critical path — a fan-out over a forty-offer batch would only crowd the pool.
   for (const offerId of offerIds) {
     try {
-      await enqueueOfferPhotoGeneration(session.user.id, offerId);
+      await enqueueOfferPhotoGeneration(session.user.id, collectionId, offerId);
       queued += 1;
     } catch (e) {
       const outcome = fail(e, "Failed to start photo generation.");
@@ -955,12 +981,13 @@ export async function generateOffersPhotosAction(
  * extras, so single details can be shown on their own. They land at the end of the plan, in the
  * order picked, and are dragged from there. */
 export async function attachOfferCopyPhotosAction(
+  collectionId: string,
   offerId: string,
   inputs: CopyPhotoAttachmentInput[]
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await attachOfferCopyPhotos(session.user.id, offerId, inputs);
+    await attachOfferCopyPhotos(session.user.id, collectionId, offerId, inputs);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to attach the photos.");
@@ -977,11 +1004,12 @@ export type AttachItemPhotosActionState =
  * already attached on its own is passed over, so the button tops the plan up rather than doubling it.
  */
 export async function attachOfferItemFrontPhotosAction(
+  collectionId: string,
   offerId: string
 ): Promise<AttachItemPhotosActionState> {
   const session = await getSession();
   try {
-    const result = await attachOfferItemFrontPhotos(session.user.id, offerId);
+    const result = await attachOfferItemFrontPhotos(session.user.id, collectionId, offerId);
     return { status: "success", result };
   } catch (e) {
     return fail(e, "Failed to attach the copies' photos.");
@@ -991,12 +1019,13 @@ export async function attachOfferItemFrontPhotosAction(
 /** Attach one or more images uploaded straight to the offer (#313 mode b): each staged upload (#112)
  * becomes an offer-owned original, from which the annotated image is rendered. */
 export async function attachOfferUploadsAction(
+  collectionId: string,
   offerId: string,
   uploads: UploadAttachmentInput[]
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await attachOfferUploads(session.user.id, offerId, uploads);
+    await attachOfferUploads(session.user.id, collectionId, offerId, uploads);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to attach the images.");
@@ -1009,12 +1038,13 @@ export async function attachOfferUploadsAction(
  * It lands at the end of the plan and is dragged from there like any other attachment.
  */
 export async function attachOfferPhotoCollageAction(
+  collectionId: string,
   offerId: string,
   input: CollageAttachmentInput
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await attachOfferPhotoCollage(session.user.id, offerId, input);
+    await attachOfferPhotoCollage(session.user.id, collectionId, offerId, input);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to build the collage.");
@@ -1023,12 +1053,13 @@ export async function attachOfferPhotoCollageAction(
 
 /** Rename an attachment — the caption shown in the plan, never text drawn on the image. */
 export async function renameOfferPhotoAttachmentAction(
+  collectionId: string,
   attachmentId: string,
   title: string | null
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await renameOfferPhotoAttachment(session.user.id, attachmentId, title);
+    await renameOfferPhotoAttachment(session.user.id, collectionId, attachmentId, title);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to rename the attachment.");
@@ -1037,11 +1068,12 @@ export async function renameOfferPhotoAttachmentAction(
 
 /** Remove an attachment from the plan. An uploaded image goes with it; a copy's own scan does not. */
 export async function removeOfferPhotoAttachmentAction(
+  collectionId: string,
   attachmentId: string
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await removeOfferPhotoAttachment(session.user.id, attachmentId);
+    await removeOfferPhotoAttachment(session.user.id, collectionId, attachmentId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to remove the attachment.");
@@ -1051,13 +1083,14 @@ export async function removeOfferPhotoAttachmentAction(
 /** Mark one plan image do-not-publish, or publish it again (#313). It stays generated and stored —
  * it only leaves the upload set, which frees its slot under the platform's photo limit. */
 export async function setOfferPhotoPublishAction(
+  collectionId: string,
   offerId: string,
   token: string,
   publish: boolean
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await setOfferPhotoPublish(session.user.id, offerId, token, publish);
+    await setOfferPhotoPublish(session.user.id, collectionId, offerId, token, publish);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to change whether this image is published.");
@@ -1069,12 +1102,13 @@ export async function setOfferPhotoPublishAction(
  * either list (the plan or the stored files) lands here: the stored entries are renumbered to
  * match, so both always show one order. */
 export async function setOfferPhotoPlanOrderAction(
+  collectionId: string,
   offerId: string,
   tokens: string[]
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await setOfferPhotoPlanOrder(session.user.id, offerId, tokens);
+    await setOfferPhotoPlanOrder(session.user.id, collectionId, offerId, tokens);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to reorder the plan.");
@@ -1086,13 +1120,14 @@ export async function setOfferPhotoPlanOrderAction(
  * manual edit. `language` (#297) regenerates in another language — a one-off, nothing about the
  * choice is stored. */
 export async function regenerateOfferTextAction(
+  collectionId: string,
   offerId: string,
   field: OfferTextField,
   language?: string | null
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await regenerateOfferText(session.user.id, offerId, field, language);
+    await regenerateOfferText(session.user.id, collectionId, offerId, field, language);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to regenerate the listing text.");
@@ -1108,7 +1143,7 @@ export async function updateOfferAction(
   const parsed = await readOfferInput(collectionId, formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateOffer(session.user.id, offerId, parsed.input);
+    await updateOffer(session.user.id, collectionId, offerId, parsed.input);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the offer.");
@@ -1116,6 +1151,7 @@ export async function updateOfferAction(
 }
 
 export async function setOfferStateAction(
+  collectionId: string,
   offerId: string,
   state: OfferState
 ): Promise<OfferStateActionState> {
@@ -1124,8 +1160,8 @@ export async function setOfferStateAction(
   try {
     // Ready from Preparing is *Mark ready*, which generates the photos when they are all that stands
     // in the way and lets the offer turn Ready once they are done (#1893).
-    if (state === "ready" && (await readOwnOfferState(session.user.id, offerId)) === "preparing") {
-      const outcome = await markOfferReady(session.user.id, offerId);
+    if (state === "ready" && (await readOwnOfferState(session.user.id, collectionId, offerId)) === "preparing") {
+      const outcome = await markOfferReady(session.user.id, collectionId, offerId);
       if (outcome === "ready") return { status: "success" };
       kickOfferPhotoWorker();
       return { status: "success", awaitingPhotos: true };
@@ -1135,7 +1171,7 @@ export async function setOfferStateAction(
     if (state === "ready") await rejectOfferOrPost(session.user.id, offerId);
     // …and a withdrawn one waiting for approval takes its post's other pending lots with it (#1779).
     else if (state === "withdrawn") await withdrawOfferOrPost(session.user.id, offerId);
-    else await setOfferState(session.user.id, offerId, state);
+    else await setOfferState(session.user.id, collectionId, offerId, state);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the offer state.");
@@ -1201,6 +1237,7 @@ export interface BulkMarkReadyState extends BulkOfferActionState {
  * only those still sold elsewhere go, and an offer that would be left with nothing is refused and
  * named rather than emptied. */
 export async function removeOffersSetsSoldElsewhereAction(
+  collectionId: string,
   entries: { offerId: string; setIds: string[] }[]
 ): Promise<BulkOfferActionState> {
   const session = await getSession();
@@ -1209,7 +1246,7 @@ export async function removeOffersSetsSoldElsewhereAction(
     entries.map((e) => e.offerId),
     "Failed to remove the sets.",
     async (offerId) => {
-      await removeOfferSetsSoldElsewhere(session.user.id, offerId, setIdsOf.get(offerId) ?? []);
+      await removeOfferSetsSoldElsewhere(session.user.id, collectionId, offerId, setIdsOf.get(offerId) ?? []);
     }
   );
 }
@@ -1218,11 +1255,14 @@ export async function removeOffersSetsSoldElsewhereAction(
  * {@link markOfferReady}, as the button on one offer does: missing or out-of-date photos are queued
  * and the offer turns Ready once they are done, anything else is refused per offer and named. The
  * worker is nudged once for the whole batch. */
-export async function markOffersReadyAction(offerIds: string[]): Promise<BulkMarkReadyState> {
+export async function markOffersReadyAction(
+  collectionId: string,
+  offerIds: string[]
+): Promise<BulkMarkReadyState> {
   const session = await getSession();
   const awaitingPhotos: string[] = [];
   const result = await runOverOffers(offerIds, "Failed to mark the offer ready.", async (offerId) => {
-    if ((await markOfferReady(session.user.id, offerId)) === "awaiting-photos") {
+    if ((await markOfferReady(session.user.id, collectionId, offerId)) === "awaiting-photos") {
       awaitingPhotos.push(offerId);
     }
   });
@@ -1276,10 +1316,13 @@ export async function applyEstimatedPricesAction(
 
 /** Delete a selection of offers in one motion. Same guard as the single-row delete: an offer with a
  * sold set survives, because the sale record must. */
-export async function deleteOffersAction(offerIds: string[]): Promise<BulkOfferActionState> {
+export async function deleteOffersAction(
+  collectionId: string,
+  offerIds: string[]
+): Promise<BulkOfferActionState> {
   const session = await getSession();
   return runOverOffers(offerIds, "Failed to delete the offer.", (offerId) =>
-    deleteOffer(session.user.id, offerId)
+    deleteOffer(session.user.id, collectionId, offerId)
   );
 }
 
@@ -1325,6 +1368,7 @@ export async function readFacebookApprovalClosingAction(
 /** Post a quick buy again (#1718): the same offer, the new post's link, the count restarted — or,
  *  when the new post waits for the group's approval, back to Pending until it is approved (#1779). */
 export async function repostOfferAction(
+  collectionId: string,
   offerId: string,
   rawUrl: string,
   to: "active" | "pending" = "active"
@@ -1332,7 +1376,7 @@ export async function repostOfferAction(
   const session = await getSession();
   if (to !== "active" && to !== "pending") return { status: "error", message: "Unknown offer state." };
   try {
-    await repostOffer(session.user.id, offerId, normalizeUrl(rawUrl) ?? "", to);
+    await repostOffer(session.user.id, collectionId, offerId, normalizeUrl(rawUrl) ?? "", to);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to record the repost.");
@@ -1341,12 +1385,13 @@ export async function repostOfferAction(
 
 /** Set (or clear) "in active bidding" (#215) from the offer list or detail screen. */
 export async function setOfferInActiveBiddingAction(
+  collectionId: string,
   offerId: string,
   value: boolean
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await setOfferInActiveBidding(session.user.id, offerId, value);
+    await setOfferInActiveBidding(session.user.id, collectionId, offerId, value);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the offer's bidding state.");
@@ -1361,11 +1406,12 @@ export async function setOfferInActiveBiddingAction(
  * doing the same is a no-op rather than a conflict.
  */
 export async function acknowledgeOfferBiddingNoticeAction(
+  collectionId: string,
   offerId: string
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await acknowledgeOfferBiddingNotice(session.user.id, offerId);
+    await acknowledgeOfferBiddingNotice(session.user.id, collectionId, offerId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to acknowledge the bidding notice.");
@@ -1386,11 +1432,12 @@ export async function acknowledgeOfferBiddingNoticeAction(
 // Refused on a listed offer with no sets (#1277): the Assistant's report is then answered with an
 // error it ignores, and the flag stays — which is the point.
 export async function markOfferListingSyncedAction(
+  collectionId: string,
   offerId: string
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await markOfferListingSynced(session.user.id, offerId);
+    await markOfferListingSynced(session.user.id, collectionId, offerId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to mark the listing as up to date.");
@@ -1454,20 +1501,26 @@ export async function setColnectMarketVerdictAction(
 
 /** **Listing closed** (#2343): the listing of an offer sold through a sale on another platform has
  *  been ended on its own platform. Idempotent, as the action above is. */
-export async function markOfferListingClosedAction(offerId: string): Promise<OfferActionState> {
+export async function markOfferListingClosedAction(
+  collectionId: string,
+  offerId: string
+): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await markOfferListingClosed(session.user.id, offerId);
+    await markOfferListingClosed(session.user.id, collectionId, offerId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to mark the listing as closed.");
   }
 }
 
-export async function deleteOfferAction(offerId: string): Promise<OfferActionState> {
+export async function deleteOfferAction(
+  collectionId: string,
+  offerId: string
+): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await deleteOffer(session.user.id, offerId);
+    await deleteOffer(session.user.id, collectionId, offerId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to delete the offer.");
@@ -1484,12 +1537,13 @@ export type OfferSpecificationShareActionState =
  *  for a new one is asking for the old one to stop working. Made in `language` (#2605), null for the
  *  offer's own, and kept in it. */
 export async function createOfferSpecificationShareLinkAction(
+  collectionId: string,
   offerId: string,
   language: string | null = null
 ): Promise<OfferSpecificationShareActionState> {
   const session = await getSession();
   try {
-    const { token } = await createOfferSpecificationShareToken(session.user.id, offerId, language);
+    const { token } = await createOfferSpecificationShareToken(session.user.id, collectionId, offerId, language);
     return { status: "success", token };
   } catch (e) {
     return fail(e, "Failed to create the link. Please try again.");
@@ -1498,11 +1552,12 @@ export async function createOfferSpecificationShareLinkAction(
 
 /** Withdraw the link: from then on its address shows nothing of the offer. */
 export async function revokeOfferSpecificationShareLinkAction(
+  collectionId: string,
   offerId: string
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await revokeOfferSpecificationShareToken(session.user.id, offerId);
+    await revokeOfferSpecificationShareToken(session.user.id, collectionId, offerId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to withdraw the link. Please try again.");

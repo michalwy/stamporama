@@ -855,7 +855,7 @@ export function useOfferTranslationGaps(collectionId: string, offerId: string, e
     queryKey: ["offers", collectionId, "translation-gaps", offerId] as const,
     queryFn: async () => {
       const { offerTranslationGapsAction } = await import("@/app/actions/offers");
-      return offerTranslationGapsAction(offerId);
+      return offerTranslationGapsAction(collectionId, offerId);
     },
     enabled,
   });

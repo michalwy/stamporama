@@ -64,14 +64,14 @@ describe("sellable offers name a listing by its title (#1026)", () => {
     titledId = await createOffer(userId, collectionId, {
       platformId, url: null, price: "5.00", currency: "EUR", listingDate: null,
     });
-    await addOfferSet(userId, titledId, [await mk()]);
+    await addOfferSet(userId, collectionId, titledId, [await mk()]);
     untitledId = await createOffer(userId, collectionId, {
       platformId, url: null, price: "6.00", currency: "EUR", listingDate: null,
     });
-    await addOfferSet(userId, untitledId, [await mk()]);
+    await addOfferSet(userId, collectionId, untitledId, [await mk()]);
     for (const id of [titledId, untitledId]) {
-      await setOfferState(userId, id, "ready");
-      await setOfferState(userId, id, "active");
+      await setOfferState(userId, collectionId, id, "ready");
+      await setOfferState(userId, collectionId, id, "active");
     }
   });
 
@@ -93,7 +93,7 @@ describe("sellable offers name a listing by its title (#1026)", () => {
     assert.equal(untitled.offerName, null, "an untitled listing reports no title");
     assert.ok(untitled.offerLabel.length > 0, "…and still carries the label derived from its sets");
 
-    await patchOffer(userId, titledId, { name: "Poland definitives — dealer lot" });
+    await patchOffer(userId, collectionId, titledId, { name: "Poland definitives — dealer lot" });
     const titled = await read(titledId);
     assert.equal(titled.offerName, "Poland definitives — dealer lot");
 
@@ -107,7 +107,7 @@ describe("sellable offers name a listing by its title (#1026)", () => {
     );
 
     // Blank clears it back to null (#209) and the row falls back to the derived label alone.
-    await patchOffer(userId, titledId, { name: null });
+    await patchOffer(userId, collectionId, titledId, { name: null });
     const cleared = await read(titledId);
     assert.equal(cleared.offerName, null);
     assert.equal(cleared.offerLabel, derived, "clearing the title leaves the derived label untouched");
@@ -117,7 +117,7 @@ describe("sellable offers name a listing by its title (#1026)", () => {
     // The point of the second field: the box runs one comparison over both, so a collector who
     // remembers what he called the listing finds it, and one who remembers what is in it still
     // does. Were the reader still label-only, the first of these would be unmatchable.
-    await patchOffer(userId, titledId, { name: "Kilo box — August" });
+    await patchOffer(userId, collectionId, titledId, { name: "Kilo box — August" });
     const titled = await read(titledId);
     const q = "kilo box";
     assert.ok(
@@ -128,6 +128,6 @@ describe("sellable offers name a listing by its title (#1026)", () => {
       !titled.offerLabel.toLowerCase().includes(q),
       "and it is not reachable through the derived label — which is why the field had to be added"
     );
-    await patchOffer(userId, titledId, { name: null });
+    await patchOffer(userId, collectionId, titledId, { name: null });
   });
 });

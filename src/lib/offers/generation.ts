@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb } from "../db-handles";
 import { type OfferState, CLOSED_OFFER_STATES } from "../offer-rules";
 import { markListingContentChanged } from "../offer-listing-sync";
 import { backfillOfferListingCategories, groupPosts } from "../platform-module-registry";
@@ -106,9 +107,8 @@ export async function writeGeneratedOffers(
   const additions: (GeneratedOffersInput["additions"][number] & { titles: (string | null)[] })[] = [];
   report("preparing", 0);
   for (const addition of input.additions) {
-    const ref = await assertOfferOwner(ownerId, addition.offerId);
+    const ref = await assertOfferOwner(ownerId, collectionId, addition.offerId);
     if (
-      ref.collectionId !== collectionId ||
       ref.platformId !== input.platformId ||
       ref.state !== addition.state ||
       // On Facebook a pass grows only the auctions in its own group (#1663).
@@ -149,11 +149,11 @@ export async function writeGeneratedOffers(
     report("preparing", additions.length + prepared.length);
   }
 
-  const createdOfferIds = await prisma.$transaction(
+  const createdOfferIds = await collectionDb(collectionId).$transaction(
     async (tx) => {
       if (additions.length > 0) {
         const rows = await tx.offer.findMany({
-          where: { id: { in: additions.map((addition) => addition.offerId) } },
+          where: { id: { in: additions.map((addition) => addition.offerId) }, collectionId },
           select: { id: true, state: true, inActiveBidding: true, _count: { select: { sets: true } } },
         });
         for (const addition of additions) {
@@ -206,7 +206,7 @@ export async function writeGeneratedOffers(
         }
         report("writing", created.length + added + 1);
       }
-      await markListingContentChanged(additions.map((addition) => addition.offerId), tx); // #542
+      await markListingContentChanged(collectionId, additions.map((addition) => addition.offerId), tx); // #542
       await opts.inTransaction?.(tx, created);
       return created;
     },
@@ -216,12 +216,12 @@ export async function writeGeneratedOffers(
 
   report("finishing", 0);
   for (const [index, offerId] of createdOfferIds.entries()) {
-    await finishOfferCreation(ownerId, offerId, prepared[index]);
+    await finishOfferCreation(ownerId, collectionId, offerId, prepared[index]);
     report("finishing", index + 1);
   }
   for (const [index, { offerId }] of additions.entries()) {
-    await syncGeneratedTexts(ownerId, offerId); // #380/#365, as in addOfferSet
-    await backfillOfferListingCategories(ownerId, offerId); // #494 and #609, as in addOfferSet
+    await syncGeneratedTexts(ownerId, collectionId, offerId); // #380/#365, as in addOfferSet
+    await backfillOfferListingCategories(ownerId, collectionId, offerId); // #494 and #609, as in addOfferSet
     report("finishing", createdOfferIds.length + index + 1);
   }
   return { createdOfferIds, changedOfferIds: additions.map((addition) => addition.offerId) };
@@ -247,8 +247,8 @@ export async function addSetToOfferInTransaction(
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
   const offerChanged = () => new GenerationChangedError({ kind: "offer", offerId: input.offerId });
-  const ref = await assertOfferOwner(ownerId, input.offerId);
-  if (ref.collectionId !== collectionId || ref.platformId !== input.platformId || ref.state !== input.expected.state) {
+  const ref = await assertOfferOwner(ownerId, collectionId, input.offerId);
+  if (ref.platformId !== input.platformId || ref.state !== input.expected.state) {
     throw offerChanged();
   }
   const addable = new Set(await assertAddableCopies(collectionId, input.itemIds));
@@ -259,9 +259,9 @@ export async function addSetToOfferInTransaction(
   const platform = await assertPlatform(collectionId, input.platformId);
   const title = await generateConfiguredTitle(ownerId, collectionId, input.itemIds, platform.titleTemplate, platform.titleLanguage);
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const row = await tx.offer.findUnique({
-      where: { id: input.offerId },
+      where: { id: input.offerId, collectionId },
       select: { state: true, inActiveBidding: true, _count: { select: { sets: true } } },
     });
     if (
@@ -299,9 +299,9 @@ export async function addSetToOfferInTransaction(
         items: { create: input.itemIds.map((itemId) => ({ itemId })) },
       },
     });
-    await markListingContentChanged(input.offerId, tx); // #542
+    await markListingContentChanged(collectionId, input.offerId, tx); // #542
   });
 
-  await syncGeneratedTexts(ownerId, input.offerId); // #380/#365, as in addOfferSet
-  await backfillOfferListingCategories(ownerId, input.offerId); // #494 and #609, as in addOfferSet
+  await syncGeneratedTexts(ownerId, collectionId, input.offerId); // #380/#365, as in addOfferSet
+  await backfillOfferListingCategories(ownerId, collectionId, input.offerId); // #494 and #609, as in addOfferSet
 }

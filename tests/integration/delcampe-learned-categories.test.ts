@@ -127,7 +127,7 @@ describe("Delcampe learned categories (#609)", () => {
       categoryName: "Used stamps",
       categoryPath: "Stamps > Europe > Poland > 1919-1939 Republic > Used stamps",
     });
-    assert.deepEqual(await listPlatformCategoryLessons(delcampeId), []);
+    assert.deepEqual(await listPlatformCategoryLessons(collectionId, delcampeId), []);
   });
 
   it("learns when the offer is finished being prepared, and fills the next one in unasked", async () => {
@@ -137,9 +137,9 @@ describe("Delcampe learned categories (#609)", () => {
       categoryName: "Used stamps",
       categoryPath: "Stamps > Europe > Poland > 1919-1939 Republic > Used stamps",
     });
-    await setOfferState(userId, taught, "ready");
+    await setOfferState(userId, collectionId, taught, "ready");
 
-    const lessons = await listPlatformCategoryLessons(delcampeId);
+    const lessons = await listPlatformCategoryLessons(collectionId, delcampeId);
     assert.equal(lessons.length, 1);
     assert.equal(lessons[0].categoryId, "7945");
     assert.equal(lessons[0].areaName, "Poland");

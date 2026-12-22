@@ -232,9 +232,9 @@ describe("an open lot's copy shows its estimated cost (#1696)", () => {
       listingDate: null,
     });
     // A pending copy beside a frozen one, and a pending copy beside one with no estimate.
-    await addOfferSet(userId, offerId, [cheapId, closedCheapId]);
-    await addOfferSet(userId, offerId, [dearId, unpricedId]);
-    const detail = (await getOfferDetail(userId, offerId))!;
+    await addOfferSet(userId, collectionId, offerId, [cheapId, closedCheapId]);
+    await addOfferSet(userId, collectionId, offerId, [dearId, unpricedId]);
+    const detail = (await getOfferDetail(userId, collectionId, offerId))!;
     const [mixed, partial] = detail.sets;
 
     assert.equal(mixed.cost.amount, "5.33");

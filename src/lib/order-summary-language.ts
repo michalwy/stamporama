@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { buyerMaterialLanguage, normalizeLanguage } from "./languages";
 import { getCollectionLanguageChoices, setContactLanguage } from "./contacts";
 import { resolveTranslation } from "./translations";
@@ -32,11 +32,12 @@ export interface OrderSummaryLanguage {
  */
 export async function readOrderSummaryLanguage(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   asked?: string | null
 ): Promise<OrderSummaryLanguage | null> {
-  const sale = await prisma.sale.findFirst({
-    where: { id: saleId, collection: { ownerId } },
+  const sale = await collectionDb(collectionId).sale.findFirst({
+    where: { id: saleId, collectionId, collection: { ownerId } },
     select: {
       collectionId: true,
       buyer: { select: { language: true } },
@@ -63,9 +64,14 @@ export async function readOrderSummaryLanguage(
  * material opens in it too. Only a language the collection uses (or the buyer's own) is taken. Refused
  * on a sale with no buyer, whose page keeps the choice in its address. Returns the language now in force.
  */
-export async function setOrderSummaryLanguage(ownerId: string, saleId: string, language: string): Promise<string> {
-  const sale = await prisma.sale.findFirst({
-    where: { id: saleId, collection: { ownerId } },
+export async function setOrderSummaryLanguage(
+  ownerId: string,
+  collectionId: string,
+  saleId: string,
+  language: string
+): Promise<string> {
+  const sale = await collectionDb(collectionId).sale.findFirst({
+    where: { id: saleId, collectionId, collection: { ownerId } },
     select: { collectionId: true, buyer: { select: { id: true, language: true } } },
   });
   if (!sale) throw new Error("Sale not found or access denied.");
@@ -99,25 +105,26 @@ export interface OrderSummaryCopyNames {
  * Nothing is written.
  */
 export async function copiesInLanguage<T extends OrderSummaryCopyNames>(
+  collectionId: string,
   copies: readonly T[],
   language: string | null
 ): Promise<T[]> {
   if (!language || copies.length === 0) return [...copies];
   const ids = (pick: (c: T) => string | null) => [...new Set(copies.map(pick).filter((id): id is string => !!id))];
   const [stamps, issues, conditions, certificates] = await Promise.all([
-    prisma.stampTranslation.findMany({
+    collectionDb(collectionId).stampTranslation.findMany({
       where: { language, stampId: { in: ids((c) => c.stampId) } },
       select: { stampId: true, language: true, name: true },
     }),
-    prisma.issueTranslation.findMany({
+    collectionDb(collectionId).issueTranslation.findMany({
       where: { language, issueId: { in: ids((c) => c.issueId) } },
       select: { issueId: true, language: true, name: true },
     }),
-    prisma.stampConditionTranslation.findMany({
+    collectionDb(collectionId).stampConditionTranslation.findMany({
       where: { language, stampConditionId: { in: ids((c) => c.conditionId) } },
       select: { stampConditionId: true, language: true, name: true, abbreviation: true },
     }),
-    prisma.certificateStatusTranslation.findMany({
+    collectionDb(collectionId).certificateStatusTranslation.findMany({
       where: { language, certificateStatusId: { in: ids((c) => c.certificateStatusId) } },
       select: { certificateStatusId: true, language: true, name: true },
     }),

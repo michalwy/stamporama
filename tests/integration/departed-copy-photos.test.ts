@@ -111,9 +111,9 @@ describe("reducing the photos of a copy that has left (#2547)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    const setId = await addOfferSet(userId, offerId, [itemId]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    const setId = await addOfferSet(userId, collectionId, offerId, [itemId]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const saleId = await createSale(userId, collectionId, {
       platformId,
       buyerId: null,

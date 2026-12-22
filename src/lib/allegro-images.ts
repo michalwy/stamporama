@@ -92,7 +92,7 @@ export async function uploadOfferPhotosToAllegro(opts: {
   credentials?: AllegroCallCredentials;
   signal?: AbortSignal;
 }): Promise<AllegroOfferImage[]> {
-  const images = await readOfferUploadImages(opts.ownerId, opts.offerId);
+  const images = await readOfferUploadImages(opts.ownerId, opts.collectionId, opts.offerId);
   const credentials =
     opts.credentials ?? (await getAllegroAccessToken(opts.ownerId, opts.collectionId));
 

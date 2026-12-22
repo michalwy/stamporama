@@ -113,8 +113,8 @@ type LotPhotoSource =
   | { slug: string; images: OfferUploadPlanImage[]; style: LotPhotoStyle; fingerprint: string };
 
 /** What a lot's photo would be drawn from now, fingerprinted — or why there is nothing to draw. */
-async function readLotPhotoSource(ownerId: string, offerId: string): Promise<LotPhotoSource> {
-  const source = (await readLotPhotoSources(ownerId, [offerId])).get(offerId);
+async function readLotPhotoSource(ownerId: string, collectionId: string, offerId: string): Promise<LotPhotoSource> {
+  const source = (await readLotPhotoSources(ownerId, collectionId, [offerId])).get(offerId);
   if (!source) throw new OfferPhotoGenerationError("Offer not found or access denied.");
   return source;
 }
@@ -123,11 +123,12 @@ async function readLotPhotoSource(ownerId: string, offerId: string): Promise<Lot
  *  styles each read once for all of them. An offer that is not the owner's is absent. */
 async function readLotPhotoSources(
   ownerId: string,
+  collectionId: string,
   offerIds: readonly string[]
 ): Promise<Map<string, LotPhotoSource>> {
   const sources = new Map<string, LotPhotoSource>();
   if (offerIds.length === 0) return sources;
-  const [plans, styles] = await Promise.all([readOfferUploadPlans(ownerId, offerIds), readLotPhotoStyles(offerIds)]);
+  const [plans, styles] = await Promise.all([readOfferUploadPlans(ownerId, collectionId, offerIds), readLotPhotoStyles(offerIds)]);
   for (const [offerId, { plan }] of plans) {
     const style = styles.get(offerId);
     if ("reason" in plan || !style) {
@@ -206,6 +207,7 @@ const POST_SELECT = {
   title: true,
   layout: true,
   groupId: true,
+  collectionId: true,
   collection: { select: { ownerId: true } },
   lots: {
     orderBy: { facebookLotNo: "asc" },
@@ -306,6 +308,7 @@ export async function syncFacebookPostLotPhotos(
   // Every lot's source in one go (#2222), rather than a read of its upload plan each.
   const sources = await readLotPhotoSources(
     post.collection.ownerId,
+    post.collectionId,
     lots.filter((l) => !l.settled).map((l) => l.lot.id)
   );
   for (const { index, lot, stored, posted, settled } of lots) {
@@ -423,7 +426,7 @@ export async function readFacebookPostPhotos(
   const captioned = (await syncFacebookPostLotPhotos(postId, only)) ?? [];
   if ((await postPhotoLayout(post)) === "captions") return { layout: "captions", lots: captioned };
   const offerIds = post.lots.map((lot) => lot.id).filter((id) => !only || only.includes(id));
-  const plans = await readOfferUploadPlans(ownerId, offerIds);
+  const plans = await readOfferUploadPlans(ownerId, post.collectionId, offerIds);
   return {
     layout: "text",
     lots: offerIds.flatMap((offerId) => {
@@ -453,7 +456,7 @@ export async function buildFacebookPostPhotos(
   postId: string
 ): Promise<{ fileName: string; bytes: Buffer }> {
   const post = await readOwnedPost(ownerId, postId);
-  if ((await postPhotoLayout(post)) !== "captions") return buildFacebookPostPhotoArchive(ownerId, postId);
+  if ((await postPhotoLayout(post)) !== "captions") return buildFacebookPostPhotoArchive(ownerId, post.collectionId, postId);
   // A lot sold or withdrawn before the post went up (#2560) goes up with nothing — its photo included.
   const leftOut = new Set(post.lots.filter(isFacebookLotLeftOut).map((lot) => lot.id));
   const lots = ((await syncFacebookPostLotPhotos(postId)) ?? []).filter((lot) => !leftOut.has(lot.offerId));
@@ -480,6 +483,11 @@ export async function buildFacebookPostPhotos(
 }
 
 // ── The queue ───────────────────────────────────────────────────────────────────────────────────
+
+/** How many lot photos wait to be drawn, for the worker's own account of its queue. */
+export function countQueuedFacebookLotPhotos(): Promise<number> {
+  return prisma.facebookLotPhoto.count({ where: { status: "queued" } });
+}
 
 /**
  * Claim the oldest queued lot photo, or null when none waits. A conditional update, as the offer
@@ -547,7 +555,7 @@ export async function runFacebookLotPhoto(offerId: string): Promise<void> {
   const ours = { offerId, ...offer.facebookLotPhoto };
   const superseded = async () => (await prisma.facebookLotPhoto.count({ where: ours })) === 0;
 
-  const source = await readLotPhotoSource(offer.collection.ownerId, offerId);
+  const source = await readLotPhotoSource(offer.collection.ownerId, offer.collectionId, offerId);
   if ("reason" in source) {
     if (await superseded()) return;
     await failFacebookLotPhoto(offerId, new OfferPhotoGenerationError(source.reason));

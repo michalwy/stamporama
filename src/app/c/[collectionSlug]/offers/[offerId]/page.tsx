@@ -23,10 +23,12 @@ interface OfferDetailPageProps {
 }
 
 export async function generateMetadata({ params }: OfferDetailPageProps): Promise<Metadata> {
-  const { offerId } = await params;
+  const { collectionSlug, offerId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const offer = await getOfferPageHeader(session.user.id, offerId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const offer = await getOfferPageHeader(session.user.id, collection.id, offerId);
   if (!offer) return {};
   // The number leads, so two offers open side by side are two tabs told apart (#2112).
   return { title: `Offer ${formatEntityNo(offer.offerNo)} — ${offer.platformName}` };
@@ -43,15 +45,15 @@ export default async function OfferDetailPage({ params, searchParams }: OfferDet
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const offer = await getOfferPageHeader(session.user.id, offerId);
-  if (!offer || offer.collectionId !== collection.id) notFound();
+  const offer = await getOfferPageHeader(session.user.id, collection.id, offerId);
+  if (!offer) notFound();
 
   // Supporting lookups for the copy rows in the sets view (the copies themselves stream in via a
   // client query). Mirrors the sale detail page.
   const [areas, locations, issueIds] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     getLocations(session.user.id, collection.id),
-    getOfferIssueIds(offerId),
+    getOfferIssueIds(collection.id, offerId),
   ]);
   // "Today" at request time, for the quick-sell flow's new-sale step (#390) — mirrors the list page.
   const today = new Date().toISOString().slice(0, 10);

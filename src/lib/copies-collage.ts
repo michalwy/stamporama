@@ -82,7 +82,7 @@ export async function getCollagePlatformSeed(
   platformId: string
 ): Promise<CollagePlatformSeed> {
   const platform = await readPlatform(ownerId, collectionId, platformId);
-  const seed = await seedPhotoConfig(platform);
+  const seed = await seedPhotoConfig(collectionId, platform);
   return {
     platformId: platform.id,
     platformName: platform.name,

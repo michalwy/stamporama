@@ -16,10 +16,11 @@ interface PhoneOfferPageProps {
 
 // The number leads the tab title, as on the record's desk screen (#2112).
 export async function generateMetadata({ params }: PhoneOfferPageProps): Promise<Metadata> {
-  const { offerId } = await params;
+  const { collectionSlug, offerId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return { title: "Offer" };
-  const offer = await getOfferDetail(session.user.id, offerId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  const offer = collection && (await getOfferDetail(session.user.id, collection.id, offerId));
   return { title: offer ? `Offer ${formatEntityNo(offer.offerNo)}` : "Offer" };
 }
 

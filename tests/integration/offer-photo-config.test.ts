@@ -100,7 +100,7 @@ describe("offer photo configuration (#308)", () => {
   }
 
   it("seeds a new offer from the platform's defaults and its collage template", async () => {
-    const detail = await getOfferDetail(userId, await offerOn(configuredPlatformId));
+    const detail = await getOfferDetail(userId, collectionId, await offerOn(configuredPlatformId));
     assert.equal(detail?.photoConfig.photoSides, "both");
     assert.equal(detail?.photoConfig.photoLabelLeftTemplate, "{catalog}");
     assert.deepEqual(detail?.photoConfig.collage, {
@@ -118,7 +118,7 @@ describe("offer photo configuration (#308)", () => {
     // The platform says which sides; its template says how the two are arranged.
     await prisma.collageTemplate.update({ where: { id: templateId }, data: { pairSides: true } });
     try {
-      const paired = await getOfferDetail(userId, await offerOn(configuredPlatformId));
+      const paired = await getOfferDetail(userId, collectionId, await offerOn(configuredPlatformId));
       assert.equal(paired?.photoConfig.photoSides, "paired");
 
       // A one-sided platform has nothing to arrange, so the same template leaves it alone rather
@@ -127,7 +127,7 @@ describe("offer photo configuration (#308)", () => {
         where: { id: configuredPlatformId },
         data: { photoSides: "front" },
       });
-      const front = await getOfferDetail(userId, await offerOn(configuredPlatformId));
+      const front = await getOfferDetail(userId, collectionId, await offerOn(configuredPlatformId));
       assert.equal(front?.photoConfig.photoSides, "front");
     } finally {
       await prisma.collageTemplate.update({ where: { id: templateId }, data: { pairSides: false } });
@@ -148,21 +148,21 @@ describe("offer photo configuration (#308)", () => {
       data: { photoSides: "paired" },
     });
     try {
-      const withUnpairedTemplate = await getOfferDetail(userId, await offerOn(configuredPlatformId));
+      const withUnpairedTemplate = await getOfferDetail(userId, collectionId, await offerOn(configuredPlatformId));
       assert.equal(withUnpairedTemplate?.photoConfig.photoSides, "paired");
 
-      const withNoTemplate = await getOfferDetail(userId, await offerOn(barePlatformId));
+      const withNoTemplate = await getOfferDetail(userId, collectionId, await offerOn(barePlatformId));
       assert.equal(withNoTemplate?.photoConfig.photoSides, "paired");
 
       // A duplicate seeds through the same path, so it inherits the same rule.
-      const { id } = await duplicateOffer(userId, await offerOn(configuredPlatformId), {
+      const { id } = await duplicateOffer(userId, collectionId, await offerOn(configuredPlatformId), {
         platformId: barePlatformId,
         url: null,
         price: "5.00",
         currency: "EUR",
         listingDate: null,
       });
-      assert.equal((await getOfferDetail(userId, id))?.photoConfig.photoSides, "paired");
+      assert.equal((await getOfferDetail(userId, collectionId, id))?.photoConfig.photoSides, "paired");
     } finally {
       await prisma.platform.update({
         where: { id: configuredPlatformId },
@@ -179,19 +179,19 @@ describe("offer photo configuration (#308)", () => {
 
   it("reads the platform's limits live rather than from the offer", async () => {
     const offerId = await offerOn(configuredPlatformId);
-    assert.deepEqual((await getOfferDetail(userId, offerId))?.platformPhotoLimits, {
+    assert.deepEqual((await getOfferDetail(userId, collectionId, offerId))?.platformPhotoLimits, {
       maxPhotos: 8,
       maxPhotoEdge: 1600,
       maxPhotoFileSizeMib: 10,
     });
 
     await prisma.platform.update({ where: { id: configuredPlatformId }, data: { maxPhotos: 4 } });
-    assert.equal((await getOfferDetail(userId, offerId))?.platformPhotoLimits.maxPhotos, 4);
+    assert.equal((await getOfferDetail(userId, collectionId, offerId))?.platformPhotoLimits.maxPhotos, 4);
     await prisma.platform.update({ where: { id: configuredPlatformId }, data: { maxPhotos: 8 } });
   });
 
   it("leaves the collage numbers unset when the platform has no default template", async () => {
-    const detail = await getOfferDetail(userId, await offerOn(barePlatformId));
+    const detail = await getOfferDetail(userId, collectionId, await offerOn(barePlatformId));
     assert.equal(detail?.photoConfig.collage, null);
     assert.equal(detail?.photoConfig.photoLabelLeftTemplate, null);
     // The default side, not a null — an offer always photographs something.
@@ -206,7 +206,7 @@ describe("offer photo configuration (#308)", () => {
     });
     await prisma.collageTemplate.update({ where: { id: templateId }, data: { rows: 9 } });
 
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.photoConfig.photoSides, "both");
     assert.equal(detail?.photoConfig.photoLabelLeftTemplate, "{catalog}");
     assert.equal(detail?.photoConfig.collage?.collageRows, 5);
@@ -221,21 +221,21 @@ describe("offer photo configuration (#308)", () => {
 
   it("seeds a duplicate from the platform it is cloned onto", async () => {
     const source = await offerOn(configuredPlatformId);
-    const { id } = await duplicateOffer(userId, source, {
+    const { id } = await duplicateOffer(userId, collectionId, source, {
       platformId: barePlatformId,
       url: null,
       price: "5.00",
       currency: "EUR",
       listingDate: null,
     });
-    const detail = await getOfferDetail(userId, id);
+    const detail = await getOfferDetail(userId, collectionId, id);
     assert.equal(detail?.photoConfig.photoSides, "front");
     assert.equal(detail?.photoConfig.collage, null);
   });
 
   it("replaces the offer's configuration, and clears the collage numbers", async () => {
     const offerId = await offerOn(configuredPlatformId);
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "back",
       preferSingles: false,
       photoLabelLeftTemplate: "{name}",
@@ -250,20 +250,20 @@ describe("offer photo configuration (#308)", () => {
         collageLabelPercent: 0,
       },
     });
-    let detail = await getOfferDetail(userId, offerId);
+    let detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.photoConfig.photoSides, "back");
     assert.equal(detail?.photoConfig.collage?.collageRows, 2);
     // The shape is the offer's own to change (#1699), and the save keeps what was chosen.
     assert.equal(detail?.photoConfig.collage?.collageGridShape, "square");
 
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
       photoLabelRightTemplate: null,
       collage: null,
     });
-    detail = await getOfferDetail(userId, offerId);
+    detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.photoConfig.photoLabelLeftTemplate, null);
     assert.equal(detail?.photoConfig.collage, null);
   });
@@ -294,7 +294,7 @@ describe("offer photo configuration (#308)", () => {
     const foreign = await prisma.collageTemplate.create({
       data: { collectionId: other.id, name: "Foreign", rows: 2, columns: 2, gapPercent: 8, labelPercent: 0 },
     });
-    const saved = await updatePlatform(userId, barePlatformId, {
+    const saved = await updatePlatform(userId, collectionId, barePlatformId, {
       name: "Bare",
       defaultCollageTemplateId: foreign.id,
     });

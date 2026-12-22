@@ -156,6 +156,8 @@ export interface GroupPostHandlers {
   runLotPhoto(offerId: string): Promise<void>;
   failLotPhoto(offerId: string, err: unknown): Promise<void>;
   requeueStalledLotPhotos(only?: { offerId: string }): Promise<number>;
+  /** How many lot photos wait to be drawn. */
+  countQueuedLotPhotos(): Promise<number>;
 }
 
 /**
@@ -362,7 +364,11 @@ async function offerListings(): Promise<OfferListingHandlers[]> {
 
 /** Fill in the category of an offer that has none, on whichever marketplace it is listed through:
  *  each module is asked in turn. Never throws for a marketplace's own reasons. */
-export async function backfillOfferListingCategories(ownerId: string, offerId: string): Promise<void> {
+export async function backfillOfferListingCategories(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
   for (const listing of await offerListings()) await listing.backfillCategory(ownerId, offerId);
 }
 
@@ -372,7 +378,11 @@ export async function learnOfferListingCategories(offerId: string): Promise<void
 }
 
 /** Every marketplace's listing card for one offer: null for each the offer is not on. */
-export async function readOfferListingConfigs(ownerId: string, offerId: string): Promise<OfferListingConfigs> {
+export async function readOfferListingConfigs(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<OfferListingConfigs> {
   const configs: OfferListingConfigs = { allegro: null, delcampe: null };
   for (const listing of await offerListings()) Object.assign(configs, await listing.readConfig(ownerId, offerId));
   return configs;

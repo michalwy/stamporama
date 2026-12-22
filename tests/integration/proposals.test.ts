@@ -184,7 +184,7 @@ describe("Proposals (#2287)", () => {
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: fine } })).proposalId, null);
 
     const withdrawn = await offer(directId);
-    await setOfferState(userId, withdrawn, "withdrawn");
+    await setOfferState(userId, collectionId, withdrawn, "withdrawn");
     await assert.rejects(addProposalLots(userId, proposalId, [withdrawn]), /withdrawn/);
 
     const taken = await offer(directId);
@@ -223,8 +223,8 @@ describe("Proposals (#2287)", () => {
     const ready = await offer(directId, "4.00");
     const already = await offer(directId);
     await addProposalLots(userId, proposalId, [open, ready, already]);
-    await setOfferState(userId, ready, "ready");
-    await setOfferState(userId, already, "withdrawn");
+    await setOfferState(userId, collectionId, ready, "ready");
+    await setOfferState(userId, collectionId, already, "withdrawn");
     await moveProposal(userId, proposalId, "decline");
 
     const states = await prisma.offer.findMany({ where: { proposalId }, select: { id: true, state: true } });

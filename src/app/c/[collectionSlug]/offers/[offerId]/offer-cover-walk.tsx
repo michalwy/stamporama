@@ -27,10 +27,10 @@ import type { OfferCoverWalk, OfferCoverWalkPhoto } from "@/lib/offer-photo-gene
 /** Mark the offer's unchecked photos *nothing to cover* — all, or one copy's (#1701). All of them is
  *  the photos asked about, and the other areas' too while the walk includes them (#1891). */
 const markNothingToCover =
-  (offerId: string, includeOtherAreas = false): MarkNothingToCover =>
+  (collectionId: string, offerId: string, includeOtherAreas = false): MarkNothingToCover =>
   async (itemId) => {
     const { markOfferNothingToCoverAction } = await import("@/app/actions/photo-covers");
-    const result = await markOfferNothingToCoverAction(offerId, itemId, includeOtherAreas);
+    const result = await markOfferNothingToCoverAction(collectionId, offerId, itemId, includeOtherAreas);
     return result.status === "error" ? { error: result.message } : { photoIds: result.photoIds };
   };
 
@@ -125,7 +125,7 @@ export function OfferCoverWalk({
       photos={photos}
       defaultStyle={data.defaultStyle}
       defaultColor={data.defaultColor}
-      onMarkNothingToCover={markNothingToCover(offerId, includeOthers)}
+      onMarkNothingToCover={markNothingToCover(collectionId, offerId, includeOthers)}
       carryCovers
       onSaved={(saved) => {
         if (saved) savedRef.current = true;
@@ -161,7 +161,7 @@ export function OfferCoverWalk({
         startTransition(async () => {
           const { generateOfferPhotosAction } = await import("@/app/actions/offers");
           // A plan with nothing to render refuses; there is nothing to say about that here.
-          await generateOfferPhotosAction(offerId);
+          await generateOfferPhotosAction(collectionId, offerId);
           refresh();
           onChanged?.();
         });
@@ -246,7 +246,7 @@ export function OffersCoverWalk({
       photos={photos}
       defaultStyle={data[0].defaultStyle}
       defaultColor={data[0].defaultColor}
-      onMarkNothingToCover={(itemId, group) => markNothingToCover(group!)(itemId)}
+      onMarkNothingToCover={(itemId, group) => markNothingToCover(collectionId, group!)(itemId)}
       carryCovers
       onSaved={(saved, entry) => {
         if (saved && entry?.group) savedFor.current.add(entry.group);
@@ -267,7 +267,7 @@ export function OffersCoverWalk({
         startTransition(async () => {
           const { generateOfferPhotosAction } = await import("@/app/actions/offers");
           // One at a time, in walk order; a plan with nothing to render refuses, which says nothing here.
-          for (const offerId of toRegenerate) await generateOfferPhotosAction(offerId);
+          for (const offerId of toRegenerate) await generateOfferPhotosAction(collectionId, offerId);
           onChanged();
         });
       }}
@@ -303,7 +303,7 @@ export function OfferNothingToCoverButton({
   const confirm = () => {
     setError(undefined);
     startTransition(async () => {
-      const result = await markNothingToCover(offerId)(null);
+      const result = await markNothingToCover(collectionId, offerId)(null);
       if ("error" in result) {
         setError(result.error);
         return;

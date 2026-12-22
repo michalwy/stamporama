@@ -3,7 +3,7 @@ import { searchTextFilter } from "../search-fields";
 import { catalogVendorWhere } from "../catalog-search-scope";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Decimal } from "@prisma/client/runtime/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { getOrFetchRates } from "../exchange-rates";
 import type { BaseCurrency } from "../currencies";
 import {
@@ -326,7 +326,11 @@ function toListItem(
  * The same per-set answers fill `soldElsewhere` (#2581) on every row whose state flags a set sold
  * elsewhere, live or still being prepared — what the selection bar's removal and *Fix everything* read.
  */
-async function attachAssistantFacts(rows: OfferRow[], items: OfferListItem[]): Promise<void> {
+async function attachAssistantFacts(
+  collectionId: string,
+  rows: OfferRow[],
+  items: OfferListItem[]
+): Promise<void> {
   // Only a row the Assistant can act on, or one whose sets can have sold elsewhere (#2581), is worth
   // the two reads below.
   const stateOf = (r: OfferRow) => (isOfferState(r.state) ? r.state : "active") as OfferState;
@@ -344,11 +348,11 @@ async function attachAssistantFacts(rows: OfferRow[], items: OfferListItem[]): P
   const [soldRows, biddingRows] =
     itemIds.length > 0
       ? await Promise.all([
-          prisma.saleLineItem.findMany({
+          collectionDb(collectionId).saleLineItem.findMany({
             where: { itemId: { in: itemIds } },
             select: { itemId: true, saleLine: { select: { offerSetId: true } } },
           }),
-          prisma.offerSetItem.findMany({
+          collectionDb(collectionId).offerSetItem.findMany({
             where: {
               itemId: { in: itemIds },
               offerSet: { offer: { inActiveBidding: true, state: "active" } },
@@ -468,7 +472,7 @@ async function withNeedsAction(
   );
   await Promise.all([
     attachBasePrices(collectionId, baseCurrency, items),
-    attachAssistantFacts(rows, items),
+    attachAssistantFacts(collectionId, rows, items),
   ]);
   return items;
 }
@@ -768,7 +772,7 @@ export async function listOffersPaginated(
   const overlays = await resolveOfferOverlays(collectionId, filters);
   if (overlays.ids?.length === 0) return { items: [], nextCursor: null };
 
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: offerListWhere(
       collectionId,
       filters,
@@ -812,7 +816,7 @@ export async function countOffers(
   await assertCollectionOwner(ownerId, collectionId);
   const overlays = await resolveOfferOverlays(collectionId, filters);
   if (overlays.ids?.length === 0) return 0;
-  return prisma.offer.count({
+  return collectionDb(collectionId).offer.count({
     where: offerListWhere(
       collectionId,
       filters,
@@ -960,7 +964,7 @@ export async function offerListNeighbours(
     return { previousId: null, nextId: null, position: null, total: 0 };
   }
 
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: offerListWhere(collectionId, filters, ids, platformSoldIds, refreshWhere),
     orderBy: OFFER_LIST_ORDER_BY,
     select: { id: true },
@@ -1033,7 +1037,7 @@ export async function listOffersForTarget(
   target: OfferLookupTarget
 ): Promise<OfferListItem[]> {
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { collectionId, sets: { some: { items: { some: offerTargetItemWhere(target) } } } },
     orderBy: { createdAt: "desc" },
     select: OFFER_SELECT,
@@ -1066,7 +1070,7 @@ export async function listOfferPlatforms(
   }[]
 > {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { collectionId },
     select: {
       platform: {
@@ -1152,7 +1156,7 @@ export async function offerFilterCounts(
   // the scope that read already takes — no search matches means an empty scope, not an open one.
   const searchIds = searchWhere
     ? (
-        await prisma.offer.findMany({
+        await collectionDb(collectionId).offer.findMany({
           where: { collectionId, ...searchWhere },
           select: { id: true },
         })
@@ -1167,7 +1171,7 @@ export async function offerFilterCounts(
     // The other half of what *Needs action* selects (#542). Read as its own small set rather than
     // folded into the SQL above: that query is about dead copies, and drift is not one.
     listingDriftRows(collectionId, searchIds),
-    prisma.offer.groupBy({
+    collectionDb(collectionId).offer.groupBy({
       by: ["state"],
       where: {
         collectionId,
@@ -1181,7 +1185,7 @@ export async function offerFilterCounts(
     // selection is not a state, so it is served from `flagged` instead of this query.
     filters.needsAction
       ? Promise.resolve(null)
-      : prisma.offer.groupBy({
+      : collectionDb(collectionId).offer.groupBy({
           by: ["platformId"],
           where: {
             collectionId,
@@ -1196,7 +1200,7 @@ export async function offerFilterCounts(
         }),
     // The ended-auction chip's own count (#490): its own selection ignored like every facet's, and
     // the state chips' too — it is an overlay across states, exactly as "Needs action" is.
-    prisma.offer.count({
+    collectionDb(collectionId).offer.count({
       where: {
         collectionId,
         ...(filters.platformId ? { platformId: filters.platformId } : {}),
@@ -1209,7 +1213,7 @@ export async function offerFilterCounts(
     unrecordedPlatformSales(collectionId),
     // …and *Needs refresh* (#1718), over the `where` the filter itself reads.
     readRefreshThresholds(collectionId).then((thresholds) =>
-      prisma.offer.count({
+      collectionDb(collectionId).offer.count({
         where: {
           collectionId,
           ...(filters.platformId ? { platformId: filters.platformId } : {}),
@@ -1226,7 +1230,7 @@ export async function offerFilterCounts(
   const platformSoldByState =
     platformSaleIds.length === 0
       ? []
-      : await prisma.offer.groupBy({
+      : await collectionDb(collectionId).offer.groupBy({
           by: ["state"],
           where: {
             collectionId,

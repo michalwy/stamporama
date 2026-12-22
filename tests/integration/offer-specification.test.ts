@@ -126,13 +126,13 @@ describe("an offer's specification (#1758)", () => {
     };
     offerId = await newOffer();
     await prisma.offer.update({ where: { id: offerId }, data: { name: "Kopernik i Chopin" } });
-    const soldSet = await addOfferSet(userId, offerId, [items.soldHere]);
-    await addOfferSet(userId, offerId, [items.kept, items.soldElsewhere, items.second]);
+    const soldSet = await addOfferSet(userId, collectionId, offerId, [items.soldHere]);
+    await addOfferSet(userId, collectionId, offerId, [items.kept, items.soldElsewhere, items.second]);
     const elsewhere = await newOffer();
-    const elsewhereSet = await addOfferSet(userId, elsewhere, [items.soldElsewhere]);
+    const elsewhereSet = await addOfferSet(userId, collectionId, elsewhere, [items.soldElsewhere]);
     for (const id of [offerId, elsewhere]) {
-      await setOfferState(userId, id, "ready");
-      await setOfferState(userId, id, "active");
+      await setOfferState(userId, collectionId, id, "ready");
+      await setOfferState(userId, collectionId, id, "active");
     }
 
     const saleId = await createSale(userId, collectionId, {
@@ -159,7 +159,7 @@ describe("an offer's specification (#1758)", () => {
   });
 
   it("lists only the copies a partly sold offer still holds", async () => {
-    const spec = await readOfferSpecification(userId, offerId);
+    const spec = await readOfferSpecification(userId, collectionId, offerId);
     assert.ok(spec);
     assert.deepEqual(
       spec.rows.map((row) => row.itemId).sort(),
@@ -168,7 +168,7 @@ describe("an offer's specification (#1758)", () => {
   });
 
   it("names the offer by its number and title", async () => {
-    const spec = await readOfferSpecification(userId, offerId);
+    const spec = await readOfferSpecification(userId, collectionId, offerId);
     assert.ok(spec);
     const offer = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { offerNo: true } });
     assert.equal(spec.offerNo, offer.offerNo);
@@ -176,7 +176,7 @@ describe("an offer's specification (#1758)", () => {
   });
 
   it("writes each row in the platform's language, falling back name by name", async () => {
-    const spec = await readOfferSpecification(userId, offerId);
+    const spec = await readOfferSpecification(userId, collectionId, offerId);
     assert.ok(spec);
     const kept = spec.rows.find((row) => row.itemId === items.kept);
     assert.ok(kept);
@@ -197,7 +197,7 @@ describe("an offer's specification (#1758)", () => {
   });
 
   it("carries no price, value or internal identifier", async () => {
-    const spec = await readOfferSpecification(userId, offerId);
+    const spec = await readOfferSpecification(userId, collectionId, offerId);
     assert.ok(spec);
     for (const row of spec.rows) {
       assert.deepEqual(Object.keys(row).sort(), [
@@ -216,7 +216,7 @@ describe("an offer's specification (#1758)", () => {
   });
 
   it("is nobody else's", async () => {
-    assert.equal(await readOfferSpecification(`${userId}-other`, offerId), null);
+    assert.equal(await readOfferSpecification(`${userId}-other`, collectionId, offerId), null);
   });
   it("is written in another of the collection's languages when asked (#2605)", async () => {
     // A Colnect offer: its platform lists in English, the collection's own language.
@@ -231,18 +231,18 @@ describe("an offer's specification (#1758)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    await addOfferSet(userId, colnectOffer, [items.kept]);
+    await addOfferSet(userId, collectionId, colnectOffer, [items.kept]);
     const stored = await prisma.offer.findUniqueOrThrow({ where: { id: colnectOffer }, select: { name: true } });
     assert.equal(stored.name, "Copernicus");
 
-    const own = await readOfferSpecification(userId, colnectOffer);
+    const own = await readOfferSpecification(userId, collectionId, colnectOffer);
     assert.ok(own);
     assert.equal(own.language, "en");
     assert.equal(own.offerLanguage, "en");
     assert.equal(own.rows[0].description, "Copernicus");
     assert.equal(own.rows[0].condition, "Mint never hinged");
 
-    const polish = await readOfferSpecification(userId, colnectOffer, "pl");
+    const polish = await readOfferSpecification(userId, collectionId, colnectOffer, "pl");
     assert.ok(polish);
     assert.equal(polish.language, "pl");
     assert.equal(polish.offerLanguage, "en");
@@ -263,13 +263,13 @@ describe("an offer's specification (#1758)", () => {
   });
 
   it("offers the collection's languages, the offer's own among them (#2605)", async () => {
-    const choices = await readSpecificationLanguages(userId, offerId);
+    const choices = await readSpecificationLanguages(userId, collectionId, offerId);
     assert.ok(choices);
     assert.equal(choices.offerLanguage, "pl");
     assert.ok(choices.languages.includes("pl"));
-    assert.equal(await checkSpecificationLanguage(userId, offerId, "PL"), "pl");
-    assert.equal(await checkSpecificationLanguage(userId, offerId, ""), null);
-    await assert.rejects(checkSpecificationLanguage(userId, offerId, "de"), SpecificationLanguageError);
-    assert.equal(await readSpecificationLanguages(`${userId}-other`, offerId), null);
+    assert.equal(await checkSpecificationLanguage(userId, collectionId, offerId, "PL"), "pl");
+    assert.equal(await checkSpecificationLanguage(userId, collectionId, offerId, ""), null);
+    await assert.rejects(checkSpecificationLanguage(userId, collectionId, offerId, "de"), SpecificationLanguageError);
+    assert.equal(await readSpecificationLanguages(`${userId}-other`, collectionId, offerId), null);
   });
 });

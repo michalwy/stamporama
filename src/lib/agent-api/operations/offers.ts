@@ -463,7 +463,7 @@ export async function readOffer(
   const offerId = requiredString(params, "offerId");
   const { offerNo } = await assertOffer(context, offerId);
   const [detail, header, markets] = await Promise.all([
-    getOfferDetail(context.ownerId, offerId),
+    getOfferDetail(context.ownerId, context.collectionId, offerId),
     loadCollectionHeader(context),
     readOfferColnectReads(context.ownerId, context.collectionId, [offerId]),
   ]);
@@ -648,6 +648,7 @@ export async function setOfferPrice(
   await refusingDomainGuards(() =>
     patchOffer(
       context.ownerId,
+      context.collectionId,
       offerId,
       isAuctionListing(listingType) ? { startingPrice: price } : { price }
     )
@@ -709,7 +710,7 @@ export async function setOfferText(
     // a control that cannot act says why. **The listing's own template counts** (#774): a bulk lot
     // carries one where its marketplace has none, and reading the marketplace's alone refused a
     // render that would have worked (#1146).
-    const before = await getOfferDetail(context.ownerId, offerId);
+    const before = await getOfferDetail(context.ownerId, context.collectionId, offerId);
     if (!before) {
       throw notFound(
         `No offer with id "${offerId}" is in this token's collection. Use \`list_offers\` to find the right id.`
@@ -720,13 +721,13 @@ export async function setOfferText(
         `There is no template for the ${field.replace("_", " ")} on this listing or on ${before.platformName}, so there is nothing to render. Send the wording as "text", or ask the collector to set a template for this platform.`
       );
     }
-    await refusingDomainGuards(() => regenerateOfferText(context.ownerId, offerId, column));
+    await refusingDomainGuards(() => regenerateOfferText(context.ownerId, context.collectionId, offerId, column));
   } else {
     // A text sent by hand takes the field **off** the template (#380): from that moment the wording
     // is the writer's and a composition change re-renders the others around it. That is what
     // `get_offer`'s `editedTexts` reports, and it is why undoing is a call rather than a guess.
     await refusingDomainGuards(() =>
-      patchOffer(context.ownerId, offerId, { [column]: text })
+      patchOffer(context.ownerId, context.collectionId, offerId, { [column]: text })
     );
   }
   return readOffer(context, Object.freeze({ offerId }));

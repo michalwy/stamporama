@@ -96,9 +96,9 @@ describe("selling an offer from the phone (#2009)", () => {
       ...(on === "facebook" ? { facebookGroupId: groupId, listingType: "fixed" as const } : {}),
     });
     const setIds: string[] = [];
-    for (let i = 0; i < n; i++) setIds.push(await addOfferSet(userId, offerId, [await copy()]));
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    for (let i = 0; i < n; i++) setIds.push(await addOfferSet(userId, collectionId, offerId, [await copy()]));
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return { offerId, setIds };
   }
 
@@ -213,7 +213,7 @@ describe("selling an offer from the phone (#2009)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [await copy()]);
+    await addOfferSet(userId, collectionId, offerId, [await copy()]);
     assert.equal((await getPhoneOffer(userId, collectionId, offerId))?.setsLeft, 0);
     assert.equal((await sellPhoneOffer(userId, collectionId, offerId, buyer(), today)).ok, false);
 

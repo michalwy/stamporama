@@ -161,9 +161,9 @@ describe("moving sold sets to another sale (#2204)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [offered]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, [offered]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const offerSet = await prisma.offerSet.findFirstOrThrow({ where: { offerId } });
     await addSaleLines(userId, source, [{ offerId, offerSetId: offerSet.id, price: "25.00", itemIds: [offered] }]);
     await setSaleLineItemPacked(userId, offered, true);

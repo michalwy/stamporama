@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { isOfferState, isTerminalState } from "../offer-rules";
 import { isListedState } from "../offer-listing-drift";
 import { markListingContentChanged } from "../offer-listing-sync";
@@ -26,13 +26,14 @@ import { syncFollowingPostTitles } from "./one-lot-post";
  * rules stay in one place. */
 export async function syncOfferContextTexts(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   platform: PlatformTemplates
 ): Promise<void> {
   if (!platformTemplatesUseOfferContext(platform)) return;
   // Only the texts that can name the offer: a title never does, and re-rendering it here would fill
   // in a title the collector cleared on the form a moment ago (#1794).
-  await syncGeneratedTexts(ownerId, offerId, ["description", "privateNote"]);
+  await syncGeneratedTexts(ownerId, collectionId, offerId, ["description", "privateNote"]);
 }
 
 /** Regenerate **one** of an offer's generated listing texts (#209/#210, #266, #267) — its title,
@@ -48,17 +49,18 @@ export async function syncOfferContextTexts(
  * not remembered: only the resulting text is stored, and it stays editable (#209). */
 export async function regenerateOfferText(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   field: OfferTextField,
   language?: string | null
 ): Promise<string | null> {
-  const ref = await assertOfferOwner(ownerId, offerId);
-  const platform = await assertPlatform(ref.collectionId, ref.platformId);
-  const composition = await offerComposition(offerId);
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
+  const platform = await assertPlatform(collectionId, ref.platformId);
+  const composition = await offerComposition(collectionId, offerId);
   // The offer's own template wins where it has one (#774), exactly as it does when the composition
   // changes — ↻ is the *explicit* form of the same act, so the two must render the same text.
-  const own = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const own = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { nameTemplate: true, descriptionTemplate: true },
   });
   // Only the asked-for field's template is handed to the generator, so the others are neither
@@ -79,7 +81,7 @@ export async function regenerateOfferText(
   };
   const texts = await generateListingTexts(
     ownerId,
-    ref.collectionId,
+    collectionId,
     composition,
     only,
     language === undefined ? platform.titleLanguage : language,
@@ -91,18 +93,18 @@ export async function regenerateOfferText(
   // change to the live listing (#542) — which is exactly what it is on an unedited field following
   // the template. Read only while the offer is up.
   const before = isListedState(ref.state)
-    ? await prisma.offer.findUnique({
-        where: { id: offerId },
+    ? await collectionDb(collectionId).offer.findUnique({
+        where: { id: offerId, collectionId },
         select: { name: true, description: true, privateNote: true },
       })
     : null;
-  await prisma.offer.update({
-    where: { id: offerId },
+  await collectionDb(collectionId).offer.update({
+    where: { id: offerId, collectionId },
     data: { [field]: value, [EDITED_FLAG[field]]: false },
   });
-  if (field === "name") await syncFollowingPostTitles([offerId]); // #2116
+  if (field === "name") await syncFollowingPostTitles(collectionId, [offerId]); // #2116
   if (before && before[field] !== value) {
-    await markListingContentChanged(offerId);
+    await markListingContentChanged(collectionId, offerId);
   }
   return value;
 }
@@ -113,15 +115,19 @@ export async function regenerateOfferText(
  * {@link regenerateOfferText} does, a hand-written one included; a field with none is left as it is
  * rather than emptied.
  */
-export async function regenerateOfferTitleAndDescription(ownerId: string, offerId: string): Promise<void> {
-  const ref = await assertOfferOwner(ownerId, offerId);
-  const platform = await assertPlatform(ref.collectionId, ref.platformId);
-  const own = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function regenerateOfferTitleAndDescription(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
+  const platform = await assertPlatform(collectionId, ref.platformId);
+  const own = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { nameTemplate: true, descriptionTemplate: true },
   });
   for (const field of ["name", "description"] as const) {
-    if (hasEffectiveTemplate(field, own, platform)) await regenerateOfferText(ownerId, offerId, field);
+    if (hasEffectiveTemplate(field, own, platform)) await regenerateOfferText(ownerId, collectionId, offerId, field);
   }
 }
 
@@ -154,23 +160,25 @@ const EDITED_FLAG: Record<OfferTextField, "nameEdited" | "descriptionEdited" | "
  */
 export async function syncGeneratedTexts(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   /** The fields to bring back in step — all three unless a caller knows only some can have moved. */
   fields: readonly OfferTextField[] = ["name", "description", "privateNote"]
 ): Promise<void> {
-  await writeGeneratedTexts(ownerId, offerId, fields);
+  await writeGeneratedTexts(ownerId, collectionId, offerId, fields);
   // The offer's title may have moved — its generated one, or the label its sets give it when it has
   // none — and a post of one following it moves with it (#2116).
-  if (fields.includes("name")) await syncFollowingPostTitles([offerId]);
+  if (fields.includes("name")) await syncFollowingPostTitles(collectionId, [offerId]);
 }
 
 async function writeGeneratedTexts(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   fields: readonly OfferTextField[]
 ): Promise<void> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
       collectionId: true,
       platformId: true,
@@ -208,7 +216,7 @@ async function writeGeneratedTexts(
   if (!templates.titleTemplate?.trim() && !templates.descriptionTemplate?.trim() && !templates.privateNoteTemplate?.trim()) {
     return;
   }
-  const composition = await offerComposition(offerId);
+  const composition = await offerComposition(collectionId, offerId);
   const texts = await generateListingTexts(
     ownerId,
     offer.collectionId,
@@ -227,6 +235,6 @@ async function writeGeneratedTexts(
       .map((field) => [field, texts[field]])
   );
   if (Object.keys(data).length > 0) {
-    await prisma.offer.update({ where: { id: offerId }, data });
+    await collectionDb(collectionId).offer.update({ where: { id: offerId, collectionId }, data });
   }
 }

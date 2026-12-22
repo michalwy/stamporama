@@ -343,12 +343,13 @@ export async function setFacebookPostLayoutAction(
 /** Give a Facebook offer its own post template (#1780), or hand it back to its group's with null. The
  *  text is kept as written — an empty one is the offer's own, not the group's. */
 export async function setFacebookOfferTemplateAction(
+  collectionId: string,
   offerId: string,
   template: string | null
 ): Promise<FacebookActionState> {
   const session = await getSession();
   try {
-    await patchOffer(session.user.id, offerId, { facebookPostTemplate: template });
+    await patchOffer(session.user.id, collectionId, offerId, { facebookPostTemplate: template });
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to save the offer's post template.");

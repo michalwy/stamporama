@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { getHoldingsValuationByGroup, getHoldingsValuationForItems } from "../holdings/value-summaries";
 import type { HoldingsSummary } from "../valuation";
 import {
@@ -84,7 +84,7 @@ export async function offersSummary(
   // by it, rather than asking for the same comparison twice.
   const platformSales = resolved.platformSales ?? (await unrecordedPlatformSales(collectionId));
 
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: offerListWhere(collectionId, filters, ids, [...platformSales.keys()], refreshWhere),
     select: {
       id: true,

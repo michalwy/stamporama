@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import {
   extForMime,
   getActiveStorage,
@@ -552,7 +552,7 @@ async function readTileLabelsMany(
 
   const languages = [...new Set(asks.flatMap((ask, i) => (wanted[i] ? [ask.language] : [])))];
   const [rows, mappers] = await Promise.all([
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: { id: { in: itemIds }, collectionId },
       select: TITLE_COPY_SELECT,
     }),
@@ -674,6 +674,7 @@ const SIDE_ROLES = ["front", "back"];
  * recomputing them against an empty composition would only declare them out of date forever.
  */
 async function excludedSetsForMany(
+  collectionId: string,
   offers: readonly {
     id: string;
     state: string;
@@ -692,12 +693,12 @@ async function excludedSetsForMany(
   if (itemIds.length === 0) return byOffer;
 
   const [soldRows, biddingRows] = await Promise.all([
-    prisma.saleLineItem.findMany({
+    collectionDb(collectionId).saleLineItem.findMany({
       where: { itemId: { in: itemIds } },
       select: { itemId: true, saleLine: { select: { offerSetId: true } } },
     }),
     // Held by an offer in active bidding — another one than the offer asking, sorted out below.
-    prisma.offerSetItem.findMany({
+    collectionDb(collectionId).offerSetItem.findMany({
       where: {
         itemId: { in: itemIds },
         offerSet: { offer: { inActiveBidding: true, state: "active" } },
@@ -725,8 +726,8 @@ async function excludedSetsForMany(
   return byOffer;
 }
 
-async function readInputs(offerId: string): Promise<GenerationInputs | null> {
-  return (await readInputsMany([offerId])).get(offerId) ?? null;
+async function readInputs(collectionId: string, offerId: string): Promise<GenerationInputs | null> {
+  return (await readInputsMany(collectionId, [offerId])).get(offerId) ?? null;
 }
 
 /**
@@ -735,11 +736,14 @@ async function readInputs(offerId: string): Promise<GenerationInputs | null> {
  * sets that have gone, the tile labels and the copies asked about for covers. Only the checklist
  * slots stay per offer, for the few that group by them. An offer that does not exist is absent.
  */
-async function readInputsMany(offerIds: readonly string[]): Promise<Map<string, GenerationInputs>> {
+async function readInputsMany(
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<Map<string, GenerationInputs>> {
   const found = new Map<string, GenerationInputs>();
   if (offerIds.length === 0) return found;
-  const offers = await prisma.offer.findMany({
-    where: { id: { in: [...new Set(offerIds)] } },
+  const offers = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: [...new Set(offerIds)] }, collectionId },
     select: {
       id: true,
       name: true,
@@ -853,7 +857,7 @@ async function readInputsMany(offerIds: readonly string[]): Promise<Map<string, 
     Promise.all(collectionIds.map(async (id) => [id, await makeOfferLabeller(id)] as const)).then(
       (entries) => new Map(entries)
     ),
-    excludedSetsForMany(offers),
+    excludedSetsForMany(collectionId, offers),
   ]);
 
   // Each offer's inputs but for its tile labels and the copies asked about, which are read below for
@@ -1080,11 +1084,11 @@ export async function readCoverAskedItemIds(
 ): Promise<Set<string>> {
   if (itemIds.length === 0) return new Set();
   const [areas, items] = await Promise.all([
-    prisma.collectionArea.findMany({
+    collectionDb(collectionId).collectionArea.findMany({
       where: { collectionId },
       select: { id: true, parentId: true, coverSymbols: true },
     }),
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: { id: { in: [...itemIds] }, collectionId },
       select: {
         id: true,
@@ -1239,15 +1243,18 @@ function fingerprintFor(inputs: GenerationInputs, plan: ReturnType<typeof planFo
 
 // ── Read model ───────────────────────────────────────────────────────────────
 
-async function assertOfferOwner(ownerId: string, offerId: string): Promise<string> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
+async function assertOfferOwner(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
+    select: { collection: { select: { ownerId: true } } },
   });
   if (!offer || offer.collection.ownerId !== ownerId) {
     throw new OfferPhotoGenerationError("Offer not found or access denied.");
   }
-  return offer.collectionId;
 }
 
 /**
@@ -1256,20 +1263,21 @@ async function assertOfferOwner(ownerId: string, offerId: string): Promise<strin
  */
 export async function getOfferPhotoPlanState(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<OfferPhotoPlanState> {
-  await assertOfferOwner(ownerId, offerId);
-  const state = (await readOfferPhotoPlanStates([offerId])).get(offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const state = (await readOfferPhotoPlanStates(collectionId, [offerId])).get(offerId);
   if (!state) throw new OfferPhotoGenerationError("Offer not found.");
   return state;
 }
 
 /** Each offer's run and stored images, in upload order — what a plan state is read from besides the
  *  inputs. */
-function readPlanRecords(offerIds: readonly string[]) {
+function readPlanRecords(collectionId: string, offerIds: readonly string[]) {
   return Promise.all([
-    prisma.offerPhotoGeneration.findMany({ where: { offerId: { in: [...offerIds] } } }),
-    prisma.offerPhotoEntry.findMany({
+    collectionDb(collectionId).offerPhotoGeneration.findMany({ where: { offerId: { in: [...offerIds] } } }),
+    collectionDb(collectionId).offerPhotoEntry.findMany({
       where: { offerId: { in: [...offerIds] } },
       orderBy: { sortOrder: "asc" },
       select: {
@@ -1295,12 +1303,15 @@ type PlanRecords = Awaited<ReturnType<typeof readPlanRecords>>;
  * lots — in a few reads whatever their number. Not owner-checked: the callers have done that. An
  * offer that does not exist is absent.
  */
-async function readOfferPhotoPlanStates(offerIds: readonly string[]): Promise<Map<string, OfferPhotoPlanState>> {
+async function readOfferPhotoPlanStates(
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<Map<string, OfferPhotoPlanState>> {
   const states = new Map<string, OfferPhotoPlanState>();
   if (offerIds.length === 0) return states;
   const [inputsById, [generations, entries]] = await Promise.all([
-    readInputsMany(offerIds),
-    readPlanRecords(offerIds),
+    readInputsMany(collectionId, offerIds),
+    readPlanRecords(collectionId, offerIds),
   ]);
   const generationOf = new Map(generations.map((g) => [g.offerId, g]));
   const entriesOf = new Map<string, PlanRecords[1]>();
@@ -1480,25 +1491,29 @@ export interface OfferPhotoReadiness {
   covers: OfferPhotoCoverState;
 }
 
-export async function readOfferPhotoReadiness(offerId: string): Promise<OfferPhotoReadiness | null> {
-  return (await readOfferPhotoReadinessMany([offerId])).get(offerId) ?? null;
+export async function readOfferPhotoReadiness(
+  collectionId: string,
+  offerId: string
+): Promise<OfferPhotoReadiness | null> {
+  return (await readOfferPhotoReadinessMany(collectionId, [offerId])).get(offerId) ?? null;
 }
 
 /** {@link readOfferPhotoReadiness} for several offers at once, by offer id (#2222) — a page of Prepare
  *  rows, a Facebook post's lots — in a few reads whatever their number. An offer that does not exist
  *  is absent. */
 export async function readOfferPhotoReadinessMany(
+  collectionId: string,
   offerIds: readonly string[]
 ): Promise<Map<string, OfferPhotoReadiness>> {
   const readiness = new Map<string, OfferPhotoReadiness>();
   if (offerIds.length === 0) return readiness;
   const [inputsById, generations, stored] = await Promise.all([
-    readInputsMany(offerIds),
-    prisma.offerPhotoGeneration.findMany({
+    readInputsMany(collectionId, offerIds),
+    collectionDb(collectionId).offerPhotoGeneration.findMany({
       where: { offerId: { in: [...offerIds] } },
       select: { offerId: true, status: true, fingerprint: true },
     }),
-    prisma.offerPhotoEntry.groupBy({
+    collectionDb(collectionId).offerPhotoEntry.groupBy({
       by: ["offerId"],
       where: { offerId: { in: [...offerIds] } },
       _count: { _all: true },
@@ -1575,9 +1590,13 @@ export interface OfferCoverWalk {
  * once each and in plan order — so a side the offer does not photograph is never asked about, and an
  * extra attached on its own is. Owner-checked.
  */
-export async function readOfferCoverWalk(ownerId: string, offerId: string): Promise<OfferCoverWalk> {
-  await assertOfferOwner(ownerId, offerId);
-  const inputs = await readInputs(offerId);
+export async function readOfferCoverWalk(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<OfferCoverWalk> {
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const inputs = await readInputs(collectionId, offerId);
   if (!inputs) throw new OfferPhotoGenerationError("Offer not found.");
   // The candidates are worked out as if covers applied, so an offer that does not need them can
   // still show what is drawn — the answer to "needed" is carried beside them.
@@ -1614,12 +1633,13 @@ export async function readOfferCoverWalk(ownerId: string, offerId: string): Prom
  */
 export async function markOfferPhotosNothingToCover(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   itemId: string | null = null,
   includeOtherAreas = false
 ): Promise<string[]> {
-  await assertOfferOwner(ownerId, offerId);
-  const inputs = await readInputs(offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const inputs = await readInputs(collectionId, offerId);
   if (!inputs) throw new OfferPhotoGenerationError("Offer not found.");
   // The same candidates the walk lists, so the count the collector confirmed is the count marked.
   const unchecked = coverCandidatesFor({ ...inputs, needsCovers: true }, planFor(inputs)).filter(
@@ -1657,9 +1677,10 @@ export async function markOfferPhotosNothingToCover(
  */
 export async function buildOfferPhotoArchive(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<{ fileName: string; bytes: Buffer }> {
-  const one = await readOfferUploadSet(ownerId, offerId);
+  const one = await readOfferUploadSet(ownerId, collectionId, offerId);
   if ("reason" in one) throw new OfferPhotoGenerationError(one.reason);
   return { fileName: `${one.slug}-photos.zip`, bytes: zip(one.images.map(zipEntryOf)) };
 }
@@ -1683,6 +1704,7 @@ export async function buildOfferPhotoArchive(
  */
 export async function buildOffersPhotoArchive(
   ownerId: string,
+  collectionId: string,
   offerIds: readonly string[]
 ): Promise<{
   fileName: string;
@@ -1691,7 +1713,7 @@ export async function buildOffersPhotoArchive(
   imageCount: number;
   skipped: { offerId: string; reason: string }[];
 }> {
-  const sets = await Promise.all(offerIds.map((offerId) => readOfferUploadSet(ownerId, offerId)));
+  const sets = await Promise.all(offerIds.map((offerId) => readOfferUploadSet(ownerId, collectionId, offerId)));
 
   const skipped: { offerId: string; reason: string }[] = [];
   const entries: ZipEntry[] = [];
@@ -1741,25 +1763,26 @@ export async function buildOffersPhotoArchive(
  */
 export async function buildFacebookPostPhotoArchive(
   ownerId: string,
+  collectionId: string,
   postId: string
 ): Promise<{ fileName: string; bytes: Buffer }> {
   // The post is checked first, so somebody else's post reads as missing rather than failing on its
   // first lot's owner check.
-  const post = await prisma.facebookPost.findFirst({
-    where: { id: postId, collection: { ownerId } },
+  const post = await collectionDb(collectionId).facebookPost.findFirst({
+    where: { id: postId, collectionId, collection: { ownerId } },
     select: { id: true, postNo: true, title: true },
   });
   if (!post) throw new OfferPhotoGenerationError("Post not found.");
   // A lot sold or withdrawn before the post went up (#2560) goes up with nothing, so it is not in the
   // archive; the others keep their numbers, gap and all.
   const lots = (
-    await prisma.offer.findMany({
+    await collectionDb(collectionId).offer.findMany({
       where: { facebookPostId: postId },
       orderBy: { facebookLotNo: "asc" },
       select: { id: true, facebookLotNo: true, state: true, facebookPostSnapshot: true },
     })
   ).filter((lot) => !isFacebookLotLeftOut(lot));
-  const sets = await Promise.all(lots.map((lot) => readOfferUploadSet(ownerId, lot.id)));
+  const sets = await Promise.all(lots.map((lot) => readOfferUploadSet(ownerId, collectionId, lot.id)));
   const entries: ZipEntry[] = [];
   sets.forEach((set, index) => {
     if ("reason" in set) return;
@@ -1812,12 +1835,13 @@ export interface OfferUploadImage {
  */
 export async function readOfferUploadSet(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<{ slug: string; images: OfferUploadImage[] } | { reason: string }> {
-  const plan = await readOfferUploadPlan(ownerId, offerId);
+  const plan = await readOfferUploadPlan(ownerId, collectionId, offerId);
   if ("reason" in plan) return plan;
 
-  const photos = await prisma.photo.findMany({
+  const photos = await collectionDb(collectionId).photo.findMany({
     where: { id: { in: plan.images.map((image) => image.photoId) } },
     select: { id: true, storageBackend: true, storageKey: true, mime: true },
   });
@@ -1846,11 +1870,12 @@ export type OfferUploadPlanImage = Omit<OfferUploadImage, "bytes">;
  */
 export async function readOfferUploadPlan(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<OfferUploadPlan> {
-  const state = await getOfferPhotoPlanState(ownerId, offerId);
-  const offer = await prisma.offer.findUniqueOrThrow({
-    where: { id: offerId },
+  const state = await getOfferPhotoPlanState(ownerId, collectionId, offerId);
+  const offer = await collectionDb(collectionId).offer.findUniqueOrThrow({
+    where: { id: offerId, collectionId },
     select: { name: true, offerNo: true },
   });
   return uploadPlanOf(state, offerFileSlug(offer.name, offer.offerNo));
@@ -1866,14 +1891,15 @@ export type OfferUploadPlan = { slug: string; images: OfferUploadPlanImage[] } |
  */
 export async function readOfferUploadPlans(
   ownerId: string,
+  collectionId: string,
   offerIds: readonly string[]
 ): Promise<Map<string, { status: OfferPhotoGenerationStatus; plan: OfferUploadPlan }>> {
   const plans = new Map<string, { status: OfferPhotoGenerationStatus; plan: OfferUploadPlan }>();
   if (offerIds.length === 0) return plans;
   const [states, offers] = await Promise.all([
-    readOfferPhotoPlanStates(offerIds),
-    prisma.offer.findMany({
-      where: { id: { in: [...offerIds] }, collection: { ownerId } },
+    readOfferPhotoPlanStates(collectionId, offerIds),
+    collectionDb(collectionId).offer.findMany({
+      where: { id: { in: [...offerIds] }, collectionId, collection: { ownerId } },
       select: { id: true, name: true, offerNo: true },
     }),
   ]);
@@ -1922,9 +1948,10 @@ function uploadPlanOf(state: OfferPhotoPlanState, slug: string): OfferUploadPlan
  */
 export async function readOfferUploadImages(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<OfferUploadImage[]> {
-  const one = await readOfferUploadSet(ownerId, offerId);
+  const one = await readOfferUploadSet(ownerId, collectionId, offerId);
   if ("reason" in one) throw new OfferPhotoGenerationError(one.reason);
   return one.images;
 }
@@ -1941,10 +1968,11 @@ export async function readOfferUploadImages(
  */
 export async function enqueueOfferPhotoGeneration(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<void> {
-  await assertOfferOwner(ownerId, offerId);
-  const inputs = await readInputs(offerId);
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const inputs = await readInputs(collectionId, offerId);
   if (!inputs) throw new OfferPhotoGenerationError("Offer not found.");
 
   const plan = planFor(inputs);
@@ -1961,7 +1989,7 @@ export async function enqueueOfferPhotoGeneration(
     );
   }
 
-  const existing = await prisma.offerPhotoGeneration.findUnique({
+  const existing = await collectionDb(collectionId).offerPhotoGeneration.findUnique({
     where: { offerId },
     select: { status: true },
   });
@@ -1976,7 +2004,7 @@ export async function enqueueOfferPhotoGeneration(
     startedAt: null,
     finishedAt: null,
   };
-  await prisma.offerPhotoGeneration.upsert({
+  await collectionDb(collectionId).offerPhotoGeneration.upsert({
     where: { offerId },
     create: { offerId, ...queued },
     update: queued,
@@ -2000,12 +2028,13 @@ export async function enqueueOfferPhotoGeneration(
  */
 export async function regenerateCleanedUpOfferPhotos(
   ownerId: string,
+  collectionId: string,
   offerIds: readonly string[]
 ): Promise<number> {
   if (offerIds.length === 0) return 0;
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: {
-      id: { in: [...offerIds] },
+      id: { in: [...offerIds] }, collectionId,
       state: { notIn: [...CLOSED_OFFER_STATES] },
       photoGeneration: { status: "purged" },
     },
@@ -2014,11 +2043,11 @@ export async function regenerateCleanedUpOfferPhotos(
   let queued = 0;
   for (const { id } of offers) {
     try {
-      await enqueueOfferPhotoGeneration(ownerId, id);
+      await enqueueOfferPhotoGeneration(ownerId, collectionId, id);
       queued += 1;
     } catch (e) {
       if (!(e instanceof OfferPhotoGenerationError)) throw e;
-      await prisma.offerPhotoGeneration.update({
+      await collectionDb(collectionId).offerPhotoGeneration.update({
         where: { offerId: id },
         data: { status: "failed", error: e.message.slice(0, 500), finishedAt: new Date() },
       });
@@ -2029,26 +2058,37 @@ export async function regenerateCleanedUpOfferPhotos(
 
 // ── Queue mechanics ──────────────────────────────────────────────────────────
 
+/** A run of the queue: the offer it renders, and the collection to act for from there. */
+export interface ClaimedOfferPhotoGeneration {
+  offerId: string;
+  collectionId: string;
+}
+
 /**
  * Claim the oldest queued run, or null when the queue is empty. The claim is a conditional update, so
- * two callers cannot claim the same row even though only one worker exists today.
+ * two callers cannot claim the same row even though only one worker exists today. Finding the run is
+ * background work, which reads the queue across collections; claiming it already acts for its own.
  *
  * `only` narrows the claim to one offer. The worker never passes it — the queue is global by design;
  * it exists for tests, which share a single database across concurrently-running files and would
  * otherwise claim each other's runs.
  */
-export async function claimNextOfferPhotoGeneration(only?: { offerId: string }): Promise<string | null> {
-  const next = await prisma.offerPhotoGeneration.findFirst({
+export async function claimNextOfferPhotoGeneration(only?: {
+  offerId: string;
+}): Promise<ClaimedOfferPhotoGeneration | null> {
+  const next = await instanceTaskDb("background_work").offerPhotoGeneration.findFirst({
     where: { status: "queued", ...(only ? { offerId: only.offerId } : {}) },
     orderBy: { queuedAt: "asc" },
-    select: { id: true, offerId: true },
+    select: { id: true, offerId: true, collectionId: true },
   });
-  if (!next) return null;
-  const { count } = await prisma.offerPhotoGeneration.updateMany({
+  // Every row has its collection (a trigger writes it); the column is only nullable until a later release.
+  if (!next?.collectionId) return null;
+  const { offerId, collectionId } = next;
+  const { count } = await collectionDb(collectionId).offerPhotoGeneration.updateMany({
     where: { id: next.id, status: "queued" },
     data: { status: "running", startedAt: new Date(), renderedCount: 0, error: null },
   });
-  return count === 1 ? next.offerId : null;
+  return count === 1 ? { offerId, collectionId } : null;
 }
 
 /**
@@ -2060,11 +2100,22 @@ export async function claimNextOfferPhotoGeneration(only?: { offerId: string }):
  * {@link claimNextOfferPhotoGeneration}; the worker passes nothing.
  */
 export async function requeueStalledOfferPhotoGenerations(only?: { offerId: string }): Promise<number> {
-  const { count } = await prisma.offerPhotoGeneration.updateMany({
-    where: { status: "running", ...(only ? { offerId: only.offerId } : {}) },
-    data: { status: "queued", startedAt: null, renderedCount: 0 },
+  const where = { status: "running", ...(only ? { offerId: only.offerId } : {}) };
+  const stalled = await instanceTaskDb("background_work").offerPhotoGeneration.findMany({
+    where,
+    distinct: ["collectionId"],
+    select: { collectionId: true },
   });
-  return count;
+  let requeued = 0;
+  for (const { collectionId } of stalled) {
+    if (!collectionId) continue;
+    const { count } = await collectionDb(collectionId).offerPhotoGeneration.updateMany({
+      where: { ...where, collectionId },
+      data: { status: "queued", startedAt: null, renderedCount: 0 },
+    });
+    requeued += count;
+  }
+  return requeued;
 }
 
 // ── Bytes ────────────────────────────────────────────────────────────────────
@@ -2113,8 +2164,8 @@ export async function deleteVariants(backend: string, storageKey: string, mime: 
  * offer, but never the files — same contract as the copy/stamp paths in `photos.ts`. Call *before*
  * deleting the offer, while the rows can still be read.
  */
-export async function deleteOfferPhotoBytes(offerId: string): Promise<void> {
-  const rows = await prisma.photo.findMany({
+export async function deleteOfferPhotoBytes(collectionId: string, offerId: string): Promise<void> {
+  const rows = await collectionDb(collectionId).photo.findMany({
     where: { offerId },
     select: { storageBackend: true, storageKey: true, mime: true },
   });
@@ -2168,11 +2219,11 @@ export async function purgeClosedOfferPhotos(
 ): Promise<ClosedOfferPhotoPurge> {
   const empty: ClosedOfferPhotoPurge = { offers: 0, photos: 0, bytes: 0 };
 
-  const collections = await prisma.collection.findMany({
+  const collections = await instanceTaskDb("background_work").collection.findMany({
     select: { id: true, closedOfferPhotoTtlDays: true },
   });
 
-  const candidates: { id: string; photoGeneration: { status: string } | null }[] = [];
+  const candidates: { id: string; collectionId: string; photoGeneration: { status: string } | null }[] = [];
   for (const collection of collections) {
     const cutoff = closedOfferPhotoCutoff(
       now,
@@ -2180,7 +2231,7 @@ export async function purgeClosedOfferPhotos(
     );
     if (!cutoff) continue;
     candidates.push(
-      ...(await prisma.offer.findMany({
+      ...(await collectionDb(collection.id).offer.findMany({
         where: {
           ...(only ? { id: only.offerId } : {}),
           collectionId: collection.id,
@@ -2193,6 +2244,7 @@ export async function purgeClosedOfferPhotos(
         },
         select: {
           id: true,
+          collectionId: true,
           state: true,
           closedAt: true,
           photoGeneration: { select: { status: true } },
@@ -2236,10 +2288,11 @@ export async function purgeClosedOfferPhotos(
 
   const result = { ...empty };
   for (const offer of candidates) {
+    const { collectionId } = offer;
     const status = offer.photoGeneration?.status;
     if (status && (ACTIVE_STATUSES as readonly string[]).includes(status)) continue;
 
-    const photos = await prisma.photo.findMany({
+    const photos = await collectionDb(collectionId).photo.findMany({
       where: { offerId: offer.id, kind: "generated" },
       select: { id: true, storageBackend: true, storageKey: true, mime: true, sizeBytes: true },
     });
@@ -2248,7 +2301,7 @@ export async function purgeClosedOfferPhotos(
     // Rows first, in one transaction — deleting a `Photo` cascades to its plan entry, exactly as a
     // regeneration's swap does. The generation row moves to `purged` rather than being deleted, so
     // the card can say what happened; `fingerprint` goes with the images it described.
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       await tx.photo.deleteMany({ where: { id: { in: photos.map((p) => p.id) } } });
       const purged = {
         status: "purged",
@@ -2565,12 +2618,15 @@ async function renderPlannedAttachment(
  *
  * @throws whatever the renderer or storage throws; the worker records it on the row.
  */
-export async function runOfferPhotoGeneration(offerId: string): Promise<"done" | "superseded"> {
-  const inputs = await readInputs(offerId);
+export async function runOfferPhotoGeneration(
+  collectionId: string,
+  offerId: string
+): Promise<"done" | "superseded"> {
+  const inputs = await readInputs(collectionId, offerId);
   if (!inputs) throw new OfferPhotoGenerationError("Offer not found.");
   const ours = {
     offerId,
-    ...(await prisma.offerPhotoGeneration.findUniqueOrThrow({
+    ...(await collectionDb(collectionId).offerPhotoGeneration.findUniqueOrThrow({
       where: { offerId },
       select: { status: true, startedAt: true },
     })),
@@ -2581,7 +2637,7 @@ export async function runOfferPhotoGeneration(offerId: string): Promise<"done" |
 
   const plan = planFor(inputs);
   const fingerprint = fingerprintFor(inputs, plan);
-  await prisma.offerPhotoGeneration.updateMany({
+  await collectionDb(collectionId).offerPhotoGeneration.updateMany({
     where: ours,
     data: { plannedCount: plan.images.length },
   });
@@ -2593,7 +2649,7 @@ export async function runOfferPhotoGeneration(offerId: string): Promise<"done" |
           ? await renderPlannedCollage(image, index, inputs)
           : await renderPlannedAttachment(image, index, inputs)
       );
-      const { count } = await prisma.offerPhotoGeneration.updateMany({
+      const { count } = await collectionDb(collectionId).offerPhotoGeneration.updateMany({
         where: ours,
         data: { renderedCount: rendered.length },
       });
@@ -2604,7 +2660,7 @@ export async function runOfferPhotoGeneration(offerId: string): Promise<"done" |
     }
   } catch (err) {
     await dropRendered();
-    if ((await prisma.offerPhotoGeneration.count({ where: ours })) === 0) return "superseded";
+    if ((await collectionDb(collectionId).offerPhotoGeneration.count({ where: ours })) === 0) return "superseded";
     throw err;
   }
 
@@ -2614,7 +2670,7 @@ export async function runOfferPhotoGeneration(offerId: string): Promise<"done" |
   // rendered from again on every run. Nor is the offer's captioned Facebook lot photo (#1861): it is
   // drawn from these images by a run of its own, which their new fingerprint queues, and a published
   // post keeps the one it went up with.
-  const previous = await prisma.$transaction(async (tx) => {
+  const previous = await collectionDb(collectionId).$transaction(async (tx) => {
     // The row first: it is held until the images are in, so of two runs only one swaps them.
     const { count } = await tx.offerPhotoGeneration.updateMany({
       where: ours,
@@ -2681,9 +2737,13 @@ export async function runOfferPhotoGeneration(offerId: string): Promise<"done" |
 }
 
 /** Record a failed run on its row, so the panel can show why. Never throws. */
-export async function failOfferPhotoGeneration(offerId: string, err: unknown): Promise<void> {
+export async function failOfferPhotoGeneration(
+  collectionId: string,
+  offerId: string,
+  err: unknown
+): Promise<void> {
   const message = err instanceof Error ? err.message : String(err);
-  await prisma.offerPhotoGeneration
+  await collectionDb(collectionId).offerPhotoGeneration
     .update({
       where: { offerId },
       data: { status: "failed", error: message.slice(0, 500), finishedAt: new Date() },

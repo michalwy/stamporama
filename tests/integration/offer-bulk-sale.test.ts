@@ -33,10 +33,10 @@ describe("selling several offers into one sale (#2050)", () => {
     });
     for (let i = 0; i < sets; i++) {
       const item = await createItem(userId, collectionId, { stampId: stamp.id, conditionId: condition.id, forSale: true });
-      await addOfferSet(userId, offerId, [item.id]);
+      await addOfferSet(userId, collectionId, offerId, [item.id]);
     }
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return offerId;
   }
 

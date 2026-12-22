@@ -118,8 +118,8 @@ describe("per-set catalogue value + cost (#378)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    for (const itemIds of sets) await addOfferSet(userId, offerId, itemIds);
-    const detail = await getOfferDetail(userId, offerId);
+    for (const itemIds of sets) await addOfferSet(userId, collectionId, offerId, itemIds);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(detail);
     return detail;
   }

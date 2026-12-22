@@ -130,12 +130,14 @@ const LINK_BTN: React.CSSProperties = {
 
 
 export function OfferFacebookCard({
+  collectionId,
   collectionSlug,
   offerId,
   kit,
   onChanged,
   onRepost,
 }: {
+  collectionId: string;
   collectionSlug: string;
   offerId: string;
   kit: FacebookOfferKit;
@@ -204,7 +206,7 @@ export function OfferFacebookCard({
   function recordBid() {
     run(async () => {
       const { patchOfferAction } = await import("@/app/actions/offers");
-      return patchOfferAction(offerId, "price", bid);
+      return patchOfferAction(collectionId, offerId, "price", bid);
     });
   }
 
@@ -237,7 +239,7 @@ export function OfferFacebookCard({
     }
     run(async () => {
       const { setFacebookOfferTemplateAction } = await import("@/app/actions/facebook");
-      return setFacebookOfferTemplateAction(offerId, null);
+      return setFacebookOfferTemplateAction(collectionId, offerId, null);
     });
   }
 
@@ -245,7 +247,7 @@ export function OfferFacebookCard({
     if (draft === null) return;
     run(async () => {
       const { setFacebookOfferTemplateAction } = await import("@/app/actions/facebook");
-      return setFacebookOfferTemplateAction(offerId, draft);
+      return setFacebookOfferTemplateAction(collectionId, offerId, draft);
     });
   }
 

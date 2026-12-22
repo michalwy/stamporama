@@ -269,7 +269,7 @@ describe("replacement pairs (#1936)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(f.userId, offerId, [oldCopy.id]);
+    await addOfferSet(f.userId, f.collectionId, offerId, [oldCopy.id]);
     const set = await prisma.offerSet.findFirstOrThrow({ where: { offerId }, select: { id: true } });
     const sale = await prisma.sale.create({
       data: { collectionId: f.collectionId, saleNo: 9801, platformId: f.platformId, soldAt: new Date(), currency: "EUR" },

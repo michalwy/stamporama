@@ -317,7 +317,7 @@ export function OfferDetailPanel({
     acknowledged.current = offerId;
     void (async () => {
       const { acknowledgeOfferBiddingNoticeAction } = await import("@/app/actions/offers");
-      const result = await acknowledgeOfferBiddingNoticeAction(offerId);
+      const result = await acknowledgeOfferBiddingNoticeAction(collectionId, offerId);
       // Silent on failure by design: the notice is still there, the next visit tries again, and an
       // error banner about a notification would be noise on a screen the collector opened to work.
       if (result.status === "success") invalidateAll(collectionId);
@@ -364,7 +364,7 @@ export function OfferDetailPanel({
     setCloseError(undefined);
     startTransition(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offerId, "withdrawn");
+      const result = await setOfferStateAction(collectionId, offerId, "withdrawn");
       if (result.status === "success") {
         setClosingListing(false);
         dismissClose();
@@ -547,7 +547,7 @@ export function OfferDetailPanel({
     const state = offer?.state ?? null;
     startTransition(async () => {
       const { patchOfferAction } = await import("@/app/actions/offers");
-      const result = await patchOfferAction(offerId, field, value);
+      const result = await patchOfferAction(collectionId, offerId, field, value);
       if (result.status === "success") {
         void settleOfferField(collectionId, offerId, field, state);
         // The recent visit is recorded under the title the page read on the server (#2426).
@@ -567,7 +567,7 @@ export function OfferDetailPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { regenerateOfferTextAction } = await import("@/app/actions/offers");
-      const result = await regenerateOfferTextAction(offerId, field, language);
+      const result = await regenerateOfferTextAction(collectionId, offerId, field, language);
       if (result.status === "success") invalidateAll(collectionId);
       else setActionError(result.message);
     });
@@ -577,7 +577,7 @@ export function OfferDetailPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { setOfferInActiveBiddingAction } = await import("@/app/actions/offers");
-      const result = await setOfferInActiveBiddingAction(offerId, value);
+      const result = await setOfferInActiveBiddingAction(collectionId, offerId, value);
       if (result.status === "success") invalidateAll(collectionId);
       else setActionError(result.message);
     });
@@ -595,7 +595,7 @@ export function OfferDetailPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { markOfferListingSyncedAction } = await import("@/app/actions/offers");
-      const result = await markOfferListingSyncedAction(offerId);
+      const result = await markOfferListingSyncedAction(collectionId, offerId);
       if (result.status === "success") {
         invalidateAll(collectionId);
         toast({ message: "Marked as up to date — the live listing matches this offer again" });
@@ -612,7 +612,7 @@ export function OfferDetailPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { markOfferListingClosedAction } = await import("@/app/actions/offers");
-      const result = await markOfferListingClosedAction(offerId);
+      const result = await markOfferListingClosedAction(collectionId, offerId);
       if (result.status === "success") {
         invalidateAll(collectionId);
         toast({ message: "Marked closed — the listing has ended on its platform" });
@@ -640,7 +640,7 @@ export function OfferDetailPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offerId, next);
+      const result = await setOfferStateAction(collectionId, offerId, next);
       if (result.status === "success") {
         invalidateAll(collectionId);
         // No link — this is the offer's own screen. The state word is at the top of a page the
@@ -685,7 +685,7 @@ export function OfferDetailPanel({
     }
     void startHandoff(offerId, "create", async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offerId, "ready");
+      const result = await setOfferStateAction(collectionId, offerId, "ready");
       if (result.status !== "success") return result.message;
       invalidateAll(collectionId);
       // The photos went out of date again between the run and this step (#1893): Mark ready queued
@@ -719,7 +719,7 @@ export function OfferDetailPanel({
     setActionError(undefined);
     startTransition(async () => {
       const { repostOfferAction } = await import("@/app/actions/offers");
-      const result = await repostOfferAction(offerId, url, target);
+      const result = await repostOfferAction(collectionId, offerId, url, target);
       if (result.status === "success") {
         setReposting(false);
         invalidateAll(collectionId);
@@ -1662,6 +1662,7 @@ export function OfferDetailPanel({
           that is not a Facebook auction. */}
       {offer.facebook && (
         <OfferFacebookCard
+          collectionId={collectionId}
           collectionSlug={collectionSlug}
           offerId={offerId}
           kit={offer.facebook}
@@ -1927,7 +1928,7 @@ export function OfferDetailPanel({
             setActionError(undefined);
             startTransition(async () => {
               const { removeOfferSetAction } = await import("@/app/actions/offers");
-              const result = await removeOfferSetAction(setId);
+              const result = await removeOfferSetAction(collectionId, setId);
               if (result.status === "success") {
                 setRemoveSet(null);
                 invalidateAll(collectionId);
@@ -1977,7 +1978,7 @@ export function OfferDetailPanel({
             setActionError(undefined);
             startTransition(async () => {
               const { removeOfferSetsSoldElsewhereAction } = await import("@/app/actions/offers");
-              const result = await removeOfferSetsSoldElsewhereAction(offerId, setIds);
+              const result = await removeOfferSetsSoldElsewhereAction(collectionId, offerId, setIds);
               if (result.status === "success") {
                 setRemovingSoldElsewhere(false);
                 invalidateAll(collectionId);
@@ -2013,7 +2014,7 @@ export function OfferDetailPanel({
             setActionError(undefined);
             startTransition(async () => {
               const { setOfferStateAction } = await import("@/app/actions/offers");
-              const result = await setOfferStateAction(offerId, "withdrawn");
+              const result = await setOfferStateAction(collectionId, offerId, "withdrawn");
               if (result.status === "success") {
                 setConfirm(null);
                 invalidateAll(collectionId);
@@ -2070,7 +2071,7 @@ export function OfferDetailPanel({
             setActionError(undefined);
             startTransition(async () => {
               const { deleteOfferAction } = await import("@/app/actions/offers");
-              const result = await deleteOfferAction(offerId);
+              const result = await deleteOfferAction(collectionId, offerId);
               if (result.status === "success") {
                 invalidateAll(collectionId);
                 router.push(`/c/${collectionSlug}/offers`);

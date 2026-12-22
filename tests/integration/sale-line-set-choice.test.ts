@@ -88,9 +88,9 @@ describe("choosing which set left on a sale line (#697)", () => {
       listingDate: null,
     });
     const setIds: string[] = [];
-    for (let i = 0; i < n; i++) setIds.push(await addOfferSet(userId, offerId, [await copy()]));
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    for (let i = 0; i < n; i++) setIds.push(await addOfferSet(userId, collectionId, offerId, [await copy()]));
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return { offerId, setIds };
   }
 
@@ -381,14 +381,14 @@ describe("choosing which set left on a sale line (#697)", () => {
     const derived = (await listSaleLineSetOptions(userId, lineId))!.offerLabel;
     assert.equal(derived, "2× (Stamp S)");
 
-    await patchOffer(userId, offerId, { name: "Poland definitives — dealer lot" });
+    await patchOffer(userId, collectionId, offerId, { name: "Poland definitives — dealer lot" });
     assert.equal(
       (await listSaleLineSetOptions(userId, lineId))!.offerLabel,
       "Poland definitives — dealer lot"
     );
 
     // Blank clears the title back to null (`OfferPatch.name`), and the label falls back again.
-    await patchOffer(userId, offerId, { name: null });
+    await patchOffer(userId, collectionId, offerId, { name: null });
     assert.equal((await listSaleLineSetOptions(userId, lineId))!.offerLabel, derived);
   });
 
@@ -397,7 +397,7 @@ describe("choosing which set left on a sale line (#697)", () => {
   it("names a line by its offer, and says which set only on a partial sale", async () => {
     const { offerId, setIds } = await quantityOffer(3);
     const { offerNo } = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { offerNo: true } });
-    await patchOffer(userId, offerId, { name: "🇵🇱 Polska: Zestaw" });
+    await patchOffer(userId, collectionId, offerId, { name: "🇵🇱 Polska: Zestaw" });
     const line = async (setId: string) => ({
       offerId,
       offerSetId: setId,
@@ -414,7 +414,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     assert.equal(one.name.packingTitle, "🇵🇱 Polska: Zestaw");
 
     // Retitled since: the sale follows.
-    await patchOffer(userId, offerId, { name: "🇵🇱 Polska: Zestaw kasowany" });
+    await patchOffer(userId, collectionId, offerId, { name: "🇵🇱 Polska: Zestaw kasowany" });
     assert.equal(
       (await getSaleDetail(userId, partial))!.lines[0].name.title,
       "🇵🇱 Polska: Zestaw kasowany — set 2 of 3"

@@ -179,7 +179,7 @@ describe("a captioned Facebook post (#1841)", () => {
       },
       { seedItemIds: [await newItem(true)] }
     );
-    await setOfferState(userId, id, "ready");
+    await setOfferState(userId, collectionId, id, "ready");
     return id;
   }
 
@@ -197,7 +197,7 @@ describe("a captioned Facebook post (#1841)", () => {
 
   /** Set how an offer's images are drawn and queue their run, for whoever claims it. */
   async function queueGeneration(offerId: string, photoSides: "front" | "both") {
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides,
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -212,13 +212,13 @@ describe("a captioned Facebook post (#1841)", () => {
         collageLabelPercent: 0,
       },
     });
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
   }
 
   async function generate(offerId: string, photoSides: "front" | "both") {
     await queueGeneration(offerId, photoSides);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
   }
 
   it("lays a post out as its group says, and as the post says once it overrides it", async () => {
@@ -447,11 +447,11 @@ describe("a captioned Facebook post (#1841)", () => {
 
     // Laid out as text: each lot's upload set, the very files its own plan uploads, and its run.
     await setFacebookPostLayout(userId, postId, "text");
-    await enqueueOfferPhotoGeneration(userId, b);
+    await enqueueOfferPhotoGeneration(userId, collectionId, b);
     const text = (await getFacebookPostScreen(userId, postId))!.photos;
     assert.ok(text.layout === "text");
     const uploads = async (offerId: string) => {
-      const plan = await readOfferUploadPlan(userId, offerId);
+      const plan = await readOfferUploadPlan(userId, collectionId, offerId);
       return "reason" in plan ? [] : plan.images.map((i) => ({ photoId: i.photoId, fileName: i.fileName }));
     };
     assert.deepEqual(text.lots, [
@@ -548,17 +548,17 @@ describe("a captioned Facebook post (#1841)", () => {
       state: "ready",
       listingType: "auction",
     } as const;
-    await updateOffer(userId, c, moved);
+    await updateOffer(userId, collectionId, c, moved);
     await assertLotPhotoGone(c, photoC);
     assert.equal((await readyPhoto(first, a)).id, photoA.id, "a lot still in the post keeps its photo");
 
     // The next one to move leaves a post of one lot, which is laid out as text: the last lot's goes too.
-    await updateOffer(userId, b, moved);
+    await updateOffer(userId, collectionId, b, moved);
     await assertLotPhotoGone(b, photoB);
     await assertLotPhotoGone(a, photoA);
 
     // Deleted, a lot leaves its post the same way.
-    await deleteOffer(userId, e);
+    await deleteOffer(userId, collectionId, e);
     await assertLotPhotoGone(d, photoD);
     assert.deepEqual(await readFacebookPostLotPhotos(userId, second), []);
   });
@@ -573,7 +573,7 @@ describe("a captioned Facebook post (#1841)", () => {
     // The offer's own run goes first; done, it brings its post in line, which queues its lot photo.
     await queueGeneration(a, "both");
     const run = await claimNextOfferPhotoJob(only);
-    assert.deepEqual(run, { kind: "offer", offerId: a });
+    assert.deepEqual(run, { kind: "offer", offerId: a, collectionId });
     assert.equal(await runOfferPhotoJob(run!), undefined);
     assert.equal((await prisma.facebookLotPhoto.findUniqueOrThrow({ where: { offerId: a } })).status, "queued");
 

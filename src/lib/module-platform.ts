@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 
 // Which `Platform` **is** a given marketplace (#406, extended by #355; #1955) — one question asked
 // once per module id.
@@ -20,7 +20,7 @@ export async function getModulePlatform(
   collectionId: string,
   moduleId: string
 ): Promise<{ id: string; name: string } | null> {
-  return prisma.platform.findFirst({
+  return collectionDb(collectionId).platform.findFirst({
     where: { collectionId, platformModule: moduleId, enabled: true },
     select: { id: true, name: true },
   });

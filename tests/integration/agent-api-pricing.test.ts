@@ -104,7 +104,7 @@ describe("pricing strategies on the agent API (#2984)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [first]);
+    await addOfferSet(userId, collectionId, offerId, [first]);
     if (over.state) await prisma.offer.update({ where: { id: offerId }, data: { state: over.state } });
     return offerId;
   }

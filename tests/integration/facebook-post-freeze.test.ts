@@ -106,7 +106,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
 
   async function offer(state: "preparing" | "ready" = "ready", overrides: Partial<NewOfferInput> = {}) {
     const id = await createOffer(userId, collectionId, input(overrides), { seedItemIds: [await newItem()] });
-    if (state === "ready") await setOfferState(userId, id, "ready");
+    if (state === "ready") await setOfferState(userId, collectionId, id, "ready");
     return id;
   }
 
@@ -141,7 +141,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
     assert.match(asPosted, /Shipping 5 PLN\./);
 
     await editTemplates({ postTemplate: "NEW {title}\n{terms}", standingNote: "Shipping 9 PLN." });
-    await patchOffer(userId, posted, { facebookPostTemplate: "OWN {title}" });
+    await patchOffer(userId, collectionId, posted, { facebookPostTemplate: "OWN {title}" });
     await prisma.offer.update({ where: { id: posted }, data: { startingPrice: "8.00", name: "Renamed" } });
 
     assert.equal(await postText(posted), asPosted, "a published offer's text is exactly as it was");
@@ -204,7 +204,7 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
     await prisma.offer.update({ where: { id }, data: { price: "7.50" } });
     assert.match(await postText(id), /for 9 zł$/, "up, it reads as posted");
 
-    await repostOffer(userId, id, "https://www.facebook.com/groups/180000/posts/7");
+    await repostOffer(userId, collectionId, id, "https://www.facebook.com/groups/180000/posts/7");
     assert.match(await postText(id), /now only 7\.50 zł$/, "reposted, it reads as posted again");
   });
 
@@ -233,9 +233,9 @@ describe("A published Facebook offer's post text is frozen (#1800)", () => {
     await publishOfferOrPost(userId, kept, "https://www.facebook.com/groups/180000/posts/10");
     const asPosted = await postText(kept);
 
-    await thawFacebookPostText([]);
+    await thawFacebookPostText(collectionId, []);
     assert.notEqual(await snapshot(thawed), null, "none given, none thawed");
-    await thawFacebookPostText([thawed]);
+    await thawFacebookPostText(collectionId, [thawed]);
     assert.equal(await snapshot(thawed), null);
     await editTemplates({ postTemplate: "THAWED {title}" });
     assert.match(await postText(thawed), /^THAWED /);

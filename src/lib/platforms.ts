@@ -1,6 +1,6 @@
 import "server-only";
 import type { Decimal } from "@prisma/client/runtime/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { normalizeLanguage } from "./languages";
 import { proposalMessageTemplateRows, type ProposalMessageTemplate } from "./proposal-message-rules";
 import { normalizePhotoSides } from "./offer-photo-config";
@@ -36,7 +36,7 @@ import {
 // All access is collection-owner-scoped; checks live here, server-side.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -48,12 +48,12 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
 /** Resolve a platform to its collection and module, verifying the caller owns it. */
 async function assertPlatformOwner(
   ownerId: string,
+  collectionId: string,
   platformId: string
-): Promise<{ collectionId: string; platformModule: string | null }> {
-  const platform = await prisma.platform.findUnique({
-    where: { id: platformId },
+): Promise<{ platformModule: string | null }> {
+  const platform = await collectionDb(collectionId).platform.findUnique({
+    where: { id: platformId, collectionId },
     select: {
-      collectionId: true,
       platformModule: true,
       collection: { select: { ownerId: true } },
     },
@@ -61,7 +61,7 @@ async function assertPlatformOwner(
   if (!platform || platform.collection.ownerId !== ownerId) {
     throw new Error("Platform not found or access denied.");
   }
-  return { collectionId: platform.collectionId, platformModule: platform.platformModule };
+  return { platformModule: platform.platformModule };
 }
 
 /** Raised when a name is taken in the collection — by another platform, or by one of the module
@@ -507,7 +507,7 @@ async function settingsData(
   const ownTemplate = async (raw: string | null | undefined) => {
     const id = raw?.trim() || null;
     return id
-      ? prisma.collageTemplate.findFirst({ where: { id, collectionId }, select: { id: true } })
+      ? collectionDb(collectionId).collageTemplate.findFirst({ where: { id, collectionId }, select: { id: true } })
       : null;
   };
   const [template, groupTemplate] = await Promise.all([
@@ -592,18 +592,18 @@ function genericName(raw: string): string {
  * The caller must already have asserted ownership of `collectionId`.
  */
 export async function ensureModulePlatforms(collectionId: string): Promise<void> {
-  const existing = await prisma.platform.findMany({
+  const existing = await collectionDb(collectionId).platform.findMany({
     where: { collectionId, platformModule: { not: null } },
     select: { platformModule: true },
   });
   const have = new Set(existing.map((p) => p.platformModule));
   if (MODULE_PLATFORMS.every((m) => have.has(m.module))) return;
-  const { baseCurrency } = await prisma.collection.findUniqueOrThrow({
+  const { baseCurrency } = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
   const missing = modulePlatformRows(collectionId, baseCurrency).filter((row) => !have.has(row.platformModule));
-  await prisma.platform.createMany({
+  await collectionDb(collectionId).platform.createMany({
     data: missing,
     // Two requests creating them at once: the unique index answers, and the loser's rows are skipped.
     skipDuplicates: true,
@@ -647,7 +647,7 @@ export async function listPlatforms(
   kind: "all" | "generic" | "module" = "all"
 ): Promise<PlatformListItem[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.platform.findMany({
+  const rows = await collectionDb(collectionId).platform.findMany({
     where: {
       collectionId,
       ...(kind === "generic"
@@ -668,10 +668,11 @@ export async function listPlatforms(
 /** One platform with its reference count, or null when not found or not the caller's. */
 export async function getPlatform(
   ownerId: string,
+  collectionId: string,
   platformId: string
 ): Promise<PlatformListItem | null> {
-  const row = await prisma.platform.findUnique({
-    where: { id: platformId },
+  const row = await collectionDb(collectionId).platform.findUnique({
+    where: { id: platformId, collectionId },
     select: { ...PLATFORM_SELECT, ...REFERENCE_COUNT, collection: { select: { ownerId: true } } },
   });
   if (!row || row.collection.ownerId !== ownerId) return null;
@@ -690,11 +691,11 @@ export async function getModulePlatformSettings(
   await assertCollectionOwner(ownerId, collectionId);
   if (!modulePlatformName(module)) throw new Error(`Unknown platform module "${module}".`);
   await ensureModulePlatforms(collectionId);
-  const row = await prisma.platform.findFirstOrThrow({
+  const row = await collectionDb(collectionId).platform.findFirstOrThrow({
     where: { collectionId, platformModule: module },
     select: { id: true },
   });
-  return (await getPlatform(ownerId, row.id))!;
+  return (await getPlatform(ownerId, collectionId, row.id))!;
 }
 
 /** Add a generic platform (#1955). Switched on, so the pickers offer it at once. */
@@ -708,7 +709,7 @@ export async function createPlatform(
   const settings = await settingsData(collectionId, data);
   try {
     return toPlatformData(
-      await prisma.platform.create({
+      await collectionDb(collectionId).platform.create({
         data: { collectionId, name, ...settings },
         select: PLATFORM_SELECT,
       })
@@ -723,10 +724,11 @@ export async function createPlatform(
  *  platform keeps its module's name whatever `name` says. */
 export async function updatePlatform(
   ownerId: string,
+  collectionId: string,
   platformId: string,
   data: PlatformInput
 ): Promise<PlatformData> {
-  const { collectionId, platformModule } = await assertPlatformOwner(ownerId, platformId);
+  const { platformModule } = await assertPlatformOwner(ownerId, collectionId, platformId);
   const name = platformModule ? undefined : genericName(data.name);
   const settings = await settingsData(collectionId, data, platformModule);
   // The proposal messages (#2603) are rows of their own, written in the same transaction — Direct's
@@ -737,7 +739,7 @@ export async function updatePlatform(
       : null;
   try {
     return toPlatformData(
-      await prisma.$transaction(async (tx) => {
+      await collectionDb(collectionId).$transaction(async (tx) => {
         if (messages) {
           await tx.platformProposalMessage.deleteMany({ where: { platformId } });
           await tx.platformProposalMessage.createMany({
@@ -745,7 +747,7 @@ export async function updatePlatform(
           });
         }
         return tx.platform.update({
-          where: { id: platformId },
+          where: { id: platformId, collectionId },
           data: { ...(name ? { name } : {}), ...settings },
           select: PLATFORM_SELECT,
         });
@@ -761,23 +763,28 @@ export async function updatePlatform(
  *  changes nothing that already names it. */
 export async function setPlatformEnabled(
   ownerId: string,
+  collectionId: string,
   platformId: string,
   enabled: boolean
 ): Promise<void> {
-  await assertPlatformOwner(ownerId, platformId);
-  await prisma.platform.update({ where: { id: platformId }, data: { enabled } });
+  await assertPlatformOwner(ownerId, collectionId, platformId);
+  await collectionDb(collectionId).platform.update({ where: { id: platformId, collectionId }, data: { enabled } });
 }
 
 /** Delete a generic platform. Refused for a module platform — there is always one of each — and
  *  while any offer, sale, purchase, auction or price observation names it. What the platform owns
  *  (its shipping options, profiles and the like) goes with it. */
-export async function deletePlatform(ownerId: string, platformId: string): Promise<void> {
-  const { platformModule } = await assertPlatformOwner(ownerId, platformId);
+export async function deletePlatform(
+  ownerId: string,
+  collectionId: string,
+  platformId: string
+): Promise<void> {
+  const { platformModule } = await assertPlatformOwner(ownerId, collectionId, platformId);
   if (platformModule) {
     throw new PlatformInUseError("A module platform cannot be deleted; switch it off instead.");
   }
-  const row = await prisma.platform.findUniqueOrThrow({
-    where: { id: platformId },
+  const row = await collectionDb(collectionId).platform.findUniqueOrThrow({
+    where: { id: platformId, collectionId },
     select: REFERENCE_COUNT,
   });
   const count = referenceCountOf(row._count);
@@ -786,7 +793,7 @@ export async function deletePlatform(ownerId: string, platformId: string): Promi
       `This platform is named by ${count} record${count === 1 ? "" : "s"} and cannot be deleted. Switch it off instead.`
     );
   }
-  await prisma.platform.delete({ where: { id: platformId } });
+  await collectionDb(collectionId).platform.delete({ where: { id: platformId, collectionId } });
 }
 
 /**
@@ -805,7 +812,7 @@ export async function resolvePlatform(
 ): Promise<string | null> {
   const id = input.id?.trim();
   if (id) {
-    const existing = await prisma.platform.findFirst({
+    const existing = await collectionDb(collectionId).platform.findFirst({
       where: { id, collectionId },
       select: { id: true },
     });
@@ -816,7 +823,7 @@ export async function resolvePlatform(
   if (!name) return null;
 
   const findByName = () =>
-    prisma.platform.findFirst({
+    collectionDb(collectionId).platform.findFirst({
       where: { collectionId, name: { equals: name, mode: "insensitive" } },
       select: { id: true },
     });

@@ -40,6 +40,7 @@ export function ProposalListedElsewhere({
     startTransition(async () => {
       const { swapProposalLotCopiesAction } = await import("@/app/actions/proposals");
       const result = await swapProposalLotCopiesAction(
+        collectionId,
         proposalId,
         pairs.map((pair) => ({ offerId, ...pair }))
       );

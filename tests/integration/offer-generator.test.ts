@@ -95,7 +95,7 @@ describe("offer generator (#1287)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    for (const itemIds of sets) await addOfferSet(userId, offerId, itemIds);
+    for (const itemIds of sets) await addOfferSet(userId, collectionId, offerId, itemIds);
     await prisma.offer.update({
       where: { id: offerId },
       data: { state: opts.state ?? "active", inActiveBidding: opts.inActiveBidding ?? false },

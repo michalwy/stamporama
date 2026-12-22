@@ -160,7 +160,7 @@ describe("platform default starting price (#362/#449)", () => {
       },
       { seedItemIds: [await newItem()] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     const offer = await prisma.offer.findUniqueOrThrow({
       where: { id: offerId },
       select: { price: true, startingPrice: true, state: true },
@@ -183,6 +183,6 @@ describe("platform default starting price (#362/#449)", () => {
       },
       { seedItemIds: [await newItem()] }
     );
-    await assert.rejects(setOfferState(userId, offerId, "ready"), /asking price/);
+    await assert.rejects(setOfferState(userId, collectionId, offerId, "ready"), /asking price/);
   });
 });

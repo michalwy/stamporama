@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { parseClosedOfferPhotoTtlSetting } from "../offer-photo-cleanup-rules";
 
 // How long a collection's closed offers keep their listing images (#577). Moved out of
@@ -25,14 +25,14 @@ export async function setCollectionClosedOfferPhotoTtl(
       'Retention must be a number of days (0 or more), or "off" to keep the images for ever.'
     );
   }
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
   if (!col || col.ownerId !== ownerId) {
     throw new Error("Collection not found or access denied.");
   }
-  await prisma.collection.update({
+  await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
     data: { closedOfferPhotoTtlDays: value },
   });

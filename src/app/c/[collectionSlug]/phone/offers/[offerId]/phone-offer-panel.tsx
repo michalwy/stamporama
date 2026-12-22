@@ -64,7 +64,7 @@ export function PhoneOfferPanel({
     setError(undefined);
     startTransition(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offer.id, target);
+      const result = await setOfferStateAction(collectionId, offer.id, target);
       if (result.status === "success") {
         setConfirmWithdraw(false);
         void invalidateAll(collectionId);

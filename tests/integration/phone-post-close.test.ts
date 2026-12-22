@@ -98,7 +98,7 @@ describe("closing a Facebook post from the phone (#2631)", () => {
       },
       { seedItemIds: [itemId] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 
@@ -131,7 +131,7 @@ describe("closing a Facebook post from the phone (#2631)", () => {
     const { postId, lots } = await endedPost(10);
     // The bids recorded as they came in — each the lot's own price (#1545).
     const bids = ["12.00", "7.50", "4.00", "15.00", "0", "0", "9.00", "0", "0", "0"];
-    for (const [i, bid] of bids.entries()) if (bid !== "0") await patchOffer(userId, lots[i], { price: bid });
+    for (const [i, bid] of bids.entries()) if (bid !== "0") await patchOffer(userId, collectionId, lots[i], { price: bid });
 
     // Anna already has a sale open on Facebook, from an earlier post.
     const openSaleId = await createSale(userId, collectionId, {
@@ -225,8 +225,8 @@ describe("closing a Facebook post from the phone (#2631)", () => {
 
   it("names a ticked lot already sold, and sells the rest", async () => {
     const { postId, lots } = await endedPost(3);
-    await patchOffer(userId, lots[0], { price: "5.00" });
-    await patchOffer(userId, lots[1], { price: "6.00" });
+    await patchOffer(userId, collectionId, lots[0], { price: "5.00" });
+    await patchOffer(userId, collectionId, lots[1], { price: "6.00" });
     const first = await sellPhonePostLots(
       userId,
       collectionId,
@@ -290,7 +290,7 @@ describe("closing a Facebook post from the phone (#2631)", () => {
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: ready[1] } })).state, "ready");
 
     // A lot withdrawn since it was ticked is passed over.
-    await setOfferState(userId, lots[1], "withdrawn");
+    await setOfferState(userId, collectionId, lots[1], "withdrawn");
     const done = await withdrawPhonePostLots(userId, collectionId, postId, [lots[0], lots[1]]);
     assert.deepEqual(done, { ok: true, withdrawnLotNos: [1] });
   });

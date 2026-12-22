@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { normalizeRole, sortPhotos } from "../photos";
 import { type OfferState, isTerminalState } from "../offer-rules";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "../offer-labels";
@@ -31,15 +31,16 @@ import { syncGeneratedTexts } from "./text-writes";
  */
 export async function joinOfferInto(
   ownerId: string,
+  collectionId: string,
   fromOfferId: string,
   intoOfferId: string
 ): Promise<{ movedSets: number }> {
   if (fromOfferId === intoOfferId) {
     throw new OfferActionBlockedError("not-joinable", "An offer cannot be joined into itself.");
   }
-  const from = await assertOfferOwner(ownerId, fromOfferId);
-  const into = await assertOfferOwner(ownerId, intoOfferId);
-  if (from.collectionId !== into.collectionId || from.platformId !== into.platformId) {
+  const from = await assertOfferOwner(ownerId, collectionId, fromOfferId);
+  const into = await assertOfferOwner(ownerId, collectionId, intoOfferId);
+  if (from.platformId !== into.platformId) {
     throw new OfferActionBlockedError("not-joinable", "Only an offer on the same platform can be joined into.");
   }
   if (from.state !== "preparing" && from.state !== "ready") {
@@ -48,23 +49,23 @@ export async function joinOfferInto(
   if (isTerminalState(into.state)) {
     throw new OfferActionBlockedError("terminal", `A ${into.state} offer is read-only.`);
   }
-  if ((await prisma.saleLine.count({ where: { offerSet: { offerId: fromOfferId } } })) > 0) {
+  if ((await collectionDb(collectionId).saleLine.count({ where: { offerSet: { offerId: fromOfferId } } })) > 0) {
     throw new OfferActionBlockedError("sold-set", "This offer has sold sets and cannot be joined into another.");
   }
   const [sets, targetItems] = await Promise.all([
-    prisma.offerSet.findMany({
+    collectionDb(collectionId).offerSet.findMany({
       where: { offerId: fromOfferId },
       orderBy: OFFER_SETS_ORDER_BY,
       select: { id: true, items: { select: { itemId: true } } },
     }),
-    prisma.offerSetItem.findMany({ where: { offerSet: { offerId: intoOfferId } }, select: { itemId: true } }),
+    collectionDb(collectionId).offerSetItem.findMany({ where: { offerSet: { offerId: intoOfferId } }, select: { itemId: true } }),
   ]);
   const already = new Set(targetItems.map((i) => i.itemId));
   const moving = sets.flatMap((set) => set.items.map((i) => i.itemId)).filter((id) => !already.has(id));
-  await assertNotCommittedElsewhere(into.collectionId, into.state, moving); // #639
-  const firstSortOrder = await nextSetSortOrder(intoOfferId);
+  await assertNotCommittedElsewhere(collectionId, into.state, moving); // #639
+  const firstSortOrder = await nextSetSortOrder(collectionId, intoOfferId);
   let movedSets = 0;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     for (const set of sets) {
       const dropped = set.items.filter((i) => already.has(i.itemId)).map((i) => i.itemId);
       if (dropped.length === set.items.length) continue;
@@ -79,9 +80,9 @@ export async function joinOfferInto(
     }
   });
   // What is left behind is an offer with no set worth keeping; it goes the way a deleted one does.
-  await deleteOffer(ownerId, fromOfferId);
-  await syncGeneratedTexts(ownerId, intoOfferId); // #380, as in addOfferSet
-  await markListingContentChanged(intoOfferId); // #542, as in addOfferSet
+  await deleteOffer(ownerId, collectionId, fromOfferId);
+  await syncGeneratedTexts(ownerId, collectionId, intoOfferId); // #380, as in addOfferSet
+  await markListingContentChanged(collectionId, intoOfferId); // #542, as in addOfferSet
   return { movedSets };
 }
 
@@ -110,15 +111,19 @@ export interface ColnectMergeCandidate {
  * The group of offers on the same Colnect entry as `offerId` (#3073), this one included, by offer
  * number — empty when it shares its entry with no other offer. Read for the Merge window only.
  */
-export async function listColnectMergeGroup(ownerId: string, offerId: string): Promise<ColnectMergeCandidate[]> {
-  const ref = await assertOfferOwner(ownerId, offerId);
-  const peers = await loadColnectEntryPeersOf(ref.collectionId, offerId);
+export async function listColnectMergeGroup(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<ColnectMergeCandidate[]> {
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const peers = await loadColnectEntryPeersOf(collectionId, offerId);
   if (peers.length === 0) return [];
   const ids = [offerId, ...peers.map((p) => p.offerId)];
   const { postedStates } = await catalogueMarket();
   const [rows, labeller] = await Promise.all([
-    prisma.offer.findMany({
-      where: { id: { in: ids }, collectionId: ref.collectionId },
+    collectionDb(collectionId).offer.findMany({
+      where: { id: { in: ids }, collectionId },
       select: {
         id: true,
         offerNo: true,
@@ -148,7 +153,7 @@ export async function listColnectMergeGroup(ownerId: string, offerId: string): P
         },
       },
     }),
-    makeOfferLabeller(ref.collectionId),
+    makeOfferLabeller(collectionId),
   ]);
   return rows
     .map((row) => {
@@ -185,6 +190,7 @@ export async function listColnectMergeGroup(ownerId: string, offerId: string): P
  */
 export async function mergeOffersInto(
   ownerId: string,
+  collectionId: string,
   keepId: string,
   otherIds: readonly string[]
 ): Promise<{ merged: number; skippedPosted: number[] }> {
@@ -193,13 +199,13 @@ export async function mergeOffersInto(
   const { postedStates } = await catalogueMarket();
   for (const otherId of otherIds) {
     if (otherId === keepId) continue;
-    const other = await assertOfferOwner(ownerId, otherId);
+    const other = await assertOfferOwner(ownerId, collectionId, otherId);
     if (postedStates.has(other.state)) {
-      const { offerNo } = await prisma.offer.findUniqueOrThrow({ where: { id: otherId }, select: { offerNo: true } });
+      const { offerNo } = await collectionDb(collectionId).offer.findUniqueOrThrow({ where: { id: otherId, collectionId }, select: { offerNo: true } });
       skippedPosted.push(offerNo);
       continue;
     }
-    await joinOfferInto(ownerId, otherId, keepId);
+    await joinOfferInto(ownerId, collectionId, otherId, keepId);
     merged += 1;
   }
   return { merged, skippedPosted };

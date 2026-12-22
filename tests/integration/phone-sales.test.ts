@@ -96,10 +96,10 @@ describe("the phone's sales to do (#2007)", () => {
     const setIds: string[] = [];
     for (let i = 0; i < n; i++) {
       const itemId = (await createItem(userId, collectionId, { stampId, conditionId, forSale: true })).id;
-      setIds.push(await addOfferSet(userId, offerId, [itemId]));
+      setIds.push(await addOfferSet(userId, collectionId, offerId, [itemId]));
     }
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const saleId = await createSale(userId, collectionId, {
       platformId,
       buyerId: null,

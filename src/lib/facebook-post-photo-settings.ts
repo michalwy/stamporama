@@ -1,5 +1,6 @@
 import "server-only";
 import type { PostPhotoSettingsPatch } from "./facebook-post-photo-settings-rules";
+import { prisma } from "./db";
 import { getLotGroupPhotoSettings, updateLotGroupPhotoSettings, type LotGroupPhotoSettings } from "./offer-lot-groups";
 
 // A post's *Photo settings…* (#2032): every lot's photo settings changed in one go from the post's
@@ -13,16 +14,28 @@ import { getLotGroupPhotoSettings, updateLotGroupPhotoSettings, type LotGroupPho
 /** What the post's dialog opens on. */
 export type FacebookPostPhotoSettings = LotGroupPhotoSettings;
 
+/** The collection of one of the owner's posts, which the lots' settings are read and written for. */
+async function findOwnPost(ownerId: string, postId: string): Promise<{ collectionId: string }> {
+  const post = await prisma.facebookPost.findFirst({
+    where: { id: postId, collection: { ownerId } },
+    select: { collectionId: true },
+  });
+  if (!post) throw new Error("Post not found.");
+  return post;
+}
+
 /** Every lot's photo settings, as one dialog shows them: shared, or differing by lot. */
-export function getFacebookPostPhotoSettings(ownerId: string, postId: string): Promise<FacebookPostPhotoSettings> {
-  return getLotGroupPhotoSettings(ownerId, { kind: "post", id: postId });
+export async function getFacebookPostPhotoSettings(ownerId: string, postId: string): Promise<FacebookPostPhotoSettings> {
+  const { collectionId } = await findOwnPost(ownerId, postId);
+  return getLotGroupPhotoSettings(ownerId, collectionId, { kind: "post", id: postId });
 }
 
 /** Write the changed settings to every lot of the post; answers the lots whose settings changed. */
-export function updateFacebookPostPhotoSettings(
+export async function updateFacebookPostPhotoSettings(
   ownerId: string,
   postId: string,
   patch: PostPhotoSettingsPatch
 ): Promise<string[]> {
-  return updateLotGroupPhotoSettings(ownerId, { kind: "post", id: postId }, patch);
+  const { collectionId } = await findOwnPost(ownerId, postId);
+  return updateLotGroupPhotoSettings(ownerId, collectionId, { kind: "post", id: postId }, patch);
 }

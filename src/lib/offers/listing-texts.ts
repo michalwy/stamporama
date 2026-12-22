@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import {
   titleFallbackKey,
   type TitleTemplateCopy,
@@ -208,7 +208,7 @@ export async function previewCopyChecklistSlots(
   includeSpecialised: boolean
 ): Promise<Record<string, PlanChecklistSlot[]>> {
   await assertCollectionOwner(ownerId, collectionId);
-  const items = await prisma.item.findMany({
+  const items = await collectionDb(collectionId).item.findMany({
     where: { collectionId, id: { in: itemIds } },
     select: { id: true, stampId: true },
   });
@@ -249,8 +249,8 @@ async function listingContext(
   // own number. Either missing — a collection deleted under us, an id that is not an offer — leaves
   // the token empty rather than producing an address that resolves to nothing.
   const [collection, offer] = await Promise.all([
-    prisma.collection.findUnique({ where: { id: collectionId }, select: { slug: true } }),
-    prisma.offer.findUnique({ where: { id: offerId }, select: { offerNo: true } }),
+    collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: { slug: true } }),
+    collectionDb(collectionId).offer.findUnique({ where: { id: offerId, collectionId }, select: { offerNo: true } }),
   ]);
   return {
     offerUrl: collection && offer ? offerScreenUrl(collection.slug, offer.offerNo) : null,
@@ -283,7 +283,7 @@ async function listedAsByItem(
   const itemIds = [...new Set(composition.flatMap((s) => [...s.itemIds]))];
   if (itemIds.length === 0) return new Map();
   const [items, labeller, chosen] = await Promise.all([
-    prisma.item.findMany({
+    collectionDb(collectionId).item.findMany({
       where: { id: { in: itemIds }, collectionId },
       select: {
         id: true,
@@ -303,7 +303,7 @@ async function listedAsByItem(
     // derivation, and the second pass that already exists for `{offerUrl}` (#415) is what would pick
     // one up. Nothing has to be re-decided here: a choice is recorded on an offer that exists, and
     // recording one re-runs this generation.
-    offerId ? loadOfferListedVariants([offerId]) : new Map<string, string>(),
+    offerId ? loadOfferListedVariants(collectionId, [offerId]) : new Map<string, string>(),
   ]);
   const resolved = await resolveListingCatalogItemIds(
     collectionId,
@@ -365,8 +365,11 @@ async function templateSets(
 
 /** An offer's present composition, in set order, for regenerating its texts over what it really
  * lists today. */
-export async function offerComposition(offerId: string): Promise<OfferComposition[]> {
-  const sets = await prisma.offerSet.findMany({
+export async function offerComposition(
+  collectionId: string,
+  offerId: string
+): Promise<OfferComposition[]> {
+  const sets = await collectionDb(collectionId).offerSet.findMany({
     where: { offerId },
     select: { title: true, items: { select: SET_ITEM_ORDER_SELECT } },
     orderBy: OFFER_SETS_ORDER_BY,
@@ -398,7 +401,7 @@ export async function titleCopiesById(
 ): Promise<Map<string, TitleTemplateCopy>> {
   if (itemIds.length === 0) return new Map();
   const [rows, mapCopy] = await Promise.all([
-    prisma.item.findMany({ where: { id: { in: itemIds }, collectionId }, select: TITLE_COPY_SELECT }),
+    collectionDb(collectionId).item.findMany({ where: { id: { in: itemIds }, collectionId }, select: TITLE_COPY_SELECT }),
     makeTitleCopyMapper(ownerId, collectionId, language),
   ]);
   return new Map(rows.map((r: TitleCopyRow) => [r.id, mapCopy(r)]));
@@ -414,15 +417,16 @@ export async function titleCopiesById(
  * there is nothing to preview and the set keeps its derived label (#209). */
 export async function previewOfferTitle(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   itemIds: string[],
   language?: string | null
 ): Promise<OfferTitlePreview | null> {
-  const ref = await assertOfferOwner(ownerId, offerId);
-  const { titleTemplate, titleLanguage } = await assertPlatform(ref.collectionId, ref.platformId);
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
+  const { titleTemplate, titleLanguage } = await assertPlatform(collectionId, ref.platformId);
   if (!titleTemplate?.trim() || itemIds.length === 0) return null;
   const effectiveLanguage = language === undefined ? titleLanguage : language;
-  const copies = await titleCopies(ownerId, ref.collectionId, itemIds, effectiveLanguage);
+  const copies = await titleCopies(ownerId, collectionId, itemIds, effectiveLanguage);
   return {
     segments: renderTitleTemplateSegments(titleTemplate, copies),
     fallbackTokens: titleFallbackTokens(titleTemplate, copies),
@@ -452,14 +456,15 @@ export interface OfferTitlePreview {
  * default language. */
 export async function offerTranslationGaps(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<{ language: string | null; gaps: TitleFallback[] }> {
-  const ref = await assertOfferOwner(ownerId, offerId);
-  const templates = await assertPlatform(ref.collectionId, ref.platformId);
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
+  const templates = await assertPlatform(collectionId, ref.platformId);
   const language = templates.titleLanguage;
-  const composition = await offerComposition(offerId);
+  const composition = await offerComposition(collectionId, offerId);
   if (!language || composition.length === 0) return { language, gaps: [] };
-  const sets = await templateSets(ownerId, ref.collectionId, composition, language);
+  const sets = await templateSets(ownerId, collectionId, composition, language);
   const copies = sets.flatMap((s) => [...s.copies]);
   const gaps: TitleFallback[] = [
     ...(templates.titleTemplate?.trim() ? titleFallbacks(templates.titleTemplate, copies) : []),
@@ -501,13 +506,13 @@ export async function offerTitlesInLanguage(
   await assertCollectionOwner(ownerId, collectionId);
   const out = new Map<string, string | null>();
   if (offerIds.length === 0) return out;
-  const { defaultLanguage } = await prisma.collection.findUniqueOrThrow({
+  const { defaultLanguage } = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { defaultLanguage: true },
   });
   const home = normalizeLanguage(defaultLanguage);
   const target = normalizeLanguage(language) ?? home;
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId },
     select: {
       id: true,
@@ -577,7 +582,7 @@ export async function offersPrintedTextGaps(
   await assertCollectionOwner(ownerId, collectionId);
   const out = new Map<string, { language: string | null; gaps: TitleFallback[] }>();
   if (wanted.size === 0) return out;
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...wanted.keys()] }, collectionId },
     select: {
       id: true,
@@ -672,7 +677,7 @@ export async function offersTextStatus(
   await assertCollectionOwner(ownerId, collectionId);
   const out = new Map<string, OfferTextStatus>();
   if (offerIds.length === 0) return out;
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: { id: { in: [...offerIds] }, collectionId },
     select: {
       id: true,
@@ -702,7 +707,7 @@ export async function offersTextStatus(
     const texts = await generateListingTexts(
       ownerId,
       collectionId,
-      await offerComposition(offer.id),
+      await offerComposition(collectionId, offer.id),
       { titleTemplate, descriptionTemplate, privateNoteTemplate: null, titleLanguage: platform.titleLanguage },
       platform.titleLanguage,
       offer.id,

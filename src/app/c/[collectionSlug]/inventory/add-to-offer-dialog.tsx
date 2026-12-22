@@ -482,10 +482,10 @@ export function AddToOfferDialog({
       const actions = await import("@/app/actions/offers");
       const result =
         selected.kind === "new"
-          ? await actions.addOfferSetAction(selected.offerId, ids, {
+          ? await actions.addOfferSetAction(collectionId, selected.offerId, ids, {
               perCopy: multi && packaging === "per-copy",
             })
-          : await actions.addItemsToOfferSetAction(selected.offerSetId, ids);
+          : await actions.addItemsToOfferSetAction(collectionId, selected.offerSetId, ids);
       if (result.status === "success") {
         invalidateAll(collectionId);
         invalidateList(collectionId);

@@ -34,12 +34,14 @@ function askedLanguage(raw: string | string[] | undefined): string | null {
 }
 
 export async function generateMetadata({ params, searchParams }: OrderSummaryPageProps): Promise<Metadata> {
-  const { saleId } = await params;
+  const { collectionSlug, saleId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
   const [sale, language] = await Promise.all([
     getSaleDetail(session.user.id, saleId),
-    readOrderSummaryLanguage(session.user.id, saleId, askedLanguage((await searchParams).language)),
+    readOrderSummaryLanguage(session.user.id, collection.id, saleId, askedLanguage((await searchParams).language)),
   ]);
   if (!sale) return {};
   // The title is what a saved PDF is named after, so it says what the document is and whose — in the
@@ -84,7 +86,7 @@ export default async function OrderSummaryPage({ params, searchParams }: OrderSu
 
   const [sale, sheetLanguage] = await Promise.all([
     getSaleDetail(session.user.id, saleId),
-    readOrderSummaryLanguage(session.user.id, saleId, asked),
+    readOrderSummaryLanguage(session.user.id, collection.id, saleId, asked),
   ]);
   if (!sale || !sheetLanguage || sale.collectionId !== collection.id) notFound();
   const { language, translateTo } = sheetLanguage;
@@ -120,7 +122,7 @@ export default async function OrderSummaryPage({ params, searchParams }: OrderSu
       listSaleCopies(session.user.id, saleId),
       saleCopySetOrder(session.user.id, saleId),
     ]);
-    const named = await copiesInLanguage(copies, translateTo);
+    const named = await copiesInLanguage(collection.id, copies, translateTo);
     const positions = orderSummarySetOrder(sale.lines);
     const bySetId = new Map<string, PackingSet>(
       sale.lines.map((line) => [
@@ -187,6 +189,7 @@ export default async function OrderSummaryPage({ params, searchParams }: OrderSu
           ← Sale {formatEntityNo(sale.saleNo)}
         </Link>
         <OrderSummaryLanguageSelect
+          collectionId={collection.id}
           saleId={saleId}
           buyerName={sheetLanguage.hasBuyer ? sale.buyerName : null}
           language={language}

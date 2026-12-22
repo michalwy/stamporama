@@ -106,23 +106,23 @@ describe("the offers list's Assistant facts (#1969)", () => {
     ];
     // Its only set sold through another offer: Close.
     const toClose = await newOffer();
-    await addOfferSet(userId, toClose, [lastCopy]);
+    await addOfferSet(userId, collectionId, toClose, [lastCopy]);
     // A set sold elsewhere beside one still for sale: Update, removing that set first.
     const toUpdate = await newOffer();
-    await addOfferSet(userId, toUpdate, [keptCopy]);
-    const goneSet = await addOfferSet(userId, toUpdate, [goneCopy]);
+    await addOfferSet(userId, collectionId, toUpdate, [keptCopy]);
+    const goneSet = await addOfferSet(userId, collectionId, toUpdate, [goneCopy]);
     // A copy another live auction is being bid on: Update.
     const bidOn = await newOffer();
-    await addOfferSet(userId, bidOn, [bidCopy]);
+    await addOfferSet(userId, collectionId, bidOn, [bidCopy]);
     // In step: nothing highlighted, both actions still possible from the offer's screen.
     const inStep = await newOffer();
-    await addOfferSet(userId, inStep, [quietCopy]);
+    await addOfferSet(userId, collectionId, inStep, [quietCopy]);
 
     const seller = await newOffer();
-    const sellerLast = await addOfferSet(userId, seller, [lastCopy]);
-    const sellerGone = await addOfferSet(userId, seller, [goneCopy]);
+    const sellerLast = await addOfferSet(userId, collectionId, seller, [lastCopy]);
+    const sellerGone = await addOfferSet(userId, collectionId, seller, [goneCopy]);
     const bidder = await newOffer();
-    await addOfferSet(userId, bidder, [bidCopy]);
+    await addOfferSet(userId, collectionId, bidder, [bidCopy]);
 
     for (const [id, code] of [
       [toClose, "c1"],
@@ -134,7 +134,7 @@ describe("the offers list's Assistant facts (#1969)", () => {
     ] as const) {
       await goLive(id, code);
     }
-    await setOfferInActiveBidding(userId, bidder, true);
+    await setOfferInActiveBidding(userId, collectionId, bidder, true);
     await addSaleLines(userId, saleId, [
       { offerId: seller, offerSetId: sellerLast, price: "10.00", itemIds: [lastCopy] },
       { offerId: seller, offerSetId: sellerGone, price: "10.00", itemIds: [goneCopy] },
@@ -144,7 +144,7 @@ describe("the offers list's Assistant facts (#1969)", () => {
     const row = (id: string) => items.find((o) => o.id === id)!;
 
     for (const id of [toClose, toUpdate, bidOn, inStep]) {
-      const detail = await getOfferDetail(userId, id);
+      const detail = await getOfferDetail(userId, collectionId, id);
       assert.ok(detail);
       const screen = needsActionRemedy({
         state: detail.state,
@@ -174,7 +174,7 @@ describe("the offers list's Assistant facts (#1969)", () => {
 
   it("carries nothing on an offer that is not Active", async () => {
     const offerId = await newOffer();
-    await addOfferSet(userId, offerId, [await newItem()]);
+    await addOfferSet(userId, collectionId, offerId, [await newItem()]);
     const { items } = await listOffersPaginated(userId, collectionId, { pageSize: 50 });
     assert.equal(items.find((o) => o.id === offerId)?.assistant, null);
   });

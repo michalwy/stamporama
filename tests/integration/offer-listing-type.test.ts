@@ -67,7 +67,7 @@ describe("offer listing type and its prices (#449)", () => {
   }
 
   const detail = async (offerId: string) => {
-    const d = await getOfferDetail(userId, offerId);
+    const d = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(d, "offer detail");
     return d;
   };
@@ -135,14 +135,14 @@ describe("offer listing type and its prices (#449)", () => {
     const first = (await detail(offerId)).priceCheckedAt;
     assert.ok(first);
 
-    await patchOffer(userId, offerId, { price: "18.00" });
+    await patchOffer(userId, collectionId, offerId, { price: "18.00" });
     assert.deepEqual(
       (await detail(offerId)).priceCheckedAt,
       first,
       "an unchanged figure is not an observation — nothing was learned"
     );
 
-    await patchOffer(userId, offerId, { price: "21.00" });
+    await patchOffer(userId, collectionId, offerId, { price: "21.00" });
     const second = (await detail(offerId)).priceCheckedAt;
     assert.ok(second && second.getTime() > first.getTime(), "a moved bid is dated afresh");
   });
@@ -157,7 +157,7 @@ describe("offer listing type and its prices (#449)", () => {
     });
 
     await assert.rejects(
-      () => patchOffer(userId, offerId, { startingPrice: "4.00" }),
+      () => patchOffer(userId, collectionId, offerId, { startingPrice: "4.00" }),
       /starting price/i,
       "changing format is the header form's job, not a field appearing beside the price"
     );
@@ -193,11 +193,11 @@ describe("offer listing type and its prices (#449)", () => {
       listingDate: null,
     });
 
-    await patchOffer(userId, offerId, { startingPrice: "6.00" });
+    await patchOffer(userId, collectionId, offerId, { startingPrice: "6.00" });
     assert.equal((await detail(offerId)).price, "0.00", "an opening figure is not a bid");
 
-    await patchOffer(userId, offerId, { price: "11.00" });
-    await patchOffer(userId, offerId, { startingPrice: "4.00" });
+    await patchOffer(userId, collectionId, offerId, { price: "11.00" });
+    await patchOffer(userId, collectionId, offerId, { startingPrice: "4.00" });
     const d = await detail(offerId);
     assert.equal(d.price, "11.00", "and correcting the opening figure never touches the bid");
     assert.equal(d.startingPrice, "4.00");
@@ -213,16 +213,16 @@ describe("offer listing type and its prices (#449)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [await newItem()]);
+    await addOfferSet(userId, collectionId, offerId, [await newItem()]);
 
     await assert.rejects(
-      () => setOfferState(userId, offerId, "ready"),
+      () => setOfferState(userId, collectionId, offerId, "ready"),
       /starting price/i,
       "the starting price is the figure the seller states"
     );
 
-    await patchOffer(userId, offerId, { startingPrice: "5.00" });
-    await setOfferState(userId, offerId, "ready");
+    await patchOffer(userId, collectionId, offerId, { startingPrice: "5.00" });
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal((await detail(offerId)).state, "ready");
   });
 
@@ -236,9 +236,9 @@ describe("offer listing type and its prices (#449)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [await newItem()]);
+    await addOfferSet(userId, collectionId, offerId, [await newItem()]);
 
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     const d = await detail(offerId);
     assert.equal(d.state, "ready");
     assert.equal(d.price, "0.00", "and it goes live with no bid recorded on it");
@@ -292,7 +292,7 @@ describe("offer listing type and its prices (#449)", () => {
       listingDate: null,
     });
 
-    await updateOffer(userId, offerId, {
+    await updateOffer(userId, collectionId, offerId, {
       platformId,
       url: null,
       listingType: "fixed",

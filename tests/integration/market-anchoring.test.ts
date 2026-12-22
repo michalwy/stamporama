@@ -193,7 +193,7 @@ describe("markets and anchoring (#1634)", () => {
   });
 
   it("takes an observation's market from its house, else its platform", async () => {
-    const platform = await updatePlatform(userId, platformId, { name: "Philasearch.com", platformCurrency: "EUR", market: "de" });
+    const platform = await updatePlatform(userId, collectionId, platformId, { name: "Philasearch.com", platformCurrency: "EUR", market: "de" });
     assert.equal(platform.market, "DE");
     const viaPlatform = await createPriceObservation(userId, collectionId, polishStampId, raw({ auctionHouseId: null }));
     await updateContact(userId, houseId, { name: "Köhler", auctionHouse: true, market: "AT" });
@@ -256,7 +256,7 @@ describe("markets and anchoring (#1634)", () => {
 
   it("takes an own lot's market from its sale's seller, else the sale's platform", async () => {
     await updateCollectionArea(userId, collectionId, polandId, { name: "Poland", parentId: europeId, anchorMarkets: ["CH"] });
-    await updatePlatform(userId, platformId, { name: "Philasearch.com", platformCurrency: "EUR", market: "CH" });
+    await updatePlatform(userId, collectionId, platformId, { name: "Philasearch.com", platformCurrency: "EUR", market: "CH" });
     await closedLot(polishStampId, "30.00");
     let [value] = await getStampMarketValue(userId, collectionId, polishStampId);
     assert.deepEqual(value.lots.map((lot) => lot.market), ["CH"]);

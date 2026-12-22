@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { type OfferState, isOfferState, type OfferListingType, normalizeListingType } from "../offer-rules";
 import { normalizePhotoSides, seedCollagePairing } from "../offer-photo-config";
 import { normalizeCollageGridMode, normalizeCollageGridShape } from "../collage-template-rules";
@@ -10,7 +10,7 @@ import { OfferActionBlockedError } from "./errors";
 // Split out of `offers.ts` (#3301).
 
 export async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<{ baseCurrency: string }> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, baseCurrency: true },
   });
@@ -21,7 +21,6 @@ export async function assertCollectionOwner(ownerId: string, collectionId: strin
 }
 
 interface OfferRef {
-  collectionId: string;
   platformId: string;
   state: OfferState;
   /** How the listing is sold (#449) — what decides whether a price write is a *bid refresh* worth
@@ -35,11 +34,14 @@ interface OfferRef {
   facebookGroupId: string | null;
 }
 
-export async function assertOfferOwner(ownerId: string, offerId: string): Promise<OfferRef> {
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+export async function assertOfferOwner(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<OfferRef> {
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: {
-      collectionId: true,
       platformId: true,
       state: true,
       listingType: true,
@@ -52,7 +54,6 @@ export async function assertOfferOwner(ownerId: string, offerId: string): Promis
     throw new Error("Offer not found or access denied.");
   }
   return {
-    collectionId: offer.collectionId,
     platformId: offer.platformId,
     state: (isOfferState(offer.state) ? offer.state : "active") as OfferState,
     listingType: normalizeListingType(offer.listingType),
@@ -63,20 +64,22 @@ export async function assertOfferOwner(ownerId: string, offerId: string): Promis
 
 interface OfferSetRef {
   offerId: string;
-  collectionId: string;
   offerState: OfferState;
   /** As on {@link OfferRef}: whether the offer is a Facebook auction (#1544). */
   facebookGroupId: string | null;
 }
 
-export async function assertOfferSetOwner(ownerId: string, setId: string): Promise<OfferSetRef> {
-  const set = await prisma.offerSet.findUnique({
-    where: { id: setId },
+export async function assertOfferSetOwner(
+  ownerId: string,
+  collectionId: string,
+  setId: string
+): Promise<OfferSetRef> {
+  const set = await collectionDb(collectionId).offerSet.findUnique({
+    where: { id: setId, offer: { collectionId } },
     select: {
       offerId: true,
       offer: {
         select: {
-          collectionId: true,
           state: true,
           facebookGroupId: true,
           collection: { select: { ownerId: true } },
@@ -89,7 +92,6 @@ export async function assertOfferSetOwner(ownerId: string, setId: string): Promi
   }
   return {
     offerId: set.offerId,
-    collectionId: set.offer.collectionId,
     offerState: (isOfferState(set.offer.state) ? set.offer.state : "active") as OfferState,
     facebookGroupId: set.offer.facebookGroupId,
   };
@@ -145,17 +147,17 @@ const SEED_TEMPLATE_SELECT = {
  * template (or one deleted since) leaves the collage numbers null: there is nothing to render until
  * a template is picked on the offer itself. The one-off collage of ticked copies (#2052) starts from
  * the same seed. */
-export async function seedPhotoConfig(platform: PlatformPhotoDefaults) {
+export async function seedPhotoConfig(collectionId: string, platform: PlatformPhotoDefaults) {
   const [template, groupTemplate] = await Promise.all([
     platform.defaultCollageTemplateId
-      ? prisma.collageTemplate.findUnique({
-          where: { id: platform.defaultCollageTemplateId },
+      ? collectionDb(collectionId).collageTemplate.findUnique({
+          where: { id: platform.defaultCollageTemplateId, collectionId },
           select: SEED_TEMPLATE_SELECT,
         })
       : null,
     platform.defaultGroupCollageTemplateId
-      ? prisma.collageTemplate.findUnique({
-          where: { id: platform.defaultGroupCollageTemplateId },
+      ? collectionDb(collectionId).collageTemplate.findUnique({
+          where: { id: platform.defaultGroupCollageTemplateId, collectionId },
           select: SEED_TEMPLATE_SELECT,
         })
       : null,
@@ -218,7 +220,7 @@ export async function assertPlatform(
       platformModule: string | null;
     }
 > {
-  const contact = await prisma.platform.findFirst({
+  const contact = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: {
       platformCurrency: true,
@@ -269,6 +271,7 @@ export async function assertPlatform(
  * is written to the platform and returned. Throws `no-currency` when unset and no fallback given.
  */
 export async function resolvePlatformCurrency(
+  collectionId: string,
   platformId: string,
   existing: string | null,
   fallback: string | null
@@ -281,8 +284,8 @@ export async function resolvePlatformCurrency(
       "Set this platform's currency before listing an offer on it."
     );
   }
-  await prisma.platform.update({
-    where: { id: platformId },
+  await collectionDb(collectionId).platform.update({
+    where: { id: platformId, collectionId },
     data: { platformCurrency: first },
   });
   return first;

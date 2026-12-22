@@ -269,20 +269,20 @@ describe("A copy listed elsewhere and its twin listed nowhere (#2339)", () => {
     const lot = await offer(directId, [listed]);
     await addProposalLots(userId, proposalId, [lot]);
 
-    const [entry] = await readProposalLotsListedElsewhere(userId, proposalId, [lot]);
+    const [entry] = await readProposalLotsListedElsewhere(userId, collectionId, proposalId, [lot]);
     assert.equal(entry!.offerId, lot);
     assert.equal(entry!.copies[0]!.itemId, listed);
     assert.equal(entry!.copies[0]!.twin?.itemId, twin);
 
     // Not a twin: another stamp. Refused by name, nothing changed.
     await assert.rejects(
-      swapProposalLotCopy(userId, proposalId, lot, listed, elsewhereCopy),
+      swapProposalLotCopy(userId, collectionId, proposalId, lot, listed, elsewhereCopy),
       /can no longer stand in/
     );
-    await swapProposalLotCopy(userId, proposalId, lot, listed, twin);
+    await swapProposalLotCopy(userId, collectionId, proposalId, lot, listed, twin);
     const sets = await prisma.offerSet.findMany({ where: { offerId: lot }, select: { items: { select: { itemId: true } } } });
     assert.deepEqual(sets.flatMap((set) => set.items.map((i) => i.itemId)), [twin]);
-    assert.deepEqual(await readProposalLotsListedElsewhere(userId, proposalId, [lot]), []);
+    assert.deepEqual(await readProposalLotsListedElsewhere(userId, collectionId, proposalId, [lot]), []);
 
     await convertProposalToSale(userId, proposalId, { lots: [{ offerId: lot, price: "5.00" }], target: { newSale: true } });
     const soldListed = await prisma.saleLineItem.count({ where: { itemId: listed } });

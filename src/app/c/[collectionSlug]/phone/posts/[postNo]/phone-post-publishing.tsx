@@ -213,7 +213,7 @@ function ApprovalCard({ collectionId, post, canApprove }: { collectionId: string
     const offerId = pendingLot.offerId;
     run(async () => {
       const { setOfferStateAction } = await import("@/app/actions/offers");
-      const result = await setOfferStateAction(offerId, "ready");
+      const result = await setOfferStateAction(collectionId, offerId, "ready");
       if (result.status === "success") setRejecting(false);
       return result;
     }, `Post #${post.postNo} is back to Ready`);

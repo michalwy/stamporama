@@ -54,8 +54,8 @@ describe("closing a proposal from the phone (#2627)", () => {
       { seedItemIds: [itemId] }
     );
     if (state === "active") {
-      await setOfferState(userId, offerId, "ready");
-      await setOfferState(userId, offerId, "active");
+      await setOfferState(userId, collectionId, offerId, "ready");
+      await setOfferState(userId, collectionId, offerId, "active");
     }
     return offerId;
   }

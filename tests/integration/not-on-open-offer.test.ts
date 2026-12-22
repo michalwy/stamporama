@@ -63,15 +63,15 @@ describe("not on any open offer (#2338)", () => {
         currency: "EUR",
         listingDate: null,
       });
-      await addOfferSet(userId, id, itemIds);
+      await addOfferSet(userId, collectionId, id, itemIds);
       return id;
     };
     preparingOffer = await offer(platformA, [preparing]);
     const activeOffer = await offer(platformB, [active]);
-    await setOfferState(userId, activeOffer, "ready");
-    await setOfferState(userId, activeOffer, "active");
+    await setOfferState(userId, collectionId, activeOffer, "ready");
+    await setOfferState(userId, collectionId, activeOffer, "active");
     const withdrawnOffer = await offer(platformA, [withdrawn]);
-    await setOfferState(userId, withdrawnOffer, "withdrawn");
+    await setOfferState(userId, collectionId, withdrawnOffer, "withdrawn");
     const soldOffer = await offer(platformB, [sold]);
     // Sold is reached through a sale in the app; the state is what this filter reads.
     await prisma.offer.update({ where: { id: soldOffer }, data: { state: "sold" } });

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { type OfferState, isLiveState } from "../offer-rules";
 import { offerCommitmentRefusal } from "../trade-reservations";
 import { groupPosts } from "../platform-module-registry";
@@ -23,8 +23,8 @@ export async function assertNotInAnotherFacebookAuction(
 }
 
 /** The copies an offer holds now — what its activation is asked about. */
-export async function offerItemIds(offerId: string): Promise<string[]> {
-  const rows = await prisma.offerSetItem.findMany({
+export async function offerItemIds(collectionId: string, offerId: string): Promise<string[]> {
+  const rows = await collectionDb(collectionId).offerSetItem.findMany({
     where: { offerSet: { offerId } },
     select: { itemId: true },
   });
@@ -48,7 +48,7 @@ export async function assertAddableCopies(
   excludeOfferId?: string
 ): Promise<string[]> {
   if (itemIds.length === 0) return [];
-  const valid = await prisma.item.findMany({
+  const valid = await collectionDb(collectionId).item.findMany({
     // A copy the collector no longer holds cannot be listed (#394) — the listing would advertise
     // something they cannot ship. Enforced here rather than at each caller: this is the one
     // chokepoint every composition path goes through.
@@ -56,12 +56,12 @@ export async function assertAddableCopies(
     select: { id: true },
   });
   const validIds = new Set(valid.map((v) => v.id));
-  const sold = await prisma.saleLineItem.findMany({
+  const sold = await collectionDb(collectionId).saleLineItem.findMany({
     where: { itemId: { in: [...validIds] } },
     select: { itemId: true },
   });
   const soldIds = new Set(sold.map((r) => r.itemId));
-  const inOffer = excludeOfferId ? await itemsInOffer(excludeOfferId, [...validIds]) : new Set<string>();
+  const inOffer = excludeOfferId ? await itemsInOffer(collectionId, excludeOfferId, [...validIds]) : new Set<string>();
   // The caller's list leads, deduplicated: a copy named twice is one copy, and one named first is
   // listed first.
   return [...new Set(itemIds)].filter(
@@ -71,9 +71,13 @@ export async function assertAddableCopies(
 
 /** Which of `itemIds` are already held by some set of `offerId` (an offer never lists a copy
  * twice). */
-async function itemsInOffer(offerId: string, itemIds: string[]): Promise<Set<string>> {
+async function itemsInOffer(
+  collectionId: string,
+  offerId: string,
+  itemIds: string[]
+): Promise<Set<string>> {
   if (itemIds.length === 0) return new Set();
-  const rows = await prisma.offerSetItem.findMany({
+  const rows = await collectionDb(collectionId).offerSetItem.findMany({
     where: { itemId: { in: itemIds }, offerSet: { offerId } },
     select: { itemId: true },
   });

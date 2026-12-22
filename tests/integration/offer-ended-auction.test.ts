@@ -83,10 +83,10 @@ describe("ended auctions with a bid (#490)", () => {
       listingDate: null,
     });
     await prisma.offer.update({ where: { id: offerId }, data: { name: opts.name } });
-    await addOfferSet(userId, offerId, [item.id]);
+    await addOfferSet(userId, collectionId, offerId, [item.id]);
     // Through `ready`: the lifecycle is a step-through graph, and a draft does not jump to live.
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return offerId;
   }
 
@@ -138,7 +138,7 @@ describe("ended auctions with a bid (#490)", () => {
       endsAt: ended,
       name: "Ended and withdrawn",
     });
-    await setOfferState(userId, withdrawnId, "withdrawn");
+    await setOfferState(userId, collectionId, withdrawnId, "withdrawn");
 
     const set = await flagged();
     assert.ok(!set.includes("Still running"));
@@ -162,7 +162,7 @@ describe("ended auctions with a bid (#490)", () => {
   it("drops the closing time when the listing stops being an auction", async () => {
     const offerId = await auction({ price: "42.00", endsAt: ended, name: "Turned quick buy" });
     const { updateOffer } = await import("../../src/lib/offers/update");
-    await updateOffer(userId, offerId, {
+    await updateOffer(userId, collectionId, offerId, {
       platformId,
       url: null,
       listingType: "fixed",

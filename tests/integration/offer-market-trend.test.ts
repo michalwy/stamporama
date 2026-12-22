@@ -101,8 +101,8 @@ describe("the offer's Market trend row (#2461)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [item.id]);
-    const detail = await getOfferDetail(userId, offerId);
+    await addOfferSet(userId, collectionId, offerId, [item.id]);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.ok(detail);
     return detail;
   }

@@ -79,8 +79,8 @@ describe("collage template duplicate (#1477)", () => {
   });
 
   it("copies every value under the first free (copy) name, and counts on", async () => {
-    const firstId = await duplicateCollageTemplate(userId, sourceId);
-    const secondId = await duplicateCollageTemplate(userId, sourceId);
+    const firstId = await duplicateCollageTemplate(userId, collectionId, sourceId);
+    const secondId = await duplicateCollageTemplate(userId, collectionId, sourceId);
     const templates = await getCollageTemplates(userId, collectionId);
     const first = templates.find((t) => t.id === firstId)!;
     const second = templates.find((t) => t.id === secondId)!;
@@ -102,7 +102,7 @@ describe("collage template duplicate (#1477)", () => {
   });
 
   it("leaves the source alone when the copy is edited", async () => {
-    const copyId = await duplicateCollageTemplate(userId, sourceId);
+    const copyId = await duplicateCollageTemplate(userId, collectionId, sourceId);
     await prisma.collageTemplate.update({ where: { id: copyId }, data: { rows: 1 } });
     const templates = await getCollageTemplates(userId, collectionId);
     assert.equal(templates.find((t) => t.id === sourceId)?.rows, 4);
@@ -110,7 +110,7 @@ describe("collage template duplicate (#1477)", () => {
   });
 
   it("refuses a collector who does not own the collection", async () => {
-    await assert.rejects(duplicateCollageTemplate(strangerId, sourceId));
+    await assert.rejects(duplicateCollageTemplate(strangerId, collectionId, sourceId));
     assert.equal((await getCollageTemplates(userId, collectionId)).length, 4);
   });
 });

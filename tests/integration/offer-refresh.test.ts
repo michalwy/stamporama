@@ -92,9 +92,9 @@ describe("quick-buy refresh (#1718)", () => {
       startingPrice: listingType === "auction" ? "1.00" : null,
     });
     const itemId = (await createItem(userId, collectionId, { stampId, conditionId, forSale: true })).id;
-    await addOfferSet(userId, offerId, [itemId]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, [itemId]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     await prisma.offer.update({ where: { id: offerId }, data: { listingDate: daysAgo(age) } });
     return offerId;
   }
@@ -115,7 +115,7 @@ describe("quick-buy refresh (#1718)", () => {
     fresh = await liveOffer(delcampeId, 1);
     auction = await liveOffer(delcampeId, 5, "auction");
     paused = await liveOffer(delcampeId, 5);
-    await setOfferState(userId, paused, "paused");
+    await setOfferState(userId, collectionId, paused, "paused");
     allegro = await liveOffer(allegroId, 30);
 
     assert.deepEqual(await needsRefreshIds(), [due]);
@@ -125,14 +125,14 @@ describe("quick-buy refresh (#1718)", () => {
     const rows = new Map((await listOffersPaginated(userId, collectionId)).items.map((o) => [o.id, o]));
     assert.equal(rows.get(due)!.refreshDueDays, 5);
     for (const id of [fresh, auction, paused, allegro]) assert.equal(rows.get(id)!.refreshDueDays, null);
-    assert.equal((await getOfferDetail(userId, due))!.refreshDueDays, 5);
+    assert.equal((await getOfferDetail(userId, collectionId, due))!.refreshDueDays, 5);
   });
 
   it("reposts on the same offer: new link, count restarted, earlier link kept with its dates", async () => {
     const before = await prisma.offer.findUniqueOrThrow({ where: { id: due } });
     await prisma.offer.update({ where: { id: due }, data: { listingContentChangedAt: new Date() } });
 
-    assert.deepEqual(await repostOffer(userId, due, "  https://example.com/listing/new  "), { reposted: 1 });
+    assert.deepEqual(await repostOffer(userId, collectionId, due, "  https://example.com/listing/new  "), { reposted: 1 });
 
     const after = await prisma.offer.findUniqueOrThrow({ where: { id: due } });
     assert.equal(after.url, "https://example.com/listing/new");
@@ -141,7 +141,7 @@ describe("quick-buy refresh (#1718)", () => {
     assert.ok(after.lastPostedAt && Date.now() - after.lastPostedAt.getTime() < 60_000);
     assert.equal(after.listingContentChangedAt, null);
 
-    const detail = (await getOfferDetail(userId, due))!;
+    const detail = (await getOfferDetail(userId, collectionId, due))!;
     assert.equal(detail.refreshDueDays, null);
     assert.equal(detail.postings.length, 1);
     assert.equal(detail.postings[0].url, before.url);
@@ -151,14 +151,14 @@ describe("quick-buy refresh (#1718)", () => {
     // Up again past the threshold, the count runs from the repost rather than the first listing.
     await prisma.offer.update({ where: { id: due }, data: { lastPostedAt: daysAgo(4) } });
     assert.deepEqual(await needsRefreshIds(), [due]);
-    assert.equal((await getOfferDetail(userId, due))!.refreshDueDays, 4);
+    assert.equal((await getOfferDetail(userId, collectionId, due))!.refreshDueDays, 4);
   });
 
   it("refuses a repost without a link, of anything but an active quick buy, or by another user", async () => {
-    await assert.rejects(() => repostOffer(userId, fresh, "   "), /link of the new post/);
-    await assert.rejects(() => repostOffer(userId, auction, "https://x.test/a"), /active quick buy/);
-    await assert.rejects(() => repostOffer(userId, paused, "https://x.test/p"), /active quick buy/);
-    await assert.rejects(() => repostOffer(otherUserId, fresh, "https://x.test/o"), /access denied/);
+    await assert.rejects(() => repostOffer(userId, collectionId, fresh, "   "), /link of the new post/);
+    await assert.rejects(() => repostOffer(userId, collectionId, auction, "https://x.test/a"), /active quick buy/);
+    await assert.rejects(() => repostOffer(userId, collectionId, paused, "https://x.test/p"), /active quick buy/);
+    await assert.rejects(() => repostOffer(otherUserId, collectionId, fresh, "https://x.test/o"), /access denied/);
     assert.equal(await prisma.offerPosting.count({ where: { offerId: { in: [fresh, auction, paused] } } }), 0);
   });
 
@@ -237,7 +237,7 @@ describe("quick-buy refresh (#1718)", () => {
       assert.ok(ids.includes(inFollowing));
       assert.ok(!ids.includes(youngInFollowing), "the contact's own threshold of 1 day is not read");
       assert.ok(!ids.includes(inNever), "a group's custom never wins over Facebook's 2 days");
-      assert.equal((await getOfferDetail(userId, inFollowing))!.refreshDueDays, 3);
+      assert.equal((await getOfferDetail(userId, collectionId, inFollowing))!.refreshDueDays, 3);
     });
 
     it("reposts every active quick-buy lot of a post together, and leaves an auction lot alone", async () => {
@@ -246,7 +246,7 @@ describe("quick-buy refresh (#1718)", () => {
       const lot3 = await facebookOffer(following, 3, "auction", { postId, lotNo: 3 });
 
       const link = "https://www.facebook.com/groups/1/posts/new";
-      assert.deepEqual(await repostOffer(userId, lot2, link), { reposted: 2 });
+      assert.deepEqual(await repostOffer(userId, collectionId, lot2, link), { reposted: 2 });
 
       const lots = await prisma.offer.findMany({
         where: { id: { in: [lot1, lot2, lot3] } },
@@ -271,13 +271,13 @@ describe("quick-buy refresh (#1718)", () => {
       // An approval is an activation and asks what one does — the lots must list something.
       for (const id of [lot1, lot2]) {
         const itemId = (await createItem(userId, collectionId, { stampId, conditionId, forSale: true })).id;
-        await addOfferSet(userId, id, [itemId]);
+        await addOfferSet(userId, collectionId, id, [itemId]);
       }
       const first = (await prisma.offer.findUniqueOrThrow({ where: { id: lot1 } })).listingDate;
       assert.ok((await needsRefreshIds()).includes(lot1));
 
       const pending = "https://www.facebook.com/groups/1/pending_posts/42";
-      assert.deepEqual(await repostOffer(userId, lot1, pending, "pending"), { reposted: 2 });
+      assert.deepEqual(await repostOffer(userId, collectionId, lot1, pending, "pending"), { reposted: 2 });
       const read = (id: string) => prisma.offer.findUniqueOrThrow({ where: { id } });
       for (const id of [lot1, lot2]) {
         const lot = await read(id);
@@ -298,7 +298,7 @@ describe("quick-buy refresh (#1718)", () => {
         assert.equal(lot.url, final, "the final link replaces the pending one");
         assert.deepEqual(lot.listingDate, first, "the first listing date stays — time to sale runs from it");
         assert.ok(lot.lastPostedAt && Date.now() - lot.lastPostedAt.getTime() < 60_000, "approval restarts the count");
-        assert.equal((await getOfferDetail(userId, id))!.refreshDueDays, null);
+        assert.equal((await getOfferDetail(userId, collectionId, id))!.refreshDueDays, null);
       }
     });
   });

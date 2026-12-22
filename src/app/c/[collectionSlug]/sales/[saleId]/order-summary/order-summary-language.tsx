@@ -26,11 +26,13 @@ const SELECT: React.CSSProperties = {
 };
 
 export function OrderSummaryLanguageSelect({
+  collectionId,
   saleId,
   buyerName,
   language,
   languages,
 }: {
+  collectionId: string;
   saleId: string;
   /** The sale's buyer, whom a choice is saved on — null on a sale with none. */
   buyerName: string | null;
@@ -48,7 +50,7 @@ export function OrderSummaryLanguageSelect({
       return;
     }
     startTransition(async () => {
-      const result = await setOrderSummaryLanguageAction(saleId, next);
+      const result = await setOrderSummaryLanguageAction(collectionId, saleId, next);
       if (result.status === "error") {
         toast({ message: result.message, tone: "error" });
         return;

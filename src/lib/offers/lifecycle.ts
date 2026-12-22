@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb } from "../db-handles";
 import {
   type OfferState,
   canTransition,
@@ -35,8 +36,13 @@ import { readSoldElsewhereRefusal } from "./sets";
  *
  * Publishing — `ready → active`, or the approval `pending → active` — also stamps the listing date
  * (#320); see the note at the update. Rejection — `pending → ready` — clears the pending link. */
-export async function setOfferState(ownerId: string, offerId: string, to: OfferState): Promise<void> {
-  await transitionOffer(ownerId, offerId, to, false);
+export async function setOfferState(
+  ownerId: string,
+  collectionId: string,
+  offerId: string,
+  to: OfferState
+): Promise<void> {
+  await transitionOffer(ownerId, collectionId, offerId, to, false);
 }
 
 /**
@@ -69,13 +75,21 @@ export async function withdrawOpenOffersTx(tx: DbTransaction, offerIds: readonly
  * recorded bids cleared. Its closing time stays, as on any Ready offer. The post it is a lot of is
  * `facebook-posts.ts`'s to move as one (`takeFacebookPostBackToReady`).
  */
-export async function takeFacebookOfferBackToReady(ownerId: string, offerId: string): Promise<void> {
-  await transitionOffer(ownerId, offerId, "ready", false, true);
+export async function takeFacebookOfferBackToReady(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  await transitionOffer(ownerId, collectionId, offerId, "ready", false, true);
 }
 
 /** The state an offer is in, for a caller that routes on it — the owner's offer only. */
-export async function readOwnOfferState(ownerId: string, offerId: string): Promise<OfferState> {
-  return (await assertOfferOwner(ownerId, offerId)).state;
+export async function readOwnOfferState(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<OfferState> {
+  return (await assertOfferOwner(ownerId, collectionId, offerId)).state;
 }
 
 /** What {@link markOfferReady} did: the offer is Ready now, or it waits for its photos (#1893). */
@@ -95,8 +109,12 @@ export type MarkReadyOutcome = "ready" | "awaiting-photos";
  * Only from Preparing. `pending → ready` is the rejection of a post (#1778), which is a different act
  * with its own path, and it is never what a bulk *Mark ready* means.
  */
-export async function markOfferReady(ownerId: string, offerId: string): Promise<MarkReadyOutcome> {
-  const ref = await assertOfferOwner(ownerId, offerId);
+export async function markOfferReady(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<MarkReadyOutcome> {
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
   if (ref.state !== "preparing") {
     throw new OfferActionBlockedError(
       "bad-transition",
@@ -105,7 +123,7 @@ export async function markOfferReady(ownerId: string, offerId: string): Promise<
         : `Only a Preparing offer can be marked ready — this one is ${ref.state}.`
     );
   }
-  return transitionOffer(ownerId, offerId, "ready", true);
+  return transitionOffer(ownerId, collectionId, offerId, "ready", true);
 }
 
 /**
@@ -119,14 +137,18 @@ export async function markOfferReady(ownerId: string, offerId: string): Promise<
  * images out of date at once — refuses the move, and the refusal is kept on the offer in its own
  * words. An offer that left Preparing meanwhile is left alone; leaving it cleared the wait already.
  */
-export async function settleReadyAfterPhotos(offerId: string, failure: string | null): Promise<void> {
-  const { count } = await prisma.offer.updateMany({
-    where: { id: offerId, readyAfterPhotosAt: { not: null } },
+export async function settleReadyAfterPhotos(
+  collectionId: string,
+  offerId: string,
+  failure: string | null
+): Promise<void> {
+  const { count } = await collectionDb(collectionId).offer.updateMany({
+    where: { id: offerId, collectionId, readyAfterPhotosAt: { not: null } },
     data: { readyAfterPhotosAt: null },
   });
   if (count === 0) return;
-  const offer = await prisma.offer.findUnique({
-    where: { id: offerId },
+  const offer = await collectionDb(collectionId).offer.findUnique({
+    where: { id: offerId, collectionId },
     select: { state: true, collection: { select: { ownerId: true } } },
   });
   if (!offer || offer.state !== "preparing") return;
@@ -135,14 +157,14 @@ export async function settleReadyAfterPhotos(offerId: string, failure: string | 
     refusal = `The listing photos could not be generated: ${failure}`;
   } else {
     try {
-      await setOfferState(offer.collection.ownerId, offerId, "ready");
+      await setOfferState(offer.collection.ownerId, collectionId, offerId, "ready");
     } catch (e) {
       refusal = e instanceof Error ? e.message : "The offer could not be marked ready.";
     }
   }
   if (refusal !== null) {
-    await prisma.offer.updateMany({
-      where: { id: offerId, state: "preparing" },
+    await collectionDb(collectionId).offer.updateMany({
+      where: { id: offerId, collectionId, state: "preparing" },
       data: { readyAfterPhotosRefusal: refusal.slice(0, 1000) },
     });
   }
@@ -157,12 +179,13 @@ export async function settleReadyAfterPhotos(offerId: string, failure: string | 
  */
 async function transitionOffer(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   to: OfferState,
   generatePhotos: boolean,
   takeDown = false
 ): Promise<MarkReadyOutcome> {
-  const ref = await assertOfferOwner(ownerId, offerId);
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
   if (to === "sold") {
     throw new OfferActionBlockedError("bad-transition", "An offer is marked sold by recording a sale, not directly.");
   }
@@ -178,7 +201,7 @@ async function transitionOffer(
   }
   // Marking an offer ready or publishing it (Activate, #188/#246): it must actually list something.
   if (requiresSets(to)) {
-    const setCount = await prisma.offerSet.count({ where: { offerId } });
+    const setCount = await collectionDb(collectionId).offerSet.count({ where: { offerId } });
     if (setCount === 0) {
       const verb = transitionVerb(to);
       throw new OfferActionBlockedError("empty", `Add at least one set before ${verb}.`);
@@ -189,7 +212,7 @@ async function transitionOffer(
   // steps out of `preparing` / `ready`, before the ready gate, so the refusal names the one fix.
   // Not on the approval or the rejection of a pending post — that offer is live, flagged red beside
   // the active ones, and refusing either would leave the record claiming what the platform did not.
-  const soldElsewhere = await readSoldElsewhereRefusal(offerId, ref.state, to);
+  const soldElsewhere = await readSoldElsewhereRefusal(collectionId, offerId, ref.state, to);
   if (soldElsewhere) throw new OfferActionBlockedError("sold-elsewhere", soldElsewhere);
   // Marking it ready is also where the listing preconditions (#418) and the listing photos (#311)
   // are asked — see {@link readReadyBlockers} for why here and nowhere else in the lifecycle. Not on
@@ -203,7 +226,7 @@ async function transitionOffer(
   // ready when it went up, and the post it went up in is a mistake or gone either way.
   let awaitingPhotos = false;
   if (to === "ready" && ref.state !== "pending" && !takeDown) {
-    const blockers = await readReadyBlockers(ref.collectionId, offerId);
+    const blockers = await readReadyBlockers(collectionId, offerId);
     awaitingPhotos =
       generatePhotos && blockers.length > 0 && blockers.every(isPhotoReadinessBlocker);
     if (blockers.length > 0 && !awaitingPhotos) {
@@ -219,7 +242,7 @@ async function transitionOffer(
   // prepare the listing they will post the day the trade falls through. Submitting a listing for
   // approval is going live (#1778): the administrator can approve it at any moment.
   if (isLiveState(to)) {
-    const committed = await readOfferCommitments(ref.collectionId, offerId);
+    const committed = await readOfferCommitments(collectionId, offerId);
     if (committed.length > 0) {
       throw new OfferActionBlockedError("trade-committed", describeCommittedCopies(committed));
     }
@@ -227,9 +250,9 @@ async function transitionOffer(
     // (ADR-0061 §5). Composition already refuses them; this is the other door — two drafts of the
     // same stamps, the first of which went up after the second was assembled.
     await assertNotInAnotherFacebookAuction(
-      ref.collectionId,
+      collectionId,
       { id: offerId, facebookGroupId: ref.facebookGroupId },
-      await offerItemIds(offerId)
+      await offerItemIds(collectionId, offerId)
     );
   }
   // The same two targets also need an asking price (#336): an offer with no price is not prepared,
@@ -238,8 +261,8 @@ async function transitionOffer(
   // nobody bidding has none to make — so that is what is asked for, in the auction's own words.
   if (requiresPrice(to)) {
     const verb = transitionVerb(to);
-    const row = await prisma.offer.findUnique({
-      where: { id: offerId },
+    const row = await collectionDb(collectionId).offer.findUnique({
+      where: { id: offerId, collectionId },
       select: { price: true, startingPrice: true },
     });
     const missing = row
@@ -272,7 +295,7 @@ async function transitionOffer(
   // before: its first listing date stays, and the approval is its last posting instead — the moment
   // a quick buy's refresh count starts again ({@link approvalStamp}).
   if (awaitingPhotos) {
-    await awaitPhotosThenReady(ownerId, offerId);
+    await awaitPhotosThenReady(ownerId, collectionId, offerId);
     return "awaiting-photos";
   }
   const publishing = (ref.state === "ready" || ref.state === "pending") && to === "active";
@@ -281,7 +304,7 @@ async function transitionOffer(
   if (publishing) {
     const listed =
       ref.state === "pending"
-        ? ((await prisma.offer.findUnique({ where: { id: offerId }, select: { listingDate: true } }))
+        ? ((await collectionDb(collectionId).offer.findUnique({ where: { id: offerId, collectionId }, select: { listingDate: true } }))
             ?.listingDate ?? null)
         : null;
     stamp =
@@ -305,8 +328,8 @@ async function transitionOffer(
   // An offer back in Ready or Preparing is not up, so its Facebook post text follows the template
   // again until it is published anew (#1800).
   const unpublishing = to === "ready" || to === "preparing";
-  await prisma.offer.update({
-    where: { id: offerId },
+  await collectionDb(collectionId).offer.update({
+    where: { id: offerId, collectionId },
     data: {
       state: to,
       // Every change of state restarts its age (#1811) — `canTransition` admits no move to itself.
@@ -334,7 +357,7 @@ async function transitionOffer(
   // paused one puts up nothing new. A Facebook offer has had its post since it was made (#2116); the
   // placement is a no-op kept so nothing ever goes up in no post (#1989).
   if (ref.facebookGroupId && isLiveState(to)) {
-    await placeInOneLotFacebookPost(offerId);
+    await placeInOneLotFacebookPost(collectionId, offerId);
     await (await groupPosts()).freezePostText([offerId], { onlyUnfrozen: true });
   }
 
@@ -374,15 +397,19 @@ async function transitionOffer(
  * ends the wait in its turn; an extra render is the price of never waiting forever. A run that
  * cannot be queued at all takes the mark back and refuses in its own words.
  */
-async function awaitPhotosThenReady(ownerId: string, offerId: string): Promise<void> {
-  await prisma.offer.update({
-    where: { id: offerId },
+async function awaitPhotosThenReady(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  await collectionDb(collectionId).offer.update({
+    where: { id: offerId, collectionId },
     data: { readyAfterPhotosAt: new Date(), readyAfterPhotosRefusal: null },
   });
   try {
-    await enqueueOfferPhotoGeneration(ownerId, offerId);
+    await enqueueOfferPhotoGeneration(ownerId, collectionId, offerId);
   } catch (e) {
-    await prisma.offer.update({ where: { id: offerId }, data: { readyAfterPhotosAt: null } });
+    await collectionDb(collectionId).offer.update({ where: { id: offerId, collectionId }, data: { readyAfterPhotosAt: null } });
     throw e;
   }
 }
@@ -405,18 +432,19 @@ function todayUtcDate(): Date {
  * may toggle it around other lifecycle changes. */
 export async function setOfferInActiveBidding(
   ownerId: string,
+  collectionId: string,
   offerId: string,
   value: boolean
 ): Promise<void> {
-  const ref = await assertOfferOwner(ownerId, offerId);
+  const ref = await assertOfferOwner(ownerId, collectionId, offerId);
   if (value && ref.state !== "active") {
     throw new OfferActionBlockedError(
       "bad-transition",
       "Only an active offer can be marked in active bidding."
     );
   }
-  await prisma.offer.update({
-    where: { id: offerId },
+  await collectionDb(collectionId).offer.update({
+    where: { id: offerId, collectionId },
     // Clearing the flag clears any unread notice with it (#481): the collector is answering the very
     // thing it was raised to tell them, and a notice outliving its subject is a row about nothing.
     // Marking it by hand raises none — it is not news to the person who just did it.
@@ -433,22 +461,27 @@ export async function setOfferInActiveBidding(
  */
 export async function acknowledgeOfferBiddingNotice(
   ownerId: string,
+  collectionId: string,
   offerId: string
 ): Promise<void> {
-  await assertOfferOwner(ownerId, offerId);
-  await prisma.offer.updateMany({
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  await collectionDb(collectionId).offer.updateMany({
     // `updateMany` so that acknowledging one that is already read is a no-op rather than a write:
     // the screen fires this on open, and two tabs open on one offer must not be two updates.
-    where: { id: offerId, biddingNoticeAt: { not: null } },
+    where: { id: offerId, collectionId, biddingNoticeAt: { not: null } },
     data: { biddingNoticeAt: null },
   });
 }
 
 /** Delete an offer and all its sets (the underlying copies are untouched). Blocked when any set
  * has sold — the sale record must survive (`sale_line.offerSetId` is `Restrict`). */
-export async function deleteOffer(ownerId: string, offerId: string): Promise<void> {
-  const { collectionId } = await assertOfferOwner(ownerId, offerId);
-  const soldSets = await prisma.saleLine.count({ where: { offerSet: { offerId } } });
+export async function deleteOffer(
+  ownerId: string,
+  collectionId: string,
+  offerId: string
+): Promise<void> {
+  await assertOfferOwner(ownerId, collectionId, offerId);
+  const soldSets = await collectionDb(collectionId).saleLine.count({ where: { offerSet: { offerId } } });
   if (soldSets > 0) {
     throw new OfferActionBlockedError(
       "sold-set",
@@ -457,17 +490,17 @@ export async function deleteOffer(ownerId: string, offerId: string): Promise<voi
   }
   // Generated listing images (#311) hang off the offer. The cascade drops their rows but never the
   // files, so their bytes go first, while the rows can still be read.
-  await deleteOfferPhotoBytes(offerId);
+  await deleteOfferPhotoBytes(collectionId, offerId);
   // A lot leaves its post first, so the lots after it move up and a post left with none goes (#1544,
   // #2116) — the key alone would leave a gap in the numbering, or a post of no lot.
-  const { facebookPostId: postId } = await prisma.offer.findUniqueOrThrow({
-    where: { id: offerId },
+  const { facebookPostId: postId } = await collectionDb(collectionId).offer.findUniqueOrThrow({
+    where: { id: offerId, collectionId },
     select: { facebookPostId: true },
   });
   const posts = await groupPosts();
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await posts.detachLot(tx, offerId);
-    await tx.offer.delete({ where: { id: offerId } });
+    await tx.offer.delete({ where: { id: offerId, collectionId } });
   });
   // A post left with one lot is laid out as text, so that lot's captioned photo goes too (#1861).
   if (postId) await posts.syncLotPhotos(postId);

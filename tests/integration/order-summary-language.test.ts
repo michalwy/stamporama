@@ -101,41 +101,41 @@ describe("the order summary in the buyer's language (#2604)", () => {
   });
 
   it("opens in the buyer's language, else the platform's listing language, and offers the languages the collection uses", async () => {
-    const german = await readOrderSummaryLanguage(userId, await saleTo(await buyer("Hans Müller", "de")));
+    const german = await readOrderSummaryLanguage(userId, collectionId, await saleTo(await buyer("Hans Müller", "de")));
     // The collection's own language first, then the others by name.
     assert.deepEqual(german, { language: "de", languages: ["pl", "en", "de"], hasBuyer: true, translateTo: "de" });
 
-    const unknown = await readOrderSummaryLanguage(userId, await saleTo(await buyer("Anon", null)));
+    const unknown = await readOrderSummaryLanguage(userId, collectionId, await saleTo(await buyer("Anon", null)));
     assert.equal(unknown!.language, "en");
 
     // The collection's own language needs no translating.
-    const polish = await readOrderSummaryLanguage(userId, await saleTo(await buyer("Jan", "pl")));
+    const polish = await readOrderSummaryLanguage(userId, collectionId, await saleTo(await buyer("Jan", "pl")));
     assert.deepEqual([polish!.language, polish!.translateTo], ["pl", null]);
 
-    assert.equal(await readOrderSummaryLanguage(otherUserId, await saleTo(null)), null);
+    assert.equal(await readOrderSummaryLanguage(otherUserId, collectionId, await saleTo(null)), null);
   });
 
   it("saves a choice on the buyer, so their next sale opens in it — and takes only a language the collection uses", async () => {
     const hans = await buyer("Hans Weber", "de");
     const saleId = await saleTo(hans);
-    assert.equal(await setOrderSummaryLanguage(userId, saleId, "en"), "en");
+    assert.equal(await setOrderSummaryLanguage(userId, collectionId, saleId, "en"), "en");
     assert.equal((await prisma.contact.findUniqueOrThrow({ where: { id: hans } })).language, "en");
-    assert.equal((await readOrderSummaryLanguage(userId, await saleTo(hans)))!.language, "en");
+    assert.equal((await readOrderSummaryLanguage(userId, collectionId, await saleTo(hans)))!.language, "en");
 
-    await assert.rejects(setOrderSummaryLanguage(userId, saleId, "ja"), /not one this collection uses/);
-    await assert.rejects(setOrderSummaryLanguage(otherUserId, saleId, "pl"), /not found/);
+    await assert.rejects(setOrderSummaryLanguage(userId, collectionId, saleId, "ja"), /not one this collection uses/);
+    await assert.rejects(setOrderSummaryLanguage(otherUserId, collectionId, saleId, "pl"), /not found/);
   });
 
   it("keeps the choice in the page's address on a sale with no buyer", async () => {
     const saleId = await saleTo(null);
-    assert.equal((await readOrderSummaryLanguage(userId, saleId))!.language, "en");
-    assert.equal((await readOrderSummaryLanguage(userId, saleId, "de"))!.language, "de");
+    assert.equal((await readOrderSummaryLanguage(userId, collectionId, saleId))!.language, "en");
+    assert.equal((await readOrderSummaryLanguage(userId, collectionId, saleId, "de"))!.language, "de");
     // A language the collection does not use is not taken from the address.
-    assert.equal((await readOrderSummaryLanguage(userId, saleId, "ja"))!.language, "en");
-    await assert.rejects(setOrderSummaryLanguage(userId, saleId, "de"), /no buyer/);
+    assert.equal((await readOrderSummaryLanguage(userId, collectionId, saleId, "ja"))!.language, "en");
+    await assert.rejects(setOrderSummaryLanguage(userId, collectionId, saleId, "de"), /no buyer/);
     // A buyer's sale is in the buyer's language whatever the address says.
     const buyerSale = await saleTo(await buyer("Hans Schmidt", "de"));
-    assert.equal((await readOrderSummaryLanguage(userId, buyerSale, "en"))!.language, "de");
+    assert.equal((await readOrderSummaryLanguage(userId, collectionId, buyerSale, "en"))!.language, "de");
   });
 
   it("names the stamp, series, condition and certificate in the language where the collection has a translation, else in its own wording", async () => {
@@ -160,11 +160,11 @@ describe("the order summary in the buyer's language (#2604)", () => {
       Object.fromEntries(
         list.map((c) => [c.id, [c.stampName, c.issueName, c.conditionName, c.conditionAbbreviation, c.certificateStatusName]])
       );
-    const german = names(await copiesInLanguage(copies, "de"));
+    const german = names(await copiesInLanguage(collectionId, copies, "de"));
     assert.deepEqual(german[translated.id], ["Wawelburg", "Burgen", "Gestempelt", "⊙", "Atest"]);
     assert.deepEqual(german[plain.id], ["Sukiennice", null, "Gestempelt", "⊙", null]);
 
     // The collection's own language returns the copies as they are.
-    assert.deepEqual(names(await copiesInLanguage(copies, null)), names(copies));
+    assert.deepEqual(names(await copiesInLanguage(collectionId, copies, null)), names(copies));
   });
 });

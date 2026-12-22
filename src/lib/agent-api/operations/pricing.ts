@@ -130,7 +130,7 @@ export async function createStrategy(context: OperationContext, params: ParsedPa
   const id = await refusingStrategyErrors(() =>
     createPricingStrategy(context.ownerId, context.collectionId, { name, doc })
   );
-  if (optionalBoolean(params, "make_default") === true) await setDefaultPricingStrategy(context.ownerId, id);
+  if (optionalBoolean(params, "make_default") === true) await setDefaultPricingStrategy(context.ownerId, context.collectionId, id);
   return strategyAnswer(context, id);
 }
 
@@ -170,10 +170,10 @@ export async function updateStrategy(context: OperationContext, params: ParsedPa
     }
     const doc = definition !== null ? parseStrategyDefinition(definition) : strategy.doc;
     await refusingStrategyErrors(() =>
-      updatePricingStrategy(context.ownerId, strategy.id, { name: name ?? strategy.name, doc })
+      updatePricingStrategy(context.ownerId, context.collectionId, strategy.id, { name: name ?? strategy.name, doc })
     );
   }
-  if (makeDefault) await setDefaultPricingStrategy(context.ownerId, strategy.id);
+  if (makeDefault) await setDefaultPricingStrategy(context.ownerId, context.collectionId, strategy.id);
   return strategyAnswer(context, strategy.id);
 }
 

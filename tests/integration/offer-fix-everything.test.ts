@@ -40,9 +40,9 @@ describe("removing sets sold elsewhere from ticked offers (#2581)", () => {
 
   async function sellElsewhere(itemId: string) {
     const other = await newOffer();
-    const otherSet = await addOfferSet(userId, other, [itemId]);
-    await setOfferState(userId, other, "ready");
-    await setOfferState(userId, other, "active");
+    const otherSet = await addOfferSet(userId, collectionId, other, [itemId]);
+    await setOfferState(userId, collectionId, other, "ready");
+    await setOfferState(userId, collectionId, other, "active");
     await addSaleLines(userId, saleId, [
       { offerId: other, offerSetId: otherSet, price: "10.00", itemIds: [itemId] },
     ]);
@@ -51,11 +51,11 @@ describe("removing sets sold elsewhere from ticked offers (#2581)", () => {
   /** A Preparing offer of `kept` sets still for sale and `gone` sets whose copy sold elsewhere. */
   async function preparing(kept: number, gone: number) {
     const offerId = await newOffer();
-    for (let i = 0; i < kept; i++) await addOfferSet(userId, offerId, [await newItem()]);
+    for (let i = 0; i < kept; i++) await addOfferSet(userId, collectionId, offerId, [await newItem()]);
     const goneSets: string[] = [];
     for (let i = 0; i < gone; i++) {
       const item = await newItem();
-      goneSets.push(await addOfferSet(userId, offerId, [item]));
+      goneSets.push(await addOfferSet(userId, collectionId, offerId, [item]));
       await sellElsewhere(item);
     }
     return { offerId, goneSets };
@@ -123,7 +123,7 @@ describe("removing sets sold elsewhere from ticked offers (#2581)", () => {
     for (const { offerId, goneSets } of [partlyA, partlyB, ...soldOut]) {
       const row = ticked.find((o) => o.id === offerId)!;
       assert.deepEqual([...(row.soldElsewhere?.setIds ?? [])].sort(), [...goneSets].sort());
-      const detail = (await getOfferDetail(userId, offerId))!;
+      const detail = (await getOfferDetail(userId, collectionId, offerId))!;
       assert.deepEqual(
         detail.sets.filter((s) => s.soldElsewhere).map((s) => s.id).sort(),
         [...goneSets].sort()
@@ -148,17 +148,17 @@ describe("removing sets sold elsewhere from ticked offers (#2581)", () => {
     );
 
     for (const row of removal.run) {
-      await removeOfferSetsSoldElsewhere(userId, row.id, row.soldElsewhere!.setIds);
+      await removeOfferSetsSoldElsewhere(userId, collectionId, row.id, row.soldElsewhere!.setIds);
     }
     const after = await listOffersPaginated(userId, collectionId, { needsAction: true });
     const stillFlagged = new Set(after.items.map((o) => o.id));
     for (const { offerId } of [partlyA, partlyB]) {
       assert.ok(!stillFlagged.has(offerId), "a cleaned offer leaves Needs action");
-      const detail = (await getOfferDetail(userId, offerId))!;
+      const detail = (await getOfferDetail(userId, collectionId, offerId))!;
       assert.equal(detail.state, "preparing");
       assert.equal(detail.sets.some((s) => s.soldElsewhere), false);
     }
-    assert.equal((await getOfferDetail(userId, partlyB.offerId))!.sets.length, 2);
+    assert.equal((await getOfferDetail(userId, collectionId, partlyB.offerId))!.sets.length, 2);
     for (const { offerId } of soldOut) assert.ok(stillFlagged.has(offerId), "the sold-out three are untouched");
   });
 });

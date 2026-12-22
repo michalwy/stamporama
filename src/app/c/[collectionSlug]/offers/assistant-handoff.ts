@@ -230,7 +230,7 @@ export async function prefetchListingPhotos(
   if (photoBlockers(plan).length === 0) return "ready";
   try {
     const { generateOfferPhotosAction } = await import("@/app/actions/offers");
-    const queued = await generateOfferPhotosAction(offerId);
+    const queued = await generateOfferPhotosAction(collectionId, offerId);
     return queued.status === "error" ? null : "making";
   } catch {
     // The offer's own handoff asks again, and says what went wrong.
@@ -414,13 +414,13 @@ export function useAssistantHandoff(
       // A throw here (#3245) leaves only the "changed since listed" flag up; the edit itself is saved.
       try {
         const { markOfferListingSyncedAction } = await import("@/app/actions/offers");
-        await markOfferListingSyncedAction(offerId);
+        await markOfferListingSyncedAction(collectionId, offerId);
         onUpdated?.(offerId);
       } catch (e) {
         console.warn("[listing] could not mark the listing as up to date", e);
       }
     })();
-  }, [handoff, onUpdated]);
+  }, [collectionId, handoff, onUpdated]);
 
   const published = useRef<string | null>(null);
   useEffect(() => {
@@ -548,7 +548,7 @@ export function useAssistantHandoff(
         // anyway, and asking for one is how a strip ends up reporting a run it did not start.
         if (!alreadyRunning) {
           const { generateOfferPhotosAction } = await import("@/app/actions/offers");
-          const queued = await generateOfferPhotosAction(offerId);
+          const queued = await generateOfferPhotosAction(collectionId, offerId);
           if (queued.status === "error") {
             fail(`The listing photos could not be generated: ${queued.message}`);
             return;

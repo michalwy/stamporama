@@ -70,9 +70,9 @@ describe("a sale's copies in their sets' order (#2512)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    const setId = await addOfferSet(userId, offerId, itemIds);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    const setId = await addOfferSet(userId, collectionId, offerId, itemIds);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const saleId = await createSale(userId, collectionId, {
       platformId,
       buyerId: null,

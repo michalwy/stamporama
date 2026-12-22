@@ -23,7 +23,7 @@ export async function POST(
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  await params;
+  const { collectionId } = await params;
 
   let body: unknown;
   try {
@@ -49,7 +49,7 @@ export async function POST(
 
   let archive;
   try {
-    archive = await buildOffersPhotoArchive(session.user.id, offerIds as string[]);
+    archive = await buildOffersPhotoArchive(session.user.id, collectionId, offerIds as string[]);
   } catch (err) {
     if (err instanceof OfferPhotoGenerationError) {
       return NextResponse.json({ error: err.message }, { status: 404 });

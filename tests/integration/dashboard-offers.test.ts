@@ -88,10 +88,10 @@ describe("dashboard: offers to handle (#1811)", () => {
           : {}),
       });
       await prisma.offer.update({ where: { id: offerId }, data: { name } });
-      await addOfferSet(userId, offerId, opts.items ?? [await copy()]);
+      await addOfferSet(userId, collectionId, offerId, opts.items ?? [await copy()]);
       if (to === "preparing") return offerId;
-      await setOfferState(userId, offerId, "ready");
-      if (to !== "ready") await setOfferState(userId, offerId, to);
+      await setOfferState(userId, collectionId, offerId, "ready");
+      if (to !== "ready") await setOfferState(userId, collectionId, offerId, to);
       return offerId;
     }
 
@@ -253,7 +253,7 @@ describe("dashboard: offers to handle (#1811)", () => {
 
     // By hand: Ready → Pending.
     await prisma.offer.update({ where: { id: ids.readyNew }, data: { stateChangedAt: daysAgo(3) } });
-    await setOfferState(userId, ids.readyNew, "pending");
+    await setOfferState(userId, collectionId, ids.readyNew, "pending");
     assert.ok((await at(ids.readyNew)).getTime() > daysAgo(1).getTime(), "setOfferState stamps it");
 
     // An edit that is not a change of state leaves it alone.

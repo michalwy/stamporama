@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { listPreparingOffers, PREPARE_LIST_STATES, readPrepareOffers } from "./offers/prepare";
 import { patchOffer } from "./offers/update";
 import { isAuctionListing, OPEN_OFFER_STATES, type OfferState } from "./offer-rules";
@@ -29,15 +29,15 @@ import {
 // offer already holds (#2454, #2808); taking one stays the collector's click on the Listing screen.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
+  const col = await collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
   if (!col || col.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
 }
 
 /** The strategy's collection, when the caller owns it. */
-async function ownedStrategy(ownerId: string, strategyId: string) {
-  const strategy = await prisma.pricingStrategy.findUnique({
-    where: { id: strategyId },
-    select: { id: true, collectionId: true, isDefault: true, collection: { select: { ownerId: true } } },
+async function ownedStrategy(ownerId: string, collectionId: string, strategyId: string) {
+  const strategy = await collectionDb(collectionId).pricingStrategy.findUnique({
+    where: { id: strategyId, collectionId },
+    select: { id: true, isDefault: true, collection: { select: { ownerId: true } } },
   });
   if (!strategy || strategy.collection.ownerId !== ownerId) {
     throw new Error("Pricing strategy not found or access denied.");
@@ -104,7 +104,7 @@ function asJson(doc: PricingStrategyDoc): Prisma.InputJsonValue {
 /** The collection's strategies, the default first and the rest by name. */
 export async function listPricingStrategies(ownerId: string, collectionId: string): Promise<PricingStrategyData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.pricingStrategy.findMany({
+  const rows = await collectionDb(collectionId).pricingStrategy.findMany({
     where: { collectionId },
     orderBy: [{ isDefault: "desc" }, { name: "asc" }],
     select: { id: true, name: true, isDefault: true, definition: true, updatedAt: true },
@@ -131,7 +131,7 @@ export async function createPricingStrategy(
   await assertCollectionOwner(ownerId, collectionId);
   const clean = check(input);
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       const hasDefault = await tx.pricingStrategy.count({ where: { collectionId, isDefault: true } });
       const created = await tx.pricingStrategy.create({
         data: { collectionId, name: clean.name, definition: asJson(clean.doc), isDefault: hasDefault === 0 },
@@ -147,19 +147,20 @@ export async function createPricingStrategy(
 /** Renames a strategy and replaces its document, as a whole. */
 export async function updatePricingStrategy(
   ownerId: string,
+  collectionId: string,
   strategyId: string,
   input: PricingStrategyInput
 ): Promise<void> {
-  await ownedStrategy(ownerId, strategyId);
+  await ownedStrategy(ownerId, collectionId, strategyId);
   const clean = check(input);
   // A change of the rules — not a rename — makes the offers this strategy priced due for a price
   // review (#3046). Compared as parsed documents, so a key order is no change.
-  const stored = await prisma.pricingStrategy.findUniqueOrThrow({ where: { id: strategyId }, select: { definition: true } });
+  const stored = await collectionDb(collectionId).pricingStrategy.findUniqueOrThrow({ where: { id: strategyId, collectionId }, select: { definition: true } });
   const was = parsePricingStrategy(stored.definition);
   const rulesChanged = !was.ok || JSON.stringify(was.doc) !== JSON.stringify(clean.doc);
   try {
-    await prisma.pricingStrategy.update({
-      where: { id: strategyId },
+    await collectionDb(collectionId).pricingStrategy.update({
+      where: { id: strategyId, collectionId },
       data: {
         name: clean.name,
         definition: asJson(clean.doc),
@@ -172,30 +173,38 @@ export async function updatePricingStrategy(
 }
 
 /** Makes this the strategy *Apply pricing* runs on a plain click; the previous default stops being it. */
-export async function setDefaultPricingStrategy(ownerId: string, strategyId: string): Promise<void> {
-  const strategy = await ownedStrategy(ownerId, strategyId);
-  await prisma.$transaction([
-    prisma.pricingStrategy.updateMany({
-      where: { collectionId: strategy.collectionId, isDefault: true, id: { not: strategyId } },
+export async function setDefaultPricingStrategy(
+  ownerId: string,
+  collectionId: string,
+  strategyId: string
+): Promise<void> {
+  await ownedStrategy(ownerId, collectionId, strategyId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.pricingStrategy.updateMany({
+      where: { collectionId, isDefault: true, id: { not: strategyId } },
       data: { isDefault: false },
-    }),
-    prisma.pricingStrategy.update({ where: { id: strategyId }, data: { isDefault: true } }),
-  ]);
+    });
+    await tx.pricingStrategy.update({ where: { id: strategyId, collectionId }, data: { isDefault: true } });
+  });
 }
 
 /** Deletes a strategy. The offers it priced forget it (#3046: the reference nulls itself) and keep
  *  their prices; when it was the default, the first of the rest by name takes its place. */
-export async function deletePricingStrategy(ownerId: string, strategyId: string): Promise<void> {
-  const strategy = await ownedStrategy(ownerId, strategyId);
-  await prisma.$transaction(async (tx) => {
-    await tx.pricingStrategy.delete({ where: { id: strategyId } });
+export async function deletePricingStrategy(
+  ownerId: string,
+  collectionId: string,
+  strategyId: string
+): Promise<void> {
+  const strategy = await ownedStrategy(ownerId, collectionId, strategyId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.pricingStrategy.delete({ where: { id: strategyId, collectionId } });
     if (!strategy.isDefault) return;
     const next = await tx.pricingStrategy.findFirst({
-      where: { collectionId: strategy.collectionId },
+      where: { collectionId },
       orderBy: { name: "asc" },
       select: { id: true },
     });
-    if (next) await tx.pricingStrategy.update({ where: { id: next.id }, data: { isDefault: true } });
+    if (next) await tx.pricingStrategy.update({ where: { id: next.id, collectionId }, data: { isDefault: true } });
   });
 }
 
@@ -249,7 +258,7 @@ export async function readOfferColnectReads(
 ): Promise<Map<string, OfferColnectRead>> {
   if (offerIds.length === 0) return new Map();
   await assertCollectionOwner(ownerId, collectionId);
-  const onColnect = await prisma.offer.findMany({
+  const onColnect = await collectionDb(collectionId).offer.findMany({
     where: {
       id: { in: [...offerIds] },
       collectionId,
@@ -299,7 +308,7 @@ export async function findOfferPricingFacts(
 ): Promise<OfferPricingFacts | null> {
   await assertCollectionOwner(ownerId, collectionId);
   if (!Number.isInteger(offerNo) || offerNo < 1) return null;
-  const offer = await prisma.offer.findFirst({
+  const offer = await collectionDb(collectionId).offer.findFirst({
     where: { collectionId, offerNo, state: { in: [...PREPARE_LIST_STATES] } },
     select: { id: true },
   });
@@ -346,9 +355,8 @@ export async function applyPricingStrategy(
   options: { onlyUnpriced?: boolean; states?: readonly OfferState[] } = {}
 ): Promise<PricingRunResult> {
   const states = options.states ?? PREPARE_LIST_STATES;
-  const strategy = await ownedStrategy(ownerId, strategyId);
-  if (strategy.collectionId !== collectionId) throw new Error("Pricing strategy not found or access denied.");
-  const row = await prisma.pricingStrategy.findUniqueOrThrow({ where: { id: strategyId }, select: { definition: true } });
+  await ownedStrategy(ownerId, collectionId, strategyId);
+  const row = await collectionDb(collectionId).pricingStrategy.findUniqueOrThrow({ where: { id: strategyId, collectionId }, select: { definition: true } });
   const parsed = parsePricingStrategy(row.definition);
   if (!parsed.ok) throw new PricingStrategyInvalidError(parsed.error);
 
@@ -398,7 +406,7 @@ export async function applyPricingStrategy(
       continue;
     }
     try {
-      await patchOffer(ownerId, offer.id, auction ? { startingPrice: outcome.price } : { price: outcome.price }, {
+      await patchOffer(ownerId, collectionId, offer.id, auction ? { startingPrice: outcome.price } : { price: outcome.price }, {
         pricedByStrategyId: strategyId,
       });
       result.succeeded.push(offer.id);
@@ -435,7 +443,7 @@ export async function reviewOfferPrices(
 ): Promise<PriceReviewRunResult> {
   await assertCollectionOwner(ownerId, collectionId);
   const strategyIds = [...new Set(requests.map((r) => r.strategyId))];
-  const rows = await prisma.pricingStrategy.findMany({
+  const rows = await collectionDb(collectionId).pricingStrategy.findMany({
     where: { id: { in: strategyIds }, collectionId },
     select: { id: true, definition: true },
   });
@@ -497,12 +505,12 @@ export async function reviewOfferPrices(
       if (row.action === "update") {
         const price = row.price!;
         const auction = isAuctionListing(offer.listingType);
-        await patchOffer(ownerId, offer.id, auction ? { startingPrice: price } : { price }, {
+        await patchOffer(ownerId, collectionId, offer.id, auction ? { startingPrice: price } : { price }, {
           pricedByStrategyId: request.strategyId,
         });
         result.updated.push(offer.id);
       } else {
-        await prisma.offer.update({ where: { id: offer.id }, data: { priceReviewedAt: now } });
+        await collectionDb(collectionId).offer.update({ where: { id: offer.id, collectionId }, data: { priceReviewedAt: now } });
         result.reviewed.push(offer.id);
       }
     } catch (e) {

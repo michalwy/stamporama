@@ -145,7 +145,7 @@ describe("marking an offer ready (#418)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    for (const itemIds of sets) await addOfferSet(userId, offerId, itemIds);
+    for (const itemIds of sets) await addOfferSet(userId, collectionId, offerId, itemIds);
     return offerId;
   }
 
@@ -154,7 +154,7 @@ describe("marking an offer ready (#418)", () => {
 
   it("lets a listable offer through", async () => {
     const offerId = await preparingOffer([[await copy(await stamp("PL ok", "2001"))]]);
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
   });
 
@@ -165,10 +165,10 @@ describe("marking an offer ready (#418)", () => {
     const offerId = await preparingOffer([[itemId]]);
 
     // The ready gate names it, and Mark ready is refused.
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.deepEqual(detail?.readyBlockers.map((b) => b.code), ["missing-catalogue-price"]);
-    await assert.rejects(() => setOfferState(userId, offerId, "ready"), /no catalogue price/);
-    await assert.rejects(() => markOfferReady(userId, offerId), /no catalogue price/);
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "ready"), /no catalogue price/);
+    await assert.rejects(() => markOfferReady(userId, collectionId, offerId), /no catalogue price/);
     assert.equal(await stateOf(offerId), "preparing");
 
     // No strategy prices it, whatever its rules — not even one that would price from the cost.
@@ -234,13 +234,13 @@ describe("marking an offer ready (#418)", () => {
     });
     await prisma.platform.update({ where: { id: handListedId }, data: { maxTitleLength: 80 } });
 
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.deepEqual(
       detail?.readyBlockers.map((blocker) => blocker.code),
       ["title-too-long"]
     );
     await assert.rejects(
-      () => setOfferState(userId, offerId, "ready"),
+      () => setOfferState(userId, collectionId, offerId, "ready"),
       /92 characters, 12 over this platform's 80/
     );
     assert.equal(await stateOf(offerId), "preparing");
@@ -252,7 +252,7 @@ describe("marking an offer ready (#418)", () => {
     });
     assert.equal(kept.name?.length, 92);
     await prisma.offer.update({ where: { id: offerId }, data: { name: "x".repeat(80) } });
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
 
     await prisma.platform.update({ where: { id: handListedId }, data: { maxTitleLength: null } });
@@ -266,10 +266,10 @@ describe("marking an offer ready (#418)", () => {
       handListedId
     );
     await prisma.offer.update({ where: { id: offerId }, data: { name: "x".repeat(90) } });
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
 
     await prisma.platform.update({ where: { id: handListedId }, data: { maxTitleLength: 80 } });
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(await stateOf(offerId), "ready", "the offer is not moved back by a settings change");
     assert.deepEqual(
       detail?.listingBlockers.map((blocker) => blocker.code),
@@ -282,7 +282,7 @@ describe("marking an offer ready (#418)", () => {
   it("refuses a stamp with no Colnect item-ID, and leaves the offer preparing", async () => {
     const offerId = await preparingOffer([[await copy(await stamp("PL unmatched", null))]]);
     await assert.rejects(
-      () => setOfferState(userId, offerId, "ready"),
+      () => setOfferState(userId, collectionId, offerId, "ready"),
       /no catalog item-ID/
     );
     assert.equal(await stateOf(offerId), "preparing");
@@ -293,7 +293,7 @@ describe("marking an offer ready (#418)", () => {
       [await copy(await stamp("PL ungraded", "2002"), usedId)],
     ]);
     await assert.rejects(
-      () => setOfferState(userId, offerId, "ready"),
+      () => setOfferState(userId, collectionId, offerId, "ready"),
       /no grade mapped for this platform: Used/
     );
     assert.equal(await stateOf(offerId), "preparing");
@@ -303,7 +303,7 @@ describe("marking an offer ready (#418)", () => {
     const a = await stamp("PL mixed a", "2003");
     const b = await stamp("PL mixed b", "2004");
     const offerId = await preparingOffer([[await copy(a)], [await copy(a), await copy(b)]]);
-    await assert.rejects(() => setOfferState(userId, offerId, "ready"), /not interchangeable/);
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "ready"), /not interchangeable/);
     assert.equal(await stateOf(offerId), "preparing");
   });
 
@@ -312,7 +312,7 @@ describe("marking an offer ready (#418)", () => {
       [[await copy(await stamp("PL by hand", null), usedId)]],
       handListedId
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
   });
 
@@ -324,9 +324,9 @@ describe("marking an offer ready (#418)", () => {
       [[await copy(await stamp("PL allegro", null), usedId)]],
       allegroId
     );
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.deepEqual(detail?.readyBlockers, []);
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
   });
 
@@ -338,21 +338,21 @@ describe("marking an offer ready (#418)", () => {
       [[await copy(await stamp("PL allegro card", "2102"))]],
       allegroId
     );
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.platformItems.length, 1);
     assert.ok(detail?.platformItems[0].catalogUrl, "the Colnect catalog link is there either way");
   });
 
   it("still draws the catalogue card for the platform that is Colnect (#423)", async () => {
     const offerId = await preparingOffer([[await copy(await stamp("PL card", "2101"))]]);
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.platformItems.length, 1);
     assert.ok(detail?.platformItems[0].catalogUrl, "a matched stamp keeps its catalog link");
   });
 
   it("states the reasons on the offer's own screen while it is still preparing", async () => {
     const offerId = await preparingOffer([[await copy(await stamp("PL shown", null), usedId)]]);
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.deepEqual(
       detail?.readyBlockers.map((b) => b.code),
       ["missing-catalog-id", "unmapped-condition"]
@@ -363,8 +363,8 @@ describe("marking an offer ready (#418)", () => {
 
   it("says nothing about readiness once the offer is past that step", async () => {
     const offerId = await preparingOffer([[await copy(await stamp("PL live", "2005"))]]);
-    await setOfferState(userId, offerId, "ready");
-    const detail = await getOfferDetail(userId, offerId);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.deepEqual(detail?.readyBlockers, []);
   });
 
@@ -372,23 +372,23 @@ describe("marking an offer ready (#418)", () => {
     // No collage numbers on it and no attachment: there is nothing to generate, so the gate has
     // nothing to hold the offer for.
     const offerId = await preparingOffer([[await copy(await stamp("PL no plan", "2007"))]]);
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.deepEqual(detail?.readyBlockers, []);
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
   });
 
   it("never blocks stepping an offer back, or taking it out of the shop", async () => {
     const offerId = await preparingOffer([[await copy(await stamp("PL back", "2006"))]]);
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     // The stamp loses its item-ID after the fact — the offer must still be movable.
     await prisma.stamp.updateMany({
       where: { name: { startsWith: "PL back" }, collectionId },
       data: { colnectId: null },
     });
-    await setOfferState(userId, offerId, "preparing");
+    await setOfferState(userId, collectionId, offerId, "preparing");
     assert.equal(await stateOf(offerId), "preparing");
-    await setOfferState(userId, offerId, "withdrawn");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     assert.equal(await stateOf(offerId), "withdrawn");
   });
 });
@@ -487,7 +487,7 @@ describe("marking an offer ready with listing photos (#311)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -502,15 +502,15 @@ describe("marking an offer ready with listing photos (#311)", () => {
         collageLabelPercent: 16,
       },
     });
-    await addOfferSet(userId, offerId, [await scannedCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await scannedCopy()]);
     return offerId;
   }
 
   /** Stand in for the worker: enqueue, claim, render. */
   async function generate(offerId: string): Promise<void> {
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
     await claimNextOfferPhotoGeneration({ offerId });
-    await runOfferPhotoGeneration(offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
   }
 
   const stateOf = async (offerId: string) =>
@@ -519,11 +519,11 @@ describe("marking an offer ready with listing photos (#311)", () => {
   it("refuses an offer whose photos were never generated, and says so on its screen", async () => {
     const offerId = await offerWithPhotoPlan();
     assert.deepEqual(
-      (await getOfferDetail(userId, offerId))?.readyBlockers.map((b) => b.code),
+      (await getOfferDetail(userId, collectionId, offerId))?.readyBlockers.map((b) => b.code),
       ["photos-missing"]
     );
     await assert.rejects(
-      () => setOfferState(userId, offerId, "ready"),
+      () => setOfferState(userId, collectionId, offerId, "ready"),
       /no generated listing photos/
     );
     assert.equal(await stateOf(offerId), "preparing");
@@ -532,8 +532,8 @@ describe("marking an offer ready with listing photos (#311)", () => {
   it("lets a generated offer through", async () => {
     const offerId = await offerWithPhotoPlan();
     await generate(offerId);
-    assert.deepEqual((await getOfferDetail(userId, offerId))?.readyBlockers, []);
-    await setOfferState(userId, offerId, "ready");
+    assert.deepEqual((await getOfferDetail(userId, collectionId, offerId))?.readyBlockers, []);
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
   });
 
@@ -541,24 +541,24 @@ describe("marking an offer ready with listing photos (#311)", () => {
     const offerId = await offerWithPhotoPlan();
     await generate(offerId);
     // A second set changes what the plan would render — the stored image no longer shows the offer.
-    await addOfferSet(userId, offerId, [await scannedCopy()]);
+    await addOfferSet(userId, collectionId, offerId, [await scannedCopy()]);
     assert.deepEqual(
-      (await getOfferDetail(userId, offerId))?.readyBlockers.map((b) => b.code),
+      (await getOfferDetail(userId, collectionId, offerId))?.readyBlockers.map((b) => b.code),
       ["photos-outdated"]
     );
-    await assert.rejects(() => setOfferState(userId, offerId, "ready"), /out of date/);
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "ready"), /out of date/);
     assert.equal(await stateOf(offerId), "preparing");
 
     // Regenerating is what clears it.
     await generate(offerId);
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     assert.equal(await stateOf(offerId), "ready");
   });
 
   it("refuses while a run is still in flight", async () => {
     const offerId = await offerWithPhotoPlan();
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    await assert.rejects(() => setOfferState(userId, offerId, "ready"), /still being generated/);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "ready"), /still being generated/);
     assert.equal(await stateOf(offerId), "preparing");
   });
 
@@ -568,13 +568,13 @@ describe("marking an offer ready with listing photos (#311)", () => {
   async function workerRun(offerId: string): Promise<void> {
     await claimNextOfferPhotoGeneration({ offerId });
     try {
-      await runOfferPhotoGeneration(offerId);
+      await runOfferPhotoGeneration(collectionId, offerId);
     } catch (err) {
-      await failOfferPhotoGeneration(offerId, err);
-      await settleReadyAfterPhotos(offerId, err instanceof Error ? err.message : String(err));
+      await failOfferPhotoGeneration(collectionId, offerId, err);
+      await settleReadyAfterPhotos(collectionId, offerId, err instanceof Error ? err.message : String(err));
       return;
     }
-    await settleReadyAfterPhotos(offerId, null);
+    await settleReadyAfterPhotos(collectionId, offerId, null);
   }
 
   const waitOf = async (offerId: string) =>
@@ -589,14 +589,14 @@ describe("marking an offer ready with listing photos (#311)", () => {
 
   it("Mark ready queues missing photos and the offer turns ready once they are done (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
-    assert.equal(await markOfferReady(userId, offerId), "awaiting-photos");
+    assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
 
     // Still preparing, waiting, and the run queued — and the screen says so.
     const waiting = await waitOf(offerId);
     assert.equal(waiting.state, "preparing");
     assert.notEqual(waiting.readyAfterPhotosAt, null);
     assert.equal(await runStatusOf(offerId), "queued");
-    assert.equal((await getOfferDetail(userId, offerId))?.readyAfterPhotos, true);
+    assert.equal((await getOfferDetail(userId, collectionId, offerId))?.readyAfterPhotos, true);
 
     await workerRun(offerId);
     const done = await waitOf(offerId);
@@ -608,8 +608,8 @@ describe("marking an offer ready with listing photos (#311)", () => {
   it("Mark ready regenerates out-of-date photos the same way (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
     await generate(offerId);
-    await addOfferSet(userId, offerId, [await scannedCopy()]);
-    assert.equal(await markOfferReady(userId, offerId), "awaiting-photos");
+    await addOfferSet(userId, collectionId, offerId, [await scannedCopy()]);
+    assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
     assert.equal(await runStatusOf(offerId), "queued");
     await workerRun(offerId);
     assert.equal((await waitOf(offerId)).state, "ready");
@@ -617,19 +617,19 @@ describe("marking an offer ready with listing photos (#311)", () => {
 
   it("Mark ready joins a run already in flight rather than stacking one (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
     await claimNextOfferPhotoGeneration({ offerId });
-    assert.equal(await markOfferReady(userId, offerId), "awaiting-photos");
+    assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
     assert.equal(await runStatusOf(offerId), "running");
-    await runOfferPhotoGeneration(offerId);
-    await settleReadyAfterPhotos(offerId, null);
+    await runOfferPhotoGeneration(collectionId, offerId);
+    await settleReadyAfterPhotos(collectionId, offerId, null);
     assert.equal((await waitOf(offerId)).state, "ready");
   });
 
   it("marks a generated offer ready at once, generating nothing (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
     await generate(offerId);
-    assert.equal(await markOfferReady(userId, offerId), "ready");
+    assert.equal(await markOfferReady(userId, collectionId, offerId), "ready");
     assert.equal((await waitOf(offerId)).state, "ready");
     assert.equal(await runStatusOf(offerId), "ready");
   });
@@ -637,7 +637,7 @@ describe("marking an offer ready with listing photos (#311)", () => {
   it("refuses at once, generating nothing, when something besides the photos blocks it (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
     await prisma.offer.update({ where: { id: offerId }, data: { price: "0" } });
-    await assert.rejects(() => markOfferReady(userId, offerId), /asking price/);
+    await assert.rejects(() => markOfferReady(userId, collectionId, offerId), /asking price/);
     const after = await waitOf(offerId);
     assert.equal(after.state, "preparing");
     assert.equal(after.readyAfterPhotosAt, null);
@@ -646,21 +646,21 @@ describe("marking an offer ready with listing photos (#311)", () => {
 
   it("leaves the offer unready with the reason when the run fails (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
-    assert.equal(await markOfferReady(userId, offerId), "awaiting-photos");
+    assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
     await claimNextOfferPhotoGeneration({ offerId });
-    await failOfferPhotoGeneration(offerId, new Error("the scan could not be read"));
-    await settleReadyAfterPhotos(offerId, "the scan could not be read");
+    await failOfferPhotoGeneration(collectionId, offerId, new Error("the scan could not be read"));
+    await settleReadyAfterPhotos(collectionId, offerId, "the scan could not be read");
 
     const after = await waitOf(offerId);
     assert.equal(after.state, "preparing");
     assert.equal(after.readyAfterPhotosAt, null);
     assert.match(after.readyAfterPhotosRefusal ?? "", /could not be generated: the scan could not be read/);
-    const detail = await getOfferDetail(userId, offerId);
+    const detail = await getOfferDetail(userId, collectionId, offerId);
     assert.equal(detail?.readyAfterPhotos, false);
     assert.match(detail?.readyAfterPhotosRefusal ?? "", /the scan could not be read/);
 
     // Marking it ready again starts a new wait and puts the old reason away; success clears it.
-    assert.equal(await markOfferReady(userId, offerId), "awaiting-photos");
+    assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
     assert.equal((await waitOf(offerId)).readyAfterPhotosRefusal, null);
     await workerRun(offerId);
     assert.equal((await waitOf(offerId)).state, "ready");
@@ -668,7 +668,7 @@ describe("marking an offer ready with listing photos (#311)", () => {
 
   it("leaves the offer unready with the reason when another blocker appears during the wait (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
-    assert.equal(await markOfferReady(userId, offerId), "awaiting-photos");
+    assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
     // The price is cleared while the images render: the whole gate is asked again at the end.
     await prisma.offer.update({ where: { id: offerId }, data: { price: "0" } });
     await workerRun(offerId);
@@ -683,8 +683,8 @@ describe("marking an offer ready with listing photos (#311)", () => {
 
   it("ends the wait without a move when the offer left Preparing meanwhile (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
-    assert.equal(await markOfferReady(userId, offerId), "awaiting-photos");
-    await setOfferState(userId, offerId, "withdrawn");
+    assert.equal(await markOfferReady(userId, collectionId, offerId), "awaiting-photos");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     assert.equal((await waitOf(offerId)).readyAfterPhotosAt, null);
     await workerRun(offerId);
     const after = await waitOf(offerId);
@@ -695,22 +695,22 @@ describe("marking an offer ready with listing photos (#311)", () => {
   it("marks only a Preparing offer ready — never a rejection, never twice (#1893)", async () => {
     const offerId = await offerWithPhotoPlan();
     await generate(offerId);
-    await setOfferState(userId, offerId, "ready");
-    await assert.rejects(() => markOfferReady(userId, offerId), /already ready/);
-    await setOfferState(userId, offerId, "pending");
-    await assert.rejects(() => markOfferReady(userId, offerId), /Only a Preparing offer/);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await assert.rejects(() => markOfferReady(userId, collectionId, offerId), /already ready/);
+    await setOfferState(userId, collectionId, offerId, "pending");
+    await assert.rejects(() => markOfferReady(userId, collectionId, offerId), /Only a Preparing offer/);
     assert.equal((await waitOf(offerId)).state, "pending");
   });
 
   it("never blocks a later transition over stale photos", async () => {
     const offerId = await offerWithPhotoPlan();
     await generate(offerId);
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     // The composition changes under the live listing: it must still be publishable and withdrawable.
-    await addOfferSet(userId, offerId, [await scannedCopy()]);
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, [await scannedCopy()]);
+    await setOfferState(userId, collectionId, offerId, "active");
     assert.equal(await stateOf(offerId), "active");
-    await setOfferState(userId, offerId, "withdrawn");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     assert.equal(await stateOf(offerId), "withdrawn");
   });
 });

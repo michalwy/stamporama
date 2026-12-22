@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { type OfferState, isOfferState, isLiveState, isPreparedState } from "../offer-rules";
 import { makeOfferLabeller } from "../offer-labels";
 import { offerDisplayLabel } from "../offer-set-rules";
@@ -98,8 +98,8 @@ export async function offersNeedingAction(
     ),
   ];
   const offers = ids.length
-    ? await prisma.offer.findMany({
-        where: { id: { in: ids } },
+    ? await collectionDb(collectionId).offer.findMany({
+        where: { id: { in: ids }, collectionId },
         select: {
           id: true,
           name: true,
@@ -167,8 +167,8 @@ export async function offersWithChangedListing(
 
   const where: Prisma.OfferWhereInput = { collectionId, ...LISTING_DRIFT_WHERE };
   const [total, rows] = await Promise.all([
-    prisma.offer.count({ where }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.count({ where }),
+    collectionDb(collectionId).offer.findMany({
       where,
       orderBy: [{ listingContentChangedAt: "asc" }, { offerNo: "desc" }],
       take: limit,
@@ -222,8 +222,8 @@ export async function offersWithListingToClose(
 
   const where: Prisma.OfferWhereInput = { collectionId, ...LISTING_TO_CLOSE_WHERE };
   const [total, rows] = await Promise.all([
-    prisma.offer.count({ where }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.count({ where }),
+    collectionDb(collectionId).offer.findMany({
       where,
       orderBy: [{ listingToCloseAt: "asc" }, { offerNo: "desc" }],
       take: limit,
@@ -306,8 +306,8 @@ export async function offersWithObservedBidding(
   } as const;
 
   const [total, rows] = await Promise.all([
-    prisma.offer.count({ where }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.count({ where }),
+    collectionDb(collectionId).offer.findMany({
       where,
       // Newest first — the notice raised last, or the withdrawal seen last.
       orderBy: [
@@ -376,8 +376,8 @@ export async function offersWithPlatformSale(
   if (sales.length === 0) return { total: 0, offers: [] };
 
   const head = sales.slice(0, limit);
-  const rows = await prisma.offer.findMany({
-    where: { id: { in: head.map(([offerId]) => offerId) } },
+  const rows = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: head.map(([offerId]) => offerId) }, collectionId },
     select: {
       id: true,
       name: true,
@@ -441,8 +441,8 @@ export async function offersWithEndedAuction(
   };
 
   const [total, rows] = await Promise.all([
-    prisma.offer.count({ where }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.count({ where }),
+    collectionDb(collectionId).offer.findMany({
       where,
       orderBy: [{ endsAt: "asc" }, { offerNo: "desc" }],
       take: limit,
@@ -519,7 +519,7 @@ export async function offersWaiting(
   const overlays = await resolveOfferOverlays(collectionId, filters);
   if (overlays.ids?.length === 0) return { total: 0, offers: [] };
 
-  const matches = await prisma.offer.findMany({
+  const matches = await collectionDb(collectionId).offer.findMany({
     where: offerListWhere(
       collectionId,
       filters,
@@ -557,7 +557,7 @@ export async function offersDueForPriceReviewForDashboard(
   limit: number
 ): Promise<{ total: number; offers: (WaitingOffer & { reason: PriceReviewReason })[] } | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const enabled = await prisma.platform.count({
+  const enabled = await collectionDb(collectionId).platform.count({
     where: { collectionId, platformModule: COLNECT_PLATFORM_MODULE, priceReviewDays: { not: null } },
   });
   if (enabled === 0) return null;
@@ -577,8 +577,8 @@ async function labelWaitingOffers<T extends { id: string; since: Date | null }>(
   head: readonly T[]
 ): Promise<{ offer: WaitingOffer; row: T }[]> {
   if (head.length === 0) return [];
-  const offers = await prisma.offer.findMany({
-    where: { id: { in: head.map((row) => row.id) } },
+  const offers = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: head.map((row) => row.id) }, collectionId },
     select: {
       id: true,
       offerNo: true,
@@ -642,12 +642,12 @@ export async function offersNeedingActionForDashboard(
   await assertCollectionOwner(ownerId, collectionId);
   const [collisions, drifted, toClose] = await Promise.all([
     needsActionRows(collectionId),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { collectionId, ...LISTING_DRIFT_WHERE },
       orderBy: [{ listingContentChangedAt: "asc" }, { offerNo: "desc" }],
       select: { id: true, listingContentChangedAt: true },
     }),
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { collectionId, ...LISTING_TO_CLOSE_WHERE },
       orderBy: [{ listingToCloseAt: "asc" }, { offerNo: "desc" }],
       select: { id: true, listingToCloseAt: true },

@@ -127,7 +127,7 @@ describe("Add-to-offer picker targets (#867)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    offerSetId = await addOfferSet(userId, offerId, [listed]);
+    offerSetId = await addOfferSet(userId, collectionId, offerId, [listed]);
 
     // A set in a collection this user does not own, for the lazy read's scoping.
     const foreignPlatform = await prisma.platform.create({
@@ -151,7 +151,7 @@ describe("Add-to-offer picker targets (#867)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    foreignSetId = await addOfferSet(otherUserId, foreignOffer, [foreignItem.id]);
+    foreignSetId = await addOfferSet(otherUserId, otherCollectionId, foreignOffer, [foreignItem.id]);
   });
 
   after(async () => {
@@ -220,13 +220,13 @@ describe("Add-to-offer picker targets (#867)", () => {
     // once there is a title, and its first line while there is not. Never concatenated into one.
     assert.equal(offer.label, offer.sets[0].label, "one set reads as that set's label");
 
-    await patchOffer(userId, offerId, { name: "Poland definitives — dealer lot" });
+    await patchOffer(userId, collectionId, offerId, { name: "Poland definitives — dealer lot" });
     const titled = (await theSet()).offer;
     assert.equal(titled.name, "Poland definitives — dealer lot");
     assert.equal(titled.label, offer.label, "the derived label is untouched by the title");
 
     // Blank clears it back to null and the row falls back to the derived label alone (#209).
-    await patchOffer(userId, offerId, { name: null });
+    await patchOffer(userId, collectionId, offerId, { name: null });
     assert.equal((await theSet()).offer.name, null);
   });
 
@@ -280,9 +280,9 @@ describe("Add-to-offer picker targets (#867)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, liveOfferId, [copyId]);
-    await setOfferState(userId, liveOfferId, "ready");
-    await setOfferState(userId, liveOfferId, "active");
+    await addOfferSet(userId, collectionId, liveOfferId, [copyId]);
+    await setOfferState(userId, collectionId, liveOfferId, "ready");
+    await setOfferState(userId, collectionId, liveOfferId, "active");
 
     const of = async () => {
       const hits = await findOfferCollisions(userId, collectionId, [copyId], platformId);
@@ -297,14 +297,14 @@ describe("Add-to-offer picker targets (#867)", () => {
     const derived = await of();
     assert.equal(derived, "Collision Stamp");
 
-    await patchOffer(userId, liveOfferId, { name: "Duplicates box — Poland" });
+    await patchOffer(userId, collectionId, liveOfferId, { name: "Duplicates box — Poland" });
     assert.equal(
       await of(),
       "Duplicates box — Poland",
       "the warning names the listing the way every other offer surface names it"
     );
 
-    await patchOffer(userId, liveOfferId, { name: null });
+    await patchOffer(userId, collectionId, liveOfferId, { name: null });
     assert.equal(await of(), derived, "and falls back again once the title is cleared");
   });
 });

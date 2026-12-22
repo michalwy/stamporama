@@ -80,8 +80,8 @@ describe("the Pending offer state (#1778)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, itemIds);
-    await setOfferState(userId, offerId, "ready");
+    await addOfferSet(userId, collectionId, offerId, itemIds);
+    await setOfferState(userId, collectionId, offerId, "ready");
     return offerId;
   }
 
@@ -95,7 +95,7 @@ describe("the Pending offer state (#1778)", () => {
     const offerId = await readyOffer([await newItem()]);
     await prisma.offer.update({ where: { id: offerId }, data: { listingContentChangedAt: new Date() } });
 
-    await publishOffer(userId, offerId, "https://example.com/pending/1", "pending");
+    await publishOffer(userId, collectionId, offerId, "https://example.com/pending/1", "pending");
     const offer = await read(offerId);
     assert.equal(offer.state, "pending");
     assert.equal(offer.url, "https://example.com/pending/1");
@@ -105,9 +105,9 @@ describe("the Pending offer state (#1778)", () => {
 
   it("approves it with the final link, which replaces the pending one and dates the listing", async () => {
     const offerId = await readyOffer([await newItem()]);
-    await publishOffer(userId, offerId, "https://example.com/pending/2", "pending");
+    await publishOffer(userId, collectionId, offerId, "https://example.com/pending/2", "pending");
 
-    await publishOffer(userId, offerId, "https://example.com/listing/2");
+    await publishOffer(userId, collectionId, offerId, "https://example.com/listing/2");
     const offer = await read(offerId);
     assert.equal(offer.state, "active");
     assert.equal(offer.url, "https://example.com/listing/2");
@@ -116,7 +116,7 @@ describe("the Pending offer state (#1778)", () => {
 
   it("takes a rejected offer back to Ready, the pending link cleared", async () => {
     const offerId = await readyOffer([await newItem()]);
-    await publishOffer(userId, offerId, "https://example.com/pending/3", "pending");
+    await publishOffer(userId, collectionId, offerId, "https://example.com/pending/3", "pending");
 
     await rejectOfferOrPost(userId, offerId);
     const offer = await read(offerId);
@@ -126,8 +126,8 @@ describe("the Pending offer state (#1778)", () => {
 
   it("withdraws a pending offer, closing it", async () => {
     const offerId = await readyOffer([await newItem()]);
-    await setOfferState(userId, offerId, "pending");
-    await setOfferState(userId, offerId, "withdrawn");
+    await setOfferState(userId, collectionId, offerId, "pending");
+    await setOfferState(userId, collectionId, offerId, "withdrawn");
     const offer = await read(offerId);
     assert.equal(offer.state, "withdrawn");
     assert.notEqual(offer.closedAt, null);
@@ -141,17 +141,17 @@ describe("the Pending offer state (#1778)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, preparing, [await newItem()]);
-    await assert.rejects(() => setOfferState(userId, preparing, "pending"), /Cannot move/);
+    await addOfferSet(userId, collectionId, preparing, [await newItem()]);
+    await assert.rejects(() => setOfferState(userId, collectionId, preparing, "pending"), /Cannot move/);
 
     const active = await readyOffer([await newItem()]);
-    await setOfferState(userId, active, "active");
-    await assert.rejects(() => setOfferState(userId, active, "pending"), /Cannot move/);
+    await setOfferState(userId, collectionId, active, "active");
+    await assert.rejects(() => setOfferState(userId, collectionId, active, "pending"), /Cannot move/);
 
     const pending = await readyOffer([await newItem()]);
-    await setOfferState(userId, pending, "pending");
+    await setOfferState(userId, collectionId, pending, "pending");
     for (const to of ["preparing", "paused"] as const) {
-      await assert.rejects(() => setOfferState(userId, pending, to), /Cannot move/, `pending → ${to}`);
+      await assert.rejects(() => setOfferState(userId, collectionId, pending, to), /Cannot move/, `pending → ${to}`);
     }
     assert.equal((await read(pending)).state, "pending");
   });
@@ -159,12 +159,12 @@ describe("the Pending offer state (#1778)", () => {
   it("refuses to submit an offer with nothing in it", async () => {
     const offerId = await readyOffer([await newItem()]);
     await prisma.offerSet.deleteMany({ where: { offerId } });
-    await assert.rejects(() => setOfferState(userId, offerId, "pending"), /submitting this offer for approval/);
+    await assert.rejects(() => setOfferState(userId, collectionId, offerId, "pending"), /submitting this offer for approval/);
   });
 
   it("fills in a blank link the Assistant captures for a pending offer, without approving it", async () => {
     const offerId = await readyOffer([await newItem()]);
-    await setOfferState(userId, offerId, "pending");
+    await setOfferState(userId, collectionId, offerId, "pending");
     assert.equal(await recordOfferListed(userId, collectionId, offerId, "https://example.com/pending/4"), "url-recorded");
     const offer = await read(offerId);
     assert.equal(offer.state, "pending");
@@ -174,7 +174,7 @@ describe("the Pending offer state (#1778)", () => {
   it("warns of a second listing of the same copy on the same platform", async () => {
     const itemId = await newItem();
     const pending = await readyOffer([itemId]);
-    await setOfferState(userId, pending, "pending");
+    await setOfferState(userId, collectionId, pending, "pending");
 
     const collisions = await findOfferCollisions(userId, collectionId, [itemId], platformId);
     assert.deepEqual(collisions.map((c) => c.offerId), [pending]);
@@ -183,9 +183,9 @@ describe("the Pending offer state (#1778)", () => {
   it("can be sold, and flags a pending listing whose copy sold elsewhere", async () => {
     const itemId = await newItem();
     const pending = await readyOffer([itemId]);
-    await setOfferState(userId, pending, "pending");
+    await setOfferState(userId, collectionId, pending, "pending");
     const elsewhere = await readyOffer([itemId], otherPlatformId);
-    await setOfferState(userId, elsewhere, "pending");
+    await setOfferState(userId, collectionId, elsewhere, "pending");
 
     const sellable = await listSellableOffers(userId, collectionId, { platformId: otherPlatformId });
     assert.ok(sellable.some((o) => o.offerId === elsewhere), "a buyer may answer a post before approval");

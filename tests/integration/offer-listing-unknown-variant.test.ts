@@ -198,8 +198,8 @@ describe("unknown-variant listing text (#619)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, itemIds);
-    return (await getOfferDetail(userId, offerId))?.description ?? null;
+    await addOfferSet(userId, collectionId, offerId, itemIds);
+    return (await getOfferDetail(userId, collectionId, offerId))?.description ?? null;
   }
 
   it("states the caveat, collapses the variants and names the one it is listed under", async () => {

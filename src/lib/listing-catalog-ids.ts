@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { valuateItemRows, type ValuationRow } from "./item-valuation";
 import { makeOfferLabeller, STAMP_LABEL_SELECT, type OfferLabeller } from "./offer-labels";
 import type { CatalogRollupGap } from "./listing-preconditions";
@@ -88,11 +88,12 @@ export function listedVariantKey(
  * query, and a caller with no offers at all costs not even that.
  */
 export async function loadOfferListedVariants(
+  collectionId: string,
   offerIds: readonly string[]
 ): Promise<Map<string, string>> {
   const ids = [...new Set(offerIds)];
   if (ids.length === 0) return new Map();
-  const rows = await prisma.offerListedVariant.findMany({
+  const rows = await collectionDb(collectionId).offerListedVariant.findMany({
     where: { offerId: { in: ids } },
     select: { offerId: true, stampId: true, conditionId: true, variantStampId: true },
   });
@@ -272,7 +273,7 @@ export async function resolveListingCatalogItemIds(
   const named =
     namedIds.size === 0
       ? []
-      : await prisma.stamp.findMany({
+      : await collectionDb(collectionId).stamp.findMany({
           // Scoped to the collection: the derived ids come from its own rollup, but a **chosen** one
           // arrives as a stored id, and a name resolved outside the collection is a name this answer
           // has no business stating.
@@ -305,7 +306,7 @@ export async function resolveListingCatalogItemIds(
     (id) => !namedById.has(id)
   );
   if (unnamedAncestors.length > 0) {
-    const more = await prisma.stamp.findMany({
+    const more = await collectionDb(collectionId).stamp.findMany({
       where: { id: { in: unnamedAncestors }, collectionId },
       select: { id: true, colnectId: true, ...STAMP_LABEL_SELECT.stamp.select },
     });

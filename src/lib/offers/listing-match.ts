@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import type { OfferState } from "../offer-rules";
 import { makeOfferLabeller } from "../offer-labels";
 import { offerDisplayLabel } from "../offer-set-rules";
@@ -68,25 +68,25 @@ export async function findOffersForListings(
   );
   if (ids.length === 0) return [];
 
-  const collection = await prisma.collection.findUnique({
+  const collection = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { slug: true },
   });
   if (!collection) return [];
 
   const [listings, orderLines, addressed] = await Promise.all([
-    prisma.allegroListing.findMany({
+    collectionDb(collectionId).allegroListing.findMany({
       where: { collectionId, platformOfferId: { in: ids }, offerId: { not: null } },
       select: { platformOfferId: true, offerId: true },
     }),
-    prisma.allegroOrderLine.findMany({
+    collectionDb(collectionId).allegroOrderLine.findMany({
       where: { collectionId, platformOfferId: { in: ids }, offerId: { not: null } },
       orderBy: { boughtAt: "desc" },
       select: { platformOfferId: true, offerId: true },
     }),
     // Newest first, so a relisted piece that left an older offer carrying an address ending the same
     // way lands on the current listing.
-    prisma.offer.findMany({
+    collectionDb(collectionId).offer.findMany({
       where: { collectionId, url: { not: null } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { id: true, url: true },
@@ -111,7 +111,7 @@ export async function findOffersForListings(
   }
   if (resolved.size === 0) return [];
 
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: { collectionId, id: { in: [...new Set([...resolved.values()].map((r) => r.offerId))] } },
     select: {
       id: true,

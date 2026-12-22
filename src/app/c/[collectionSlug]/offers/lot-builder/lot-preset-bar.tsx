@@ -137,7 +137,7 @@ export function LotPresetBar({
     setError(undefined);
     startTransition(async () => {
       const { updateLotBuilderPresetAction } = await import("@/app/actions/offers");
-      const result = await updateLotBuilderPresetAction(current.id, current.name, search);
+      const result = await updateLotBuilderPresetAction(collectionId, current.id, current.name, search);
       if (result.status === "error") setError(result.message);
       else {
         setPlatformGone(false);
@@ -150,7 +150,7 @@ export function LotPresetBar({
     setError(undefined);
     startTransition(async () => {
       const { deleteLotBuilderPresetAction } = await import("@/app/actions/offers");
-      const result = await deleteLotBuilderPresetAction(preset.id);
+      const result = await deleteLotBuilderPresetAction(collectionId, preset.id);
       if (result.status === "error") setError(result.message);
       else {
         if (selectedId === preset.id) setSelectedId("");

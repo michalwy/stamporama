@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import {
   type OfferState,
   hasPrice,
@@ -41,7 +41,7 @@ export async function resolveColnectSaleId(
 ): Promise<string | null> {
   const code = (await catalogueMarket()).saleCode(url);
   if (!code) return null;
-  const claimed = await prisma.offer.findFirst({
+  const claimed = await collectionDb(collectionId).offer.findFirst({
     where: {
       collectionId,
       colnectSaleId: code,

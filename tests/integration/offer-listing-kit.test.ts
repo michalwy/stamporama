@@ -232,7 +232,7 @@ describe("offer listing kit (#405)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    for (const itemIds of sets) await addOfferSet(userId, offerId, itemIds);
+    for (const itemIds of sets) await addOfferSet(userId, collectionId, offerId, itemIds);
     // Written directly rather than through `setOfferState`: several of these offers fail a listing
     // precondition on purpose — the endpoint's refusal is what is under test — and that same
     // evaluation now gates the transition (#418, `offer-ready-gate.test.ts`).
@@ -334,8 +334,8 @@ describe("offer listing kit (#405)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [await copy(await stamp("PL hand", null))]);
-    await setOfferState(userId, offerId, "ready");
+    await addOfferSet(userId, collectionId, offerId, [await copy(await stamp("PL hand", null))]);
+    await setOfferState(userId, collectionId, offerId, "ready");
 
     const kit = await getOfferListingKit(userId, collectionId, offerId);
     assert.deepEqual(kit?.blockers.map((b) => b.code), ["no-platform-module"]);
@@ -625,7 +625,7 @@ describe("offer listing kit (#405)", () => {
       { number: "970a", colnectId: "2701", price: "30.00" },
       { number: "970b", colnectId: "2702", price: "12.00" },
     ]);
-    const detail = await getOfferDetail(userId, await offer([[await copy(base)]]));
+    const detail = await getOfferDetail(userId, collectionId, await offer([[await copy(base)]]));
     const row = detail!.platformItems[0];
     assert.equal(row.catalogItemVariant, "Mi\u00b7PL 970b");
     assert.ok(row.catalogUrl?.endsWith("2702"), "the catalog link opens the variant's page");
@@ -640,7 +640,7 @@ describe("offer listing kit (#405)", () => {
       { number: "975a", colnectId: "2751", price: "30.00" },
       { number: "975b", colnectId: "2752", price: "12.00" },
     ]);
-    const detail = await getOfferDetail(userId, await offer([[await copy(base)]]));
+    const detail = await getOfferDetail(userId, collectionId, await offer([[await copy(base)]]));
     const row = detail!.platformItems[0];
     assert.equal(row.conditionAbbreviation, "MNH");
     assert.equal(row.conditionName, "Mint Never Hinged");
@@ -655,7 +655,7 @@ describe("offer listing kit (#405)", () => {
       { number: "980a", colnectId: null, price: "12.00" },
       { number: "980b", colnectId: "2802", price: "30.00" },
     ]);
-    const detail = await getOfferDetail(userId, await offer([[await copy(base)]]));
+    const detail = await getOfferDetail(userId, collectionId, await offer([[await copy(base)]]));
     const row = detail!.platformItems[0];
     assert.equal(row.catalogItemVariant, "Mi\u00b7PL 980a");
     assert.equal(row.catalogUrl, null);
@@ -669,7 +669,7 @@ describe("offer listing kit (#405)", () => {
       { number: "990a", colnectId: "2901" },
       { number: "990b", colnectId: "2902", price: "12.00" },
     ]);
-    const detail = await getOfferDetail(userId, await offer([[await copy(base)]]));
+    const detail = await getOfferDetail(userId, collectionId, await offer([[await copy(base)]]));
     const row = detail!.platformItems[0];
     assert.equal(row.catalogItemVariant, null);
     assert.equal(row.unpricedVariantStampId, base, "the row offers the price grid instead");
@@ -680,7 +680,7 @@ describe("offer listing kit (#405)", () => {
       { number: "995a", colnectId: "2951", price: "12.00" },
     ]);
     await prisma.stamp.update({ where: { id: base }, data: { colnectId: "2950" } });
-    const detail = await getOfferDetail(userId, await offer([[await copy(base)]]));
+    const detail = await getOfferDetail(userId, collectionId, await offer([[await copy(base)]]));
     const row = detail!.platformItems[0];
     assert.equal(row.catalogItemVariant, null);
     assert.ok(row.catalogUrl?.endsWith("2950"));
@@ -713,14 +713,14 @@ describe("offer listing kit (#405)", () => {
     // Left alone it would go under `8010b`, the cheapest.
     assert.equal((await getOfferListingKit(userId, collectionId, offerId))?.items[0].catalogItemId, "3002");
 
-    await setOfferListedVariant(userId, offerId, base, mnhId, await variantOf(base, "8010a"));
+    await setOfferListedVariant(userId, collectionId, offerId, base, mnhId, await variantOf(base, "8010a"));
     const kit = await getOfferListingKit(userId, collectionId, offerId);
     assert.deepEqual(kit?.blockers, []);
     assert.equal(kit?.items[0].catalogItemId, "3001");
     assert.equal(kit?.items[0].catalogItemSource?.label, "Mi\u00b7PL 8010a");
 
     // The card reads the same answer and says it was chosen rather than inferred.
-    const row = (await getOfferDetail(userId, offerId))!.platformItems[0];
+    const row = (await getOfferDetail(userId, collectionId, offerId))!.platformItems[0];
     assert.equal(row.catalogItemVariant, "Mi\u00b7PL 8010a");
     assert.equal(row.catalogItemVariantChosen, true);
     assert.ok(row.catalogUrl?.endsWith("3001"));
@@ -746,11 +746,11 @@ describe("offer listing kit (#405)", () => {
       ["no-variant-price"]
     );
 
-    await setOfferListedVariant(userId, offerId, base, mnhId, await variantOf(base, "8020a"));
+    await setOfferListedVariant(userId, collectionId, offerId, base, mnhId, await variantOf(base, "8020a"));
     const kit = await getOfferListingKit(userId, collectionId, offerId);
     assert.deepEqual(kit?.blockers, []);
     assert.equal(kit?.items[0].catalogItemId, "3101");
-    const row = (await getOfferDetail(userId, offerId))!.platformItems[0];
+    const row = (await getOfferDetail(userId, collectionId, offerId))!.platformItems[0];
     assert.equal(row.unpricedVariantStampId, null, "the pricing gap no longer blocks this listing");
     assert.equal(row.catalogItemVariant, "Mi\u00b7PL 8020a");
   });
@@ -762,14 +762,14 @@ describe("offer listing kit (#405)", () => {
     ]);
     const offerId = await offer([[await copy(base)]]);
     const unmatched = await variantOf(base, "8030a");
-    await setOfferListedVariant(userId, offerId, base, mnhId, unmatched);
+    await setOfferListedVariant(userId, collectionId, offerId, base, mnhId, unmatched);
 
     const kit = await getOfferListingKit(userId, collectionId, offerId);
     assert.deepEqual(kit?.blockers.map((b) => b.code), ["missing-catalog-id"]);
     assert.deepEqual(kit?.blockers[0].subjects, ["Mi\u00b7PL 8030a"]);
     assert.deepEqual(kit?.blockers[0].stampIds, [unmatched]);
     // The card names it and points Search at *its* number, so it can be matched from the offer.
-    const row = (await getOfferDetail(userId, offerId))!.platformItems[0];
+    const row = (await getOfferDetail(userId, collectionId, offerId))!.platformItems[0];
     assert.equal(row.catalogItemVariant, "Mi\u00b7PL 8030a");
     assert.ok(row.searchUrl?.includes("PL+8030a"));
   });
@@ -780,10 +780,10 @@ describe("offer listing kit (#405)", () => {
       { number: "8040b", colnectId: "3302", price: "12.00" },
     ]);
     const offerId = await offer([[await copy(base)]]);
-    await setOfferListedVariant(userId, offerId, base, mnhId, await variantOf(base, "8040a"));
-    await setOfferListedVariant(userId, offerId, base, mnhId, null);
+    await setOfferListedVariant(userId, collectionId, offerId, base, mnhId, await variantOf(base, "8040a"));
+    await setOfferListedVariant(userId, collectionId, offerId, base, mnhId, null);
 
-    const row = (await getOfferDetail(userId, offerId))!.platformItems[0];
+    const row = (await getOfferDetail(userId, collectionId, offerId))!.platformItems[0];
     assert.equal(row.catalogItemVariant, "Mi\u00b7PL 8040b", "the cheapest one again");
     assert.equal(row.catalogItemVariantChosen, false);
   });
@@ -798,7 +798,7 @@ describe("offer listing kit (#405)", () => {
     const shared = await copy(base);
     const mine = await offer([[shared]]);
     const other = await offer([[shared]]);
-    await setOfferListedVariant(userId, mine, base, mnhId, await variantOf(base, "8050a"));
+    await setOfferListedVariant(userId, collectionId, mine, base, mnhId, await variantOf(base, "8050a"));
 
     assert.equal((await getOfferListingKit(userId, collectionId, mine))?.items[0].catalogItemId, "3401");
     assert.equal((await getOfferListingKit(userId, collectionId, other))?.items[0].catalogItemId, "3402");
@@ -817,15 +817,15 @@ describe("offer listing kit (#405)", () => {
     const inside = await variantOf(base, "8060a");
 
     await assert.rejects(
-      () => setOfferListedVariant(userId, offerId, elsewhere, mnhId, outside),
+      () => setOfferListedVariant(userId, collectionId, offerId, elsewhere, mnhId, outside),
       /holds no copy/
     );
     await assert.rejects(
-      () => setOfferListedVariant(userId, offerId, base, mnhId, outside),
+      () => setOfferListedVariant(userId, collectionId, offerId, base, mnhId, outside),
       /not a variant of the one being listed/
     );
     await assert.rejects(
-      () => setOfferListedVariant(otherUserId, offerId, base, mnhId, inside),
+      () => setOfferListedVariant(otherUserId, collectionId, offerId, base, mnhId, inside),
       /not found or access denied/
     );
   });
@@ -836,7 +836,7 @@ describe("offer listing kit (#405)", () => {
       { number: "8080b", colnectId: null, price: "12.00" },
     ]);
     const offerId = await offer([[await copy(base)]]);
-    const choice = await getOfferListedVariantChoice(userId, offerId, base, mnhId);
+    const choice = await getOfferListedVariantChoice(userId, collectionId, offerId, base, mnhId);
 
     assert.deepEqual(choice.options.map((o) => o.label), ["Mi\u00b7PL 8080a", "Mi\u00b7PL 8080b"]);
     assert.deepEqual(choice.options.map((o) => o.matched), [true, false]);
@@ -848,9 +848,9 @@ describe("offer listing kit (#405)", () => {
     assert.equal(choice.automaticGap, "unmatched-variant");
     assert.equal(choice.chosenStampId, null);
 
-    await setOfferListedVariant(userId, offerId, base, mnhId, await variantOf(base, "8080a"));
+    await setOfferListedVariant(userId, collectionId, offerId, base, mnhId, await variantOf(base, "8080a"));
     assert.equal(
-      (await getOfferListedVariantChoice(userId, offerId, base, mnhId)).chosenStampId,
+      (await getOfferListedVariantChoice(userId, collectionId, offerId, base, mnhId)).chosenStampId,
       await variantOf(base, "8080a")
     );
   });

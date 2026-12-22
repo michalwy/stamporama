@@ -135,8 +135,8 @@ describe("Facebook auction offers (#1544)", () => {
     const offerId = await createOffer(userId, collectionId, input({ facebookGroupId: group, startingPrice: "3.00" }), {
       seedItemIds: itemIds,
     });
-    if (state !== "preparing") await setOfferState(userId, offerId, "ready");
-    if (state === "active") await setOfferState(userId, offerId, "active");
+    if (state !== "preparing") await setOfferState(userId, collectionId, offerId, "ready");
+    if (state === "active") await setOfferState(userId, collectionId, offerId, "active");
     return offerId;
   }
 
@@ -220,12 +220,12 @@ describe("Facebook auction offers (#1544)", () => {
 
     // An edit may switch the type; one naming none keeps it.
     const offerId = await createOffer(userId, collectionId, input({ facebookGroupId: otherGroupId, price: "25.00" }));
-    await updateOffer(userId, offerId, input({ facebookGroupId: otherGroupId, listingType: "auction", startingPrice: "5.00", bidIncrement: "0.50" }));
+    await updateOffer(userId, collectionId, offerId, input({ facebookGroupId: otherGroupId, listingType: "auction", startingPrice: "5.00", bidIncrement: "0.50" }));
     assert.deepEqual(
       [(await read(offerId)).listingType, (await read(offerId)).bidIncrement?.toFixed(2)],
       ["auction", "0.50"]
     );
-    await updateOffer(userId, offerId, input({ facebookGroupId: otherGroupId, startingPrice: "5.00" }));
+    await updateOffer(userId, collectionId, offerId, input({ facebookGroupId: otherGroupId, startingPrice: "5.00" }));
     assert.equal((await read(offerId)).listingType, "auction");
 
     // The kit carries both templates and each lot's type.
@@ -317,7 +317,7 @@ describe("Facebook auction offers (#1544)", () => {
     assert.equal((await read(elsewhere)).facebookGroupId, null);
 
     const offerId = await createOffer(userId, collectionId, input());
-    await updateOffer(userId, offerId, input({ platformId: delcampeId, listingType: "fixed", facebookGroupId: groupId }));
+    await updateOffer(userId, collectionId, offerId, input({ platformId: delcampeId, listingType: "fixed", facebookGroupId: groupId }));
     const moved = await read(offerId);
     assert.equal(moved.facebookGroupId, null);
     assert.equal(moved.bidIncrement, null);
@@ -333,7 +333,7 @@ describe("Facebook auction offers (#1544)", () => {
       new RegExp(`already in an active Facebook offer: offer #${firstNo} in Znaczki`)
     );
     const draft = await createOffer(userId, collectionId, input({ facebookGroupId: otherGroupId }));
-    await assert.rejects(() => addOfferSet(userId, draft, [copy]), /already in an active Facebook offer/);
+    await assert.rejects(() => addOfferSet(userId, collectionId, draft, [copy]), /already in an active Facebook offer/);
 
     // Listing the same copy on another platform is the collector's own business.
     const elsewhere = await createOffer(
@@ -341,19 +341,19 @@ describe("Facebook auction offers (#1544)", () => {
       collectionId,
       input({ platformId: delcampeId, currency: "EUR", listingType: "fixed" })
     );
-    await addOfferSet(userId, elsewhere, [copy]);
+    await addOfferSet(userId, collectionId, elsewhere, [copy]);
 
     // Once the first auction is closed, the copy is free again.
-    await setOfferState(userId, first, "withdrawn");
-    await addOfferSet(userId, draft, [copy]);
+    await setOfferState(userId, collectionId, first, "withdrawn");
+    await addOfferSet(userId, collectionId, draft, [copy]);
   });
 
   it("refuses to activate a second auction holding a copy the first went up with", async () => {
     const copy = await newItem();
     const a = await auction([copy], "ready");
     const b = await auction([copy], "ready", otherGroupId); // drafts compete for nothing
-    await setOfferState(userId, a, "active");
-    await assert.rejects(() => setOfferState(userId, b, "active"), /already in an active Facebook offer/);
+    await setOfferState(userId, collectionId, a, "active");
+    await assert.rejects(() => setOfferState(userId, collectionId, b, "active"), /already in an active Facebook offer/);
     assert.equal((await read(b)).state, "ready");
   });
 
@@ -415,7 +415,7 @@ describe("Facebook auction offers (#1544)", () => {
     const c = await auction([await newItem()]);
     await createFacebookPost(userId, collectionId, [b, c], "Test post");
     await assert.rejects(
-      () => updateOffer(userId, b, input({ listingType: "fixed", price: "20.00" })),
+      () => updateOffer(userId, collectionId, b, input({ listingType: "fixed", price: "20.00" })),
       /take it out of the post before changing its type/
     );
     assert.equal((await read(b)).listingType, "auction");
@@ -441,12 +441,12 @@ describe("Facebook auction offers (#1544)", () => {
 
     // A closing time edited on one lot is the post's.
     const later = new Date("2026-10-12T18:00:00Z");
-    await updateOffer(userId, a, input({ startingPrice: "3.00", endsAt: later }));
+    await updateOffer(userId, collectionId, a, input({ startingPrice: "3.00", endsAt: later }));
     assert.equal((await read(b)).endsAt?.toISOString(), later.toISOString());
 
     // …and a lot shares its post's group.
     await assert.rejects(
-      () => updateOffer(userId, a, input({ facebookGroupId: otherGroupId, startingPrice: "3.00" })),
+      () => updateOffer(userId, collectionId, a, input({ facebookGroupId: otherGroupId, startingPrice: "3.00" })),
       /take it out of the post/
     );
 
@@ -469,7 +469,7 @@ describe("Facebook auction offers (#1544)", () => {
     assert.equal((await read(a)).state, "ready", "nothing moved");
     assert.equal((await read(a)).url, null, "nor was the link written");
 
-    await setOfferState(userId, b, "ready");
+    await setOfferState(userId, collectionId, b, "ready");
     await publishOfferOrPost(userId, b, link);
     for (const id of [a, b, c]) assert.equal((await read(id)).state, "active");
     assert.equal((await read(a)).url, link);
@@ -568,7 +568,7 @@ describe("Facebook auction offers (#1544)", () => {
       input({ listingType: "fixed", price: "9.00" }),
       { seedItemIds: [await newItem()] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     await publishOfferOrPost(userId, offerId, "https://www.facebook.com/groups/1/pending_posts/13", "pending");
     assert.equal(await readFacebookApprovalClosing(userId, offerId), null);
   });
@@ -649,7 +649,7 @@ describe("Facebook auction offers (#1544)", () => {
     const b = await auction([await newItem()]);
     await createFacebookPost(userId, collectionId, [a, b], "Test post");
 
-    await patchOffer(userId, a, { facebookPostTemplate: own });
+    await patchOffer(userId, collectionId, a, { facebookPostTemplate: own });
     assert.equal((await read(a)).facebookPostTemplate, own);
     assert.equal((await read(b)).facebookPostTemplate, null, "no other offer's post changes");
     const kit = await getFacebookOfferKit(b);
@@ -657,28 +657,28 @@ describe("Facebook auction offers (#1544)", () => {
     assert.equal(kit?.group.postTemplate, "Lot {lot}: {description}, start {startingPrice}", "the group's stays its own");
 
     // An empty one is the offer's own, not the group's again; null hands it back.
-    await patchOffer(userId, a, { facebookPostTemplate: "" });
+    await patchOffer(userId, collectionId, a, { facebookPostTemplate: "" });
     assert.equal((await read(a)).facebookPostTemplate, "");
-    await patchOffer(userId, a, { facebookPostTemplate: null });
+    await patchOffer(userId, collectionId, a, { facebookPostTemplate: null });
     assert.equal((await read(a)).facebookPostTemplate, null);
 
     // An edit that keeps the type keeps it; one that changes the type drops it.
     const alone = await auction([await newItem()]);
-    await patchOffer(userId, alone, { facebookPostTemplate: own });
-    await updateOffer(userId, alone, input({ startingPrice: "3.00" }));
+    await patchOffer(userId, collectionId, alone, { facebookPostTemplate: own });
+    await updateOffer(userId, collectionId, alone, input({ startingPrice: "3.00" }));
     assert.equal((await read(alone)).facebookPostTemplate, own);
-    await updateOffer(userId, alone, input({ listingType: "fixed", price: "9.00" }));
+    await updateOffer(userId, collectionId, alone, input({ listingType: "fixed", price: "9.00" }));
     assert.equal((await read(alone)).listingType, "fixed");
     assert.equal((await read(alone)).facebookPostTemplate, null);
 
     // …and so does a move off Facebook.
-    await patchOffer(userId, alone, { facebookPostTemplate: "{title} for {price}" });
-    await updateOffer(userId, alone, input({ platformId: delcampeId, listingType: "fixed", price: "9.00" }));
+    await patchOffer(userId, collectionId, alone, { facebookPostTemplate: "{title} for {price}" });
+    await updateOffer(userId, collectionId, alone, input({ platformId: delcampeId, listingType: "fixed", price: "9.00" }));
     assert.equal((await read(alone)).facebookPostTemplate, null);
 
     // Only a Facebook offer has one.
     await assert.rejects(
-      () => patchOffer(userId, alone, { facebookPostTemplate: "{title}" }),
+      () => patchOffer(userId, collectionId, alone, { facebookPostTemplate: "{title}" }),
       /Only a Facebook offer/
     );
   });
@@ -697,9 +697,9 @@ describe("Facebook auction offers (#1544)", () => {
     assert.equal(out.facebookLotNo, 1);
     assert.deepEqual([(await read(b)).facebookLotNo, (await read(c)).facebookLotNo], [1, 2]);
 
-    await deleteOffer(userId, b);
+    await deleteOffer(userId, collectionId, b);
     assert.deepEqual([(await read(c)).facebookPostId, (await read(c)).facebookLotNo], [postId, 1], "one lot left is a post of one");
-    await deleteOffer(userId, c);
+    await deleteOffer(userId, collectionId, c);
     assert.equal(await prisma.facebookPost.count({ where: { id: postId } }), 0, "a post with no lot goes");
   });
 });

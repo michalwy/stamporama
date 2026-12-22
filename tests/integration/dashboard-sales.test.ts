@@ -190,9 +190,9 @@ describe("the Dashboard's Sales section (#1809)", () => {
       currency: "PLN",
       listingDate: null,
     });
-    await addOfferSet(userId, offerId, [itemId]);
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    await addOfferSet(userId, collectionId, offerId, [itemId]);
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     const boughtAt = day(4);
     const order = await prisma.allegroOrder.create({
       data: {

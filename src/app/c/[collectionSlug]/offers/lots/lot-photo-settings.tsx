@@ -60,7 +60,7 @@ export function LotPhotoSettingsButton({
     setError(undefined);
     startTransition(async () => {
       const { getLotGroupPhotoSettingsAction } = await import("@/app/actions/offer-lot-groups");
-      const result = await getLotGroupPhotoSettingsAction(group);
+      const result = await getLotGroupPhotoSettingsAction(collectionId, group);
       if (result.status === "error") toast({ message: result.message, tone: "error" });
       else setOpen(result.settings);
     });
@@ -72,7 +72,7 @@ export function LotPhotoSettingsButton({
     const regenerateAll = formData.get("regenerateAllPhotos") != null;
     startTransition(async () => {
       const { updateLotGroupPhotoSettingsAction, makeLotGroupPhotosAction } = await import("@/app/actions/offer-lot-groups");
-      const result = await updateLotGroupPhotoSettingsAction(group, formData);
+      const result = await updateLotGroupPhotoSettingsAction(collectionId, group, formData);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -80,7 +80,7 @@ export function LotPhotoSettingsButton({
       const count = result.changed.length;
       if (regenerateAll) {
         // Every lot from its own settings (#2323), whether this save changed them or not.
-        const made = await makeLotGroupPhotosAction(group, "all");
+        const made = await makeLotGroupPhotosAction(collectionId, group, "all");
         if (made.status === "error") {
           setError(made.message);
           return;
@@ -108,7 +108,7 @@ export function LotPhotoSettingsButton({
       // The offer screen's bulk regeneration: a lot that cannot be rendered — no collage numbers, every
       // set sold — is reported, and the rest go ahead.
       const { generateOffersPhotosAction } = await import("@/app/actions/offers");
-      const queued = await generateOffersPhotosAction(result.changed);
+      const queued = await generateOffersPhotosAction(collectionId, result.changed);
       onSaved();
       const skipped = queued.result?.skipped ?? [];
       if (skipped.length === 0) {

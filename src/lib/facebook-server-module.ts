@@ -10,6 +10,7 @@ import {
 } from "./facebook-auctions";
 import {
   claimNextFacebookLotPhoto,
+  countQueuedFacebookLotPhotos,
   failFacebookLotPhoto,
   pruneFacebookLotPhotos,
   refreshFacebookLotPhotosForOffer,
@@ -55,5 +56,6 @@ export const FACEBOOK_SERVER_MODULE: ServerPlatformModule = {
     runLotPhoto: runFacebookLotPhoto,
     failLotPhoto: failFacebookLotPhoto,
     requeueStalledLotPhotos: requeueStalledFacebookLotPhotos,
+    countQueuedLotPhotos: countQueuedFacebookLotPhotos,
   },
 };

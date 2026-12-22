@@ -127,8 +127,8 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
       },
       { seedItemIds: [item.id] }
     );
-    if (state !== "preparing") await setOfferState(userId, offerId, "ready");
-    if (state === "active") await setOfferState(userId, offerId, "active");
+    if (state !== "preparing") await setOfferState(userId, collectionId, offerId, "ready");
+    if (state === "active") await setOfferState(userId, collectionId, offerId, "active");
     return offerId;
   }
 
@@ -163,7 +163,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
 
   it("gives a duplicate onto Facebook, and an offer moved onto it, a post of their own — and takes it away off Facebook", async () => {
     const source = await offer();
-    const copy = await duplicateOffer(userId, source, {
+    const copy = await duplicateOffer(userId, collectionId, source, {
       platformId: facebookId,
       url: null,
       price: "0.00",
@@ -178,17 +178,17 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
 
     const elsewhere = (await prisma.platform.create({ data: { collectionId, name: "Elsewhere", platformCurrency: "PLN" } })).id;
     const base = { url: null, price: "0.00", startingPrice: "5.00", currency: "PLN", listingDate: null, state: "preparing" } as const;
-    await updateOffer(userId, copy.id, { ...base, platformId: elsewhere, listingType: "auction" });
+    await updateOffer(userId, collectionId, copy.id, { ...base, platformId: elsewhere, listingType: "auction" });
     assert.deepEqual(await postOf(copy.id), { facebookPostId: null, facebookLotNo: null }, "off Facebook, in no post");
     assert.equal(await prisma.facebookPost.count({ where: { id: copyPost.id } }), 0, "its post of one went with it");
 
-    await updateOffer(userId, copy.id, { ...base, platformId: facebookId, facebookGroupId: otherGroupId, listingType: "auction" });
+    await updateOffer(userId, collectionId, copy.id, { ...base, platformId: facebookId, facebookGroupId: otherGroupId, listingType: "auction" });
     const back = await postRow(copy.id);
     assert.notEqual(back.id, copyPost.id);
     assert.ok(back.postNo > copyPost.postNo, "a new number — the old one is never given again");
     assert.equal(back.groupId, otherGroupId);
 
-    await updateOffer(userId, copy.id, { ...base, platformId: facebookId, facebookGroupId: groupId, listingType: "auction" });
+    await updateOffer(userId, collectionId, copy.id, { ...base, platformId: facebookId, facebookGroupId: groupId, listingType: "auction" });
     const moved = await postRow(copy.id);
     assert.equal(moved.id, back.id, "a post of one not yet up moves to another group with its offer");
     assert.equal(moved.groupId, groupId);
@@ -196,11 +196,11 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
 
   it("follows its offer's title until the post is renamed by hand or gains a second lot", async () => {
     const id = await offer({ name: "Polska 1951" });
-    await patchOffer(userId, id, { name: "Polska 1951 — Plan 6-letni" });
+    await patchOffer(userId, collectionId, id, { name: "Polska 1951 — Plan 6-letni" });
     assert.equal((await postRow(id)).title, "Polska 1951 — Plan 6-letni", "renamed with its offer");
 
     await setFacebookPostTitle(userId, (await postRow(id)).id, "Na wymianę");
-    await patchOffer(userId, id, { name: "Polska 1951 — po zmianie" });
+    await patchOffer(userId, collectionId, id, { name: "Polska 1951 — po zmianie" });
     const renamed = await postRow(id);
     assert.equal(renamed.title, "Na wymianę", "renamed by hand, it keeps its own");
     assert.equal(renamed.titleFollowsOffer, false);
@@ -210,7 +210,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     const hostPost = await postRow(host);
     const guestPost = await postRow(guest);
     await addFacebookLots(userId, hostPost.id, [guest]);
-    await patchOffer(userId, host, { name: "Polska 1952 — inna" });
+    await patchOffer(userId, collectionId, host, { name: "Polska 1952 — inna" });
     const grown = await postRow(host);
     assert.equal(grown.title, "Polska 1952", "a second lot ends the following; the title stays");
     assert.equal(grown.titleFollowsOffer, false);
@@ -220,7 +220,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
 
   it("takes the label derived from the offer's sets when the offer has no stored title", async () => {
     const id = await offer();
-    const expected = (await readOfferPostTitles([id])).get(id);
+    const expected = (await readOfferPostTitles(collectionId, [id])).get(id);
     assert.ok(expected, "an offer with copies has a derived label");
     assert.equal((await postRow(id)).title, expected);
   });
@@ -322,7 +322,7 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
   it("places an offer that somehow went up in no post as it goes up (setOfferState)", async () => {
     const id = await offer();
     await stripPost(id);
-    await setOfferState(userId, id, "active");
+    await setOfferState(userId, collectionId, id, "active");
     assert.ok((await postOf(id)).facebookPostId);
   });
 
@@ -351,16 +351,16 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     const post = await createFacebookPost(userId, collectionId, [a, b], "Up together");
     await publishOfferOrPost(userId, a, "https://www.facebook.com/groups/198901/posts/10");
 
-    await deleteOffer(userId, a);
+    await deleteOffer(userId, collectionId, a);
     assert.deepEqual(await postOf(b), { facebookPostId: post.postId, facebookLotNo: 1 }, "a published lot stays in its post");
 
-    await deleteOffer(userId, b);
+    await deleteOffer(userId, collectionId, b);
     assert.equal(await prisma.facebookPost.count({ where: { id: post.postId } }), 0, "a post with no lot is removed");
   });
 
   it("names its post on the offers list as Post #N, with no lot number", async () => {
     const id = await offer();
-    const detail = await getOfferDetail(userId, id);
+    const detail = await getOfferDetail(userId, collectionId, id);
     assert.ok(detail?.facebook?.post);
     const post = await postRow(id);
     const { listOffersPaginated } = await import("../../src/lib/offers/list");
@@ -378,10 +378,10 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     // Moved out of sight of the writes that keep it in step.
     await prisma.offer.updateMany({ where: { id: { in: [following, own] } }, data: { name: "Zmieniony" } });
 
-    assert.ok((await syncFollowingPostTitles()) >= 1);
+    assert.ok((await syncFollowingPostTitles(collectionId)) >= 1);
     assert.equal((await postRow(following)).title, "Zmieniony");
     assert.equal((await postRow(own)).title, "Własny tytuł", "a post renamed by hand is not touched");
-    assert.equal(await syncFollowingPostTitles([following]), 0, "and a second pass changes nothing");
+    assert.equal(await syncFollowingPostTitles(collectionId, [following]), 0, "and a second pass changes nothing");
   });
 
   it("backfills a post of one for every Facebook offer in no post, and sets which posts of one follow (the #2116 migration)", async () => {
@@ -441,8 +441,8 @@ describe("every Facebook offer is in a post from the moment it is made (#1989, #
     // As the data stood before: offers that went up alone carried no post.
     const first = await offer({ state: "active", url: "https://www.facebook.com/groups/198901/posts/20" });
     const second = await offer();
-    await setOfferState(userId, second, "active");
-    await setOfferState(userId, second, "withdrawn");
+    await setOfferState(userId, collectionId, second, "active");
+    await setOfferState(userId, collectionId, second, "withdrawn");
     for (const id of [first, second]) await stripPost(id);
     const ready = await offer();
     await stripPost(ready);

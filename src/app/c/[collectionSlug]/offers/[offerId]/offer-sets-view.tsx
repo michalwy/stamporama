@@ -1206,7 +1206,7 @@ export function OfferSetsView({
       () => setSetOrder(before),
       async () => {
         const { reorderOfferSetsAction } = await import("@/app/actions/offers");
-        return reorderOfferSetsAction(offerId, next);
+        return reorderOfferSetsAction(collectionId, offerId, next);
       }
     );
   }
@@ -1220,7 +1220,7 @@ export function OfferSetsView({
       () => setCopyOrder(before),
       async () => {
         const { reorderOfferSetItemsAction } = await import("@/app/actions/offers");
-        return reorderOfferSetItemsAction(set.id, next);
+        return reorderOfferSetItemsAction(collectionId, set.id, next);
       }
     );
   }
@@ -1232,7 +1232,7 @@ export function OfferSetsView({
     setOrderError(null);
     startTransition(async () => {
       const { resetOfferSetItemOrderAction } = await import("@/app/actions/offers");
-      const r = await resetOfferSetItemOrderAction(set.id);
+      const r = await resetOfferSetItemOrderAction(collectionId, set.id);
       if (r.status === "error") setOrderError(r.message);
       else invalidateAll(collectionId);
     });

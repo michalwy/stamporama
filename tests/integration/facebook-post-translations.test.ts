@@ -108,7 +108,7 @@ describe("a Facebook post's untranslated names (#1889)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return { offerId, stampId };
   }
 
@@ -148,7 +148,7 @@ describe("a Facebook post's untranslated names (#1889)", () => {
     const a = await lot("Venus");
     const b = await lot("Mars");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId], "Hand-written");
-    await patchOffer(userId, b.offerId, { name: "Mars, by hand" });
+    await patchOffer(userId, collectionId, b.offerId, { name: "Mars, by hand" });
 
     const found = (await translations(postId))!;
     assert.deepEqual(found.gaps.map((g) => g.defaultValue), ["Venus"]);
@@ -159,7 +159,7 @@ describe("a Facebook post's untranslated names (#1889)", () => {
     const a = await lot("Saturn");
     const b = await lot("Uranus");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId], "Refresh");
-    await patchOffer(userId, b.offerId, { name: "Uranus, by hand" });
+    await patchOffer(userId, collectionId, b.offerId, { name: "Uranus, by hand" });
 
     // The entity's own translation — the one its own screen writes.
     await saveEntityTranslation(userId, collectionId, {

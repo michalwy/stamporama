@@ -240,9 +240,9 @@ describe("the sales views (#3240)", () => {
       // `platformId`, with the set from that listing (#2343).
       const offerId = await createOffer(userId, collectionId, { platformId: listingId, url: null, price: "5.00", currency, listingDate: null });
       const setIds: string[] = [];
-      for (let i = 0; i < (options.pending ? 2 : 1); i++) setIds.push(await addOfferSet(userId, offerId, [await copy()]));
-      await setOfferState(userId, offerId, "ready");
-      await setOfferState(userId, offerId, "active");
+      for (let i = 0; i < (options.pending ? 2 : 1); i++) setIds.push(await addOfferSet(userId, collectionId, offerId, [await copy()]));
+      await setOfferState(userId, collectionId, offerId, "ready");
+      await setOfferState(userId, collectionId, offerId, "active");
       const saleId = await createSale(userId, collectionId, {
         platformId,
         buyerId: null,

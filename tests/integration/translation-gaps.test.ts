@@ -150,7 +150,7 @@ describe("translation gaps + in-place filling (#299, #300)", () => {
 
   /** The preview's gaps as `entityType:entityField` → the entity row they point at. */
   async function gapsByField(offerId: string): Promise<Map<string, { id: string; value: string }>> {
-    const preview = await previewOfferTitle(userId, offerId, [copyId]);
+    const preview = await previewOfferTitle(userId, collectionId, offerId, [copyId]);
     return new Map(
       (preview?.gaps ?? []).map((g) => [
         `${g.entityType}:${g.entityField}`,
@@ -192,7 +192,7 @@ describe("translation gaps + in-place filling (#299, #300)", () => {
       language: "pl",
       value: "Merkury",
     });
-    const preview = await previewOfferTitle(userId, offerId, [copyId]);
+    const preview = await previewOfferTitle(userId, collectionId, offerId, [copyId]);
     assert.match(preview?.segments.map((s) => s.text).join("") ?? "", /^Merkury Kasowane/);
     assert.equal((await gapsByField(offerId)).has("stamp:name"), false);
     // …and it is the same row the stamp's own translations dialog writes.
@@ -241,13 +241,13 @@ describe("translation gaps + in-place filling (#299, #300)", () => {
 
   it("collects the gaps of every generated text over the offer's own composition", async () => {
     const offerId = await offer();
-    await addOfferSet(userId, offerId, [copyId]);
+    await addOfferSet(userId, collectionId, offerId, [copyId]);
     await prisma.platform.update({
       where: { id: platformId },
       // A description template naming a token the title does not use.
       data: { titleTemplate: "{name}", descriptionTemplate: "{#set}{issueName}{/set}" },
     });
-    const { language, gaps } = await offerTranslationGaps(userId, offerId);
+    const { language, gaps } = await offerTranslationGaps(userId, collectionId, offerId);
     assert.equal(language, "pl");
     assert.deepEqual(
       gaps.map((g) => `${g.entityType}:${g.entityField}`).sort(),

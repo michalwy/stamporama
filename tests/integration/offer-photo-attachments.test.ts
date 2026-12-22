@@ -163,7 +163,7 @@ describe("offer photo attachments (#313)", () => {
     }));
     // A literal in the label template is what an attachment with no copy renders (#313 mode b):
     // `{ref}` resolves empty against no copy, and the engine tidies what it leaves behind.
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "both",
       preferSingles: false,
       photoLabelLeftTemplate: "{ref}",
@@ -207,7 +207,7 @@ describe("offer photo attachments (#313)", () => {
 
     itemId = await makeCopy(0);
     outsiderItemId = await makeCopy(1);
-    await addOfferSet(userId, offerId, [itemId]);
+    await addOfferSet(userId, collectionId, offerId, [itemId]);
 
     const photos = await prisma.photo.findMany({ where: { itemId }, select: { id: true, role: true } });
     frontPhotoId = photos.find((p) => p.role === "front")!.id;
@@ -226,26 +226,26 @@ describe("offer photo attachments (#313)", () => {
 
   it("refuses a copy the offer does not hold, and a photo that is not that copy's", async () => {
     await assert.rejects(
-      () => attachOfferCopyPhoto(userId, offerId, { itemId: outsiderItemId, photoId: outsiderPhotoId }),
+      () => attachOfferCopyPhoto(userId, collectionId, offerId, { itemId: outsiderItemId, photoId: outsiderPhotoId }),
       OfferPhotoAttachmentError,
       "a copy outside the offer would show a stamp the buyer is not being sold"
     );
     await assert.rejects(
-      () => attachOfferCopyPhoto(userId, offerId, { itemId, photoId: outsiderPhotoId }),
+      () => attachOfferCopyPhoto(userId, collectionId, offerId, { itemId, photoId: outsiderPhotoId }),
       OfferPhotoAttachmentError
     );
     await assert.rejects(
-      () => attachOfferCopyPhoto(strangerId, offerId, { itemId, photoId: frontPhotoId }),
+      () => attachOfferCopyPhoto(strangerId, collectionId, offerId, { itemId, photoId: frontPhotoId }),
       OfferPhotoAttachmentError
     );
     await assert.rejects(
-      () => listOfferPhotoAttachments(strangerId, offerId),
+      () => listOfferPhotoAttachments(strangerId, collectionId, offerId),
       OfferPhotoAttachmentError
     );
   });
 
   it("attaches a specific photo of a copy, at the end of the plan", async () => {
-    const attachment = await attachOfferCopyPhoto(userId, offerId, {
+    const attachment = await attachOfferCopyPhoto(userId, collectionId, offerId, {
       itemId,
       photoId: backPhotoId,
       title: "Perforation",
@@ -254,7 +254,7 @@ describe("offer photo attachments (#313)", () => {
     assert.equal(attachment.itemId, itemId);
     assert.equal(attachment.photoId, backPhotoId);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     // One copy with both scans → a front and a back collage, then the attachment.
     assert.deepEqual(
       state.plan.images.map((i) => [i.source, i.side, i.attachmentId]),
@@ -273,7 +273,7 @@ describe("offer photo attachments (#313)", () => {
       bytes: await scan(300, 200, 240),
       mime: "image/png",
     });
-    const attachment = await attachOfferUpload(userId, offerId, upload.id, "Shipping note");
+    const attachment = await attachOfferUpload(userId, collectionId, offerId, upload.id, "Shipping note");
     assert.equal(attachment.source, "upload");
     assert.equal(attachment.itemId, null);
 
@@ -288,7 +288,7 @@ describe("offer photo attachments (#313)", () => {
       "the staging row is consumed"
     );
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.plan.imageCount, 4);
     assert.equal(state.plan.images[3].source, "upload");
     assert.deepEqual(state.plan.images[3].copyLabels, [], "an upload has no copy to name");
@@ -297,16 +297,16 @@ describe("offer photo attachments (#313)", () => {
   it("reorders the whole plan by tokens — attachments between the generated groups", async () => {
     // Natural order is [front, back, detail(copy_photo), note(upload)]. Drag it into
     // [detail, front, note, back] and store that as the plan order.
-    const before = await getOfferPhotoPlanState(userId, offerId);
+    const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const tok = (pred: (i: (typeof before.plan.images)[number]) => boolean) =>
       before.plan.images.find(pred)!.token;
     const front = tok((i) => i.source === "collage" && i.side === "front");
     const back = tok((i) => i.source === "collage" && i.side === "back");
     const detail = tok((i) => i.source === "copy_photo");
     const note = tok((i) => i.source === "upload");
-    await setOfferPhotoPlanOrder(userId, offerId, [detail, front, note, back]);
+    await setOfferPhotoPlanOrder(userId, collectionId, offerId, [detail, front, note, back]);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.deepEqual(
       state.plan.images.map((i) => [i.source, i.side]),
       [
@@ -319,11 +319,11 @@ describe("offer photo attachments (#313)", () => {
   });
 
   it("renders the attachments in their planned positions, each as its own entry", async () => {
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready");
     assert.equal(state.outOfDate, false, "the fingerprint covers the attachments too");
     assert.deepEqual(
@@ -358,15 +358,16 @@ describe("offer photo attachments (#313)", () => {
   });
 
   it("applies a reorder to the stored images themselves, without regenerating anything", async () => {
-    const before = await getOfferPhotoPlanState(userId, offerId);
+    const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     // Reverse the order — a different upload sequence for the very same images.
     await setOfferPhotoPlanOrder(
       userId,
+      collectionId,
       offerId,
       [...before.plan.images].reverse().map((i) => i.token)
     );
 
-    const after = await getOfferPhotoPlanState(userId, offerId);
+    const after = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(
       after.outOfDate,
       false,
@@ -389,7 +390,7 @@ describe("offer photo attachments (#313)", () => {
     );
 
     // Put it back, so the tests that follow read the order they were written against.
-    await setOfferPhotoPlanOrder(userId, offerId, before.plan.images.map((i) => i.token));
+    await setOfferPhotoPlanOrder(userId, collectionId, offerId, before.plan.images.map((i) => i.token));
   });
 
   it("keeps an image over the platform's limit generated, but out of the upload set and the ZIP", async () => {
@@ -400,7 +401,7 @@ describe("offer photo attachments (#313)", () => {
       data: { maxPhotos: 2 },
     });
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.plan.imageCount, 4, "nothing is dropped from the plan");
     assert.equal(state.plan.uploadCount, 2);
     assert.equal(state.plan.overLimitCount, 2);
@@ -410,7 +411,7 @@ describe("offer photo attachments (#313)", () => {
       "only the upload set takes upload numbers"
     );
 
-    const archive = await buildOfferPhotoArchive(userId, offerId);
+    const archive = await buildOfferPhotoArchive(userId, collectionId, offerId);
     assert.deepEqual(
       zipEntryNames(archive.bytes),
       [`${stem()}-01.jpg`, `${stem()}-02.jpg`],
@@ -424,12 +425,12 @@ describe("offer photo attachments (#313)", () => {
   });
 
   it("holds a collage back from the upload set when it is marked do-not-publish", async () => {
-    const before = await getOfferPhotoPlanState(userId, offerId);
+    const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const collage = before.plan.images.find((i) => i.source === "collage")!;
 
-    await setOfferPhotoPublish(userId, offerId, collage.token, false);
+    await setOfferPhotoPublish(userId, collectionId, offerId, collage.token, false);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const held = state.images.find((i) => i.token === collage.token)!;
     assert.equal(held.publish, false);
     assert.ok(held.fileName.startsWith(`${stem()}-unpublished-`), "it takes no upload number");
@@ -441,15 +442,15 @@ describe("offer photo attachments (#313)", () => {
     );
     assert.ok(await bytesExist((await prisma.photo.findUniqueOrThrow({ where: { id: held.photoId } }))));
 
-    const archive = await buildOfferPhotoArchive(userId, offerId);
+    const archive = await buildOfferPhotoArchive(userId, collectionId, offerId);
     assert.deepEqual(
       zipEntryNames(archive.bytes),
       [1, 2, 3].map((n) => `${stem()}-0${n}.jpg`),
       "the held-back image is absent and the run stays dense"
     );
 
-    await setOfferPhotoPublish(userId, offerId, collage.token, true);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).plan.uploadCount, 4);
+    await setOfferPhotoPublish(userId, collectionId, offerId, collage.token, true);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).plan.uploadCount, 4);
   });
 
   it("keeps the order and the do-not-publish marks to the offer's own images", async () => {
@@ -458,30 +459,30 @@ describe("offer photo attachments (#313)", () => {
         where: { id: offerId },
         select: { photoPlanOrder: true, photoPlanUnpublished: true },
       });
-    const { plan } = await getOfferPhotoPlanState(userId, offerId);
+    const { plan } = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const tokens = plan.images.map((i) => i.token);
 
     // A token naming none of its images is left out of the order, and the rest is stored as dragged.
-    await setOfferPhotoPlanOrder(userId, offerId, [tokens[1], "a:elsewhere", tokens[0], ...tokens.slice(2)]);
+    await setOfferPhotoPlanOrder(userId, collectionId, offerId, [tokens[1], "a:elsewhere", tokens[0], ...tokens.slice(2)]);
     assert.deepEqual((await stored()).photoPlanOrder, [tokens[1], tokens[0], ...tokens.slice(2)]);
-    await setOfferPhotoPlanOrder(userId, offerId, tokens);
+    await setOfferPhotoPlanOrder(userId, collectionId, offerId, tokens);
 
     const before = await stored();
-    await assert.rejects(() => setOfferPhotoPublish(userId, offerId, "a:elsewhere", false), OfferPhotoAttachmentError);
+    await assert.rejects(() => setOfferPhotoPublish(userId, collectionId, offerId, "a:elsewhere", false), OfferPhotoAttachmentError);
     assert.deepEqual(await stored(), before);
 
     // One kept from an earlier composition is still the offer's: it stays, and can be taken off.
     const earlier = "c:front:copy-sold-since";
     await prisma.offer.update({ where: { id: offerId }, data: { photoPlanUnpublished: [earlier] } });
-    await setOfferPhotoPublish(userId, offerId, tokens[0], false);
+    await setOfferPhotoPublish(userId, collectionId, offerId, tokens[0], false);
     assert.deepEqual((await stored()).photoPlanUnpublished, [earlier, tokens[0]]);
-    await setOfferPhotoPublish(userId, offerId, tokens[0], true);
-    await setOfferPhotoPublish(userId, offerId, earlier, true);
+    await setOfferPhotoPublish(userId, collectionId, offerId, tokens[0], true);
+    await setOfferPhotoPublish(userId, collectionId, offerId, earlier, true);
     assert.deepEqual(await stored(), before);
   });
 
   it("previews a planned collage with the image generated for it", async () => {
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     for (const image of state.plan.images) {
       assert.ok(image.generatedPhotoId, `${image.token} has been generated`);
       assert.equal(
@@ -493,27 +494,27 @@ describe("offer photo attachments (#313)", () => {
   });
 
   it("removes an upload with its bytes, and a copy attachment without touching the scan", async () => {
-    const attachments = await listOfferPhotoAttachments(userId, offerId);
+    const attachments = await listOfferPhotoAttachments(userId, collectionId, offerId);
     const upload = attachments.find((a) => a.source === "upload")!;
     const copyAttachment = attachments.find((a) => a.source === "copy_photo")!;
     const uploadPhoto = (await prisma.photo.findUnique({ where: { id: upload.photoId! } }))!;
 
     await assert.rejects(
-      () => removeOfferPhotoAttachment(strangerId, upload.id),
+      () => removeOfferPhotoAttachment(strangerId, collectionId, upload.id),
       OfferPhotoAttachmentError
     );
 
-    await removeOfferPhotoAttachment(userId, upload.id);
+    await removeOfferPhotoAttachment(userId, collectionId, upload.id);
     assert.equal(await prisma.photo.count({ where: { id: upload.photoId! } }), 0);
     assert.equal(await bytesExist(uploadPhoto), false, "an uploaded image exists only for its attachment");
 
-    await removeOfferPhotoAttachment(userId, copyAttachment.id);
+    await removeOfferPhotoAttachment(userId, collectionId, copyAttachment.id);
     const scanRow = await prisma.photo.findUnique({ where: { id: copyAttachment.photoId! } });
     assert.ok(scanRow, "the copy still owns its scan");
     assert.ok(await bytesExist(scanRow!), "and its bytes");
 
-    assert.deepEqual(await listOfferPhotoAttachments(userId, offerId), []);
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    assert.deepEqual(await listOfferPhotoAttachments(userId, collectionId, offerId), []);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.deepEqual(
       state.plan.images.map((i) => i.source),
       ["collage", "collage"],
@@ -529,23 +530,23 @@ describe("offer photo attachments (#313)", () => {
   it("reorders the generated collages themselves and renders in that order", async () => {
     // Only the two collage sides remain now (#313 independent plan order): put the back before the
     // front and regenerate, and the stored images take that order.
-    const before = await getOfferPhotoPlanState(userId, offerId);
+    const before = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const front = before.plan.images.find((i) => i.side === "front")!.token;
     const back = before.plan.images.find((i) => i.side === "back")!.token;
-    await setOfferPhotoPlanOrder(userId, offerId, [back, front]);
+    await setOfferPhotoPlanOrder(userId, collectionId, offerId, [back, front]);
 
-    const planned = await getOfferPhotoPlanState(userId, offerId);
+    const planned = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.deepEqual(
       planned.plan.images.map((i) => i.side),
       ["back", "front"],
       "the collage order is the collector's now, not front-before-back"
     );
 
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready");
     assert.equal(state.outOfDate, false, "the fingerprint covers the manual order");
     assert.deepEqual(
@@ -563,7 +564,7 @@ describe("offer photo attachments (#313)", () => {
       bytes: await scan(300, 200, 60),
       mime: "image/png",
     });
-    const attachment = await attachOfferPhotoCollage(userId, offerId, {
+    const attachment = await attachOfferPhotoCollage(userId, collectionId, offerId, {
       tiles: [
         { kind: "copy_photo", itemId, photoId: frontPhotoId },
         { kind: "upload", uploadId: upload.id },
@@ -594,7 +595,7 @@ describe("offer photo attachments (#313)", () => {
     assert.ok(await bytesExist(tilePhoto), "the staged bytes moved to their permanent key");
     assert.equal(await prisma.photoUpload.count({ where: { id: upload.id } }), 0);
 
-    const planned = await getOfferPhotoPlanState(userId, offerId);
+    const planned = await getOfferPhotoPlanState(userId, collectionId, offerId);
     // Found by id, not by position: the offer already carries a manual plan order, so a newcomer
     // seats itself after its natural predecessor rather than at the end (#313).
     const entry = planned.plan.images.find((i) => i.attachmentId === attachment.id)!;
@@ -604,11 +605,11 @@ describe("offer photo attachments (#313)", () => {
     assert.equal(entry.title, "Detail pair");
     assert.deepEqual(entry.copyLabels.length, 1, "only one of its two tiles comes from a copy");
 
-    await enqueueOfferPhotoGeneration(userId, offerId);
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
 
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.outOfDate, false, "the fingerprint covers the collage's tiles and width");
     const image = state.images.find((i) => i.token === entry.token)!;
     assert.equal(image.source, "manual_collage");
@@ -620,7 +621,7 @@ describe("offer photo attachments (#313)", () => {
   });
 
   it("removes a hand-built collage, taking only its own uploaded tiles (#331)", async () => {
-    const attachment = (await listOfferPhotoAttachments(userId, offerId)).find(
+    const attachment = (await listOfferPhotoAttachments(userId, collectionId, offerId)).find(
       (a) => a.source === "manual_collage"
     )!;
     const tiles = await prisma.offerPhotoAttachmentTile.findMany({
@@ -629,7 +630,7 @@ describe("offer photo attachments (#313)", () => {
     const uploadedPhotoId = tiles.find((t) => t.source === "upload")!.photoId;
     const uploadedPhoto = (await prisma.photo.findUnique({ where: { id: uploadedPhotoId } }))!;
 
-    await removeOfferPhotoAttachment(userId, attachment.id);
+    await removeOfferPhotoAttachment(userId, collectionId, attachment.id);
 
     assert.equal(await prisma.offerPhotoAttachmentTile.count({ where: { attachmentId: attachment.id } }), 0);
     assert.equal(await prisma.photo.count({ where: { id: uploadedPhotoId } }), 0);
@@ -639,7 +640,7 @@ describe("offer photo attachments (#313)", () => {
   });
 
   it("drops an attachment from the plan when the photo it shows is deleted", async () => {
-    const attachment = await attachOfferCopyPhoto(userId, offerId, { itemId, photoId: frontPhotoId });
+    const attachment = await attachOfferCopyPhoto(userId, collectionId, offerId, { itemId, photoId: frontPhotoId });
     await prisma.photo.delete({ where: { id: frontPhotoId } });
     assert.deepEqual(
       await prisma.offerPhotoAttachment.findMany({ where: { id: attachment.id } }),
@@ -709,7 +710,7 @@ describe("one photo per copy (#434)", () => {
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: "{ref}",
@@ -751,11 +752,11 @@ describe("one photo per copy (#434)", () => {
     withFrontId = await makeCopy(0, ["front", "back"]);
     backOnlyId = await makeCopy(1, ["back"]);
     unscannedId = await makeCopy(2, []);
-    await addOfferSet(userId, offerId, [withFrontId, backOnlyId, unscannedId]);
+    await addOfferSet(userId, collectionId, offerId, [withFrontId, backOnlyId, unscannedId]);
     // A second set every copy of which has a front scan, so the offer plans a collage as well: the
     // first set cannot produce one, and an attachment has to be seen landing *after* the collages.
     collagedId = await makeCopy(3, ["front"]);
-    await addOfferSet(userId, offerId, [collagedId]);
+    await addOfferSet(userId, collectionId, offerId, [collagedId]);
     frontId = (await prisma.photo.findFirstOrThrow({
       where: { itemId: withFrontId, role: "front" },
       select: { id: true },
@@ -768,7 +769,7 @@ describe("one photo per copy (#434)", () => {
   });
 
   it("attaches every front scan and names the copies it could not cover", async () => {
-    const result = await attachOfferItemFrontPhotos(userId, offerId);
+    const result = await attachOfferItemFrontPhotos(userId, collectionId, offerId);
 
     assert.equal(result.attached, 2, "the two copies that have a front scan");
     assert.equal(result.alreadyAttached, 0);
@@ -778,7 +779,7 @@ describe("one photo per copy (#434)", () => {
       "a back-only copy is skipped like an unscanned one, and both are named rather than counted"
     );
 
-    const attachments = await listOfferPhotoAttachments(userId, offerId);
+    const attachments = await listOfferPhotoAttachments(userId, collectionId, offerId);
     assert.deepEqual(
       attachments.map((a) => [a.source, a.itemId]),
       [
@@ -799,18 +800,18 @@ describe("one photo per copy (#434)", () => {
   });
 
   it("tops the plan up rather than doubling it when pressed again", async () => {
-    const again = await attachOfferItemFrontPhotos(userId, offerId);
+    const again = await attachOfferItemFrontPhotos(userId, collectionId, offerId);
     assert.equal(again.attached, 0);
     assert.equal(again.alreadyAttached, 2, "both front scans are already attachments of their own");
     assert.equal(
-      (await listOfferPhotoAttachments(userId, offerId)).length,
+      (await listOfferPhotoAttachments(userId, collectionId, offerId)).length,
       2,
       "no second attachment for the same scan"
     );
   });
 
   it("lands at the end of the plan, after the generated collages", async () => {
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     const last = state.plan.images[state.plan.images.length - 1];
     assert.equal(last.source, "copy_photo");
     assert.equal(state.plan.images[0].source, "collage");
@@ -818,7 +819,7 @@ describe("one photo per copy (#434)", () => {
 
   it("refuses another user's offer", async () => {
     await assert.rejects(
-      () => attachOfferItemFrontPhotos("nobody", offerId),
+      () => attachOfferItemFrontPhotos("nobody", collectionId, offerId),
       OfferPhotoAttachmentError
     );
   });

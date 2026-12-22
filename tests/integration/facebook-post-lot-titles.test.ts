@@ -104,7 +104,7 @@ describe("changing a Facebook post's lot titles at once (#2033)", () => {
       },
       { seedItemIds: [item.id] }
     );
-    await setOfferState(userId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "ready");
     return { offerId, stampId };
   }
 
@@ -134,8 +134,8 @@ describe("changing a Facebook post's lot titles at once (#2033)", () => {
     const b = await lot("Jupiter");
     const c = await lot("Saturn");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId, c.offerId], "Template");
-    await patchOffer(userId, b.offerId, { name: "Jupiter, by hand" });
-    await patchOffer(userId, c.offerId, { name: "Saturn, by hand" });
+    await patchOffer(userId, collectionId, b.offerId, { name: "Jupiter, by hand" });
+    await patchOffer(userId, collectionId, c.offerId, { name: "Saturn, by hand" });
     assert.deepEqual((await lotTitles(postId))!.handWritten, [b.offerId, c.offerId]);
 
     assert.equal(await setFacebookPostTitleTemplate(userId, postId, "  Planet {name}  ", [c.offerId]), 2);
@@ -172,7 +172,7 @@ describe("changing a Facebook post's lot titles at once (#2033)", () => {
     const a = await lot("Titan");
     const b = await lot("Rhea");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId], "Add");
-    await patchOffer(userId, b.offerId, { name: "Rhea, by hand" });
+    await patchOffer(userId, collectionId, b.offerId, { name: "Rhea, by hand" });
 
     assert.equal(await changeFacebookLotTitleWords(userId, postId, "RARE", "start", "add"), 2);
     assert.equal(await changeFacebookLotTitleWords(userId, postId, "– mint", "end", "add"), 2);
@@ -184,8 +184,8 @@ describe("changing a Facebook post's lot titles at once (#2033)", () => {
     const a = await lot("Triton");
     const b = await lot("Nereid");
     const { postId } = await createFacebookPost(userId, collectionId, [a.offerId, b.offerId], "Remove");
-    await patchOffer(userId, a.offerId, { name: "RARE Triton" });
-    await patchOffer(userId, b.offerId, { name: "Nereid RARE" });
+    await patchOffer(userId, collectionId, a.offerId, { name: "RARE Triton" });
+    await patchOffer(userId, collectionId, b.offerId, { name: "Nereid RARE" });
 
     assert.equal(await changeFacebookLotTitleWords(userId, postId, "RARE", "start", "remove"), 1);
     assert.equal((await title(a.offerId)).name, "Triton");

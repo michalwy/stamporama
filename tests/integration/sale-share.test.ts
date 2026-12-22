@@ -99,9 +99,9 @@ describe("the buyer's copy choice link (#699)", () => {
       listingDate: null,
     });
     const setIds: string[] = [];
-    for (let i = 0; i < n; i++) setIds.push(await addOfferSet(userId, offerId, [await copy()]));
-    await setOfferState(userId, offerId, "ready");
-    await setOfferState(userId, offerId, "active");
+    for (let i = 0; i < n; i++) setIds.push(await addOfferSet(userId, collectionId, offerId, [await copy()]));
+    await setOfferState(userId, collectionId, offerId, "ready");
+    await setOfferState(userId, collectionId, offerId, "active");
     return { offerId, setIds };
   }
 
@@ -710,9 +710,9 @@ describe("the buyer's copy choice link (#699)", () => {
         listingDate: null,
       });
       const runs = [await run(), await run()];
-      const setIds = [await addOfferSet(userId, offerId, runs[0]), await addOfferSet(userId, offerId, runs[1])];
-      await setOfferState(userId, offerId, "ready");
-      await setOfferState(userId, offerId, "active");
+      const setIds = [await addOfferSet(userId, collectionId, offerId, runs[0]), await addOfferSet(userId, collectionId, offerId, runs[1])];
+      await setOfferState(userId, collectionId, offerId, "ready");
+      await setOfferState(userId, collectionId, offerId, "active");
       const saleId = await createSale(userId, collectionId, {
         platformId,
         buyerId: null,

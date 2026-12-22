@@ -17,9 +17,9 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { offerId } = await params;
+  const { collectionId, offerId } = await params;
   try {
-    return NextResponse.json(await getOfferPhotoPlanState(session.user.id, offerId));
+    return NextResponse.json(await getOfferPhotoPlanState(session.user.id, collectionId, offerId));
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

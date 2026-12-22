@@ -96,8 +96,8 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
 
   /** Drain this offer's queued run, as the worker would. */
   async function render(offerId: string): Promise<void> {
-    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
-    await runOfferPhotoGeneration(offerId);
+    assert.equal((await claimNextOfferPhotoGeneration({ offerId }))?.offerId, offerId);
+    await runOfferPhotoGeneration(collectionId, offerId);
   }
 
   /**
@@ -118,7 +118,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
       currency: "EUR",
       listingDate: null,
     });
-    await updateOfferPhotoConfig(userId, offerId, {
+    await updateOfferPhotoConfig(userId, collectionId, offerId, {
       photoSides: "front",
       preferSingles: false,
       photoLabelLeftTemplate: null,
@@ -147,8 +147,8 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
       update: [],
       remove: [],
     });
-    const setId = await addOfferSet(userId, offerId, [item.id]);
-    await enqueueOfferPhotoGeneration(userId, offerId);
+    const setId = await addOfferSet(userId, collectionId, offerId, [item.id]);
+    await enqueueOfferPhotoGeneration(userId, collectionId, offerId);
     await render(offerId);
     await prisma.offer.update({ where: { id: offerId }, data: { state: "active" } });
 
@@ -172,7 +172,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
       await setSaleStatus(userId, saleId, "received");
       const freed = await purgeClosedOfferPhotos(new Date(Date.now() + 8 * DAY_MS), { offerId });
       assert.equal(freed.offers, 1, "the sold offer's images were cleaned up");
-      assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "purged");
+      assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "purged");
       await setSaleStatus(userId, saleId, "ordered");
     }
     return { offerId, itemId: item.id, saleId, lineId: line.id };
@@ -185,10 +185,10 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
     assert.equal(queued, 1, "the caller is told there is a run to nudge the worker for");
     const offer = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { state: true } });
     assert.equal(offer.state, "active");
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "queued", "no Regenerate pressed");
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "queued", "no Regenerate pressed");
 
     await render(offerId);
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready");
     assert.equal(state.images.length, 1);
   });
@@ -203,17 +203,17 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
     });
     assert.equal(offer.state, "active");
     assert.equal(offer.closedAt, null, "an offer open again is out of the purge's reach");
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "queued");
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "queued");
 
     await render(offerId);
-    assert.equal((await getOfferPhotoPlanState(userId, offerId)).images.length, 1);
+    assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).images.length, 1);
   });
 
   it("leaves an offer whose images were never cleaned up alone", async () => {
     const { offerId, saleId } = await soldOffer(false);
 
     assert.equal(await deleteSale(userId, saleId), 0);
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready", "nothing queued: the images are still there");
     assert.equal(state.images.length, 1);
   });
@@ -224,7 +224,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
     await prisma.photo.deleteMany({ where: { itemId } });
 
     assert.equal(await deleteSale(userId, saleId), 0);
-    const state = await getOfferPhotoPlanState(userId, offerId);
+    const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "failed", "no longer reads as cleaned up");
     assert.match(state.error ?? "", /no scans/);
   });

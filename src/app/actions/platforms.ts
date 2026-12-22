@@ -162,13 +162,14 @@ export async function createPlatformAction(
 
 /** Save a platform's settings from its form — a generic one's name included. */
 export async function updatePlatformAction(
+  collectionId: string,
   platformId: string,
   formData: FormData
 ): Promise<PlatformActionState> {
   const session = await getSession();
   try {
-    const saved = await updatePlatform(session.user.id, platformId, parsePlatformFields(formData));
-    return { status: "success", platform: (await getPlatform(session.user.id, saved.id))! };
+    const saved = await updatePlatform(session.user.id, collectionId, platformId, parsePlatformFields(formData));
+    return { status: "success", platform: (await getPlatform(session.user.id, collectionId, saved.id))! };
   } catch (err) {
     if (isUserError(err)) return { status: "error", message: err.message };
     return { status: "error", message: "Failed to save the platform. Please try again." };
@@ -176,10 +177,13 @@ export async function updatePlatformAction(
 }
 
 /** Delete a generic platform nothing names. */
-export async function deletePlatformAction(platformId: string): Promise<PlatformDeleteState> {
+export async function deletePlatformAction(
+  collectionId: string,
+  platformId: string
+): Promise<PlatformDeleteState> {
   const session = await getSession();
   try {
-    await deletePlatform(session.user.id, platformId);
+    await deletePlatform(session.user.id, collectionId, platformId);
     return { status: "success" };
   } catch (err) {
     if (isUserError(err)) return { status: "error", message: err.message };

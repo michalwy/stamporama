@@ -11,7 +11,7 @@
 // Facebook's writes are a post's — which lot an offer is, the text frozen when it went up, the
 // closing time and the link its lots share — and each is a function of its own, further down.
 //
-// Each takes the caller's client: `prisma` when the write stands alone, or a transaction (`tx`) when
+// Each takes the caller's client: the collection's handle when the write stands alone, or a transaction (`tx`) when
 // it is one step of the caller's own — optional and last where both happen, required and first
 // (`…Tx`) where the write only ever is a step of a transaction. None of them checks ownership or
 // the offer's platform; the caller has done that before it calls, exactly as it did when the writes
@@ -19,7 +19,8 @@
 
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb } from "../db-handles";
 
 /** Either the client or a transaction's — the writes below are the same either way. */
 type OfferWriter = Pick<DbTransaction, "offer">;
@@ -36,11 +37,12 @@ export type ColnectOfferColumns = Pick<
 
 /** Write Colnect's columns of one offer — only the ones named. */
 export async function writeColnectOfferColumns(
+  collectionId: string,
   offerId: string,
   columns: ColnectOfferColumns,
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
-  await client.offer.update({ where: { id: offerId }, data: columns });
+  await client.offer.update({ where: { id: offerId, collectionId }, data: columns });
 }
 
 /** The columns of an offer that are Allegro's: the listing profile it publishes with, its category
@@ -61,11 +63,12 @@ export type AllegroOfferColumns = Pick<
 
 /** Write Allegro's columns of one offer — only the ones named. */
 export async function writeAllegroOfferColumns(
+  collectionId: string,
   offerId: string,
   columns: AllegroOfferColumns,
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
-  await client.offer.update({ where: { id: offerId }, data: columns });
+  await client.offer.update({ where: { id: offerId, collectionId }, data: columns });
 }
 
 /** The columns of an offer that are Delcampe's: the listing profile it is exported with, its
@@ -83,11 +86,12 @@ export type DelcampeOfferColumns = Pick<
 
 /** Write Delcampe's columns of one offer — only the ones named. */
 export async function writeDelcampeOfferColumns(
+  collectionId: string,
   offerId: string,
   columns: DelcampeOfferColumns,
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
-  await client.offer.update({ where: { id: offerId }, data: columns });
+  await client.offer.update({ where: { id: offerId, collectionId }, data: columns });
 }
 
 // ---------------------------------------------------------------------------
@@ -119,13 +123,14 @@ export interface ObservedBiddingWrite {
  * offer.
  */
 export async function recordObservedBidding(
+  collectionId: string,
   offerId: string,
   write: ObservedBiddingWrite,
   now: Date,
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
   await client.offer.update({
-    where: { id: offerId },
+    where: { id: offerId, collectionId },
     data: {
       ...write,
       ...(write.inActiveBidding ? { biddingNoticeAt: now } : {}),
@@ -181,21 +186,23 @@ export async function deleteFacebookPostLotsTx(tx: DbTransaction, offerIds: read
 
 /** Keep the text an offer's post went up with (#1800): the snapshot Facebook's own rules built. */
 export async function setFacebookPostSnapshot(
+  collectionId: string,
   offerId: string,
   snapshot: Prisma.InputJsonObject,
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
-  await client.offer.update({ where: { id: offerId }, data: { facebookPostSnapshot: snapshot } });
+  await client.offer.update({ where: { id: offerId, collectionId }, data: { facebookPostSnapshot: snapshot } });
 }
 
 /** Let these offers' post text follow the template again (#1800): the snapshot goes, where there
  *  is one. */
 export async function clearFacebookPostSnapshots(
+  collectionId: string,
   offerIds: readonly string[],
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
   await client.offer.updateMany({
-    where: { id: { in: [...offerIds] }, facebookPostSnapshot: { not: Prisma.DbNull } },
+    where: { id: { in: [...offerIds] }, collectionId, facebookPostSnapshot: { not: Prisma.DbNull } },
     data: { facebookPostSnapshot: Prisma.DbNull },
   });
 }
@@ -203,11 +210,12 @@ export async function clearFacebookPostSnapshots(
 /** Give these offers one closing time — the auctions of a post close together (#1862), and an
  *  approval may state when (#1779). */
 export async function setOffersClosingTime(
+  collectionId: string,
   offerIds: readonly string[],
   endsAt: Date | null,
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
-  await client.offer.updateMany({ where: { id: { in: [...offerIds] } }, data: { endsAt } });
+  await client.offer.updateMany({ where: { id: { in: [...offerIds] }, collectionId }, data: { endsAt } });
 }
 
 /**
@@ -216,10 +224,11 @@ export async function setOffersClosingTime(
  * address in the group (#2560).
  */
 export async function linkFacebookPostLots(
+  collectionId: string,
   postId: string,
   link: string,
   options: { leftOut: readonly string[]; replacing: string | null },
-  client: OfferWriter = prisma
+  client: OfferWriter = collectionDb(collectionId)
 ): Promise<void> {
   await client.offer.updateMany({
     where: {

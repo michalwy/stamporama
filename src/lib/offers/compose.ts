@@ -1,6 +1,6 @@
 import "server-only";
 import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "../copy-picker-search";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import type { OwnOffers } from "../copy-open-offers";
 import { listItemsPaginated, type ItemListItem } from "../holdings/copy-list";
 import { type OfferState, isOfferState } from "../offer-rules";
@@ -205,7 +205,7 @@ export async function listComposeTargets(
 ): Promise<ComposeTargets> {
   await assertCollectionOwner(ownerId, collectionId);
   const adding = new Set(itemIds);
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { collectionId, state: { in: [...COMPOSE_TARGET_STATES] } },
     orderBy: { createdAt: "desc" },
     select: COMPOSE_TARGET_SELECT,
@@ -274,7 +274,7 @@ export async function listComposeTargetSetCopies(
   offerSetId: string
 ): Promise<ItemListItem[] | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const set = await prisma.offerSet.findFirst({
+  const set = await collectionDb(collectionId).offerSet.findFirst({
     where: { id: offerSetId, offer: { collectionId } },
     select: { items: { select: { itemId: true } } },
   });

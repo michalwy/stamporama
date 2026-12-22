@@ -28,6 +28,7 @@ export async function GET(
   try {
     language = await checkSpecificationLanguage(
       session.user.id,
+      collectionId,
       offerId,
       request.nextUrl.searchParams.get("language")
     );
@@ -38,8 +39,8 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   const [spec, choices] = await Promise.all([
-    readOfferSpecification(session.user.id, offerId, language),
-    readSpecificationLanguages(session.user.id, offerId),
+    readOfferSpecification(session.user.id, collectionId, offerId, language),
+    readSpecificationLanguages(session.user.id, collectionId, offerId),
   ]);
   if (!spec || !choices || spec.collectionId !== collectionId) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

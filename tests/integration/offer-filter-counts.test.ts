@@ -70,23 +70,23 @@ describe("offer filter counts + needs-action facet", () => {
 
     // The same copy listed on both platforms — the collision the needs-action facet keys off.
     offerD = await newOffer(delcampeId, "5.00");
-    await addOfferSet(userId, offerD, [shared]);
+    await addOfferSet(userId, collectionId, offerD, [shared]);
     offerA = await newOffer(allegroId, "6.00");
-    await addOfferSet(userId, offerA, [shared]);
+    await addOfferSet(userId, collectionId, offerA, [shared]);
     // A live offer with no overlap, so "active" is never the same count as "needs action".
     const offerClean = await newOffer(delcampeId, "7.00");
-    await addOfferSet(userId, offerClean, [own]);
+    await addOfferSet(userId, collectionId, offerClean, [own]);
     // One offer per remaining state we assert on.
     offerPreparing = await newOffer(allegroId, "8.00");
-    await addOfferSet(userId, offerPreparing, [spare]);
+    await addOfferSet(userId, collectionId, offerPreparing, [spare]);
     offerWithdrawn = await newOffer(delcampeId, "9.00");
-    await addOfferSet(userId, offerWithdrawn, [spare]);
+    await addOfferSet(userId, collectionId, offerWithdrawn, [spare]);
 
     for (const id of [offerD, offerA, offerClean, offerWithdrawn]) {
-      await setOfferState(userId, id, "ready");
-      await setOfferState(userId, id, "active");
+      await setOfferState(userId, collectionId, id, "ready");
+      await setOfferState(userId, collectionId, id, "active");
     }
-    await setOfferState(userId, offerWithdrawn, "withdrawn");
+    await setOfferState(userId, collectionId, offerWithdrawn, "withdrawn");
   });
 
   after(async () => {
@@ -147,7 +147,7 @@ describe("offer filter counts + needs-action facet", () => {
   });
 
   it("flags the other offer holding a copy under an active bid, and counts it per platform", async () => {
-    await setOfferInActiveBidding(userId, offerD, true);
+    await setOfferInActiveBidding(userId, collectionId, offerD, true);
     try {
       const counts = await offerFilterCounts(userId, collectionId, {});
       assert.equal(counts.needsAction, 1, "only the twin needs action, not the offer being bid on");
@@ -168,26 +168,26 @@ describe("offer filter counts + needs-action facet", () => {
       assert.deepEqual(flagged.items.map((o) => o.id), [offerA]);
       assert.equal(flagged.items[0].soldCopyCount, 1);
     } finally {
-      await setOfferInActiveBidding(userId, offerD, false);
+      await setOfferInActiveBidding(userId, collectionId, offerD, false);
     }
   });
 
   it("flags both offers when each is in active bidding on the same copy", async () => {
-    await setOfferInActiveBidding(userId, offerD, true);
-    await setOfferInActiveBidding(userId, offerA, true);
+    await setOfferInActiveBidding(userId, collectionId, offerD, true);
+    await setOfferInActiveBidding(userId, collectionId, offerA, true);
     try {
       const counts = await offerFilterCounts(userId, collectionId, {});
       assert.equal(counts.needsAction, 2, "each offer has a bid live on a copy the other also holds");
       const flagged = await listOffersPaginated(userId, collectionId, { needsAction: true });
       assert.deepEqual(new Set(flagged.items.map((o) => o.id)), new Set([offerD, offerA]));
     } finally {
-      await setOfferInActiveBidding(userId, offerD, false);
-      await setOfferInActiveBidding(userId, offerA, false);
+      await setOfferInActiveBidding(userId, collectionId, offerD, false);
+      await setOfferInActiveBidding(userId, collectionId, offerA, false);
     }
   });
 
   it("flags a twin that is not on the same list page as the offer holding the bid", async () => {
-    await setOfferInActiveBidding(userId, offerD, true);
+    await setOfferInActiveBidding(userId, collectionId, offerD, true);
     try {
       // One offer per page: the row's badge must come from the whole collection, not from the rows
       // that happen to share its page.
@@ -200,7 +200,7 @@ describe("offer filter counts + needs-action facet", () => {
       }
       assert.equal(found, true, "the twin is flagged even alone on its page");
     } finally {
-      await setOfferInActiveBidding(userId, offerD, false);
+      await setOfferInActiveBidding(userId, collectionId, offerD, false);
     }
   });
 

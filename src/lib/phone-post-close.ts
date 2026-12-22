@@ -201,6 +201,6 @@ export async function withdrawPhonePostLots(
   const going = read.lots.filter((lot) => !lot.closed);
   const notUp = going.find((lot) => !isPhoneClosingLot(lot));
   if (notUp) return { ok: false, message: `Lot ${notUp.lotNo} is not up in the group — withdraw it at the desk.` };
-  for (const lot of going) await setOfferState(ownerId, lot.id, "withdrawn");
+  for (const lot of going) await setOfferState(ownerId, collectionId, lot.id, "withdrawn");
   return { ok: true, withdrawnLotNos: going.map((lot) => lot.lotNo) };
 }
