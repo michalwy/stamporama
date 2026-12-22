@@ -9,13 +9,30 @@
 # The install script at scripts/install.sh sets this up for you.
 
 services:
+  # Brings the database to this version and exits (#3448). The app starts only once this has
+  # succeeded, and never migrates itself. scripts/update.sh runs it before it replaces the app, so a
+  # migration that fails leaves the old version running.
+  #
+  # An overlay of your own that gives `app` a network, a host name or a DATABASE_URL has to give it to
+  # `migrate` too.
+  migrate:
+    image: ghcr.io/michalwy/stamporama:${TAG:-latest}
+    # An image from before `pnpm migrate` existed (a pinned TAG) has the older command.
+    command: sh -c "if grep -q '\"migrate\":' package.json; then exec pnpm migrate; else exec pnpm prisma:migrate:deploy; fi"
+    env_file:
+      - .env
+    restart: "no"
+
   app:
     image: ghcr.io/michalwy/stamporama:${TAG:-latest}
-    # `exec`, so the server itself receives the SIGTERM of a stop (#3447): it finishes the requests in
-    # hand, gives background work up to 20 seconds, puts what is left back in its queue and exits. The
-    # grace period is what Docker allows for that before it kills the container.
-    command: sh -c "pnpm prisma:migrate:deploy && exec node node_modules/next/dist/bin/next start"
+    # The server itself, with nothing in front of it, so it receives the SIGTERM of a stop (#3447): it
+    # finishes the requests in hand, gives background work up to 20 seconds, puts what is left back in
+    # its queue and exits. The grace period is what Docker allows for that before it kills the container.
+    command: node node_modules/next/dist/bin/next start
     stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     env_file:
       - .env
     ports:

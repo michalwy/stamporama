@@ -1,6 +1,14 @@
 # Hot-reload development overlay.
 # Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 services:
+  # Nothing to do here: the dev server's own command migrates, after it has installed the dependencies
+  # into the volume the two would share. Kept as a step that succeeds, because `app` waits for it.
+  migrate:
+    build:
+      context: .
+      target: dev
+    command: ["true"]
+
   app:
     build:
       context: .

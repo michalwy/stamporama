@@ -48,6 +48,15 @@ There is no updater service: a self-hoster updates with `scripts/update.sh`, by 
 host's cron or a systemd timer (README, *Updating*). The `autoupdate` profile's Watchtower was
 removed in #2690 because Watchtower is unmaintained (ADR-0083).
 
+### Migrating (ADR-0094)
+
+Bringing the database to a version is a step of its own, and the server never does it (#3448).
+`pnpm migrate` (`scripts/migrate.ts`) waits up to a minute for a database that does not answer yet, runs
+`prisma migrate deploy` and exits, with an error when a migration fails. The compose files run it as a
+one-shot `migrate` service, and `app` starts once that has succeeded. `scripts/update.sh` and
+`scripts/install.sh` run it before they start or replace the app, so a failed migration leaves the
+version that was running. A compose file whose start command migrates by itself works as before.
+
 ### Health and stopping (ADR-0094)
 
 Two addresses say how a process is doing; neither needs a sign-in or says more than its status
@@ -57,7 +66,7 @@ ships, `503` until then (`src/lib/platform/health.ts`); a migration the build do
 count against it, and file storage is not asked. The compose file's health check uses the ready
 address.
 
-The server is started by `node` directly, as the image's default command and through `exec` in the
+The server is started by `node` directly, as the image's default command and in the
 compose files, so it receives the `SIGTERM` of a stop. Next.js then accepts no new connections,
 finishes the requests in hand and exits. The job registry stops beside it
 (`stopBackgroundJobs` in `src/lib/platform/jobs.ts`): nothing new is claimed, what is in hand gets up
@@ -168,10 +177,11 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 | Context | Command | Notes |
 |---|---|---|
 | Writing a migration | By hand under `prisma/migrations/`, then `pnpm prisma:generate` | Never `prisma migrate dev`, `migrate reset` or `db push` — see `AGENTS.md` (#989) |
-| Docker Compose (any stack) | `prisma migrate deploy` | Runs automatically on container start before `next start`/`next dev` |
+| Docker Compose, a built image (`docker-compose.yml`, `docker-compose.prod.yml`) | `pnpm migrate` | The one-shot `migrate` service; `app` starts once it has succeeded |
+| Docker Compose, hot reload (`docker-compose.dev.yml`) | `pnpm exec prisma migrate deploy` | Part of the dev server's command, after `pnpm install` |
 | Integration tests | `pnpm exec prisma migrate deploy` | Applied automatically by `pnpm test:integration` |
 | CI (integration job) | `pnpm exec prisma migrate deploy` | Runs against a fresh service-container DB |
-| Production | Handled automatically on container start | `docker-compose.prod.yml` runs migrate deploy before the server starts |
+| Updating an installation | `pnpm migrate` | `scripts/update.sh` runs the service before it replaces the app |
 
 **Schema:** a folder (#3305). `prisma/schema.prisma` holds the PostgreSQL datasource and the generator (client output at `src/generated/prisma`); the models live in `prisma/models/<module>.prisma`, one file per module of the module map below — a table in the file of the module that mainly writes it, an enum beside its main user. `prisma.config.ts` points Prisma at `prisma/`, which reads every `.prisma` file under it; migrations stay in `prisma/migrations/`.
 
