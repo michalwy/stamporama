@@ -93,6 +93,74 @@ describe("assistant registration codes", () => {
     assert.ok(await redeemAssistantRegistrationCode(second.code));
   });
 
+  describe("codes and tokens removed while a code is being redeemed", () => {
+    /** Whatever ends a collection's access: its codes first, then its tokens, in one transaction. */
+    const removeAccess = () =>
+      prisma.$transaction([
+        prisma.assistantRegistrationCode.deleteMany({ where: { collectionId } }),
+        prisma.assistantToken.deleteMany({ where: { collectionId } }),
+      ]);
+
+    /** The connection waiting for a lock that `pid` holds, once there is one, or null when `ended`. */
+    async function waiterOn(pid: number, ended: () => boolean = () => false): Promise<number | null> {
+      for (let tries = 0; tries < 200; tries++) {
+        const [waiter] = await prisma.$queryRaw<{ pid: number }[]>`
+          SELECT pid FROM pg_stat_activity
+           WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))`;
+        if (waiter) return waiter.pid;
+        if (ended()) return null;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error(`Nothing came to wait for connection ${pid}.`);
+    }
+
+    it("leaves no token when the redemption was first", async () => {
+      const { code } = await createAssistantRegistrationCode(userId, collectionId);
+
+      // Holding the collection's row stops the redemption exactly between spending the code and
+      // storing the token: the token's foreign key has to wait for it.
+      const { redeeming, removing } = await prisma.$transaction(async (tx) => {
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        await tx.$queryRaw`SELECT id FROM "collection" WHERE id = ${collectionId} FOR UPDATE`;
+
+        const redeeming = redeemAssistantRegistrationCode(code);
+        const redeemer = await waiterOn(pid);
+        assert.ok(redeemer);
+
+        let removed = false;
+        const removing = removeAccess().then(() => {
+          removed = true;
+        });
+        // It waits for the redemption; were it not to, it would be over before the token exists.
+        await waiterOn(redeemer, () => removed);
+        // Wrapped, so that the transaction ends without waiting for the two it holds up.
+        return { redeeming, removing };
+      });
+
+      const redeemed = await redeeming;
+      await removing;
+      assert.ok(redeemed);
+      assert.equal(await verifyAssistantToken(redeemed.token), null);
+      assert.deepEqual(await listAssistantTokens(userId, collectionId), []);
+    });
+
+    it("makes no token when the removal was first", async () => {
+      const { code } = await createAssistantRegistrationCode(userId, collectionId);
+
+      const { redeeming } = await prisma.$transaction(async (tx) => {
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        await tx.assistantRegistrationCode.deleteMany({ where: { collectionId } });
+        await tx.assistantToken.deleteMany({ where: { collectionId } });
+        const redeeming = redeemAssistantRegistrationCode(code);
+        await waiterOn(pid);
+        return { redeeming };
+      });
+
+      assert.equal(await redeeming, null);
+      assert.deepEqual(await listAssistantTokens(userId, collectionId), []);
+    });
+  });
+
   it("only the owner can mint", async () => {
     await assert.rejects(
       () => createAssistantRegistrationCode("wrong-user", collectionId),

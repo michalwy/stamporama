@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { prisma } from "./db";
+import { prisma, type DbTransaction } from "./db";
 import {
   assistantTokenKindOrLegacy,
   assistantTokenScopeOrWidest,
@@ -25,8 +25,12 @@ import {
 
 const TOKEN_PREFIX = "stmpa_";
 
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+async function assertCollectionOwner(
+  ownerId: string,
+  collectionId: string,
+  db: DbTransaction = prisma
+): Promise<void> {
+  const col = await db.collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -87,15 +91,19 @@ function toTokenData(row: {
  * `scope` and `kind` are required rather than defaulted, which is the whole of #707 on this side: a
  * caller that has not thought about how far a token reaches does not compile, where a default would
  * have handed it the widest scope silently.
+ *
+ * `db` is the transaction to mint in, for a caller whose own write has to land together with the
+ * token (`assistant-registration.ts`).
  */
 export async function createAssistantToken(
   ownerId: string,
   collectionId: string,
-  mint: AssistantTokenMint
+  mint: AssistantTokenMint,
+  db: DbTransaction = prisma
 ): Promise<{ token: string; record: AssistantTokenData }> {
-  await assertCollectionOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId, db);
   const rawToken = TOKEN_PREFIX + randomBytes(32).toString("base64url");
-  const created = await prisma.assistantToken.create({
+  const created = await db.assistantToken.create({
     data: {
       collectionId,
       tokenHash: hashToken(rawToken),

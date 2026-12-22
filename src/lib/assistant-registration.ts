@@ -75,8 +75,10 @@ export interface RedeemedRegistration {
  * Exchange a registration code for a scoped Assistant token, or `null` when the code is unknown,
  * expired, or already spent. The claim is a conditional `updateMany` rather than a read-then-write,
  * so exactly one caller can ever move a code from unused to used; the token is minted only after
- * that claim succeeds. The token authorizes as the collection's owner, so no session is needed —
- * possession of an unspent code *is* the authorization, which is why it lives for minutes.
+ * that claim succeeds, **in the same transaction**: a code is never spent without its token having
+ * been made, and whoever removes a collection's codes and then its tokens leaves neither behind.
+ * The token authorizes as the collection's owner, so no session is needed — possession of an unspent
+ * code *is* the authorization, which is why it lives for minutes.
  */
 export async function redeemAssistantRegistrationCode(
   rawCode: string
@@ -90,20 +92,29 @@ export async function redeemAssistantRegistrationCode(
   });
   if (!row) return null;
 
-  const claimed = await prisma.assistantRegistrationCode.updateMany({
-    where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } },
-    data: { usedAt: new Date() },
-  });
-  if (claimed.count !== 1) return null;
+  const token = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.assistantRegistrationCode.updateMany({
+      where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } },
+      data: { usedAt: new Date() },
+    });
+    if (claimed.count !== 1) return null;
 
-  // An extension token with the full reach the extension has always had (#707). Registration is
-  // the extension connecting itself, so there is nobody to ask and nothing to choose: narrowing it
-  // here would break the Colnect writes this exchange exists to enable.
-  const { token } = await createAssistantToken(row.collection.ownerId, row.collection.id, {
-    label: REGISTERED_TOKEN_LABEL,
-    scope: WIDEST_ASSISTANT_TOKEN_SCOPE,
-    kind: LEGACY_ASSISTANT_TOKEN_KIND,
+    // An extension token with the full reach the extension has always had (#707). Registration is
+    // the extension connecting itself, so there is nobody to ask and nothing to choose: narrowing it
+    // here would break the Colnect writes this exchange exists to enable.
+    const minted = await createAssistantToken(
+      row.collection.ownerId,
+      row.collection.id,
+      {
+        label: REGISTERED_TOKEN_LABEL,
+        scope: WIDEST_ASSISTANT_TOKEN_SCOPE,
+        kind: LEGACY_ASSISTANT_TOKEN_KIND,
+      },
+      tx
+    );
+    return minted.token;
   });
+  if (!token) return null;
 
   return {
     token,
