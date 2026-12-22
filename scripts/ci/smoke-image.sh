@@ -30,8 +30,9 @@ image="$1"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 project="stamporama-smoke-$$"
-tag="smoke-$$"
-# docker-compose.prod.yml names the image itself and takes only its tag from the environment.
+# docker-compose.prod.yml names the image itself and takes only its tag from the environment. The copies
+# below name the given image instead. Giving it a tag of ours would mean removing that tag at the end, and
+# with it Docker removes an image that was pulled by digest, which the next run then does not find (#3525).
 file="${SMOKE_COMPOSE_FILE:-$root/docker-compose.prod.yml}"
 compose_image="$(sed -n 's/^ *image: *\(.*\):\${TAG:-latest}$/\1/p' "$file" | sort -u)"
 [ -n "$compose_image" ] || { echo "smoke: could not read the image name from $file" >&2; exit 2; }
@@ -47,8 +48,9 @@ files+=(-f "$work/smoke.yml")
 services=(app)
 [ -z "${SMOKE_WORKER:-}" ] || services+=(worker)
 
+# TAG is one that does not exist, so a service that still asks for it fails rather than running `latest`.
 compose() {
-  TAG="$tag" STAMPORAMA_DB_NETWORK="$project-db" STAMPORAMA_HTTP_PORT="${SMOKE_HTTP_PORT:-39417}" \
+  TAG="none-$project" STAMPORAMA_DB_NETWORK="$project-db" STAMPORAMA_HTTP_PORT="${SMOKE_HTTP_PORT:-39417}" \
     docker compose -p "$project" --project-directory "$work" \
     "${files[@]}" "$@"
 }
@@ -56,13 +58,15 @@ compose() {
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   [ -z "${SMOKE_NETWORK:-}" ] || docker network rm "$project-db" >/dev/null 2>&1 || true
-  docker image rm "$compose_image:$tag" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
 cp "$file" "$work/docker-compose.prod.yml"
 cp "$root/docker-compose.network.yml" "$root/docker-compose.worker.yml" "$work/"
+for copy in "$work"/docker-compose.*.yml; do
+  sed "s|$compose_image:\${TAG:-latest}|$image|" "$copy" >"$copy.new" && mv "$copy.new" "$copy"
+done
 cat >"$work/smoke.yml" <<'YAML'
 services:
   db:
@@ -126,8 +130,6 @@ BETTER_AUTH_URL=http://localhost:3000
 BETTER_AUTH_SECRET=smoke-test-only-auth-secret-0123456789abcdef
 STAMPORAMA_SECRET_KEY=smoke-test-only-secret-key-0123456789abcdef
 ENV
-
-docker tag "$image" "$compose_image:$tag"
 
 fail() {
   echo "smoke: $1" >&2
