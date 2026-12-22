@@ -28,7 +28,8 @@ export const SYNC_STALE_AFTER_MS = 60 * 60 * 1000;
 /** A pass claims the collection while it runs, so a **Sync now** click and the poll cannot read the
  *  same events twice. A process killed mid-pass would otherwise leave that claim standing for ever,
  *  so it times out — a second pass over idempotent writes is cheaper than a sync that never runs
- *  again. */
+ *  again. Counted from `startedAt`, which the pass moves so that a dead one is noticed much sooner
+ *  (`allegro-sync-claim.ts`). A version from before that goes by these ten minutes, so they stay. */
 export const SYNC_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** How many orders one pass will follow up before leaving the rest to the next one. A first sync of

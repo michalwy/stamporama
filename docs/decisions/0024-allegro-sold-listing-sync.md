@@ -166,6 +166,11 @@ sweep and the render worker; ADR-0018) rather than a new service. A pass claims 
 times out — a lock nothing can release would end the sync permanently, while a duplicated pass over
 idempotent writes costs a few requests.
 
+*Amended by #3539 ([ADR-0097](0097-several-workers-share-the-background-work.md) decision 6): each connected
+account is due by itself, in whichever process, and several are read side by side. The claim is renewed while
+the reading goes on, so one left by a process that died ends within half a minute. What is asked of Allegro,
+and how often, is as written here.*
+
 **Two cadences, split by what each can only answer.** The quarter of an hour is the price of the
 *sweep*: "ended without selling" is a listing's absence from a complete read of the account (§2), and
 that read is the expensive thing here. Everything else Allegro will simply tell us about — so the

@@ -33,7 +33,7 @@ export const BACKGROUND_WORK_LEASE = "background-work";
  * queue or a pass from one lease to another, that names claims differently, or that changes when a
  * running job is known to be nobody's. Most changes are none of these, and then both versions work.
  */
-export const SHARING_GENERATION = 6;
+export const SHARING_GENERATION = 7;
 
 /** The part of the client a lease needs, so a test can hold one from a second client. */
 type LeaseDb = Pick<Db, "$queryRaw" | "$executeRaw">;

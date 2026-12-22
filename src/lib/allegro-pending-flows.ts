@@ -147,8 +147,7 @@ export async function takeCodeFlow(
 
 // ---------------------------------------------------------------------------
 
-/** Delete the attempts nobody came back to, in every collection. Run with the event poll, every couple
- *  of minutes. */
+/** Delete the attempts nobody came back to, in every collection (`allegro-passes.ts`, every ten minutes). */
 export async function deleteExpiredAllegroFlows(): Promise<number> {
   const devices = await prisma.$executeRaw`DELETE FROM "allegro_device_flow" WHERE "expiresAt" <= now()`;
   const codes = await prisma.$executeRaw`DELETE FROM "allegro_code_flow" WHERE "expiresAt" <= now()`;

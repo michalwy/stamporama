@@ -6,6 +6,7 @@ import {
   bootJob,
   kickQueue,
   periodicJob,
+  periodicJobForEach,
   queueWorker,
   setJobRunRecorder,
   startBackgroundJobs,
@@ -1015,6 +1016,146 @@ describe("a pass that any of the processes makes (#3538)", () => {
     passes.until.set("t-beside", 0);
     await pass(2_000);
     assert.deepEqual(did, ["waited for", "queue", "beside"]);
+  });
+});
+
+describe("a pass that is made for each of several (#3539)", () => {
+  const MINUTE = 60_000;
+  const start = 1_000_000;
+
+  beforeEach(() => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start });
+  });
+
+  /** `processes` of them, jobs of one process here, that see to `names` between them. */
+  function each(
+    names: string[],
+    { processes = 1, takesMs = () => 0 }: { processes?: number; takesMs?: (one: string) => number } = {}
+  ) {
+    const passes = new FakePasses();
+    const made: { by: number; one: string; atMs: number }[] = [];
+    let atWork = 0;
+    let most = 0;
+    let listing: () => Promise<string[]> = async () => names;
+    const jobs = Array.from({ length: processes }, (_, by) =>
+      periodicJobForEach({
+        id: `e-${by}`,
+        tag: "test",
+        firstRunAfterMs: 1_000,
+        everyMs: 2 * MINUTE,
+        failure: "failed",
+        atOnce: 3,
+        each: () => listing(),
+        async run(one) {
+          made.push({ by, one, atMs: Date.now() - start });
+          most = Math.max(most, (atWork += 1));
+          const ms = takesMs(one);
+          if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+          atWork -= 1;
+        },
+      })
+    );
+    const { whenDue } = passes;
+    passes.whenDue = (id, every, work) => whenDue(id.replace(/^e-\d+/, "e"), every, work);
+    return {
+      passes,
+      made,
+      most: () => most,
+      times: (one: string) => made.filter((m) => m.one === one).map(({ atMs }) => atMs),
+      list: (by: () => Promise<string[]>) => void (listing = by),
+      begin: () => startBackgroundJobs(jobs, sharing(new FakeLeaseTable(), "me", passes)),
+    };
+  }
+
+  const assertOnTime = (times: number[], count: number) => {
+    assert.equal(times.length, count);
+    for (const [i, ms] of times.entries()) assert.ok(Math.abs(ms - (1_000 + i * 2 * MINUTE)) < 2_000, `${times}`);
+  };
+
+  it("comes for each once per interval, whoever else asks, while one of them takes long", async () => {
+    for (const processes of [1, 3]) {
+      stopBackgroundJobsForTests();
+      mock.timers.setTime(start);
+      const { passes, times, begin } = each(["slow", "a", "b"], {
+        processes,
+        takesMs: (one) => (one === "slow" ? 9 * MINUTE : 0),
+      });
+      await begin();
+      await pass(9 * MINUTE);
+      assertOnTime(times("a"), 5);
+      assertOnTime(times("b"), 5);
+      assert.equal(times("slow").length, 1);
+      assert.deepEqual([...passes.until.keys()].sort(), ["e/a", "e/b", "e/slow"]);
+    }
+  });
+
+  it("is made for a few at a time, the longest due first", async () => {
+    const names = Array.from({ length: 7 }, (_, i) => `n${i}`);
+    const { made, most, begin } = each(names, { takesMs: () => 10_000 });
+    await begin();
+    await pass(40_000);
+    assert.equal(most(), 3);
+    assert.deepEqual(made.map(({ one }) => one), names);
+  });
+
+  it("is divided among the processes", async () => {
+    const names = Array.from({ length: 6 }, (_, i) => `n${i}`);
+    const { made, begin } = each(names, { processes: 2, takesMs: () => 60_000 });
+    await begin();
+    await pass(5_000);
+    assert.deepEqual(made.map(({ one }) => one).sort(), names);
+    assert.deepEqual(new Set(made.map(({ by }) => by)), new Set([0, 1]));
+  });
+
+  it("is made for one that is new at the next look, and no more for one that is gone", async () => {
+    const { passes, times, list, begin } = each(["a"]);
+    await begin();
+    await pass(1 * MINUTE);
+    list(async () => ["b"]);
+    await pass(10 * MINUTE);
+    assert.ok(times("a").length <= 2, `${times("a")}`);
+    assert.equal(times("b").length, 5);
+    const { asked } = passes;
+    list(async () => []);
+    await pass(4 * MINUTE);
+    const more = passes.asked - asked;
+    await pass(20 * MINUTE);
+    assert.equal(passes.asked, asked + more, "nobody is asked about any more");
+    // One that comes back is followed once, not twice.
+    list(async () => ["a"]);
+    await pass(10 * MINUTE);
+    assert.ok(passes.asked - asked - more <= 12, `asked ${passes.asked - asked - more} times`);
+  });
+
+  it("goes on for the others when one fails, and with the list as it was when that cannot be read", async () => {
+    const error = mock.method(console, "error", () => {});
+    const { times, list, begin } = each(["bad", "a"], {
+      takesMs: (one) => {
+        if (one === "bad") throw new Error("boom");
+        return 0;
+      },
+    });
+    await begin();
+    await pass(1 * MINUTE);
+    assert.equal(error.mock.calls[0]?.arguments[0], "[test] failed");
+    list(async () => {
+      throw new Error("no database");
+    });
+    await pass(8 * MINUTE);
+    assertOnTime(times("a"), 5);
+    assertOnTime(times("bad"), 5);
+    assert.ok(error.mock.calls.some((c) => /listing what e-0 is for failed/.test(String(c.arguments[0]))));
+  });
+
+  it("begins no other once the process stops, and waits for those in hand", async () => {
+    const { made, begin } = each(["a", "b", "c", "d"], { takesMs: () => 5_000 });
+    await begin();
+    await pass(2_000);
+    const stopped = stopBackgroundJobs(20_000);
+    await pass(5_000);
+    assert.deepEqual(await stopped, { finished: 3, givenBack: 0 });
+    await pass(5 * MINUTE);
+    assert.deepEqual(made.map(({ one }) => one), ["a", "b", "c"]);
   });
 });
 

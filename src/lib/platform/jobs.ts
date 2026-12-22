@@ -4,7 +4,8 @@
 // written once, here:
 //
 // - a **periodic job** (`periodicJob`): once in so long for the installation, by whichever process asks
-//   first when it is due;
+//   first when it is due. `periodicJobForEach` makes one for each of several things, such as the connected
+//   accounts, side by side;
 // - a **queue worker** (`queueWorker`): takes jobs from a table (ADR-0018). It puts the queue in order,
 //   then polls; `kick` has it looked at at once, here and in the other processes, so work queued by a
 //   request starts now rather than on the next poll. It runs up to `concurrency` jobs at a time, one by
@@ -393,6 +394,114 @@ export function periodicJob(spec: {
     },
   };
 }
+
+/**
+ * A pass that is made for each of several things that have nothing to do with each other, such as the
+ * connected accounts (#3539; ADR-0097 decision 6). Each is due by itself, as `pass/<id>/<one>`. A process
+ * sees to `atOnce` of them at a time, the longest due first, so one that takes long holds up nobody else.
+ */
+export interface EachSpec {
+  id: string;
+  tag: string;
+  firstRunAfterMs: number;
+  /** Each is due this long after its last pass began, and as often the list of them is read again. */
+  everyMs: number;
+  failure: string;
+  atOnce: number;
+  /** What there is a pass for now. */
+  each: () => Promise<readonly string[]>;
+  /** One pass for one of them, which may be gone by now. It is one run in the timing. */
+  run: (one: string) => Promise<JobOutcome>;
+}
+
+export function periodicJobForEach(spec: EachSpec): PeriodicJob {
+  const passFor = (one: string) => () =>
+    runGuarded(spec.tag, spec.failure, () => spec.run(one), { id: spec.id, kind: "periodic" });
+
+  return {
+    kind: "periodic",
+    id: spec.id,
+    tag: spec.tag,
+    firstRunAfterMs: spec.firstRunAfterMs,
+    everyMs: spec.everyMs,
+    everyProcess: false,
+    async start() {
+      const state = stateOf(spec.id);
+      if (state.started) return;
+      state.started = true;
+      const thisStart = (state.starts += 1);
+      const over = () => stopping() || !state.started || state.starts !== thisStart;
+      const whenDue = globalForJobs.backgroundJobsWhenDue ?? alwaysDue;
+
+      let listed = new Set<string>();
+      /** Those that are asked about again and again. One that is no longer listed is dropped at its turn. */
+      const followed = new Set<string>();
+      /** Due as far as this process knows, and waiting for a place. */
+      const waiting: string[] = [];
+
+      const after = (ms: number, then: () => void) => {
+        if (over()) return;
+        const timer = unref(
+          setTimeout(() => {
+            state.timers = state.timers.filter((other) => other !== timer);
+            then();
+          }, ms)
+        );
+        state.timers.push(timer);
+      };
+
+      const begin = () => {
+        while (!over() && state.running < spec.atOnce && waiting.length > 0) void ask(waiting.shift()!);
+      };
+
+      const ask = async (one: string) => {
+        state.running += 1;
+        let againInMs = ASK_AGAIN_MS;
+        try {
+          if (working()) {
+            const answer = await whenDue(`${spec.id}/${one}`, spec.everyMs, unlessStopping(passFor(one)));
+            againInMs = answer === "done" ? 0 : Math.min(answer.heldForMs, spec.everyMs);
+          }
+        } catch (err) {
+          console.error(`[${spec.tag}] asking whether ${spec.id} is due failed; asking again`, err);
+        } finally {
+          state.running -= 1;
+        }
+        after(againInMs, () => {
+          if (listed.has(one)) waiting.push(one);
+          else followed.delete(one);
+          begin();
+        });
+        begin();
+      };
+
+      const list = async () => {
+        let againInMs = spec.everyMs;
+        try {
+          listed = new Set(await spec.each());
+        } catch (err) {
+          console.error(`[${spec.tag}] listing what ${spec.id} is for failed; trying again`, err);
+          againInMs = Math.min(ASK_AGAIN_MS, spec.everyMs);
+        }
+        for (const one of listed) {
+          if (followed.has(one)) continue;
+          followed.add(one);
+          waiting.push(one);
+        }
+        after(againInMs, () => void list());
+        begin();
+      };
+
+      after(spec.firstRunAfterMs, () => void list());
+    },
+  };
+}
+
+/** For a process with nobody to share with, as in the unit suite: due whenever it asks. */
+const alwaysDue: WhenDue = async (_id, everyMs, work) => {
+  await work();
+  return { heldForMs: everyMs };
+};
 
 // ── Queue workers ──
 
