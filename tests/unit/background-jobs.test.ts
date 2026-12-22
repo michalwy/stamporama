@@ -16,7 +16,7 @@ import {
 } from "../../src/lib/platform/jobs";
 import { clipJobError, formatJobDuration, JOB_ERROR_MAX } from "../../src/lib/platform/job-timing-rules";
 import { LEASE_TIMES } from "../../src/lib/platform/lease-keeper";
-import { deferred, FakeLeaseTable, pass, settle } from "./fake-lease";
+import { deferred, FakeLeaseTable, pass, settle, workLeases } from "./fake-lease";
 
 // The background job registry (#3314): the three shapes every job in `instrumentation-node.ts` uses,
 // and the one setting that turns them all off in a process.
@@ -379,7 +379,7 @@ describe("startBackgroundJobs", () => {
   it("takes no lease in a process that was told to stop while it was starting", async () => {
     const table = new FakeLeaseTable();
     await stopBackgroundJobs(1_000);
-    await startBackgroundJobs([], { store: table.store("me") });
+    await startBackgroundJobs([], workLeases(table, "me"));
     await settle();
     assert.equal(table.asked.take, 0);
   });
@@ -520,7 +520,7 @@ describe("stopBackgroundJobs (#3447)", () => {
   });
 });
 
-describe("background work under a lease (#3450)", () => {
+describe("background work under its leases (#3450, #3533)", () => {
   const { lastsMs, askEveryMs } = LEASE_TIMES;
 
   /** One job of every shape, and what they did. */
@@ -584,7 +584,7 @@ describe("background work under a lease (#3450)", () => {
     const table = new FakeLeaseTable();
     await table.store("other").take();
     const { jobs, did, queue, kick } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, { store: table.store("me") });
+    await startBackgroundJobs(jobs, workLeases(table, "me"));
     await pass(lastsMs - 1_000);
     kick();
     await settle();
@@ -616,7 +616,7 @@ describe("background work under a lease (#3450)", () => {
       run: async (job) => void did.push(`run ${job}`),
     });
     const first = bootJob({ id: "l-first", tag: "test", failure: "f", wait: true, run: () => boot.promise });
-    await startBackgroundJobs([first, worker], { store: table.store("me") });
+    await startBackgroundJobs([first, worker], workLeases(table, "me"));
     await settle();
     worker.kick();
     await settle();
@@ -634,7 +634,7 @@ describe("background work under a lease (#3450)", () => {
     process.env[BACKGROUND_JOBS_ENV] = "off";
     const table = new FakeLeaseTable();
     const { jobs, did, kick } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, { store: table.store("me") });
+    await startBackgroundJobs(jobs, workLeases(table, "me"));
     kick();
     await pass(60_000);
     assert.deepEqual([...new Set(did)], ["each"]);
@@ -644,7 +644,7 @@ describe("background work under a lease (#3450)", () => {
   it("claims nothing and begins no pass once the lease is lost, and starts afresh when it is regained", async () => {
     const table = new FakeLeaseTable();
     const { jobs, did, queue, kick, finish } = jobsOf(["a", "b"]);
-    await startBackgroundJobs(jobs, { store: table.store("me") });
+    await startBackgroundJobs(jobs, workLeases(table, "me"));
     await pass(5_000);
     assert.deepEqual(did, ["boot", "requeue", "run a", "each", "pass"]);
     takenBy(table, "other");
@@ -664,7 +664,7 @@ describe("background work under a lease (#3450)", () => {
   it("claims nothing on waking from standing still, though its timers are all due", async () => {
     const table = new FakeLeaseTable();
     const { jobs, did, queue, kick } = jobsOf();
-    await startBackgroundJobs(jobs, { store: table.store("me") });
+    await startBackgroundJobs(jobs, workLeases(table, "me"));
     await pass(5_000);
     did.length = 0;
     queue.push("a");
@@ -699,7 +699,7 @@ describe("background work under a lease (#3450)", () => {
       },
       run: async (job) => void did.push(`run ${job}`),
     });
-    await startBackgroundJobs([worker], { store: table.store("me") });
+    await startBackgroundJobs([worker], workLeases(table, "me"));
     await settle();
     takenBy(table, "other");
     await pass(LEASE_TIMES.renewEveryMs);
@@ -711,7 +711,7 @@ describe("background work under a lease (#3450)", () => {
   it("asks for the lease again only once its own job is done", async () => {
     const table = new FakeLeaseTable();
     const { jobs, did, finish } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, { store: table.store("me") });
+    await startBackgroundJobs(jobs, workLeases(table, "me"));
     await pass(1_000);
     // Lost and free again at once: only its own job in hand keeps it from being regained.
     table.row = { ...table.row!, term: 99, endsAt: Date.now() };
@@ -726,7 +726,7 @@ describe("background work under a lease (#3450)", () => {
   it("starts working again a minute after a loss though a job of its own never ends", async () => {
     const table = new FakeLeaseTable();
     const { jobs, did } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, { store: table.store("me") });
+    await startBackgroundJobs(jobs, workLeases(table, "me"));
     await pass(1_000);
     table.row = { ...table.row!, term: 99, endsAt: Date.now() };
     did.length = 0;
@@ -759,15 +759,19 @@ describe("background work under a lease (#3450)", () => {
       await table.store("other").take();
       const { of, sent, listening } = fakeWakeups();
       const { jobs, kick, queue } = jobsOf(["a"]);
-      await startBackgroundJobs(jobs, { store: table.store("me"), wakeups: of("me") });
+      await startBackgroundJobs(jobs, { ...workLeases(table, "me"), wakeups: of("me") });
       await settle();
       kick();
       kickQueue("l-queue");
       kickQueue("no such queue");
       await settle();
       assert.deepEqual(sent, ["me l-queue", "me l-queue"], setting);
+      // One that waits for the single lease hears the wakes too, and leaves the queue alone (#3533).
+      assert.equal(listening.size, setting === "on" ? 1 : 0);
+      for (const woken of ["l-queue", null]) listening.get("me")?.(woken);
+      await settle();
       assert.deepEqual(queue, ["a"]);
-      assert.equal(listening.size, 0);
+      assert.equal(sent.length, 2, "a wake is not passed on");
     }
   });
 
@@ -775,7 +779,7 @@ describe("background work under a lease (#3450)", () => {
     const table = new FakeLeaseTable();
     const { of, sent, listening } = fakeWakeups();
     const { jobs, did, queue, kick } = jobsOf();
-    await startBackgroundJobs(jobs, { store: table.store("me"), wakeups: of("me") });
+    await startBackgroundJobs(jobs, { ...workLeases(table, "me"), wakeups: of("me") });
     await settle();
     did.length = 0;
     queue.push("a");
@@ -794,7 +798,7 @@ describe("background work under a lease (#3450)", () => {
     const table = new FakeLeaseTable();
     const { of, listening } = fakeWakeups();
     const { jobs, did, queue } = jobsOf();
-    await startBackgroundJobs(jobs, { store: table.store("me"), wakeups: of("me") });
+    await startBackgroundJobs(jobs, { ...workLeases(table, "me"), wakeups: of("me") });
     await settle();
     did.length = 0;
     queue.push("a");
@@ -803,11 +807,11 @@ describe("background work under a lease (#3450)", () => {
     assert.deepEqual(did, ["run a"]);
   });
 
-  it("listens only while it holds the lease, and never passes a wake on (#3454)", async () => {
-    const table = new FakeLeaseTable();
+  it("listens for as long as it shares the work, and never passes a wake on (#3454, #3533)", async () => {
+    const [table, shared] = [new FakeLeaseTable(), new FakeLeaseTable()];
     const { of, sent, listening } = fakeWakeups();
     const { jobs, did, queue } = jobsOf();
-    await startBackgroundJobs(jobs, { store: table.store("me"), wakeups: of("me") });
+    await startBackgroundJobs(jobs, { ...workLeases(table, "me", shared), wakeups: of("me") });
     await pass(5_000);
     const woken = listening.get("me")!;
     // It stood still, and does not know yet that its time is up.
@@ -820,7 +824,11 @@ describe("background work under a lease (#3450)", () => {
     assert.deepEqual([did, sent], [[], []]);
     clock.mock.restore();
     queue.length = 0;
+
     takenBy(table, "other");
+    await pass(LEASE_TIMES.renewEveryMs);
+    assert.equal(listening.size, 1, "it still shares the work, though another does the list");
+    takenBy(shared, "an older version");
     await pass(LEASE_TIMES.renewEveryMs);
     assert.equal(listening.size, 0);
     await pass(lastsMs + askEveryMs);
@@ -842,24 +850,58 @@ describe("background work under a lease (#3450)", () => {
       },
       listen: () => () => {},
     };
-    await startBackgroundJobs(jobs, { store: table.store("me"), wakeups });
+    await startBackgroundJobs(jobs, { ...workLeases(table, "me"), wakeups });
     await settle();
     kick();
     await settle();
     assert.match(String(warn.mock.calls[0]?.arguments[0]), /waking the process that works l-queue failed/);
   });
 
-  it("gives the lease back when it stops, after what was in hand and not before", async () => {
-    const table = new FakeLeaseTable();
+  it("leaves everything to an older version for as long as that one works (#3533)", async () => {
+    const [table, shared] = [new FakeLeaseTable(), new FakeLeaseTable()];
+    await shared.store("older").take();
+    const { of, listening } = fakeWakeups();
+    const { jobs, did, queue, kick } = jobsOf(["a"]);
+    await startBackgroundJobs(jobs, { ...workLeases(table, "me", shared), wakeups: of("me") });
+    await pass(lastsMs - 1_000);
+    kick();
+    await settle();
+    assert.deepEqual([...new Set(did)], ["each"]);
+    assert.deepEqual([queue, table.asked.take, listening.size], [["a"], 0, 0]);
+    await pass(1_000 + askEveryMs);
+    assert.ok(did.includes("run a"));
+  });
+
+  it("claims nothing once the shared lease is lost, and starts afresh when both are regained (#3533)", async () => {
+    const [table, shared] = [new FakeLeaseTable(), new FakeLeaseTable()];
+    const { jobs, did, queue, kick, finish } = jobsOf(["a", "b"]);
+    await startBackgroundJobs(jobs, workLeases(table, "me", shared));
+    await pass(5_000);
+    takenBy(shared, "older");
+    await pass(LEASE_TIMES.renewEveryMs);
+    did.length = 0;
+    finish("a");
+    kick();
+    await pass(lastsMs - LEASE_TIMES.renewEveryMs - 1_000);
+    assert.deepEqual([...new Set(did)], ["each"]);
+    assert.deepEqual(queue, ["b"]);
+    did.length = 0;
+    await pass(1_000 + 2 * askEveryMs);
+    assert.deepEqual(did.filter((what) => what !== "each"), ["boot", "requeue", "run b", "pass"]);
+  });
+
+  it("gives the leases back when it stops, after what was in hand and not before", async () => {
+    const [table, shared] = [new FakeLeaseTable(), new FakeLeaseTable()];
     const { jobs, did, finish } = jobsOf(["a"]);
-    await startBackgroundJobs(jobs, { store: table.store("me") });
+    await startBackgroundJobs(jobs, workLeases(table, "me", shared));
     await settle();
     const stopped = stopBackgroundJobs(20_000);
     await pass(15_000);
-    assert.equal(table.heldBy(), "me", "renewed while its job runs, though it claims nothing more");
+    const held = () => [table.heldBy(), shared.heldBy()];
+    assert.deepEqual(held(), ["me", "shared:1"], "renewed while its job runs, though it claims nothing more");
     finish("a");
     assert.deepEqual(await stopped, { finished: 1, givenBack: 0 });
-    assert.equal(table.heldBy(), null);
+    assert.deepEqual(held(), [null, null]);
     assert.ok(!did.includes("back a"));
   });
 
@@ -868,7 +910,7 @@ describe("background work under a lease (#3450)", () => {
       stopBackgroundJobsForTests();
       const table = new FakeLeaseTable();
       const { jobs, did } = jobsOf(["a"]);
-      await startBackgroundJobs(jobs, { store: table.store("me") });
+      await startBackgroundJobs(jobs, workLeases(table, "me"));
       await settle();
       if (lost) takenBy(table, "other");
       if (lost) await pass(LEASE_TIMES.renewEveryMs);

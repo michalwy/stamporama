@@ -23,7 +23,7 @@ export const INSTALLATION_TABLES: Readonly<Record<string, string>> = {
   delcampe_category: "Delcampe's own category tree, the same for everybody",
   event_loop_sample: "how busy the process was",
   instance_settings: "the installation's settings",
-  lease: "which process does the background work",
+  lease: "which processes do the background work",
   oauth_client: "the applications that have registered with the installation; no person or collection yet",
   rate_limit: "the sign-in library's request counts",
   rate_limit_window: "the app's request counts, by limit and caller",

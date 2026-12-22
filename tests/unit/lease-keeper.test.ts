@@ -6,6 +6,7 @@ import {
   takeLease,
   type LeaseKeeper,
   type LeaseStore,
+  type LeaseWords,
 } from "../../src/lib/platform/lease-keeper";
 import { deferred, FakeLeaseTable, pass, settle } from "./fake-lease";
 
@@ -14,14 +15,23 @@ import { deferred, FakeLeaseTable, pass, settle } from "./fake-lease";
 
 const { lastsMs, askEveryMs, stopBeforeEndMs } = LEASE_TIMES;
 
+const WORDS: LeaseWords = { lease: "the lease", othersAre: "another's", gained: "this process has it" };
+
 let keepers: LeaseKeeper[] = [];
 
 /** One process keeping the lease, and what it was told. */
-function process_(store: LeaseStore, ended: () => Promise<void> = async () => {}, ready?: () => Promise<boolean>) {
+function process_(
+  store: LeaseStore,
+  ended: () => Promise<void> = async () => {},
+  ready?: () => Promise<boolean>,
+  under?: LeaseKeeper
+) {
   const told: string[] = [];
   const keeper = keepLease({
     store,
+    words: WORDS,
     ready,
+    under,
     gained: () => void told.push("gained"),
     async lost() {
       told.push("lost");
@@ -230,6 +240,103 @@ describe("keepLease (#3450)", () => {
     await Promise.all([a.keeper.stop(), b.keeper.stop()]);
     assert.deepEqual([a.keeper.held(), b.keeper.held()], [false, false]);
     assert.equal(table.heldBy(), "a", "it ends by itself");
+  });
+});
+
+describe("a lease that processes hold together (#3533)", () => {
+  it("is held by all of one generation at once, in one term, and joining takes it from nobody", async () => {
+    const table = new FakeLeaseTable();
+    const a = process_(table.sharedStore("a"));
+    await pass(5_000);
+    const b = process_(table.sharedStore("b"));
+    await pass(10 * 60_000, 1_000);
+    assert.deepEqual([a.keeper.held(), b.keeper.held()], [true, true]);
+    assert.deepEqual([a.told, b.told], [["gained"], ["gained"]]);
+    assert.equal(table.row!.term, 1);
+  });
+
+  /** What cannot share it with the present generation, and how many such processes hold it at once. */
+  const OTHERS = {
+    "an older version, which holds it under a process's id": {
+      names: ["old"],
+      store: (table: FakeLeaseTable, name: string) => table.store(name),
+    },
+    "another generation": {
+      names: ["old 1", "old 2"],
+      store: (table: FakeLeaseTable, name: string) => table.sharedStore(name, 2),
+    },
+  };
+  const PRESENT = {
+    names: ["new 1", "new 2"],
+    store: (table: FakeLeaseTable, name: string) => table.sharedStore(name, 1),
+  };
+
+  for (const [which, other] of Object.entries(OTHERS)) {
+    for (const [how, first, next] of [
+      ["waits for the ones that share it", PRESENT, other],
+      ["is waited for by them", other, PRESENT],
+    ] as const) {
+      it(`${which}, ${how}`, async () => {
+        const table = new FakeLeaseTable();
+        const holding = first.names.map((name) => process_(first.store(table, name)));
+        await settle();
+        const waiting = next.names.map((name) => process_(next.store(table, name)));
+        await pass(3 * lastsMs, 1_000);
+        assert.ok(holding.every(({ keeper }) => keeper.held()));
+
+        // They have it once the last of the others has stopped, and not before.
+        for (const { keeper } of holding) {
+          assert.ok(waiting.every(({ told }) => told.length === 0));
+          await keeper.stop();
+          await pass(askEveryMs);
+        }
+        assert.ok(waiting.every(({ keeper }) => keeper.held()));
+        assert.equal(table.row!.term, 2);
+      });
+    }
+  }
+
+  it("ends by itself when the last process that held it was killed, and not while another lives", async () => {
+    const table = new FakeLeaseTable();
+    await table.sharedStore("killed").take();
+    const b = process_(table.sharedStore("b"));
+    const older = process_(table.store("older"));
+    await pass(3 * lastsMs, 1_000);
+    assert.deepEqual([b.keeper.held(), older.keeper.held()], [true, false]);
+    await b.keeper.stop();
+    await pass(askEveryMs);
+    assert.equal(older.keeper.held(), true, "the killed one is not taken for one that is there");
+  });
+});
+
+describe("a lease under another (#3533)", () => {
+  it("is asked for only while the other is held", async () => {
+    const [outer, inner] = [new FakeLeaseTable(), new FakeLeaseTable()];
+    await outer.store("other").take();
+    const over = process_(outer.store("me"));
+    const under = process_(inner.store("me"), undefined, undefined, over.keeper);
+    await pass(lastsMs - 1_000);
+    assert.equal(inner.asked.take, 0);
+    await pass(1_000 + askEveryMs);
+    assert.deepEqual([over.keeper.held(), under.keeper.held()], [true, true]);
+  });
+
+  it("is lost with the other at once, and also when the other is back before it was looked at", async () => {
+    const [outer, inner] = [new FakeLeaseTable(), new FakeLeaseTable()];
+    const over = process_(outer.store("me"));
+    await settle();
+    const under = process_(inner.store("me"), undefined, undefined, over.keeper);
+    await pass(3_000);
+    assert.equal(under.keeper.held(), true);
+    // Somebody else had it for a moment.
+    outer.row = { holder: "other", term: 7, endsAt: Date.now() + 1 };
+    await pass(LEASE_TIMES.renewEveryMs - 3_000);
+    assert.deepEqual(over.told, ["gained", "lost", "gained"]);
+    assert.equal(over.keeper.held(), true);
+    assert.equal(under.keeper.held(), false, "what it was taken under is gone");
+    await pass(LEASE_TIMES.renewEveryMs);
+    assert.deepEqual(under.told, ["gained", "lost", "gained"]);
+    assert.equal(under.keeper.held(), true);
   });
 });
 

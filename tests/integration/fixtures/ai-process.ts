@@ -20,7 +20,7 @@ import {
 } from "../../../src/lib/ai-suggestions/photo-identify";
 import { queueWorker, startBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
-import { leaseStore } from "../../../src/lib/platform/leases";
+import { backgroundWorkLeases } from "../../../src/lib/platform/leases";
 import { reachProviderAt } from "./ai-provider";
 
 // One process that does the AI's background work (#3452), as `ai-process` tests start it: the app's own
@@ -96,6 +96,6 @@ const photos = queueWorker<ClaimedPhotoRead>({
 process.once("disconnect", () => process.exit(0));
 
 void startBackgroundJobs([batches, catalogueFill, photos], {
-  store: leaseStore(options.lease, { lastsMs: options.times.lastsMs }),
+  ...backgroundWorkLeases(options.lease, { lastsMs: options.times.lastsMs }),
   times: options.times,
 });

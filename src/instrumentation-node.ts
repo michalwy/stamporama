@@ -12,12 +12,13 @@
 // and storage clients, so one process is enough; the worker (`worker.ts`, #3459) runs the same list in a
 // process that serves nothing.
 //
-// **The list runs in one process at a time, the one that holds the lease `background-work`** (#3450;
-// ADR-0094 decision 6), and starts when this process gains it. One process alone gets it as it
-// starts; after a kill it waits for its predecessor's to end, 30 seconds at most, and serves requests
-// meanwhile. `STAMPORAMA_BACKGROUND_JOBS=off` never asks for it. Two jobs are about the process and not
-// the installation, and run in every one: they say `everyProcess`. Work queued in a process that does
-// not hold the lease wakes the one that does with a database notification (#3454,
+// **The list runs in one process at a time** (#3450; ADR-0094 decision 6): of the processes that hold
+// the lease `background-work` together, the one that also holds `background-work/single` (#3533, ADR-0097
+// decision 7; `platform/leases.ts`). It starts when this process gains that. One process alone gets both
+// as it starts; after a kill it waits for its predecessor's to end, 30 seconds at most, and serves
+// requests meanwhile. `STAMPORAMA_BACKGROUND_JOBS=off` never asks for either. Two jobs are about the
+// process and not the installation, and run in every one: they say `everyProcess`. Work queued in a
+// process that does not run the list wakes the one that does with a database notification (#3454,
 // `platform/wakeups.ts`).
 //
 // The jobs start in list order. The periodic jobs' first runs are offset from each other so a start
@@ -33,7 +34,7 @@ import {
   type BackgroundJob,
 } from "@/lib/platform/jobs";
 import { isReady } from "@/lib/platform/health";
-import { BACKGROUND_WORK_LEASE, leaseStore } from "@/lib/platform/leases";
+import { backgroundWorkLeases } from "@/lib/platform/leases";
 import { databaseWakeups } from "@/lib/platform/wakeups";
 import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
 import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "@/lib/platform/shutdown";
@@ -478,7 +479,7 @@ export async function startBackgroundWork(): Promise<void> {
   // Every run of every job is written down (#3315): the registry times it, this records it.
   setJobRunRecorder(recordJobRun);
   await startBackgroundJobs(BACKGROUND_JOBS, {
-    store: leaseStore(BACKGROUND_WORK_LEASE),
+    ...backgroundWorkLeases(),
     // Not before the migrations of this version have run: until then the work is the old version's.
     ready: isReady,
     wakeups: databaseWakeups(),

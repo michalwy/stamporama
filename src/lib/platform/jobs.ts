@@ -12,13 +12,17 @@
 // - a **boot job** (`bootJob`): once, when the work starts — a backfill a SQL migration cannot
 //   write. The jobs after it wait for it, or it is left running beside them.
 //
-// **One process works at a time, the one that holds a lease** (#3450; ADR-0094 decision 6). Given a
-// lease, `startBackgroundJobs` starts the list each time this process gains it and pauses it when it is
-// lost, so *at start* above means *when the lease is gained*: that, and not the start of a process, is
-// when a `running` row is known to be nobody's. Gaining, renewing and losing it is `lease-keeper.ts`.
-// The lease does not promise that a job runs once: a process can stand still, lose it and finish
-// anyway, so a job must stay safe to repeat, beside itself too. A periodic job that is about the
-// process it runs in and not about the installation says `everyProcess`, and runs outside the lease.
+// **Two leases decide who works** (#3450, #3533; ADR-0094 decision 6, ADR-0097 decision 7). The
+// *shared* one is held together by all processes that work, and keeps out versions that must not work
+// beside them. The *single* one is held by one of those, and every job in the list still belongs to it:
+// `startBackgroundJobs` starts the list each time this process gains it and pauses it when it is lost, so
+// *at start* above means *when the single lease is gained*. That, and not the start of a process, is when
+// a `running` row is known to be nobody's. The jobs move from there to claims of their own, one kind at a
+// time (ADR-0097, *In steps*). Gaining, renewing and losing a lease is `lease-keeper.ts`.
+//
+// A lease does not promise that a job runs once: a process can stand still, lose it and finish anyway, so
+// a job must stay safe to repeat, beside itself too. A periodic job that is about the process it runs in
+// and not about the installation says `everyProcess`, and runs outside the leases.
 //
 // `src/instrumentation-node.ts` lists the jobs and hands the list to `startBackgroundJobs`. A job's
 // own module defines the job when other code needs a handle on it (a worker's `kick`); otherwise the
@@ -27,18 +31,18 @@
 // writes `background_job_run`; with none set (the unit suite) nothing is recorded.
 //
 // **One setting turns background work off in a process**: with `STAMPORAMA_BACKGROUND_JOBS=off` it
-// never asks for the lease, so a process that only serves requests leaves the queues to the process
-// that works them. Unset, or `on`, it does the work when it holds the lease.
+// never asks for a lease, so a process that only serves requests leaves the queues to the ones that work
+// them. Unset, or `on`, it works.
 //
-// **A process that does not do the work wakes the one that does** (#3454; ADR-0094 decision 7): its
-// `kick` sends the queue's id, and the holder of the lease listens (`wakeups.ts`). The holder's own
-// `kick` sends nothing, so one process alone never sends any. A wake that is lost costs the wait for the
-// poll.
+// **A process that does not work a queue wakes the one that does** (#3454; ADR-0094 decision 7): its
+// `kick` sends the queue's id. Every process that holds the shared lease listens (`wakeups.ts`), and the
+// one that works the queue looks at it. That one's own `kick` sends nothing, so one process alone never
+// sends any. A wake that is lost costs the wait for the poll.
 //
 // **The process stops them cleanly** (#3447; ADR-0094 decision 4): `stopBackgroundJobs` clears every
 // timer, claims nothing more, gives what is in hand a limited time, puts a queue job that did not
-// finish back in its queue and gives the lease back. It is a courtesy: a killed process does none of
-// it, and the requeue when the lease is next gained is still what recovers its jobs.
+// finish back in its queue and gives the leases back. It is a courtesy: a killed process does none of
+// it, and the requeue when the single lease is next gained is still what recovers its jobs.
 //
 // State lives on `globalThis`, keyed by the job's id, like the Prisma and storage clients: a plain
 // module-level object resets on every `next dev` hot reload, which would leave the old timers
@@ -47,7 +51,7 @@
 // Pure on purpose — it imports only the lease keeper, which imports nothing — so the unit suite can
 // drive it with fake work and mocked timers.
 
-import { keepLease, type LeaseKeeper, type LeaseStore, type LeaseTimes } from "./lease-keeper";
+import { keepLease, type LeaseKeeper, type LeaseStore, type LeaseTimes, type LeaseWords } from "./lease-keeper";
 
 /** What a job is, as the registry and its timing (#3315) see it. */
 interface JobBase {
@@ -184,7 +188,10 @@ const globalForJobs = globalThis as unknown as {
   backgroundJobs?: Map<string, JobState>;
   backgroundJobsInHand?: Set<InHand>;
   backgroundJobsStopping?: boolean;
-  backgroundJobsLease?: LeaseKeeper;
+  /** The lease of every process that works. Without one, as in the unit suite, this process works alone. */
+  backgroundJobsShared?: LeaseKeeper;
+  /** The lease of the one that does what is not shared; asked for once the shared one is held. */
+  backgroundJobsSingle?: LeaseKeeper;
   backgroundJobsQueues?: Map<string, QueueWorker>;
   backgroundJobsWakeups?: Wakeups;
   /** Set while this process listens for others' wakes. */
@@ -195,9 +202,10 @@ function stopping(): boolean {
   return globalForJobs.backgroundJobsStopping === true;
 }
 
-/** Is this process the one that works now? Without a lease, as in the unit suite, it works alone. */
+/** Is this process the one that works the list now? */
 function holdsLease(): boolean {
-  return globalForJobs.backgroundJobsLease?.held() ?? true;
+  if (!globalForJobs.backgroundJobsShared) return true;
+  return globalForJobs.backgroundJobsSingle?.held() ?? false;
 }
 
 /** May this process claim a job or begin a pass? Asked right before each, not once per timer: a
@@ -497,7 +505,7 @@ async function startInOrder(jobs: readonly BackgroundJob[]): Promise<void> {
   }
 }
 
-/** Listen for work other processes queue, for as long as this one does it. */
+/** Listen for work other processes queue, for as long as this one shares the work. */
 function startListening(): void {
   stopListening();
   globalForJobs.backgroundJobsStopListening = globalForJobs.backgroundJobsWakeups?.listen((id) => {
@@ -525,7 +533,7 @@ function pause(jobs: readonly BackgroundJob[]): void {
 }
 
 /**
- * How long a process that lost the lease waits for what it has in hand before it asks for the lease
+ * How long a process that lost the single lease waits for what it has in hand before it asks for the lease
  * again. Gaining it puts every job left running back in its queue, this process's own among them, and
  * a job ended by then is not done twice. Past the wait it asks all the same: one job that hangs must
  * not keep the only process from its background work.
@@ -537,19 +545,37 @@ async function nothingInHand(): Promise<void> {
   while (inHand().size > 0) await Promise.allSettled([...inHand()].map((entry) => entry.done));
 }
 
+const SHARED_WORDS: LeaseWords = {
+  lease: "the shared lease on background work",
+  othersAre: "another version's",
+  gained: "this process shares the background work",
+};
+
+const SINGLE_WORDS: LeaseWords = {
+  lease: "the lease on background work that is not shared",
+  othersAre: "another process's",
+  gained: "this process does the background work that is not shared",
+};
+
 /**
  * Start this process's background work. The jobs that belong to every process start at once. The rest
- * start when `lease` is gained, again each time it is, and are paused while it is lost; it is not asked
- * for before `lease.ready` has said yes. The call does not wait for that, so a process serves requests
- * before it works, and without ever working. While it holds the lease it listens to `lease.wakeups`, and
- * while it does not, work it queues is sent there. With no `lease` this process works alone, and the call
- * waits for the list to be started.
+ * start when this process gains both leases, again each time it does, and are paused while it lacks one;
+ * neither is asked for before `leases.ready` has said yes. The call does not wait for that, so a process
+ * serves requests before it works, and without ever working. While it holds the shared lease it listens to
+ * `leases.wakeups`, and while it does not hold the single one, work it queues is sent there. With no
+ * `leases` this process works alone, and the call waits for the list to be started.
  *
  * With background work off only the jobs of every process start, and it says so.
  */
 export async function startBackgroundJobs(
   jobs: readonly BackgroundJob[],
-  lease?: { store: LeaseStore; ready?: () => Promise<boolean>; times?: LeaseTimes; wakeups?: Wakeups }
+  leases?: {
+    shared: LeaseStore;
+    single: LeaseStore;
+    ready?: () => Promise<boolean>;
+    times?: LeaseTimes;
+    wakeups?: Wakeups;
+  }
 ): Promise<void> {
   const ids = new Set<string>();
   for (const job of jobs) {
@@ -561,7 +587,7 @@ export async function startBackgroundJobs(
   globalForJobs.backgroundJobsQueues = new Map(
     jobs.flatMap((job) => (job.kind === "queue" ? [[job.id, job] as const] : []))
   );
-  globalForJobs.backgroundJobsWakeups = lease?.wakeups;
+  globalForJobs.backgroundJobsWakeups = leases?.wakeups;
   const ofEveryProcess = (job: BackgroundJob) => job.kind === "periodic" && job.everyProcess;
   for (const job of jobs.filter(ofEveryProcess)) await job.start();
   const leased = jobs.filter((job) => !ofEveryProcess(job));
@@ -575,36 +601,58 @@ export async function startBackgroundJobs(
       `[jobs] ${BACKGROUND_JOBS_ENV}=${setting.unrecognised} is neither "on" nor "off"; background work runs`
     );
   }
-  if (!lease) return startInOrder(leased);
-  if (globalForJobs.backgroundJobsLease) return;
-  let starting: Promise<void> = Promise.resolve();
-  globalForJobs.backgroundJobsLease = keepLease({
-    store: lease.store,
-    ready: lease.ready,
-    times: lease.times,
+  if (!leases) return startInOrder(leased);
+  if (globalForJobs.backgroundJobsShared) return;
+  const { times } = leases;
+  const shared = keepLease({
+    store: leases.shared,
+    words: SHARED_WORDS,
+    ready: leases.ready,
+    times,
     gained() {
-      starting = startInOrder(leased);
       startListening();
+      // From the first time on it is asked for whenever the shared one is held.
+      globalForJobs.backgroundJobsSingle ??= keepSingleLease(leases.single, shared, leased, times);
+    },
+    lost: async () => stopListening(),
+  });
+  globalForJobs.backgroundJobsShared = shared;
+}
+
+/** Hold the lease of the one process that works `jobs`, and work them while it is held. */
+function keepSingleLease(
+  store: LeaseStore,
+  under: LeaseKeeper,
+  jobs: readonly BackgroundJob[],
+  times?: LeaseTimes
+): LeaseKeeper {
+  let starting: Promise<void> = Promise.resolve();
+  return keepLease({
+    store,
+    words: SINGLE_WORDS,
+    under,
+    times,
+    gained() {
+      starting = startInOrder(jobs);
     },
     async lost() {
-      stopListening();
-      pause(leased);
+      pause(jobs);
       // The start may be waiting for a boot job or a requeue; it starts nothing more once it sees
       // the loss.
       await within(IN_HAND_AFTER_LOSS_MS, starting.then(nothingInHand));
-      pause(leased);
+      pause(jobs);
     },
   });
 }
 
 // ── Stopping ──
 
-/** How long giving jobs back may take: with the database away, the requeue when the lease is next
- * gained does it. */
+/** How long giving jobs back may take: with the database away, the requeue when the single lease is
+ * next gained does it. */
 const GIVE_BACK_WITHIN_MS = 3_000;
 
-/** How long giving the lease back may take; not given back, it ends by itself. */
-const LEASE_BACK_WITHIN_MS = 2_000;
+/** How long giving the leases back may take; not given back, they end by themselves. */
+const LEASES_BACK_WITHIN_MS = 2_000;
 
 /** Resolves true when `work` is done, false when `ms` have passed first. */
 async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
@@ -622,8 +670,9 @@ async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
  * Stop this process's background work (#3447; ADR-0094 decision 4). From the call on nothing new is
  * claimed and no pass begins. Whatever is in hand gets up to `limitMs` to finish, periodic passes
  * included: one cut off between a marketplace's answer and the row that records it costs more than
- * the wait. A queue job still running then goes back to its queue. Last, the lease is given back, so
- * another process takes over at once (#3450). Never rejects.
+ * the wait. A queue job still running then goes back to its queue. Last, the leases are given back, so
+ * another process takes over at once (#3450), of an older version too if no other shares the work
+ * (#3533). Never rejects.
  */
 export async function stopBackgroundJobs(limitMs: number): Promise<{ finished: number; givenBack: number }> {
   globalForJobs.backgroundJobsStopping = true;
@@ -634,8 +683,8 @@ export async function stopBackgroundJobs(limitMs: number): Promise<{ finished: n
   }
   const answer = await finishOrGiveBack(limitMs);
   // Renewed until here, so nobody else took over what was still in hand.
-  const lease = globalForJobs.backgroundJobsLease;
-  if (lease) await within(LEASE_BACK_WITHIN_MS, lease.stop());
+  const { backgroundJobsShared: shared, backgroundJobsSingle: single } = globalForJobs;
+  await within(LEASES_BACK_WITHIN_MS, Promise.all([shared?.stop(), single?.stop()]));
   return answer;
 }
 
@@ -675,8 +724,10 @@ export function stopBackgroundJobsForTests(): void {
     for (const timer of state.timers) clearTimeout(timer);
   }
   stopListening();
-  void globalForJobs.backgroundJobsLease?.stop();
-  globalForJobs.backgroundJobsLease = undefined;
+  void globalForJobs.backgroundJobsShared?.stop();
+  void globalForJobs.backgroundJobsSingle?.stop();
+  globalForJobs.backgroundJobsShared = undefined;
+  globalForJobs.backgroundJobsSingle = undefined;
   globalForJobs.backgroundJobsQueues = undefined;
   globalForJobs.backgroundJobsWakeups = undefined;
   globalForJobs.backgroundJobs = new Map();

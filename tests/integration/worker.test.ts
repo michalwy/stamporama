@@ -151,8 +151,8 @@ describe("the worker's command (#3459)", () => {
 
     next.stop();
     assert.equal(await next.exitCode(), 0);
-    const { rows } = await db.query(`select "endsAt" <= now() as free from lease where name = 'background-work'`);
-    assert.deepEqual(rows, [{ free: true }]);
+    const { rows } = await db.query(`select name from lease where name like 'background-work%' and "endsAt" > now()`);
+    assert.deepEqual(rows, [], "both leases are given back, and nobody is written down as there");
   });
 
   it("is not ready on a database that lacks a migration it ships, and leaves the work alone", async () => {

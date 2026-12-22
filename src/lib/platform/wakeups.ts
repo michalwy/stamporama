@@ -8,7 +8,7 @@ import type { Wakeups } from "./jobs";
 // worker's poll is still what guarantees that the work is found, so everything here may fail.
 //
 // Sending takes the app's own connections. Listening needs one that stays open, outside Prisma's pool,
-// and only the process that does the background work opens it. A connection pooler that hands a
+// and every process that shares the background work opens one (#3533). A connection pooler that hands a
 // connection to somebody else after each transaction drops the notifications: the work then waits for
 // the poll, a few seconds, and nothing else changes.
 

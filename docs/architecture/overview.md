@@ -77,29 +77,36 @@ The server is started by `node` directly, as the image's default command and in 
 compose files, so it receives the `SIGTERM` of a stop. Next.js then accepts no new connections,
 finishes the requests in hand and exits. The job registry stops beside it
 (`stopBackgroundJobs` in `src/lib/platform/jobs.ts`): nothing new is claimed, what is in hand gets up
-to 20 seconds, a queue job still running goes back to its queue, and the lease on background work is
+to 20 seconds, a queue job still running goes back to its queue, and the leases on background work are
 given back. `src/lib/platform/shutdown.ts`
 holds the exit until that is done. The compose files allow the container 30 seconds
 (`stop_grace_period`), and 40 to a separate worker, whose jobs get 30. A killed process does none of this; the requeue when a process next gains the
 lease recovers its jobs. A compose file that still says `pnpm start` works as before, without the clean stop.
 
-### Background work in one process at a time (ADR-0094)
+### Background work in several processes (ADR-0094, ADR-0097)
 
-Every process of an installation can do the background work, and one does: the one that holds a lease,
-a row of the table `lease` that says who, in which term and until when by the database's clock
-(#3450). `src/lib/platform/leases.ts` is the row, `lease-keeper.ts` the holding of it, `jobs.ts` the
-registry that starts the job list when the lease is gained and pauses it when it is lost.
+Every process of an installation can take part in the background work. Those that do hold a lease
+together, `background-work`, and one of them holds a second, `background-work/single`: that one works the
+job list (#3450, #3533). A lease is a row of the table `lease` that says who, in which term and until when
+by the database's clock. `src/lib/platform/leases.ts` is the rows, `lease-keeper.ts` the holding of them,
+`jobs.ts` the registry that starts the job list when the single lease is gained and pauses it when it is
+lost. **ADR-0097 moves the list, one kind of work at a time, to claims that every process takes**; until
+its issues are done the rest of this section holds.
 
+- The shared lease keeps out a version that must not work beside this one: an older one, which holds it
+  under a process's id, or one of another generation (`SHARING_GENERATION`). Whoever comes second waits for
+  the last of the others to stop. Each process that shares it has a row of its own beside it, by which the
+  last one knows that it is the last.
 - The holder renews its 30 seconds every 10 and stops claiming 5 before they end, by its own clocks,
   so a process that lost the database or stood still never works beside its successor for long.
-- `running` rows of the queues go back to `queued` when a process gains the lease, not when it starts.
-- A process alone gets the lease as it starts. After a clean stop the next one has it within two
+- `running` rows of the queues go back to `queued` when a process gains the single lease, not when it starts.
+- A process alone gets both as it starts. After a clean stop the next one has it within two
   seconds, after a kill within 30; requests are served all the while.
-- With `STAMPORAMA_BACKGROUND_JOBS=off` a process never asks for it.
+- With `STAMPORAMA_BACKGROUND_JOBS=off` a process never asks for either.
 - **A process that does nothing else** is a command of the same image, `node build/worker.mjs` (#3459). It
   runs the same job list (`startBackgroundWork` in `src/instrumentation-node.ts`) without a web server,
   answers the two health addresses on a port of its own (`STAMPORAMA_WORKER_PORT`), and is ready whether
-  or not it holds the lease, so the next one can start before the last one stops. `src/worker.ts` is the
+  or not it holds a lease, so the next one can start before the last one stops. `src/worker.ts` is the
   command; `scripts/build-worker.ts` bundles it as the last step of `pnpm build`.
   `docker-compose.worker.yml` runs it beside an `app` that is `off`. By default there is one container,
   which does both.
@@ -108,15 +115,16 @@ registry that starts the job list when the lease is gained and pauses it when it
   (#3455). In every other arrangement they stay on local disk, so several processes that all do
   background work, or that keep files on disk, need one data directory (`STAMPORAMA_DATA_DIR`) between
   them.
-- Work queued in another process starts at once in the holder (#3454): `kick` there sends a PostgreSQL
-  notification with the queue's id, and the holder listens on a connection of its own
-  (`src/lib/platform/wakeups.ts`), opened again when it breaks. The holder's own `kick` sends none. The
+- Work queued in another process starts at once in the one that works the list (#3454): `kick` there sends a
+  PostgreSQL notification with the queue's id, and every process that shares the work listens on a
+  connection of its own (`src/lib/platform/wakeups.ts`), opened again when it breaks. The `kick` of the one
+  that works the list sends none. The
   poll stays the guarantee: a connection pooler that does not pass notifications on costs the wait for
   it, 3 to 15 seconds, and nothing else.
 - The sweep of the local cache and the event-loop sample are about the process they run in, and run in
   every one.
 
-The lease does not promise that a job runs once. A process that comes back late to a job another has
+A lease does not promise that a job runs once. A process that comes back late to a job another has
 taken over finds its row changed: it writes nothing, sends no further paid request and records no
 failure.
 
@@ -994,7 +1002,7 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `ADMIN_EMAILS` | no | Comma-separated email addresses of the instance's administrators — who may open `/admin` and use the admin MCP tools; trimmed, case-insensitive. Unset: nobody (#2729) |
 | `STAMPORAMA_BACKGROUND_JOBS` | no | `off` keeps a process out of the background work, which another one then has to do (#3314, #3450). Unset or `on`: it does it when it holds the lease. `node build/worker.mjs` always does |
 | `STAMPORAMA_WORKER_PORT` | no | The port the worker answers its health addresses on (#3459; default `3001`) |
-| `STAMPORAMA_DATABASE_POOL_SIZE` | no | How many database connections one process may have open at once (#3459; default `10`). The process that does the background work has one more, which it listens on |
+| `STAMPORAMA_DATABASE_POOL_SIZE` | no | How many database connections one process may have open at once (#3459; default `10`). A process that takes part in the background work has one more, which it listens on |
 | `POSTGRES_PASSWORD` | yes (db) | Password for the `stamporama` database user |
 | `TAG` | prod only | Image tag to pull (default: `latest`) |
 | `STAMPORAMA_VERSION` | build-time | Baked into the image; set by CI from the git tag |
