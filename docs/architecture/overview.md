@@ -77,28 +77,31 @@ The server is started by `node` directly, as the image's default command and in 
 compose files, so it receives the `SIGTERM` of a stop. Next.js then accepts no new connections,
 finishes the requests in hand and exits. The job registry stops beside it
 (`stopBackgroundJobs` in `src/lib/platform/jobs.ts`): nothing new is claimed, what is in hand gets up
-to 20 seconds, a queue job still running goes back to its queue, and the leases on background work are
+to 20 seconds, a queue job still running goes back to its queue, and the lease on background work is
 given back. `src/lib/platform/shutdown.ts`
 holds the exit until that is done. The compose files allow the container 30 seconds
 (`stop_grace_period`), and 40 to a separate worker, whose jobs get 30. A killed process does none of this;
-its jobs go back to their queues when its leases have ended. A compose file that still says `pnpm start` works as before, without the clean stop.
+its jobs go back to their queues when its claims have ended. A compose file that still says `pnpm start` works as before, without the clean stop.
 
 ### Background work in several processes (ADR-0094, ADR-0097)
 
-Every process of an installation can take part in the background work. Those that do hold a lease
-together, `background-work`, and one of them holds a second, `background-work/single` (#3450, #3533). A lease is a row of the table `lease` that says who, in which term and until when
-by the database's clock. `src/lib/platform/leases.ts` is the rows, `lease-keeper.ts` the holding of them,
-`jobs.ts` the registry that starts a job when its lease is gained and pauses it when it is lost. A job is
-one of two kinds:
+Every process of an installation can take part in the background work, and each that does runs the whole
+list of jobs: none of them is the one that has the work (#3538). What must not happen twice at once is held
+by whoever does it, as a row of the table `lease`, which says who, in which term and until when by the
+database's clock. `src/lib/platform/leases.ts` is the rows, `lease-keeper.ts` the holding of them, `jobs.ts`
+the registry that runs the jobs.
 
-- **A shared queue is worked by all of them at once** (`shared-queue.ts`, #3534). Each job in hand has a
-  claim, a row of `lease` of its own, written in the transaction that marks the job as running. A lane says
-  how many jobs of one collection may be in hand in all processes together, and people take turns
-  (`turns.ts`), so nobody waits behind somebody else's long queue. The AI's reads of tiles, conditions and
-  phone photos are such queues (#3536): different collections are read side by side, and one key is never
-  asked more at once than one process asked it.
-- **Everything else is worked by the holder of the single lease.** ADR-0097 moves it to the first kind,
-  one kind of work at a time.
+- **A queued job has a claim** (`shared-queue.ts`, #3534), written in the transaction that marks the job as
+  running. A lane says how many jobs of one collection, or of the installation, may be in hand in all
+  processes together, and people take turns (`turns.ts`), so nobody waits behind somebody else's long queue.
+  Different collections' AI reads (#3536) and card scans are worked on side by side, and different offers'
+  listing images; one AI key is never asked more at once than one process asked it, and mail goes out one
+  message at a time.
+- **A scheduled pass has a lease** (`when-due.ts`) that is held while the pass goes on and then left to end
+  when the pass is next due. Every process asks, and the first to ask when it has ended makes the pass, so it
+  runs once per interval however many processes there are. The one-time passes at a process's start take
+  turns in the same way.
+- **Together they hold one more**, `background-work`, which only keeps other versions out.
 
 What that means:
 
@@ -106,19 +109,18 @@ What that means:
   under a process's id, or one of another generation (`SHARING_GENERATION`). Whoever comes second waits for
   the last of the others to stop. Each process that shares it has a row of its own beside it, by which the
   last one knows that it is the last.
-- The holder renews its 30 seconds every 10 and stops claiming 5 before they end, by its own clocks,
-  so a process that lost the database or stood still never works beside its successor for long.
-- A `running` row of a queue that one process works goes back to `queued` when a process gains the single
-  lease, not when it starts. A shared queue's goes back when its own claim has ended, and one that has
-  stopped three processes is given up.
-- A process alone gets both as it starts. After a clean stop another has the single lease within two
-  seconds, after a kill within 30, and the same goes for the jobs of a shared queue that were in hand;
-  requests are served all the while.
-- With `STAMPORAMA_BACKGROUND_JOBS=off` a process never asks for either.
+- Whoever holds one of them renews its 30 seconds every 10 and counts on it until 5 before they end, by its
+  own clocks, so a process that lost the database or stood still never works beside its successor for long.
+- A `running` row goes back to `queued` when its own claim has ended, not when some process starts. A job
+  that has stopped three processes is given up.
+- A process alone works as soon as it starts, after a kill too. What a process had in hand others take over
+  at once when it is stopped, and once its claims have ended, within 30 seconds, when it is killed; whatever
+  else waits they take meanwhile.
+- With `STAMPORAMA_BACKGROUND_JOBS=off` a process never takes part.
 - **A process that does nothing else** is a command of the same image, `node build/worker.mjs` (#3459). It
   runs the same job list (`startBackgroundWork` in `src/instrumentation-node.ts`) without a web server,
-  answers the two health addresses on a port of its own (`STAMPORAMA_WORKER_PORT`), and is ready whether
-  or not it holds a lease, so the next one can start before the last one stops. `src/worker.ts` is the
+  answers the two health addresses on a port of its own (`STAMPORAMA_WORKER_PORT`), and is ready before it
+  works, so the next one can start before the last one stops. There may be any number of them. `src/worker.ts` is the
   command; `scripts/build-worker.ts` bundles it as the last step of `pnpm build`.
   `docker-compose.worker.yml` runs it beside an `app` that is `off`. By default there is one container,
   which does both.
@@ -845,7 +847,7 @@ Where the plan (#309) and the renderer (#310) meet persistence. See [ADR-0018](.
 - **`OfferPhotoEntry`** — the thin plan metadata pointing at each generated `Photo` (unique `photoId`): `sortOrder` (upload order), `source` (`collage` for a group, `copy_photo` / `upload` / `manual_collage` for a manual attachment, #313/#331 — `manual_collage` rather than `collage`, since in this vocabulary a plain collage is one the rules derived), `side`, `pairKey` (the front/back pair), `setIds`, `itemIds`. Plan metadata does not belong on `Photo`, which describes a *file*. `setIds` / `itemIds` are plain arrays, not FKs: one group can cover several single-copy sets, and the plan is a snapshot — a set removed afterwards is staleness, not a referential error. `itemIds` exists because `setIds` cannot answer "what is in this image" on its own (#314): a set larger than the collage's capacity is split into several groups that all name it.
 - **Staleness** (`src/lib/offer-photo-fingerprint.ts`, pure + unit-tested): a sha256 over composition and *effective* order (#306), source photo ids, the offer's photo configuration (#308) and the platform's live limits, plus a hand-bumped `FINGERPRINT_VERSION` for when the renderer's own output changes. Hand-confirming an order catalog order already produced does **not** change it. Compared against the fingerprint stored by the last successful run to mark a plan **out of date** — a signal, never a trigger.
 - **Replacement, not patching** (`runOfferPhotoGeneration`): the whole plan is rendered first, then swapped in one transaction — new `Photo` + entry rows in, the previous generated rows out, displaced bytes deleted post-commit. A failed run therefore leaves the previous images intact, and every image is a new `Photo` id, so the immutable-bytes-per-key assumption behind the serving route's cache headers holds.
-- **Worker** (`src/lib/offer-photo-worker.ts`): started from `src/instrumentation.ts` `register()` beside the photo GC; requeues rows left `running` by a process that went away when it gains the background work (a render is a full replacement, so repeating one is safe; one that was taken over meanwhile drops its images, #3450), then polls every 5s, **one job at a time** because rendering is CPU-bound through `sharp`. `kickOfferPhotoWorker()` nudges it right after an enqueue so Generate feels immediate; the poll is what guarantees the job runs. Worker state is pinned to `globalThis` like the Prisma/GCS clients, so `next dev` hot reloads cannot stack a second interval.
+- **Worker** (`src/lib/offer-photo-worker.ts`): started from `src/instrumentation.ts` `register()` beside the photo GC; a shared queue (`platform/shared-queue.ts`, #3534): an offer whose process went away goes back in the queue once its claim has ended (a render is a full replacement, so repeating one is safe; one that was taken over meanwhile drops its images, #3450). Polls every 5s, **one job at a time in a process** because rendering is CPU-bound through `sharp`. `kickOfferPhotoWorker()` nudges it right after an enqueue so Generate feels immediate; the poll is what guarantees the job runs. Worker state is pinned to `globalThis` like the Prisma/GCS clients, so `next dev` hot reloads cannot stack a second interval.
 - **Surfaces**: `generateOfferPhotosAction` (enqueue + kick) and `GET /api/collections/[collectionId]/offers/[offerId]/photos` (state + stored images + what a Generate would produce now), polled by the Photos card on offer detail while a run is in flight. Bytes reuse the shared photo-serving route unchanged.
 - **Tile labels** (#312): `readInputs` resolves the offer's two label templates **once per copy** through the title-template engine (`renderTitleTemplate` over a single copy, in the platform's listing language), and hands both texts to the renderer with that copy's tile. Per copy, not per group — a token resolved across a collage's copies would render the same joined value under every stamp, which is the opposite of identifying one of them. Usually `{ref}`, the copy's location ref, so the label is derived from the copy's own data and survives regeneration without renumbering, gaps or plan versioning. A blank template leaves that side undrawn; a copy with no value for either template's tokens gets an unlabelled tile, with no special-casing. Duplicate `locationRef` values inside one offer are possible and deliberately not handled.
 - **Labels are fingerprinted as rendered text**, not as a template: the label is drawn into the pixels, so editing a copy's location ref changes the images exactly as replacing its scan does and must read as out of date for the same reason.

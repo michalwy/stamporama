@@ -40,7 +40,7 @@ export interface DelcampePass extends HeldLease {
   /** End the pass and keep what it brought, in the transaction that writes its rows. Throws, which
    * undoes them, when its time was up: another pass may have begun. */
   finish(db: Pick<DbTransaction, "$executeRaw">, report: DelcampePassReport): Promise<void>;
-  /** Give it up and ask for it again, for whoever does the background work next. */
+  /** Give it up and ask for it again, for whichever process takes it next. */
   askAgain(): Promise<void>;
 }
 
@@ -78,7 +78,7 @@ async function takeAsked(id: string): Promise<{ term: number } | { heldForMs: nu
   return taken ?? { heldForMs: 0 };
 }
 
-/** Ask for a pass, which the process that does the background work makes. While one runs, that is the
+/** Ask for a pass, which one of the processes that do background work makes. While one runs, that is the
  * one asked for. */
 export async function askForDelcampePass(): Promise<void> {
   await prisma.$executeRaw`

@@ -102,6 +102,19 @@ describe("a queue that several processes take jobs from (#3534)", () => {
     assert.equal(await prisma.aiPhotoRead.count({ where: { collectionId: { in: collectionIds }, attempts: { not: 1 } } }), 0);
   });
 
+  it("works one at a time in the whole installation where the lane is the installation's, people taking turns (#3538)", async () => {
+    const { collectionIds, start } = await setUp([0, 1], { slots: { any: 1 }, lane: { any: 1, of: "installation" }, takesMs: 40 });
+    const ofA = await waitingJobs(collectionIds[0], 10);
+    const ofB = await waitingJobs(collectionIds[1], 2);
+    for (let i = 0; i < 3; i += 1) start();
+    await until("every job has ended", () => processes.flatMap((p) => p.ended()).length === 12, 60_000);
+    assert.deepEqual(begun().sort(), [...ofA, ...ofB].sort());
+    assert.equal(mostAtOnce(processes, [...ofA, ...ofB]), 1);
+    const inTurn = processes.flatMap((p) => p.events).flatMap((e) => (e.event === "begun" ? [e] : [])).sort((x, y) => x.at - y.at);
+    const places = ofB.map((job) => inTurn.findIndex((e) => e.job === job));
+    assert.ok(Math.max(...places) < 6, `the second person's two were number ${places.map((at) => at + 1)}`);
+  });
+
   it("lets somebody with one job in behind one job of each other person, not behind all of them", async () => {
     // The first person has two collections, and more jobs in each than anybody would wait for.
     const { collectionIds, start } = await setUp([0, 0, 1, 2], { slots: { any: 1 } });

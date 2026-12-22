@@ -11,7 +11,7 @@ import { GET as live } from "../../src/app/api/health/live/route";
 import { GET as ready } from "../../src/app/api/health/ready/route";
 import { prisma } from "../../src/lib/db";
 import { Outside } from "../fixtures/outside/server";
-import { until } from "./fixtures/background-workers";
+import { until, wait } from "./fixtures/background-workers";
 
 // The worker's own command (#3459; ADR-0094 decision 5): the file the image runs, bundled as the build
 // bundles it and run by plain `node`. How several processes share the work is
@@ -75,7 +75,7 @@ class WorkerCommand {
     return this;
   }
 
-  hasTheWork = () => this.log.includes("this process does the background work");
+  hasTheWork = () => this.log.includes("this process does background work");
 
   stop = () => void this.child.kill("SIGTERM");
 
@@ -127,23 +127,25 @@ describe("the worker's command (#3459)", () => {
     await until("the old worker sends the first message", () => outside.mail.length === 1);
     assert.ok(old.hasTheWork());
 
-    // The next one is started before the old one is stopped: ready, and without the work.
+    // The next one is started before the old one is stopped, and works beside it: what keeps the second
+    // message waiting is the first one, for the provider gets one at a time.
     const next = await new WorkerCommand().started();
+    await until("the next worker works too", next.hasTheWork);
     await queue("second");
-    assert.equal(next.hasTheWork(), false);
+    await wait(1_000);
+    assert.equal(outside.mail.length, 1);
 
     // As the app itself answers, so one check fits both.
     assert.deepEqual(await next.ask("/api/health/live"), await answered(live()));
     assert.deepEqual(await next.ask("/api/health/ready"), await answered(await ready()));
     assert.equal((await next.ask("/"))[0], 404);
 
-    // The message in hand is finished, no other is begun, and the lease is given back, not left to end.
+    // The message in hand is finished, no other is begun, and what it held is given back, not left to end.
     old.stop();
     await until("the old worker hears the stop", () => old.log.includes("stopping on SIGTERM"));
     outside.mail[0].answer();
     assert.equal(await old.exitCode(), 0);
-    await until("the next worker has the work", () => next.hasTheWork(), 8_000);
-    await until("the next worker sends the second message", () => outside.mail.length === 2);
+    await until("the next worker sends the second message", () => outside.mail.length === 2, 8_000);
     assert.equal(outside.mail[1].subject, "second");
     assert.equal((await statuses()).first, "sent");
     outside.mail[1].answer();
@@ -151,8 +153,10 @@ describe("the worker's command (#3459)", () => {
 
     next.stop();
     assert.equal(await next.exitCode(), 0);
-    const { rows } = await db.query(`select name from lease where name like 'background-work%' and "endsAt" > now()`);
-    assert.deepEqual(rows, [], "both leases are given back, and nobody is written down as there");
+    const { rows } = await db.query(
+      `select name from lease where (name like 'background-work%' or name like 'job/%') and "endsAt" > now()`
+    );
+    assert.deepEqual(rows, [], "the lease is given back, and nobody is written down as there or at a job");
   });
 
   it("is not ready on a database that lacks a migration it ships, and leaves the work alone", async () => {

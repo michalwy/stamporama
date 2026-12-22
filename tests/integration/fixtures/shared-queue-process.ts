@@ -6,9 +6,9 @@ import { offerPhotoQueue } from "../../../src/lib/offer-photo-worker";
 import { scanUploadQueue } from "../../../src/lib/scan-upload-worker";
 import { startBackgroundJobs, stopBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
-import { backgroundWorkLeases } from "../../../src/lib/platform/leases";
-import { setClaimTimes, sharedQueue, type Places, type SharedQueueSpec } from "../../../src/lib/platform/shared-queue";
+import { setClaimTimes, sharedQueue, type Lane, type Places, type SharedQueueSpec } from "../../../src/lib/platform/shared-queue";
 import { reachProviderAt } from "./ai-provider";
+import { ownLeases } from "./own-leases";
 
 // One of several processes that take jobs from shared queues (#3534 to #3536), as `shared-queue.test.ts`,
 // `ai-reads-in-parallel.test.ts`, `scan-uploads-in-parallel.test.ts` and `offer-photos-in-parallel.test.ts`
@@ -29,7 +29,7 @@ export interface SharedQueueProcessOptions {
    * Or jobs that do nothing but take their time: rows of `ai_photo_read`, with places of the test's own.
    * Each ends after `takesMs`, or when the test says so.
    */
-  jobs?: { slots: Places; lane?: Places; takesMs?: number };
+  jobs?: { slots: Places; lane?: Lane; takesMs?: number };
 }
 
 export type SharedQueueProcessEvent =
@@ -57,6 +57,8 @@ process.on("message", (order: SharedQueueProcessOrder) => {
 
 const jobs = ({ slots, lane, takesMs }: NonNullable<SharedQueueProcessOptions["jobs"]>): SharedQueueSpec<ClaimedPhotoRead> => ({
   ...photoReadQueue,
+  // A lane of the installation's would be shared with the other files' processes.
+  id: lane?.of ? options.lease : photoReadQueue.id,
   slots,
   lane,
   async run({ id, startedAt }, held) {
@@ -97,6 +99,5 @@ process.once("SIGTERM", () => {
 process.once("disconnect", () => process.exit(0));
 
 void startBackgroundJobs(queues(), {
-  ...backgroundWorkLeases(options.lease, { lastsMs: options.times.lastsMs }),
-  times: options.times,
+  ...ownLeases(options.lease, options.times),
 });

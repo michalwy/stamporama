@@ -8,7 +8,7 @@ import type { BackgroundProcessOptions } from "./fixtures/background-process";
 import { cuttableDatabase, until, wait, Worker } from "./fixtures/background-workers";
 
 // Work queued in one process starts in another (#3454; ADR-0094 decision 7), with real processes on one
-// database: one that works the queue and one that does not, a mail queue they share, and a third
+// database: some that work the queue and one that does not, a mail queue they share, and one more
 // connection that hears what they send. When a wake is sent, and that it is never passed on, is
 // the unit suite's (`background-jobs.test.ts`).
 
@@ -77,7 +77,7 @@ describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
       listening,
       async startWorking(): Promise<Worker> {
         const worker = start();
-        await until("the process gains the lease", () => worker.has("gained"));
+        await until("the process works", () => worker.has("worked"));
         await until("and listens", async () => (await listening()) !== null);
         return worker;
       },
@@ -86,31 +86,36 @@ describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
 
   const sent = (by: Worker, count: number) => () => by.events.filter((e) => e.event === "attempted").length === count;
 
-  it("starts at once in the process that works, queued by one that waits or by one with it off", async () => {
+  it("starts at once in a process that works, queued by one with it off", async () => {
     const setup = await setUp("woken");
-    const working = await setup.startWorking();
-    let count = 0;
-    for (const backgroundJobs of ["on", "off"] as const) {
-      const serving = setup.start(backgroundJobs);
-      // One that could work the queue listens too, whether or not it is the one that does (#3533).
-      await until("each process with work on listens", async () => (await setup.ears()).length === 2);
+    const working = [await setup.startWorking(), setup.start()];
+    await until("each process with work on listens", async () => (await setup.ears()).length === 2);
+    const serving = setup.start("off");
+    for (const count of [1, 2, 3]) {
       serving.queue();
-      await until("the message is queued", () => serving.has("queued"));
-      await until("and sent by the process that works", sent(working, (count += 1)), SOON_MS);
-      assert.deepEqual(serving.sends(), []);
+      await until("the message is queued", () => serving.events.filter((e) => e.event === "queued").length === count);
+      const sends = () => working.reduce((sum, one) => sum + one.sends().length, 0);
+      await until("and sent by one of those that work", () => sends() === count, SOON_MS);
     }
-    assert.deepEqual(setup.heard, ["mail-worker", "mail-worker"], "which queue, and nothing else");
+    assert.deepEqual(serving.sends(), []);
+    assert.deepEqual(setup.heard, Array(3).fill("mail-worker"), "which queue, and nothing else");
   });
 
-  it("starts at once in a process alone, which sends no notification", async () => {
-    const setup = await setUp("alone");
-    const working = await setup.startWorking();
-    for (const count of [1, 2, 3]) {
-      working.queue();
-      await until("the message is sent", sent(working, count), SOON_MS);
+  it("starts at once in the process it was queued in, if that one works, and the others are told", async () => {
+    const line = await cuttableDatabase();
+    try {
+      const setup = await setUp("own", {}, line.url);
+      const working = await setup.startWorking();
+      line.cut();
+      await until("it hears nothing", async () => (await setup.listening()) === null);
+      for (const count of [1, 2, 3]) {
+        working.queue();
+        await until("the message is sent", sent(working, count), SOON_MS);
+      }
+      await until("the others are told", () => setup.heard.length === 3);
+    } finally {
+      line.close();
     }
-    await wait(200);
-    assert.deepEqual(setup.heard, []);
   });
 
   it("is found by the poll while the listening connection is cut", async () => {
@@ -124,7 +129,7 @@ describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
       serving.queue();
       await until("the message is sent", sent(working, 1));
       assert.equal(await setup.listening(), null);
-      assert.equal(working.events.filter((e) => e.event === "gained").length, 1, "it kept the lease throughout");
+      assert.equal(working.events.filter((e) => e.event === "works").length, 1, "it kept the lease throughout");
     } finally {
       line.close();
     }

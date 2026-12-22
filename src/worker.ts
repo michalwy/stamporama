@@ -1,12 +1,12 @@
 // The worker: the background work without the web server (#3459; ADR-0094 decision 5). The image runs it
 // as `node build/worker.mjs`, which `scripts/build-worker.ts` makes of this file.
 //
-// It is the app's own job list under the app's own lease, and nothing about the work is different here.
+// It is the app's own job list, shared with every other process that works, and nothing about the work is different here.
 // What a web server would bring along is below: the two health addresses, on a port of their own, the
 // stop, and not dying of an error nobody caught.
 //
-// **Ready says that it could work, not that it does**: another process may hold the lease. So a new
-// worker can start, and be counted as started, before the old one has stopped.
+// **Ready says that it could work, not that it does**: a version that must not work beside this one may
+// still be at it. So a new worker can start, and be counted as started, before the old one has stopped.
 
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";

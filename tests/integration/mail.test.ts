@@ -4,17 +4,16 @@ import { prisma } from "../../src/lib/db";
 import { getActionItems } from "../../src/lib/action-items";
 import {
   attemptMail,
-  claimNextDueMail,
   enqueueMail,
   getMailSettings,
   markFailedMailSeen,
-  requeueStalledMail,
   sendTestMail,
 } from "../../src/lib/mail/messages";
-import { mailWorker } from "../../src/lib/mail/worker";
+import { mailQueue } from "../../src/lib/mail/worker";
 import { MailSendError, type MailProvider, type OutgoingMail } from "../../src/lib/mail/provider";
 import { MAIL_MAX_ATTEMPTS } from "../../src/lib/mail/retry-rules";
 import { NO_ADDRESS_MESSAGE, placeholderAddress } from "../../src/lib/auth-placeholder-address";
+import { putJobsBack, takeJob } from "./fixtures/queue-by-hand";
 
 // Mail to the collector (#1372): the queue, its retries and the notification the last failure
 // raises. The provider is a stand-in that records what it was handed — the Resend transport has its
@@ -83,13 +82,16 @@ describe("mail to the collector (#1372)", () => {
     await prisma.user.deleteMany({ where: { id: { in: [userId, otherUserId] } } });
   });
 
-  const only = () => ({ collectionId });
+  /** Take the message that is due first, as the worker does. */
+  const take = (now = new Date()) => takeJob(mailQueue, collectionId, { now });
+  /** Put what is being sent back in the queue, as when the process that sent it is gone. */
+  const putBack = (job?: string) => putJobsBack(mailQueue, { collectionId, job });
 
-  /** Claim and attempt everything due at `now` for this collection. */
+  /** Take and attempt everything due at `now` for this collection. */
   async function pass(provider: MailProvider, now: Date) {
     const outcomes: string[] = [];
     for (;;) {
-      const mail = await claimNextDueMail(now, only());
+      const mail = await take(now);
       if (!mail) return outcomes;
       outcomes.push(await attemptMail(mail, provider, () => now));
     }
@@ -214,21 +216,39 @@ describe("mail to the collector (#1372)", () => {
 
   it("puts back the message a stopping process had in hand, and leaves one already sent (#3447)", async () => {
     const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
-    assert.deepEqual(await claimNextDueMail(new Date(), only()), { id, collectionId });
-    const provider = fakeProvider(["ok"]);
-    await mailWorker.giveBack({ mail: { id, collectionId }, provider });
+    assert.deepEqual(await take(), { id, collectionId });
+    assert.equal(await mailQueue.goesOn({ id, collectionId }), true);
+    assert.equal(await putBack(id), 1);
     const row = await prisma.mailMessage.findUniqueOrThrow({ where: { id } });
     assert.equal(row.status, "queued");
     assert.equal(row.attempts, 0, "so it is repeated under the same idempotency key");
-    await pass(provider, new Date());
-    await mailWorker.giveBack({ mail: { id, collectionId }, provider });
+    await pass(fakeProvider(["ok"]), new Date());
+    assert.equal(await mailQueue.goesOn({ id, collectionId }), false);
+    assert.equal(await prisma.$transaction((tx) => mailQueue.putBack(tx, id)), false);
     assert.equal((await prisma.mailMessage.findUniqueOrThrow({ where: { id } })).status, "sent");
+  });
+
+  it("gives up a message that stopped every process that sent it, and says so (#3538)", async () => {
+    const id = (await enqueueMail(collectionId, { subject: "Closing today", text: "t" }))!;
+    assert.equal(await prisma.$transaction((tx) => mailQueue.giveUp(tx, id)), false, "not one that waits");
+    await take();
+    assert.equal(await prisma.$transaction((tx) => mailQueue.giveUp(tx, id)), true);
+    assert.equal(await take(new Date(Date.now() + 3_600_000)), null);
+    assert.match((await undeliveredGroup())?.items[0].detail ?? "", /stopped the app more than once/);
+  });
+
+  it("takes nothing in a process with no provider, and the message waits (#3538)", async () => {
+    await enqueueMail(collectionId, { subject: "s", text: "t" });
+    const only = { collectionId: { in: [collectionId] } };
+    assert.equal((await mailQueue.waiting(only)).length, 1);
+    delete process.env.STAMPORAMA_MAIL_PROVIDER;
+    assert.deepEqual(await mailQueue.waiting(only), []);
   });
 
   it("repeats an attempt a restart interrupted under the same name", async () => {
     const id = await enqueueMail(collectionId, { subject: "s", text: "t" });
-    assert.deepEqual(await claimNextDueMail(new Date(), only()), { id, collectionId });
-    assert.equal(await requeueStalledMail(only()), 1);
+    assert.deepEqual(await take(), { id, collectionId });
+    assert.equal(await putBack(), 1);
     const row = await prisma.mailMessage.findUniqueOrThrow({ where: { id: id! } });
     assert.equal(row.status, "queued");
     assert.equal(row.attempts, 0);
@@ -240,8 +260,8 @@ describe("mail to the collector (#1372)", () => {
   describe("a process that stalled and comes back to a message another has taken over (#3450)", () => {
     /** The second process: it finds the message left mid-send, and attempts it. */
     async function takeOver(id: string, provider: MailProvider, now = new Date()) {
-      assert.equal(await requeueStalledMail({ id }), 1);
-      assert.deepEqual(await claimNextDueMail(now, only()), { id, collectionId });
+      assert.equal(await putBack(id), 1);
+      assert.deepEqual(await take(now), { id, collectionId });
       return attemptMail({ id, collectionId }, provider, () => now);
     }
     /** A provider that answers `outcome` once `meanwhile` is over. */
@@ -253,7 +273,7 @@ describe("mail to the collector (#1372)", () => {
 
     it("does not send it again", async () => {
       const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
-      assert.deepEqual(await claimNextDueMail(new Date(), only()), { id, collectionId });
+      assert.deepEqual(await take(), { id, collectionId });
       const second = fakeProvider(["ok"]);
       assert.equal(await takeOver(id, second), "sent");
       const stalled = fakeProvider(["ok"]);
@@ -263,22 +283,22 @@ describe("mail to the collector (#1372)", () => {
 
     it("leaves a message that went out as sent when its own attempt fails late", async () => {
       const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
-      assert.deepEqual(await claimNextDueMail(new Date(), only()), { id, collectionId });
+      assert.deepEqual(await take(), { id, collectionId });
       const second = fakeProvider(["ok"]);
       const stalled = slowProvider("fail", () => takeOver(id, second));
       assert.equal(await attemptMail({ id, collectionId }, stalled), "superseded");
       assert.equal((await read(id)).status, "sent");
-      assert.equal(await claimNextDueMail(new Date(Date.now() + 3_600_000), only()), null, "nothing is sent again");
+      assert.equal(await take(new Date(Date.now() + 3_600_000)), null, "nothing is sent again");
       assert.equal(stalled.sent[0].idempotencyKey, second.sent[0].idempotencyKey, "one message to the provider");
     });
 
     it("records that its own attempt went out, though the other process gave up on the message", async () => {
       const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
-      assert.deepEqual(await claimNextDueMail(new Date(), only()), { id, collectionId });
+      assert.deepEqual(await take(), { id, collectionId });
       const stalled = slowProvider("ok", () => takeOver(id, fakeProvider(["fail"])));
       assert.equal(await attemptMail({ id, collectionId }, stalled), "sent");
       assert.equal((await read(id)).status, "sent");
-      assert.equal(await claimNextDueMail(new Date(Date.now() + 3_600_000), only()), null, "nothing is sent again");
+      assert.equal(await take(new Date(Date.now() + 3_600_000)), null, "nothing is sent again");
     });
   });
 

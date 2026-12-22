@@ -7,7 +7,7 @@ import { periodicJob } from "./platform/jobs";
 // — the same in-process shape as the daily value snapshots (#652), and nothing outside the instance.
 // Every five minutes rather than hourly, because the reminder goes at an hour the collector chose and
 // an hourly tick could land it fifty-nine minutes late. A pass that finds nothing due is two small
-// reads; the once-a-day rule is the claim in `auction-reminder.ts`, not this timer, so a restart — or
+// reads; the once-a-day rule is the claim in `auction-reminder.ts`, not this interval, so a restart — or
 // a boot after the hour — sends a missed reminder and never a second one.
 
 export const auctionReminderSweep = periodicJob({

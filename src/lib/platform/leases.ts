@@ -15,13 +15,13 @@ import { processId } from "./process-id";
 // The holder counts from before it asked and the database from when the question arrived, so by the
 // holder's own count its time always ends first.
 //
-// **The background work has two** (`backgroundWorkLeases`; #3533, ADR-0097 decision 7). One is held by
-// all processes that share the work, together, and keeps out a version that must not work beside them.
-// The other is held by one of them, which does what is not shared yet.
+// **The background work has one that its processes hold together** (`backgroundWorkLease`; #3533, ADR-0097
+// decision 7), which keeps out a version that must not work beside them. Who does which piece of it is
+// said by leases of their own: a claim for each job (`shared-queue.ts`), and one for each pass (`dueLeaseStore`).
 
 /**
- * The lease on background work: queues, periodic passes and one-time passes (`jobs.ts`). A version that
- * does not share the work holds it alone, under a process's id, and puts every running job back in its
+ * The lease on background work: queues, periodic passes and one-time passes (`jobs.ts`). A version from
+ * before the work was shared holds it alone, under a process's id, and puts every running job back in its
  * queue when it gets it.
  */
 export const BACKGROUND_WORK_LEASE = "background-work";
@@ -33,32 +33,21 @@ export const BACKGROUND_WORK_LEASE = "background-work";
  * queue or a pass from one lease to another, that names claims differently, or that changes when a
  * running job is known to be nobody's. Most changes are none of these, and then both versions work.
  */
-export const SHARING_GENERATION = 5;
+export const SHARING_GENERATION = 6;
 
 /** The part of the client a lease needs, so a test can hold one from a second client. */
 type LeaseDb = Pick<Db, "$queryRaw" | "$executeRaw">;
 
-/** The two leases of the background work, as one process sees them. */
-export interface WorkLeases {
-  /** Held together by every process that shares the work. */
-  shared: LeaseStore;
-  /** Held by one of those, for the jobs that are not shared. */
-  single: LeaseStore;
-}
-
-/** A process's way to them. A test names its own, and stands for a process or a generation. */
-export function backgroundWorkLeases(
+/** A process's way to it. A test names its own, and stands for a process or a generation. */
+export function backgroundWorkLease(
   name = BACKGROUND_WORK_LEASE,
   {
     process = processId(),
     generation = SHARING_GENERATION,
     lastsMs = LEASE_TIMES.lastsMs,
   }: { process?: string; generation?: number; lastsMs?: number } = {}
-): WorkLeases {
-  return {
-    shared: sharedLeaseStore(name, { process, holder: `shared:${generation}`, lastsMs }),
-    single: leaseStore(`${name}/single`, { holder: process, lastsMs }),
-  };
+): LeaseStore {
+  return sharedLeaseStore(name, { process, holder: `shared:${generation}`, lastsMs });
 }
 
 /**
@@ -178,7 +167,9 @@ export function leaseStore(
 
 /**
  * The lease on work that is due once in `everyMs` (`when-due.ts`). Given back, it does not end now but
- * when the work is **next due**, counted from when this store was made.
+ * when the work is **next due**, counted from when this store was made; work that took longer than that
+ * passes over the turns it took. With 0 it ends now. One that ended while the work went on, as in a
+ * process that stood still, is moved all the same if nobody has taken it since: the work is done.
  */
 export function dueLeaseStore(name: string, everyMs: number, lastsMs = LEASE_TIMES.lastsMs): LeaseStore {
   const begun = now();
@@ -187,10 +178,10 @@ export function dueLeaseStore(name: string, everyMs: number, lastsMs = LEASE_TIM
   return {
     ...leaseStore(name, { holder, lastsMs }),
     async giveBack(term) {
-      const leftMs = Math.max(0, everyMs - msSince(begun));
+      const leftMs = everyMs === 0 ? 0 : everyMs - (msSince(begun) % everyMs);
       await prisma.$executeRaw`
         UPDATE "lease" SET "endsAt" = now() + ${leftMs}::double precision * interval '1 millisecond'
-        WHERE "name" = ${name} AND "holder" = ${holder} AND "term" = ${term} AND "endsAt" > now()`;
+        WHERE "name" = ${name} AND "holder" = ${holder} AND "term" = ${term}`;
     },
   };
 }

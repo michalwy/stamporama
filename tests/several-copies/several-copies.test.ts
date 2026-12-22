@@ -133,10 +133,10 @@ describe("an installation of several copies (#3460)", () => {
     await until("both runs are written down", async () => (await scansPrepared()).runs === 8);
   });
 
-  it("makes the listing photos of two offers of one collection in two workers, each offer's once", async () => {
+  it("spreads one collection's listing photos over the workers there are, with one added and one stopped under load", async () => {
     const { db } = installation;
     const scan = await sharp({ create: { width: 120, height: 160, channels: 3, background: "#2878c8" } }).jpeg().toBuffer();
-    const offers = ["offer1", "offer2"];
+    const offers = Array.from({ length: 5 }, (_, i) => `offer${i + 1}`);
     for (const [i, offer] of offers.entries()) {
       const [item, scanned] = [`for ${offer}`, `photos/c/scan of ${offer}`];
       bucket.objects.set(`${scanned}/full.jpg`, { bytes: scan, type: "image/jpeg" });
@@ -156,10 +156,8 @@ describe("an installation of several copies (#3460)", () => {
       await db.query(`insert into offer_set (id, "offerId") values ($1, $1)`, [offer]);
       await db.query(`insert into offer_set_item ("offerSetId", "itemId") values ($1, $2)`, [offer, item]);
     }
-    const statuses = async () =>
-      (await db.query<{ status: string }>(`select status from offer_photo_generation where "offerId" = any($1) order by "offerId"`, [offers])).rows
-        .map(({ status }) => status)
-        .join();
+    const count = async (status: string) =>
+      (await installation.one<{ n: number }>(`select count(*)::int as n from offer_photo_generation where status = $1 and "offerId" = any($2)`, [status, offers])).n;
     let letGo = () => {};
     // A process makes the photos of one offer at a time, and gets no further than the scans.
     bucket.held = { prefix: "photos/c/scan of ", until: new Promise<void>((resolve) => (letGo = resolve)) };
@@ -167,32 +165,40 @@ describe("an installation of several copies (#3460)", () => {
       for (const offer of offers) {
         assert.deepEqual(await collector.act(a, "/c/c/offers", "generateOfferPhotosAction", ["c", offer]), { status: "success" });
       }
-      await until("both offers are in hand", async () => (await statuses()) === "running,running");
+      await until("each worker has one in hand", async () => (await count("running")) === 2);
+      await (await installation.worker("worker 3")).untilReady();
+      await until("the one that was added has one too", async () => (await count("running")) === 3);
+      // It gets half a minute to finish, and cannot.
+      await workers()[0].stop();
+      assert.equal(await count("running"), 2, "what it had is back in the queue, and nobody has a second one");
+      assert.equal(await count("queued"), 3);
     } finally {
       letGo();
       bucket.held = null;
     }
-    await until("both have their photos", async () => (await statuses()) === "ready,ready");
+    await until("every offer has its photos", async () => (await count("ready")) === offers.length);
     const made = await installation.one<{ photos: number; offers: number }>(
       `select count(*)::int as photos, count(distinct "offerId")::int as offers from photo where "offerId" = any($1)`,
       [offers]
     );
-    assert.deepEqual(made, { photos: 2, offers: 2 });
+    assert.deepEqual(made, { photos: offers.length, offers: offers.length });
     const runs = () => installation.one<{ n: number }>(`select count(*)::int as n from background_job_run where job = 'offer-photo-worker'`);
-    await until("both runs are written down", async () => (await runs()).n >= 2);
-    assert.equal((await runs()).n, 2);
+    await until("every run is written down", async () => (await runs()).n >= offers.length);
+    assert.equal((await runs()).n, offers.length);
   });
 
   it("does a job once, and does it again after its worker was killed in the middle of it", async () => {
     const { outside, db } = installation;
-    const [first, second] = workers();
+    const [first, other] = workers();
+    await other.stop();
     outside.holdMail = true;
     await db.query(`insert into mail_message (id, "collectionId", subject, text) values ('m', 'c', 'held', 't')`);
-    await until("a worker sends it", () => outside.mail.length === 1);
+    await until("the worker sends it", () => outside.mail.length === 1);
 
+    const second = await (await installation.worker("worker 4")).untilReady();
+    await until("the second one works too", second.hasTheWork);
     await wait(5_000);
-    assert.equal(outside.mail.length, 1, "the second worker leaves the first one's job alone");
-    assert.deepEqual([first.hasTheWork(), second.hasTheWork()], [true, false]);
+    assert.equal(outside.mail.length, 1, "and leaves the first one's job alone");
 
     outside.holdMail = false;
     await first.stop("SIGKILL");
@@ -227,12 +233,12 @@ describe("an installation of several copies (#3460)", () => {
     })();
     scanning.catch(() => {});
 
-    // The workers: the new one is there before the old one goes, twice over.
+    // The workers: the new one works beside the old one before that goes, twice over.
     let [old] = workers();
-    for (const name of ["worker 3", "worker 4"]) {
+    for (const name of ["worker 5", "worker 6"]) {
       const next = await (await installation.worker(name)).untilReady();
+      await until(`${name} works`, next.hasTheWork, 10_000);
       await old.stop();
-      await until(`${name} has the work`, next.hasTheWork, 10_000);
       old = next;
     }
     // Those that serve: out of the proxy's sight first, then stopped, with requests still in hand.

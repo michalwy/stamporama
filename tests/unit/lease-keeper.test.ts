@@ -23,15 +23,13 @@ let keepers: LeaseKeeper[] = [];
 function process_(
   store: LeaseStore,
   ended: () => Promise<void> = async () => {},
-  ready?: () => Promise<boolean>,
-  under?: LeaseKeeper
+  ready?: () => Promise<boolean>
 ) {
   const told: string[] = [];
   const keeper = keepLease({
     store,
     words: WORDS,
     ready,
-    under,
     gained: () => void told.push("gained"),
     async lost() {
       told.push("lost");
@@ -211,7 +209,7 @@ describe("keepLease (#3450)", () => {
     assert.equal(table.asked.take, 2);
   });
 
-  it("asks again only once what it began under the lease has ended", async () => {
+  it("asks again only once whoever held it says so", async () => {
     const table = new FakeLeaseTable();
     const inHand = deferred();
     const a = process_(table.store("a"), () => inHand.promise);
@@ -306,37 +304,6 @@ describe("a lease that processes hold together (#3533)", () => {
     await b.keeper.stop();
     await pass(askEveryMs);
     assert.equal(older.keeper.held(), true, "the killed one is not taken for one that is there");
-  });
-});
-
-describe("a lease under another (#3533)", () => {
-  it("is asked for only while the other is held", async () => {
-    const [outer, inner] = [new FakeLeaseTable(), new FakeLeaseTable()];
-    await outer.store("other").take();
-    const over = process_(outer.store("me"));
-    const under = process_(inner.store("me"), undefined, undefined, over.keeper);
-    await pass(lastsMs - 1_000);
-    assert.equal(inner.asked.take, 0);
-    await pass(1_000 + askEveryMs);
-    assert.deepEqual([over.keeper.held(), under.keeper.held()], [true, true]);
-  });
-
-  it("is lost with the other at once, and also when the other is back before it was looked at", async () => {
-    const [outer, inner] = [new FakeLeaseTable(), new FakeLeaseTable()];
-    const over = process_(outer.store("me"));
-    await settle();
-    const under = process_(inner.store("me"), undefined, undefined, over.keeper);
-    await pass(3_000);
-    assert.equal(under.keeper.held(), true);
-    // Somebody else had it for a moment.
-    outer.row = { holder: "other", term: 7, endsAt: Date.now() + 1 };
-    await pass(LEASE_TIMES.renewEveryMs - 3_000);
-    assert.deepEqual(over.told, ["gained", "lost", "gained"]);
-    assert.equal(over.keeper.held(), true);
-    assert.equal(under.keeper.held(), false, "what it was taken under is gone");
-    await pass(LEASE_TIMES.renewEveryMs);
-    assert.deepEqual(under.told, ["gained", "lost", "gained"]);
-    assert.equal(under.keeper.held(), true);
   });
 });
 

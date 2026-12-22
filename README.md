@@ -279,18 +279,22 @@ process is up; use it to decide on a restart.
 2. Start the new copies. Each becomes ready by itself, and until the migration has run none does.
 3. Take an old copy out of the proxy, then stop it with `SIGTERM` and allow it 30 seconds: it finishes the
    requests it has. A copy that is stopped while the proxy still sends it requests refuses them.
-4. Workers the same way: start the new one, then stop the old one and allow it 40 seconds. A new worker is
-   ready before it has any work to do.
+4. Workers the same way: start the new one, then stop the old one and allow it 40 seconds. If a release
+   changed how work is shared, a new worker is ready but does nothing until the last old one has stopped.
 
 Old and new copies work beside each other for as long as that takes, as long as you **go from one release
 to the next**: each version is tested beside the release before it. When you skip releases, or a release's
 notes say so, stop the old copies first. Going back one release works too, on the database as it is.
 
-Processes that do background work share what the AI does, the preparing of card scans and the making of
-listing photos: each takes some, so several people's work is done at the same time. The rest of that work
-one of them does at a time, however many could. What a process had in hand, another takes over within two
-seconds when it is stopped, within half a minute when it is killed. Everything else is yours to arrange:
-the proxy and its certificates, where the copies run, the database and its backups.
+Processes that do background work share it, however many there are: each takes some, so several people's
+work is done at the same time and adding a worker helps. A few things stay one at a time by their nature:
+the card scans of one collection, which are numbered in the order they came, the messages sent by mail, and
+each pass that comes round by the clock. You can add and remove workers whenever you like, as long as one
+is left. What a process had in hand, the others take over at once when it is stopped, within a minute when
+it is killed.
+
+Everything else is yours to arrange: the proxy and its certificates, where the copies run, the database and
+its backups.
 
 ### Accounts from an external provider
 

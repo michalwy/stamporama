@@ -13,9 +13,9 @@ nothing built now may block running on several servers later, and that every cha
 installation that changes nothing. The mechanism was chosen in #3442 without the owner. Amends
 ADR-0018 (decisions 2, 3 and 6, and its consequence on replicas) and ADR-0011 (decisions 8 and 9).
 
-Amended by [ADR-0097](0097-several-workers-share-the-background-work.md) (#3531): several workers are to
-share the work, each job under a claim of its own, instead of one process at a time (decisions 4, 6 and 7).
-The issues of the milestone *Several workers at once* do it; until then decision 6 is how it works.
+Amended by [ADR-0097](0097-several-workers-share-the-background-work.md) (#3531 to #3538): several workers
+share the work, each job and each pass under a claim of its own, instead of one process at a time. **That
+replaces decision 6**, and with it what decisions 4, 5 and 7 say of *the holder* and *the lease*.
 
 ## Context
 
@@ -98,6 +98,8 @@ A separate worker by default was not chosen: it is one more container and more m
 installation, and only one that runs several copies gains by it.
 
 ### 6. One process works at a time, under a lease
+
+*Replaced by ADR-0097. It stays here as the reason for what followed.*
 
 A row in the database says which process does the background work: a random id of the process, a term
 number that grows by one with each new holder, and an end time by the **database's** clock. The

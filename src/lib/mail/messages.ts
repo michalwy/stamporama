@@ -2,6 +2,8 @@ import "server-only";
 import { NO_ADDRESS_MESSAGE, isPlaceholderAddress } from "../auth-placeholder-address";
 import { prisma, type DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb, personDb } from "../db-handles";
+import type { Narrowing } from "../platform/shared-queue";
+import type { Waiting } from "../platform/turns";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./config";
 import { MailSendError, mailErrorMessage, type MailProvider, type OutgoingMail } from "./provider";
 import { nextMailAttemptAt } from "./retry-rules";
@@ -73,39 +75,76 @@ export async function enqueueMail(
   return row.id;
 }
 
-/**
- * Claim the oldest due message for one attempt, or null when nothing is due. The conditional
- * `updateMany` is the lock: two passes cannot both move the same row out of `queued`.
- */
-export async function claimNextDueMail(
-  now: Date = new Date(),
-  only?: { collectionId: string }
-): Promise<QueuedMail | null> {
-  for (;;) {
-    const next = await instanceTaskDb("background_work").mailMessage.findFirst({
-      where: { status: "queued", nextAttemptAt: { lte: now }, ...only },
-      orderBy: { nextAttemptAt: "asc" },
-      select: { id: true, collectionId: true },
-    });
-    if (!next) return null;
-    const claimed = await collectionDb(next.collectionId).mailMessage.updateMany({
-      where: { id: next.id, status: "queued" },
-      data: { status: "sending", attempts: { increment: 1 } },
-    });
-    if (claimed.count === 1) return next;
-  }
+/** The collections with a message due. */
+export async function collectionsWithDueMail(only: Narrowing): Promise<Waiting[]> {
+  const rows = await instanceTaskDb("background_work").mailMessage.groupBy({
+    by: ["collectionId"],
+    where: { status: "queued", nextAttemptAt: { lte: new Date() }, ...only },
+    _min: { nextAttemptAt: true },
+  });
+  return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.nextAttemptAt ?? new Date(), asked: false }));
+}
+
+/** Take the collection's message that has been due longest for one attempt, or null when none is due. */
+export async function takeNextMail(tx: DbTransaction, collectionId: string, now: Date): Promise<QueuedMail | null> {
+  const next = await tx.mailMessage.findFirst({
+    where: { collectionId, status: "queued", nextAttemptAt: { lte: now } },
+    orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }],
+    select: { id: true, collectionId: true },
+  });
+  if (!next) return null;
+  const { count } = await tx.mailMessage.updateMany({
+    where: { id: next.id, status: "queued" },
+    data: { status: "sending", attempts: { increment: 1 } },
+  });
+  return count === 1 ? next : null;
+}
+
+/** The messages that say they are being sent. */
+export function mailBeingSent(only: Narrowing): Promise<QueuedMail[]> {
+  return instanceTaskDb("background_work").mailMessage.findMany({
+    where: { status: "sending", ...only },
+    select: { id: true, collectionId: true },
+  });
+}
+
+/** Does the message say that it is being sent? */
+export async function isBeingSent({ id, collectionId }: QueuedMail): Promise<boolean> {
+  return (await collectionDb(collectionId).mailMessage.count({ where: { id, status: "sending" } })) > 0;
+}
+
+/** Put a message nobody sends any more back in the queue, giving the attempt back so that it is repeated
+ * under the same idempotency key. */
+export async function putMailBack(db: Pick<DbTransaction, "mailMessage">, id: string): Promise<boolean> {
+  const { count } = await db.mailMessage.updateMany({
+    where: { id, status: "sending" },
+    data: { status: "queued", attempts: { decrement: 1 } },
+  });
+  return count === 1;
+}
+
+export const MAIL_STOPPED_THE_APP_TEXT =
+  "Sending this message stopped the app more than once, so it is not tried again.";
+
+/** End a message that stopped every process that sent it, which the notification centre reports. */
+export async function giveUpMail(tx: DbTransaction, id: string): Promise<boolean> {
+  const { count } = await tx.mailMessage.updateMany({
+    where: { id, status: "sending" },
+    data: { status: "failed", failedAt: new Date(), lastError: MAIL_STOPPED_THE_APP_TEXT },
+  });
+  return count === 1;
 }
 
 /**
- * One attempt at a claimed message. A failure puts it back in the queue for later, or — once the
- * schedule has run out — marks it `failed`, which is what the notification centre reports. Never
+ * One attempt at a message that was taken for it. A failure puts it back in the queue for later, or —
+ * once the schedule has run out — marks it `failed`, which is what the notification centre reports. Never
  * throws for a refused or unreachable provider; that is an ordinary outcome recorded on the row.
  *
- * **Safe when two processes attempt one message** (#3450): one that stalled long enough to lose the
- * background work may come back in the middle of an attempt another process has since taken over. A
- * message no longer `sending` is not sent (`superseded`); both attempts carry one idempotency key;
- * that it was sent is always recorded, and a late failure is recorded only while the message is still
- * being sent, so it never puts a message that went out back in the queue.
+ * **Safe when two processes attempt one message** (#3450): one that stalled long enough to lose it may
+ * come back in the middle of an attempt another process has since taken over. A message no longer
+ * `sending` is not sent (`superseded`); both attempts carry one idempotency key; that it was sent is
+ * always recorded, and a late failure is recorded only while the message is still being sent, so it
+ * never puts a message that went out back in the queue.
  */
 export async function attemptMail(
   { id, collectionId }: QueuedMail,
@@ -133,8 +172,8 @@ export async function attemptMail(
       subject: row.subject,
       text: row.text,
       // Per attempt, not per message: a provider may remember a refused request under its key, and
-      // a retry after the operator fixed the sender must be a new request. A restart mid-attempt
-      // hands the attempt number back (`requeueStalledMail`), so it is repeated under the same name.
+      // a retry after the operator fixed the sender must be a new request. An attempt that
+      // was cut off hands its number back (`putMailBack`), so it is repeated under the same name.
       idempotencyKey: `mail-${id}-${row.attempts}`,
     }));
   } catch (err) {
@@ -159,31 +198,11 @@ export async function attemptMail(
     });
   } catch (err) {
     // Not a failed attempt: repeated under the same key, which the provider answers without a
-    // second message. While the database cannot be reached the row waits as it is, for the next requeue.
-    await requeueStalledMail({ id });
+    // second message. While the database cannot be reached the row waits as it is, for its claim to end.
+    await putMailBack(db, id);
     throw err;
   }
   return "sent";
-}
-
-/** Put back what another process left mid-send, giving the attempt back so it is repeated under the
- * same idempotency key. Run each time this process gains the background work (#3450), and for one
- * message a stopping process gives back (#3447). */
-export async function requeueStalledMail(only?: { collectionId: string } | { id: string }): Promise<number> {
-  const stalled = await instanceTaskDb("background_work").mailMessage.findMany({
-    where: { status: "sending", ...only },
-    distinct: ["collectionId"],
-    select: { collectionId: true },
-  });
-  let requeued = 0;
-  for (const { collectionId } of stalled) {
-    const { count } = await collectionDb(collectionId).mailMessage.updateMany({
-      where: { collectionId, status: "sending", ...only },
-      data: { status: "queued", attempts: { decrement: 1 } },
-    });
-    requeued += count;
-  }
-  return requeued;
 }
 
 /**

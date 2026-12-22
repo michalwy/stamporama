@@ -21,7 +21,7 @@ describe("copies started before the migrations have run (#3460)", () => {
 
     await installation.migrate();
     assert.deepEqual(await health(copies, "ready"), [200, 200]);
-    await until("the worker has the work", copies[1].hasTheWork);
+    await until("the worker works", copies[1].hasTheWork);
   });
 
   it("leave everything to the previous release until then, and work beside it afterwards", async () => {

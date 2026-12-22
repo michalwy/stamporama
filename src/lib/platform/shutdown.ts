@@ -10,7 +10,7 @@
 // So once the signal has arrived, and only then, `process.exit` waits for `work` before it exits
 // with the code it was given. Both run side by side: requests finish while the jobs do. If a later
 // Next.js ends the process some other way, nothing breaks: the jobs are cut off as a kill would cut
-// them, and the requeue at the next start recovers them.
+// them, and they go back in their queues when their claims have ended.
 //
 // Pure on purpose, like `jobs.ts`: the process is a parameter so the unit suite can hand it another.
 

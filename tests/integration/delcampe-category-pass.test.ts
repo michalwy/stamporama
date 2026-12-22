@@ -23,7 +23,7 @@ import type { DelcampeProcessEvent, DelcampeProcessOptions } from "./fixtures/de
 const LEASE = "delcampe-categories";
 const stamp = `${Date.now()}-${process.pid}`;
 const background = `test-delcampe-${stamp}`;
-/** Both leases of the background work, and who is there. */
+/** The lease of the background work, and who is there. */
 const backgroundLeases = { name: { startsWith: background } };
 
 const stored = async () =>
@@ -35,7 +35,7 @@ const letItsTimePass = () => prisma.$executeRaw`UPDATE "lease" SET "endsAt" = no
 class Installation {
   readonly processes: { child: ChildProcess; events: DelcampeProcessEvent[] }[] = [];
 
-  /** Start a process; the first one with background work on is the one that does it. */
+  /** Start a process; whichever is first of those with background work on makes the pass. */
   async start(backgroundJobs: "on" | "off") {
     const options: DelcampeProcessOptions = { lease: background, channel: `test_delcampe_${stamp}` };
     const child = fork(path.join(__dirname, "fixtures/delcampe-process.ts"), [JSON.stringify(options)], {
@@ -87,6 +87,7 @@ describe("reading Delcampe's category list once at a time (#3453)", () => {
 
   it("makes one pass for two processes that ask at once, and answers them at once", async () => {
     const working = await installation.start("on");
+    const other = await installation.start("on");
     const serving = await installation.start("off");
     assert.deepEqual(await delcampePassState(), { state: "none" });
     for (const { child } of [working, serving]) child.send("ask");
@@ -116,7 +117,7 @@ describe("reading Delcampe's category list once at a time (#3453)", () => {
     assert.deepEqual(await stored(), categoryIds);
     await wait(500);
     assert.deepEqual(installation.pages(), EVERY_PAGE, "each page once, in one process");
-    assert.equal(serving.pages(), 0, "the one that does the background work");
+    assert.deepEqual([working.pages(), other.pages()].sort(), [0, EVERY_PAGE.length], "one that works");
   });
 
   it("makes one pass for two processes that begin one at once", async () => {
@@ -141,7 +142,6 @@ describe("reading Delcampe's category list once at a time (#3453)", () => {
     assert.equal(await beginDelcampePass(), null);
 
     await letItsTimePass();
-    await prisma.lease.deleteMany({ where: backgroundLeases });
     const second = await installation.start("on");
     await wait(500);
     assert.deepEqual(await delcampePassState(), { state: "cut-off" });

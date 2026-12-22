@@ -224,8 +224,9 @@ model EventLoopSample {
   @@map("event_loop_sample")
 }
 
-// Who does a piece of work that only one process may do at a time (#3450; ADR-0094 decision 6): one
-// row per name, `background-work` being the queues and the periodic passes. Read and written by
+// Who does a piece of work that only one process may do at a time (#3450; ADR-0097): one row per name. A
+// queued job in hand is `job/<queue>/<collection>/<job>`, a scheduled pass `pass/<id>`, whose end is when
+// it is next due, and `background-work` is what the processes that work hold together. Read and written by
 // `src/lib/platform/leases.ts`, always against the database's own clock. The installation's own table:
 // no collection. `holder` is a random id, of a process or of a piece of work, `term` grows with each
 // new holding. A row past `endsAt` is free for whoever asks. Of the lease `delcampe-categories`, free,

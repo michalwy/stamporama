@@ -3,10 +3,10 @@ import { catalogueFillQueue, prepareCatalogueRun } from "../../../src/lib/ai-sug
 import { photoReadQueue } from "../../../src/lib/ai-suggestions/photo-identify";
 import { startBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
-import { backgroundWorkLeases } from "../../../src/lib/platform/leases";
 import { setClaimTimes, sharedQueue } from "../../../src/lib/platform/shared-queue";
 import { whenDue } from "../../../src/lib/platform/when-due";
 import { reachProviderAt } from "./ai-provider";
+import { ownLeases } from "./own-leases";
 
 // One process that does the AI's background work (#3452), as `ai-work-queues` tests start it: the app's
 // own registry, leases and queues, with leases of the test's own, each queue narrowed to the test's
@@ -62,6 +62,5 @@ const photos = sharedQueue({ ...photoReadQueue, pollEveryMs }, only);
 process.once("disconnect", () => process.exit(0));
 
 void startBackgroundJobs([rounds, catalogueFill, photos], {
-  ...backgroundWorkLeases(options.lease, { lastsMs: options.times.lastsMs }),
-  times: options.times,
+  ...ownLeases(options.lease, options.times),
 });

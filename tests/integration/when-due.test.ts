@@ -14,7 +14,7 @@ const TIMES = { lastsMs: 60_000, renewEveryMs: 10_000, askEveryMs: 100, stopBefo
 describe("whenDue", () => {
   after(() => prisma.lease.deleteMany({ where: { name: { startsWith: "pass/", contains: stamp } } }));
 
-  /** Ask for the work; the answers say whether it was done. */
+  /** Ask for the work; the answers say whether it was done here, or for how long it is not to be. */
   function work(what: string, everyMs: number, does: () => Promise<unknown> = async () => {}) {
     const name = `${what}-${stamp}`;
     let done = 0;
@@ -34,25 +34,49 @@ describe("whenDue", () => {
     };
   }
 
+  const notFor = (answer: "done" | { heldForMs: number }) => {
+    if (answer === "done") assert.fail("it was done");
+    return answer.heldForMs;
+  };
+
   it("does it once however many ask, and again once it is due", async () => {
-    const { ask, done } = work("once", 1_500);
+    const { ask, done } = work("once", 3_000);
     const answers = await Promise.all(Array.from({ length: 8 }, ask));
-    assert.deepEqual(answers.filter(Boolean), [true]);
-    assert.equal(await ask(), false);
+    assert.equal(answers.filter((answer) => answer === "done").length, 1);
+    const left = notFor(await ask());
+    assert.ok(left > 0 && left <= 3_000);
     assert.equal(done(), 1);
-    await wait(1_600);
-    assert.equal(await ask(), true);
+    await wait(left + 50);
+    assert.equal(await ask(), "done");
     assert.equal(done(), 2);
   });
 
-  it("counts from when it began, and is due at once after work that took longer", async () => {
-    const { ask, done } = work("long", 300, () => wait(500));
+  it("counts from when it began, and passes over the turns that went by meanwhile", async () => {
+    const { ask, done } = work("long", 2_000, () => wait(2_500));
     const first = ask();
     await wait(400);
-    assert.equal(await ask(), false, "somebody is still at it");
-    assert.equal(await first, true);
-    assert.equal(await ask(), true);
+    assert.ok(notFor(await ask()) > 50_000, "somebody is still at it");
+    assert.equal(await first, "done");
+    const left = notFor(await ask());
+    assert.ok(left > 0 && left <= 1_500, `due in ${left} ms, four seconds after it began`);
+    await wait(left + 50);
+    assert.equal(await ask(), "done");
     assert.equal(done(), 2);
+  });
+
+  it("is due whenever nobody is at it, with no interval: what comes in turn (#3538)", async () => {
+    const { ask, done } = work("in-turn", 0, () => wait(1_000));
+    const answers = await Promise.all([ask(), ask()]);
+    assert.equal(answers.filter((answer) => answer === "done").length, 1);
+    assert.equal(await ask(), "done");
+    assert.equal(done(), 2);
+  });
+
+  it("is over when it was done, though its lease ended meanwhile, unless another has begun it", async () => {
+    const { row, ask, done } = work("stalled", 60_000, () => prisma.lease.update({ where: { name: row }, data: { endsAt: new Date(0) } }));
+    assert.equal(await ask(), "done");
+    assert.ok(notFor(await ask()) > 50_000);
+    assert.equal(done(), 1);
   });
 
   it("lets work that failed wait its turn", async () => {
@@ -60,16 +84,16 @@ describe("whenDue", () => {
       throw new Error("Not today.");
     });
     await assert.rejects(ask(), /Not today/);
-    assert.equal(await ask(), false);
+    assert.ok(notFor(await ask()) > 0);
     assert.equal(done(), 1);
   });
 
   it("is begun again by another once the lease of one that died has ended", async () => {
     const { row, ask, done } = work("died", 60_000);
     assert.ok("term" in (await leaseStore(row, { holder: "somebody", lastsMs: 700 }).take()));
-    assert.equal(await ask(), false);
+    assert.ok(notFor(await ask()) > 0);
     await wait(800);
-    assert.equal(await ask(), true);
+    assert.equal(await ask(), "done");
     assert.equal(done(), 1);
   });
 });

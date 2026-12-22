@@ -62,7 +62,7 @@ a key or sender fixed within the hour should still deliver.
 A send that succeeds on a retry raises nothing. After the sixth failure the row is `failed` and
 reported. Each attempt carries its own idempotency key, `mail-<id>-<attempt>`: per attempt so a retry
 after the operator fixed something is a new request rather than a replay of a remembered refusal, and
-a restart mid-attempt gives the attempt number back (`requeueStalledMail`) so the repeat goes under
+a restart mid-attempt gives the attempt number back (`putMailBack`) so the repeat goes under
 the same key and is not sent twice.
 
 ### 4. Only the final failure is a notification, and opening Settings → Email reads it
