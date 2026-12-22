@@ -10,6 +10,8 @@ import {
   landingAfterSignIn,
   screenPath,
   signInPathFrom,
+  signInRefusedPath,
+  signInStartPath,
 } from "@/lib/sign-in-return";
 
 // #1176 — reaching the sign-in screen cost the collector their place as well as their session.
@@ -65,6 +67,23 @@ describe("where signing in lands", () => {
       assert.equal(isReturnableScreen(elsewhere), false, elsewhere);
       assert.equal(signInPathFrom(elsewhere), "/sign-in", elsewhere);
       assert.equal(landingAfterSignIn(elsewhere), SIGN_IN_LANDING, elsewhere);
+    }
+  });
+
+  it("refuses an address with a control character in it, which a browser drops before it reads it", () => {
+    for (const elsewhere of ["/\t/elsewhere.example", "/\n/elsewhere.example", "/\r\\elsewhere.example", "/c/main\u0000", "/c/\u007fmain"]) {
+      assert.equal(isReturnableScreen(elsewhere), false, JSON.stringify(elsewhere));
+      assert.equal(landingAfterSignIn(elsewhere), SIGN_IN_LANDING, JSON.stringify(elsewhere));
+    }
+  });
+
+  it("carries the screen through a sign-in at an external provider, and none of its own pages (#3479)", () => {
+    assert.equal(signInStartPath("/c/main/inventory"), "/sign-in/start?next=%2Fc%2Fmain%2Finventory");
+    assert.equal(signInRefusedPath("/c/main/inventory"), "/sign-in/refused?next=%2Fc%2Fmain%2Finventory");
+    assert.equal(signInStartPath("//elsewhere.example"), "/sign-in/start");
+    for (const own of ["/sign-in/start", "/sign-in/refused?error=no_collection", "/sign-in/switch", "/signed-out"]) {
+      assert.equal(isReturnableScreen(own), false, own);
+      assert.equal(signInRefusedPath(own), "/sign-in/refused", own);
     }
   });
 

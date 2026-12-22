@@ -121,7 +121,7 @@ changed: read it only when changing one of them.
 | Touching… | Read |
 | --- | --- |
 | Stack, routing, RSC boundaries, module rules — and the index of the `platform-*` files | [`platform.md`](docs/agents/platform.md) |
-| Sessions, the proxy, sign-in redirects | [`platform-auth.md`](docs/agents/platform-auth.md) |
+| Sessions, the proxy, sign-in redirects, an external provider | [`platform-auth.md`](docs/agents/platform-auth.md) |
 | Prisma, PostgreSQL, migrations, triggers, row-level security, `prisma migrate diff` | [`platform-prisma.md`](docs/agents/platform-prisma.md) |
 | pnpm, corepack, TypeScript, ESLint, the dev server | [`platform-toolchain.md`](docs/agents/platform-toolchain.md) |
 | Worktree slots and ports, `docker` on the PATH | [`platform-slots-and-docker.md`](docs/agents/platform-slots-and-docker.md) |

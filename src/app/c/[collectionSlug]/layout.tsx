@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
+import { externalProvider } from "@/lib/auth-source";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { QueryProvider } from "@/app/query-provider";
 import { getAppReleaseDate, getAppVersionLabel } from "@/lib/version";
@@ -82,6 +83,7 @@ export default async function CollectionLayout({
                   collectionName={collection.name}
                   appVersion={getAppVersionLabel()}
                   appReleaseDate={getAppReleaseDate()}
+                  accountUrl={externalProvider()?.accountUrl ?? null}
                 />
               }
               corner={<ScanUploadsPanel collectionId={collection.id} collectionSlug={collectionSlug} />}

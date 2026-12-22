@@ -122,6 +122,7 @@ export const otherRoutes: RouteList = {
   },
 };
 
+const SIGNS_IN = "passes the browser on to the provider that signs people in, and reads nothing of any collection";
 const NOTHING_KEPT = "describes the interface, and holds nothing of any collection";
 const HEALTH = "answers whether the process serves requests, and reads nothing of any collection";
 const EVERY_OPERATION = "asked operation by operation, in the list of operations";
@@ -130,6 +131,8 @@ export const openRoutes: OpenList = {
   "GET api/allegro/callback": "answers a sign-in the same session began, and names no collection of its own accord",
   "GET api/auth/[...all]": "the sign-in library's own, which knows accounts and no collection",
   "POST api/auth/[...all]": "the sign-in library's own, which knows accounts and no collection",
+  "GET sign-in/start": SIGNS_IN,
+  "GET sign-in/switch": SIGNS_IN,
   "HEAD api/files/[key]": "answers that it takes no such request",
   "GET api/mcp": "answers that it takes no such request",
   "DELETE api/mcp": "answers that it takes no such request",

@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma, type DbTransaction } from "./db";
 import { AdminError, assertAdmin } from "./admin-access";
+import { externalProvider } from "./auth-source";
 import { scanUploadsOf, tryRemoveParts, type PartsPlace } from "./scan-upload-parts";
 import { getConfiguredStorages } from "./storage";
 import {
@@ -52,7 +53,8 @@ export interface AdminAccount {
  */
 export interface AdminOverview {
   accounts: AdminAccount[];
-  registration: RegistrationSwitch;
+  /** `null` with an external provider: accounts are made there, so there is nothing to switch (#3479). */
+  registration: RegistrationSwitch | null;
 }
 
 /** What the instance's collections hold in storage, per collection, per account and in total. */
@@ -101,7 +103,7 @@ export async function getAdminOverview(adminId: string): Promise<AdminOverview> 
 
   return {
     accounts: users.map((user) => ({ ...user, isAdmin: isAdminEmail(user.email, process.env.ADMIN_EMAILS) })),
-    registration: await getRegistrationSwitch(),
+    registration: externalProvider() ? null : await getRegistrationSwitch(),
   };
 }
 
@@ -138,10 +140,14 @@ export async function getAdminStorage(adminId: string): Promise<AdminStorage> {
 
 /**
  * Open or close registration of new accounts. From the first call on, this setting decides and
- * `STAMPORAMA_ALLOW_REGISTRATION` is only what stood before it (#2713).
+ * `STAMPORAMA_ALLOW_REGISTRATION` is only what stood before it (#2713). Refused with an external
+ * provider, where it would switch nothing (#3479).
  */
 export async function setRegistrationOpen(adminId: string, open: boolean): Promise<RegistrationSwitch> {
   await assertAdmin(adminId);
+  if (externalProvider()) {
+    throw new AdminError("refused", "Accounts are made at this instance's external provider, not here.");
+  }
   await prisma.instanceSettings.upsert({
     where: { id: INSTANCE_SETTINGS_ID },
     create: { id: INSTANCE_SETTINGS_ID, registrationOpen: open },

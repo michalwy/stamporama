@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
+import { externalProvider } from "@/lib/auth-source";
 import { createCollection } from "@/lib/shell/collection-setup";
 import { setCollectionBidPercents, type BidPercentPatch } from "@/lib/auctions/bid-percent-settings";
 import { setCollectionClosedOfferPhotoTtl } from "@/lib/offers/closed-offer-photo-ttl-setting";
@@ -24,6 +25,12 @@ export async function createCollectionAction(
 ): Promise<CreateCollectionState> {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
+
+  // With an external provider a collection is created with a grant only (ADR-0096 decision 6), and
+  // until grants are taken (#3480) that is never.
+  if (externalProvider()) {
+    return { status: "error", message: "A new collection cannot be created here." };
+  }
 
   const name = ((formData.get("name") as string | null) ?? "").trim();
   if (!name) {

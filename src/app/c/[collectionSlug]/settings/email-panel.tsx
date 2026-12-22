@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { markFailedMailSeenAction, sendTestMailAction } from "@/app/actions/mail";
+import { NO_ADDRESS_MESSAGE } from "@/lib/auth-placeholder-address";
 import type { MailSettings, UndeliveredMail } from "@/lib/mail/messages";
 import { ACTION_ITEMS_KEY } from "../action-items-bell";
 
@@ -139,8 +140,10 @@ export function EmailPanel({
               <dd style={valueStyle}>{config.from}</dd>
               <dt style={termStyle}>Sent to</dt>
               <dd style={valueStyle}>
-                {settings.recipient}
-                <span style={{ ...helpTextStyle, display: "block" }}>Your account&rsquo;s address.</span>
+                {settings.recipient ?? NO_ADDRESS_MESSAGE}
+                {settings.recipient && (
+                  <span style={{ ...helpTextStyle, display: "block" }}>Your account&rsquo;s address.</span>
+                )}
               </dd>
             </dl>
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>

@@ -916,9 +916,11 @@ On a `v*` tag, **Build image** builds `linux/amd64` and `linux/arm64` on their o
 
 ## Authentication
 
-Stamporama uses [Better Auth](https://better-auth.com/) with the email/password provider.
+Stamporama uses [Better Auth](https://better-auth.com/). An installation has one source of accounts, chosen in the environment (#3479; [ADR-0096](../decisions/0096-accounts-from-an-external-identity-provider.md)): **local**, the default, with addresses and passwords it stores, or **external**, one OpenID Connect provider. What this section says about passwords, registration and the sign-in form is about local.
 
-**Server instance:** `src/lib/auth.ts` — initializes Better Auth with the Prisma adapter (sharing the `prisma` singleton from `src/lib/db.ts`) and the email/password provider.
+**Server instance:** `src/lib/auth.ts` — initializes Better Auth with the Prisma adapter (sharing the `prisma` singleton from `src/lib/db.ts`) and the options of the source: the email/password provider, or `auth-external.ts`.
+
+**External provider:** `externalProvider()` in `src/lib/auth-source.ts` is the one place that answers which source it is, from settings checked before the server starts. `/sign-in` passes the browser on to `/sign-in/start`, which begins the library's code flow; the provider answers at `/api/auth/callback/oidc`. A person's row is found by issuer and `sub`; the rule about who is let in (`auth-admission.ts`) runs before anything is written, and a refusal ends on `/sign-in/refused`. Signing out goes on to the provider and ends on `/signed-out`. See `docs/agents/platform-auth.md`, *An external provider*.
 
 **Registration:** `src/lib/registration.ts` and `registration-server.ts` (#2713). New accounts are refused unless `STAMPORAMA_ALLOW_REGISTRATION` is on — **off by default** — or the instance has no account yet (the first one has to be created). The rule is a Better Auth `before` hook on `/sign-up/email` that answers 403; `/sign-up` shows *Registration closed* instead of the form and the sign-in screen drops its *Sign up* link, both reading the same `isRegistrationOpen()` per request.
 
@@ -975,6 +977,12 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `BETTER_AUTH_URL` | yes | Public base URL of the app (e.g. `http://localhost:3000`). Also the base of every absolute link the app writes to itself: the `{offerUrl}` listing-template token (#415/#416), the one-time file links (#3107) and the photo and attachment links the assistant reads (#3498) |
 | `STAMPORAMA_ALLOW_REGISTRATION` | no | `true` lets anyone who reaches the instance create an account. Off by default: only the first account can be created (#2713). Since #2719 it is the **default** only — once an administrator has used the switch at `/admin`, that setting decides |
 | `FEEDBACK_NOTIFY_URL`, `FEEDBACK_NOTIFY_TOKEN` | no | A claude.ai routine's API trigger and its token: fired with an empty `{}` body after a feedback report is stored, at most once per 30 s, never blocking the report (#2721). Both or nothing |
+| `STAMPORAMA_IDENTITY_SOURCE` | no | Where accounts come from (#3479; [ADR-0096](../decisions/0096-accounts-from-an-external-identity-provider.md)): `local`, or unset, for accounts of its own; `external` for one OpenID Connect provider, for an installation that belongs to a larger setup. The next five are read only then, and a wrong one stops the start |
+| `STAMPORAMA_OIDC_ISSUER` | with `external` | The provider's issuer address, exactly as its tokens state it; `https`, or `http` on a loopback address |
+| `STAMPORAMA_OIDC_CLIENT_ID`, `STAMPORAMA_OIDC_CLIENT_SECRET` | with `external` | The app's credentials at the provider. The second is a secret |
+| `STAMPORAMA_OIDC_ACCOUNT_URL` | with `external` | Where a person looks after their account; the *Account* link |
+| `STAMPORAMA_OIDC_NEW_COLLECTION_URL` | no | Where *New collection* leads in external mode; unset, it is not offered |
+| `STAMPORAMA_OIDC_API_AUDIENCE` | no | One more audience accepted on the provider's access tokens |
 | `ADMIN_EMAILS` | no | Comma-separated email addresses of the instance's administrators — who may open `/admin` and use the admin MCP tools; trimmed, case-insensitive. Unset: nobody (#2729) |
 | `STAMPORAMA_BACKGROUND_JOBS` | no | `off` keeps a process out of the background work, which another one then has to do (#3314, #3450). Unset or `on`: it does it when it holds the lease. `node build/worker.mjs` always does |
 | `STAMPORAMA_WORKER_PORT` | no | The port the worker answers its health addresses on (#3459; default `3001`) |

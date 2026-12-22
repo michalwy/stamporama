@@ -2,10 +2,11 @@
 
 ## Status
 
-Accepted (#3476), not implemented yet: the issues of the milestone *Sign-in through an external
-identity provider* carry it out, and the last section says which builds what. Until they land, an
-installation keeps its own accounts, and that is all the app can do. The unique key and the table of
-spent grants are there (#3478); nothing uses the table yet.
+Accepted (#3476), implemented in part: the issues of the milestone *Sign-in through an external
+identity provider* carry it out, and the last section says which builds what. Signing in is there
+(#3479). Decisions 6 and 7 are not: until they are, an installation in external mode creates no
+collection and refuses every call to `/api/mcp` and `/api/v1`. The table of spent grants is there
+(#3478); nothing uses it yet.
 
 A statement marked **(the owner, 2026-12-21)** is the owner's decision. Everything else is the chosen
 reading of #3476; an issue that builds it may refine it, with the reason in its pull request and this
@@ -63,6 +64,18 @@ which it is.
 
 The app asks for nothing else and offers the provider nothing.
 
+**How long the app keeps the provider's signing keys** (#3479), for everything they sign, ID tokens,
+grants and access tokens alike:
+
+- **Ten minutes at most.** After that they are read again before anything more is accepted, and an old
+  copy is not used even when the provider does not answer. So a key it withdraws is refused everywhere
+  within ten minutes.
+- **A key id that is not in the copy has them read again once**, and such a reading happens no more than
+  once in 30 seconds, however many tokens arrive. A key published without notice is found by the first
+  token it signs, and a stranger's tokens cannot make the app ask the provider at every request.
+- It follows that **a provider should publish a key at least ten minutes before it signs with it**. One
+  that does so a quarter of an hour ahead is always known in time, and nobody waits for a reading.
+
 ### 3. The person's row
 
 - A person is a `User` row with one `Account` row whose `providerId` is `oidc`, and no password.
@@ -75,6 +88,9 @@ The app asks for nothing else and offers the provider nothing.
 - When a person arrives with a verified address that another person's row still holds, that row is out
   of date by definition. It gets a placeholder that cannot be an address, until its person arrives
   again. **Nothing is sent to a placeholder**: mail for such an account fails and says why.
+- **An address held by a row the installation made while it kept its own accounts is not taken from it**
+  (#3479), or going back to local (decision 10) would not find it as it was. The arriving person cannot
+  sign in while it is held there: they are told that the sign-in did not complete, and the log says why.
 - Of what the provider hands over, only the ID token is kept, as the hint for signing out there.
 
 ### 4. Who is let in
@@ -89,7 +105,9 @@ would be a third ground.
 
 - An address the provider does not report as verified is refused before the grounds are looked at.
 - The rule runs at every sign-in and at a first arrival by access token, **before** a row or a session
-  is made. **A refusal writes nothing.**
+  is made. **A refusal writes nothing**, and neither does a sign-in that is begun and left: what it has to
+  remember travels with the browser, encrypted.
+- A person who has a row and no longer owns a collection is refused like anybody else, and the row stays.
 - A refused person sees a page of the app that says what happened (*no collection here*, *address not
   verified*, *sign-in did not complete*), with the link to their account at the provider and *Use
   another account*. It never sends the browser on by itself, so a refusal cannot loop.
@@ -108,8 +126,12 @@ would be a third ground.
 - Signing out ends the session here and then at the provider, when it names an address for that, and
   lands on `/signed-out`, which sends the browser nowhere by itself.
 - Running sessions do not notice when the provider is away. **Once it is back, people can sign in
-  without a restart.** The installed library (1.7.30) sets a provider aside when its discovery fails at
-  the start and asks again when a sign-in needs it; a test holds that.
+  without a restart.** For both, the provider is asked to describe itself when somebody signs in and not
+  when the process starts (#3479): the installed library (1.7.30) asks at the start, without a time limit,
+  and has every read of a session wait for the answer. A sign-in waits ten seconds at most, ends on the
+  page of decision 4 when there is no answer, and the next one asks again.
+- A provider that calls itself something else than `STAMPORAMA_OIDC_ISSUER` signs nobody in, and the log
+  says so.
 
 ### 6. Creating a collection needs a grant
 
@@ -206,6 +228,9 @@ checked without a call to it:
 - **Turning an installation with accounts into an external one is not supported by a setting alone.**
   Nothing is lost by trying: the old rows are not reachable while the source is external, and are back
   when it is local again. Carrying people over with their collections would be a decision of its own.
+- **A session counts only under the source it was made under** (#3479): external mode signs its sessions
+  with a secret derived from `BETTER_AUTH_SECRET` and the issuer. Otherwise a browser signed in with a
+  password would stay so for as long as it keeps coming back.
 - External mode requires the database's own protection: once ADR-0095's last step is there, such an
   installation does not report ready while its connection is one the policies do not bind. In local
   mode that stays a message in the log.
@@ -222,7 +247,9 @@ checked without a call to it:
 - `jose` becomes a direct dependency, pinned: it checks grants and access tokens, and signs for the
   tests. It is in the tree already, through the library.
 - The provider in the tests is the repository's own: discovery, keys, the two addresses of the code
-  flow, and signed tokens.
+  flow, signing out, and signed tokens. The repository has no suite that drives a browser, so signing in
+  from end to end is an integration suite that follows the redirects through the app's own routes and
+  pages (#3479).
 
 ## Consequences
 

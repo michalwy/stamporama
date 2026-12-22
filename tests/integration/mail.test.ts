@@ -14,6 +14,7 @@ import {
 import { mailWorker } from "../../src/lib/mail/worker";
 import { MailSendError, type MailProvider, type OutgoingMail } from "../../src/lib/mail/provider";
 import { MAIL_MAX_ATTEMPTS } from "../../src/lib/mail/retry-rules";
+import { NO_ADDRESS_MESSAGE, placeholderAddress } from "../../src/lib/auth-placeholder-address";
 
 // Mail to the collector (#1372): the queue, its retries and the notification the last failure
 // raises. The provider is a stand-in that records what it was handed — the Resend transport has its
@@ -119,6 +120,29 @@ describe("mail to the collector (#1372)", () => {
     assert.equal(row.sentTo, email);
     assert.equal(row.providerMessageId, "provider-1");
     assert.equal(await undeliveredGroup(), undefined);
+  });
+
+  it("sends nothing to an account whose address has passed to somebody else, and says why (#3479)", async () => {
+    await prisma.user.update({ where: { id: userId }, data: { email: placeholderAddress(userId) } });
+    try {
+      const id = await enqueueMail(collectionId, { subject: "Closing today", text: "Three lots." });
+      const provider = fakeProvider(["ok"]);
+      const t0 = new Date();
+      assert.deepEqual(await pass(provider, t0), ["retry"]);
+      assert.equal(provider.sent.length, 0);
+      const waiting = await prisma.mailMessage.findUniqueOrThrow({ where: { id: id! } });
+      assert.equal(waiting.lastError, NO_ADDRESS_MESSAGE);
+      assert.equal((await getMailSettings(userId, collectionId)).recipient, null);
+      const test = await sendTestMail(userId, collectionId);
+      assert.deepEqual(test, { status: "error", message: NO_ADDRESS_MESSAGE });
+
+      // The person signs in with the address they have now, and what waited goes there.
+      await prisma.user.update({ where: { id: userId }, data: { email } });
+      assert.deepEqual(await pass(provider, new Date(t0.getTime() + 61_000)), ["sent"]);
+      assert.equal(provider.sent[0].to, email);
+    } finally {
+      await prisma.user.update({ where: { id: userId }, data: { email } });
+    }
   });
 
   it("retries a failure later, and a success on a retry raises no notification", async () => {

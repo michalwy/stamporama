@@ -2,6 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { externalProvider } from "@/lib/auth-source";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { getAdminOverview, getAdminStorage, isAdmin } from "@/lib/admin";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -63,7 +64,7 @@ export default async function AdminPage() {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
           <ThemeToggle />
-          <SignOutButton />
+          <SignOutButton accountUrl={externalProvider()?.accountUrl ?? null} />
         </div>
       </header>
       <main style={{ flex: 1, padding: "2rem", width: "100%", boxSizing: "border-box" }}>

@@ -119,7 +119,8 @@ export function AdminPanel({
   children,
 }: {
   currentUserId: string;
-  registration: PanelRegistration;
+  /** `null` when accounts come from an external provider (#3479): there is nothing to switch. */
+  registration: PanelRegistration | null;
   /** Settles once every collection has been measured. */
   storage: Promise<PanelStorage>;
   accounts: PanelAccount[];
@@ -170,33 +171,35 @@ export function AdminPanel({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      <section style={{ ...card, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "2rem" }}>
-        <div>
-          <h2 style={sectionTitle}>Registration of new accounts</h2>
-          <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
-            {registration.open ? "Open — anyone who reaches this instance can create an account." : "Closed — nobody can create a new account."}{" "}
-            <span style={{ color: "var(--color-text-muted)" }}>
-              {registration.source === "admin"
-                ? "Set here."
-                : "Not set here yet: this is the instance's default from its environment."}
-            </span>
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={isPending}
-          onClick={() => switchRegistration(!registration.open)}
-          style={{
-            ...baseBtn,
-            cursor: isPending ? "default" : "pointer",
-            background: registration.open ? "transparent" : "var(--color-action-primary)",
-            color: registration.open ? "var(--color-text-primary)" : "#ffffff",
-            border: registration.open ? "1px solid var(--color-border-strong)" : "1px solid transparent",
-          }}
-        >
-          {registration.open ? "Close registration" : "Open registration"}
-        </button>
-      </section>
+      {registration && (
+        <section style={{ ...card, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "2rem" }}>
+          <div>
+            <h2 style={sectionTitle}>Registration of new accounts</h2>
+            <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
+              {registration.open ? "Open — anyone who reaches this instance can create an account." : "Closed — nobody can create a new account."}{" "}
+              <span style={{ color: "var(--color-text-muted)" }}>
+                {registration.source === "admin"
+                  ? "Set here."
+                  : "Not set here yet: this is the instance's default from its environment."}
+              </span>
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => switchRegistration(!registration.open)}
+            style={{
+              ...baseBtn,
+              cursor: isPending ? "default" : "pointer",
+              background: registration.open ? "transparent" : "var(--color-action-primary)",
+              color: registration.open ? "var(--color-text-primary)" : "#ffffff",
+              border: registration.open ? "1px solid var(--color-border-strong)" : "1px solid transparent",
+            }}
+          >
+            {registration.open ? "Close registration" : "Open registration"}
+          </button>
+        </section>
+      )}
 
       <section style={card}>
         <h2 style={sectionTitle}>Accounts and collections</h2>

@@ -36,6 +36,7 @@
         "!dompurify",
         "!sharp",
         "!better-auth",
+        "!jose",
         "!node",
         "!pnpm",
         "!@google-cloud/storage",
@@ -106,9 +107,9 @@
       "automerge": false
     },
     {
-      "description": "NEVER ALONE — authentication. On the user's instruction (2026-09-06), because it is the authentication library; since #1175 there is also a written reason. src/lib/session-lifetime.ts states Better Auth's two session cookie names, derived from its cookiePrefix default and its __Secure- rule, and src/proxy.ts renews whichever of them the browser sent so a session lasts until the collector signs out (ADR-0052). A release that renamed the cookie would break that renewal silently — the lease would go back to expiring on a clock nothing resets, and no required check can see it.",
+      "description": "NEVER ALONE — authentication. On the user's instruction (2026-09-06), because it is the authentication library; since #1175 there is also a written reason. src/lib/session-lifetime.ts states Better Auth's two session cookie names, derived from its cookiePrefix default and its __Secure- rule, and src/proxy.ts renews whichever of them the browser sent so a session lasts until the collector signs out (ADR-0052). A release that renamed the cookie would break that renewal silently — the lease would go back to expiring on a clock nothing resets, and no required check can see it. jose is here because it reads and checks the tokens of an external provider (#3479, ADR-0096): it is the same library Better Auth checks them with, so the two move together, and what a release changes about which tokens it accepts deserves a reading.",
       "groupName": "Auth",
-      "matchDepNames": ["better-auth"],
+      "matchDepNames": ["better-auth", "jose"],
       "automerge": false
     },
     {

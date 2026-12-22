@@ -1,5 +1,7 @@
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { externalAuthOptions } from "./auth-external";
+import { externalProvider } from "./auth-source";
 import { prisma } from "./db";
 import { SESSION_OPTIONS } from "./session-lifetime";
 import { signUpGuard } from "./registration";
@@ -12,11 +14,9 @@ import { configuredClientIpHeader } from "./rate-limit";
 // keeps its default (`x-forwarded-for`, trusted only when it carries a single address).
 const clientIpHeader = configuredClientIpHeader();
 
-export const auth = betterAuth({
+/** What an installation has whichever source its accounts come from. */
+const sharedOptions = {
   database: prismaAdapter(withDigestedRateLimitKeys(prisma), { provider: "postgresql" }),
-  emailAndPassword: { enabled: true },
-  baseURL: process.env.BETTER_AUTH_URL,
-  secret: process.env.BETTER_AUTH_SECRET,
   // Being signed in lasts until the collector signs out (#1175). Better Auth's default is seven
   // days; the numbers and the reasoning are in `session-lifetime.ts`, which `src/proxy.ts` reads
   // too — the server-side span is only half of the fix, and the two halves have to agree.
@@ -26,8 +26,25 @@ export const auth = betterAuth({
   // Its rate limit is counted in the database, so several copies of the app count together (#3449,
   // ADR-0094 §9). The limits are the library's own; like before, they apply in production only.
   rateLimit: { storage: "database" },
+  ...(clientIpHeader ? { advanced: { ipAddress: { ipAddressHeaders: [clientIpHeader] } } } : {}),
+} satisfies BetterAuthOptions;
+
+/** The accounts the app keeps itself: an address and a password. */
+const localOptions = {
+  baseURL: process.env.BETTER_AUTH_URL,
+  secret: process.env.BETTER_AUTH_SECRET,
+  emailAndPassword: { enabled: true },
   // New accounts only while registration is open (#2713), and an administrator's address only for
   // the instance's first account (#2748): refused server-side, whatever the UI shows.
   hooks: { before: signUpGuard(isRegistrationOpen, instanceHasAccounts) },
-  ...(clientIpHeader ? { advanced: { ipAddress: { ipAddressHeaders: [clientIpHeader] } } } : {}),
-});
+} satisfies BetterAuthOptions;
+
+// One source of accounts, never both (#3479, ADR-0096): decided once, when the process starts.
+const provider = externalProvider();
+
+const options: BetterAuthOptions & typeof sharedOptions = {
+  ...sharedOptions,
+  ...(provider ? externalAuthOptions(provider, process.env.BETTER_AUTH_SECRET) : localOptions),
+};
+
+export const auth = betterAuth(options);

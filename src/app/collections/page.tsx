@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
+import { externalProvider } from "@/lib/auth-source";
 import { getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { isAdmin } from "@/lib/admin-access";
 import Link from "next/link";
@@ -19,6 +20,7 @@ export default async function CollectionsPage() {
   const collections = await getCollectionsByOwner(session.user.id);
   // The way into the administrator's panel (#2719), shown to administrators only.
   const admin = await isAdmin(session.user.id);
+  const provider = externalProvider();
 
   return (
     <div
@@ -56,7 +58,7 @@ export default async function CollectionsPage() {
             </Link>
           )}
           <ThemeToggle />
-          <SignOutButton />
+          <SignOutButton accountUrl={provider?.accountUrl ?? null} />
         </div>
       </header>
 
@@ -92,16 +94,18 @@ export default async function CollectionsPage() {
               color: "var(--color-text-muted)",
             }}
           >
-            Choose a collection or create a new one.
+            {provider ? "Choose a collection." : "Choose a collection or create a new one."}
           </p>
 
           <CollectionsList collections={collections} />
         </div>
 
-        {/* Right: create form */}
-        <div style={{ width: "22rem", flexShrink: 0 }}>
-          <CreateCollectionForm />
-        </div>
+        {/* Right: create form. Not with an external provider (#3479): see the action. */}
+        {!provider && (
+          <div style={{ width: "22rem", flexShrink: 0 }}>
+            <CreateCollectionForm />
+          </div>
+        )}
       </main>
     </div>
   );

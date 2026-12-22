@@ -4,9 +4,8 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth-client";
-import { signInPathFrom } from "@/lib/sign-in-return";
 import { phoneHomePath } from "@/lib/phone";
+import { signOut } from "@/app/sign-out";
 import { ActionItemsBell } from "./action-items-bell";
 import { QuickJumpBox } from "./quick-jump-box";
 import { Icon, type IconName } from "@/app/icons";
@@ -16,7 +15,7 @@ import { useEscapeLayer } from "@/app/escape-stack";
 import { useAnchoredPlacement } from "@/app/use-anchored-placement";
 import { useSidebarFold } from "./shared/use-sidebar-fold";
 import { isSidebarFoldShortcut } from "./sidebar-fold";
-import { FOOTER_BUTTON_SIZE, railIconButtonStyle } from "./sidebar-rail-style";
+import { FOOTER_BUTTON_SIZE, FOOTER_BUTTON_SIZE_OF_SEVEN, railIconButtonStyle } from "./sidebar-rail-style";
 import { ReportProblem } from "@/app/feedback/report-problem";
 import { SourceCodeLink } from "@/app/source-code-link";
 import {
@@ -55,6 +54,8 @@ interface CollectionSidebarProps {
   appVersion: string;
   /** When the running build was made (#507), ISO-8601, or null on an unstamped build. */
   appReleaseDate: string | null;
+  /** Where the person's account is, when an external provider keeps it (#3479); `null` otherwise. */
+  accountUrl: string | null;
 }
 
 /** The tint in force, so a group's guide line, an entry's icon and an active row draw themselves in
@@ -630,6 +631,20 @@ function RailLink({
   );
 }
 
+/**
+ * *Account*, beside *Sign out* (#3479, ADR-0096 decision 8): the person's account at the external
+ * provider. Another site, so a plain link: there is nothing for the router to warm up.
+ */
+function AccountLink({ href, placement, size }: { href: string; placement: TooltipPlacement; size?: string }) {
+  return (
+    <Tooltip content="Account" placement={placement}>
+      <a href={href} rel="noreferrer" aria-label="Account" style={railIconButtonStyle(false, size)}>
+        <Icon name="account" />
+      </a>
+    </Tooltip>
+  );
+}
+
 /** The hairline between the rail's groups of icons — pinned, the top screens, the sections. */
 function RailDivider() {
   return (
@@ -801,11 +816,13 @@ export function CollectionSidebar({
   collectionName,
   appVersion,
   appReleaseDate,
+  accountUrl,
 }: CollectionSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
 
   const base = `/c/${collectionSlug}`;
+  const footerButtonSize = accountUrl ? FOOTER_BUTTON_SIZE_OF_SEVEN : FOOTER_BUTTON_SIZE;
 
   /**
    * Which sections are open.
@@ -855,14 +872,6 @@ export function CollectionSidebar({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleFold]);
-
-  async function signOut() {
-    await authClient.signOut();
-    // Signing out carries the screen so that signing back in returns to it (#1176). Read off the
-    // address bar inside the handler rather than from `useSearchParams`, which would put a Suspense
-    // requirement on every screen this sidebar renders beside.
-    router.push(signInPathFrom(window.location.pathname + window.location.search));
-  }
 
   /** The pin a screen's row offers: pinned by its path under the collection (#2504). */
   function screenPin(path: string): RowPin {
@@ -1165,11 +1174,12 @@ export function CollectionSidebar({
                 </Tooltip>
               )}
             </ReportProblem>
+            {accountUrl && <AccountLink href={accountUrl} placement="right" />}
             <Tooltip content="Sign out" placement="right">
               <button
                 type="button"
                 aria-label="Sign out"
-                onClick={() => void signOut()}
+                onClick={() => void signOut(accountUrl !== null, router.push)}
                 style={railIconButtonStyle(false)}
               >
                 <Icon name="signOut" />
@@ -1323,7 +1333,7 @@ export function CollectionSidebar({
               tint={null}
               active={false}
               placement="top"
-              size={FOOTER_BUTTON_SIZE}
+              size={footerButtonSize}
             />
             <RailLink
               href={`${base}/settings`}
@@ -1332,7 +1342,7 @@ export function CollectionSidebar({
               tint={null}
               active={isNavScreenActive(pathname, base, { path: "/settings" })}
               placement="top"
-              size={FOOTER_BUTTON_SIZE}
+              size={footerButtonSize}
             />
             {/* The way to the phone start screen (#2002, ADR-0072 §3), for a desk page opened on a
                 phone — there is no redirect by device. Never `active`: a phone screen has no sidebar. */}
@@ -1343,9 +1353,9 @@ export function CollectionSidebar({
               tint={null}
               active={false}
               placement="top"
-              size={FOOTER_BUTTON_SIZE}
+              size={footerButtonSize}
             />
-            <ThemeCycleButton placement="top" size={FOOTER_BUTTON_SIZE} />
+            <ThemeCycleButton placement="top" size={footerButtonSize} />
             {/* "Report a problem" (#2720): sends a remark about the app itself, with the screen's
                 address and the browser attached. */}
             <ReportProblem collectionSlug={collectionSlug}>
@@ -1355,19 +1365,20 @@ export function CollectionSidebar({
                     type="button"
                     aria-label="Report a problem"
                     onClick={open}
-                    style={railIconButtonStyle(false, FOOTER_BUTTON_SIZE)}
+                    style={railIconButtonStyle(false, footerButtonSize)}
                   >
                     <Icon name="feedback" />
                   </button>
                 </Tooltip>
               )}
             </ReportProblem>
+            {accountUrl && <AccountLink href={accountUrl} placement="top" size={footerButtonSize} />}
             <Tooltip content="Sign out" align="end">
               <button
                 type="button"
                 aria-label="Sign out"
-                onClick={() => void signOut()}
-                style={railIconButtonStyle(false, FOOTER_BUTTON_SIZE)}
+                onClick={() => void signOut(accountUrl !== null, router.push)}
+                style={railIconButtonStyle(false, footerButtonSize)}
               >
                 <Icon name="signOut" />
               </button>

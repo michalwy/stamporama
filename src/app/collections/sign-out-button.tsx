@@ -1,33 +1,36 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth-client";
-import { signInPathFrom } from "@/lib/sign-in-return";
+import { signOut } from "@/app/sign-out";
 
-export default function SignOutButton() {
+/**
+ * *Sign out* in a page's top bar, and *Account* beside it when accounts come from an external provider
+ * (#3479, ADR-0096 decision 8): the name, the address and the password are looked after there.
+ */
+export default function SignOutButton({ accountUrl }: { accountUrl: string | null }) {
   const router = useRouter();
 
-  async function handleSignOut() {
-    await authClient.signOut();
-    // The same call as the sidebar's, and here it resolves to a plain `/sign-in`: the collections
-    // list is already where signing in lands, so there is nothing to carry (#1176).
-    router.push(signInPathFrom(window.location.pathname + window.location.search));
-  }
-
   return (
-    <button
-      onClick={handleSignOut}
-      style={{
-        padding: "0.5rem 1rem",
-        background: "transparent",
-        border: "1px solid var(--color-border-strong)",
-        borderRadius: "0.375rem",
-        fontSize: "0.875rem",
-        color: "var(--color-text-secondary)",
-        cursor: "pointer",
-      }}
-    >
-      Sign out
-    </button>
+    <>
+      {accountUrl && (
+        <a href={accountUrl} rel="noreferrer" style={{ fontSize: "0.875rem", color: "var(--color-accent)" }}>
+          Account
+        </a>
+      )}
+      <button
+        onClick={() => void signOut(accountUrl !== null, router.push)}
+        style={{
+          padding: "0.5rem 1rem",
+          background: "transparent",
+          border: "1px solid var(--color-border-strong)",
+          borderRadius: "0.375rem",
+          fontSize: "0.875rem",
+          color: "var(--color-text-secondary)",
+          cursor: "pointer",
+        }}
+      >
+        Sign out
+      </button>
+    </>
   );
 }

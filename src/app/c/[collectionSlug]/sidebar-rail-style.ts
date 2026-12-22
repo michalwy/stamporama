@@ -2,6 +2,8 @@ import type { CSSProperties } from "react";
 
 export const RAIL_BUTTON_SIZE = "2.25rem";
 export const FOOTER_BUTTON_SIZE = "2rem";
+/** The footer row with *Account* in it (#3479): seven buttons in the width six have otherwise. */
+export const FOOTER_BUTTON_SIZE_OF_SEVEN = "1.75rem";
 
 /**
  * An icon button on the folded sidebar's rail (#2505): the jump box's search icon and every other
