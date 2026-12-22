@@ -122,6 +122,8 @@ export const config = {
   //   the Colnect list import — and each was cut to its first 10 MB and refused as unreadable. An
   //   upload is a write the screen made, not a visit: the screen it was sent from, and the reads
   //   after it, still renew. Browsers write the header in lower case, which is what Next matches.
+  // - **a file sent as the body itself** (#3577), by an `image/…` or `application/octet-stream`
+  //   content type: a photo upload, which the server passes on to storage as it comes in.
   // - **`/api/v1` and `/api/mcp`**, which carry files as base64 inside JSON, so a 7.5 MB picture is
   //   already over the limit. Both take a bearer token and nothing else, so neither the renewal nor
   //   the screen header has anything to do there.
@@ -134,7 +136,7 @@ export const config = {
   matcher: [
     {
       source: "/((?!api/auth|api/feedback|api/v1|api/mcp|api/files|_next/static|_next/image|favicon.ico).*)",
-      missing: [{ type: "header", key: "content-type", value: "multipart/form-data.*" }],
+      missing: [{ type: "header", key: "content-type", value: "(?:multipart/form-data|image/|application/octet-stream).*" }],
     },
   ],
 };

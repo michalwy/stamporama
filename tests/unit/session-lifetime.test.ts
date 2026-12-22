@@ -299,6 +299,10 @@ describe("the middleware that renews the lease", () => {
     }
     assert.equal(runs("/api/v1/sales/abc/attachments", { "content-type": "application/json" }), false);
     assert.equal(runs("/api/mcp", { "content-type": "application/json" }), false);
+    // A photo is the body itself (#3577), of whatever type the browser knows for it.
+    for (const type of ["image/jpeg", "image/png", "image/webp", "application/octet-stream"]) {
+      assert.equal(runs("/api/collections/abc/photos/uploads", { "content-type": type }), false, type);
+    }
     // A one-time file link (#3107): the key is the only credential there, and a file may be large.
     assert.equal(runs(`/api/files/${"A".repeat(43)}`), false);
     assert.equal(runs(`/api/files/${"A".repeat(43)}`, { "content-type": "application/x-ndjson" }), false);

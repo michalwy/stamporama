@@ -4,7 +4,7 @@ import { useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { addPurchasePhotosAction } from "@/app/actions/purchases";
 import { photoFullUrl, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/photo-thumb";
-import { stagePurchasePhoto } from "@/app/c/[collectionSlug]/purchases/purchase-photo-upload";
+import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { PhoneCameraButton } from "../phone-camera-button";
 
@@ -32,7 +32,7 @@ export function PhonePurchasePhotos({
     setUploading(true);
     let uploadId: string;
     try {
-      uploadId = (await stagePurchasePhoto(collectionId, file)).id;
+      uploadId = (await stagePhoto(collectionId, file)).id;
     } catch (err) {
       setError(err instanceof Error ? err.message : "The photo could not be uploaded.");
       return;

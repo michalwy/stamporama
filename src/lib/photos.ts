@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { ownedCollection } from "./collection-owner";
 import type { DbTransaction } from "./db";
@@ -21,6 +22,7 @@ import {
   turnImage,
   UnsupportedImageError,
 } from "./photos/process";
+import { PICTURE_HEAD_BYTES, pictureMimeOf } from "./photos/picture-mime";
 import { photoMeasureFrame, type MeasureFrame, type PhotoPixels } from "./photo-measure-frame";
 import { normalizeRole, sortPhotos, type PhotoRole } from "./photo-order";
 // Moved to a pure module so the unit suite can hold the order (#2075); kept importable from here.
@@ -312,7 +314,9 @@ async function deleteVariants(
 export async function stageUpload(
   ownerId: string,
   collectionId: string,
-  file: { bytes: Buffer; mime: string }
+  file: { bytes: Buffer; mime: string },
+  /** Run in the transaction that records the upload: the job that made it ends there (#3577). */
+  within?: (tx: DbTransaction, staged: StagedUpload) => Promise<void>
 ): Promise<StagedUpload> {
   await assertCollectionOwner(ownerId, collectionId);
 
@@ -361,34 +365,32 @@ export async function stageUpload(
     throw err;
   }
 
-  const sizeBytes = processed.full.buffer.byteLength;
+  const staged: StagedUpload = {
+    id,
+    mime,
+    width: processed.full.width,
+    height: processed.full.height,
+    sizeBytes: processed.full.buffer.byteLength,
+  };
   try {
-    await collectionDb(collectionId).photoUpload.create({
-      data: {
-        id,
-        collectionId,
-        storageBackend: storage.backend,
-        storageKey: prefix,
-        mime,
-        width: processed.full.width,
-        height: processed.full.height,
-        originalWidth: processed.original.width,
-        originalHeight: processed.original.height,
-        sizeBytes,
-      },
+    await collectionDb(collectionId).$transaction(async (tx) => {
+      await tx.photoUpload.create({
+        data: {
+          ...staged,
+          collectionId,
+          storageBackend: storage.backend,
+          storageKey: prefix,
+          originalWidth: processed.original.width,
+          originalHeight: processed.original.height,
+        },
+      });
+      if (within) await within(tx, staged);
     });
   } catch (err) {
     await deleteVariants(storage.backend, prefix, mime);
     throw err;
   }
-
-  return {
-    id,
-    mime,
-    width: processed.full.width,
-    height: processed.full.height,
-    sizeBytes,
-  };
+  return staged;
 }
 
 /** Apply the dialog's pending change-set to an inventory copy in one logical Save (#112). */
@@ -1353,7 +1355,53 @@ export async function stageWorkPicture(
   return id;
 }
 
-/** The bytes `stageWorkPicture` stored. Throws when they are gone. */
+/**
+ * Put an uploaded picture away as it came, for the work that makes a photo of it (#3577): `body` goes
+ * straight on to storage, so that however large it is, no more than a piece of it is in memory here. What
+ * it is, is read from its first bytes, as everywhere. Its size in pixels is not known yet and says 0.
+ */
+export async function stageRawPicture(collectionId: string, body: AsyncIterable<Uint8Array>): Promise<string> {
+  const pieces = body[Symbol.asyncIterator]();
+  const first: Uint8Array[] = [];
+  for (let have = 0; have < PICTURE_HEAD_BYTES; ) {
+    const { value, done } = await pieces.next();
+    if (done) break;
+    first.push(value);
+    have += value.byteLength;
+  }
+  const mime = pictureMimeOf(Buffer.concat(first));
+  if (!mime) {
+    await pieces.return?.();
+    throw new PhotoValidationError("Unsupported image type. Use JPEG, PNG, or WebP.");
+  }
+
+  let sizeBytes = 0;
+  async function* counted() {
+    const count = (piece: Uint8Array) => {
+      sizeBytes += piece.byteLength;
+      if (sizeBytes > MAX_UPLOAD_BYTES) throw new PhotoValidationError("Image is too large (max 200 MB).");
+      return piece;
+    };
+    for (const piece of first) yield count(piece);
+    for await (const piece of { [Symbol.asyncIterator]: () => pieces }) yield count(piece);
+  }
+
+  const id = randomUUID();
+  const storageKey = stagingPrefix(id);
+  const storage = getActiveStorage();
+  try {
+    await storage.put(variantKey(storageKey, "full", mime), Readable.from(counted()), mime, "delivery");
+    await collectionDb(collectionId).photoUpload.create({
+      data: { id, collectionId, storageBackend: storage.backend, storageKey, mime, width: 0, height: 0, sizeBytes },
+    });
+  } catch (err) {
+    await deleteVariants(storage.backend, storageKey, mime);
+    throw err;
+  }
+  return id;
+}
+
+/** The bytes `stageWorkPicture` or `stageRawPicture` stored. Throws when they are gone. */
 export async function readWorkPicture(
   collectionId: string,
   uploadId: string

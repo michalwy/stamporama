@@ -41,7 +41,7 @@ export async function routeCalls(list: RouteList): Promise<Call[]> {
       make: async (ask, account, address) => {
         const { url, params } = addressOf(route, call, ask);
         const body = call.body?.(ask);
-        const raw = body === undefined || body instanceof FormData || body instanceof Uint8Array || body instanceof URLSearchParams;
+        const raw = body === undefined || body instanceof FormData || body instanceof Uint8Array || body instanceof Blob || body instanceof URLSearchParams;
         const request = new NextRequest(url, {
           method,
           headers: { cookie: account.cookie, "x-forwarded-for": address, ...call.headers?.(ask) },

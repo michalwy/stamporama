@@ -229,6 +229,12 @@ async function assertSheetOwner(
   return { collectionId, purchaseId: sheet.purchaseId };
 }
 
+/**
+ * Run in the transaction that writes what the work made, with what is reported of it (#3577). The job in
+ * the background that did it ends there, so work that was done twice is kept once.
+ */
+type Within<T> = (tx: DbTransaction, report: T) => Promise<void>;
+
 // ── Uploading a sheet ─────────────────────────────────────────────────────────────────────────
 
 export interface UploadedSheet {
@@ -722,8 +728,62 @@ export async function commitCut(
   boxes: readonly CutBox[],
   /** `unreviewed`: the boxes are detection's, committed with no editor (#2164), so the sheet is
    * marked *Cut not reviewed*. Any other commit is the collector's own and clears the mark. */
-  options: { unreviewed?: boolean } = {}
+  options: { unreviewed?: boolean; within?: Within<CutReport> } = {}
 ): Promise<CutReport> {
+  const { owner, sheet } = await sheetToCut(ownerId, collectionId, sheetId, boxes);
+
+  // Reading order first, so a box's index means the same thing to the cut, to the pairing and to
+  // the position written on the tile.
+  const ordered = readingOrder(boxes).map((i) => boxes[i]);
+
+  // A back from a card turned over top to bottom lies upside down (#1555), so its crops are cut
+  // turned — the tile's turn, as a collector turning each one by hand would have set it.
+  const turnover = asBackTurnover(sheet.turnover);
+  const turn = sheet.side === "back" ? turnoverBackTurn(turnover) : 0;
+  const crops =
+    ordered.length > 0
+      ? await cutSheet(
+          await readSheetOriginal(sheet.storageBackend, sheet.storageKey, sheet.mime),
+          ordered,
+          turn
+        )
+      : [];
+
+  const { unreviewed = false, within } = options;
+  if (sheet.side === "front") {
+    const report = await commitFrontCut({ owner, sheetId, batchNo: sheet.batchNo, ordered, crops, unreviewed, within });
+    // The new tiles go in line to be read by the AI model (#3181), when the collection has it read
+    // tiles after the cut. Best-effort: a cut never fails over a suggestion.
+    await enqueueAfterCut(owner.collectionId, sheetId).catch((err) => {
+      console.error(`[ai-suggestions] queueing the tiles of sheet ${sheetId} failed`, err);
+    });
+    await queueConditionCheck(owner.collectionId, { frontSheetId: sheetId });
+    return report;
+  }
+  const backReport = await commitBackCut({
+    owner,
+    sheetId,
+    batchNo: sheet.batchNo,
+    sheet,
+    turnover,
+    turn,
+    ordered,
+    crops,
+    unreviewed,
+    within,
+  });
+  // The backs just paired are read for gum and hinges (#3425).
+  await queueConditionCheck(owner.collectionId, { backSheetId: sheetId });
+  return backReport;
+}
+
+/** Refuse a cut that cannot be taken, before anything is decoded for it, and answer what it is taken from. */
+export async function sheetToCut(
+  ownerId: string,
+  collectionId: string,
+  sheetId: string,
+  boxes: readonly CutBox[]
+) {
   const owner = await assertSheetOwner(ownerId, collectionId, sheetId);
 
   const sheet = await collectionDb(collectionId).scanSheet.findUniqueOrThrow({
@@ -765,49 +825,7 @@ export async function commitCut(
     owner.collectionId,
     boxes.map((b) => normalizeMark(b.mark))
   );
-
-  // Reading order first, so a box's index means the same thing to the cut, to the pairing and to
-  // the position written on the tile.
-  const ordered = readingOrder(boxes).map((i) => boxes[i]);
-
-  // A back from a card turned over top to bottom lies upside down (#1555), so its crops are cut
-  // turned — the tile's turn, as a collector turning each one by hand would have set it.
-  const turnover = asBackTurnover(sheet.turnover);
-  const turn = sheet.side === "back" ? turnoverBackTurn(turnover) : 0;
-  const crops =
-    ordered.length > 0
-      ? await cutSheet(
-          await readSheetOriginal(sheet.storageBackend, sheet.storageKey, sheet.mime),
-          ordered,
-          turn
-        )
-      : [];
-
-  const unreviewed = options.unreviewed ?? false;
-  if (sheet.side === "front") {
-    const report = await commitFrontCut({ owner, sheetId, batchNo: sheet.batchNo, ordered, crops, unreviewed });
-    // The new tiles go in line to be read by the AI model (#3181), when the collection has it read
-    // tiles after the cut. Best-effort: a cut never fails over a suggestion.
-    await enqueueAfterCut(owner.collectionId, sheetId).catch((err) => {
-      console.error(`[ai-suggestions] queueing the tiles of sheet ${sheetId} failed`, err);
-    });
-    await queueConditionCheck(owner.collectionId, { frontSheetId: sheetId });
-    return report;
-  }
-  const backReport = await commitBackCut({
-    owner,
-    sheetId,
-    batchNo: sheet.batchNo,
-    sheet,
-    turnover,
-    turn,
-    ordered,
-    crops,
-    unreviewed,
-  });
-  // The backs just paired are read for gum and hinges (#3425).
-  await queueConditionCheck(owner.collectionId, { backSheetId: sheetId });
-  return backReport;
+  return { owner, sheet };
 }
 
 type Crops = Awaited<ReturnType<typeof cutSheet>>;
@@ -819,8 +837,9 @@ async function commitFrontCut(args: {
   ordered: CutBox[];
   crops: Crops;
   unreviewed: boolean;
+  within?: Within<CutReport>;
 }): Promise<CutReport> {
-  const { owner, sheetId, batchNo, ordered, crops, unreviewed } = args;
+  const { owner, sheetId, batchNo, ordered, crops, unreviewed, within } = args;
   const { collectionId } = owner;
   const scope = scanOwnerWhere(owner);
   const now = new Date();
@@ -850,6 +869,21 @@ async function commitFrontCut(args: {
       frontDhash: await cropHash(crops[i]),
     }))
   );
+
+  const report: CutReport = {
+    batchNo,
+    side: "front",
+    created: rows.length,
+    frontCount: rows.length,
+    backCount: 0,
+    pairingMode: "positional",
+    paired: 0,
+    toCopies: 0,
+    frontWithoutBack: rows.map((r) => r.position),
+    backOnly: 0,
+    copyHadBack: 0,
+    marksReplaced: [],
+  };
 
   const written = await writeCropBytes(collectionId, rows);
   try {
@@ -881,26 +915,14 @@ async function commitFrontCut(args: {
         data: { recutPending: false, cutUnreviewed: unreviewed },
       });
       await settleBatchDone(tx, scope, batchNo);
+      await within?.(tx, report);
     });
   } catch (err) {
     await rollbackBytes(written);
     throw err;
   }
 
-  return {
-    batchNo,
-    side: "front",
-    created: rows.length,
-    frontCount: rows.length,
-    backCount: 0,
-    pairingMode: "positional",
-    paired: 0,
-    toCopies: 0,
-    frontWithoutBack: rows.map((r) => r.position),
-    backOnly: 0,
-    copyHadBack: 0,
-    marksReplaced: [],
-  };
+  return report;
 }
 
 async function commitBackCut(args: {
@@ -913,8 +935,9 @@ async function commitBackCut(args: {
   ordered: CutBox[];
   crops: Crops;
   unreviewed: boolean;
+  within?: Within<CutReport>;
 }): Promise<CutReport> {
-  const { owner, sheetId, batchNo, sheet, turnover, turn, ordered, crops, unreviewed } = args;
+  const { owner, sheetId, batchNo, sheet, turnover, turn, ordered, crops, unreviewed, within } = args;
   const { collectionId } = owner;
   const scope = scanOwnerWhere(owner);
   const now = new Date();
@@ -1015,6 +1038,26 @@ async function commitBackCut(args: {
     };
   });
 
+  const frontCount = await collectionDb(collectionId).scanTile.count({
+    where: { ...scope, batchNo, frontSheetId: { not: null } },
+  });
+  const created = rows.filter((r) => r.isNewTile).length;
+
+  const report: CutReport = {
+    batchNo,
+    side: "back",
+    created,
+    frontCount,
+    backCount: ordered.length,
+    pairingMode: pairing.mode,
+    paired: ordered.length - created,
+    toCopies: rows.filter((r) => r.toCopy).length,
+    frontWithoutBack: pairing.frontUnmatched.map((i) => frontTiles[i].position),
+    backOnly: created,
+    copyHadBack,
+    marksReplaced,
+  };
+
   const written = await writeCropBytes(collectionId, rows);
   try {
     await collectionDb(collectionId).$transaction(async (tx) => {
@@ -1065,31 +1108,14 @@ async function commitBackCut(args: {
       // A back left on the strip is work waiting on a card that may have been finished with, and a
       // card whose last tiles took their backs is finished with — the new back sheet included.
       await settleBatchDone(tx, scope, batchNo);
+      await within?.(tx, report);
     });
   } catch (err) {
     await rollbackBytes(written);
     throw err;
   }
 
-  const frontCount = await collectionDb(collectionId).scanTile.count({
-    where: { ...scope, batchNo, frontSheetId: { not: null } },
-  });
-  const created = rows.filter((r) => r.isNewTile).length;
-
-  return {
-    batchNo,
-    side: "back",
-    created,
-    frontCount,
-    backCount: ordered.length,
-    pairingMode: pairing.mode,
-    paired: ordered.length - created,
-    toCopies: rows.filter((r) => r.toCopy).length,
-    frontWithoutBack: pairing.frontUnmatched.map((i) => frontTiles[i].position),
-    backOnly: created,
-    copyHadBack,
-    marksReplaced,
-  };
+  return report;
 }
 
 /** What a tile's copy holds in the `back` role (#1995) — the whole question of whether it can take
@@ -1282,6 +1308,27 @@ async function readSheetOriginal(
 
 // ── Proposing the cut (#574) ──────────────────────────────────────────────────────────────────
 
+/** The scan to find pieces on, or the refusal when it is not the collector's or is no longer kept. */
+export async function sheetToRead(ownerId: string, collectionId: string, sheetId: string) {
+  await assertSheetOwner(ownerId, collectionId, sheetId);
+
+  const sheet = await collectionDb(collectionId).scanSheet.findUniqueOrThrow({
+    where: { id: sheetId },
+    select: {
+      storageBackend: true,
+      storageKey: true,
+      mime: true,
+      width: true,
+      height: true,
+      kind: true,
+      purgedAt: true,
+      side: true,
+    },
+  });
+  assertSheetNotPurged(sheet);
+  return sheet;
+}
+
 /**
  * Find the pieces on a stored scan and hand back the boxes, so the editor opens on a proposal
  * instead of an empty card.
@@ -1301,22 +1348,7 @@ export async function proposeCut(
   collectionId: string,
   sheetId: string
 ): Promise<Box[]> {
-  await assertSheetOwner(ownerId, collectionId, sheetId);
-
-  const sheet = await collectionDb(collectionId).scanSheet.findUniqueOrThrow({
-    where: { id: sheetId },
-    select: {
-      storageBackend: true,
-      storageKey: true,
-      mime: true,
-      width: true,
-      height: true,
-      kind: true,
-      purgedAt: true,
-      side: true,
-    },
-  });
-  assertSheetNotPurged(sheet);
+  const sheet = await sheetToRead(ownerId, collectionId, sheetId);
 
   const original = await readSheetOriginal(sheet.storageBackend, sheet.storageKey, sheet.mime);
   // The kind is read from the sheet and never re-derived here (#1195). A re-cut must propose under
@@ -1450,21 +1482,7 @@ export async function pickBox(
   sheetId: string,
   point: { x: number; y: number }
 ): Promise<Box | null> {
-  await assertSheetOwner(ownerId, collectionId, sheetId);
-
-  const sheet = await collectionDb(collectionId).scanSheet.findUniqueOrThrow({
-    where: { id: sheetId },
-    select: {
-      storageBackend: true,
-      storageKey: true,
-      mime: true,
-      width: true,
-      height: true,
-      kind: true,
-      purgedAt: true,
-    },
-  });
-  assertSheetNotPurged(sheet);
+  const sheet = await sheetToRead(ownerId, collectionId, sheetId);
 
   const original = await readSheetOriginal(sheet.storageBackend, sheet.storageKey, sheet.mime);
   const box = await pickBoxAt(
@@ -1876,6 +1894,37 @@ export interface BackTurnoverReport {
   marksReplaced: { position: number; mark: TileMark; replaced: TileMark }[];
 }
 
+/** The two scans of a card whose way of turning is being answered, or the refusal. */
+export async function cardToTurnOver(ownerId: string, owner: ScanOwner, batchNo: number, value: string) {
+  if (!isBackTurnover(value)) throw new ScanValidationError("Unknown way the backs were made.");
+  const turnover: BackTurnover = value;
+  await assertScanOwner(ownerId, owner);
+  const { collectionId } = owner;
+  const scope = scanOwnerWhere(owner);
+
+  const [backSheet, frontSheet] = await Promise.all([
+    collectionDb(collectionId).scanSheet.findFirst({
+      where: { ...scope, batchNo, side: "back" },
+      select: {
+        id: true,
+        width: true,
+        height: true,
+        turnover: true,
+        purgedAt: true,
+        storageBackend: true,
+        storageKey: true,
+        mime: true,
+      },
+    }),
+    collectionDb(collectionId).scanSheet.findFirst({
+      where: { ...scope, batchNo, side: "front" },
+      select: { width: true, height: true },
+    }),
+  ]);
+  if (!backSheet || !frontSheet) throw new ScanValidationError("This batch has no back scan.");
+  return { turnover, backSheet, frontSheet };
+}
+
 /**
  * Say how a card's backs were made (#1555), and pair them again if they have already been cut.
  *
@@ -1904,38 +1953,17 @@ export async function setBackTurnover(
   ownerId: string,
   owner: ScanOwner,
   batchNo: number,
-  value: string
+  value: string,
+  within?: Within<BackTurnoverReport>
 ): Promise<BackTurnoverReport> {
-  if (!isBackTurnover(value)) throw new ScanValidationError("Unknown way the backs were made.");
-  const turnover: BackTurnover = value;
-  await assertScanOwner(ownerId, owner);
+  const { turnover, backSheet, frontSheet } = await cardToTurnOver(ownerId, owner, batchNo, value);
   const { collectionId } = owner;
   const scope = scanOwnerWhere(owner);
 
-  const [backSheet, frontSheet] = await Promise.all([
-    collectionDb(collectionId).scanSheet.findFirst({
-      where: { ...scope, batchNo, side: "back" },
-      select: {
-        id: true,
-        width: true,
-        height: true,
-        turnover: true,
-        purgedAt: true,
-        storageBackend: true,
-        storageKey: true,
-        mime: true,
-      },
-    }),
-    collectionDb(collectionId).scanSheet.findFirst({
-      where: { ...scope, batchNo, side: "front" },
-      select: { width: true, height: true },
-    }),
-  ]);
-  if (!backSheet || !frontSheet) throw new ScanValidationError("This batch has no back scan.");
-
-  const remember = async (tx: DbTransaction) => {
+  const remember = async (tx: DbTransaction, report?: BackTurnoverReport) => {
     await tx.scanSheet.update({ where: { id: backSheet.id }, data: { turnover } });
     await tx.collection.update({ where: { id: collectionId }, data: { lastBackTurnover: turnover } });
+    if (report) await within?.(tx, report);
   };
   const nothing: BackTurnoverReport = {
     cut: false,
@@ -1982,14 +2010,15 @@ export async function setBackTurnover(
   });
   const backs = tiles.filter((t) => t.backSheetId === backSheet.id);
   if (backs.length === 0) {
-    await collectionDb(collectionId).$transaction(remember);
+    await collectionDb(collectionId).$transaction((tx) => remember(tx, nothing));
     return nothing;
   }
   assertSheetNotPurged(backSheet);
   const previous = asBackTurnover(backSheet.turnover);
   if (previous === turnover) {
-    await collectionDb(collectionId).$transaction(remember);
-    return { ...nothing, cut: true, kept: backs.filter((t) => t.frontSheetId != null).length };
+    const report = { ...nothing, cut: true, kept: backs.filter((t) => t.frontSheetId != null).length };
+    await collectionDb(collectionId).$transaction((tx) => remember(tx, report));
+    return report;
   }
 
   // ── The turn: every back the strip still holds, cut again a half-turn round when it changes.
@@ -2056,6 +2085,18 @@ export async function setBackTurnover(
   const maxPosition = tiles.reduce((m, t) => Math.max(m, t.position), -1);
   let nextPosition = maxPosition + 1;
   const marksReplaced: BackTurnoverReport["marksReplaced"] = [];
+
+  const report: BackTurnoverReport = {
+    cut: true,
+    pairingMode: pairing.mode,
+    paired: placed.length,
+    toCopies: placed.filter((p) => fronts[p.frontIndex].state === "consumed").length,
+    backOnly: movable.length - placed.length,
+    copyHadBack,
+    kept: backs.filter((t) => t.frontSheetId != null && !movableIds.has(t.id)).length,
+    // Filled as the backs are paired, below.
+    marksReplaced,
+  };
 
   const written = await writeCropBytes(
     collectionId,
@@ -2174,14 +2215,11 @@ export async function setBackTurnover(
         await tx.scanTile.delete({ where: { id: from } });
       }
 
-      await tx.scanSheet.update({ where: { id: backSheet.id }, data: { turnover } });
-      await tx.collection.update({
-        where: { id: collectionId },
-        data: { lastBackTurnover: turnover },
-      });
+      await remember(tx);
       // A back waiting on the strip means the card is not finished with — `unpairTileBack`'s rule
       // — and one given to a copy may have been the last thing open on it.
       await settleBatchDone(tx, scope, batchNo);
+      await within?.(tx, report);
     });
   } catch (err) {
     await rollbackBytes(written);
@@ -2193,16 +2231,7 @@ export async function setBackTurnover(
   // Backs paired anew are read for gum and hinges (#3425).
   await queueConditionCheck(collectionId, { ...scope, batchNo });
 
-  return {
-    cut: true,
-    pairingMode: pairing.mode,
-    paired: placed.length,
-    toCopies: placed.filter((p) => fronts[p.frontIndex].state === "consumed").length,
-    backOnly: movable.length - placed.length,
-    copyHadBack,
-    kept: backs.filter((t) => t.frontSheetId != null && !movableIds.has(t.id)).length,
-    marksReplaced,
-  };
+  return report;
 }
 
 async function loadTile(collectionId: string, tileId: string) {
@@ -2236,38 +2265,14 @@ async function loadTile(collectionId: string, tileId: string) {
 
 // ── Turning a tile the right way up (#1006) ───────────────────────────────────────────────────
 
-/**
- * Stand one side of a tile the right way up — a quarter-turn, stored on the tile and applied by
- * **cutting the side again, turned**.
- *
- * Why it is not a rewrite of any bytes the tile is measured against (ADR-0049 §6): the box addresses
- * the **sheet**, and `1:1`, the region the viewer escalates to and every measurement stand on that.
- * So the sheet is never touched and the box never moves; the turn is written beside the box, the
- * crop is re-taken from the retained original with the turn applied as it is cut, and the viewer
- * maps its turned picture back onto the box (`tile-turn.ts`). Re-cutting rather than turning the
- * stored crop is also what keeps a side that is turned four times from being re-encoded four times.
- *
- * **Once the scan has been swept** (#578) there is no original to cut from, and the stored crop is
- * turned instead — by the difference between the two turns, since it already stands at the old one.
- * The picture is the same picture either way; what the sweep costs is one JPEG generation.
- *
- * **A new `Photo` row, never new bytes under the old one.** Every photo URL is served `immutable` per
- * photo id, so bytes rewritten in place would stay sideways in every browser that had already seen
- * them. The row is replaced and the old bytes deleted after the commit, which is the order
- * `applyPhotoChangeSet` removes a photo in: a committed row never names bytes that are not there.
- *
- * **Not on a consumed tile.** Its pictures went to the copy it became (#567 re-owns the rows), and a
- * copy's photographs are that copy's to change; turning them from here would be editing a copy from
- * a screen that says it is looking at a tile. A discarded tile turns like a waiting one — its
- * pictures are still its own, and they are the record of what the parcel held.
- */
-export async function turnTileSide(
+/** The tile a side of which is to be turned, and its picture there, or the refusal. */
+export async function tileToTurn(
   ownerId: string,
   collectionId: string,
   tileId: string,
   side: SheetSide,
   turn: number
-): Promise<void> {
+) {
   if (!isQuarterTurn(turn)) {
     throw new ScanValidationError("A tile turns by quarter-turns only.");
   }
@@ -2308,9 +2313,50 @@ export async function turnTileSide(
     );
   }
   const current = asQuarterTurn(side === "front" ? tile.frontTurn : tile.backTurn);
-  if (current === turn) return;
   const photo = tile.photos[0];
   if (!photo) throw new ScanValidationError(`This tile has no ${side} image to turn.`);
+  return { tile, current, photo };
+}
+
+/**
+ * Stand one side of a tile the right way up — a quarter-turn, stored on the tile and applied by
+ * **cutting the side again, turned**.
+ *
+ * Why it is not a rewrite of any bytes the tile is measured against (ADR-0049 §6): the box addresses
+ * the **sheet**, and `1:1`, the region the viewer escalates to and every measurement stand on that.
+ * So the sheet is never touched and the box never moves; the turn is written beside the box, the
+ * crop is re-taken from the retained original with the turn applied as it is cut, and the viewer
+ * maps its turned picture back onto the box (`tile-turn.ts`). Re-cutting rather than turning the
+ * stored crop is also what keeps a side that is turned four times from being re-encoded four times.
+ *
+ * **Once the scan has been swept** (#578) there is no original to cut from, and the stored crop is
+ * turned instead — by the difference between the two turns, since it already stands at the old one.
+ * The picture is the same picture either way; what the sweep costs is one JPEG generation.
+ *
+ * **A new `Photo` row, never new bytes under the old one.** Every photo URL is served `immutable` per
+ * photo id, so bytes rewritten in place would stay sideways in every browser that had already seen
+ * them. The row is replaced and the old bytes deleted after the commit, which is the order
+ * `applyPhotoChangeSet` removes a photo in: a committed row never names bytes that are not there.
+ *
+ * **Not on a consumed tile.** Its pictures went to the copy it became (#567 re-owns the rows), and a
+ * copy's photographs are that copy's to change; turning them from here would be editing a copy from
+ * a screen that says it is looking at a tile. A discarded tile turns like a waiting one — its
+ * pictures are still its own, and they are the record of what the parcel held.
+ */
+export async function turnTileSide(
+  ownerId: string,
+  collectionId: string,
+  tileId: string,
+  side: SheetSide,
+  asked: number,
+  within?: Within<null>
+): Promise<void> {
+  const { tile, current, photo } = await tileToTurn(ownerId, collectionId, tileId, side, asked);
+  const turn = asQuarterTurn(asked);
+  if (current === turn) {
+    await collectionDb(collectionId).$transaction(async (tx) => within?.(tx, null));
+    return;
+  }
 
   const box =
     side === "front"
@@ -2362,6 +2408,7 @@ export async function turnTileSide(
         // A turned front is a different picture, so its hash is taken again (#3273).
         data: side === "front" ? { frontTurn: turn, frontDhash: frontDhash ?? null } : { backTurn: turn },
       });
+      await within?.(tx, null);
     });
   } catch (err) {
     await rollbackBytes(written);

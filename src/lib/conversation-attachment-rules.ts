@@ -5,6 +5,8 @@
 // confirmation saved as `potwierdzenie` with no extension is still a PDF, and a file called `.pdf`
 // that is not one is refused rather than stored and found wanting when it is opened.
 
+import { pictureMimeOf } from "./photos/picture-mime";
+
 /** The kinds of file an entry keeps: a picture, or a PDF document. */
 export type ConversationAttachmentKind = "image" | "pdf";
 
@@ -38,18 +40,8 @@ export function attachmentKind(type: string): ConversationAttachmentKind {
 
 /** What a file is, read from its first bytes, or null for anything an entry does not keep. */
 export function sniffAttachment(bytes: Uint8Array): ConversationAttachmentType | null {
-  const starts = (...signature: number[]) => signature.every((byte, i) => bytes[i] === byte);
-  if (bytes.length >= 5 && starts(0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf"; // %PDF-
-  if (bytes.length >= 8 && starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
-  if (bytes.length >= 3 && starts(0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (
-    bytes.length >= 12 &&
-    starts(0x52, 0x49, 0x46, 0x46) && // RIFF
-    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50 // WEBP
-  ) {
-    return "image/webp";
-  }
-  return null;
+  const isPdf = [0x25, 0x50, 0x44, 0x46, 0x2d].every((byte, i) => bytes[i] === byte); // %PDF-
+  return isPdf ? "application/pdf" : pictureMimeOf(bytes);
 }
 
 /** The sentence refusing a file that is none of the kinds kept. */

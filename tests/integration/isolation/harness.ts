@@ -150,6 +150,10 @@ export async function openIsolation(name: string): Promise<Isolation> {
   console.warn = () => {};
 
   const database = await createIsolationDatabase(name);
+  // A request that asks for work on a picture (#3577) does not wait here for a worker there is none of: the
+  // work is done after the call, and what it writes is judged as the call's own.
+  (await import("../../../src/lib/picture-jobs")).setPictureJobWait(0);
+  const { doPictureJobs } = await import("../fixtures/picture-jobs");
   await addPeople(database.client, [theirs.userId, own.userId, "stranger-user"]);
   const account = async (userId: string): Promise<Account> => {
     const token = `${userId}-session`;
@@ -194,7 +198,12 @@ export async function openIsolation(name: string): Promise<Isolation> {
     const address = nextAddress();
     asking = new Headers({ cookie: who.cookie, "x-forwarded-for": address });
     try {
-      return { value: await call.make(ask, who, address) };
+      const value = await call.make(ask, who, address);
+      for (const job of await doPictureJobs()) {
+        const { rows } = await database.client.query(`select status, message from "picture_job" where id = $1`, [job]);
+        if (rows[0].status !== "done") throw new Error(`The work it asked for ended as ${rows[0].status}: ${rows[0].message}`);
+      }
+      return { value };
     } catch (thrown) {
       return { thrown };
     }

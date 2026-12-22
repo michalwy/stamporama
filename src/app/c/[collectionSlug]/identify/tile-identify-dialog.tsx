@@ -101,6 +101,7 @@ import {
   usePurchaseCopiesInfinite,
   type LotCopiesParams,
 } from "@/app/c/[collectionSlug]/purchases/[purchaseId]/use-lot-copies-query";
+import { settledPictureJob } from "../shared/picture-job";
 import { TextArea, TextInput } from "../shared/text-input";
 import { CatalogNumberChips } from "../shared/catalog-number-chips";
 import { ConditionChip } from "../shared/dictionary-chip";
@@ -822,7 +823,7 @@ export function TileIdentifyDialog({
             tile?.state === "consumed"
               ? undefined
               : (tileId, side, turn) =>
-                  run(() => turnTileSideAction(collectionId, tileId, side, turn), false, true)
+                  run(() => settledPictureJob(collectionId, turnTileSideAction(collectionId, tileId, side, turn)), false, true)
           }
           turning={pending}
         />

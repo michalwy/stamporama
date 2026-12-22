@@ -7,7 +7,7 @@ import { photoFullUrl, photoThumbUrl } from "@/app/c/[collectionSlug]/inventory/
 import { PhotoLightbox, THUMB_OBJECT_FIT, ThumbPreview } from "@/app/photo-viewer";
 import { baseBtn } from "@/app/button-style";
 import { Icon } from "@/app/icons";
-import { PURCHASE_PHOTO_ACCEPT, stagePurchasePhoto } from "../purchase-photo-upload";
+import { stagePhoto } from "@/app/c/[collectionSlug]/shared/stage-photo";
 
 // A purchase's photos (#2011, ADR-0072): pictures of what was bought as a whole — a stockbook, a set,
 // a box — mostly taken on the phone at the fair, so the desk can tell which parcel is which. Not of
@@ -62,7 +62,7 @@ export function PurchasePhotosCard({
     const ids: string[] = [];
     for (const file of files) {
       try {
-        ids.push((await stagePurchasePhoto(collectionId, file)).id);
+        ids.push((await stagePhoto(collectionId, file)).id);
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : "A photo could not be uploaded.");
       } finally {
@@ -87,7 +87,7 @@ export function PurchasePhotosCard({
       <input
         ref={inputRef}
         type="file"
-        accept={PURCHASE_PHOTO_ACCEPT}
+        accept="image/jpeg,image/png,image/webp"
         multiple
         hidden
         onChange={(e) => {

@@ -439,6 +439,9 @@ export const FILES: Readonly<Record<string, ModuleName>> = {
   "facebook-post-price-totals.ts": "offers",
   "lot-photo-wait.ts": "offers",
   "item-valuation.ts": "valuation",
+  // Every kind of work on pictures is done here (#3577), and most of it is cutting card scans.
+  "picture-job-worker.ts": "intake",
+  "picture-jobs.ts": "photos",
 };
 
 /**

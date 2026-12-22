@@ -194,6 +194,7 @@ model Collection {
   scanSheets      ScanSheet[]
   scanTiles       ScanTile[]
   scanUploads     ScanUpload[]
+  pictureJobs     PictureJob[]
   offers          Offer[]
   sales           Sale[]
   conversationEntries ConversationEntry[]

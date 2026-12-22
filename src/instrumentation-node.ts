@@ -42,6 +42,7 @@ import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "@/lib/platform/shutdown";
 import { takeEventLoopReading } from "@/lib/platform/event-loop";
 import { EVENT_LOOP_SAMPLE_EVERY_MS, JOB_TIMING_RETENTION_DAYS } from "@/lib/platform/job-timing-rules";
 import { gcStaleUploads } from "@/lib/photos";
+import { sweepPictureJobs } from "@/lib/picture-jobs";
 import { gcStaleScanUploads } from "@/lib/scan-uploads";
 import { formatBytes } from "@/lib/format-bytes";
 import { describeClosedOfferPhotoTtl } from "@/lib/offer-photo-cleanup-rules";
@@ -179,6 +180,11 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
         if (swept > 0) console.log(`[photo-gc] swept ${swept} stale staging upload(s)`);
       } catch (err) {
         console.error("[photo-gc] sweep failed", err);
+      }
+      try {
+        await sweepPictureJobs();
+      } catch (err) {
+        console.error("[photo-gc] sweep of finished picture jobs failed", err);
       }
       const scans = await gcStaleScanUploads();
       if (scans.uploads > 0) {

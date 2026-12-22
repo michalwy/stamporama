@@ -28,6 +28,7 @@ import {
 import { useScanPreviews, type ScanPreview } from "./use-scan-previews";
 import { scanPreviewTurn } from "@/lib/scan-preview";
 import { usePurchaseScansUi } from "../shared/purchase-ui-state";
+import { settledPictureJob } from "../shared/picture-job";
 import { Segmented } from "../shared/segmented";
 import {
   FILTER_MENU_Z_INDEX,
@@ -900,15 +901,14 @@ export function ScansCard({
    * Open the editor on a **proposal** (#574) — the boxes detection found, to be corrected rather
    * than drawn.
    *
-   * The proposal never blocks the editor: `proposeCutAction` answers with no boxes rather than an
-   * error, and an empty canvas is exactly what this surface did before detection existed. Drawing
+   * The proposal never blocks the editor: one that failed is no boxes, and an empty canvas is exactly what this surface did before detection existed. Drawing
    * by hand is the primitive; this only decides how much of it is left to do.
    */
   const openProposed = async (sheet: ScanCutEditorSheet, frontTileCount: number | null) => {
     setDetecting(true);
     try {
-      const { boxes } = await proposeCutAction(collectionId, sheet.id);
-      setEditor({ sheet, initialBoxes: boxes, frontTileCount });
+      const proposed = await settledPictureJob(collectionId, proposeCutAction(collectionId, sheet.id));
+      setEditor({ sheet, initialBoxes: proposed.status === "success" ? proposed.result : [], frontTileCount });
     } finally {
       setDetecting(false);
     }
@@ -1151,7 +1151,7 @@ export function ScansCard({
         return;
       }
     }
-    const result = await commitCutAction(collectionId, target.sheet.id, boxes);
+    const result = await settledPictureJob(collectionId, commitCutAction(collectionId, target.sheet.id, boxes));
     if (result.status === "error") {
       setError(result.message);
       // The re-cut has happened, so the editor is an ordinary cut of an uncut sheet from here.
@@ -1159,27 +1159,27 @@ export function ScansCard({
       return;
     }
     setEditor(null);
-    setReport(result.report);
+    setReport(result.result);
     refresh();
     // A reviewed card's back is cut again too, opening on the boxes it had (#2055, #2164).
     if (review?.back) {
       setEditor({
         sheet: review.back.sheet,
         initialBoxes: review.back.initialBoxes,
-        frontTileCount: result.report.created + review.copiesWithoutBack,
+        frontTileCount: result.result.created + review.copiesWithoutBack,
       });
       return;
     }
     // A front just cut whose back is already in (#2163) goes on to that back — the two sides of
     // one card are one act, however the back arrived.
-    if (result.report.side === "front") {
-      const back = batches.find((b) => b.batchNo === result.report.batchNo)?.back;
+    if (result.result.side === "front") {
+      const back = batches.find((b) => b.batchNo === result.result.batchNo)?.back;
       if (back && !back.cut && !readyToCut.current.includes(back.id)) {
         readyToCut.current = [back.id, ...readyToCut.current];
       }
     }
     // On to the next card of the batch that became ready meanwhile (#1568).
-    openNextReady(result.report);
+    openNextReady(result.result);
   };
 
   /** *The cut is fine* (#2164): the card's detected cut stands, and its mark goes. */
@@ -1239,13 +1239,13 @@ export function ScansCard({
   const changeTurnover = (batchNo: number, to: BackTurnover) => {
     setError(null);
     startTransition(async () => {
-      const result = await setBackTurnoverAction(owner, batchNo, to);
+      const result = await settledPictureJob(collectionId, setBackTurnoverAction(owner, batchNo, to));
       if (result.status === "error") {
         setError(result.message);
         return;
       }
       refresh();
-      if (result.report.cut) toast({ tone: "info", message: turnoverReportText(result.report) });
+      if (result.result.cut) toast({ tone: "info", message: turnoverReportText(result.result) });
     });
   };
 

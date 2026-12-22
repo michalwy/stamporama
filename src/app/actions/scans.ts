@@ -12,21 +12,16 @@ import {
 } from "@/lib/ai-suggestions/requests";
 import { auth } from "@/lib/auth";
 import {
-  commitCut,
   deleteBatches,
   markCutReviewed,
   pairTilesManually,
-  pickBox,
-  proposeCut,
   recutBatch,
   removeBackScan,
   setBatchKind,
-  setBackTurnover,
   setBatchLabel,
   setCommitDetectedCuts,
   resolveTileMarkFlag,
   setTileMarks,
-  turnTileSide,
   unpairTileBack,
   type CutBox,
   type CutReport,
@@ -34,6 +29,14 @@ import {
   type PairingMarks,
   type SheetKind,
 } from "@/lib/scan-sheets";
+import type { PictureJobAnswer } from "@/lib/picture-jobs";
+import {
+  askForBackTurnover,
+  askForCut,
+  askForPieceAt,
+  askForProposedCut,
+  askForTileTurn,
+} from "@/lib/scan-picture-jobs";
 import { parseTileOwnAnswers, type MarkPatch } from "@/lib/tile-marks";
 import { faultEntriesFrom, parseFaultEntries } from "@/lib/fault-entry";
 import { parseValueModifierInput, valueModifierFrom } from "@/lib/value-modifier";
@@ -84,41 +87,36 @@ export type ScanActionState =
   | { status: "success" }
   | { status: "error"; message: string };
 
-/** A committed cut answers with what it did, not merely that it worked: a count mismatch between
- * the two sides is a **signal** the collector needs to see — a stamp fell out, two regions were
- * drawn as one, or the wrong file was uploaded — and the review step is where it gets fixed. */
-export type CommitCutActionState =
-  | { status: "success"; report: CutReport }
-  | { status: "error"; message: string };
+/**
+ * The answer to work that reads a whole scan (#3577): it is done in the background, and is nearly always
+ * done by the time this answers. Where it is not, the screen asks on (`settledPictureJob`).
+ */
+async function answerOf<T>(asked: Promise<PictureJobAnswer<T>>, failed: string): Promise<PictureJobAnswer<T>> {
+  try {
+    return await asked;
+  } catch (e) {
+    return { status: "error", message: e instanceof Error ? e.message : failed };
+  }
+}
 
 /** Turn the reviewed boxes into tiles. Nothing exists until this call, which is what makes the
- * whole review free to be wrong. */
+ * whole review free to be wrong.
+ *
+ * A committed cut answers with what it did, not merely that it worked: a count mismatch between
+ * the two sides is a **signal** the collector needs to see — a stamp fell out, two regions were
+ * drawn as one, or the wrong file was uploaded — and the review step is where it gets fixed. */
 export async function commitCutAction(
   collectionId: string,
   sheetId: string,
   boxes: CutBox[]
-): Promise<CommitCutActionState> {
+): Promise<PictureJobAnswer<CutReport>> {
   const session = await getSession();
-  try {
-    return { status: "success", report: await commitCut(session.user.id, collectionId, sheetId, boxes) };
-  } catch (e) {
-    return {
-      status: "error",
-      message: e instanceof Error ? e.message : "Failed to cut the scan. Please try again.",
-    };
-  }
+  return answerOf(
+    askForCut(session.user.id, collectionId, sheetId, boxes),
+    "Failed to cut the scan. Please try again."
+  );
 }
 
-/**
- * Propose the cut for a scan that has not been cut yet (#574): the boxes the editor opens on
- * instead of an empty card.
- *
- * **It cannot fail loudly.** A scan detection could not read, or found nothing on, still opens the
- * editor — on an empty canvas, exactly as before this existed. Drawing the boxes by hand is the
- * primitive and stays a guaranteed path; a proposal is a saving on it, so a failure here costs the
- * collector the saving and nothing else. An error banner over a card that can still be cut would be
- * telling them about a problem they have no move to make about.
- */
 /**
  * Say what kind of card a batch is, or correct it (#1195).
  *
@@ -149,78 +147,59 @@ export async function setBatchKindAction(
  * turned left to right or top to bottom. On a back already cut this pairs the backs again, keeping
  * the pairs made by hand, and answers with what it did.
  */
-export type BackTurnoverActionState =
-  | { status: "success"; report: BackTurnoverReport }
-  | { status: "error"; message: string };
-
 export async function setBackTurnoverAction(
   owner: ScanOwner,
   batchNo: number,
   turnover: string
-): Promise<BackTurnoverActionState> {
+): Promise<PictureJobAnswer<BackTurnoverReport>> {
   const session = await getSession();
-  try {
-    return {
-      status: "success",
-      report: await setBackTurnover(session.user.id, owner, batchNo, turnover),
-    };
-  } catch (e) {
-    return {
-      status: "error",
-      message:
-        e instanceof Error ? e.message : "Failed to pair the backs again. Please try again.",
-    };
-  }
+  return answerOf(
+    askForBackTurnover(session.user.id, owner, batchNo, turnover),
+    "Failed to pair the backs again. Please try again."
+  );
 }
 
+/**
+ * Propose the cut for a scan that has not been cut yet (#574): the boxes the editor opens on
+ * instead of an empty card.
+ *
+ * **It cannot fail loudly**, and the screen opens on no boxes when this answers with an error. A scan detection could not read, or found nothing on, still opens the
+ * editor — on an empty canvas, exactly as before this existed. Drawing the boxes by hand is the
+ * primitive and stays a guaranteed path; a proposal is a saving on it, so a failure here costs the
+ * collector the saving and nothing else. An error banner over a card that can still be cut would be
+ * telling them about a problem they have no move to make about.
+ */
 export async function proposeCutAction(
   collectionId: string,
   sheetId: string
-): Promise<{ boxes: Box[] }> {
+): Promise<PictureJobAnswer<Box[]>> {
   const session = await getSession();
-  try {
-    return { boxes: await proposeCut(session.user.id, collectionId, sheetId) };
-  } catch {
-    return { boxes: [] };
-  }
+  return answerOf(
+    askForProposedCut(session.user.id, collectionId, sheetId),
+    "Failed to read the scan. Please try again."
+  );
 }
 
 /**
  * What one **click** on a scan proposes (#1196): the box around the piece under that point.
  *
- * Unlike `proposeCutAction` this one **answers when it cannot**. A proposal that quietly fails costs
+ * Unlike a proposal this one **says so when it cannot**. A proposal that quietly fails costs
  * the collector a saving and nothing else, so it swallows its failure into an empty card; a click
  * that quietly fails is indistinguishable from a click that never registered, and the collector
- * would go on clicking. So *no edges found* comes back as a message, and the one thing it must
- * never do is guess: a wrong box looks exactly like a right one and is discovered long after the
- * card has been broken up.
+ * would go on clicking. So *no edges found* is an answer, null, that the editor says, and the one
+ * thing it must never do is guess: a wrong box looks exactly like a right one and is discovered long
+ * after the card has been broken up.
  */
-export type PickBoxActionState =
-  | { status: "success"; box: Box }
-  | { status: "error"; message: string };
-
 export async function pickBoxAction(
   collectionId: string,
   sheetId: string,
   point: { x: number; y: number }
-): Promise<PickBoxActionState> {
+): Promise<PictureJobAnswer<Box | null>> {
   const session = await getSession();
-  try {
-    const box = await pickBox(session.user.id, collectionId, sheetId, point);
-    return box
-      ? { status: "success", box }
-      : {
-          status: "error",
-          message:
-            "Could not work out where this stamp ends. Draw the box by hand, or click further " +
-            "inside it.",
-        };
-  } catch (e) {
-    return {
-      status: "error",
-      message: e instanceof Error ? e.message : "Failed to read the scan. Please try again.",
-    };
-  }
+  return answerOf(
+    askForPieceAt(session.user.id, collectionId, sheetId, point),
+    "Failed to read the scan. Please try again."
+  );
 }
 
 /** A manual pairing answers with what it did to the tile's mark (#1550), so the screen can say which
@@ -627,17 +606,12 @@ export async function turnTileSideAction(
   tileId: string,
   side: "front" | "back",
   turn: number
-): Promise<ScanActionState> {
+): Promise<PictureJobAnswer<null>> {
   const session = await getSession();
-  try {
-    await turnTileSide(session.user.id, collectionId, tileId, side, turn);
-    return { status: "success" };
-  } catch (e) {
-    return {
-      status: "error",
-      message: e instanceof Error ? e.message : "Failed to turn the tile. Please try again.",
-    };
-  }
+  return answerOf(
+    askForTileTurn(session.user.id, collectionId, tileId, side, turn),
+    "Failed to turn the tile. Please try again."
+  );
 }
 
 /** Write or clear a discarded or parked tile's note. Neither outcome stops to ask for one — this is
