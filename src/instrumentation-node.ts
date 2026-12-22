@@ -410,10 +410,10 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [...PASSES, ...QUEUE_WORKERS];
  * requests too (`start`, below) or not (`worker.ts`). Whoever calls it sees to the stop.
  */
 export async function startBackgroundWork(): Promise<void> {
-  // The one place the process-wide listener limit is raised (#1137). First, and before
+  // Where the process-wide listener limit is raised (#1137). First, and before
   // `logStorageStartup()` below, because that probe is already the GCS download path whose nested
   // `pipeline()` calls produce the warning. The number, what it costs and when to revisit it are
-  // in `max-listeners-rules.ts`; nothing else here calls this, and nothing calls `setMaxListeners`
+  // in `max-listeners-rules.ts`; the command that moves stored files calls this too, and nothing calls `setMaxListeners`
   // on an individual emitter.
   raiseDefaultMaxListeners();
 

@@ -1,6 +1,6 @@
 import { after, beforeEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import { getActiveStorage, getConfiguredStorages, getStorage } from "../../src/lib/storage";
@@ -10,6 +10,7 @@ import { S3Bucket } from "../fixtures/outside/s3-bucket";
 // The binding for S3-compatible storage with the real client, on a bucket the test plays (#3580).
 
 const MB = 1024 * 1024;
+const md5 = (bytes: Buffer) => createHash("md5").update(bytes).digest("hex");
 
 /** A stream that hands the bytes over in pieces of an odd size, as a network or a disk does. */
 function inPieces(bytes: Buffer, end?: Error): Readable {
@@ -71,6 +72,38 @@ describe("S3-compatible storage", () => {
       assert.equal(bucket.asked.length, requests, `${size} bytes in ${requests} requests`);
     }
     assert.equal(bucket.uploads.size, 0);
+  });
+
+  it("says an object's size and MD5, and no MD5 of one that came in parts", async () => {
+    const bytes = randomBytes(9 * MB);
+    await storage.put("c/a", Buffer.from("a picture"), "image/webp");
+    await storage.put("c/b", inPieces(bytes), "image/png");
+    assert.deepEqual(await storage.stat("c/a"), { sizeBytes: 9, md5: md5(Buffer.from("a picture")) });
+    assert.deepEqual(await storage.stat("c/b"), { sizeBytes: 9 * MB, md5: null });
+    await assert.rejects(storage.stat("c/c"), { name: "NoSuchKey" });
+    process.env.STAMPORAMA_S3_BUCKET = "another";
+    await assert.rejects(storage.stat("c/a"), { name: "NoSuchBucket" });
+    Object.assign(process.env, bucket.env);
+  });
+
+  it("sends a large stream at once when it is told what is in it, and then knows its MD5 (#3581)", async () => {
+    const bytes = randomBytes(20 * MB);
+    const known = { sizeBytes: bytes.length, md5: md5(bytes) };
+    await storage.put("c/b", inPieces(bytes), "image/png", "delivery", known);
+    assert.deepEqual(bucket.asked, ["PUT c/b"]);
+    assert.ok(bucket.objects.get("c/b")!.bytes.equals(bytes));
+    assert.equal(bucket.objects.get("c/b")!.type, "image/png");
+    assert.deepEqual(await storage.stat("c/b"), known);
+
+    bucket.objects.clear();
+    const put = (input: Readable, md5 = known.md5) =>
+      storage.put("c/b", input, "image/png", "delivery", { ...known, md5 });
+    await assert.rejects(put(inPieces(bytes.subarray(0, 12 * MB), new Error("cut off"))), /cut off/);
+    await assert.rejects(put(inPieces(bytes.subarray(0, 12 * MB))), /has 12582912 B and was to have 20971520 B/);
+    await assert.rejects(put(inPieces(bytes), md5(Buffer.from("another"))), { name: "BadDigest" });
+    bucket.refuse = () => 403;
+    await assert.rejects(put(inPieces(bytes)), { name: "Refused" });
+    assert.equal(bucket.objects.size, 0);
   });
 
   it("stores nothing of a stream that breaks, and leaves no upload behind", async () => {

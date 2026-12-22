@@ -652,12 +652,13 @@ print_summary() {
   if [ "$(get_env STAMPORAMA_STORAGE_BACKEND)" = "gcs" ]; then
     echo "Uploaded photos are stored in Google Cloud Storage (gs://$(get_env STAMPORAMA_GCS_BUCKET))." >/dev/tty
     echo "Check the backend + health probe in the logs: docker compose logs app | grep '\[storage\]'" >/dev/tty
-    echo "Move files stored on disk to the bucket: docker compose exec app pnpm photos:migrate:gcs" >/dev/tty
-    echo "Check that all of them are there:        docker compose exec app pnpm photos:migrate:gcs --verify" >/dev/tty
+    echo "Move files stored on disk to the bucket: docker compose exec app pnpm files:move --from filesystem --to gcs" >/dev/tty
+    echo "Check that all of them are there:        docker compose exec app pnpm files:move --verify" >/dev/tty
   elif [ "$(get_env STAMPORAMA_STORAGE_BACKEND)" = "s3" ]; then
     echo "Uploaded photos are stored in the S3-compatible bucket $(get_env STAMPORAMA_S3_BUCKET)." >/dev/tty
     echo "Check the backend + health probe in the logs: docker compose logs app | grep '\[storage\]'" >/dev/tty
-    echo "Files stored before stay where they are, so keep the 'stamporama-data' volume." >/dev/tty
+    echo "Move files stored on disk to the bucket: docker compose exec app pnpm files:move --from filesystem --to s3" >/dev/tty
+    echo "Check that all of them are there:        docker compose exec app pnpm files:move --verify" >/dev/tty
   else
     echo "Uploaded photos are stored in the 'stamporama-data' Docker volume." >/dev/tty
     echo "Back it up alongside your database — losing it loses the images." >/dev/tty

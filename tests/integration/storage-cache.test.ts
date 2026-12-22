@@ -50,6 +50,12 @@ class CountingStorage implements Storage {
     this.objects.set(key, { bytes, mime });
   }
 
+  async stat(key: string): Promise<{ sizeBytes: number; md5: null }> {
+    const held = this.objects.get(key);
+    if (!held) throw new Error(`No such object: ${key}`);
+    return { sizeBytes: held.bytes.byteLength, md5: null };
+  }
+
   async get(key: string, mime: string): Promise<StorageObject> {
     this.gets += 1;
     const held = this.objects.get(key);
@@ -440,6 +446,7 @@ describe("local storage cache (#591)", () => {
       put: async () => {
         throw new Error("bucket unreachable");
       },
+      stat: (key: string) => remote.stat(key),
       get: (key: string, mime: string) => remote.get(key, mime),
       delete: (key: string) => remote.delete(key),
       move: (from: string, to: string) => remote.move(from, to),

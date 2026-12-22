@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { Readable } from "node:stream";
+import { Transform, type Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -7,6 +8,7 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -14,7 +16,16 @@ import {
   type CompletedPart,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { ResolveResult, Storage, StorageInput, StorageObject, StorageUsage } from "./types";
+import type {
+  ResolveResult,
+  Storage,
+  StorageAccess,
+  StorageInput,
+  StorageKnown,
+  StorageObject,
+  StorageStat,
+  StorageUsage,
+} from "./types";
 
 // Any storage that speaks the S3 protocol (#3580, ADR-0011 §11): the same keys as object names, and
 // short-lived signed URLs so that a picture's bytes bypass the app, as with GCS.
@@ -30,6 +41,8 @@ const MAX_SIGNED_URL_TTL_SECONDS = 7 * 24 * 60 * 60;
  * in memory. At least 5 MB, and all parts but the last alike: some stores insist on both. */
 const PART_BYTES = 8 * 1024 * 1024;
 const PARTS_AT_ONCE = 3;
+/** The largest object the protocol takes in one request. */
+const WHOLE_MAX_BYTES = 5 * 1024 * 1024 * 1024;
 const DELETES_AT_ONCE = 16;
 
 function setting(name: string): string {
@@ -122,8 +135,17 @@ export class S3Storage implements Storage {
     return { Bucket: required("BUCKET"), Key: prefix ? `${prefix}/${key}` : key };
   }
 
-  async put(key: string, input: StorageInput, mime: string): Promise<void> {
+  async put(
+    key: string,
+    input: StorageInput,
+    mime: string,
+    _access?: StorageAccess,
+    known?: StorageKnown
+  ): Promise<void> {
     if (Buffer.isBuffer(input)) return this.putWhole(key, input, mime);
+    if (known && known.sizeBytes >= PART_BYTES && known.sizeBytes <= WHOLE_MAX_BYTES) {
+      return this.putKnown(key, input, mime, known);
+    }
     const parts = inParts(input);
     const first = (await parts.next()).value as Buffer;
     if (first.length < PART_BYTES) return this.putWhole(key, first, mime);
@@ -134,6 +156,45 @@ export class S3Storage implements Storage {
     await this.client().send(
       new PutObjectCommand({ ...this.at(key), Body: bytes, ContentType: mime, ContentMD5: md5(bytes) })
     );
+  }
+
+  /** A large stream in one request. The store then knows the object's MD5, which it does not of one that
+   * came in parts, so nobody has to read it back to learn whether it is what was sent (#3581). */
+  private async putKnown(key: string, input: Readable, mime: string, known: StorageKnown): Promise<void> {
+    let size = 0;
+    const counted = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        size += chunk.length;
+        done(null, chunk);
+      },
+      flush(done) {
+        done(size === known.sizeBytes ? null : new Error(`${key} has ${size} B and was to have ${known.sizeBytes} B`));
+      },
+    });
+    // The client does not notice a body that breaks off: it would wait for the rest of it.
+    const stop = new AbortController();
+    let broken: unknown;
+    const fed = pipeline(input, counted).catch((err: unknown) => {
+      broken ??= err;
+      stop.abort();
+    });
+    try {
+      await this.client().send(
+        new PutObjectCommand({
+          ...this.at(key),
+          Body: counted,
+          ContentType: mime,
+          ContentLength: known.sizeBytes,
+          ContentMD5: Buffer.from(known.md5, "hex").toString("base64"),
+        }),
+        { abortSignal: stop.signal }
+      );
+    } catch (err) {
+      broken ??= err;
+      counted.destroy();
+    }
+    await fed;
+    if (broken) throw broken;
   }
 
   /** The object appears only when every part has arrived, so a stream that breaks leaves nothing. */
@@ -176,6 +237,21 @@ export class S3Storage implements Storage {
       await client.send(new AbortMultipartUploadCommand({ ...at, UploadId })).catch(() => {});
       throw err;
     }
+  }
+
+  async stat(key: string): Promise<StorageStat> {
+    const said = await this.client()
+      .send(new HeadObjectCommand(this.at(key)))
+      .catch(async (err: { $metadata?: { httpStatusCode?: number } }) => {
+        if (err.$metadata?.httpStatusCode !== 404) throw err;
+        // This answer has no body, so it does not say whether the object is missing or the bucket.
+        const found = await this.client().send(new GetObjectCommand(this.at(key)));
+        (found.Body as Readable).destroy();
+        return found;
+      });
+    // The tag is the MD5 of an object that came in one request, and something else of one that came in parts.
+    const tag = said.ETag?.replaceAll('"', "").toLowerCase() ?? "";
+    return { sizeBytes: Number(said.ContentLength ?? 0), md5: /^[0-9a-f]{32}$/.test(tag) ? tag : null };
   }
 
   async get(key: string, mime: string): Promise<StorageObject> {

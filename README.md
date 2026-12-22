@@ -47,17 +47,19 @@ client's address, which the rate limits key on (see `.env.prod.example`).
 
 Alternatively, photos can be stored in **Google Cloud Storage** — the installer asks for the bucket and service-account key and sets it up for you (or configure it by hand via the GCS section of `.env.prod.example`). Photos are served via short-lived signed URLs so bytes bypass the app. Switching is safe at any time — existing files keep serving from the volume while new ones are written to GCS.
 
-Or in **any S3-compatible storage**, hosted or your own: the installer asks for its address, the bucket and an access key (by hand: the S3 section of `.env.prod.example`). The key needs to read, write, delete and list objects in that one bucket and nothing more. Photos are opened by your browser straight from the storage, through short-lived signed URLs, so its address has to be reachable from where you use the app, and over `https://` when the app is. Files stored before keep serving from where they are; there is no command yet that moves them to it.
+Or in **any S3-compatible storage**, hosted or your own: the installer asks for its address, the bucket and an access key (by hand: the S3 section of `.env.prod.example`). The key needs to read, write, delete and list objects in that one bucket and nothing more. Photos are opened by your browser straight from the storage, through short-lived signed URLs, so its address has to be reachable from where you use the app, and over `https://` when the app is. Files stored before keep serving from where they are.
 
-To retire the volume, move the old files across. `pnpm photos:migrate:gcs` moves **every kind of file the app stores**, not only photos: photos, card scans, album ornaments and pictures, and the files kept with sales, conversations and feedback reports. The app can keep running meanwhile, and running the command again resumes it.
+To retire the volume, or to change from one storage to another, move the old files across. `pnpm files:move` moves **every kind of file the app stores**, not only photos: photos, card scans, album ornaments and pictures, and the files kept with sales, conversations and feedback reports. The app can keep running meanwhile, and running the command again resumes it.
 
 ```bash
-docker compose exec app pnpm photos:migrate:gcs --dry-run   # what would move
-docker compose exec app pnpm photos:migrate:gcs             # copy, check each copy, keep the files on the volume
-docker compose exec app pnpm photos:migrate:gcs --verify    # compare every row with what is stored; changes nothing
+docker compose exec app pnpm files:move --from filesystem --to s3 --dry-run   # what would move
+docker compose exec app pnpm files:move --from filesystem --to s3             # copy, compare each copy, keep the originals
+docker compose exec app pnpm files:move --verify                              # compare every row with what is stored; changes nothing
 ```
 
-`--verify` lists every file that is missing or not of the expected size and ends with an error if there is one; the size of a thumbnail or a preview is not recorded, so for those it checks that the file is there and not empty. Once it reports that everything is there and nothing is on disk, no stored file is left that only the volume has. `--delete-source` deletes each file from the volume as soon as its copy has been checked, for when the disk is short. What the command leaves on the volume can go: photos dropped into a form and not saved yet, the parts of a card scan still being uploaded or waiting to be prepared, and the local cache. Let scans in progress finish first.
+`--from` and `--to` each take `filesystem` (the volume), `gcs` or `s3`, in any direction, so the way back is the same command. The settings of both have to be in `.env` until the move is over. Each copy is compared with its original by checksum, and what is already there is not sent again. With `--copy-only` files are copied and compared and the app keeps using the originals: do that first when there is a lot to copy, and the move that follows takes a fraction of the time. `--verify --content` with `--from` and `--to` compares all the copies with the originals once more. (`pnpm photos:migrate:gcs`, the older command, is the same as `--from filesystem --to gcs`.)
+
+`--verify` lists every file that is missing or not of the expected size and ends with an error if there is one; the size of a thumbnail or a preview is not recorded, so for those it checks that the file is there and not empty. Once it reports that everything is there and nothing is on disk, no stored file is left that only the volume has. `--delete-source` deletes each original as soon as its copy has been checked, for when the disk is short. What the command leaves on the volume can go: photos dropped into a form and not saved yet, the parts of a card scan still being uploaded or waiting to be prepared, and the local cache. Let scans in progress finish first.
 
 The instance can also **send you email** — reminders and reports as features arrive that use it. It
 is optional and off until a provider is chosen: the installer asks, or set it by hand in the mail

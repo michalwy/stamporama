@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import packageJson from "../../package.json";
 import { NOT_MOVED, STORED_KINDS, type StoredRow } from "../../scripts/stored-files/kinds";
 import { parseArgs } from "../../scripts/stored-files/args";
 import { readPrismaSchema } from "../fixtures/prisma-schema";
@@ -76,15 +78,49 @@ describe("the kinds of stored files the mover knows (#3457)", () => {
 });
 
 describe("the mover's command line (#3457)", () => {
-  it("moves when asked nothing, and takes its three options", () => {
-    assert.deepEqual(parseArgs([]), { dryRun: false, deleteSource: false, verify: false });
-    assert.equal(parseArgs(["--", "--dry-run"]).dryRun, true);
-    assert.equal(parseArgs(["--delete-source"]).deleteSource, true);
-    assert.equal(parseArgs(["--verify"]).verify, true);
+  const gcs = { from: "filesystem", to: "gcs" } as const;
+  const nothing = { dryRun: false, copyOnly: false, deleteSource: false, verify: false, content: false };
+
+  it("moves when asked nothing, and takes its options", () => {
+    assert.deepEqual(parseArgs([], gcs), { direction: gcs, ...nothing });
+    assert.equal(parseArgs(["--", "--dry-run"], gcs).dryRun, true);
+    assert.equal(parseArgs(["--delete-source"], gcs).deleteSource, true);
+    assert.equal(parseArgs(["--copy-only"], gcs).copyOnly, true);
+    assert.equal(parseArgs(["--verify"], gcs).verify, true);
+    assert.equal(parseArgs(["--verify", "--content"], gcs).content, true);
+  });
+
+  it("is told both storages, unless it only looks (#3581)", () => {
+    const direction = { from: "s3", to: "gcs" };
+    assert.deepEqual(parseArgs(["--to", "gcs", "--from", "s3"]), { direction, ...nothing });
+    assert.deepEqual(parseArgs(["--verify"]), { direction: null, ...nothing, verify: true });
+    assert.throws(() => parseArgs([]), /both --from and --to/);
+    assert.throws(() => parseArgs(["--from", "s3"]), /both --from and --to/);
+    assert.throws(() => parseArgs(["--verify", "--content"]), /both --from and --to/);
+    assert.throws(() => parseArgs(["--from", "s3", "--to", "s3"]), /the same storage/);
+    assert.throws(() => parseArgs(["--from", "disk", "--to", "s3"]), /--from takes one of/);
+    assert.throws(() => parseArgs(["--from", "s3", "--to"]), /--to takes one of/);
+    assert.throws(() => parseArgs(["--from", "s3"], gcs), /unknown argument --from/);
   });
 
   it("refuses what it does not know rather than move files on a typo", () => {
-    assert.throws(() => parseArgs(["--dryrun"]), /unknown argument --dryrun/);
-    assert.throws(() => parseArgs(["--verify", "--delete-source"]), /only looks/);
+    assert.throws(() => parseArgs(["--dryrun"], gcs), /unknown argument --dryrun/);
+    assert.throws(() => parseArgs(["--verify", "--delete-source"], gcs), /only looks/);
+    assert.throws(() => parseArgs(["--copy-only", "--delete-source"], gcs), /cannot be deleted/);
+    assert.throws(() => parseArgs(["--content"], gcs), /goes with --verify/);
   });
+});
+
+describe("the mover's commands as they are run", () => {
+  // A module they import may refuse to be loaded outside the app, and only starting them shows it.
+  for (const name of ["files:move", "photos:migrate:gcs"] as const) {
+    it(`${name} gets as far as reading its command line`, () => {
+      const { status, stderr } = spawnSync("sh", ["-c", `${packageJson.scripts[name]} --dryrun`], {
+        encoding: "utf8",
+        env: { ...process.env, DATABASE_URL: "postgresql://nobody@127.0.0.1:1/nothing" },
+      });
+      assert.match(stderr, /fatal: unknown argument --dryrun/);
+      assert.equal(status, 1);
+    });
+  }
 });
