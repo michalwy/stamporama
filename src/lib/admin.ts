@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma, type DbTransaction } from "./db";
 import { AdminError, assertAdmin } from "./admin-access";
+import { scanUploadsOf, tryRemoveParts, type PartsPlace } from "./scan-upload-parts";
 import { getConfiguredStorages } from "./storage";
 import {
   isAdminEmail,
@@ -249,6 +250,15 @@ async function deleteCollectionBytes(collectionId: string): Promise<boolean> {
   return clean;
 }
 
+/** The parts of card scans still on their way in (#3455), which are not under a collection's prefix. */
+async function deleteUploadedParts(uploads: readonly PartsPlace[]): Promise<boolean> {
+  let clean = true;
+  for (const upload of uploads) {
+    if (!(await tryRemoveParts(upload))) clean = false;
+  }
+  return clean;
+}
+
 export interface AdminDeletion {
   /** How many collections went. */
   collections: number;
@@ -268,11 +278,13 @@ export async function deleteCollectionAsAdmin(adminId: string, collectionId: str
   await assertAdmin(adminId);
   const collection = await prisma.collection.findUnique({ where: { id: collectionId }, select: { id: true } });
   if (!collection) throw new AdminError("not_found", "That collection no longer exists.");
+  const uploads = await scanUploadsOf({ collectionId });
 
   await prisma.$transaction((tx) => deleteCollectionRows(tx, collectionId), {
     timeout: DELETE_TRANSACTION_TIMEOUT_MS,
   });
-  return { collections: 1, bytesDeleted: await deleteCollectionBytes(collectionId) };
+  const partsDeleted = await deleteUploadedParts(uploads);
+  return { collections: 1, bytesDeleted: (await deleteCollectionBytes(collectionId)) && partsDeleted };
 }
 
 /**
@@ -292,6 +304,7 @@ export async function deleteAccountAsAdmin(adminId: string, userId: string): Pro
   if (!user) throw new AdminError("not_found", "That account no longer exists.");
 
   const collectionIds = user.collections.map((collection) => collection.id);
+  const uploads = await scanUploadsOf({ collectionId: { in: collectionIds } });
   await prisma.$transaction(
     async (tx) => {
       for (const collectionId of collectionIds) await deleteCollectionRows(tx, collectionId);
@@ -300,7 +313,7 @@ export async function deleteAccountAsAdmin(adminId: string, userId: string): Pro
     { timeout: DELETE_TRANSACTION_TIMEOUT_MS }
   );
 
-  let bytesDeleted = true;
+  let bytesDeleted = await deleteUploadedParts(uploads);
   for (const collectionId of collectionIds) {
     if (!(await deleteCollectionBytes(collectionId))) bytesDeleted = false;
   }

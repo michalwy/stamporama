@@ -31,6 +31,7 @@ export {
   extForMime,
   ornamentKey,
   permanentPrefix,
+  scanPartKey,
   sheetPrefix,
   sheetVariantKey,
   stagingPrefix,

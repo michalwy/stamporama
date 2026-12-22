@@ -1,11 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { pipeline } from "node:stream/promises";
 import { prisma } from "./db";
-import { dataDir } from "./storage";
 import { assertCollectionProfile, ScanningProfileError } from "./catalog/stamp-size-profile";
 import { isAcceptedMime, MAX_UPLOAD_BYTES } from "./photos/process";
 import { uploadTtlMs } from "./photos";
@@ -20,6 +14,16 @@ import {
   type SheetSide,
   type UploadedSheet,
 } from "./scan-sheets";
+import {
+  dropJoined,
+  joinParts,
+  newPartsBackend,
+  removeLeftoverDirectories,
+  removeParts,
+  storePart,
+  tryRemoveParts,
+  type PartsPlace,
+} from "./scan-upload-parts";
 import { chunkCount, chunkRange, resolveUploadChunkBytes } from "./upload-chunk-rules";
 import { isBackTurnover } from "./back-turnover";
 import { closestDuplicate, fromStoredHash } from "./perceptual-hash";
@@ -46,14 +50,13 @@ import {
  *
  * Four decisions this module is arranged around.
  *
- * **The parts never go to the storage backend.** They are written under `STAMPORAMA_DATA_DIR`
- * directly, whatever `STAMPORAMA_STORAGE_BACKEND` says. A chunk is written once, read once and
- * deleted, and its whole lifecycle is explicit — finalize, abort, or the sweep. Sending it to a
- * bucket would mean a 200 MB card going up as parts and coming straight back down seconds later to
- * be assembled, only to be deleted: 400 MB of transfer and a few hundred operations for bytes that
- * never needed to leave the machine. **This is not a local cache of a remote object** (that is #591,
- * a separate mechanism with its own policy): a chunk was never remote, so there is nothing here to
- * invalidate, evict or keep warm. Only the assembled sheet is handed to the storage interface.
+ * **The parts stay on local disk while one machine receives and prepares the scan.** They are written
+ * under `STAMPORAMA_DATA_DIR` directly, whatever `STAMPORAMA_STORAGE_BACKEND` says. A chunk is written
+ * once, read once and deleted, and its whole lifecycle is explicit — finalize, abort, or the sweep.
+ * Sending it to a bucket would mean a 200 MB card going up as parts and coming straight back down
+ * seconds later: 400 MB of transfer and a few hundred operations for bytes that never needed to leave
+ * the machine. Where another process prepares the scan they do have to, and wait in storage (#3455);
+ * `scan-upload-parts.ts` is the one place that knows where they are, and the upload's row says it.
  *
  * **Direct-to-storage was the other candidate for the upload itself, and is wrong.** Signed upload
  * URLs are a GCS feature the filesystem backend has none of, so large scans would exist on one
@@ -106,46 +109,6 @@ export interface ScanChunkAck {
  * never under one already in flight. */
 export function uploadChunkBytes(): number {
   return resolveUploadChunkBytes(process.env.STAMPORAMA_UPLOAD_CHUNK_KB);
-}
-
-// ── Where the parts live ──────────────────────────────────────────────────────────────────────
-//
-// On local disk, under the same volume the filesystem backend uses — `dataDir()` is read here as a
-// *configured location*, not as a way into the storage interface, which these bytes deliberately do
-// not go through. Its own top-level segment rather than under `photos/`, because that tree is the
-// filesystem backend's and nothing here is a storage object: an operator listing the volume should
-// be able to see at a glance which files something might come looking for and which are scaffolding
-// for an upload in flight.
-
-/** Everything one in-flight upload owns: its parts and, at the end, the file they assemble into. */
-function uploadDir(uploadId: string): string {
-  return path.join(dataDir(), "scan-uploads", uploadId);
-}
-
-/** One part. Zero-padded so the parts sort the way they are numbered when a human looks at the
- * volume; the app addresses them by index and never by listing. No extension — a part is a slice of
- * a file, not a file. */
-function partPath(uploadId: string, index: number): string {
-  return path.join(uploadDir(uploadId), `part-${String(index).padStart(6, "0")}`);
-}
-
-const ASSEMBLED = "scan";
-
-/** The parts, joined. Handed to `prepareSheet` as a path and deleted when the preparation ends. Named
- * afresh by every preparation (#3450), so one by a process that stalled and one by the process that
- * took over never write into the same file. */
-function newAssembledPath(uploadId: string): string {
-  return path.join(uploadDir(uploadId), `${ASSEMBLED}-${randomUUID()}`);
-}
-
-/** Remove what earlier preparations left behind: one killed on its way never deletes its own, and a
- * card weighs up to 200 MB. */
-async function dropAssembled(uploadId: string): Promise<void> {
-  const dir = uploadDir(uploadId);
-  const names = await readdir(dir).catch(() => []);
-  await Promise.all(
-    names.filter((name) => name.startsWith(ASSEMBLED)).map((name) => rm(path.join(dir, name), { force: true }))
-  );
 }
 
 // ── Opening ───────────────────────────────────────────────────────────────────────────────────
@@ -218,6 +181,7 @@ export async function openScanUpload(
       mime: input.mime,
       totalBytes: input.totalBytes,
       chunkBytes,
+      storageBackend: newPartsBackend(),
     },
     select: { id: true },
   });
@@ -287,8 +251,7 @@ async function chosenFrontUpload(
 
 // ── Receiving a chunk ─────────────────────────────────────────────────────────────────────────
 
-interface UploadRow {
-  id: string;
+interface UploadRow extends PartsPlace {
   collectionId: string;
   purchaseId: string;
   side: string;
@@ -324,6 +287,7 @@ const UPLOAD_SELECT = {
   mime: true,
   totalBytes: true,
   chunkBytes: true,
+  storageBackend: true,
   receivedChunks: true,
   receivedBytes: true,
   status: true,
@@ -399,8 +363,7 @@ export async function receiveScanChunk(
     throw new ScanValidationError("Chunk is not the size this upload expects.");
   }
 
-  await mkdir(uploadDir(upload.id), { recursive: true });
-  await writeFile(partPath(upload.id, index), bytes);
+  await storePart(upload, index, bytes);
 
   // Guarded on the count it was read at, so two deliveries of the same chunk racing each other
   // write the same file twice (harmless — one path, one part) but advance the count once.
@@ -412,10 +375,18 @@ export async function receiveScanChunk(
     },
   });
   if (count === 0) {
+    await dropLatePart(upload);
     const current = await loadUpload(ownerId, uploadId);
     return { received: current.receivedChunks, chunks };
   }
   return { received: index + 1, chunks };
+}
+
+/** A part written while its upload was being stopped, thrown away or finished by a second delivery of the
+ * same part: the parts have been deleted by then, and nothing would come back for this one. */
+async function dropLatePart(upload: PartsPlace): Promise<void> {
+  const now = await prisma.scanUpload.findUnique({ where: { id: upload.id }, select: { status: true } });
+  if (!now || now.status === "interrupted" || now.status === "done") await tryRemoveParts(upload);
 }
 
 // ── Finalizing: into the queue ───────────────────────────────────────────────────────────────
@@ -438,7 +409,7 @@ export interface ScanUploadProgress {
  * cannot be promised to fit a request's time limit, so it is not done in one: the row is marked
  * `queued` and the in-process worker (`scan-upload-worker.ts`) prepares it in turn.
  *
- * **From here the scan is safe.** The parts stay on disk until the preparation succeeds, the sweep
+ * **From here the scan is safe.** The parts stay where they are until the preparation succeeds, the sweep
  * never takes a queued or preparing row, and a restart puts one left mid-preparation back in the
  * queue. Finalizing twice — a retry of a request whose answer was lost — is answered with where the
  * scan already is rather than refused.
@@ -630,27 +601,6 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
         : "Its front was discarded, so this back has no card to join."
     );
   }
-  const chunks = chunkCount(upload.totalBytes, upload.chunkBytes);
-
-  const scan = newAssembledPath(upload.id);
-  // **One** pipeline over a generator that reads the parts in turn, rather than one pipeline per
-  // part into a shared destination kept open with `end: false`. That shape worked and leaked
-  // listeners: every `pipeline` call attaches `error`/`close`/`finish`/`end` handlers to the
-  // destination and only detaches them when the destination itself finishes — which, being held
-  // open on purpose, it does not until the last part. A card of 228 chunks was 228 sets of them,
-  // and node started warning about the emitter at ten. This way the destination is handed to one
-  // pipeline, which also puts the whole copy under a single error path and a single cleanup.
-  //
-  // Written afresh on every attempt, so a retry or a resumed preparation never trusts a file an
-  // interrupted one left half-written.
-  const assemble = async () => {
-    await dropAssembled(upload.id);
-    await pipeline(async function* () {
-      for (let i = 0; i < chunks; i++) {
-        yield* createReadStream(partPath(upload.id, i));
-      }
-    }, createWriteStream(scan));
-  };
 
   const screen =
     upload.side === "front" && !upload.allowDuplicate
@@ -677,8 +627,9 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
       : undefined;
 
   let sheet: UploadedSheet;
+  let scan: string | null = null;
   try {
-    await assemble();
+    scan = await joinParts(upload);
     sheet = await uploadSheet(
       upload.collection.ownerId,
       { purchaseId: upload.purchaseId },
@@ -715,7 +666,7 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
     );
   } catch (err) {
     // The joined copy goes; the parts are enough to join again.
-    await rm(scan, { force: true });
+    if (scan) await dropJoined(upload, scan);
     if (err instanceof DuplicateScanError) {
       // Held, parts kept for *Upload anyway*.
       await prisma.scanUpload.updateMany({
@@ -728,7 +679,8 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
     throw err;
   }
 
-  await rm(uploadDir(upload.id), { recursive: true, force: true });
+  // The card is there whatever comes of this; parts that would not go are the sweep's, with the row.
+  await tryRemoveParts(upload);
 
   if (upload.commitDetectedCut) {
     try {
@@ -780,17 +732,25 @@ export async function abortScanUpload(ownerId: string, uploadId: string): Promis
         : "This scan is already a card — delete the batch instead."
     );
   }
-  await discardUpload(upload.id);
+  await discardUpload(upload);
 }
 
-/** Delete an upload's files and its row. The whole directory goes in one call — the parts, and the
- * assembled scan if a preparation got that far — which is the one thing a local staging area makes
- * simpler than a bucket: there is a real directory to remove, so nothing has to enumerate what is
- * inside it. `force` makes an already-absent directory a no-op rather than an error, so a partly
- * cleaned-up upload can never leave its row behind. */
-async function discardUpload(uploadId: string): Promise<void> {
-  await rm(uploadDir(uploadId), { recursive: true, force: true });
-  await prisma.scanUpload.deleteMany({ where: { id: uploadId } });
+/** Delete an upload's parts and then its row, so that a deletion cut short leaves the row for the
+ * sweep. A part counted in between is deleted too: the row goes only while it says what it said before
+ * the parts went. One counted later still finds no row, and deletes itself ({@link dropLatePart}). */
+async function discardUpload(upload: PartsPlace & { receivedChunks: number }): Promise<void> {
+  let seen: (PartsPlace & { receivedChunks: number }) | null = upload;
+  while (seen) {
+    await removeParts(seen);
+    const { count } = await prisma.scanUpload.deleteMany({
+      where: { id: seen.id, receivedChunks: seen.receivedChunks },
+    });
+    if (count > 0) return;
+    seen = await prisma.scanUpload.findUnique({
+      where: { id: seen.id },
+      select: { id: true, storageBackend: true, receivedChunks: true },
+    });
+  }
 }
 
 // ── A page closed mid-batch (#1568) ───────────────────────────────────────────────────────────
@@ -813,9 +773,9 @@ export async function interruptScanUploads(ownerId: string, uploadIds: readonly 
   if (uploadIds.length === 0) return 0;
   const rows = await prisma.scanUpload.findMany({
     where: { id: { in: [...uploadIds] }, status: "uploading", collection: { ownerId } },
-    select: { id: true },
+    select: { id: true, storageBackend: true },
   });
-  return interrupt(rows.map((r) => r.id));
+  return interrupt(rows);
 }
 
 /**
@@ -837,9 +797,9 @@ export async function interruptStalledScanUploads(
       updatedAt: { lt: new Date(now - SCAN_UPLOAD_STALL_MS) },
       collection: { ownerId },
     },
-    select: { id: true },
+    select: { id: true, storageBackend: true },
   });
-  return interrupt(rows.map((r) => r.id));
+  return interrupt(rows);
 }
 
 /**
@@ -855,17 +815,28 @@ export async function keepScanUploadsAlive(ownerId: string, uploadIds: readonly 
 }
 
 /** Mark the rows first, so a piece arriving now is refused rather than written, then remove what
- * they had received. */
-async function interrupt(uploadIds: string[]): Promise<number> {
-  if (uploadIds.length === 0) return 0;
+ * they had received. Parts that storage would not delete stay named by the row, for the sweep. */
+async function interrupt(uploads: PartsPlace[]): Promise<number> {
+  if (uploads.length === 0) return 0;
   const { count } = await prisma.scanUpload.updateMany({
-    where: { id: { in: uploadIds }, status: "uploading" },
+    where: { id: { in: uploads.map((u) => u.id) }, status: "uploading" },
     data: { status: "interrupted", error: null, receivedChunks: 0, receivedBytes: 0 },
   });
-  for (const id of uploadIds) {
-    await rm(uploadDir(id), { recursive: true, force: true });
+  for (const upload of uploads) {
+    await dropInterruptedParts(upload);
   }
   return count;
+}
+
+/** An interrupted upload holds no parts, so once they are gone its row names no place in storage. */
+async function dropInterruptedParts(upload: PartsPlace): Promise<void> {
+  const { id, storageBackend } = upload;
+  const row = await prisma.scanUpload.findUnique({ where: { id }, select: { status: true } });
+  // Its last piece made it after all: it is in the queue, and safe.
+  if (row && row.status !== "interrupted") return;
+  if ((await tryRemoveParts(upload)) && storageBackend) {
+    await prisma.scanUpload.updateMany({ where: { id, status: "interrupted" }, data: { storageBackend: null } });
+  }
 }
 
 // ── The sweep ─────────────────────────────────────────────────────────────────────────────────
@@ -885,7 +856,12 @@ async function interrupt(uploadIds: string[]): Promise<number> {
  * It is driven by the **rows** and not by walking the directory, for the reason the row exists at
  * all: a directory on disk says what is there but not whose it is or when it was last written to as
  * a whole, and a sweep that trusted a listing would be one `mkdir` race away from deleting an upload
- * mid-flight.
+ * mid-flight. Only what no row has at all is looked for on this machine's disk, afterwards
+ * ({@link removeLeftoverDirectories}).
+ *
+ * **It reaches both places the parts can be in** (#3455), and one upload whose parts storage will not
+ * delete stops none of the others: it keeps its row and is tried again on the next pass. So is an
+ * interrupted one whose parts were left behind then; its row stays, being the report.
  *
  * **Never a scan in the queue or being prepared** (#1567): once its last piece has arrived the scan
  * is safe, however long a queue or a server's downtime keeps it waiting. A failed preparation nobody
@@ -903,15 +879,27 @@ export async function gcStaleScanUploads(
       updatedAt: { lt: cutoff },
       status: { in: [...SWEEPABLE_SCAN_UPLOAD_STATUSES] },
     },
-    select: { id: true, receivedBytes: true, status: true },
+    select: { id: true, storageBackend: true, receivedChunks: true, receivedBytes: true, status: true },
   });
-  if (stale.length === 0) return { uploads: 0, bytes: 0 };
-
+  const swept: typeof stale = [];
   for (const upload of stale) {
-    await discardUpload(upload.id);
+    try {
+      await discardUpload(upload);
+      swept.push(upload);
+    } catch (err) {
+      console.error(`[scan-uploads] could not sweep scan ${upload.id}; the next pass tries again`, err);
+    }
   }
+
+  const interrupted = await prisma.scanUpload.findMany({
+    where: { updatedAt: { lt: cutoff }, status: "interrupted", storageBackend: { not: null } },
+    select: { id: true, storageBackend: true },
+  });
+  for (const upload of interrupted) await dropInterruptedParts(upload);
+  await removeLeftoverDirectories(cutoff);
+
   // A done row's parts went when its sheet was made, so it frees a row and no bytes.
-  const holding = stale.filter((u) => u.status !== "done");
+  const holding = swept.filter((u) => u.status !== "done");
   return {
     uploads: holding.length,
     bytes: holding.reduce((sum, u) => sum + u.receivedBytes, 0),

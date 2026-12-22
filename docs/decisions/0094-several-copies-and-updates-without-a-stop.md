@@ -185,7 +185,7 @@ the process that receives them leaves the background work to another
 (`STAMPORAMA_BACKGROUND_JOBS=off`). The upload's row records where its parts are, so an upload begun
 under one arrangement is finished under it. An installation of one process keeps today's path and
 pays nothing. Several copies that each do the background work, or several copies on the filesystem
-backend, need one data directory between them; the documentation says so.
+backend, need one data directory between them; the documentation says so. Implemented in #3455.
 
 ### 11. The local cache's index belongs to its directory
 

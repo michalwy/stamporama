@@ -546,12 +546,12 @@ model ScanTileRuledOut {
 // 200 MB `MAX_UPLOAD_BYTES` was asking the operator's proxy for something it refuses. Chunking
 // removes the requirement rather than restating it at a higher number.
 //
-// The parts do **not** go to the storage backend. They live on local disk under
-// `STAMPORAMA_DATA_DIR/scan-uploads/<id>/`, whatever `STAMPORAMA_STORAGE_BACKEND` says: a chunk is
-// written once, read once and deleted, so sending it to a bucket would mean 200 MB going up as
-// parts and coming straight back down to be assembled seconds later. Only the assembled sheet is
-// handed to the storage interface. This is not a cache of a remote object (#591) — a chunk was
-// never remote.
+// The parts live on local disk under `STAMPORAMA_DATA_DIR/scan-uploads/<id>/`, whatever
+// `STAMPORAMA_STORAGE_BACKEND` says: a chunk is written once, read once and deleted, so sending it to a
+// bucket would mean 200 MB going up as parts and coming straight back down to be assembled seconds
+// later. **Except** where the backend is a remote one and the process that receives them leaves the
+// background work to another (#3455): then they wait in storage, where that one can read them, and
+// `storageBackend` says so. This is not a cache of a remote object (#591).
 //
 // The row is what makes an abandoned upload findable: a directory says what is on disk but not
 // whose it is or when it last moved, and a sweep trusting a listing would be one race away from
@@ -590,6 +590,10 @@ model ScanUpload {
    * environment at finalize time, so a restart mid-upload cannot change the arithmetic under an
    * upload already in flight. */
   chunkBytes     Int
+  /** The storage backend that holds the parts, under `staging/<id>/` (#3455). Null is the local disk of
+   * the process that received them: the rule, and every upload from before the column. Decided at the
+   * open and kept, so an upload is finished where it was begun. */
+  storageBackend String?
   /** How many parts have been stored. Also the index of the **next** part expected: chunks arrive
    * in order, so this is both the progress the client is acknowledged with and the count the
    * sweep addresses the parts by. */

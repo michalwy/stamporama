@@ -104,4 +104,5 @@ export const STORED_KINDS: readonly StoredKind[] = [
 /** Models that name a backend and are left where they are, with the reason. */
 export const NOT_MOVED: Readonly<Record<string, string>> = {
   PhotoUpload: "unsaved uploads, which expire by themselves within hours",
+  ScanUpload: "the parts of card scans on their way in, which go when the scan is prepared",
 };

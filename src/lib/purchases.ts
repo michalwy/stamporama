@@ -15,6 +15,7 @@ import {
   OPEN_TILE_STATES,
   UNCUT_SHEET_WHERE,
 } from "./scan-sheets";
+import { scanUploadsOf, tryRemoveParts } from "./scan-upload-parts";
 import { addPurchasePhotos, deletePhotoStorageRefs, purchasePhotoStorageRefs } from "./photos";
 import { roundAmount } from "./decimal-input";
 import {
@@ -1001,6 +1002,8 @@ export async function deletePurchase(
   const scanBytes = await collectScanStorageRefs([purchaseId]);
   // Its own photos (#2011) the same way: read now, deleted once the purchase is gone.
   const photoBytes = await purchasePhotoStorageRefs(purchaseId);
+  // And the parts of the scans still on their way in (#3455).
+  const uploads = await scanUploadsOf({ purchaseId });
   // Its supply lines are batches; what sales took from them is then short, and the supplies' other
   // batches cover it where they can (#1898).
   const supplyLines = await prisma.purchaseSupplyLine.findMany({
@@ -1025,6 +1028,7 @@ export async function deletePurchase(
   }
   await deleteScanStorageRefs(scanBytes);
   await deletePhotoStorageRefs(photoBytes);
+  for (const upload of uploads) await tryRemoveParts(upload);
 }
 
 /** Prisma FK-restrict violation (P2003) / required-relation guard (P2014). */

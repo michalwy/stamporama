@@ -33,11 +33,12 @@ export type { StorageCacheSweep } from "./cache-directory";
  *
  * ## Not the chunk staging
  *
- * `scan-uploads.ts` also writes bytes to local disk, and the two must not be merged by anyone who
- * sees local copies and assumes one mechanism. An upload chunk (#590) **was never remote**: it is
- * written once, read once and deleted, its lifecycle is explicit (finalize, abort, or the sweep),
- * and it never reaches a storage backend at all. Every object here is a *copy of something that
- * still exists remotely*, held on the chance it is wanted again and discardable at any moment
+ * `scan-upload-parts.ts` also writes bytes to local disk, and the two must not be merged by anyone
+ * who sees local copies and assumes one mechanism. An upload chunk (#590) **is not a copy of
+ * anything**: it is written once, read once and deleted, and its lifecycle is explicit (finalize,
+ * abort, or the sweep). Where the parts are kept in storage (#3455) they pass this cache by. Every
+ * object here is a *copy of something that still exists remotely*, held on the chance it is wanted
+ * again and discardable at any moment
  * without losing anything — which is what makes eviction, a cap and an LRU meaningful here and
  * meaningless there.
  *
