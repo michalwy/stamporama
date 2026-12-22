@@ -1,18 +1,19 @@
 import "server-only";
-import { prisma } from "../db";
+import { prisma, type DbTransaction } from "../db";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
 import { setReadProgress } from "./progress";
 import { AI_SUGGESTION_WORKER, ASKED_PRIORITY } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
 import { applySuggestion } from "./apply-suggestion";
 import { ESCALATION_MODEL } from "./models";
-import { queueWorker } from "../platform/jobs";
+import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 
 export { applySuggestion };
 import {
   ESCALATION_PROGRESS_TEXT,
   MAX_ATTEMPTS,
   RETRY_AFTER_MS,
+  STOPPED_THE_APP_TEXT,
   shouldEscalate,
   type AiBlockedReason,
 } from "./shortlist-rules";
@@ -20,15 +21,15 @@ import {
 /**
  * In-process worker reading queued tiles with the collection's AI model (#3181; ADR-0089, ADR-0018).
  *
- * The scan upload worker's shape: a table-queue (`scan_tile_suggestion`), a queue worker of the job
- * registry (`platform/jobs.ts`) listed in `instrumentation-node.ts`, and a `kick` so a card's tiles start the moment
- * they are queued. **Four tiles at once**: a read is mostly waiting on the provider, not work here,
+ * A table-queue (`scan_tile_suggestion`) that every process that works takes tiles from
+ * (`platform/shared-queue.ts`, #3536), listed in `instrumentation-node.ts`, and a `kick` so a card's tiles
+ * start the moment they are queued. **Four tiles at once**: a read is mostly waiting on the provider, not work here,
  * and four keeps a card of forty to a minute or two without asking the provider for more than an
  * ordinary account allows. **And one more, kept for a tile the collector asked about** (#3191): a
  * press of *Suggest* never waits behind a card being read.
  *
  * Crash safety comes from the queue: a read left `running` by a process that went away is queued
- * again when the background work is next gained (#3450), and applying a read replaces the tile's AI
+ * again when its claim ends, and applying a read replaces the tile's AI
  * rows, so reading a tile twice never lists it twice. A process that stalled and comes back to a read
  * another has taken over sends no further request and writes nothing: the row's `startedAt` says
  * whose read it is.
@@ -66,29 +67,23 @@ interface ClaimedRow {
   model: string | null;
 }
 
-/** Take the next tile in line: the highest priority, then the longest waiting. */
-export async function claimNextSuggestion(
-  now = new Date(),
-  /** One collection's queue only — the integration suites', which share one database and run side
-   *  by side. The worker takes the next tile of every collection. */
-  collectionId?: string,
-  /** Only a tile of at least this priority — what the slot kept for asked tiles takes (#3191). */
-  minPriority?: number
-): Promise<ClaimedRow | null> {
+/** The tiles that could be read now. */
+const due = (now: Date) => ({
+  status: "queued",
+  OR: [{ notBefore: null }, { notBefore: { lte: now } }],
+});
+
+/** Take the collection's next tile in line: the highest priority, then the longest waiting. */
+async function takeNext(tx: DbTransaction, collectionId: string, { askedOnly, now }: Taking): Promise<ClaimedRow | null> {
   for (;;) {
-    const next = await prisma.scanTileSuggestion.findFirst({
-      where: {
-        status: "queued",
-        OR: [{ notBefore: null }, { notBefore: { lte: now } }],
-        ...(collectionId ? { collectionId } : {}),
-        ...(minPriority !== undefined ? { priority: { gte: minPriority } } : {}),
-      },
+    const next = await tx.scanTileSuggestion.findFirst({
+      where: { ...due(now), collectionId, ...(askedOnly ? { priority: { gte: ASKED_PRIORITY } } : {}) },
       orderBy: [{ priority: "desc" }, { queuedAt: "asc" }],
       select: { tileId: true, collectionId: true, trigger: true, attempts: true, hint: true, model: true },
     });
     if (!next) return null;
-    // Conditional, so two passes racing for one row give it to exactly one of them.
-    const won = await prisma.scanTileSuggestion.updateMany({
+    // Conditional: the tile may have been identified, or asked for anew, since it was read here.
+    const won = await tx.scanTileSuggestion.updateMany({
       where: { tileId: next.tileId, status: "queued" },
       data: { status: "running", startedAt: now, attempts: { increment: 1 }, progress: null },
     });
@@ -99,10 +94,10 @@ export async function claimNextSuggestion(
 /** The claimed row while the read is still this one's. */
 const stillOurs = ({ tileId, startedAt }: ClaimedRow) => ({ tileId, status: "running", startedAt });
 
-/** Whether the read was taken over: this process stalled, and another has queued the tile again. With
- *  the database away nobody can tell, and the read carries on; what it writes is conditional anyway. */
-async function takenOver(row: ClaimedRow): Promise<boolean> {
-  const ours = await prisma.scanTileSuggestion.count({ where: stillOurs(row) }).catch(() => 1);
+/** Whether the read is another's by now: this process stalled and its claim ended, or the tile was queued
+ *  again. What a read writes is conditional anyway; this is asked before what costs money. */
+async function takenOver(row: ClaimedRow, held: () => boolean): Promise<boolean> {
+  const ours = held() ? await prisma.scanTileSuggestion.count({ where: stillOurs(row) }).catch(() => 1) : 0;
   if (ours === 0) console.warn(`[ai-suggestions] the read of tile ${row.tileId} was taken over; this one stops`);
   return ours === 0;
 }
@@ -150,6 +145,7 @@ async function readAndLog(
     context: { ownerId: string; collectionId: string };
     ruledOut: ReadonlySet<string>;
     purpose: "suggest" | "escalate";
+    held: () => boolean;
   }
 ): Promise<{ read: TileRead } | "taken_over" | null> {
   let read: TileRead;
@@ -164,7 +160,7 @@ async function readAndLog(
       ruledOut: input.ruledOut,
       hint: row.hint,
       onProgress: (text) => setReadProgress(row, text),
-      goOn: async () => !(stopped = await takenOver(row)),
+      goOn: async () => !(stopped = await takenOver(row, input.held)),
     });
   } catch (err) {
     console.error(`[ai-suggestions] reading tile ${row.tileId} failed`, err);
@@ -198,19 +194,20 @@ async function readAndLog(
 async function escalateRead(
   row: ClaimedRow,
   context: { ownerId: string; collectionId: string },
-  ruledOut: ReadonlySet<string>
+  ruledOut: ReadonlySet<string>,
+  held: () => boolean
 ): Promise<TileRead | "taken_over" | null> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok || !access.settings.escalateWhenUnsure) return null;
   await setReadProgress(row, ESCALATION_PROGRESS_TEXT);
-  const second = await readAndLog(row, { client: access.client, model: ESCALATION_MODEL, context, ruledOut, purpose: "escalate" });
+  const second = await readAndLog(row, { client: access.client, model: ESCALATION_MODEL, context, ruledOut, purpose: "escalate", held });
   if (second === null || second === "taken_over") return second;
   if (second.read.result.kind === "error") await noteAiFailure(row.collectionId, second.read.result.error);
   return second.read;
 }
 
 /** Read one claimed tile and record what came of it. Never throws for a tile's own trouble. */
-export async function runSuggestion(row: ClaimedRow): Promise<void> {
+export async function runSuggestion(row: ClaimedRow, held: () => boolean): Promise<void> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok) {
     await finish(row, { status: "paused", blockedReason: access.reason });
@@ -231,7 +228,7 @@ export async function runSuggestion(row: ClaimedRow): Promise<void> {
   );
 
   const context = { ownerId: tile.collection.ownerId, collectionId: row.collectionId };
-  const first = await readAndLog(row, { client: access.client, model: access.model, context, ruledOut, purpose: "suggest" });
+  const first = await readAndLog(row, { client: access.client, model: access.model, context, ruledOut, purpose: "suggest", held });
   if (!first) {
     await finish(row, { status: "failed", error: "The tile's picture could not be read." });
     return;
@@ -253,7 +250,7 @@ export async function runSuggestion(row: ClaimedRow): Promise<void> {
       suggestAgain: row.trigger === "asked" && row.model !== null,
     });
     if (escalate) {
-      const second = await escalateRead(row, context, ruledOut);
+      const second = await escalateRead(row, context, ruledOut, held);
       if (second === "taken_over") return;
       if (second) {
         const costMicroUsd = spent.costMicroUsd + second.costMicroUsd;
@@ -303,35 +300,58 @@ export async function resumePausedSuggestions(): Promise<number> {
   return resumed;
 }
 
-/** Queue again what a previous process left mid-read, or the one tile a stopping process gives back. */
-export async function requeueStalledSuggestions(only?: { tileId: string }): Promise<number> {
-  const r = await prisma.scanTileSuggestion.updateMany({
-    where: { status: "running", ...only },
-    data: { status: "queued", progress: null },
-  });
-  return r.count;
-}
-
 /**
- * The worker. Each slot takes the next tile when its own is read. The ordinary slots take any tile,
- * the highest priority first; the one past them takes only a tile the collector asked about (#3191),
- * so a card of forty being read never keeps a press of *Suggest* waiting for a slot.
+ * The worker's queue. Each slot takes the next tile when its own is read. The ordinary slots take any
+ * tile, the highest priority first; the one past them takes only a tile the collector asked about
+ * (#3191), so a card of forty being read never keeps a press of *Suggest* waiting for a slot. The same
+ * numbers hold for one collection in all processes together: its key is never asked more at once.
  */
-export const aiSuggestionWorker = queueWorker<ClaimedRow>({
+export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
   id: AI_SUGGESTION_WORKER,
   tag: "ai-suggestions",
   pollEveryMs: POLL_INTERVAL_MS,
-  concurrency: CONCURRENCY + ASKED_SLOTS,
-  async requeueStalled() {
-    const requeued = await requeueStalledSuggestions();
-    if (requeued > 0) console.log(`[ai-suggestions] requeued ${requeued} tile(s) left mid-read by a restart`);
+  slots: { any: CONCURRENCY, asked: ASKED_SLOTS },
+  lane: { any: CONCURRENCY, asked: ASKED_SLOTS },
+  async waiting(only) {
+    const rows = await prisma.scanTileSuggestion.groupBy({
+      by: ["collectionId"],
+      where: { ...due(new Date()), ...only },
+      _min: { queuedAt: true },
+      _max: { priority: true },
+    });
+    return rows.map(({ collectionId, _min, _max }) => ({
+      collectionId,
+      since: _min.queuedAt!,
+      asked: _max.priority! >= ASKED_PRIORITY,
+    }));
   },
-  giveBack: async ({ tileId }) => void (await requeueStalledSuggestions({ tileId })),
-  claim: (running) =>
-    claimNextSuggestion(new Date(), undefined, running >= CONCURRENCY ? ASKED_PRIORITY : undefined),
-  async run(claimed) {
+  take: takeNext,
+  idOf: ({ tileId }) => tileId,
+  goesOn: async (row) => (await prisma.scanTileSuggestion.count({ where: stillOurs(row) })) > 0,
+  async running(only) {
+    const rows = await prisma.scanTileSuggestion.findMany({
+      where: { status: "running", ...only },
+      select: { tileId: true, collectionId: true },
+    });
+    return rows.map(({ tileId, collectionId }) => ({ job: tileId, collectionId }));
+  },
+  async putBack(tx, tileId) {
+    const { count } = await tx.scanTileSuggestion.updateMany({
+      where: { tileId, status: "running" },
+      data: { status: "queued", progress: null },
+    });
+    return count > 0;
+  },
+  async giveUp(tx, tileId) {
+    const { count } = await tx.scanTileSuggestion.updateMany({
+      where: { tileId, status: "running" },
+      data: { status: "failed", error: STOPPED_THE_APP_TEXT, finishedAt: new Date(), progress: null },
+    });
+    return count > 0;
+  },
+  async run(claimed, held) {
     try {
-      await runSuggestion(claimed);
+      await runSuggestion(claimed, held);
     } catch (err) {
       console.error(`[ai-suggestions] tile ${claimed.tileId} failed`, err);
       await finish(claimed, { status: "failed", error: "The AI read failed." }).catch(() => {});
@@ -340,7 +360,9 @@ export const aiSuggestionWorker = queueWorker<ClaimedRow>({
   },
   queueDepth: () => prisma.scanTileSuggestion.count({ where: { status: "queued" } }),
   onPoll: poll,
-});
+};
+
+export const aiSuggestionWorker = sharedQueue(suggestionQueue);
 
 /** What the poll does besides draining: looks at paused tiles again. */
 async function poll(): Promise<void> {

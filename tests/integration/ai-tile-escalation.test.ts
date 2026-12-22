@@ -18,7 +18,7 @@ import { commitCut, uploadSheet } from "../../src/lib/scan-sheets";
 import type { Box } from "../../src/lib/scan-boxes";
 import { saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { requestTileSuggestions } from "../../src/lib/ai-suggestions/requests";
-import { claimNextSuggestion, runSuggestion } from "../../src/lib/ai-suggestions/worker";
+import { claimNextSuggestion, runSuggestion } from "./fixtures/ai-claims";
 
 // A second read by Sonnet when Haiku is unsure of a tile (#3272; ADR-0089 §1): exactly one, its rows
 // replacing Haiku's; none for a confident read, with the switch off, past the monthly limit, or for

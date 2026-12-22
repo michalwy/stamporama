@@ -27,16 +27,11 @@ import {
   requeueStalledCatalogueRuns,
   startCatalogueFill,
 } from "../../src/lib/ai-suggestions/catalogue-fill";
-import {
-  claimNextPhotoRead,
-  getPhotoRead,
-  requeueStalledPhotoReads,
-  runPhotoRead,
-  startPhotoRead,
-} from "../../src/lib/ai-suggestions/photo-identify";
+import { getPhotoRead, startPhotoRead } from "../../src/lib/ai-suggestions/photo-identify";
 import { MAX_PHOTO_READS_KEPT, MAX_PHOTO_READ_ATTEMPTS, PHOTO_CUT_OFF_TEXT } from "../../src/lib/ai-suggestions/photo-identify-rules";
 import { prisma } from "../../src/lib/db";
 import { gcStaleUploads, uploadTtlMs } from "../../src/lib/photos";
+import { claimNextPhotoRead, requeueStalledPhotoReads, runPhotoRead } from "./fixtures/ai-claims";
 import {
   aiCollection,
   aiUser,

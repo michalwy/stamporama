@@ -1,8 +1,9 @@
 import "server-only";
 import sharp from "sharp";
-import { prisma } from "../db";
+import { prisma, type DbTransaction } from "../db";
 import { discardStagedUploads, readWorkPicture, stageWorkPicture } from "../photos";
-import { kickQueue, queueWorker, type JobOutcome } from "../platform/jobs";
+import { kickQueue, type JobOutcome } from "../platform/jobs";
+import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { getStampListItem } from "../shell/stamp-reads";
 import { makeCatalogLabeller } from "../collection-search";
 import { loadStampThumbs } from "../photos/stamp-thumbs";
@@ -117,33 +118,25 @@ const stillOurs = ({ id, startedAt }: ClaimedPhotoRead) => ({ id, status: "readi
 /** Reads that wait: a picture is there and nobody is at it. */
 const WAITING = { status: "reading", startedAt: null, uploadId: { not: null } } as const;
 
-/** Take the read that has waited longest. */
-export async function claimNextPhotoRead(collectionId?: string, now = new Date()): Promise<ClaimedPhotoRead | null> {
+/** Reads somebody is at. One begun before the queue (its row has no picture) is left as it is: the screen
+ *  shows it failed. */
+const UNDER_WAY = { status: "reading", startedAt: { not: null }, uploadId: { not: null } } as const;
+
+/** Take the collection's read that has waited longest. */
+async function takeNext(tx: DbTransaction, collectionId: string, { now }: Taking): Promise<ClaimedPhotoRead | null> {
   for (;;) {
-    const next = await prisma.aiPhotoRead.findFirst({
-      where: { ...WAITING, ...(collectionId ? { collectionId } : {}) },
+    const next = await tx.aiPhotoRead.findFirst({
+      where: { ...WAITING, collectionId },
       orderBy: { createdAt: "asc" },
       select: { id: true, collectionId: true, uploadId: true, hint: true, model: true, attempts: true },
     });
     if (!next?.uploadId) return null;
-    const won = await prisma.aiPhotoRead.updateMany({
+    const won = await tx.aiPhotoRead.updateMany({
       where: { id: next.id, ...WAITING },
       data: { startedAt: now, attempts: { increment: 1 } },
     });
     if (won.count === 1) return { ...next, uploadId: next.uploadId, attempts: next.attempts + 1, startedAt: now };
   }
-}
-
-/** Put back in line the reads a previous process left in the middle, or the one a stopping one gives
- *  up. One begun before the queue (its row has no picture) is left as it is: the screen shows it failed. */
-export async function requeueStalledPhotoReads(
-  only?: { collectionId: string } | Pick<ClaimedPhotoRead, "id" | "startedAt">
-): Promise<number> {
-  const { count } = await prisma.aiPhotoRead.updateMany({
-    where: { status: "reading", startedAt: { not: null }, uploadId: { not: null }, ...only },
-    data: { startedAt: null },
-  });
-  return count;
 }
 
 /** End a read while it is still this process's, and let its picture go. */
@@ -175,7 +168,7 @@ async function endPhotoRead(
  * single request goes to the connection that asked and nowhere else, so what a lost one said cannot be
  * looked up; {@link MAX_PHOTO_READ_ATTEMPTS} bounds what that may cost.
  */
-export async function runPhotoRead(claimed: ClaimedPhotoRead): Promise<JobOutcome> {
+export async function runPhotoRead(claimed: ClaimedPhotoRead, held: () => boolean): Promise<JobOutcome> {
   if (claimed.attempts > MAX_PHOTO_READ_ATTEMPTS) {
     await endPhotoRead(claimed, { status: "failed", message: PHOTO_CUT_OFF_TEXT });
     return { failed: "The read was cut off every time." };
@@ -197,8 +190,9 @@ export async function runPhotoRead(claimed: ClaimedPhotoRead): Promise<JobOutcom
       picture: { mimeType: picture.mime, data: picture.bytes.toString("base64") },
       ruledOut: new Set(),
       hint: claimed.hint,
-      // Before every paid request. With the database away nobody can tell, and the read carries on.
-      goOn: async () => !(takenOver = (await prisma.aiPhotoRead.count({ where: stillOurs(claimed) }).catch(() => 1)) === 0),
+      // Before every paid request.
+      goOn: async () =>
+        !(takenOver = !held() || (await prisma.aiPhotoRead.count({ where: stillOurs(claimed) }).catch(() => 1)) === 0),
     });
   } catch (err) {
     console.error(`[ai-photo-read] read ${claimed.id} could not start`, err);
@@ -242,21 +236,48 @@ const POLL_INTERVAL_MS = 3_000;
 /** Side by side: somebody stands with the stamp in hand, and a read is mostly waiting on the provider. */
 const CONCURRENCY = 4;
 
-/** The worker (ADR-0018). A press wakes it, so the poll is only for a wake that was lost. */
-export const photoReadWorker = queueWorker<ClaimedPhotoRead>({
+/** The worker's queue (ADR-0018). A press wakes it, so the poll is only for a wake that was lost. As many
+ *  at a time in one collection, in all processes together, as in one process: its key is never asked more
+ *  at once. */
+export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
   id: AI_PHOTO_WORKER,
   tag: "ai-photo-read",
   pollEveryMs: POLL_INTERVAL_MS,
-  concurrency: CONCURRENCY,
-  async requeueStalled() {
-    const requeued = await requeueStalledPhotoReads();
-    if (requeued > 0) console.log(`[ai-photo-read] requeued ${requeued} photo(s) left mid-read by a restart`);
+  slots: { any: CONCURRENCY },
+  lane: { any: CONCURRENCY },
+  async waiting(only) {
+    const rows = await prisma.aiPhotoRead.groupBy({
+      by: ["collectionId"],
+      where: { ...WAITING, ...only },
+      _min: { createdAt: true },
+    });
+    return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.createdAt!, asked: false }));
   },
-  giveBack: async ({ id, startedAt }) => void (await requeueStalledPhotoReads({ id, startedAt })),
-  claim: () => claimNextPhotoRead(),
-  async run(claimed) {
+  take: takeNext,
+  idOf: ({ id }) => id,
+  goesOn: async (claimed) => (await prisma.aiPhotoRead.count({ where: stillOurs(claimed) })) > 0,
+  async running(only) {
+    const rows = await prisma.aiPhotoRead.findMany({
+      where: { ...UNDER_WAY, ...only },
+      select: { id: true, collectionId: true },
+    });
+    return rows.map(({ id, collectionId }) => ({ job: id, collectionId }));
+  },
+  async putBack(tx, id) {
+    const { count } = await tx.aiPhotoRead.updateMany({ where: { id, ...UNDER_WAY }, data: { startedAt: null } });
+    return count > 0;
+  },
+  // The picture stays for the sweep of unsaved uploads.
+  async giveUp(tx, id) {
+    const { count } = await tx.aiPhotoRead.updateMany({
+      where: { id, ...UNDER_WAY },
+      data: { status: "failed", message: PHOTO_CUT_OFF_TEXT, finishedAt: new Date() },
+    });
+    return count > 0;
+  },
+  async run(claimed, held) {
     try {
-      return await runPhotoRead(claimed);
+      return await runPhotoRead(claimed, held);
     } catch (err) {
       console.error(`[ai-photo-read] read ${claimed.id} failed`, err);
       await endPhotoRead(claimed, { status: "failed", message: "The photo could not be read." }).catch(() => {});
@@ -264,7 +285,9 @@ export const photoReadWorker = queueWorker<ClaimedPhotoRead>({
     }
   },
   queueDepth: () => prisma.aiPhotoRead.count({ where: WAITING }),
-});
+};
+
+export const photoReadWorker = sharedQueue(photoReadQueue);
 
 // ── What the screen shows ─────────────────────────────────────────────────────────────────────────
 

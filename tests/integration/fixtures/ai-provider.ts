@@ -72,7 +72,9 @@ export class AiProvider {
   messageRequests = 0;
   /** What becomes of the n-th of each, counted from 1. */
   onBatch: (n: number) => Reply | Promise<Reply> = () => TAKEN;
-  onMessage: (n: number) => Reply = () => TAKEN;
+  onMessage: (n: number) => Reply | Promise<Reply> = () => TAKEN;
+  /** Per key: the single messages it is answering now, and the most it was ever asked at once. */
+  readonly answering = new Map<string, { now: number; most: number }>();
   /** Whether the batches it took have ended. */
   ended = true;
   url = "";
@@ -127,7 +129,13 @@ export class AiProvider {
 
     if (req.method === "POST" && url.pathname === "/v1/messages") {
       this.messageRequests += 1;
-      return reply(this.onMessage(this.messageRequests), () => messageFor(JSON.parse(text) as Params));
+      const key = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+      const counts = this.answering.get(key) ?? { now: 0, most: 0 };
+      this.answering.set(key, counts);
+      counts.now += 1;
+      counts.most = Math.max(counts.most, counts.now);
+      res.once("close", () => (counts.now -= 1));
+      return reply(await this.onMessage(this.messageRequests), () => messageFor(JSON.parse(text) as Params));
     }
     if (url.pathname === "/v1/messages/batches") {
       if (req.method !== "POST") {

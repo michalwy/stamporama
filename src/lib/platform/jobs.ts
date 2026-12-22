@@ -14,11 +14,16 @@
 //
 // **Two leases decide who works** (#3450, #3533; ADR-0094 decision 6, ADR-0097 decision 7). The
 // *shared* one is held together by all processes that work, and keeps out versions that must not work
-// beside them. The *single* one is held by one of those, and every job in the list still belongs to it:
-// `startBackgroundJobs` starts the list each time this process gains it and pauses it when it is lost, so
-// *at start* above means *when the single lease is gained*. That, and not the start of a process, is when
-// a `running` row is known to be nobody's. The jobs move from there to claims of their own, one kind at a
-// time (ADR-0097, *In steps*). Gaining, renewing and losing a lease is `lease-keeper.ts`.
+// beside them. The *single* one is held by one of those. Gaining, renewing and losing a lease is
+// `lease-keeper.ts`. A job in the list belongs to one of the two:
+//
+// - a **shared queue** (`shared` on a queue worker, made by `sharedQueue` in `shared-queue.ts`; #3534) is
+//   worked by every process that holds the shared lease, and claims each of its jobs on its own;
+// - **everything else** is worked by the holder of the single lease, which starts it when it gains the
+//   lease and pauses it when the lease is lost. That is when a `running` row of such a queue is known to
+//   be nobody's. These jobs move to the first kind, one at a time (ADR-0097, *In steps*).
+//
+// So *at start* above means *when the job's lease is gained*, and not the start of a process.
 //
 // A lease does not promise that a job runs once: a process can stand still, lose it and finish anyway, so
 // a job must stay safe to repeat, beside itself too. A periodic job that is about the process it runs in
@@ -35,9 +40,9 @@
 // them. Unset, or `on`, it works.
 //
 // **A process that does not work a queue wakes the one that does** (#3454; ADR-0094 decision 7): its
-// `kick` sends the queue's id. Every process that holds the shared lease listens (`wakeups.ts`), and the
-// one that works the queue looks at it. That one's own `kick` sends nothing, so one process alone never
-// sends any. A wake that is lost costs the wait for the poll.
+// `kick` sends the queue's id. Every process that holds the shared lease listens (`wakeups.ts`), and
+// looks at the queue if it works it. The `kick` of the one that works a queue alone sends nothing; that
+// of a shared queue looks here and tells the others. A wake that is lost costs the wait for the poll.
 //
 // **The process stops them cleanly** (#3447; ADR-0094 decision 4): `stopBackgroundJobs` clears every
 // timer, claims nothing more, gives what is in hand a limited time, puts a queue job that did not
@@ -75,6 +80,8 @@ export interface QueueWorker<T = unknown> extends JobBase {
   readonly kind: "queue";
   readonly pollEveryMs: number;
   readonly concurrency: number;
+  /** Worked by every process that shares the work, not by one of them (#3534). */
+  readonly shared: boolean;
   /** Have the queue drained now rather than on the next poll, by whichever process does the work.
    * Fire-and-forget. */
   kick(): void;
@@ -171,6 +178,8 @@ interface InHand {
   /** Puts its job back in the queue; absent for what has no queue to go back to. */
   giveBack?: () => Promise<void>;
   tag: string;
+  /** A job of a shared queue, which has a claim of its own. */
+  shared: boolean;
 }
 
 interface JobState {
@@ -202,16 +211,17 @@ function stopping(): boolean {
   return globalForJobs.backgroundJobsStopping === true;
 }
 
-/** Is this process the one that works the list now? */
-function holdsLease(): boolean {
-  if (!globalForJobs.backgroundJobsShared) return true;
-  return globalForJobs.backgroundJobsSingle?.held() ?? false;
+/** Does this process hold the lease its jobs of that kind belong to? */
+function holdsLease(shared: boolean): boolean {
+  const all = globalForJobs.backgroundJobsShared;
+  if (!all) return true;
+  return shared ? all.held() : (globalForJobs.backgroundJobsSingle?.held() ?? false);
 }
 
 /** May this process claim a job or begin a pass? Asked right before each, not once per timer: a
  * process that stood still for a minute finds its timers due and its lease gone. */
-function working(): boolean {
-  return !stopping() && holdsLease();
+function working(shared: boolean): boolean {
+  return !stopping() && holdsLease(shared);
 }
 
 function inHand(): Set<InHand> {
@@ -252,10 +262,10 @@ function runGuarded(
   failure: string,
   work: () => Promise<JobOutcome | unknown>,
   timed?: { id: string; kind: BackgroundJob["kind"] },
-  giveBack?: () => Promise<void>
+  { giveBack, shared = false }: { giveBack?: () => Promise<void>; shared?: boolean } = {}
 ): Promise<void> {
   const done = runAndRecord(tag, failure, work, timed);
-  if (timed) hold({ done, giveBack, tag });
+  if (timed) hold({ done, giveBack, tag, shared });
   return done;
 }
 
@@ -311,7 +321,7 @@ export function periodicJob(spec: {
   const everyProcess = spec.everyProcess ?? false;
   const tick = async () => {
     const state = stateOf(spec.id);
-    if (state.running > 0 || !(everyProcess ? !stopping() : working())) return;
+    if (state.running > 0 || !(everyProcess ? !stopping() : working(false))) return;
     state.running = 1;
     try {
       await runGuarded(spec.tag, spec.failure, spec.run, { id: spec.id, kind: "periodic" });
@@ -347,8 +357,11 @@ export function queueWorker<T>(spec: {
   pollEveryMs: number;
   /** Jobs at a time; 1 unless the work is mostly waiting on someone else. */
   concurrency?: number;
+  /** Worked by every process that shares the work. Only `sharedQueue` says so: it is what claims jobs
+   * one by one. */
+  shared?: boolean;
   /** Put back in the queue what a previous process left mid-run; says what it did. Run at start,
-   * which is when the lease was gained and no other process is at work. */
+   * which is when the lease was gained; unless the queue is shared, no other process is at work. */
   requeueStalled: () => Promise<void>;
   /**
    * Put one claimed job back in the queue, because this process is stopping before the job is done
@@ -372,12 +385,13 @@ export function queueWorker<T>(spec: {
   onPoll?: () => Promise<void>;
 }): QueueWorker<T> {
   const concurrency = spec.concurrency ?? 1;
+  const shared = spec.shared ?? false;
 
   /** Claim the next job; one that arrives after the stop began, or once the lease is gone, goes
    * straight back: left as it is, it would say *running* until the lease changes hands again. */
   const claimWhileWorking = async (running: number): Promise<T | null> => {
     const job = await spec.claim(running);
-    if (job === null || working()) return job;
+    if (job === null || working(shared)) return job;
     await spec.giveBack(job);
     return null;
   };
@@ -388,14 +402,14 @@ export function queueWorker<T>(spec: {
     // A claim under way may have looked before the job this is about was there, and come back with
     // nothing: it then looks once more, or the job would wait for the poll (#3462).
     if (state.running >= concurrency) state.askedAgain = true;
-    while (state.running < concurrency && state.requeued && working()) {
+    while (state.running < concurrency && state.requeued && working(shared)) {
       state.askedAgain = false;
       const running = state.running;
       state.running += 1;
       let job: T | null;
       try {
         const claiming = claimWhileWorking(running);
-        hold({ done: claiming.catch(() => {}), tag: spec.tag });
+        hold({ done: claiming.catch(() => {}), tag: spec.tag, shared });
         job = await claiming;
       } catch (err) {
         // Claiming itself failed (a database hiccup): the next poll retries.
@@ -409,17 +423,18 @@ export function queueWorker<T>(spec: {
         return;
       }
       const claimed = job;
-      void runGuarded(spec.tag, "job failed", () => spec.run(claimed), { id: spec.id, kind: "queue" }, () =>
-        spec.giveBack(claimed)
-      ).finally(() => {
-        state.running -= 1;
-        void drain();
-      });
+      const giveBack = () => spec.giveBack(claimed);
+      void runGuarded(spec.tag, "job failed", () => spec.run(claimed), { id: spec.id, kind: "queue" }, { giveBack, shared }).finally(
+        () => {
+          state.running -= 1;
+          void drain();
+        }
+      );
     }
   };
 
   const poll = async (): Promise<void> => {
-    if (!working()) return;
+    if (!working(shared)) return;
     if (spec.onPoll) await runGuarded(spec.tag, "poll failed", spec.onPoll);
     await drain();
   };
@@ -430,10 +445,13 @@ export function queueWorker<T>(spec: {
     tag: spec.tag,
     pollEveryMs: spec.pollEveryMs,
     concurrency,
+    shared,
     kick() {
-      // While it stops, the holder leaves the queue to the next one, which drains it as it starts.
-      if (backgroundJobsEnabled() && holdsLease()) void drain();
-      else wakeHolder(spec.id);
+      const mine = backgroundJobsEnabled() && holdsLease(shared);
+      if (mine) void drain();
+      // While it stops, the one that works a queue alone leaves it to the next, which drains it as it
+      // starts. A shared queue is the others' too, and one of them may have a place free.
+      if (!mine || shared) wakeOthers(spec.id);
     },
     drain: () => void drain(),
     giveBack: (job) => spec.giveBack(job),
@@ -445,7 +463,7 @@ export function queueWorker<T>(spec: {
       if (state.started) return;
       state.started = true;
       await runGuarded(spec.tag, "requeue at start failed", spec.requeueStalled);
-      if (!working()) return;
+      if (!working(shared)) return;
       state.requeued = true;
       state.timers.push(unref(setInterval(() => void poll(), spec.pollEveryMs)));
       void poll();
@@ -462,10 +480,10 @@ export function kickQueue(id: string): void {
   globalForJobs.backgroundJobsQueues?.get(id)?.kick();
 }
 
-/** Tell the process that does the work that a queue has some. Fire-and-forget. */
-function wakeHolder(id: string): void {
+/** Tell the other processes that a queue has work. Fire-and-forget. */
+function wakeOthers(id: string): void {
   globalForJobs.backgroundJobsWakeups?.send(id).catch((err) => {
-    console.warn(`[jobs] waking the process that works ${id} failed; its poll finds the work`, err);
+    console.warn(`[jobs] waking the processes that work ${id} failed; their polls find the work`, err);
   });
 }
 
@@ -498,9 +516,9 @@ export function bootJob(spec: {
 
 /** Start the jobs in order: a boot job that waits and a queue worker's requeue are awaited before the
  * next one starts. */
-async function startInOrder(jobs: readonly BackgroundJob[]): Promise<void> {
+async function startInOrder(jobs: readonly BackgroundJob[], shared: boolean): Promise<void> {
   for (const job of jobs) {
-    if (!working()) return;
+    if (!working(shared)) return;
     await job.start();
   }
 }
@@ -540,9 +558,14 @@ function pause(jobs: readonly BackgroundJob[]): void {
  */
 const IN_HAND_AFTER_LOSS_MS = 60_000;
 
-/** Resolves once nothing is in hand. */
+/** Resolves once nothing is in hand of what one process works. A job of a shared queue has a claim of its
+ * own, and nobody puts it back for want of a lease. */
 async function nothingInHand(): Promise<void> {
-  while (inHand().size > 0) await Promise.allSettled([...inHand()].map((entry) => entry.done));
+  for (;;) {
+    const held = [...inHand()].filter((entry) => !entry.shared);
+    if (held.length === 0) return;
+    await Promise.allSettled(held.map((entry) => entry.done));
+  }
 }
 
 const SHARED_WORDS: LeaseWords = {
@@ -558,12 +581,13 @@ const SINGLE_WORDS: LeaseWords = {
 };
 
 /**
- * Start this process's background work. The jobs that belong to every process start at once. The rest
- * start when this process gains both leases, again each time it does, and are paused while it lacks one;
- * neither is asked for before `leases.ready` has said yes. The call does not wait for that, so a process
- * serves requests before it works, and without ever working. While it holds the shared lease it listens to
- * `leases.wakeups`, and while it does not hold the single one, work it queues is sent there. With no
- * `leases` this process works alone, and the call waits for the list to be started.
+ * Start this process's background work. The jobs that belong to every process start at once. The shared
+ * queues start when this process gains the shared lease, and the rest when it gains the single one too,
+ * again each time it does, and they are paused while it lacks it; neither is asked for before
+ * `leases.ready` has said yes. The call does not wait for that, so a process serves requests before it
+ * works, and without ever working. While it holds the shared lease it listens to `leases.wakeups`, and
+ * work it queues for others is sent there. With no `leases` this process works alone, and the call waits
+ * for the list to be started.
  *
  * With background work off only the jobs of every process start, and it says so.
  */
@@ -601,9 +625,13 @@ export async function startBackgroundJobs(
       `[jobs] ${BACKGROUND_JOBS_ENV}=${setting.unrecognised} is neither "on" nor "off"; background work runs`
     );
   }
-  if (!leases) return startInOrder(leased);
+  if (!leases) return startInOrder(leased, false);
   if (globalForJobs.backgroundJobsShared) return;
   const { times } = leases;
+  const isShared = (job: BackgroundJob) => job.kind === "queue" && job.shared;
+  const sharedQueues = leased.filter(isShared);
+  const singles = leased.filter((job) => !isShared(job));
+  let starting: Promise<void> = Promise.resolve();
   const shared = keepLease({
     store: leases.shared,
     words: SHARED_WORDS,
@@ -611,10 +639,16 @@ export async function startBackgroundJobs(
     times,
     gained() {
       startListening();
+      starting = startInOrder(sharedQueues, true);
       // From the first time on it is asked for whenever the shared one is held.
-      globalForJobs.backgroundJobsSingle ??= keepSingleLease(leases.single, shared, leased, times);
+      globalForJobs.backgroundJobsSingle ??= keepSingleLease(leases.single, shared, singles, times);
     },
-    lost: async () => stopListening(),
+    async lost() {
+      stopListening();
+      pause(sharedQueues);
+      await within(IN_HAND_AFTER_LOSS_MS, starting);
+      pause(sharedQueues);
+    },
   });
   globalForJobs.backgroundJobsShared = shared;
 }
@@ -633,7 +667,7 @@ function keepSingleLease(
     under,
     times,
     gained() {
-      starting = startInOrder(jobs);
+      starting = startInOrder(jobs, false);
     },
     async lost() {
       pause(jobs);
@@ -696,23 +730,22 @@ async function finishOrGiveBack(limitMs: number): Promise<{ finished: number; gi
 
   const unfinished = held.filter((entry) => inHand().has(entry));
   let givenBack = 0;
-  // Without the lease they are not this process's to give: another may have them in hand by now.
-  if (holdsLease()) {
-    await within(
-      GIVE_BACK_WITHIN_MS,
-      Promise.all(
-        unfinished.map(async ({ giveBack, tag }) => {
-          if (!giveBack) return;
-          try {
-            await giveBack();
-            givenBack += 1;
-          } catch (err) {
-            console.error(`[${tag}] giving a job back failed; the next requeue recovers it`, err);
-          }
-        })
-      )
-    );
-  }
+  await within(
+    GIVE_BACK_WITHIN_MS,
+    Promise.all(
+      unfinished.map(async ({ giveBack, tag, shared }) => {
+        // Without the single lease its jobs are not this process's to give: another may have them in hand
+        // by now. A job of a shared queue goes back on its own claim, whoever holds what.
+        if (!giveBack || !(shared || holdsLease(false))) return;
+        try {
+          await giveBack();
+          givenBack += 1;
+        } catch (err) {
+          console.error(`[${tag}] giving a job back failed; the next requeue recovers it`, err);
+        }
+      })
+    )
+  );
   const finished = held.length - unfinished.length;
   console.log(`[jobs] stopped: ${finished} finished, ${givenBack} put back in the queue`);
   return { finished, givenBack };

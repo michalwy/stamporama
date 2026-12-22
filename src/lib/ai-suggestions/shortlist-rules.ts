@@ -48,6 +48,9 @@ export function maxTileCostMicroUsd(modelId: string): number {
 export const RETRY_AFTER_MS = 60_000;
 export const MAX_ATTEMPTS = 3;
 
+/** What a tile says whose read stopped every process that took it (`platform/shared-queue.ts`). */
+export const STOPPED_THE_APP_TEXT = "The read stopped the app more than once, so it is not tried again.";
+
 /**
  * The instructions. Fixed text, first in every request, so the provider's cache serves it after the
  * first tile. The lessons of the pilot (#3158) are in it: the main stamp first where the picture

@@ -16,6 +16,7 @@
 // `running` jobs back in their queues, and its own must not be among them.
 //
 // `takeLease`, at the end, is the small sibling: a lease for one piece of work and no longer (#3453).
+// The many claims on queued jobs are renewed together, by `claim-keeper.ts`.
 //
 // Pure on purpose, no imports, like `jobs.ts`: the store is a parameter.
 
@@ -68,21 +69,21 @@ export interface LeaseKeeper {
  * How long ago a moment was. Two clocks, and the longer answer counts: the monotonic one is never set
  * back, and the wall clock goes on while a suspended machine's monotonic one may not.
  */
-interface Moment {
+export interface Moment {
   monotonic: number;
   wall: number;
 }
 
-function now(): Moment {
+export function now(): Moment {
   return { monotonic: performance.now(), wall: Date.now() };
 }
 
-function msSince(moment: Moment): number {
+export function msSince(moment: Moment): number {
   return Math.max(performance.now() - moment.monotonic, Date.now() - moment.wall);
 }
 
 /** The answer, or a rejection once `ms` have passed without one: a connection can hang for minutes. */
-async function answeredWithin<T>(ms: number, answer: Promise<T>): Promise<T> {
+export async function answeredWithin<T>(ms: number, answer: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`the database did not answer within ${Math.round(ms / 1000)} s`)), ms);

@@ -1,6 +1,6 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
-import { prisma } from "../db";
+import { prisma, type DbTransaction } from "../db";
 import { Prisma } from "../../generated/prisma/client";
 import { getScanTileImageOperation } from "../agent-api/operations/scan-tiles";
 import { ImageAnswer } from "../agent-api/types";
@@ -13,7 +13,7 @@ import {
   type ConditionSideRead,
   type TileSideName,
 } from "../condition-traits";
-import { queueWorker } from "../platform/jobs";
+import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { openAiAccess } from "./access";
 import {
   CONDITION_READ_EDGE,
@@ -25,7 +25,7 @@ import {
 } from "./condition-read-rules";
 import { DEFAULT_AI_MODEL, ESCALATION_MODEL } from "./models";
 import { AI_CONDITION_WORKER, CONDITION_TILE_SELECT, conditionCheckSettings } from "./queue";
-import { MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason } from "./shortlist-rules";
+import { MAX_ATTEMPTS, RETRY_AFTER_MS, STOPPED_THE_APP_TEXT, type AiBlockedReason } from "./shortlist-rules";
 import { callStructured } from "./structured-call";
 
 /**
@@ -64,20 +64,22 @@ interface ClaimedConditionRow {
 
 const globalForConditionWorker = globalThis as unknown as { aiConditionLastResumeAt?: number };
 
-/** Take the next tile in line, the longest waiting first. */
-export async function claimNextConditionRead(now = new Date(), collectionId?: string): Promise<ClaimedConditionRow | null> {
+/** The tiles that could be read now. */
+const due = (now: Date) => ({
+  status: "queued",
+  OR: [{ notBefore: null }, { notBefore: { lte: now } }],
+});
+
+/** Take the collection's next tile in line, the longest waiting first. */
+async function takeNext(tx: DbTransaction, collectionId: string, { now }: Taking): Promise<ClaimedConditionRow | null> {
   for (;;) {
-    const next = await prisma.scanTileConditionRead.findFirst({
-      where: {
-        status: "queued",
-        OR: [{ notBefore: null }, { notBefore: { lte: now } }],
-        ...(collectionId ? { collectionId } : {}),
-      },
+    const next = await tx.scanTileConditionRead.findFirst({
+      where: { ...due(now), collectionId },
       orderBy: { queuedAt: "asc" },
       select: { tileId: true, collectionId: true, attempts: true },
     });
     if (!next) return null;
-    const won = await prisma.scanTileConditionRead.updateMany({
+    const won = await tx.scanTileConditionRead.updateMany({
       where: { tileId: next.tileId, status: "queued" },
       data: { status: "running", startedAt: now, attempts: { increment: 1 } },
     });
@@ -88,10 +90,10 @@ export async function claimNextConditionRead(now = new Date(), collectionId?: st
 /** The claimed row while the read is still this one's. */
 const stillOurs = ({ tileId, startedAt }: ClaimedConditionRow) => ({ tileId, status: "running", startedAt });
 
-/** Whether the read was taken over: this process stalled, and another has queued the tile again. With
- *  the database away nobody can tell, and the read carries on; what it writes is conditional anyway. */
-async function takenOver(row: ClaimedConditionRow): Promise<boolean> {
-  const ours = await prisma.scanTileConditionRead.count({ where: stillOurs(row) }).catch(() => 1);
+/** Whether the read is another's by now: this process stalled and its claim ended, or the tile was queued
+ *  again. What a read writes is conditional anyway; this is asked before what costs money. */
+async function takenOver(row: ClaimedConditionRow, held: () => boolean): Promise<boolean> {
+  const ours = held() ? await prisma.scanTileConditionRead.count({ where: stillOurs(row) }).catch(() => 1) : 0;
   if (ours === 0) console.warn(`[ai-condition] the read of tile ${row.tileId} was taken over; this one stops`);
   return ours === 0;
 }
@@ -164,7 +166,7 @@ async function readSides(input: {
 }
 
 /** Read one claimed tile and keep what was seen. Never throws for the tile's own trouble. */
-export async function runConditionRead(row: ClaimedConditionRow): Promise<void> {
+export async function runConditionRead(row: ClaimedConditionRow, held: () => boolean): Promise<void> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok) {
     await finish(row, { status: "paused", blockedReason: access.reason });
@@ -196,7 +198,7 @@ export async function runConditionRead(row: ClaimedConditionRow): Promise<void> 
 
   const firstSides = conditionWorkNeeded({ reads, pictures, sendBack: settings.sendBack, flags: [] }).first;
   if (firstSides.length > 0) {
-    if (await takenOver(row)) return;
+    if (await takenOver(row, held)) return;
     const result = await readSides({
       context,
       tileId: row.tileId,
@@ -217,7 +219,7 @@ export async function runConditionRead(row: ClaimedConditionRow): Promise<void> 
 
   const secondSides = conditionWorkNeeded({ reads, pictures, sendBack: settings.sendBack, flags: flagsNow() }).second;
   if (secondSides.length > 0) {
-    if (await takenOver(row)) return;
+    if (await takenOver(row, held)) return;
     const access2 = await openAiAccess(row.collectionId, "suggest");
     if (access2.ok) {
       const result = await readSides({
@@ -292,29 +294,49 @@ export async function resumePausedConditionReads(): Promise<number> {
   return resumed;
 }
 
-/** Queue again what a previous process left mid-read, or the one tile a stopping process gives back. */
-export async function requeueStalledConditionReads(only?: { tileId: string }): Promise<number> {
-  const r = await prisma.scanTileConditionRead.updateMany({
-    where: { status: "running", ...only },
-    data: { status: "queued" },
-  });
-  return r.count;
-}
-
-export const aiConditionWorker = queueWorker<ClaimedConditionRow>({
+/** The worker's queue. As many at a time in one collection, in all processes together, as in one process:
+ *  its key is never asked more at once. */
+export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
   id: AI_CONDITION_WORKER,
   tag: "ai-condition",
   pollEveryMs: POLL_INTERVAL_MS,
-  concurrency: CONCURRENCY,
-  async requeueStalled() {
-    const requeued = await requeueStalledConditionReads();
-    if (requeued > 0) console.log(`[ai-condition] requeued ${requeued} tile(s) left mid-read by a restart`);
+  slots: { any: CONCURRENCY },
+  lane: { any: CONCURRENCY },
+  async waiting(only) {
+    const rows = await prisma.scanTileConditionRead.groupBy({
+      by: ["collectionId"],
+      where: { ...due(new Date()), ...only },
+      _min: { queuedAt: true },
+    });
+    return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.queuedAt!, asked: false }));
   },
-  giveBack: async ({ tileId }) => void (await requeueStalledConditionReads({ tileId })),
-  claim: () => claimNextConditionRead(),
-  async run(claimed) {
+  take: takeNext,
+  idOf: ({ tileId }) => tileId,
+  goesOn: async (row) => (await prisma.scanTileConditionRead.count({ where: stillOurs(row) })) > 0,
+  async running(only) {
+    const rows = await prisma.scanTileConditionRead.findMany({
+      where: { status: "running", ...only },
+      select: { tileId: true, collectionId: true },
+    });
+    return rows.map(({ tileId, collectionId }) => ({ job: tileId, collectionId }));
+  },
+  async putBack(tx, tileId) {
+    const { count } = await tx.scanTileConditionRead.updateMany({
+      where: { tileId, status: "running" },
+      data: { status: "queued" },
+    });
+    return count > 0;
+  },
+  async giveUp(tx, tileId) {
+    const { count } = await tx.scanTileConditionRead.updateMany({
+      where: { tileId, status: "running" },
+      data: { status: "failed", error: STOPPED_THE_APP_TEXT, finishedAt: new Date() },
+    });
+    return count > 0;
+  },
+  async run(claimed, held) {
     try {
-      await runConditionRead(claimed);
+      await runConditionRead(claimed, held);
     } catch (err) {
       console.error(`[ai-condition] tile ${claimed.tileId} failed`, err);
       await finish(claimed, { status: "failed", error: "The AI read failed." }).catch(() => {});
@@ -332,4 +354,6 @@ export const aiConditionWorker = queueWorker<ClaimedConditionRow>({
       console.error("[ai-condition] resuming paused tiles failed", err);
     }
   },
-});
+};
+
+export const aiConditionWorker = sharedQueue(conditionQueue);
