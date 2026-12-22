@@ -59,6 +59,41 @@ describe("copies started before the migrations have run (#3460)", () => {
     await pages(collector, web);
   });
 
+  it("do each job once beside the previous release's worker, and all of them when it has stopped", async () => {
+    installation = await Installation.create("workers", { STAMPORAMA_ALLOW_REGISTRATION: "true" });
+    await installation.migrateToPrevious();
+    const disk = installation.disk();
+    const old = await installation.previousWorker("previous worker", disk);
+    await until("the previous worker works", old.hasTheWork, 60_000);
+
+    await installation.migrate();
+    const web = await (await installation.web("web", { STAMPORAMA_DATA_DIR: disk })).untilReady();
+    const workers: Copy[] = [];
+    for (const name of ["worker 1", "worker 2"]) {
+      workers.push(await (await installation.worker(name, { STAMPORAMA_DATA_DIR: disk })).untilReady());
+    }
+    // Whether the two versions share the work or the new one waits differs from release to release.
+    const people = [await Collector.signUp(installation, web), await Collector.signUp(installation, web, "d")];
+    const cards = async () => {
+      const sent = await Promise.all(people.map((person) => person.sendCard(() => [web])));
+      for (const { id } of sent) await installation.prepared(id);
+    };
+    await cards();
+    await cards();
+
+    await old.stop();
+    for (const worker of workers) await until(`${worker.name} works`, worker.hasTheWork);
+    await cards();
+    const done = () =>
+      installation.one<{ sheets: number; runs: number; failed: number }>(
+        `select (select count(*)::int from scan_sheet) as sheets, count(*)::int as runs, (count(*) filter (where outcome <> 'ok'))::int as failed
+         from background_job_run where job = 'scan-upload-worker'`
+      );
+    // A run is written down just after its scan counts as prepared.
+    await until("every run is written down", async () => (await done()).runs >= 6);
+    assert.deepEqual(await done(), { sheets: 6, runs: 6, failed: 0 });
+  });
+
   /** The screens that read the most, each answered whole. */
   async function pages(collector: Collector, copy: Copy): Promise<void> {
     for (const screen of ["purchases", "purchases/p-c", "inventory", "offers", "settings"]) {

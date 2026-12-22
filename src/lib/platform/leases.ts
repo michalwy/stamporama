@@ -50,6 +50,17 @@ export function backgroundWorkLease(
   return sharedLeaseStore(name, { process, holder: `shared:${generation}`, lastsMs });
 }
 
+/** The rows that say which processes hold a shared lease begin with this. */
+const processesOf = (name: string) => `${name}/process/`;
+
+/** How many processes share the background work now. One that was killed counts until its half minute is over. */
+export async function countProcessesAtWork(name = BACKGROUND_WORK_LEASE): Promise<number> {
+  const [{ processes }] = await prisma.$queryRaw<{ processes: number }[]>`
+    SELECT count(*)::int AS "processes" FROM "lease"
+    WHERE starts_with("name", ${processesOf(name)}) AND "endsAt" > now()`;
+  return processes;
+}
+
 /**
  * A lease that several processes hold together, under one name of a holder. Each has a row beside it
  * that says it is there, under `<name>/process/`, and the last one to give it back ends it.
@@ -61,7 +72,7 @@ function sharedLeaseStore(
   name: string,
   { process, holder, lastsMs }: { process: string; holder: string; lastsMs: number }
 ): LeaseStore {
-  const present = `${name}/process/`;
+  const present = processesOf(name);
   const mine = present + process;
   return {
     async take() {

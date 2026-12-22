@@ -25,6 +25,7 @@ describe("toJobTimingAnswer", () => {
     const at = new Date("2026-12-17T12:00:00.000Z");
     const answer = toJobTimingAnswer({
       at,
+      processes: 2,
       windowMs: 24 * 60 * 60 * 1000,
       jobs: [
         {
@@ -68,6 +69,7 @@ describe("toJobTimingAnswer", () => {
       at: "2026-12-17T12:00:00.000Z",
       windowHours: 24,
       retentionDays: 30,
+      processesAtWork: 2,
       jobs: [
         {
           job: "photo-gc",
@@ -106,14 +108,16 @@ describe("toJobTimingAnswer", () => {
     });
   });
 
-  it("says only the sample count before the first event-loop sample", () => {
+  it("says only the sample count before the first event-loop sample, and that nobody works", () => {
     const answer = toJobTimingAnswer({
       at: new Date("2026-12-17T12:00:00.000Z"),
       windowMs: 24 * 60 * 60 * 1000,
       jobs: [],
+      processes: 0,
       eventLoop: { latest: null, longest: null, samples: 0 },
     });
     assert.deepEqual(answer.eventLoop, { samples: 0 });
+    assert.equal(answer.processesAtWork, 0);
   });
 });
 

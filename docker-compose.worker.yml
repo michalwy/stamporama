@@ -6,6 +6,13 @@
 #
 #   COMPOSE_FILE=docker-compose.prod.yml:docker-compose.worker.yml
 #
+# For more than one worker (#3541; README.md, "More than one worker") say how many in .env as well:
+#
+#   STAMPORAMA_WORKERS=2
+#
+# `docker compose up -d --no-recreate worker` then starts or stops what is needed and restarts nothing.
+# scripts/update.sh keeps to this number, which it does not to a `--scale`.
+#
 # It goes with docker-compose.network.yml and with the installer's docker-compose.gcs.yml, in any order.
 # An overlay of your own that gives `app` a host name or a DATABASE_URL has to give it to `worker` too.
 #
@@ -23,6 +30,8 @@ services:
     # puts what is left back in its queue; the grace period is what Docker allows for that.
     command: node build/worker.mjs
     stop_grace_period: 40s
+    deploy:
+      replicas: ${STAMPORAMA_WORKERS:-1}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -36,8 +45,8 @@ services:
       - default
       - db
     restart: unless-stopped
-    # Healthy once the database answers and has every migration of this version, whether or not it is the
-    # process that does the work at the moment.
+    # Healthy once the database answers and has every migration of this version, also while it waits for a
+    # worker of another version to stop.
     healthcheck:
       test:
         [

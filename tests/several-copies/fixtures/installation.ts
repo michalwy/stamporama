@@ -80,7 +80,8 @@ export class Copy {
     return this;
   }
 
-  hasTheWork = () => this.log.includes("this process does background work");
+  /** Releases up to 1.56 say "the background work": there only one process did it. */
+  hasTheWork = () => /this process does (the )?background work/.test(this.log);
 
   get ended(): boolean {
     return this.child.exitCode !== null || this.child.signalCode !== null;
@@ -166,6 +167,14 @@ export class Installation {
     return this.add(new Copy(name, port, ["docker", ...this.previous(env, ...serve)], {}));
   }
 
+  /** Start the previous release's worker, from its own image. */
+  async previousWorker(name: string, disk: string): Promise<Copy> {
+    const port = await freePort();
+    const env = { ...this.outside.env, STAMPORAMA_DATA_DIR: disk, STAMPORAMA_WORKER_PORT: String(port) };
+    const work = ["node", ...this.outside.nodeArguments, "build/worker.mjs"];
+    return this.add(new Copy(name, port, ["docker", ...this.previous(env, ...work)], {}));
+  }
+
   private readonly containers: string[] = [];
   private previous(env: Record<string, string>, ...command: string[]): string[] {
     const image = process.env.COPIES_PREVIOUS_IMAGE;
@@ -175,6 +184,9 @@ export class Installation {
     const settings = Object.entries({ ...this.settings(), ...env }).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
     // On this machine's network and as this user, so it has the same database and the same disk.
     const as = ["--network", "host", "--user", `${process.getuid!()}:${process.getgid!()}`, "--volume", `${tmpdir()}:${tmpdir()}`];
+    // What `outside.nodeArguments` loads, for the one that works: it would ask the real world by itself.
+    const outside = path.join(root, "tests/fixtures/outside");
+    as.push("--volume", `${outside}:${outside}:ro`);
     return ["run", "--rm", "--init", "--name", name, ...as, ...settings, image, ...command];
   }
 

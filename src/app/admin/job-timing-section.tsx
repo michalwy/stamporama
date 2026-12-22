@@ -4,8 +4,8 @@ import { formatJobDuration } from "@/lib/platform/job-timing-rules";
 
 // Background job timing on the administrator's panel (#3315): one row per job of the registry —
 // its last run, how long it took, the last 24 hours' average and longest, failures with the last
-// error, and what a queue holds — and how long the event loop was blocked. Read when
-// the page is opened; nothing here changes anything.
+// error, and what a queue holds — how many processes do the work, and how long the event loop was
+// blocked. Read when the page is opened; nothing here changes anything.
 
 const card: CSSProperties = {
   background: "var(--color-bg-elevated)",
@@ -52,7 +52,7 @@ function kindLabel(kind: string): string {
 }
 
 export function JobTimingSection({ summary }: { summary: AdminJobTimingSummary }) {
-  const { eventLoop } = summary;
+  const { eventLoop, processes } = summary;
   return (
     <section style={card} aria-labelledby="job-timing-title" data-testid="job-timing">
       <h2
@@ -65,6 +65,13 @@ export function JobTimingSection({ summary }: { summary: AdminJobTimingSummary }
         Every run of every background job, kept for 30 days. Average, longest and failures
         count the last 24 hours. Times are UTC. Of the queued jobs, <em>can start</em> counts those
         another worker would take now; the others wait for their time or for their turn.
+      </p>
+
+      <p style={{ margin: "0 0 0.375rem", fontSize: "0.875rem", color: "var(--color-text-primary)" }}>
+        <strong>At work:</strong>{" "}
+        {processes === 0
+          ? "no process does background work now."
+          : `${processes} ${processes === 1 ? "process does" : "processes share"} the background work.`}
       </p>
 
       <p style={{ margin: "0 0 1rem", fontSize: "0.875rem", color: "var(--color-text-primary)" }}>

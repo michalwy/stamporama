@@ -2,7 +2,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
 import { keepLease, type LeaseKeeper, type LeaseTimes } from "../../src/lib/platform/lease-keeper";
-import { backgroundWorkLease, leaseStore } from "../../src/lib/platform/leases";
+import { backgroundWorkLease, countProcessesAtWork, leaseStore } from "../../src/lib/platform/leases";
 import type { BackgroundProcessOptions } from "./fixtures/background-process";
 import { cuttableDatabase, until, wait, Worker } from "./fixtures/background-workers";
 
@@ -138,6 +138,17 @@ describe("a lease that processes hold together (#3533)", () => {
       assert.equal(await comes.renew(answer.term), true);
       assert.ok("heldForMs" in (await leaseStore(name, { holder: "older" }).take()));
     }
+  });
+
+  it("tells how many processes are at work: those that share it, and a killed one no longer", async () => {
+    const name = leaseName("counted");
+    assert.equal(await countProcessesAtWork(name), 0);
+    const [a, b, killed] = [sharing(name, "a"), sharing(name, "b"), sharing(name, "killed", 1, 300)];
+    for (const process of [a, b, killed]) await process.take();
+    assert.equal(await countProcessesAtWork(name), 3);
+    await a.giveBack(1);
+    await wait(350);
+    assert.equal(await countProcessesAtWork(name), 1);
   });
 
   it("ends by itself after a kill, whatever the killed one left written", async () => {

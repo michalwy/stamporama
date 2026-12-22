@@ -123,7 +123,8 @@ What that means:
   how much waits that another worker could start (#3540), and is ready before it
   works, so the next one can start before the last one stops. There may be any number of them. `src/worker.ts` is the
   command; `scripts/build-worker.ts` bundles it as the last step of `pnpm build`.
-  `docker-compose.worker.yml` runs it beside an `app` that is `off`. By default there is one container,
+  `docker-compose.worker.yml` runs it beside an `app` that is `off`, as many as `STAMPORAMA_WORKERS` says
+  (one). By default there is one container,
   which does both.
 - **Files the processes hand each other**: the parts of a card scan on its way in. With a remote storage
   backend, a process that is `off` puts them in storage, where the one that prepares the scan reads them
@@ -1015,7 +1016,8 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `STAMPORAMA_OIDC_NEW_COLLECTION_URL` | no | Where *New collection* leads in external mode; unset, it is not offered |
 | `STAMPORAMA_OIDC_API_AUDIENCE` | no | One more audience accepted on the provider's access tokens |
 | `ADMIN_EMAILS` | no | Comma-separated email addresses of the instance's administrators — who may open `/admin` and use the admin MCP tools; trimmed, case-insensitive. Unset: nobody (#2729) |
-| `STAMPORAMA_BACKGROUND_JOBS` | no | `off` keeps a process out of the background work, which another one then has to do (#3314, #3450). Unset or `on`: it does it when it holds the lease. `node build/worker.mjs` always does |
+| `STAMPORAMA_BACKGROUND_JOBS` | no | `off` keeps a process out of the background work, which another one then has to do (#3314, #3450). Unset or `on`: it takes a share of it, with every other process that does (#3538). `node build/worker.mjs` always does |
+| `STAMPORAMA_WORKERS` | no | How many workers `docker-compose.worker.yml` starts (#3541; default `1`). Read by Docker Compose, not by the app |
 | `STAMPORAMA_WORKER_PORT` | no | The port the worker answers its health addresses and `/metrics` on (#3459, #3540; default `3001`) |
 | `STAMPORAMA_DATABASE_POOL_SIZE` | no | How many database connections one process may have open at once (#3459; default `10`). A process that takes part in the background work has one more, which it listens on |
 | `POSTGRES_PASSWORD` | yes (db) | Password for the `stamporama` database user |

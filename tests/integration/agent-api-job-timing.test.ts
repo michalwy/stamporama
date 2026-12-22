@@ -141,6 +141,7 @@ describe("the admin job timing tools", () => {
     const mail = jobs.find((job) => job.job === "mail-worker");
     assert.ok(mail && typeof mail.queueDepth === "number", "a queue worker carries its depth");
     assert.equal(typeof answer.body.eventLoop, "object");
+    assert.equal(typeof answer.body.processesAtWork, "number");
   });
 
   it("list the runs newest first, filtered, a page at a time", async () => {
