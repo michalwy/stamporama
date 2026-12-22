@@ -5,6 +5,7 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "pg";
+import sharp from "sharp";
 import { installBucket } from "./fixtures/shared-bucket";
 import { until } from "./fixtures/background-workers";
 import { createIsolationDatabase, type IsolationDatabase } from "./isolation/database";
@@ -31,6 +32,8 @@ let database: IsolationDatabase;
 let bucket: ReturnType<typeof installBucket>;
 let closing: typeof import("../../src/lib/shell/closing");
 let deleteWhatIsDue: typeof import("../../src/lib/admin-due-deletion").deleteWhatIsDue;
+let panel: typeof import("../../src/lib/admin");
+let stageUpload: typeof import("../../src/lib/photos").stageUpload;
 let disk: import("../../src/lib/storage").Storage;
 const said: string[] = [];
 
@@ -116,10 +119,12 @@ before(async () => {
   await sql(`delete from "scan_upload" where id like '%.%'`);
   await database.forget();
   let storage: typeof import("../../src/lib/storage");
-  [closing, { deleteWhatIsDue }, storage] = await Promise.all([
+  [closing, { deleteWhatIsDue }, storage, panel, { stageUpload }] = await Promise.all([
     import("../../src/lib/shell/closing"),
     import("../../src/lib/admin-due-deletion"),
     import("../../src/lib/storage"),
+    import("../../src/lib/admin"),
+    import("../../src/lib/photos"),
   ]);
   disk = storage.getStorage("filesystem");
   console.log = (...words: unknown[]) => void said.push(words.join(" "));
@@ -380,5 +385,67 @@ describe("too little", () => {
     await later();
     await deleteWhatIsDue();
     await assertOnlyGone([...anns, bobs[2]], before);
+  });
+});
+
+// The administrator deletes at once and waits for no date. What it leaves, or what comes later, is this
+// job's all the same (#3571).
+describe("what the administrator deletes from the panel", () => {
+  before(() => {
+    process.env.ADMIN_EMAILS = `${BOB}@example.com`;
+  });
+  after(() => {
+    delete process.env.ADMIN_EMAILS;
+  });
+
+  const unsavedPhotosOf = async (ones: readonly World[]) =>
+    (await sql(`select id from "photo_upload" where "collectionId" = any($1)`, ones.map(idOf))).length;
+
+  it("is gone at once with what nobody had saved, and with nothing of anybody else", async () => {
+    const before = await everyRow();
+    assert.ok((await unsavedPhotosOf([anns[0]])) > 0);
+    assert.deepEqual(await panel.deleteCollectionAsAdmin(BOB, idOf(anns[0])), { collections: 1, bytesDeleted: true });
+    assert.equal(await unsavedPhotosOf([anns[0]]), 0);
+    assert.deepEqual(await files(), ALL.filter((one) => one !== anns[0]).flatMap(filesOf).sort());
+
+    await later();
+    assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, files: [idOf(anns[0])] });
+    await assertOnlyGone([anns[0]], before);
+  });
+
+  it("is so for an account and each of its collections", async () => {
+    const before = await everyRow();
+    assert.deepEqual(await panel.deleteAccountAsAdmin(BOB, ANN), { collections: anns.length, bytesDeleted: true });
+    assert.equal(await unsavedPhotosOf(anns), 0);
+    assert.deepEqual(await files(), bobs.flatMap(filesOf).sort());
+
+    await later();
+    assert.deepEqual((await deleteWhatIsDue()).files.sort(), anns.map(idOf).sort());
+    await assertOnlyGone(anns, before);
+  });
+
+  it("is finished by the next run when a storage failed", async () => {
+    const before = await everyRow();
+    bucket.refusesToDelete = true;
+    assert.deepEqual(await panel.deleteCollectionAsAdmin(BOB, idOf(anns[1])), { collections: 1, bytesDeleted: false });
+    assert.ok((await files()).some((file) => file.includes(anns[1].id("photo_upload"))));
+    bucket.refusesToDelete = false;
+
+    await later();
+    assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, files: [idOf(anns[1])] });
+    await assertOnlyGone([anns[1]], before);
+  });
+
+  it("takes along the photo that somebody was just dropping", async () => {
+    const before = await everyRow();
+    const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } }).png().toBuffer();
+    bucket.beforeNextPut = async () => void (await panel.deleteCollectionAsAdmin(BOB, idOf(anns[0])));
+    const { id } = await stageUpload(ANN, idOf(anns[0]), { bytes, mime: "image/png" });
+    assert.equal(await unsavedPhotosOf([anns[0]]), 1);
+    assert.ok((await files()).some((file) => file.includes(id)));
+
+    await later();
+    assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, files: [idOf(anns[0])] });
+    await assertOnlyGone([anns[0]], before);
   });
 });

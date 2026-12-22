@@ -1391,8 +1391,9 @@ export function uploadTtlMs(): number {
 
 /** Orphan-GC sweep (#112): delete `PhotoUpload` rows older than the TTL and their bytes. The
  * only cleanup path for abandoned drops. The collections are found as background work, and each is
- * swept acting for it alone. Idempotent — safe to run concurrently. Returns how many rows were
- * swept. `now` is injectable for tests. */
+ * swept acting for it alone; what a deleted one leaves goes with its files (`admin-deleted-files.ts`).
+ * Idempotent — safe to run concurrently. Returns how many rows were swept. `now` is injectable for
+ * tests. */
 export async function gcStaleUploads(now: number = Date.now()): Promise<number> {
   const cutoff = new Date(now - uploadTtlMs());
   const collections = await instanceTaskDb("background_work").collection.findMany({

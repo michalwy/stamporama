@@ -182,7 +182,7 @@ export function AdminPanel({
     if (result.status === "error") {
       toast({ message: result.message, tone: "error" });
     } else if (result.bytesDeleted === false) {
-      toast({ message: `${done}, but some stored files could not be removed — see the server log`, tone: "info" });
+      toast({ message: `${done}, but some stored files could not be removed yet. The next try is within an hour; the server log says why`, tone: "info" });
     } else {
       toast({ message: done });
     }
