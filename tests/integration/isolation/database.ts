@@ -10,6 +10,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
+import { createWithCascadesInOrder } from "./cascade-order";
 
 const MIGRATIONS = path.join(process.cwd(), "prisma", "migrations");
 
@@ -87,20 +88,24 @@ export async function createIsolationDatabase(name: string, { journal = true } =
   const database = `isolation_${name}_${process.pid}_${Date.now()}`;
   const server = new Client({ connectionString: base });
   await server.connect();
-  await server.query(`create database ${database}`);
-
   const url = new URL(base);
   url.pathname = `/${database}`;
   process.env.DATABASE_URL = url.toString();
-  const client = new Client({ connectionString: url.toString() });
-  await client.connect();
   const migrations = readdirSync(MIGRATIONS, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
-  for (const migration of migrations) {
-    await client.query(readFileSync(path.join(MIGRATIONS, migration, "migration.sql"), "utf8"));
-  }
+  await createWithCascadesInOrder(server, database, url.toString(), async () => {
+    await server.query(`create database ${database}`);
+    const migrating = new Client({ connectionString: url.toString() });
+    await migrating.connect();
+    for (const migration of migrations) {
+      await migrating.query(readFileSync(path.join(MIGRATIONS, migration, "migration.sql"), "utf8"));
+    }
+    await migrating.end();
+  });
+  const client = new Client({ connectionString: url.toString() });
+  await client.connect();
   if (journal) await client.query(JOURNAL_SQL);
 
   return {
