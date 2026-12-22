@@ -1,0 +1,146 @@
+// Server actions of the shell, the administrator, the connected apps, mail and the AI helpers.
+import { collection, form, ids, TYPED } from "../build";
+import type { ActionList } from "../types";
+
+const NO_KEY = "needs a key of an AI service, and the collection has none";
+
+export const shellActions: readonly ActionList[] = [
+  {
+    file: "admin",
+    entries: {
+      deleteCollectionAsAdminAction: { args: collection, refusesOwn: "only an administrator may, and the caller is not one" },
+      deleteAccountAsAdminAction: {
+        args: ({ of }) => [of("user", (mark) => `${mark}-user`)],
+        refusesOwn: "only an administrator may, and the caller is not one",
+      },
+      updateFeedbackReportAction: {
+        args: ({ id }) => [id("feedback_report"), { status: "resolved", adminNote: TYPED }],
+        refusesOwn: "only an administrator may, and the caller is not one",
+      },
+    },
+    open: { setRegistrationOpenAction: "is about the installation: it names no collection, and only an administrator may" },
+  },
+  {
+    file: "ai-suggestions",
+    entries: {
+      saveAiApiKeyAction: { args: ({ id }) => [id("collection"), "sk-ant-typed"], refusesOwn: "checks the key with the AI service first" },
+      checkAiApiKeyAction: { args: collection, refusesOwn: NO_KEY },
+      removeAiApiKeyAction: collection,
+      updateAiSuggestionSettingsAction: {
+        args: ({ id }) => [id("collection"), { enabled: true, monthlyLimitCents: 700 }],
+        refusesOwn: NO_KEY,
+      },
+      aiActionsAvailableAction: { args: collection, refusesOwn: NO_KEY },
+      proposeConditionTraitsAction: { args: collection, refusesOwn: NO_KEY },
+      getCatalogueFillStatusAction: collection,
+      startCatalogueFillAction: { args: ({ id }) => [id("collection"), "claude-haiku-5-5"], refusesOwn: NO_KEY },
+      cancelCatalogueFillAction: { args: collection, refusesOwn: NO_KEY },
+      listCatalogueProposalsAction: collection,
+      acceptCatalogueProposalsAction: ({ id }) => [id("collection"), [{ proposalId: id("ai_catalogue_proposal"), fields: ["name"] }]],
+      rejectCatalogueProposalsAction: ({ id }) => [id("collection"), [id("ai_catalogue_proposal")]],
+      acceptCertificateReadAction: ({ id }) => [
+        id("collection"),
+        id("item"),
+        {
+          statusId: id("certificate_status"),
+          statusName: TYPED,
+          statusText: TYPED,
+          details: { expert: TYPED, number: "1", date: null, verdict: "genuine" },
+          sources: {},
+        },
+        ["status", "expert", "number"],
+      ],
+      getCompareStatusAction: collection,
+      startCompareRunAction: { args: ({ id }) => [id("collection"), "claude-haiku-5-5", 1], refusesOwn: NO_KEY },
+      cancelCompareRunAction: ids("collection", "ai_compare_run"),
+      startNoHurrySuggestionsAction: { args: ({ id }) => [id("collection"), [id("scan_tile")]], refusesOwn: NO_KEY },
+    },
+  },
+  {
+    file: "assistant",
+    entries: {
+      createAssistantRegistrationAction: collection,
+      createAssistantTokenAction: ({ id }) => [id("collection"), form({ label: TYPED, scope: "read", kind: "agent" })],
+      revokeAssistantTokenAction: ids("collection", "assistant_token"),
+    },
+  },
+  {
+    file: "auction-reminder",
+    entries: { updateAuctionReminderAction: ({ id }) => [id("collection"), { enabled: false, hour: 9, timeZone: "Europe/Warsaw" }] },
+  },
+  {
+    file: "collections",
+    entries: {
+      updateCollectionDefaultLanguageAction: ({ id }) => [id("collection"), "pl"],
+      updateCollectionHomeMarketAction: ({ id }) => [id("collection"), "DE"],
+      updateCollectionClosedOfferPhotoTtlAction: ({ id }) => [id("collection"), "30"],
+      updateCollectionScanSheetTtlAction: ({ id }) => [id("collection"), "30"],
+      updateCollectionDepartedCopyPhotoTtlAction: ({ id }) => [id("collection"), "30"],
+      updateCollectionBidPercentsAction: ({ id }) => [id("collection"), { bidFloorPercent: 60 }],
+      clearCollectionStorageCacheAction: collection,
+    },
+    open: { createCollectionAction: "makes a collection of the caller's own and names no other" },
+  },
+  { file: "desk-collection", entries: { rememberDeskCollectionAction: ({ of }) => [of("collection", (mark) => `${mark}-slug`)] } },
+  {
+    file: "list-presets",
+    entries: {
+      listListPresetsAction: ({ id }) => [id("collection"), "stamps"],
+      createListPresetAction: ({ id }) => [id("collection"), "stamps", TYPED, { q: "typed" }, []],
+      updateListPresetViewAction: ({ id }) => [id("list_preset"), { q: "typed" }, []],
+      renameListPresetAction: ({ id }) => [id("list_preset"), TYPED],
+      deleteListPresetAction: ids("list_preset"),
+    },
+  },
+  {
+    file: "mail",
+    entries: {
+      sendTestMailAction: { args: collection, refusesOwn: "the installation has no mail server" },
+      markFailedMailSeenAction: collection,
+    },
+  },
+  {
+    file: "oauth",
+    entries: {
+      decideOAuthAuthorizationAction: ({ id }) => [
+        {
+          response_type: "code",
+          client_id: "isolation-client",
+          redirect_uri: "https://example.com/callback",
+          code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          code_challenge_method: "S256",
+          scope: "read",
+        },
+        { allow: true, access: { all: false, collectionIds: [id("collection")] }, scope: "read" },
+      ],
+      updateOAuthGrantAccessAction: ({ id }) => [id("oauth_grant"), { all: false, collectionIds: [id("collection")] }],
+      revokeOAuthGrantAction: ids("oauth_grant"),
+    },
+  },
+  { file: "phone", entries: { rememberPhoneCollectionAction: ({ of }) => [of("collection", (mark) => `${mark}-slug`)] } },
+  {
+    file: "sidebar-pins",
+    entries: {
+      listSidebarPinsAction: collection,
+      pinToSidebarAction: ({ id, of }) => [
+        id("collection"),
+        { kind: "purchase", target: id("purchase"), href: of("purchase", (mark) => `/c/${mark}-slug/purchases/${mark}-purchase`), label: TYPED },
+      ],
+      refreshSidebarPinAction: ({ id, of }) => [
+        id("collection"),
+        { kind: "sale", target: id("sale"), href: of("sale", (mark) => `/c/${mark}-slug/sales/${mark}-sale?tab=1`), label: TYPED },
+      ],
+      unpinFromSidebarAction: ({ id }) => [id("collection"), "sale", id("sale")],
+      reorderSidebarPinsAction: ({ id }) => [id("collection"), [id("sidebar_pin.second"), id("sidebar_pin")]],
+    },
+  },
+  {
+    file: "title-template",
+    entries: {
+      randomTitleSampleAction: collection,
+      randomTitleSamplesAction: ({ id }) => [id("collection"), 3],
+      searchTitleSamplesAction: ({ id }) => [id("collection"), "gr", null, [id("catalog_vendor")]],
+      titleSamplesByIdsAction: ({ id }) => [id("collection"), [id("item")]],
+    },
+  },
+];
