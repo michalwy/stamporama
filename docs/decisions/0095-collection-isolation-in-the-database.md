@@ -45,13 +45,17 @@ A transaction says which collection it acts for with a setting that ends with it
 the row with it:
 
 - a table with `collectionId` compares the column with
-  `current_setting('stamporama.collection_id', true)`;
+  `(SELECT current_setting('stamporama.collection_id', true))`;
 - `Collection` compares its `id`;
 - a table that belongs through its parent has an `EXISTS` on the parent, in one or two steps;
 - `Photo` is visible when its owner is, whichever of the five it has, and `PhotoCover` when its photo
   is.
 
 With nothing set, the comparison is not true, and a session reads no row and writes none.
+
+The setting is asked for in a sub-select of its own, in these policies and in those of decision 3, since
+#3565: PostgreSQL works that out once per statement, where a bare call is made for every row. The price is
+that the planner estimates without knowing which collection it is, which the app's own filter tells it.
 
 `collectionId` is **not** added to the child tables as a rule. It is added to one where a
 measurement on a large collection shows that the `EXISTS` makes a list slow; `Photo` and the

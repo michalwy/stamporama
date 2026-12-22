@@ -50,6 +50,9 @@ const LISTS: Lists = {
 const OURS = `n.nspname not like 'pg\\_%' and n.nspname <> 'information_schema'`;
 const NAME = `case when n.nspname = 'public' then c.relname::text else n.nspname || '.' || c.relname end`;
 
+/** A setting asked for in a sub-select of its own, as PostgreSQL writes it down: once per statement (#3565). */
+const ASKED_ONCE = /\( SELECT current_setting\('[\w.]+'::text, true\) AS current_setting\)/g;
+
 /** What is wrong with the protection of the database's tables, a sentence each. */
 export async function coverageProblems(client: Client, lists: Lists = LISTS): Promise<string[]> {
   const tables = await client.query<{ name: string; enabled: boolean; commands: string[] | null; roles: string[] | null }>(`
@@ -82,6 +85,18 @@ export async function coverageProblems(client: Client, lists: Lists = LISTS): Pr
       if (covered && reason) problems.push(`${name} has a policy for ${command}: take that off COMMANDS_WITHOUT_A_POLICY`);
     }
   }
+
+  // One that calls `current_setting` in the open lets the same rows through, and makes a long list slow.
+  const policies = await client.query<{ name: string; policy: string; says: string }>(`
+    select ${NAME} as name, p.policyname as policy, concat_ws(' ', p.qual, p.with_check) as says
+    from pg_policies p join pg_namespace n on n.nspname = p.schemaname join pg_class c on c.relnamespace = n.oid and c.relname = p.tablename
+    where ${OURS} order by 1, 2`);
+  for (const { name, policy, says } of policies.rows) {
+    if (says.replaceAll(ASKED_ONCE, "").includes("current_setting")) {
+      problems.push(`${name} has a policy ${policy} that asks for every row whom the transaction acts for: (SELECT current_setting('…', true)) asks once (${HOW})`);
+    }
+  }
+
   const there = new Set(tables.rows.map(({ name }) => name));
   for (const [name, list] of [...listed, ...Object.keys(lists.without).map((table) => [table, "COMMANDS_WITHOUT_A_POLICY"] as const)]) {
     if (!there.has(name)) problems.push(`${name} is no table of the database: take it off ${list}`);
