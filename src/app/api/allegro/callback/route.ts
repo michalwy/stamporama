@@ -56,13 +56,13 @@ export async function GET(request: NextRequest) {
 
   // Read the collection before the state is spent, so both outcomes can land on the right tab. A
   // state from another session reads as unknown, and lands on the root with nothing said.
-  const pending = peekAllegroCodeFlow(state, sessionId);
+  const pending = await peekAllegroCodeFlow(state, sessionId);
   if (!pending) return back(request, null, {});
   const collectionId = pending.collectionId;
 
   // Allegro answers a refusal on this same URL.
   if (error) {
-    abandonAllegroCodeFlow(state, sessionId);
+    await abandonAllegroCodeFlow(state, sessionId);
     return back(request, collectionId, {
       allegro: "error",
       message: params.get("error_description") ?? error,
@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (!code) {
-    abandonAllegroCodeFlow(state, sessionId);
+    await abandonAllegroCodeFlow(state, sessionId);
     return back(request, collectionId, {
       allegro: "error",
       message: "Allegro sent no authorization code.",

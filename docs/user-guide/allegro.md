@@ -157,7 +157,9 @@ This works on every installation, including one that nothing on the internet can
 Allegro never has to send your browser back to Stamporama. It is the recommended path for that
 reason.
 
-The code is good for a few minutes. If it expires, press the button again.
+The code is good for the time shown beside it, about ten minutes. If it expires, press the button
+again. Restarting Stamporama in the meantime loses nothing: the page goes on waiting for your
+confirmation.
 
 ### Sign in on Allegro instead
 

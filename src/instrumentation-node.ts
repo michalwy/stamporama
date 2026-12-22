@@ -59,6 +59,7 @@ import { scanUploadWorker } from "@/lib/scan-upload-worker";
 import { aiSuggestionWorker } from "@/lib/ai-suggestions/worker";
 import { aiConditionWorker } from "@/lib/ai-suggestions/condition-check";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
+import { deleteExpiredAllegroFlows } from "@/lib/allegro-pending-flows";
 import { pollAllAllegroEvents, syncAllAllegroCollections } from "@/lib/allegro-sync";
 import { describeDelcampeRefresh, refreshDelcampeCategoriesIfStale } from "@/lib/delcampe-category-catalog";
 import { delcampeCategoryWorker } from "@/lib/delcampe-category-worker";
@@ -351,6 +352,9 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
     everyMs: EVENT_POLL_INTERVAL_MS,
     failure: "poll failed",
     async run() {
+      // Connections somebody began and never finished (#3451): they live ten minutes, so they go here,
+      // with the pass that comes round every couple of minutes anyway.
+      await deleteExpiredAllegroFlows();
       const results = await pollAllAllegroEvents();
       const failed = results.filter((r) => r.outcome.status === "failed");
       const flagged = results.reduce((sum, r) => sum + r.outcome.biddingFlagged, 0);

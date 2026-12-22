@@ -12,6 +12,13 @@
 
 export type GenerationStep = "checking" | "preparing" | "writing" | "finishing" | "posts";
 
+const STEPS: readonly GenerationStep[] = ["checking", "preparing", "writing", "finishing", "posts"];
+
+/** The dialog's id for a pass: short, and nothing a key could be built from by accident. */
+export function isGenerationRunId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9-]{8,64}$/.test(value);
+}
+
 /** The steps that count offers, in order: each one a third of the bar. */
 const COUNTED_STEPS: readonly GenerationStep[] = ["preparing", "writing", "finishing"];
 
@@ -51,6 +58,27 @@ export function estimateMsLeft(fraction: number | null, countingForMs: number): 
   if (fraction === null || fraction >= 1) return null;
   if (fraction < ESTIMATE_AFTER_FRACTION || countingForMs < ESTIMATE_AFTER_MS) return null;
   return (countingForMs * (1 - fraction)) / fraction;
+}
+
+/** Whether a step counts offers, which is what the time left is reckoned from. */
+export function countsOffers(step: GenerationStep): boolean {
+  return step !== "checking";
+}
+
+/**
+ * What the dialog is given for a stored report. `countingForMs` is how long ago the first counted
+ * step began, null before it has. Null for a step this build does not know: a pass that a newer
+ * version runs during an update.
+ */
+export function generationProgressView(
+  stored: { step: string; done: number; total: number },
+  countingForMs: number | null
+): GenerationProgressView | null {
+  const step = STEPS.find((known) => known === stored.step);
+  if (!step) return null;
+  const report = { step, done: stored.done, total: stored.total };
+  const fraction = generationFraction(report);
+  return { ...report, fraction, msLeft: countingForMs === null ? null : estimateMsLeft(fraction, countingForMs) };
 }
 
 const STEP_LABEL: Record<GenerationStep, string> = {

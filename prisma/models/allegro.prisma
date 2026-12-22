@@ -78,6 +78,45 @@ model AllegroConnection {
   @@map("allegro_connection")
 }
 
+// A connection being made with a code (#3451; ADR-0094 §9): what `allegro-pending-flows.ts` keeps
+// between the page's questions, so any process can answer the next one. One per collection, as the
+// connection is, and beside it rather than on it: a new attempt leaves the connection there is alone
+// until Allegro has granted another.
+//
+// The device code is the third secret at rest, so it is sealed as the tokens are, and the row is
+// short-lived: gone once the attempt was granted or refused, and ten minutes after it began whatever
+// happened. Every time is by the database's clock.
+model AllegroDeviceFlow {
+  collectionId     String @id
+  /** `sealSecret()` output. Sealing is salted, so it also names this one attempt. */
+  deviceCodeSealed String
+  /** Allegro's own pause between two questions, raised whenever it answers `slow_down`. */
+  intervalMs       Int
+  nextPollAt       DateTime @db.Timestamptz(3)
+  expiresAt        DateTime @db.Timestamptz(3)
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@map("allegro_device_flow")
+}
+
+// A sign-in on Allegro under way (#3451): the browser was sent there with a `state` and has not come
+// back. The `state` is a bearer secret, so the row holds its hash and is found by it. It counts only
+// in the sign-in session that started it (#2745), and once: finishing or refusing deletes the row.
+model AllegroCodeFlow {
+  /** SHA-256 hex of the `state`; the raw value is only in the address the browser was sent to. */
+  stateHash    String @id
+  collectionId String
+  /** `Session.id`, without a foreign key: what matters is only whether the same one comes back. */
+  sessionId    String
+  expiresAt    DateTime @db.Timestamptz(3)
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([collectionId])
+  @@map("allegro_code_flow")
+}
+
 // Where the Allegro sold-listing sync has got to (#467; ADR-0024). One row per collection, beside
 // the connection rather than on it: `AllegroConnection` holds secrets and exists to hold as few as
 // possible, while this holds a cursor and an error message, which are neither sensitive nor read by

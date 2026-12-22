@@ -1,77 +1,98 @@
-// Where a running offer-generation pass keeps its progress (#3394), for the dialog to read while
-// `generateOffersAction` runs.
-//
-// Held in the app process, as a tile's AI read keeps its line (`ai-suggestions/progress.ts`): it
-// lives only as long as the pass, a restart loses nothing worth keeping, and the server action and
-// the route the dialog polls share one process — so a `globalThis` map is the whole of it. A pass is
-// keyed by its owner, its collection and an id the dialog makes for it, so one collector never reads
-// another's.
-//
-// Pure — no database, no `server-only` — so the unit suite holds it.
-
+import "server-only";
+import { prisma } from "./db";
 import {
-  estimateMsLeft,
-  generationFraction,
+  countsOffers,
+  generationProgressView,
   type GenerationProgressView,
   type GenerationStepReport,
 } from "./offer-generation-progress-rules";
+import { latestValueWriter } from "./platform/latest-value-writer";
 
-interface Entry extends GenerationStepReport {
-  /** When the first counted step began: the time left is estimated from the rate since then. */
-  countingSince: number | null;
-  at: number;
-}
+// Where a running offer-generation pass keeps its progress (#3394), for the dialog to read while
+// `generateOffersAction` runs.
+//
+// A row of `offer_generation_progress` (#3451; ADR-0094 §9), so the dialog's question can be answered
+// by another process than the one that runs the pass. A pass is named by its collection and an id the
+// dialog makes for it, and every statement here asks that the collection is the caller's, so one
+// collector never reads or writes another's. The times are the database's, so the processes' own
+// clocks need not agree.
+//
+// The row is written on a connection of its own while the pass holds its transaction open, which is
+// what makes the progress visible before the pass is committed. The pass therefore never waits for
+// it (`latest-value-writer.ts`): with every connection taken by a pass, waiting for one more would
+// be waiting for itself.
 
-const globalForProgress = globalThis as unknown as { offerGenerationProgress?: Map<string, Entry> };
+/** At most one write in this time, however many offers go by. The dialog asks every 750 ms. */
+const WRITE_EVERY_MS = 500;
 
-function progressMap(): Map<string, Entry> {
-  if (!globalForProgress.offerGenerationProgress) globalForProgress.offerGenerationProgress = new Map();
-  return globalForProgress.offerGenerationProgress;
-}
-
-/** An entry is dropped once nothing has reported for this long: one left by a pass that ended without
- *  clearing it says nothing true any more. */
+/** A row nothing has reported on for this long was left by a pass that ended without a word: its
+ *  process died. It says nothing true any more. */
 const STALE_AFTER_MS = 10 * 60_000;
 
-/** The dialog's id for a pass: short, and nothing a key could be built from by accident. */
-export function isGenerationRunId(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9-]{8,64}$/.test(value);
+export interface GenerationProgress {
+  report(report: GenerationStepReport): void;
+  /** The pass is over, however it ended: its row goes. Never throws. */
+  end(): Promise<void>;
 }
 
-export function generationProgressKey(ownerId: string, collectionId: string, runId: string): string {
-  return `${ownerId}\u0000${collectionId}\u0000${runId}`;
-}
-
-export function reportGenerationProgress(key: string, report: GenerationStepReport, now = Date.now()): void {
-  const map = progressMap();
-  const previous = map.get(key);
-  const counting = report.step !== "checking";
-  map.set(key, {
-    ...report,
-    countingSince: previous?.countingSince ?? (counting ? now : null),
-    at: now,
+/** The progress of one pass, for the process that runs it. */
+export function followGeneration(ownerId: string, collectionId: string, runId: string): GenerationProgress {
+  const onError = (error: unknown) =>
+    console.error("[offers] the progress of a generation pass could not be kept", error);
+  const writer = latestValueWriter<GenerationStepReport>({
+    write: (report) => storeReport(ownerId, collectionId, runId, report),
+    everyMs: WRITE_EVERY_MS,
+    onError,
   });
-}
-
-export function clearGenerationProgress(key: string): void {
-  progressMap().delete(key);
-}
-
-/** How far the pass has got, or null when there is none under that key (or it is stale). */
-export function readGenerationProgress(key: string, now = Date.now()): GenerationProgressView | null {
-  const map = progressMap();
-  const entry = map.get(key);
-  if (!entry) return null;
-  if (now - entry.at > STALE_AFTER_MS) {
-    map.delete(key);
-    return null;
-  }
-  const fraction = generationFraction(entry);
   return {
-    step: entry.step,
-    done: entry.done,
-    total: entry.total,
-    fraction,
-    msLeft: entry.countingSince === null ? null : estimateMsLeft(fraction, now - entry.countingSince),
+    report: (report) => writer.put(report),
+    async end() {
+      await writer.stop();
+      await deleteEnded(ownerId, collectionId, runId).catch(onError);
+    },
   };
+}
+
+async function storeReport(
+  ownerId: string,
+  collectionId: string,
+  runId: string,
+  { step, done, total }: GenerationStepReport
+): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO "offer_generation_progress" AS p
+      ("collectionId", "runId", "step", "done", "total", "countingSince", "reportedAt")
+    SELECT c."id", ${runId}, ${step}, ${done}, ${total}, CASE WHEN ${countsOffers(step)} THEN now() END, now()
+    FROM "collection" c WHERE c."id" = ${collectionId} AND c."ownerId" = ${ownerId}
+    ON CONFLICT ("collectionId", "runId") DO UPDATE SET
+      "step"          = EXCLUDED."step",
+      "done"          = EXCLUDED."done",
+      "total"         = EXCLUDED."total",
+      "countingSince" = COALESCE(p."countingSince", EXCLUDED."countingSince"),
+      "reportedAt"    = EXCLUDED."reportedAt"`;
+}
+
+/** This pass's row, and with it any the collection's earlier passes left behind. */
+async function deleteEnded(ownerId: string, collectionId: string, runId: string): Promise<void> {
+  await prisma.$executeRaw`
+    DELETE FROM "offer_generation_progress" p USING "collection" c
+    WHERE c."id" = p."collectionId" AND c."ownerId" = ${ownerId} AND p."collectionId" = ${collectionId}
+      AND (p."runId" = ${runId} OR p."reportedAt" <= now() - ${STALE_AFTER_MS}::double precision * interval '1 millisecond')`;
+}
+
+/** How far the pass has got, or null when the collector has none under that id (or it is stale). */
+export async function readGenerationProgress(
+  ownerId: string,
+  collectionId: string,
+  runId: string
+): Promise<GenerationProgressView | null> {
+  const [row] = await prisma.$queryRaw<
+    { step: string; done: number; total: number; countingForMs: number | null }[]
+  >`
+    SELECT p."step", p."done", p."total",
+           (EXTRACT(EPOCH FROM now() - p."countingSince") * 1000)::double precision AS "countingForMs"
+    FROM "offer_generation_progress" p JOIN "collection" c ON c."id" = p."collectionId"
+    WHERE p."collectionId" = ${collectionId} AND p."runId" = ${runId} AND c."ownerId" = ${ownerId}
+      AND p."reportedAt" > now() - ${STALE_AFTER_MS}::double precision * interval '1 millisecond'`;
+  return row ? generationProgressView(row, row.countingForMs) : null;
 }

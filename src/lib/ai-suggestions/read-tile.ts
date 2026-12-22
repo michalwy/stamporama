@@ -509,7 +509,7 @@ export async function takeTileTurn(
   turn: number,
   model: string,
   costMicroUsd: number,
-  onTools?: (uses: Anthropic.ToolUseBlock[]) => void
+  onTools?: (uses: Anthropic.ToolUseBlock[]) => Promise<void>
 ): Promise<TileTurn> {
   const { state, messages } = setup;
   if (response.stop_reason === "refusal") return { kind: "final", result: { kind: "no_answer", why: "refusal" } };
@@ -529,7 +529,7 @@ export async function takeTileTurn(
   // Every block back as it came — thinking included — and every tool call answered, the calls of
   // one turn side by side (#3191): each is a read of the database, and none waits on another.
   messages.push({ role: "assistant", content: response.content });
-  onTools?.(uses);
+  await onTools?.(uses);
   const answers = await Promise.all(uses.map((use) => runTool(state, use)));
   const reply: Anthropic.ContentBlockParam[] = uses.map((use, i) => ({
     type: "tool_result",
@@ -556,17 +556,18 @@ export async function readTile(input: {
   ruledOut: ReadonlySet<string>;
   /** The collector's hint for this read (#3206), sent quoted after the picture; null for none. */
   hint?: string | null;
-  /** Told what the read is doing as it goes (#3191) — the line the tile dialog shows. */
-  onProgress?: (text: string) => void;
+  /** Told what the read is doing as it goes (#3191) — the line the tile dialog shows. Waited for, so
+   *  the line is there before what it speaks of begins. */
+  onProgress?: (text: string) => Promise<void>;
   /** Asked before every request, each being paid for (#3450): false ends the read there, as an
    *  `error`, with what it has cost so far. */
   goOn?: () => Promise<boolean>;
 }): Promise<TileRead> {
   const { client, model } = input;
-  const progress = (text: string | null) => {
-    if (text) input.onProgress?.(text);
+  const progress = async (text: string | null) => {
+    if (text) await input.onProgress?.(text);
   };
-  progress(READING_PICTURE_TEXT);
+  await progress(READING_PICTURE_TEXT);
   const setup = await openTileRead(input);
 
   let usage = NO_TOKENS;

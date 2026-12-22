@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { generationProgressKey, isGenerationRunId, readGenerationProgress } from "@/lib/offer-generation-progress";
+import { readGenerationProgress } from "@/lib/offer-generation-progress";
+import { isGenerationRunId } from "@/lib/offer-generation-progress-rules";
 
 // How far a confirmed pass of the offer generator has got (#3394), polled by the dialog while
-// `generateOffersAction` runs. Keyed by the signed-in collector, so a run id alone reads nothing of
+// `generateOffersAction` runs. Read for the signed-in collector, so a run id alone reads nothing of
 // anyone else's; `null` when there is no such pass (not started yet, or already over).
 export async function GET(
   request: NextRequest,
@@ -20,7 +21,7 @@ export async function GET(
     return NextResponse.json({ error: "Name the run." }, { status: 400 });
   }
   return NextResponse.json(
-    { progress: readGenerationProgress(generationProgressKey(session.user.id, collectionId, runId)) },
+    { progress: await readGenerationProgress(session.user.id, collectionId, runId) },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

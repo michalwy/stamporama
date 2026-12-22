@@ -71,28 +71,28 @@ describe("Allegro code flow bound to its session (#2745)", () => {
 
   it("is visible to the session that started it", async () => {
     const state = await start("session-a");
-    assert.deepEqual(peekAllegroCodeFlow(state, "session-a"), { collectionId });
-    abandonAllegroCodeFlow(state, "session-a");
-    assert.equal(peekAllegroCodeFlow(state, "session-a"), null, "abandoning spends it");
+    assert.deepEqual(await peekAllegroCodeFlow(state, "session-a"), { collectionId });
+    await abandonAllegroCodeFlow(state, "session-a");
+    assert.equal(await peekAllegroCodeFlow(state, "session-a"), null, "abandoning spends it");
   });
 
   it("reads as unknown in another session, or with none", async () => {
     const state = await start("session-a");
-    assert.equal(peekAllegroCodeFlow(state, "session-b"), null);
-    assert.equal(peekAllegroCodeFlow(state, null), null);
+    assert.equal(await peekAllegroCodeFlow(state, "session-b"), null);
+    assert.equal(await peekAllegroCodeFlow(state, null), null);
   });
 
   it("cannot be completed from another session, and stays live for its own", async () => {
     const state = await start("session-a");
     await assert.rejects(completeAllegroCodeFlow(state, "some-code", "session-b"), /no longer valid/);
     await assert.rejects(completeAllegroCodeFlow(state, "some-code", null), /no longer valid/);
-    assert.deepEqual(peekAllegroCodeFlow(state, "session-a"), { collectionId });
+    assert.deepEqual(await peekAllegroCodeFlow(state, "session-a"), { collectionId });
   });
 
   it("cannot be cancelled from another session", async () => {
     const state = await start("session-a");
-    abandonAllegroCodeFlow(state, "session-b");
-    abandonAllegroCodeFlow(state, null);
-    assert.deepEqual(peekAllegroCodeFlow(state, "session-a"), { collectionId });
+    await abandonAllegroCodeFlow(state, "session-b");
+    await abandonAllegroCodeFlow(state, null);
+    assert.deepEqual(await peekAllegroCodeFlow(state, "session-a"), { collectionId });
   });
 });

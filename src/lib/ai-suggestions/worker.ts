@@ -4,7 +4,7 @@ import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./a
 import { BATCH_POLL_INTERVAL_MS, pollAiBatches } from "./batches";
 import { CATALOGUE_BATCH_HANDLER } from "./catalogue-fill";
 import { TILE_BATCH_HANDLER, advanceBatchReads } from "./batch-reads";
-import { clearReadProgress, setReadProgress } from "./progress";
+import { setReadProgress } from "./progress";
 import { AI_SUGGESTION_WORKER, ASKED_PRIORITY } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
 import { applySuggestion } from "./apply-suggestion";
@@ -96,7 +96,7 @@ export async function claimNextSuggestion(
     // Conditional, so two passes racing for one row give it to exactly one of them.
     const won = await prisma.scanTileSuggestion.updateMany({
       where: { tileId: next.tileId, status: "queued" },
-      data: { status: "running", startedAt: now, attempts: { increment: 1 } },
+      data: { status: "running", startedAt: now, attempts: { increment: 1 }, progress: null },
     });
     if (won.count === 1) return { ...next, attempts: next.attempts + 1, startedAt: now };
   }
@@ -126,6 +126,7 @@ async function finish(
       error: data.error ?? null,
       notBefore: data.notBefore ?? null,
       finishedAt: data.status === "queued" ? null : new Date(),
+      progress: null,
       ...(read ? { model: read.model, costMicroUsd: read.costMicroUsd } : {}),
     },
   });
@@ -141,15 +142,6 @@ const NO_ANSWER_TEXT: Record<"turns" | "cost" | "refusal" | "cut_short", string>
   refusal: "The model declined to read this tile.",
   cut_short: "The model's answer was cut short.",
 };
-
-/** Read one claimed tile and record what came of it. Never throws for a tile's own trouble. */
-export async function runSuggestion(row: ClaimedRow): Promise<void> {
-  try {
-    await readAndRecord(row);
-  } finally {
-    clearReadProgress(row.tileId);
-  }
-}
 
 /**
  * One read of the tile, written to the ledger and the log. Null when the tile's own picture could
@@ -177,7 +169,7 @@ async function readAndLog(
       tileId: row.tileId,
       ruledOut: input.ruledOut,
       hint: row.hint,
-      onProgress: (text) => setReadProgress(row.tileId, text),
+      onProgress: (text) => setReadProgress(row, text),
       goOn: async () => !(stopped = await takenOver(row)),
     });
   } catch (err) {
@@ -216,14 +208,15 @@ async function escalateRead(
 ): Promise<TileRead | "taken_over" | null> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok || !access.settings.escalateWhenUnsure) return null;
-  setReadProgress(row.tileId, ESCALATION_PROGRESS_TEXT);
+  await setReadProgress(row, ESCALATION_PROGRESS_TEXT);
   const second = await readAndLog(row, { client: access.client, model: ESCALATION_MODEL, context, ruledOut, purpose: "escalate" });
   if (second === null || second === "taken_over") return second;
   if (second.read.result.kind === "error") await noteAiFailure(row.collectionId, second.read.result.error);
   return second.read;
 }
 
-async function readAndRecord(row: ClaimedRow): Promise<void> {
+/** Read one claimed tile and record what came of it. Never throws for a tile's own trouble. */
+export async function runSuggestion(row: ClaimedRow): Promise<void> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok) {
     await finish(row, { status: "paused", blockedReason: access.reason });
@@ -320,7 +313,7 @@ export async function resumePausedSuggestions(): Promise<number> {
 export async function requeueStalledSuggestions(only?: { tileId: string }): Promise<number> {
   const r = await prisma.scanTileSuggestion.updateMany({
     where: { status: "running", ...only },
-    data: { status: "queued" },
+    data: { status: "queued", progress: null },
   });
   return r.count;
 }

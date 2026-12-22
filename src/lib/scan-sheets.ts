@@ -3250,6 +3250,7 @@ const TILE_AI_SELECT = {
       error: true,
       queuedAt: true,
       finishedAt: true,
+      progress: true,
     },
   },
 } satisfies Prisma.ScanTileSelect;
@@ -3257,10 +3258,8 @@ const TILE_AI_SELECT = {
 /** A tile's shortlist and AI read as the screen takes them, with what the read is doing right now
  *  while it runs (#3191). */
 function tileAiFields(
-  tileId: string,
   t: Prisma.ScanTileGetPayload<{ select: typeof TILE_AI_SELECT }>
 ): Pick<ScanTileData, "candidates" | "aiSuggestion"> {
-  const reading = t.aiSuggestion?.status === "queued" || t.aiSuggestion?.status === "running";
   return {
     candidates: t.candidates.map((c) => ({ ...toTileCandidate(c.stamp), ai: tileCandidateAi(c) })),
     aiSuggestion: t.aiSuggestion
@@ -3275,7 +3274,7 @@ function tileAiFields(
           error: t.aiSuggestion.error,
           queuedAt: t.aiSuggestion.queuedAt.toISOString(),
           finishedAt: t.aiSuggestion.finishedAt?.toISOString() ?? null,
-          progress: reading ? readProgress(tileId) : null,
+          progress: readProgress(t.aiSuggestion),
         }
       : null,
   };
@@ -3302,7 +3301,7 @@ export async function tileAiReads(
     where: { ...scanOwnerWhere(owner), id: { in: ids } },
     select: { id: true, ...TILE_AI_SELECT },
   });
-  return { tiles: rows.map((t) => ({ id: t.id, ...tileAiFields(t.id, t) })) };
+  return { tiles: rows.map((t) => ({ id: t.id, ...tileAiFields(t) })) };
 }
 
 /** One tile's part of `tileAiReads`. */
@@ -3551,7 +3550,7 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
       mark: tileMark(t),
       markedAt: tileMark(t) && t.markedAt ? t.markedAt.toISOString() : null,
       conditionCheck: conditionCheck ? tileConditionCheck(t, conditionCheck) : null,
-      ...tileAiFields(t.id, t),
+      ...tileAiFields(t),
       item: t.item
         ? {
             id: t.item.id,

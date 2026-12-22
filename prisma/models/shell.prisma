@@ -227,7 +227,10 @@ model Collection {
   aiPhotoReads         AiPhotoRead[]
   scanTileSuggestions  ScanTileSuggestion[]
   scanTileConditionReads ScanTileConditionRead[]
+  offerGenerationProgress OfferGenerationProgress[]
   allegroConnection AllegroConnection?
+  allegroDeviceFlow AllegroDeviceFlow?
+  allegroCodeFlows  AllegroCodeFlow[]
   allegroSyncState  AllegroSyncState?
   allegroOrders     AllegroOrder[]
   allegroOrderLines AllegroOrderLine[]

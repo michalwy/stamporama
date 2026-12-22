@@ -98,6 +98,10 @@ Allegro tab rather than as a decrypt failure somewhere downstream.
 Losing the key loses the connection and nothing else: the collector reconnects. That is stated in
 the user guide, because it is the one operational consequence of this choice.
 
+**A connection being made** was kept in memory, so that its device code and `state` reached no table.
+Since #3451 ([ADR-0094](0094-several-copies-and-updates-without-a-stop.md) §9) it is a row for ten
+minutes at most: the device code sealed as above, the `state` as a hash, deleted once used or refused.
+
 ### 3. The connection is scoped to a collection
 
 An Allegro account belongs to a seller rather than to a collection, which is the honest argument

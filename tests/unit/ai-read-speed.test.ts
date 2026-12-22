@@ -8,7 +8,6 @@ import {
   readProgressText,
 } from "../../src/lib/ai-suggestions/shortlist-rules";
 import { aiShortlistState, type TileAiRead, type TileAiSettings } from "../../src/lib/ai-suggestions/tile-ai";
-import { clearReadProgress, readProgress, setReadProgress } from "../../src/lib/ai-suggestions/progress";
 import {
   followedTileIds,
   parseFollowedTileIds,
@@ -84,21 +83,6 @@ describe("fewer rounds", () => {
     const search = AI_TOOLS.find((t) => t.name === "search_catalogue");
     assert.match(search?.description ?? "", /three stamps or fewer, their catalogue pictures come with the answer/);
     assert.equal(AI_SEARCH_PICTURES, 3);
-  });
-});
-
-describe("the progress of a read, in the app's process", () => {
-  it("is set, read and cleared per tile", () => {
-    setReadProgress("t-progress-1", "searching “uhlan”…", 1_000);
-    assert.equal(readProgress("t-progress-1", 2_000), "searching “uhlan”…");
-    assert.equal(readProgress("t-progress-2", 2_000), null);
-    clearReadProgress("t-progress-1");
-    assert.equal(readProgress("t-progress-1", 2_000), null);
-  });
-
-  it("drops a line left behind by a read that never cleared it", () => {
-    setReadProgress("t-progress-3", "comparing 2 catalogue pictures…", 0);
-    assert.equal(readProgress("t-progress-3", 6 * 60_000), null);
   });
 });
 

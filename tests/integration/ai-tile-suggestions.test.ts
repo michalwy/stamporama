@@ -21,7 +21,7 @@ import { addTileCandidate, discardTiles, parkTiles, removeTileCandidate, returnT
 import type { Box } from "../../src/lib/scan-boxes";
 import { saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { bumpTileSuggestion, requestTileSuggestions } from "../../src/lib/ai-suggestions/requests";
-import { clearReadProgress, readProgress, setReadProgress } from "../../src/lib/ai-suggestions/progress";
+import { setReadProgress } from "../../src/lib/ai-suggestions/progress";
 import {
   claimNextSuggestion,
   aiSuggestionWorker,
@@ -75,12 +75,12 @@ const toolUse = (id: string, name: string, input: unknown) => ({ type: "tool_use
 /** Answer each request with the next of these, in order; `probe` is asked as each one is sent. */
 function stubProvider(
   answers: { status?: number; body: unknown; headers?: Record<string, string> }[],
-  probe?: () => unknown
+  probe?: () => unknown | Promise<unknown>
 ): void {
   sent = [];
   let next = 0;
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-    sent.push({ body: JSON.parse(String(init?.body ?? "{}")) as SentRequest["body"], probed: probe?.() });
+    sent.push({ body: JSON.parse(String(init?.body ?? "{}")) as SentRequest["body"], probed: await probe?.() });
     const answer = answers[Math.min(next++, answers.length - 1)];
     return new Response(JSON.stringify(answer.body), {
       status: answer.status ?? 200,
@@ -436,15 +436,17 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("follows a few tiles alone, with what each read is doing (#3191)", async () => {
-    // Tile 0 was read; tiles 1 and 2 still wait in the card's queue.
-    setReadProgress(tileIds[1], "searching “uhlan”…");
-    setReadProgress(tileIds[0], "a line left behind");
+    // Tile 0 was read, and tile 1 is being read by another process: what it is doing is on the row.
+    const startedAt = new Date();
+    await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[1] }, data: { status: "running", startedAt } });
+    await setReadProgress({ tileId: tileIds[1], startedAt }, "searching “uhlan”…");
+    await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[0] }, data: { progress: "a line left behind" } });
     try {
       const { tiles } = await tileAiReads(userId, { purchaseId }, [tileIds[0], tileIds[1], tileIds[1], "not-a-tile"]);
       assert.deepEqual(tiles.map((t) => t.id).sort(), [tileIds[0], tileIds[1]].sort());
-      const waiting = tiles.find((t) => t.id === tileIds[1])!;
-      assert.equal(waiting.aiSuggestion?.status, "queued");
-      assert.equal(waiting.aiSuggestion?.progress, "searching “uhlan”…");
+      const reading = tiles.find((t) => t.id === tileIds[1])!;
+      assert.equal(reading.aiSuggestion?.status, "running");
+      assert.equal(reading.aiSuggestion?.progress, "searching “uhlan”…");
       const read = tiles.find((t) => t.id === tileIds[0])!;
       assert.equal(read.aiSuggestion?.status, "done");
       assert.equal(read.aiSuggestion?.progress, null, "a read that ended says nothing of what it is doing");
@@ -458,8 +460,11 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
       assert.deepEqual(await tileAiReads(userId, { purchaseId }, []), { tiles: [] });
       await assert.rejects(tileAiReads("nobody", { purchaseId }, [tileIds[0]]));
     } finally {
-      clearReadProgress(tileIds[0]);
-      clearReadProgress(tileIds[1]);
+      await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[0] }, data: { progress: null } });
+      // Put back in line, it says nothing until it is read again.
+      assert.equal(await requeueStalledSuggestions({ tileId: tileIds[1] }), 1);
+      assert.equal((await suggestion(tileIds[1])).progress, null);
+      await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[1] }, data: { startedAt: null } });
     }
   });
 
@@ -487,7 +492,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
           ]),
         },
       ],
-      () => readProgress(tileIds[0])
+      async () => (await suggestion(tileIds[0])).progress
     );
     await runSuggestion(row!);
     // A search and a browse in one turn: both answered in the next request, in the model's order.
@@ -509,7 +514,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
       sent.map((r) => r.probed),
       ["reading the picture…", "searching “Mi 301”; browsing the issues of Poland, 1919–1921…"]
     );
-    assert.equal(readProgress(tileIds[0]), null);
+    assert.equal((await suggestion(tileIds[0])).progress, null);
 
     // Its requests and its time on the ledger.
     const usage = await prisma.aiUsage.findFirstOrThrow({ where: { tileId: tileIds[0] }, orderBy: { createdAt: "desc" } });
@@ -741,6 +746,17 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
       assert.equal(sent.length, 1);
       assert.equal((await suggestion(row.tileId)).status, "running");
       assert.equal(await spent(), before + 1);
+    });
+
+    it("says nothing on the other process's read, nor takes away what that one says (#3451)", async () => {
+      const row = await claimed();
+      const second = await takeOver(row.tileId);
+      await setReadProgress(row, "the process that stalled");
+      assert.equal((await suggestion(row.tileId)).progress, null);
+      await setReadProgress(second, "reading the picture…");
+      stubProvider(answers());
+      await runSuggestion(row);
+      assert.equal((await suggestion(row.tileId)).progress, "reading the picture…");
     });
 
     it("drops its answer, and the other process's lands", async () => {

@@ -6,8 +6,8 @@ Accepted (#3442), not implemented yet: the issues of the milestone *Several copi
 without a stop* carry it out, one step at a time, and each names the decision below it implements.
 Until they land, ADR-0018's assumption of a single instance stands. Implemented so far: decisions 2, 3
 and 4 (#3447), the lease of decision 6 (#3450), decision 7 (#3454), of decision 8 *Read it now* for
-Delcampe's categories (#3453) and, of decision 9, the rate limits (#3449) and the lock on refreshing a
-token (#3445).
+Delcampe's categories (#3453) and decision 9 (the rate limits in #3449, the lock on refreshing a token
+in #3445, progress and Allegro connections being made in #3451).
 
 The owner decided on 2026-12-21 that what assumes one process is dealt with first, that updates keep
 downtime to a minimum, that migrations are a step of their own rather than part of the start, that
@@ -134,7 +134,8 @@ reads the row. Whatever a job needs later (the picture to identify, for example)
 - **Rate limits.** The app's fixed windows are counted with one `INSERT … ON CONFLICT DO UPDATE` and
   the database's clock. The sign-in library uses its own database storage.
 - **Progress** of generating offers and of AI reads is a row, written by whichever process does the
-  work and read by whichever answers the poll.
+  work and read by whichever answers the poll. *What an AI read is doing is a column of the read's own
+  queue row, so whoever has claimed the read is the only one to write it (#3451).*
 - **Allegro connections being made** are rows with the ten-minute life they have now. They were kept
   in memory on purpose, so that as few secrets as possible reach a table: the device code is
   therefore sealed with the installation's secret key, the `state` is stored as a hash and stays
