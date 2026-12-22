@@ -336,7 +336,7 @@ export async function verifySaleShareToken(
       collectionId: true,
     },
   });
-  if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
+  if (!row || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
   const { collectionId, saleId } = row;
 
   const sale = await unlessClosed(() => collectionDb(collectionId).$transaction(async (tx) => {

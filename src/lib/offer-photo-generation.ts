@@ -2085,10 +2085,7 @@ export async function collectionsWithOfferPhotosToMake(only: Narrowing, notNow: 
     _count: { _all: true },
     _min: { queuedAt: true },
   });
-  // Every row has its collection (a trigger writes it); the column is only nullable until a later release.
-  return rows.flatMap(({ collectionId, _count, _min }) =>
-    collectionId ? [{ collectionId, asked: false, jobs: _count._all, since: _min.queuedAt! }] : []
-  );
+  return rows.map(({ collectionId, _count, _min }) => ({ collectionId, asked: false, jobs: _count._all, since: _min.queuedAt! }));
 }
 
 /**
@@ -2128,11 +2125,10 @@ export async function isOfferPhotoRunGoingOn(run: OfferPhotoRun): Promise<boolea
 
 /** The offers whose photos say they are being made. */
 export async function offerPhotosBeingMade(only: Narrowing): Promise<{ offerId: string; collectionId: string }[]> {
-  const rows = await instanceTaskDb("background_work").offerPhotoGeneration.findMany({
+  return instanceTaskDb("background_work").offerPhotoGeneration.findMany({
     where: { status: "running", ...only },
     select: { offerId: true, collectionId: true },
   });
-  return rows.flatMap(({ offerId, collectionId }) => (collectionId ? [{ offerId, collectionId }] : []));
 }
 
 /** Put a run that nobody is at any more back in the queue, in its old place. A render is a full

@@ -430,7 +430,7 @@ model TradeShareToken {
   lastUsedAt DateTime?
   // The trade's collection (#3470), written by a trigger and by nothing else: the link is found by its
   // hash, before anybody knows which collection to act for, and this is what says it.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
 

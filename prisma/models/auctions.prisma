@@ -163,9 +163,9 @@ model AuctionLot {
   apiReviewAt      DateTime?
   apiReviewCreated Boolean   @default(false)
   apiReviewFields  String[]  @default([])
-  // The sale's collection (#3470), written by a trigger and by nothing else, for the policy that keeps
-  // the row to one collection (ADR-0095).
-  collectionId     String?
+  // The sale's collection (#3470), written by a trigger and by nothing else, which the policy that keeps
+  // the row to one collection compares (#3549, ADR-0095).
+  collectionId     String    @default(dbgenerated())
 
   auctionSale     AuctionSale      @relation(fields: [auctionSaleId], references: [id], onDelete: Cascade)
   purchaseLot     PurchaseLot?     @relation(fields: [purchaseLotId], references: [id], onDelete: SetNull)
@@ -205,9 +205,9 @@ model AuctionLotLine {
   certificateStatusId String?
   formatId     String?
   quantity     Int    @default(1)
-  // The lot's collection (#3470), written by a trigger and by nothing else, for the policy that keeps
-  // the row to one collection (ADR-0095).
-  collectionId String?
+  // The lot's collection (#3470), written by a trigger and by nothing else, which the policy that keeps
+  // the row to one collection compares (#3549, ADR-0095).
+  collectionId String @default(dbgenerated())
 
   auctionLot AuctionLot     @relation(fields: [auctionLotId], references: [id], onDelete: Cascade)
   stamp      Stamp          @relation(fields: [stampId], references: [id], onDelete: Restrict)

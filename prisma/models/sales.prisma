@@ -692,9 +692,9 @@ model SaleLine {
   // Cleared by any later `swapSaleLineSet` the seller makes: the parcel is theirs to pack, and once
   // they have overridden the pick the line is no longer the buyer's answer.
   setChosenByBuyerAt DateTime?
-  // The sale's collection (#3469), written by a trigger and by nothing else, for the policy that keeps
-  // the row to one collection (ADR-0095).
-  collectionId String?
+  // The sale's collection (#3469), written by a trigger and by nothing else, which the policy that keeps
+  // the row to one collection compares (#3549, ADR-0095).
+  collectionId String @default(dbgenerated())
 
   sale     Sale      @relation(fields: [saleId], references: [id], onDelete: Cascade)
   offer    Offer?    @relation(fields: [offerId], references: [id], onDelete: SetNull)
@@ -733,9 +733,9 @@ model SaleLineItem {
   // step. It excludes `packed` both ways: marking it missing clears `packed`, packing it clears this.
   // The buyer's copy-choice page shows it, highlighted, so the buyer learns it from the link.
   missingAt  DateTime?
-  // The sale's collection (#3469), written by a trigger and by nothing else, for the policy that keeps
-  // the row to one collection (ADR-0095).
-  collectionId String?
+  // The sale's collection (#3469), written by a trigger and by nothing else, which the policy that keeps
+  // the row to one collection compares (#3549, ADR-0095).
+  collectionId String @default(dbgenerated())
 
   saleLine SaleLine @relation(fields: [saleLineId], references: [id], onDelete: Cascade)
   item     Item     @relation(fields: [itemId], references: [id], onDelete: Restrict)
@@ -802,7 +802,7 @@ model SaleShareToken {
   choiceConfirmedAt DateTime?
   // The sale's collection (#3469), written by a trigger and by nothing else: the link is found by its
   // hash, before anybody knows which collection to act for, and this is what says it.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 

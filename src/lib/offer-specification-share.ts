@@ -240,7 +240,7 @@ export async function verifyOfferSpecificationShareToken(
     where: { tokenHash: hash },
     select: { id: true, tokenHash: true, contentsHash: true, language: true, offerId: true, collectionId: true },
   });
-  if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return null;
+  if (!row || !hashesEqual(row.tokenHash, hash)) return null;
   const { collectionId, offerId } = row;
 
   const ownerId = await unlessClosed(() => collectionDb(collectionId).$transaction(async (tx) => {
