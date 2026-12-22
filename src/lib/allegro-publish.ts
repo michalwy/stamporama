@@ -325,7 +325,7 @@ export async function publishOfferToAllegro(
     publication: input.publication,
   });
 
-  const created = await withConnectionLatching(collectionId, () =>
+  const created = await withConnectionLatching(collectionId, credentials, () =>
     createAllegroProductOffer({ ...credentials, offer: body, signal })
   );
   const { offerId: allegroOfferId, operationId } = readCreatedOffer(created.body, created.location);
@@ -470,7 +470,7 @@ export async function activateAllegroDraft(
   }
 
   const credentials = await getAllegroAccessToken(ownerId, collectionId);
-  await withConnectionLatching(collectionId, () =>
+  await withConnectionLatching(collectionId, credentials, () =>
     setAllegroOfferPublication({ ...credentials, offerId: allegroOfferId, status: "ACTIVE", signal })
   );
 
@@ -485,17 +485,22 @@ export async function activateAllegroDraft(
  * Run one Allegro write, latching the connection on a rejected token.
  *
  * ADR-0023's single convergence point: a 401 is the connection needing a reconnection and is
- * recorded as that rather than as this offer having failed to publish. A **scope** refusal is
- * deliberately not latched (#485) — reconnecting the same application changes nothing, and the
- * message already names the fix.
+ * recorded as that rather than as this offer having failed to publish — while the refused token is
+ * still the current one (#3492), since uploading the pictures can take longer than it lasts. A
+ * **scope** refusal is deliberately not latched (#485) — reconnecting the same application changes
+ * nothing, and the message already names the fix.
  */
-async function withConnectionLatching<T>(collectionId: string, run: () => Promise<T>): Promise<T> {
+async function withConnectionLatching<T>(
+  collectionId: string,
+  credentials: AllegroCallCredentials,
+  run: () => Promise<T>
+): Promise<T> {
   try {
     return await run();
   } catch (err) {
     if (err instanceof AllegroApiError) {
       if (err.unauthorized) {
-        await markAllegroConnectionRejected(collectionId, err.message);
+        await markAllegroConnectionRejected(collectionId, credentials.accessToken, err.message);
       } else if (namesIneligibleAccount(err.details.map((d) => d.text))) {
         // Allegro's selling endpoints are open to business accounts only, and nothing says so until
         // a listing is published. Recorded in Allegro's own words so the next offer is refused here,
