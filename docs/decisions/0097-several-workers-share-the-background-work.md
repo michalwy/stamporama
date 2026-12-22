@@ -31,7 +31,7 @@ first or beside it, changes nothing for the worse; #3450 made that so for every 
 | --- | --- | --- | --- |
 | Listing images of an offer, and the photo of a captioned Facebook lot drawn from them | `queued` → `running` on the offer's row | drawn again from the start; the images are replaced as a whole | different offers, yes; the two photos of one offer, in order |
 | Card scan prepared | `queued` → `preparing` | prepared again; the sheet and *done* are one transaction | different collections, yes; within one, in order: cards are numbered, a back joins its front, and a scan is compared with those before it |
-| AI read of a tile, of a tile's condition, of a photo from the phone | `queued` → `running` with `startedAt`, asked again before each paid request | read again, and the interrupted request is paid for twice | yes, within what one key is asked at once (4 and 1 kept for a tile somebody asked for; 2; 4) |
+| AI read of a tile, of a tile's condition, of a photo from the phone | `startedAt` on the read's row, asked again before each paid request | read again, and the interrupted request is paid for twice | yes, within what one key is asked at once (4 and 1 kept for a tile somebody asked for; 2; 4) |
 | Catalogue fill with AI | `startedAt` on the run | goes on where it stopped: a batch leaves the run as it is recorded | one per collection |
 | Rounds of an AI batch | nothing: it looks for a collection with something due | goes on; a batch taken by the provider is never sent again | one per collection |
 | Mail to the collector | `queued` → `sending`, the attempt counted | sent again under the same idempotency key | possible, but all of it goes through one account at the provider |
