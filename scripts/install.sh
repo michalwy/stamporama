@@ -305,6 +305,19 @@ services:
 EOF
 }
 
+# The new version's migrations, before anything is replaced (#3448, ADR-0094). A compose file of your
+# own in COMPOSE_FILE, or one from an older STAMPORAMA_REF, migrates as its app starts, as it always
+# did. Standard input is closed: this script may itself be read from it.
+migrate_database() {
+  local files services
+  files="$(get_env COMPOSE_FILE 2>/dev/null || true)"
+  case "${files:-docker-compose.prod.yml}" in *docker-compose.prod.yml*) ;; *) return 0 ;; esac
+  services="$(compose config --services)" || return 1
+  grep -qx migrate <<<"$services" || return 0
+  info "Migrating the database"
+  compose run --rm -T migrate </dev/null
+}
+
 # =============================================================================
 
 main() {
@@ -558,6 +571,7 @@ If a release does exist and you still see this error, the GitHub package
 may be set to private. Make it public at:
   https://github.com/michalwy/stamporama/pkgs/container/stamporama"
   fi
+  migrate_database || die "The database could not be migrated (see above), so the app was not started. Check DATABASE_URL and that PostgreSQL is running, then re-run this installer: your answers are kept."
   info "Starting stack..."
   compose up -d
 

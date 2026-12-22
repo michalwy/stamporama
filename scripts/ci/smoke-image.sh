@@ -3,10 +3,13 @@
 #
 #   scripts/ci/smoke-image.sh <image reference>
 #
-# The image is run with docker-compose.prod.yml itself — its command and its health check — against
+#   SMOKE_COMPOSE_FILE=<path>   another compose file than this checkout's, such as the previous release's
+#   SMOKE_NETWORK=1             with docker-compose.network.yml, the database on a network of its own
+#
+# The image is run with docker-compose.prod.yml itself — its commands and its health check — against
 # an empty PostgreSQL in the same compose project, so what is tested is what an installation runs:
-# the entrypoint, the drop to the unprivileged user, `prisma migrate deploy` over every migration,
-# and `next start`. It passes when the container is healthy, has not restarted, and the app's
+# the entrypoint, the drop to the unprivileged user, the `migrate` step over every migration, and
+# `next start`. It passes when the container is healthy, has not restarted, and the app's
 # process belongs to `node`. Then it is stopped (#3447): the server must end by itself within
 # SMOKE_STOP_WITHIN seconds (default 10; it has nothing in hand), rather than be killed once the
 # compose file's grace period is over. On a failure the container's log is printed; it holds nothing but this
@@ -23,25 +26,32 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 project="stamporama-smoke-$$"
 tag="smoke-$$"
 # docker-compose.prod.yml names the image itself and takes only its tag from the environment.
-compose_image="$(sed -n 's/^ *image: *\(.*\):\${TAG:-latest}$/\1/p' "$root/docker-compose.prod.yml")"
-[ -n "$compose_image" ] || { echo "smoke: could not read the image name from docker-compose.prod.yml" >&2; exit 2; }
+file="${SMOKE_COMPOSE_FILE:-$root/docker-compose.prod.yml}"
+compose_image="$(sed -n 's/^ *image: *\(.*\):\${TAG:-latest}$/\1/p' "$file" | sort -u)"
+[ -n "$compose_image" ] || { echo "smoke: could not read the image name from $file" >&2; exit 2; }
 work="$(mktemp -d)"
 timeout_s="${SMOKE_TIMEOUT:-240}"
 
+files=(-f "$work/docker-compose.prod.yml")
+[ -z "${SMOKE_NETWORK:-}" ] || files+=(-f "$work/docker-compose.network.yml")
+files+=(-f "$work/smoke.yml")
+
 compose() {
-  TAG="$tag" STAMPORAMA_HTTP_PORT="${SMOKE_HTTP_PORT:-39417}" \
+  TAG="$tag" STAMPORAMA_DB_NETWORK="$project-db" STAMPORAMA_HTTP_PORT="${SMOKE_HTTP_PORT:-39417}" \
     docker compose -p "$project" --project-directory "$work" \
-    -f "$work/docker-compose.prod.yml" -f "$work/smoke.yml" "$@"
+    "${files[@]}" "$@"
 }
 
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
+  [ -z "${SMOKE_NETWORK:-}" ] || docker network rm "$project-db" >/dev/null 2>&1 || true
   docker image rm "$compose_image:$tag" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 
-cp "$root/docker-compose.prod.yml" "$work/docker-compose.prod.yml"
+cp "$file" "$work/docker-compose.prod.yml"
+cp "$root/docker-compose.network.yml" "$work/docker-compose.network.yml"
 cat >"$work/smoke.yml" <<'YAML'
 services:
   db:
@@ -65,6 +75,21 @@ services:
       interval: 5s
       start_period: 5s
 YAML
+# The step waits for the throwaway database. A release's file from before the step existed has none.
+if grep -q '^  migrate:$' "$file"; then
+  cat >>"$work/smoke.yml" <<'YAML'
+  migrate:
+    depends_on:
+      db:
+        condition: service_healthy
+YAML
+fi
+# With the overlay the database is on the external network alone, so whatever is not attached to it
+# cannot reach it.
+if [ -n "${SMOKE_NETWORK:-}" ]; then
+  sed -i 's|^    image: postgres:18-alpine$|&\n    networks: [db]|' "$work/smoke.yml"
+  docker network create "$project-db" >/dev/null
+fi
 # Throwaway values for a throwaway instance; nothing here is used anywhere else.
 cat >"$work/.env" <<'ENV'
 DATABASE_URL=postgresql://stamporama:stamporama@db:5432/stamporama
@@ -77,8 +102,8 @@ docker tag "$image" "$compose_image:$tag"
 
 fail() {
   echo "smoke: $1" >&2
-  echo "----- app container log -----" >&2
-  compose logs --no-color --tail 200 app >&2 || true
+  echo "----- container logs -----" >&2
+  compose logs --no-color --tail 200 >&2 || true
   exit 1
 }
 
@@ -105,6 +130,9 @@ uids="$(docker top "$container" -eo pid,uid,args | awk 'NR > 1 && /next/ { print
 [ "$uids" = "$node_uid " ] || fail "the app's process should belong to node (uid $node_uid), found uid: ${uids:-no process}"
 
 echo "smoke: healthy, no restarts, running as node"
+
+# A release's file from before #3447 starts the server through `pnpm`, which keeps the signal from it.
+grep -q '^    stop_grace_period:' "$file" || { echo "smoke: this compose file has no clean stop, so none is checked"; exit 0; }
 
 # The stop (#3447). 143 is a process that ended itself on SIGTERM; 137 is one that was killed.
 stop_within="${SMOKE_STOP_WITHIN:-10}"

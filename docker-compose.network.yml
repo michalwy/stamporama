@@ -1,4 +1,4 @@
-# Optional overlay — attach the app to a pre-existing external Docker network so
+# Optional overlay — attach the app, and the step that migrates its database, to a pre-existing external Docker network so
 # it can reach a PostgreSQL container that is NOT published to the host.
 #
 # Enable it by adding this file to COMPOSE_FILE in .env, for example:
@@ -14,6 +14,18 @@
 #     postgresql://user:pass@my-postgres:5432/stamporama
 
 services:
+  # As in docker-compose.prod.yml, and complete, so that this overlay is also valid on top of a compose
+  # file of your own that has no such step.
+  migrate:
+    image: ghcr.io/michalwy/stamporama:${TAG:-latest}
+    command: sh -c "if grep -q '\"migrate\":' package.json; then exec pnpm migrate; else exec pnpm prisma:migrate:deploy; fi"
+    env_file:
+      - .env
+    restart: "no"
+    networks:
+      - default
+      - db
+
   app:
     networks:
       - default

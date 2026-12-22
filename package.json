@@ -18,6 +18,7 @@
     "pretypecheck": "scripts/ensure-prisma-client.sh && tsx scripts/build-mcp-views.ts",
     "typecheck": "next typegen && sh scripts/with-node-heap.sh tsc --noEmit",
     "prisma:generate": "prisma generate",
+    "migrate": "tsx scripts/migrate.ts",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "photos:migrate:gcs": "tsx scripts/migrate-photos-to-gcs.ts",
     "delcampe:categories": "tsx --tsconfig scripts/tsconfig.json scripts/refresh-delcampe-categories.ts",

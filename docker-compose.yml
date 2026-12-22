@@ -17,13 +17,25 @@ services:
       timeout: 5s
       retries: 10
 
-  app:
-    build:
+  # Brings the database to this version and exits; `app` starts once it has succeeded (#3448).
+  migrate:
+    # The app's own build: the same stage and arguments, so it is built once.
+    build: &app-build
       context: .
       target: runner
       args:
         STAMPORAMA_VERSION: ${STAMPORAMA_VERSION:-dev}
         STAMPORAMA_BUILD_DATE: ${STAMPORAMA_BUILD_DATE:-}
+    command: pnpm migrate
+    environment:
+      DATABASE_URL: postgresql://stamporama:${POSTGRES_PASSWORD:-stamporama}@db:5432/stamporama
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    build: *app-build
     # The published port follows the worktree's slot (#781, scripts/dev-slot.sh) so a second
     # worktree can bring this stack up too. Same variable the production stack and the installer
     # already use for this — one name for one thing. Unset — the main worktree, and every
@@ -63,8 +75,8 @@ services:
       STAMPORAMA_RESEND_FROM: ${STAMPORAMA_RESEND_FROM:-}
       STAMPORAMA_VERSION: ${STAMPORAMA_VERSION:-dev}
       STAMPORAMA_BUILD_DATE: ${STAMPORAMA_BUILD_DATE:-}
-    # `exec`, so the server itself receives the SIGTERM of a stop and ends cleanly (#3447).
-    command: sh -c "pnpm exec prisma migrate deploy && exec node node_modules/next/dist/bin/next start"
+    # The server itself, so it receives the SIGTERM of a stop and ends cleanly (#3447).
+    command: node node_modules/next/dist/bin/next start
     stop_grace_period: 30s
     # Persist uploaded photo bytes (#112) written under STAMPORAMA_DATA_DIR (default /data)
     # so they survive container rebuilds, matching the production stack. The hot-reload dev
@@ -75,6 +87,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   db_data:

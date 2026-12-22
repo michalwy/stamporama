@@ -3,8 +3,9 @@
 # Stamporama self-hosting updater.
 #
 # Updates the Docker Compose files to the latest release, pulls the image .env's TAG
-# names (`latest` unless you pinned a version), and restarts the stack. Run from your
-# Stamporama installation directory.
+# names (`latest` unless you pinned a version), migrates the database and restarts the
+# stack. If the migration fails, the update stops there and the old version keeps running.
+# Run from your Stamporama installation directory.
 #
 # Usage:
 #   see README.md, "Self-hosting" (the one-liner resolves the newest release)
@@ -94,6 +95,19 @@ retire_watchtower() {
   fi
 }
 
+# The new version's migrations, before anything is replaced (#3448, ADR-0094). A compose file of your
+# own in COMPOSE_FILE, or one from an older STAMPORAMA_REF, migrates as its app starts, as it always
+# did. Standard input is closed: this script may itself be read from it.
+migrate_database() {
+  local files services
+  files="$(get_env COMPOSE_FILE 2>/dev/null || true)"
+  case "${files:-docker-compose.prod.yml}" in *docker-compose.prod.yml*) ;; *) return 0 ;; esac
+  services="$(compose config --services)" || return 1
+  grep -qx migrate <<<"$services" || return 0
+  info "Migrating the database"
+  compose run --rm -T migrate </dev/null
+}
+
 main() {
   [ -f .env ] || die "No .env file found. Run this script from your Stamporama installation directory."
 
@@ -107,6 +121,8 @@ main() {
 
   info "Pulling the image"
   compose pull
+
+  migrate_database || die "The database could not be migrated (see above), so the update stops here. The app was not touched: the version that was running still is. Run this script again once the cause is gone."
 
   info "Restarting stack"
   compose up -d

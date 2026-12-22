@@ -5,7 +5,7 @@
 # pnpm, started through corepack, downloaded itself on every container start and then re-resolved
 # and re-installed the dependencies — and since the app runs as the unprivileged `node` user (#2745)
 # it could not write to the application directory, so the container never came up. An existing
-# installation's compose file still says `pnpm prisma:migrate:deploy && pnpm start`, and the docs
+# installation's compose file may still say `pnpm prisma:migrate:deploy && pnpm start`, and the docs
 # say `docker compose exec app pnpm <script>`, so the name stays and this stands behind it: no
 # download, no install, no write.
 #

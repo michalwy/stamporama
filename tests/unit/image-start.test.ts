@@ -28,9 +28,9 @@ describe("starting the app in a container", () => {
   });
 
   for (const file of ["docker-compose.yml", "docker-compose.prod.yml"]) {
-    it(`${file} hands the process over to the server and allows it 30 seconds to stop`, () => {
+    it(`${file} runs the server itself and allows it 30 seconds to stop`, () => {
       const text = read(file);
-      assert.match(text, new RegExp(`^    command: sh -c ".* && exec ${SERVER}"$`, "m"));
+      assert.match(text, new RegExp(`^    command: ${SERVER}$`, "m"));
       assert.match(text, /^    stop_grace_period: 30s$/m);
     });
   }

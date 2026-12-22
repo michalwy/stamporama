@@ -106,8 +106,8 @@ again.
 ### Updating
 
 `scripts/update.sh` is how an installation is updated: it fetches the release's compose files, pulls
-the image `.env`'s `TAG` names — `latest`, unless you pinned a version — and restarts the stack. Run
-it from the installation directory whenever a release comes out, or let the host run it on a
+the image `.env`'s `TAG` names — `latest`, unless you pinned a version — migrates the database and
+restarts the stack. Run it from the installation directory whenever a release comes out, or let the host run it on a
 schedule. Keep a copy of the script in the installation directory for that:
 
 ```sh
@@ -147,23 +147,44 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-An update runs the release's database migrations as the app starts, and nothing takes a backup
-first — **back up your database before an update**, or schedule the update after your nightly
-backup. A scheduled update with a pinned `TAG` changes nothing but the compose files.
+The release's database migrations run **before the app is replaced**, while the version you have goes on
+serving. If one fails, the update stops there and says so, and your version keeps running; the error
+above the message is what to put in an issue. Nothing takes a backup first — **back up your database
+before an update**, or schedule the update after your nightly backup. A scheduled update with a pinned
+`TAG` changes nothing but the compose files.
+
+`docker compose ps -a` shows the step as a second container, `migrate`, which has exited with `0`; that
+is how it should look. If an overlay of your own gives `app` something it needs to reach the database —
+a network, `extra_hosts`, a `DATABASE_URL` — give the same to `migrate`.
 
 ### If you keep a compose file of your own
 
 `docker-compose.prod.yml` is updated for you. A compose file you wrote yourself keeps working as it
-is, `pnpm prisma:migrate:deploy && pnpm start` included, but three lines are worth copying from it:
+is, `pnpm prisma:migrate:deploy && pnpm start` included, but this much is worth copying from it, with
+the image, the environment and the networks your `app` has:
 
 ```yaml
-    command: sh -c "pnpm prisma:migrate:deploy && exec node node_modules/next/dist/bin/next start"
+  migrate:
+    image: ghcr.io/michalwy/stamporama:latest
+    command: pnpm migrate
+    env_file: [.env]
+    restart: "no"
+
+  app:
+    # … what you have, and:
+    command: node node_modules/next/dist/bin/next start
     stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/api/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
 ```
 
-- **`command`, with `exec node …`**: the server itself then hears that the container is being stopped.
+- **`migrate`**: brings the database to the version of the image and exits. Update with
+  `docker compose pull && docker compose run --rm migrate && docker compose up -d`, and a migration that
+  fails leaves the old version running instead of an app that does not start.
+- **`command`, with `node …`**: the server itself then hears that the container is being stopped.
   With `pnpm start` it does not, so every stop and update waits ten seconds and ends in a kill, which
   cuts off whatever was being saved or worked on.
 - **`stop_grace_period`**: how long Docker lets it finish. An idle server stops in about a second; one
