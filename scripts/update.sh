@@ -95,6 +95,9 @@ retire_watchtower() {
   fi
 }
 
+# Set by migrate_database once the step has run: every service but the step.
+others=""
+
 # The new version's migrations, before anything is replaced (#3448, ADR-0094). A compose file of your
 # own in COMPOSE_FILE, or one from an older STAMPORAMA_REF, migrates as its app starts, as it always
 # did. Standard input is closed: this script may itself be read from it.
@@ -105,7 +108,19 @@ migrate_database() {
   services="$(compose config --services)" || return 1
   grep -qx migrate <<<"$services" || return 0
   info "Migrating the database"
-  compose run --rm -T migrate </dev/null
+  compose run --rm -T migrate </dev/null || return 1
+  others="$(grep -vx migrate <<<"$services")"
+}
+
+# Where the step has just run, everything but the step is started, by name. A plain `up` would stop the app,
+# run the step again and only then start the app: seconds more without an answer, for nothing (#3460).
+restart_stack() {
+  if [ -z "$others" ]; then
+    compose up -d
+    return
+  fi
+  # shellcheck disable=SC2086 # one service per word
+  compose up -d --no-deps $others
 }
 
 main() {
@@ -132,7 +147,7 @@ main() {
   migrate_database || die "The database could not be migrated (see above), so the update stops here. The app was not touched: the version that was running still is. Run this script again once the cause is gone."
 
   info "Restarting stack"
-  compose up -d
+  restart_stack
 
   info "Update complete."
 }

@@ -120,9 +120,10 @@ esac
   }
 
   it("pulls, migrates, then replaces the app", () => {
-    const { status, steps, stderr } = update();
+    const { status, steps, stderr } = update({ services: "migrate app worker" });
     assert.equal(status, 0, stderr);
-    assert.deepEqual(steps, ["compose pull", "compose run --rm -T migrate", "compose up -d"]);
+    // The rest by name and without what it depends on: the step is not run again while the app is stopped.
+    assert.deepEqual(steps, ["compose pull", "compose run --rm -T migrate", "compose up -d --no-deps app worker"]);
   });
 
   it("fetches the worker's overlay where it is in use, and only there (#3459)", () => {
