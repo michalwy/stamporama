@@ -18,6 +18,7 @@ import {
 import { isOutsideRequest } from "../../src/lib/platform/outside-request";
 import { clipJobError, formatJobDuration, JOB_ERROR_MAX } from "../../src/lib/platform/job-timing-rules";
 import { LEASE_TIMES } from "../../src/lib/platform/lease-keeper";
+import { smokeImageTexts } from "../fixtures/smoke-image-texts";
 import { deferred, FakeLeaseTable, FakePasses, pass, settle, sharing } from "./fake-lease";
 
 // The background job registry (#3314): the three shapes every job in `instrumentation-node.ts` uses,
@@ -612,6 +613,23 @@ describe("background work that processes share (#3450, #3533, #3538)", () => {
     did.length = 0;
     await pass(1_000);
     assert.deepEqual(did.filter((what) => what !== "each"), ["boot", "in order", "run a"]);
+  });
+
+  it("says it has the work in the words the image's smoke test waits for, and not with background work off", async () => {
+    const atWork = smokeImageTexts()("work");
+    const log = mock.method(console, "log", () => {});
+    const said = () => log.mock.calls.map((call) => String(call.arguments[0])).join("\n");
+    await startBackgroundJobs(jobsOf([]).jobs, sharing(new FakeLeaseTable(), "worker"));
+    await settle();
+    assert.ok(said().includes(atWork), said());
+
+    log.mock.resetCalls();
+    stopBackgroundJobsForTests();
+    process.env[BACKGROUND_JOBS_ENV] = "off";
+    await startBackgroundJobs(jobsOf([]).jobs, sharing(new FakeLeaseTable(), "app"));
+    await settle();
+    assert.match(said(), /background work is off/);
+    assert.ok(!said().includes(atWork), said());
   });
 
   it("claims nothing for a kick that comes before the queue was put in order", async () => {

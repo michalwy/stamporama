@@ -12,6 +12,7 @@ import { GET as ready } from "../../src/app/api/health/ready/route";
 import { prisma } from "./owner-db";
 import { QUEUE_WORKERS } from "../../src/lib/queue-workers";
 import { Outside } from "../fixtures/outside/server";
+import { smokeImageTexts } from "../fixtures/smoke-image-texts";
 import { until, wait } from "./fixtures/background-workers";
 import { OWNER_VARIABLE } from "./isolation/owner-variable";
 import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
@@ -37,6 +38,8 @@ const server = new Client({ connectionString: ownerUrl ?? process.env.DATABASE_U
 const db = new Client({ connectionString: databaseUrl.toString() });
 
 const outside = new Outside();
+/** In the words the smoke test of a built image waits for (#3574). */
+const HAS_THE_WORK = smokeImageTexts()("work");
 
 class WorkerCommand {
   static all: WorkerCommand[] = [];
@@ -84,7 +87,7 @@ class WorkerCommand {
     return this;
   }
 
-  hasTheWork = () => this.log.includes("this process does background work");
+  hasTheWork = () => this.log.includes(HAS_THE_WORK);
 
   stop = () => void this.child.kill("SIGTERM");
 

@@ -45,6 +45,14 @@ files=(-f "$work/docker-compose.prod.yml")
 files+=(-f "$work/smoke.yml")
 [ -z "${SMOKE_READ_ONLY:-}" ] || files+=(-f "$work/read-only.yml")
 
+# What the processes say that this waits for. The `says_…` lines are read by tests/fixtures/smoke-image-texts.ts,
+# and the ordinary suites hold them against what is really said (#3574): one line each, in single quotes.
+says_work='this process does background work'
+says_role_made='made the app'\''s own database role "stamporama_app"'
+says_role_there='the app'\''s own database role "stamporama_app" is there'
+says_role_unchanged='the app'\''s own database role "stamporama_app" is there and has all it needs'
+says_role_right='checked: it reads and writes rows, changes no table, and the policies bind it'
+
 services=(app)
 [ -z "${SMOKE_WORKER:-}" ] || services+=(worker)
 
@@ -144,7 +152,10 @@ if [ -n "${SMOKE_PREVIOUS:-}" ]; then
   compose up -d --quiet-pull --wait db || fail "the database did not start."
   network="${project}_default"
   [ -z "${SMOKE_NETWORK:-}" ] || network="$project-db"
-  docker run --rm --network "$network" --env-file "$work/.env" "$SMOKE_PREVIOUS" pnpm prisma:migrate:deploy >"$work/previous.log" 2>&1 ||
+  # As its own compose file does it: a release from before `pnpm migrate` has the older command.
+  migrate="if grep -q '\"migrate\":' package.json; then exec pnpm migrate; else exec pnpm prisma:migrate:deploy; fi"
+  docker run --rm --network "$network" --env-file "$work/.env" "$SMOKE_PREVIOUS" \
+    sh -c "$migrate" >"$work/previous.log" 2>&1 ||
     { cat "$work/previous.log" >&2; fail "the previous release did not migrate the database."; }
 fi
 compose up -d --quiet-pull || fail "docker compose up failed."
@@ -173,13 +184,15 @@ echo "smoke: healthy, no restarts, running as node"
 
 # The app's own database role (#3474). The step has connected as it before it says so.
 if grep -q '^  migrate:$' "$file"; then
-  role_said='checked: it reads and writes rows, changes no table, and the policies bind it'
-  [[ "$(compose logs --no-color migrate)" == *"made the app's own database role \"stamporama_app\""*"$role_said"* ]] ||
-    fail "the migrate step did not make the app's own database role."
+  # A previous release that makes the role itself leaves it there; before that, this step makes it.
+  role_said="$says_role_made"
+  if [ -n "${SMOKE_PREVIOUS:-}" ] && grep -qF '"stamporama_app"' "$work/previous.log"; then role_said="$says_role_there"; fi
+  [[ "$(compose logs --no-color migrate)" == *"$role_said"*"$says_role_right"* ]] ||
+    fail "the migrate step did not say: $role_said."
   # What an update without a change does.
   if [ -n "${SMOKE_PREVIOUS:-}" ]; then
     again="$(compose run --rm -T migrate </dev/null 2>&1)" || { echo "$again" >&2; fail "the migrate step failed when it was run again."; }
-    [[ "$again" == *'role "stamporama_app" is there and has all it needs'*"$role_said"* ]] ||
+    [[ "$again" == *"$says_role_unchanged"*"$says_role_right"* ]] ||
       { echo "$again" >&2; fail "the migrate step changed the app's own database role when it was run again."; }
   fi
   echo "smoke: the app's own database role is there and right"
@@ -188,12 +201,11 @@ fi
 # Which process does the background work (#3459). A compose file or an image from before the worker does it
 # in the app and is not asked.
 if [ -n "${SMOKE_WORKER:-}" ]; then
-  at_work='this process does the background work'
-  until [[ "$(compose logs --no-color worker)" == *"$at_work"* ]]; do
+  until [[ "$(compose logs --no-color worker)" == *"$says_work"* ]]; do
     [ "$SECONDS" -lt "$deadline" ] || fail "the worker did not take up the background work."
     sleep 1
   done
-  [[ "$(compose logs --no-color app)" != *"$at_work"* ]] || fail "the app does background work beside the worker."
+  [[ "$(compose logs --no-color app)" != *"$says_work"* ]] || fail "the app does background work beside the worker."
   echo "smoke: the background work is the worker's"
 fi
 
