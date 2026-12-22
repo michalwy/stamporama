@@ -16,6 +16,7 @@ import {
   resolveAllegroListingProfileForOffer,
   type AllegroListingProfileData,
 } from "./allegro-listing-profile";
+import { assertCollectionOwner } from "./platform-category";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 import { writeAllegroOfferColumns } from "./offers/marketplace-writes";
 
@@ -136,12 +137,21 @@ async function allegroOfferRef(offerId: string) {
   return offer;
 }
 
+/** The same offer, its collection checked against `ownerId`. Every function of the card that takes one
+ *  reads the offer through this, as the Delcampe card's check theirs. */
+async function ownedAllegroOfferRef(ownerId: string, offerId: string) {
+  const offer = await allegroOfferRef(offerId);
+  if (!offer) return null;
+  await assertCollectionOwner(ownerId, offer.collectionId);
+  return offer;
+}
+
 /** What this offer would be listed as, or null when it is not an Allegro offer. */
 export async function getAllegroOfferListingConfig(
   ownerId: string,
   offerId: string
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await allegroOfferRef(offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, offerId);
   if (!offer) return null;
 
   const [profile, profiles] = await Promise.all([
@@ -192,7 +202,7 @@ export async function setAllegroOfferCategory(
   offerId: string,
   input: AllegroCategoryChoiceInput
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await allegroOfferRef(offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, offerId);
   if (!offer) return null;
   await writeAllegroOfferColumns(offerId, {
     allegroCategoryId: input.categoryId,
@@ -230,7 +240,7 @@ export async function setAllegroOfferParameter(
     value: AllegroParameterValue | null;
   }
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await allegroOfferRef(offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, offerId);
   if (!offer) return null;
 
   const stored = readOfferParameters(offer.allegroCategoryParameters);
@@ -267,7 +277,7 @@ export async function setAllegroOfferProfile(
   offerId: string,
   profileId: string | null
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await allegroOfferRef(offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, offerId);
   if (!offer) return null;
   if (profileId) {
     // Checked against this offer's own platform rather than taken on trust: a profile belongs to the
@@ -314,7 +324,7 @@ function sendableParameters(parameters: readonly AllegroOfferParameter[]) {
  */
 export async function backfillAllegroCategory(ownerId: string, offerId: string): Promise<void> {
   try {
-    const offer = await allegroOfferRef(offerId);
+    const offer = await ownedAllegroOfferRef(ownerId, offerId);
     if (!offer || offer.allegroCategoryId) return;
     await matchAndStore(ownerId, offer.collectionId, offerId);
   } catch {
@@ -333,7 +343,7 @@ export async function rematchAllegroOfferCategory(
   ownerId: string,
   offerId: string
 ): Promise<AllegroOfferListingConfig | null> {
-  const offer = await allegroOfferRef(offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, offerId);
   if (!offer) return null;
   await matchAndStore(ownerId, offer.collectionId, offerId);
   return getAllegroOfferListingConfig(ownerId, offerId);
@@ -414,7 +424,7 @@ export async function describeAllegroOfferParameters(
   | { error: string }
   | null
 > {
-  const offer = await allegroOfferRef(offerId);
+  const offer = await ownedAllegroOfferRef(ownerId, offerId);
   if (!offer?.allegroCategoryId) return null;
 
   const answers = new Map(
