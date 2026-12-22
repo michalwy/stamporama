@@ -2,13 +2,22 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { refusalFor, type AdmissionRefusal } from "@/lib/auth-admission-rules";
+import { GRANT_REFUSALS } from "@/lib/auth-grant-rules";
 import { externalProvider } from "@/lib/auth-source";
 import { RETURN_TO_PARAM, SIGN_IN_PATH, SIGN_IN_SWITCH_PATH, signInStartPath } from "@/lib/sign-in-return";
 import { CardLink, ExternalSignInCard } from "../external-sign-in-card";
 
 export const metadata: Metadata = { title: "Not signed in" };
 
+const GRANT_TITLE = "Collection not created";
+
 const TEXTS: Readonly<Record<AdmissionRefusal | "not-completed", { title: string; text: string }>> = {
+  "grant-not-valid": { title: GRANT_TITLE, text: GRANT_REFUSALS["not-valid"] },
+  "grant-ended": { title: GRANT_TITLE, text: GRANT_REFUSALS.ended },
+  "grant-somebody-else": { title: GRANT_TITLE, text: GRANT_REFUSALS["somebody-else"] },
+  "grant-used": { title: GRANT_TITLE, text: GRANT_REFUSALS.used },
+  "grant-address-taken": { title: GRANT_TITLE, text: GRANT_REFUSALS["address-taken"] },
+  "grant-cannot-check": { title: GRANT_TITLE, text: GRANT_REFUSALS["cannot-check"] },
   "no-collection": {
     title: "No collection here",
     text: "You are signed in to your account, but it has no collection in this Stamporama. If you expected one, you may be signed in with another account.",
@@ -22,6 +31,13 @@ const TEXTS: Readonly<Record<AdmissionRefusal | "not-completed", { title: string
     text: "Something went wrong on the way, and you are not signed in. Try again in a moment.",
   },
 };
+
+/** Those that the same person may pass at another time. */
+const AGAIN: readonly (AdmissionRefusal | "not-completed")[] = [
+  "address-not-verified",
+  "not-completed",
+  "grant-cannot-check",
+];
 
 // What somebody the external provider signed in, and this installation did not, is told (#3479,
 // ADR-0096 decision 4). It never goes back to the provider by itself: the provider would sign the same
@@ -45,9 +61,14 @@ export default async function SignInRefusedPage({
       title={title}
       links={
         <>
-          {refusal !== "no-collection" && (
+          {AGAIN.includes(refusal) && (
             <CardLink href={signInStartPath(typeof returnTo === "string" ? returnTo : null)} primary>
               Sign in again
+            </CardLink>
+          )}
+          {!AGAIN.includes(refusal) && provider.newCollectionUrl && (
+            <CardLink href={provider.newCollectionUrl} primary>
+              New collection
             </CardLink>
           )}
           <CardLink href={provider.accountUrl}>Your account</CardLink>

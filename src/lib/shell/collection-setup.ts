@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import type { DbTransaction } from "../db";
 import { collectionDb, personDb } from "../db-handles";
 import { nameToSlugBase } from "../slug";
 import { createFirstScanningProfile } from "../scanning-profiles";
@@ -56,17 +57,24 @@ export async function createCollection(
   ownerId: string,
   name: string,
   baseCurrency: string,
-  options?: { seedDemo?: boolean }
+  options?: {
+    seedDemo?: boolean;
+    /** The address, when it is not to be made of the name (#3480). Taken already, it fails. */
+    slug?: string;
+    /** What has to be written with the collection or not at all; runs first. */
+    before?: (tx: DbTransaction) => Promise<unknown>;
+  }
 ): Promise<CreateCollectionResult> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error("Collection name is required.");
 
-  const slug = await generateUniqueSlug(ownerId, trimmed);
+  const slug = options?.slug ?? (await generateUniqueSlug(ownerId, trimmed));
 
   // The id comes first, because the collection is created acting for it (#3462; ADR-0095 decision 3).
   const id = randomUUID();
   const created = await collectionDb(id).$transaction(
     async (tx) => {
+      await options?.before?.(tx);
       const created = await tx.collection.create({
         data: { id, ownerId, name: trimmed, slug, baseCurrency },
         select: { id: true, slug: true, name: true },

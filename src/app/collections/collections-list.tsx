@@ -12,9 +12,11 @@ interface Collection {
 
 interface CollectionsListProps {
   collections: Collection[];
+  /** Whether the form beside the list creates one; with an external provider it is started there. */
+  createdHere: boolean;
 }
 
-export function CollectionsList({ collections }: CollectionsListProps) {
+export function CollectionsList({ collections, createdHere }: CollectionsListProps) {
   if (collections.length === 0) {
     return (
       <div
@@ -25,7 +27,7 @@ export function CollectionsList({ collections }: CollectionsListProps) {
           fontSize: "0.9375rem",
         }}
       >
-        No collections yet. Create your first one.
+        {createdHere ? "No collections yet. Create your first one." : "No collections yet."}
       </div>
     );
   }

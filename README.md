@@ -294,15 +294,20 @@ The other way is for an installation that belongs to a larger setup with a sign-
 person has one account for several applications. It then takes its people from one OpenID Connect
 provider, and has no passwords, no registration and no way to change a name or an address. **A provider
 alone is not enough for it**: signing in there lets nobody in here who does not own a collection yet, and
-this version creates no collection and answers no assistant and no API call in that mode. Those two parts
-follow ([ADR-0096](docs/decisions/0096-accounts-from-an-external-identity-provider.md)).
+a collection is created only with a grant the provider signs. This version answers no assistant and no API
+call in that mode; that part follows
+([ADR-0096](docs/decisions/0096-accounts-from-an-external-identity-provider.md)).
 
 What the provider needs:
 
 - the authorization code flow with PKCE and a client secret, the scopes `openid email profile`, and ID
   tokens signed with a key it publishes, with `email` and `email_verified`;
 - two addresses registered for this app: `<your address>/api/auth/callback/oidc` for signing in and
-  `<your address>/signed-out` for signing out.
+  `<your address>/signed-out` for signing out;
+- for new collections, a page of its own that decides who may have one and then sends the browser to
+  `<your address>/collections/new?grant=…` with a signed grant for that person and that address, valid for
+  ten minutes at most and good once. What the grant contains is in
+  [ADR-0096, decision 6](docs/decisions/0096-accounts-from-an-external-identity-provider.md#6-creating-a-collection-needs-a-grant).
 
 What goes into `.env`, beside a correct `BETTER_AUTH_URL`:
 

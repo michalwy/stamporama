@@ -1,11 +1,14 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
+import { carriedGrant } from "@/lib/auth-grant";
+import { GRANT_COOKIE, GRANT_REFUSALS } from "@/lib/auth-grant-rules";
 import { externalProvider } from "@/lib/auth-source";
 import { createCollection } from "@/lib/shell/collection-setup";
+import { createGrantedCollection } from "@/lib/shell/granted-collection";
 import { setCollectionBidPercents, type BidPercentPatch } from "@/lib/auctions/bid-percent-settings";
 import { setCollectionClosedOfferPhotoTtl } from "@/lib/offers/closed-offer-photo-ttl-setting";
 import { setCollectionDefaultLanguage } from "@/lib/catalog/default-language-setting";
@@ -26,10 +29,12 @@ export async function createCollectionAction(
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
 
-  // With an external provider a collection is created with a grant only (ADR-0096 decision 6), and
-  // until grants are taken (#3480) that is never.
-  if (externalProvider()) {
-    return { status: "error", message: "A new collection cannot be created here." };
+  // With an external provider a collection is created with the grant this browser brought, and with
+  // nothing else (#3480, ADR-0096 decision 6).
+  const provider = externalProvider();
+  const grant = provider && carriedGrant(await cookies());
+  if (provider && !grant) {
+    return { status: "error", message: "A new collection is started from your account." };
   }
 
   const name = ((formData.get("name") as string | null) ?? "").trim();
@@ -52,8 +57,14 @@ export async function createCollectionAction(
 
   let slug: string;
   try {
-    const collection = await createCollection(session.user.id, name, baseCurrency, { seedDemo });
-    slug = collection.slug;
+    if (provider && grant) {
+      const created = await createGrantedCollection(provider, session.user.id, grant, { name, baseCurrency, seedDemo });
+      if (!created.ok) return { status: "error", message: GRANT_REFUSALS[created.reason] };
+      (await cookies()).delete(GRANT_COOKIE);
+      slug = created.collection.slug;
+    } else {
+      slug = (await createCollection(session.user.id, name, baseCurrency, { seedDemo })).slug;
+    }
   } catch {
     return {
       status: "error",

@@ -2,17 +2,15 @@ import "server-only";
 import { prisma } from "./db";
 import { personDb } from "./db-handles";
 import { decideAdmission, type Admission, type Arrival } from "./auth-admission-rules";
+import type { GrantRefusal } from "./auth-grant-rules";
 import { isPlaceholderAddress, placeholderAddress } from "./auth-placeholder-address";
 import { EXTERNAL_PROVIDER_ID, externalAccountKey } from "./auth-source";
 
 // The admission rule of external mode with the database behind it (#3479; ADR-0096 decisions 3 and
 // 4). It runs at every sign-in, before a row or a session is made, and **a refusal writes nothing**.
 
-/** Whether this arrival brings a valid grant to create a collection, the second ground. */
-export type BringsGrant = (arrival: Arrival) => Promise<boolean>;
-
-/** Until grants can be checked (#3480) nobody brings one. */
-const NO_GRANTS_YET: BringsGrant = async () => false;
+/** What the grant is worth that this arrival brings, the second ground; `null` when it brings none. */
+export type GrantOf = (arrival: Arrival) => Promise<"good" | GrantRefusal | null>;
 
 /** The person's row here, as signing in needs it. */
 export interface ArrivalRow {
@@ -43,14 +41,14 @@ export async function findArrivalRow(arrival: Pick<Arrival, "issuer" | "subject"
 /** Decide whether this person is let in. Reads only. */
 export async function checkAdmission(
   arrival: Arrival,
-  bringsGrant: BringsGrant = NO_GRANTS_YET
+  grantOf: GrantOf
 ): Promise<{ readonly admission: Admission; readonly row: ArrivalRow | null }> {
   const row = await findArrivalRow(arrival);
   const known = { arrival, ownsCollection: (row?.collections ?? 0) > 0 };
-  const admission = decideAdmission({ ...known, bringsGrant: false });
+  const admission = decideAdmission({ ...known, grant: null });
   // A grant is only asked about when it would decide.
   if (admission.admitted || admission.reason !== "no-collection") return { admission, row };
-  return { admission: decideAdmission({ ...known, bringsGrant: await bringsGrant(arrival) }), row };
+  return { admission: decideAdmission({ ...known, grant: await grantOf(arrival) }), row };
 }
 
 /**

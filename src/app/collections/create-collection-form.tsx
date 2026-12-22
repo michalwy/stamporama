@@ -11,7 +11,12 @@ import { formControl } from "@/app/control-style";
 
 const initial: CreateCollectionState = { status: "idle" };
 
-export function CreateCollectionForm() {
+/**
+ * The form a collection is created with. `granted` is what an external provider's grant has settled
+ * (#3480): the address always, and the name when it carries one. Both are only shown: the
+ * server reads them off the grant.
+ */
+export function CreateCollectionForm({ granted }: { granted?: { slug: string; name: string | null } }) {
   const [state, formAction, isPending] = useActionState(
     createCollectionAction,
     initial
@@ -55,6 +60,15 @@ export function CreateCollectionForm() {
           </p>
         )}
 
+        {granted && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+            <span style={{ fontSize: "0.875rem", fontWeight: 500, color: "var(--color-text-primary)" }}>Address</span>
+            <span style={{ fontSize: "0.9375rem", color: "var(--color-text-secondary)", overflowWrap: "anywhere" }}>
+              /c/{granted.slug}
+            </span>
+          </div>
+        )}
+
         <label style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
           <span
             style={{
@@ -71,6 +85,8 @@ export function CreateCollectionForm() {
             maxLength={100}
             autoComplete="off"
             placeholder="e.g. My stamp collection"
+            defaultValue={granted?.name ?? undefined}
+            readOnly={Boolean(granted?.name)}
             style={{
               ...formControl,
               padding: "0.5rem 0.75rem",

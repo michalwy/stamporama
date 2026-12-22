@@ -252,9 +252,10 @@ describe("a person without a ground to be let in", () => {
       email: person("grantee").email!,
       emailVerified: true,
     };
-    const brings = (grant: boolean) => app.checkAdmission(arrival, async () => grant);
-    assert.deepEqual((await brings(true)).admission, { admitted: true, ground: "grant" });
-    assert.deepEqual((await brings(false)).admission, { admitted: false, reason: "no-collection" });
+    const brings = (grant: "good" | "used" | null) => app.checkAdmission(arrival, async () => grant);
+    assert.deepEqual((await brings("good")).admission, { admitted: true, ground: "grant" });
+    assert.deepEqual((await brings("used")).admission, { admitted: false, reason: "grant-used" });
+    assert.deepEqual((await brings(null)).admission, { admitted: false, reason: "no-collection" });
     // Not even a grant lets in somebody whose address nobody has verified, and it is not looked at.
     const { admission } = await app.checkAdmission({ ...arrival, emailVerified: false }, async () => assert.fail());
     assert.deepEqual(admission, { admitted: false, reason: "address-not-verified" });

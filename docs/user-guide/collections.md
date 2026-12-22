@@ -14,6 +14,25 @@ Stamporama generates a URL-friendly slug from the name automatically (e.g. "Poli
 
 After creation, you are taken directly to the new collection.
 
+### When you sign in somewhere else
+
+In an instance where you [sign in somewhere else](authentication.md#when-you-sign-in-somewhere-else), a new
+collection is started there and finished here. **New collection** takes you to that place, where the
+collection's address is chosen. It sends you back to a form that shows the address, already settled, and
+asks for the rest: the name, unless it was settled there too, the base currency, and whether to start with
+sample data. If the button is missing, your instance does not say where a collection is started: ask whoever looks
+after it.
+
+The link you come back with is for you alone, works for ten minutes and creates one collection. When it is
+no good, nothing is created and the page says why:
+
+- **it is not valid**, or **it has ended** — start again from your account;
+- **it is for another account** — sign in with that one, or start again from yours;
+- **it has been used already** — the collection is there; start again to create another;
+- **you already have a collection at this address** — start again and choose another address. An address only
+  has to be different from those of your own collections;
+- **it cannot be checked at the moment** — the place you sign in at does not answer. Try again in a minute.
+
 ## Viewing your collections
 
 The **Your Collections** page lists all collections you own, sorted by creation date. Click any collection name to open it. The collection you open is the one signing in takes you to next time.
