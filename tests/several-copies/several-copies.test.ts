@@ -17,7 +17,7 @@ describe("an installation of several copies (#3460)", () => {
 
   before(async () => {
     bucket = await new Bucket().open();
-    installation = await Installation.create("several", bucket.env);
+    installation = await Installation.create("several", { ...bucket.env, STAMPORAMA_ALLOW_REGISTRATION: "true" });
     await installation.migrate();
     [a, b] = await Promise.all([installation.web("web a"), installation.web("web b"), installation.worker("worker 1")]);
     await Promise.all(installation.copies.map((copy) => copy.untilReady()));
@@ -109,14 +109,36 @@ describe("an installation of several copies (#3460)", () => {
     await until("the parts are gone", () => ![...bucket.objects.keys()].some((name) => name.startsWith("staging/")));
   });
 
+  it("prepares somebody else's card scan in a second worker while the first has one in hand", async () => {
+    await (await installation.worker("worker 2")).untilReady();
+    const neighbour = await Collector.signUp(installation, b, "d");
+    let letGo = () => {};
+    // A process prepares one scan at a time, and the first of these cannot be put together yet.
+    bucket.held = { prefix: "staging/", until: new Promise<void>((resolve) => (letGo = resolve)) };
+    try {
+      const mine = await collector.sendCard(() => [a, b]);
+      const statusOf = async (id: string) =>
+        (await installation.one<{ status: string }>("select status from scan_upload where id = $1", [id])).status;
+      await until("a worker has it in hand", async () => (await statusOf(mine.id)) === "preparing");
+      bucket.held.prefix = `staging/${mine.id}/`;
+      await installation.prepared((await neighbour.sendCard(() => [a, b])).id);
+      assert.equal(await statusOf(mine.id), "preparing");
+      letGo();
+      await installation.prepared(mine.id);
+    } finally {
+      letGo();
+      bucket.held = null;
+    }
+    await until("both runs are written down", async () => (await scansPrepared()).runs === 8);
+  });
+
   it("does a job once, and does it again after its worker was killed in the middle of it", async () => {
     const { outside, db } = installation;
-    const [first] = workers();
+    const [first, second] = workers();
     outside.holdMail = true;
     await db.query(`insert into mail_message (id, "collectionId", subject, text) values ('m', 'c', 'held', 't')`);
     await until("a worker sends it", () => outside.mail.length === 1);
 
-    const second = await (await installation.worker("worker 2")).untilReady();
     await wait(5_000);
     assert.equal(outside.mail.length, 1, "the second worker leaves the first one's job alone");
     assert.deepEqual([first.hasTheWork(), second.hasTheWork()], [true, false]);
@@ -179,7 +201,7 @@ describe("an installation of several copies (#3460)", () => {
     assert.ok(pages > 50 && cards.length > 5, `${pages} pages, ${cards.length} scans`);
     for (const id of cards) await installation.prepared(id);
     // Each was prepared once: no run was repeated by the next worker, and none broke off.
-    const all = cards.length + 6;
+    const all = cards.length + 8;
     await until("every run is written down", async () => (await scansPrepared()).runs >= all);
     assert.deepEqual(await scansPrepared(), { sheets: all, runs: all, failed: 0 });
   });

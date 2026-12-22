@@ -17,14 +17,14 @@ import {
   type UploadedSheet,
 } from "../../src/lib/scan-sheets";
 import {
-  claimNextScanUpload,
   failScanUpload,
   finalizeScanUpload,
   openScanUpload,
   prepareScanUpload,
   receiveScanChunk,
-  requeueStalledScanUploads,
 } from "../../src/lib/scan-uploads";
+import { scanUploadQueue } from "../../src/lib/scan-upload-worker";
+import { putJobsBack, takeJob } from "./fixtures/queue-by-hand";
 import type { Box } from "../../src/lib/scan-boxes";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-quick-cut-"));
@@ -166,7 +166,7 @@ describe("commit detected cuts (#2164)", () => {
     // of the last one (#3273) is proved in `scan-duplicates.test.ts`, not here.
     await prisma.scanUpload.updateMany({ where: { id: uploadId }, data: { allowDuplicate: true } });
     await finalizeScanUpload(userId, collectionId, uploadId);
-    assert.deepEqual(await claimNextScanUpload(), { id: uploadId, collectionId });
+    assert.deepEqual(await takeJob(scanUploadQueue, collectionId), { id: uploadId, collectionId });
     try {
       return await prepareScanUpload({ id: uploadId, collectionId });
     } catch (err) {
@@ -302,7 +302,7 @@ describe("commit detected cuts (#2164)", () => {
     // Stand in for a stop between the sheet and the cut: the row is still `preparing`, naming it.
     await prisma.scanUpload.update({ where: { id: uploadId }, data: { status: "preparing" } });
 
-    await requeueStalledScanUploads();
+    await putJobsBack(scanUploadQueue, { collectionId });
     const row = await uploadRow(uploadId);
     assert.equal(row.status, "done");
     assert.equal(row.sheetId, sheet.id);

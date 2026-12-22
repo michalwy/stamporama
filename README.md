@@ -286,11 +286,11 @@ Old and new copies work beside each other for as long as that takes, as long as 
 to the next**: each version is tested beside the release before it. When you skip releases, or a release's
 notes say so, stop the old copies first. Going back one release works too, on the database as it is.
 
-Processes that do background work share what the AI does: each takes some, so different collections are
-worked on at the same time. The rest of that work one of them does at a time, however many could. What a
-process had in hand, another takes over within two seconds when it is stopped, within half a minute when
-it is killed. Everything else is yours to arrange: the proxy and its certificates, where the copies run,
-the database and its backups.
+Processes that do background work share what the AI does and the preparing of card scans: each takes some,
+so different collections are worked on at the same time. The rest of that work one of them does at a time,
+however many could. What a process had in hand, another takes over within two seconds when it is stopped,
+within half a minute when it is killed. Everything else is yours to arrange: the proxy and its
+certificates, where the copies run, the database and its backups.
 
 ### Accounts from an external provider
 

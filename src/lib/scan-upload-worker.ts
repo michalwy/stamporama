@@ -1,45 +1,53 @@
 import "server-only";
 import {
-  claimNextScanUpload,
+  collectionsWithScansToPrepare,
   failScanUpload,
+  giveUpScanUpload,
+  isInPreparation,
   prepareScanUpload,
-  requeueStalledScanUploads,
+  putScanUploadBack,
+  scansBeingPrepared,
   ScanTakenOverError,
+  takeNextScanUpload,
   type QueuedScan,
 } from "./scan-uploads";
 import { DuplicateScanError } from "./scan-sheets";
-import { queueWorker } from "./platform/jobs";
-import { instanceTaskDb } from "./db-handles";
+import { sharedQueue, type SharedQueueSpec } from "./platform/shared-queue";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 
 /**
- * In-process worker preparing uploaded card scans (#1567; ADR-0018).
+ * Preparing uploaded card scans (#1567; ADR-0018): the queue is `scan_upload`, and every process that does
+ * background work takes scans from it (#3535, `platform/shared-queue.ts`).
  *
- * The offer photo worker's shape: the queue is `scan_upload`, the worker a queue worker of the job
- * registry (`platform/jobs.ts`) listed in `instrumentation-node.ts`, and nothing else to deploy — a worker
- * container for everyone was rejected with the collector, and is a choice since #3459. **One scan at a time**: a card is a ~140 Mpx
- * decode through `sharp`, and two at once would only make the web requests sharing this process
- * slower for longer. The app may slow briefly while a large scan is prepared; that was accepted.
+ * **One scan at a time in a process**: a card is a ~140 Mpx decode through `sharp`, and two at once would
+ * only double what it needs of memory, and make the web requests sharing the process slower for longer.
+ * The app may slow briefly while a large scan is prepared; that was accepted.
  *
- * Crash safety comes from the queue, not from the worker: a scan left `preparing` by a process that
- * went away is requeued when the background work is next gained (#3450), and a preparation is
- * all-or-nothing, so repeating one never makes a second card.
+ * **One at a time in a collection**, in all processes together (ADR-0097 decision 3): cards are numbered in
+ * the order they were added, a back joins its front, and a scan is compared with those before it.
+ *
+ * Crash safety comes from the queue, not from the worker: a scan left `preparing` by a process that went
+ * away goes back in its place, and a preparation is all-or-nothing, so repeating one never makes a
+ * second card.
  *
  * `kick` exists so a scan starts being prepared the moment its last piece is in rather than on the
  * next poll. It is best-effort and unawaited — the poll is what guarantees the scan is prepared.
  */
 
-export const scanUploadWorker = queueWorker<QueuedScan>({
+export const scanUploadQueue: SharedQueueSpec<QueuedScan> = {
   id: "scan-upload-worker",
   tag: "scan-uploads",
   pollEveryMs: 5_000,
-  async requeueStalled() {
-    const requeued = await requeueStalledScanUploads();
-    if (requeued > 0) {
-      console.log(`[scan-uploads] requeued ${requeued} scan(s) left mid-preparation by a restart`);
-    }
-  },
-  giveBack: async ({ id }) => void (await requeueStalledScanUploads({ id })),
-  claim: () => claimNextScanUpload(),
+  slots: { any: 1 },
+  lane: { any: 1 },
+  acting: collectionDb,
+  waiting: collectionsWithScansToPrepare,
+  take: takeNextScanUpload,
+  idOf: ({ id }) => id,
+  goesOn: isInPreparation,
+  running: async (only) => (await scansBeingPrepared(only)).map(({ id, collectionId }) => ({ job: id, collectionId })),
+  putBack: putScanUploadBack,
+  giveUp: giveUpScanUpload,
   /** Never throws: a failing scan is recorded on its row, with the reason the card shows, and said
    * to the job's timing (#3315). */
   async run(scan) {
@@ -61,7 +69,9 @@ export const scanUploadWorker = queueWorker<QueuedScan>({
     }
   },
   queueDepth: () => instanceTaskDb("background_work").scanUpload.count({ where: { status: "queued" } }),
-});
+};
+
+export const scanUploadWorker = sharedQueue(scanUploadQueue);
 
 /** Nudge the worker after a scan joins the queue. Fire-and-forget. */
 export function kickScanUploadWorker(): void {

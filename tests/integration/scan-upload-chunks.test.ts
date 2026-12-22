@@ -10,7 +10,6 @@ import { MAX_UPLOAD_BYTES } from "../../src/lib/photos/process";
 import { listScans, ScanValidationError, type UploadedSheet } from "../../src/lib/scan-sheets";
 import {
   abortScanUpload,
-  claimNextScanUpload,
   failScanUpload,
   finalizeScanUpload,
   gcStaleScanUploads,
@@ -20,12 +19,12 @@ import {
   openScanUpload,
   prepareScanUpload,
   receiveScanChunk,
-  requeueStalledScanUploads,
   retryScanUpload,
   ScanTakenOverError,
   uploadChunkBytes,
 } from "../../src/lib/scan-uploads";
-import { scanUploadWorker } from "../../src/lib/scan-upload-worker";
+import { scanUploadQueue } from "../../src/lib/scan-upload-worker";
+import { putJobsBack, takeJob } from "./fixtures/queue-by-hand";
 import { getActionItems } from "../../src/lib/action-items";
 import { SCAN_UPLOAD_STALL_MS } from "../../src/lib/scan-upload-status-rules";
 import { getStorage, sheetVariantKey } from "../../src/lib/storage";
@@ -163,7 +162,7 @@ describe("chunked card scan upload (#590)", () => {
     // These tests send the same generated card again and again into one collection; holding it as
     // a lookalike of the last one (#3273) is proved in `scan-duplicates.test.ts`, not here.
     await prisma.scanUpload.updateMany({ where: { id: expected }, data: { allowDuplicate: true } });
-    const claimed = await claimNextScanUpload();
+    const claimed = await takeJob(scanUploadQueue, collectionId);
     assert.deepEqual(claimed, { id: expected, collectionId }, "the queue hands out the scan that has waited longest");
     try {
       return await prepareScanUpload({ id: expected, collectionId });
@@ -325,11 +324,11 @@ describe("chunked card scan upload (#590)", () => {
     const bytes = await card();
     const opened = await sendParts(bytes);
     await finalizeScanUpload(userId, collectionId, opened.id);
-    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
+    assert.deepEqual(await takeJob(scanUploadQueue, collectionId), { id: opened.id, collectionId });
     // The process stops here, mid-preparation. Being prepared, it cannot be discarded.
     await assert.rejects(() => abortScanUpload(userId, collectionId, opened.id), ScanValidationError);
 
-    assert.ok((await requeueStalledScanUploads()) >= 1);
+    assert.ok((await putJobsBack(scanUploadQueue, { collectionId })) >= 1);
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
     await prepareNext(opened.id);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore + 1);
@@ -338,17 +337,17 @@ describe("chunked card scan upload (#590)", () => {
   it("puts back the scan a stopping process had in hand, and makes one card of it (#3447)", async () => {
     const opened = await sendParts(await card());
     await finalizeScanUpload(userId, collectionId, opened.id);
-    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
+    assert.deepEqual(await takeJob(scanUploadQueue, collectionId), { id: opened.id, collectionId });
     const status = async () =>
       (await prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id }, select: { status: true } })).status;
-    await scanUploadWorker.giveBack({ id: opened.id, collectionId });
+    await putJobsBack(scanUploadQueue, { job: opened.id });
     assert.equal(await status(), "queued");
     // The preparation given up on may run on for a moment: it makes no card.
     await assert.rejects(() => prepareScanUpload({ id: opened.id, collectionId }));
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
     await prepareNext(opened.id);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore + 1);
-    await scanUploadWorker.giveBack({ id: opened.id, collectionId });
+    await putJobsBack(scanUploadQueue, { job: opened.id });
     assert.equal(await status(), "done", "a finished scan is left alone");
   });
 
@@ -360,14 +359,14 @@ describe("chunked card scan upload (#590)", () => {
     const sheets = () => prisma.scanSheet.count({ where: { purchaseId } });
     const sheetsBefore = await sheets();
     const takeOver = async () => {
-      assert.ok((await requeueStalledScanUploads({ id: opened.id })) === 1);
+      assert.ok((await putJobsBack(scanUploadQueue, { job: opened.id })) === 1);
       await new Promise((resolve) => setTimeout(resolve, 2));
-      assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
+      assert.deepEqual(await takeJob(scanUploadQueue, collectionId), { id: opened.id, collectionId });
     };
 
     // Taken over while the stalled process stores the sheet: it makes no card, and says nothing of
     // the scan the other one is preparing.
-    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
+    assert.deepEqual(await takeJob(scanUploadQueue, collectionId), { id: opened.id, collectionId });
     let met = duringNextPut(takeOver);
     await assert.rejects(() => prepareScanUpload({ id: opened.id, collectionId }), ScanTakenOverError);
     assert.ok(met());
@@ -394,7 +393,7 @@ describe("chunked card scan upload (#590)", () => {
     const opened = await sendParts(await card());
     await finalizeScanUpload(userId, collectionId, opened.id);
     await prisma.scanUpload.update({ where: { id: opened.id }, data: { allowDuplicate: true, commitDetectedCut: true } });
-    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
+    assert.deepEqual(await takeJob(scanUploadQueue, collectionId), { id: opened.id, collectionId });
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
     // The row stays `preparing` past the sheet, while the cut is made; a second preparation of it
     // begins and ends in that time.
@@ -406,7 +405,7 @@ describe("chunked card scan upload (#590)", () => {
     assert.equal(row.status, "preparing");
     assert.equal(row.sheetId, sheet.id);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore + 1);
-    assert.equal(await requeueStalledScanUploads({ id: opened.id }), 0);
+    assert.equal(await putJobsBack(scanUploadQueue, { job: opened.id }), 0);
     assert.equal((await prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id } })).status, "done");
   });
 
@@ -414,7 +413,7 @@ describe("chunked card scan upload (#590)", () => {
     const bytes = await card();
     const opened = await sendParts(bytes);
     await finalizeScanUpload(userId, collectionId, opened.id);
-    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
+    assert.deepEqual(await takeJob(scanUploadQueue, collectionId), { id: opened.id, collectionId });
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
 
     // The row goes from under the worker; the parts stay so the preparation gets as far as the
@@ -452,7 +451,7 @@ describe("chunked card scan upload (#590)", () => {
     const back = await sendParts(bytes, { side: "back", frontUploadId: front.id });
     // The front's send failed part-way and the back went on ahead of it.
     await finalizeScanUpload(userId, collectionId, back.id);
-    assert.equal(await claimNextScanUpload(), null, "the back waits for its front");
+    assert.equal(await takeJob(scanUploadQueue, collectionId), null, "the back waits for its front");
 
     await finalizeScanUpload(userId, collectionId, front.id);
     const frontSheet = await prepareNext(front.id);

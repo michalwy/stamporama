@@ -17,6 +17,8 @@ export class Bucket {
   readonly objects = new Map<string, { bytes: Buffer; type: string }>();
   /** Every name that was ever stored, those deleted since among them. */
   readonly written: string[] = [];
+  /** Until this ends, nobody gets the bytes of an object whose name begins with `prefix`. */
+  held: { prefix: string; until: Promise<void> } | null = null;
 
   private readonly server = createServer((request, response) => void this.serve(request, response));
   private readonly keys = mkdtempSync(path.join(tmpdir(), "bucket-"));
@@ -108,6 +110,7 @@ export class Bucket {
       return json(204);
     }
     if (url.searchParams.get("alt") !== "media") return json(200, about(name));
+    if (this.held && name.startsWith(this.held.prefix)) await this.held.until;
     response.writeHead(200, {
       "Content-Type": object.type,
       "Content-Length": object.bytes.length,

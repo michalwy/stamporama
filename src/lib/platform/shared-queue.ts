@@ -19,7 +19,8 @@ import { inTurn, type Hands, type Waiting } from "./turns";
 //   conditional on this very claim. Its `term` counts how often the job was taken since it last ended
 //   properly;
 // - **lanes**: at most so many jobs of a collection in hand in all processes, counted in the claim's
-//   transaction, under a lock that is tried and never waited for;
+//   transaction, under a lock that is tried and never waited for. A job keeps its place when its claim
+//   ends, until it is back in its queue (#3535): the next one of the lane never overtakes it;
 // - **turns** (`turns.ts`): whose job is next.
 //
 // A claim does not promise that a job runs once: a process can stand still past its end and finish
@@ -162,7 +163,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     return instanceTaskDb("background_work").$queryRaw<Hands[]>`
       WITH held AS (
         SELECT split_part("name", '/', 3) AS id, count(*)::int AS n
-        FROM "lease" WHERE starts_with("name", ${ofQueue}) AND "endsAt" > now() GROUP BY 1
+        FROM "lease" WHERE starts_with("name", ${ofQueue}) AND "holder" <> ${RETURNED} GROUP BY 1
       )
       SELECT c."id" AS "collectionId", c."ownerId" AS "person", COALESCE(held.n, 0) AS "inHand"
       FROM "collection" c LEFT JOIN held ON held.id = c."id"
@@ -184,7 +185,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
                  set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
         if (!lock.taken) return "busy";
         const [{ inHand }] = await tx.$queryRaw<{ inHand: number }[]>`
-          SELECT count(*)::int AS "inHand" FROM "lease" WHERE starts_with("name", ${prefix}) AND "endsAt" > now()`;
+          SELECT count(*)::int AS "inHand" FROM "lease" WHERE starts_with("name", ${prefix}) AND "holder" <> ${RETURNED}`;
         if (inHand >= most(lane, true)) return "none";
         const job = await spec.take(tx, collectionId, { askedOnly: askedOnly || inHand >= lane.any, now: new Date() });
         if (job === null) return "none";

@@ -803,9 +803,9 @@ belongs to (a link back to it), where it is, and the bar while it uploads.
   from the moment the row says so **the scan is safe**, and you can go anywhere in the app, reload
   the page, or add the next card straight away — the panel still shows it.
 
-The app prepares **one scan at a time**, in the order they finished uploading, so a card added while
-another is being prepared says **Waiting its turn to be prepared** — with how many scans are ahead of
-it — until its turn comes. The app may be a little slower while a large scan is being prepared.
+The app prepares a collection's scans **one at a time**, in the order they finished uploading, so a card
+added while another is being prepared says **Waiting its turn to be prepared** — with how many scans are
+ahead of it — until its turn comes. The app may be a little slower while a large scan is being prepared.
 
 When a scan is ready, it **leaves the panel** and appears in the **Card scans** section as a batch:
 

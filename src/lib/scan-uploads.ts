@@ -1,5 +1,9 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
+import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
+import type { Narrowing } from "./platform/shared-queue";
+import type { Waiting } from "./platform/turns";
 import { assertCollectionProfile, ScanningProfileError } from "./catalog/stamp-size-profile";
 import { isAcceptedMime, MAX_UPLOAD_BYTES } from "./photos/process";
 import { uploadTtlMs } from "./photos";
@@ -18,6 +22,7 @@ import {
   dropJoined,
   joinParts,
   newPartsBackend,
+  PartsNotHereError,
   removeLeftoverDirectories,
   removeParts,
   storePart,
@@ -83,7 +88,7 @@ import {
  * `view` derivative, the cut and the tiles are untouched.
  *
  * **Preparing runs in the background** (#1567). Finalizing only puts the scan in a queue and answers
- * at once; the in-process worker prepares one scan at a time, and the row's `status` is what the
+ * at once; the worker prepares a collection's scans one at a time, and the row's `status` is what the
  * Card scans section reads. Preparing a large card inside the finalize request outlived the proxy's
  * timeout (Cloudflare's 524), however long it happened to take on a given day.
  */
@@ -507,65 +512,97 @@ export interface QueuedScan {
   collectionId: string;
 }
 
-/** Take the scan that has waited longest and mark it being prepared, or null when none is waiting.
- * Conditional on the status it was read at, so two passes can never claim the same scan.
+/**
+ * The scans whose preparation can begin.
  *
  * **A back sent with its front waits for it** (#2163): its batch number is written when the front
  * becomes a card, so while the front is still arriving or in the queue — sent again after a failed
  * send, say, and now behind its own back — the back is passed over. Once the front is a card, failed
- * or gone, the back takes its turn, and its preparation says so if there is no card to join. */
-export async function claimNextScanUpload(): Promise<QueuedScan | null> {
-  for (;;) {
-    const next = await instanceTaskDb("background_work").scanUpload.findFirst({
-      where: {
-        status: "queued",
-        OR: [
-          { frontUploadId: null },
-          { frontUpload: { is: { status: { notIn: [...SCAN_UPLOAD_ON_ITS_WAY] } } } },
-        ],
-      },
-      orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-      select: { id: true, collectionId: true },
-    });
-    if (!next) return null;
-    const { count } = await collectionDb(next.collectionId).scanUpload.updateMany({
-      where: { id: next.id, status: "queued" },
-      data: { status: "preparing" },
-    });
-    if (count === 1) return next;
-  }
+ * or gone, the back takes its turn, and its preparation says so if there is no card to join.
+ */
+const readyToPrepare = {
+  status: "queued",
+  OR: [
+    { frontUploadId: null },
+    { frontUpload: { is: { status: { notIn: [...SCAN_UPLOAD_ON_ITS_WAY] } } } },
+  ],
+} satisfies Prisma.ScanUploadWhereInput;
+
+/** The collections with a scan to prepare, and since when. */
+export async function collectionsWithScansToPrepare(only: Narrowing): Promise<Waiting[]> {
+  const rows = await instanceTaskDb("background_work").scanUpload.groupBy({
+    by: ["collectionId"],
+    where: { ...readyToPrepare, ...only },
+    _min: { queuedAt: true },
+  });
+  return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.queuedAt ?? new Date(), asked: false }));
 }
 
-/** A scan left `preparing` by a process that stopped goes back to the front of the queue — its
- * place is unchanged, since `queuedAt` is. Safe because a preparation is all-or-nothing: the sheet
- * and the row's `done` are one transaction, so a scan interrupted before it was never half made.
+/** Take the collection's scan that has waited longest and mark it being prepared, or null when none is
+ * waiting. */
+export async function takeNextScanUpload(tx: DbTransaction, collectionId: string): Promise<QueuedScan | null> {
+  const next = await tx.scanUpload.findFirst({
+    where: { ...readyToPrepare, collectionId },
+    orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
+    select: { id: true, collectionId: true },
+  });
+  if (!next) return null;
+  const { count } = await tx.scanUpload.updateMany({
+    where: { id: next.id, status: "queued" },
+    data: { status: "preparing" },
+  });
+  return count === 1 ? next : null;
+}
+
+/** The scans that say they are being prepared. */
+export function scansBeingPrepared(only: Narrowing): Promise<QueuedScan[]> {
+  return instanceTaskDb("background_work").scanUpload.findMany({
+    where: { status: "preparing", ...only },
+    select: { id: true, collectionId: true },
+  });
+}
+
+/** Does the scan say that it is being prepared? */
+export async function isInPreparation({ id, collectionId }: QueuedScan): Promise<boolean> {
+  return (await collectionDb(collectionId).scanUpload.count({ where: { id, status: "preparing" } })) > 0;
+}
+
+/** Put a scan that nobody prepares any more back in the queue — in its place, since `queuedAt` is
+ * unchanged. Safe because a preparation is all-or-nothing: the sheet and the row's `done` are one
+ * transaction, so a scan interrupted before it was never half made. One given back by a stopping process
+ * (#3447) may carry on for a moment, and makes no card, since its transaction asks for `preparing`.
  *
  * **Except a scan that is already a card** (#2164): with *Commit detected cuts* on the row stays
  * `preparing` past the sheet, while the cut is made, and names the sheet. Preparing it again would
- * make a second batch, so it is done — its cut, if the stop came first, waits for the collector.
- *
- * `only` narrows it to one scan: the one a stopping process gives back (#3447). A preparation that
- * carries on for a moment after that makes no card, since its transaction asks for `preparing`. */
-export async function requeueStalledScanUploads(only?: { id: string }): Promise<number> {
-  const stalled = await instanceTaskDb("background_work").scanUpload.findMany({
-    where: { status: "preparing", ...only },
-    distinct: ["collectionId"],
-    select: { collectionId: true },
+ * make a second batch, so it is done — its cut, if the stop came first, waits for the collector. */
+export async function putScanUploadBack(tx: DbTransaction, id: string): Promise<boolean> {
+  await finishIfCard(tx, id);
+  const { count } = await tx.scanUpload.updateMany({
+    where: { id, status: "preparing" },
+    data: { status: "queued" },
   });
-  let requeued = 0;
-  for (const { collectionId } of stalled) {
-    await collectionDb(collectionId).scanUpload.updateMany({
-      where: { collectionId, status: "preparing", sheetId: { not: null }, ...only },
-      data: { status: "done" },
-    });
-    const { count } = await collectionDb(collectionId).scanUpload.updateMany({
-      where: { collectionId, status: "preparing", ...only },
-      data: { status: "queued" },
-    });
-    requeued += count;
-  }
-  return requeued;
+  return count > 0;
 }
+
+/** Fail a scan whose preparation stopped every process that took it. The card offers *Try again*. */
+export async function giveUpScanUpload(tx: DbTransaction, id: string): Promise<boolean> {
+  await finishIfCard(tx, id);
+  const { count } = await tx.scanUpload.updateMany({
+    where: { id, status: "preparing" },
+    data: { status: "failed", error: SCAN_STOPPED_THE_APP_TEXT },
+  });
+  return count > 0;
+}
+
+const finishIfCard = (tx: DbTransaction, id: string) =>
+  tx.scanUpload.updateMany({
+    where: { id, status: "preparing", sheetId: { not: null } },
+    data: { status: "done" },
+  });
+
+/** What a scan says whose preparation stopped every process that took it (`platform/shared-queue.ts`). */
+export const SCAN_STOPPED_THE_APP_TEXT =
+  "Preparing the scan stopped the app more than once, so it was given up. The scan may be too large for the memory the app has.";
 
 /** A preparation that is no longer this process's: another took the scan over, it was discarded, or it
  * is already a card. */
@@ -724,16 +761,16 @@ export async function prepareScanUpload({
 
 /**
  * Record why a preparation failed, in words the card can show. A refusal the app made on purpose (a
- * file that is not an image, a batch deleted while its back waited) is already a sentence; anything
- * else is said as what went wrong, since the collector of a self-hosted app is usually also the
- * person who can do something about a full disk.
+ * file that is not an image, a batch deleted while its back waited, parts that are not here) is already a
+ * sentence; anything else is said as what went wrong, since the collector of a self-hosted app is
+ * usually also the person who can do something about a full disk.
  */
 export async function failScanUpload(
   { id: uploadId, collectionId }: QueuedScan,
   err: unknown
 ): Promise<void> {
   const reason =
-    err instanceof ScanValidationError
+    err instanceof ScanValidationError || err instanceof PartsNotHereError
       ? err.message
       : `Something went wrong while preparing the scan${
           err instanceof Error && err.message ? `: ${err.message}` : "."

@@ -61,7 +61,7 @@ describe("copies started before the migrations have run (#3460)", () => {
 
   /** The screens that read the most, each answered whole. */
   async function pages(collector: Collector, copy: Copy): Promise<void> {
-    for (const screen of ["purchases", "purchases/p", "inventory", "offers", "settings"]) {
+    for (const screen of ["purchases", "purchases/p-c", "inventory", "offers", "settings"]) {
       const response = await collector.ask(copy, `/c/c/${screen}`);
       const text = await response.text();
       assert.equal(response.status, 200, `${copy.name} /c/c/${screen}`);

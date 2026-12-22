@@ -130,11 +130,7 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
     return opened.id;
   }
 
-  /**
-   * Take this file's own scan out of the queue at once. The queue is the instance's, and other files
-   * stand in for the worker with `claimNextScanUpload` against the same database at the same time;
-   * a scan of this file left `queued` could be handed to one of them, and theirs to this one.
-   */
+  /** Take this scan out of the queue, whatever else waits there. */
   async function claim(uploadId: string): Promise<void> {
     const { count } = await prisma.scanUpload.updateMany({
       where: { id: uploadId, status: "queued" },

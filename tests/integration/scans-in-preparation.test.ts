@@ -113,10 +113,8 @@ describe("scans in preparation (#2099)", () => {
         ["queued", "New card", "Order #12", orderId],
       ]
     );
-    assert.equal(scans[0].ahead, null);
-    // The other collection's scan joined the instance's queue first, so it is ahead of both.
-    assert.ok(scans[1].ahead != null && scans[1].ahead >= 2);
-    assert.equal(scans[2].ahead, (scans[1].ahead as number) + 1);
+    // The other collection's scan was queued before them all, and is before none of them (#3535).
+    assert.deepEqual(scans.map((s) => s.ahead), [null, 1, 2]);
   });
 
   it("is refused to anyone but the collection's owner", async () => {

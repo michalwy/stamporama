@@ -14,6 +14,7 @@ runsAsTheRestrictedRole("card scans", [
   "scan-sheet-retention.test.ts",
   "scan-upload-chunks.test.ts",
   "scan-upload-parts.test.ts",
+  "scan-uploads-in-parallel.test.ts",
   "scanning-profiles.test.ts",
   "scans-in-preparation.test.ts",
 ]);
