@@ -131,8 +131,11 @@ export class GcsStorage implements Storage {
       prefix: this.objectPrefix(prefix),
       fields: "items(name,size),nextPageToken",
     });
+    // Asked for chosen fields, the client answers with the listing's own rows, whatever its types say:
+    // the size is on the row and there is no `metadata` to look in.
+    const rows = files as unknown as { size?: string | number }[];
     let bytes = 0;
-    for (const file of files) bytes += Number(file.metadata.size ?? 0);
+    for (const row of rows) bytes += Number(row.size ?? 0);
     return { bytes, objects: files.length };
   }
 
