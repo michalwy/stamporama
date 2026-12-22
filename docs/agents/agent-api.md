@@ -36,7 +36,7 @@ the same heading in the history.
 
 ## Authentication
 
-- **`/api/v1` is token only, with no collection id anywhere** (#706): `resolveAgentApiCaller` (`src/lib/route-auth.ts`) verifies `Authorization: Bearer stmpa_…` and derives the collection from the token (an Assistant token is pinned to one collection, #253). A Better Auth session is not accepted here. `resolveCollectionOwner` (screen routes, session or token) is untouched.
+- **`/api/v1` is token only, with no collection id anywhere** (#706): `resolveAgentApiCaller` (`src/lib/route-auth.ts`) verifies `Authorization: Bearer stmpa_…` and derives the collection from the token (an Assistant token is pinned to one collection, #253). A Better Auth session is not accepted here. `resolveCollectionOwner` (screen routes, session or token) is untouched. Both its routes read the token through `countedApiAccess` (`agent-api/http.ts`, #3528), which counts the call and answers `429` with `rate_limited` → [`platform-auth.md`](platform-auth.md).
 
 ### `/api/mcp` takes a second credential: the connector's sign-in (#2715)
 

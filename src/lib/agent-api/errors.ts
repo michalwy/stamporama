@@ -33,6 +33,8 @@ export const API_ERROR_STATUS = {
   method_not_allowed: 405,
   /** A parameter was missing, malformed, or outside its declared vocabulary. */
   invalid_request: 400,
+  /** Too many calls in a minute (#3528). Nothing is wrong with this one; `Retry-After` says when. */
+  rate_limited: 429,
   /** Whether the credential is good cannot be told at the moment. Nothing is wrong with the request. */
   unavailable: 503,
   /** A defect on our side. Never carries an internal message — see `errorResponseBody`. */
@@ -60,12 +62,15 @@ export interface ApiErrorBody {
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly accepted?: readonly string[];
+  /** In how many seconds the same call is worth sending again, for the `Retry-After` header. */
+  readonly retryAfter?: number;
 
-  constructor(code: ApiErrorCode, message: string, accepted?: readonly string[]) {
+  constructor(code: ApiErrorCode, message: string, accepted?: readonly string[], retryAfter?: number) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     if (accepted) this.accepted = accepted;
+    if (retryAfter !== undefined) this.retryAfter = retryAfter;
   }
 
   get status(): number {
@@ -185,6 +190,16 @@ export function unauthorized(message: string): ApiError {
  *  repeating and a new credential is not. */
 export function unavailable(message: string): ApiError {
   return new ApiError("unavailable", message);
+}
+
+/** Too many calls in a minute (#3528); `retryAfter` is how many seconds are left of it. */
+export function rateLimited(retryAfter: number): ApiError {
+  return new ApiError(
+    "rate_limited",
+    `Too many calls in a minute. Wait ${retryAfter} ${retryAfter === 1 ? "second" : "seconds"} and send the same call again.`,
+    undefined,
+    retryAfter
+  );
 }
 
 /**

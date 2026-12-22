@@ -16,8 +16,7 @@ import {
 import { operationsForMcpCaller } from "@/lib/agent-api/admin-registry";
 import { MCP_VIEWS } from "@/lib/agent-api/view-registry";
 import { getAppVersion } from "@/lib/version";
-import { clientAddress } from "@/lib/rate-limit";
-import { rateLimit, rateLimitLeft } from "@/lib/rate-limit-store";
+import { credentialCalls } from "@/lib/credential-rate-limit";
 import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
 
 // `POST /api/mcp` (#709) — the remote MCP endpoint, served by the app itself.
@@ -96,8 +95,8 @@ function tooManyRequests(retryAfter: number): NextResponse {
 export async function POST(request: NextRequest): Promise<NextResponse | Response> {
   // An address that has sent too many calls without a valid credential is refused before this one's is
   // looked at (#2745, #3524): `endpoint-rate-limits.ts` has the figure and why.
-  const addressKey = `mcp:address:${clientAddress(request.headers)}`;
-  const address = await rateLimitLeft(addressKey, MCP_LIMIT.limit);
+  const calls = credentialCalls("mcp", request.headers, { person: MCP_LIMIT, address: MCP_LIMIT });
+  const address = await calls.addressLeft();
   if (!address.ok) return tooManyRequests(address.retryAfter);
 
   let resolved: McpCallerResolution;
@@ -110,14 +109,14 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
     throw error;
   }
   if (resolved.kind !== "caller") {
-    const counted = await rateLimit(addressKey, MCP_LIMIT.limit, MCP_LIMIT.windowMs);
+    const counted = await calls.countAddress();
     if (!counted.ok) return tooManyRequests(counted.retryAfter);
     return unauthenticated(request, resolved.kind === "refused");
   }
   const caller = resolved.caller;
 
   // The person's own count, whatever address or token the call came with (#3524).
-  const person = await rateLimit(`mcp:person:${caller.ownerId}`, MCP_LIMIT.limit, MCP_LIMIT.windowMs);
+  const person = await calls.countPerson(caller.ownerId);
   if (!person.ok) return tooManyRequests(person.retryAfter);
 
   let message: unknown;

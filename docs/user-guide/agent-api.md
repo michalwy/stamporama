@@ -1319,3 +1319,7 @@ Stamporama-Collection: polish-stamps
 
 Without the header, or with a collection the token does not reach, the call is refused and the answer lists
 the ones that would do.
+
+You can make up to 3,000 calls a minute, all your tokens together. Past that a call is refused with
+status `429` until the minute ends, and its `Retry-After` header says in how many seconds. Reading in pages
+of 100 rows keeps a script far below it.

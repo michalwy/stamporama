@@ -160,9 +160,15 @@ export interface McpCaller {
  *
  * Throws an `ApiError` for a collection that is not named or not reached, and when the external
  * provider's keys cannot be had.
+ *
+ * `accessOf` is how the credential is read. The route passes the one that counts the call as well
+ * (#3528, `countedApiAccess`), so that a call naming a wrong collection is counted too.
  */
-export async function resolveAgentApiCaller(request: NextRequest): Promise<AgentApiCaller | null> {
-  const access = await resolveAgentApiAccess(request);
+export async function resolveAgentApiCaller(
+  request: NextRequest,
+  accessOf: (request: NextRequest) => Promise<McpCaller | null> = resolveAgentApiAccess
+): Promise<AgentApiCaller | null> {
+  const access = await accessOf(request);
   if (!access) return null;
   const collection = resolveHeaderCollection(access.reach, request.headers.get(COLLECTION_HEADER));
   return { ownerId: access.ownerId, collectionId: collection.id, scope: access.scope };
