@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { prisma, type DbTransaction } from "./db";
 import { getOrFetchRate } from "./exchange-rates";
 
 // Pure catalog-price helpers moved to `./catalog-price` (no Prisma / server-only)
@@ -181,9 +181,10 @@ export async function buildVendorCatalogMap(
  * their chain map to null.
  */
 export async function buildPrimaryVendorByAreaMap(
-  collectionId: string
+  collectionId: string,
+  db: DbTransaction = prisma
 ): Promise<Map<string, string | null>> {
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await db.collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true, primaryCatalogVendorId: true },
   });

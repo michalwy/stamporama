@@ -1,4 +1,5 @@
 import "server-only";
+import type { DbTransaction } from "./db";
 import { collectionDb, personDb } from "./db-handles";
 import { searchStampsForPicker } from "./stamps";
 import { searchIssues } from "./issues";
@@ -383,10 +384,11 @@ export interface CatalogLabelling {
  */
 export async function makeCatalogLabeller(
   collectionId: string,
-  vendors: readonly { id: string; abbreviation: string }[]
+  vendors: readonly { id: string; abbreviation: string }[],
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<CatalogLabelling> {
   const [areaRows, issuePrefixes, primaryVendorByArea] = await Promise.all([
-    collectionDb(collectionId).collectionArea.findMany({
+    db.collectionArea.findMany({
       where: { collectionId },
       select: {
         id: true,
@@ -397,8 +399,8 @@ export async function makeCatalogLabeller(
         collectionAreaVendors: { select: { catalogVendorId: true, areaPrefix: true, prefixJoined: true } },
       },
     }),
-    loadIssuePrefixMap(collectionId),
-    buildPrimaryVendorByAreaMap(collectionId),
+    loadIssuePrefixMap(collectionId, db),
+    buildPrimaryVendorByAreaMap(collectionId, db),
   ]);
   const abbrOf = new Map(vendors.map((v) => [v.id, v.abbreviation]));
   const nodes = buildAreaPrefixNodes(areaRows);

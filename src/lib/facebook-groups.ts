@@ -1,6 +1,6 @@
 import "server-only";
 import type { Decimal } from "@prisma/client/runtime/client";
-import { prisma } from "./db";
+import { prisma, type DbTransaction } from "./db";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import {
   cleanFacebookDefaults,
@@ -142,7 +142,7 @@ export function toCustomSettings(stored: readonly string[]) {
  */
 export async function readFacebookDefaults(
   platformId: string,
-  db: Pick<typeof prisma, "facebookDefaults"> = prisma
+  db: Pick<DbTransaction, "facebookDefaults"> = prisma
 ): Promise<FacebookPostingSettings> {
   const row = await db.facebookDefaults.findUnique({ where: { platformId } });
   return row ? toPostingSettings(row) : { ...FACEBOOK_BLANK_SETTINGS };

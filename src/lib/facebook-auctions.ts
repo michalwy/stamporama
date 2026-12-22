@@ -289,9 +289,9 @@ export async function facebookAuctionRefusal(
 }
 
 /** Whether a group's posts may mix auctions and quick buys (#1671) — its own setting, or Facebook's. */
-export async function facebookGroupMixesTypes(groupId: string): Promise<boolean> {
-  const group = await prisma.facebookGroup.findUniqueOrThrow({ where: { id: groupId } });
-  return groupSettings(group, await readFacebookDefaults(group.platformId)).mixedListingTypes;
+export async function facebookGroupMixesTypes(groupId: string, db: DbTransaction = prisma): Promise<boolean> {
+  const group = await db.facebookGroup.findUniqueOrThrow({ where: { id: groupId } });
+  return groupSettings(group, await readFacebookDefaults(group.platformId, db)).mixedListingTypes;
 }
 
 /**

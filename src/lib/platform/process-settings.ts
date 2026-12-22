@@ -19,9 +19,9 @@ function wholeNumber(env: Env, name: string, fallback: number, least: number, mo
 export const DEFAULT_DATABASE_POOL_SIZE = 10;
 
 /**
- * How many connections to the database this process may have open at once. At least two: a few
- * operations read on a second connection while their transaction holds the first, and with one they
- * would wait for themselves until the transaction's time is up.
+ * How many connections to the database this process may have open at once. At least two: an operation
+ * that reads on a second connection while its transaction holds the first would, with one, wait for
+ * itself until the transaction's time is up. No operation is known to (#3460); a new one might.
  */
 export function databasePoolSize(env: Env = process.env): number {
   return wholeNumber(env, "STAMPORAMA_DATABASE_POOL_SIZE", DEFAULT_DATABASE_POOL_SIZE, 2, 1000);
