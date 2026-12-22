@@ -6,7 +6,7 @@
 # name follow the worktree instead of being written down three times. In the main worktree the
 # slot is 0 and this is exactly what it always was: project `stamporama`, port 5433.
 #
-# Usage: scripts/e2e-db.sh [up|test|time|reset|down]
+# Usage: scripts/e2e-db.sh [up|test|copies|time|reset|down]
 
 set -euo pipefail
 
@@ -79,6 +79,15 @@ test)
   # intact — which is what it did before, by accident, through a glob that matched nothing.
   pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test 'tests/integration/**/*.test.ts'
   ;;
+copies)
+  # Several copies of the built app on one database (#3460), each file making a database of its own.
+  # With `--built` the build that is there is used as it is.
+  [ "${2:-}" = "--built" ] || pnpm build
+  COPIES_PREVIOUS_IMAGE="$(scripts/ci/previous-release.sh)"
+  export COPIES_PREVIOUS_IMAGE
+  # One file at a time: each starts up to six processes, and measures how soon they do things.
+  pnpm exec tsx --tsconfig tests/several-copies/tsconfig.json --test --test-concurrency=1 'tests/several-copies/**/*.test.ts'
+  ;;
 time)
   # The same suite, one process per file, timed (#880). Takes the concurrency to measure at:
   # `pnpm test:integration:time 4` is what CI's four-core runner does.
@@ -91,7 +100,7 @@ reset)
   pnpm exec prisma migrate reset --force
   ;;
 *)
-  echo "usage: $0 [up|test|time [concurrency]|reset|down]" >&2
+  echo "usage: $0 [up|test|copies [--built]|time [concurrency]|reset|down]" >&2
   exit 2
   ;;
 esac

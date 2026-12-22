@@ -266,6 +266,66 @@ jobs:
       - name: Run integration tests
         run: pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test --test-shard=${{ matrix.shard }}/4 'tests/integration/**/*.test.ts'
 
+  # Several copies of the built app on one database (#3460): two that serve pages and two workers, and
+  # this version beside the previous release's image. It has a job of its own because it needs what no
+  # shard does, a build and that image, and because it starts whole processes and waits for them: a
+  # killed worker's lease alone takes half a minute to end. Like the
+  # shards it is not a required context: the required `Integration tests` below counts it with them.
+  several-copies:
+    name: Integration tests (several copies)
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: stamporama
+          POSTGRES_PASSWORD: stamporama
+          POSTGRES_DB: stamporama_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U stamporama -d stamporama_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm prisma:generate
+
+      - name: Build
+        run: pnpm build
+
+      - name: Pull the previous release
+        run: |
+          image="$(scripts/ci/previous-release.sh)"
+          echo "COPIES_PREVIOUS_IMAGE=$image" | tee -a "$GITHUB_ENV"
+
+      # As `scripts/e2e-db.sh copies` runs it.
+      - name: Run several copies
+        run: pnpm exec tsx --tsconfig tests/several-copies/tsconfig.json --test --test-concurrency=1 'tests/several-copies/**/*.test.ts'
+
   # The required `Integration tests` context (#2780). It passes only when the shard matrix as a whole
   # succeeded — `needs.<matrix>.result` is `success` only if every shard was — and fails on anything
   # else, **a skipped shard included**: it runs under the same condition as the shards, so a shard
@@ -275,15 +335,20 @@ jobs:
   integration:
     name: Integration tests
     runs-on: ubuntu-latest
-    needs: [changes, integration-shard]
+    needs: [changes, integration-shard, several-copies]
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     timeout-minutes: 5
 
     steps:
-      - name: Require every integration shard to have passed
+      - name: Require every integration shard and the several copies to have passed
         env:
           SHARDS: ${{ needs.integration-shard.result }}
+          COPIES: ${{ needs.several-copies.result }}
         run: |
+          if [ "$COPIES" != "success" ]; then
+            echo "::error::The several copies ended '$COPIES', not 'success' — see the 'Integration tests (several copies)' job."
+            exit 1
+          fi
           if [ "$SHARDS" != "success" ]; then
             echo "::error::The integration shards ended '$SHARDS', not 'success' — see the 'Integration tests (shard i/4)' jobs."
             exit 1

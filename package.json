@@ -28,6 +28,8 @@
     "test:unit": "tsx --test tests/unit/**/*.test.ts",
     "pretest:integration": "scripts/ensure-prisma-client.sh && tsx scripts/build-mcp-views.ts",
     "test:integration": "scripts/e2e-db.sh test",
+    "pretest:copies": "scripts/ensure-prisma-client.sh",
+    "test:copies": "scripts/e2e-db.sh copies",
     "test:integration:time": "scripts/e2e-db.sh time",
     "e2e:db:up": "scripts/e2e-db.sh up",
     "e2e:db:reset": "scripts/e2e-db.sh reset",
