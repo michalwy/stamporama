@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ThemeProvider } from "@/app/theme-provider";
 import { ToastProvider } from "@/app/toast-provider";
+import { UpdateNotice } from "@/app/update-notice";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -25,6 +26,9 @@ export default function RootLayout({
             to mount. Inside the theme provider, so a toast reads in the theme it appears over. */}
         <ThemeProvider>
           <ToastProvider>{children}</ToastProvider>
+          {/* Every screen can be left open across an update (#3458): the desk's, the phone's and the
+              shared pages a buyer opens. */}
+          <UpdateNotice />
         </ThemeProvider>
       </body>
     </html>

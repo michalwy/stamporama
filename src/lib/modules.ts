@@ -105,6 +105,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "search-fold",
       "secret-box",
       "security-headers",
+      "deployment-id",
       "text-input",
       "upload-chunk-rules",
       "source-code",

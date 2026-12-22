@@ -66,6 +66,15 @@ holds the exit until that is done. The compose files allow the container 30 seco
 (`stop_grace_period`). A killed process does none of this; the requeue at the next start recovers its
 jobs. A compose file that still says `pnpm start` works as before, without the clean stop.
 
+### A page left open across an update (ADR-0094)
+
+The build carries a deployment identifier (`deploymentId` in `next.config.mjs`, from the version and
+the build's date), so a page of another version loads the new one at its next navigation (#3458). An
+action the server does not know, or a part of the page's script it no longer has, is caught for the
+whole app in `src/app/stale-page.ts`: the page then shows *Stamporama was updated. Reload the page to
+go on.* and keeps what was typed. The shared pages call
+addresses, not actions, and those go on answering.
+
 ### Releases and deployment
 
 A release is finished when the tag's run is green and the GitHub Release is published; deployment

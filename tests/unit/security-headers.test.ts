@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 // The headers every response carries (#2745), read from `next.config.mjs` itself, so a later edit
 // that narrows the route or drops a header fails here. Loaded by URL because the config is plain
@@ -14,8 +15,10 @@ interface HeaderRule {
 
 async function headerRules(): Promise<HeaderRule[]> {
   const url = pathToFileURL(path.resolve(process.cwd(), "next.config.mjs")).href;
-  const config = (await import(url)) as { default: { headers: () => Promise<HeaderRule[]> } };
-  return config.default.headers();
+  const config = (await import(url)) as {
+    default: (phase: string) => { headers: () => Promise<HeaderRule[]> };
+  };
+  return config.default(PHASE_PRODUCTION_BUILD).headers();
 }
 
 describe("security headers (#2745)", () => {
