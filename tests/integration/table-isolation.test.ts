@@ -19,7 +19,8 @@ const SHARED = process.env.DATABASE_URL!;
 const own = worldOf("wkjy");
 const other = worldOf("vqzx");
 
-const SCOPE = `"collectionId" = current_setting('stamporama.collection_id', true)`;
+const SCOPE = `"collectionId" = (select current_setting('stamporama.collection_id', true))`;
+const FOR_EACH_ROW = SCOPE.replace("(select ", "").replace(/\)$/, "");
 const enabled = "alter table made_up enable row level security;";
 const guarded = `${enabled} create policy collection_scope on made_up using (${SCOPE});`;
 
@@ -58,6 +59,12 @@ describe("every table has a policy or a reason", () => {
       "a policy that can only narrow another",
       `${table}${enabled} create policy collection_scope on made_up as restrictive using (${SCOPE});`,
       [/^made_up has no policy and is on no list/],
+    ],
+    ["a policy that asks for every row", table + guarded.replace(SCOPE, FOR_EACH_ROW), [/^made_up has a policy collection_scope that asks for every row/]],
+    [
+      "one that asks for every row it writes",
+      `${table}${guarded.replace(/;$/, "")} with check (${FOR_EACH_ROW});`,
+      [/^made_up has a policy collection_scope that asks for every row/],
     ],
     ["a policy for one role", `${table}${guarded.replace(" using", " to current_user using")}`, [/^made_up has a policy for \w+: a policy names no role/]],
     ["a view that reads as its owner", "create view made_up as select id from stamp;", [/^made_up reads as its owner/]],

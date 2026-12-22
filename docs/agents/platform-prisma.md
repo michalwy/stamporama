@@ -219,17 +219,21 @@ A table where one kind of statement is closed on purpose says why in `COMMANDS_W
 ALTER TABLE "sidebar_pin" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "collection_scope" ON "sidebar_pin"
-    USING ("collectionId" = current_setting('stamporama.collection_id', true))
-    WITH CHECK ("collectionId" = current_setting('stamporama.collection_id', true));
+    USING ("collectionId" = (SELECT current_setting('stamporama.collection_id', true)))
+    WITH CHECK ("collectionId" = (SELECT current_setting('stamporama.collection_id', true)));
 
 -- A table without the column belongs through its parent:
 --  USING (EXISTS (SELECT 1 FROM "issue" p WHERE p."id" = "issueId"
---                 AND p."collectionId" = current_setting('stamporama.collection_id', true)))
+--                 AND p."collectionId" = (SELECT current_setting('stamporama.collection_id', true))))
 ```
 
 - `ENABLE`, never `FORCE`, which would bind the owner and with it every migration and the app of today.
 - `current_setting(…, true)`: without the `true` a session that has said nothing gets an error, not
   nothing.
+- **In a sub-select of its own, `(SELECT current_setting(…, true))`, in every policy** (#3565): PostgreSQL
+  then asks once per statement. Called in the open it asks for every row it reads, which was two thirds of
+  what the policies cost a search. `table-isolation.test.ts` says which policy does not. The migrations before
+  `20261223020000_policies_that_ask_once` have the old form; do not copy from them.
 - **A link between two rows belongs to one of them**, the parent that is the module's own (#3463): a tag
   on a copy to the tag, a fault on a copy to the fault, a stamp on a checklist to the checklist, a stamp
   in an issue to the issue, an area on a stamp to the stamp, a stamp a copy holds or may be to the copy, a
