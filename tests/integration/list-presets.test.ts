@@ -120,14 +120,14 @@ describe("filter presets (#2487)", () => {
         refs: {},
       })
     ).id;
-    await updateListPresetView(userId, id, { view: view({ status: "closed" }), refs: {} });
-    await renameListPreset(userId, id, "Closed");
+    await updateListPresetView(userId, collectionId, id, { view: view({ status: "closed" }), refs: {} });
+    await renameListPreset(userId, collectionId, id, "Closed");
     let presets = await listListPresets(userId, collectionId, "trades");
     assert.deepEqual(
       presets.map((p) => [p.name, p.view.params]),
       [["Closed", { status: "closed" }]]
     );
-    await deleteListPreset(userId, id);
+    await deleteListPreset(userId, collectionId, id);
     presets = await listListPresets(userId, collectionId, "trades");
     assert.equal(presets.length, 0);
   });
@@ -138,8 +138,8 @@ describe("filter presets (#2487)", () => {
       createListPreset(otherUserId, collectionId, "copies", { name: "x", view: view({}), refs: {} })
     );
     const [preset] = await listListPresets(userId, collectionId, "copies");
-    await assert.rejects(renameListPreset(otherUserId, preset.id, "y"));
-    await assert.rejects(deleteListPreset(otherUserId, preset.id));
-    await assert.rejects(updateListPresetView(otherUserId, preset.id, { view: view({}), refs: {} }));
+    await assert.rejects(renameListPreset(otherUserId, collectionId, preset.id, "y"));
+    await assert.rejects(deleteListPreset(otherUserId, collectionId, preset.id));
+    await assert.rejects(updateListPresetView(otherUserId, collectionId, preset.id, { view: view({}), refs: {} }));
   });
 });

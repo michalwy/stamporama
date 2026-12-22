@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma, type DbTransaction } from "../db";
+import { collectionDb, instanceTaskDb, personDb } from "../db-handles";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./config";
 import { mailErrorMessage, type MailProvider } from "./provider";
 import { nextMailAttemptAt } from "./retry-rules";
@@ -12,10 +13,19 @@ import { mailProviderFor } from "./select";
  * The recipient is never an argument. Mail only goes to the collection owner's own account address,
  * read at the moment of sending — there is no second address to keep in step, and changing where
  * mail arrives is changing the account's address.
+ *
+ * Which message comes next is asked across collections, as background work; everything done with it is
+ * done acting for its collection (#3462). So a message is passed about with its collection.
  */
 
+/** A message, and the collection to act for when anything is done with it. */
+export interface QueuedMail {
+  id: string;
+  collectionId: string;
+}
+
 async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const found = await prisma.collection.findFirst({
+  const found = await personDb(ownerId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -44,7 +54,7 @@ export function isMailConfigured(): boolean {
 export async function enqueueMail(
   collectionId: string,
   message: { subject: string; text: string },
-  db: DbTransaction = prisma
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<string | null> {
   if (!isMailConfigured()) return null;
   const row = await db.mailMessage.create({
@@ -61,19 +71,19 @@ export async function enqueueMail(
 export async function claimNextDueMail(
   now: Date = new Date(),
   only?: { collectionId: string }
-): Promise<string | null> {
+): Promise<QueuedMail | null> {
   for (;;) {
-    const next = await prisma.mailMessage.findFirst({
+    const next = await instanceTaskDb("background_work").mailMessage.findFirst({
       where: { status: "queued", nextAttemptAt: { lte: now }, ...only },
       orderBy: { nextAttemptAt: "asc" },
-      select: { id: true },
+      select: { id: true, collectionId: true },
     });
     if (!next) return null;
-    const claimed = await prisma.mailMessage.updateMany({
+    const claimed = await collectionDb(next.collectionId).mailMessage.updateMany({
       where: { id: next.id, status: "queued" },
       data: { status: "sending", attempts: { increment: 1 } },
     });
-    if (claimed.count === 1) return next.id;
+    if (claimed.count === 1) return next;
   }
 }
 
@@ -89,11 +99,12 @@ export async function claimNextDueMail(
  * being sent, so it never puts a message that went out back in the queue.
  */
 export async function attemptMail(
-  id: string,
+  { id, collectionId }: QueuedMail,
   provider: MailProvider,
   now: () => Date = () => new Date()
 ): Promise<"sent" | "retry" | "failed" | "superseded"> {
-  const row = await prisma.mailMessage.findUniqueOrThrow({
+  const db = collectionDb(collectionId);
+  const row = await db.mailMessage.findUniqueOrThrow({
     where: { id },
     select: {
       status: true,
@@ -121,7 +132,7 @@ export async function attemptMail(
     const lastError = mailErrorMessage(err);
     const at = now();
     const next = nextMailAttemptAt(row.attempts, at);
-    const { count } = await prisma.mailMessage.updateMany({
+    const { count } = await db.mailMessage.updateMany({
       where: { id, status: "sending" },
       data: next
         ? { status: "queued", nextAttemptAt: next, lastError }
@@ -133,7 +144,7 @@ export async function attemptMail(
 
   // It went out, whatever another process has made of the row meanwhile.
   try {
-    await prisma.mailMessage.update({
+    await db.mailMessage.update({
       where: { id },
       data: { status: "sent", sentAt: now(), sentTo: to, providerMessageId, failedAt: null },
     });
@@ -150,11 +161,20 @@ export async function attemptMail(
  * same idempotency key. Run each time this process gains the background work (#3450), and for one
  * message a stopping process gives back (#3447). */
 export async function requeueStalledMail(only?: { collectionId: string } | { id: string }): Promise<number> {
-  const result = await prisma.mailMessage.updateMany({
+  const stalled = await instanceTaskDb("background_work").mailMessage.findMany({
     where: { status: "sending", ...only },
-    data: { status: "queued", attempts: { decrement: 1 } },
+    distinct: ["collectionId"],
+    select: { collectionId: true },
   });
-  return result.count;
+  let requeued = 0;
+  for (const { collectionId } of stalled) {
+    const { count } = await collectionDb(collectionId).mailMessage.updateMany({
+      where: { collectionId, status: "sending", ...only },
+      data: { status: "queued", attempts: { decrement: 1 } },
+    });
+    requeued += count;
+  }
+  return requeued;
 }
 
 /**
@@ -217,9 +237,9 @@ export async function getMailSettings(
 ): Promise<MailSettings> {
   await assertOwner(ownerId, collectionId);
   const since = new Date(now.getTime() - UNDELIVERED_DAYS * 86_400_000);
-  const [owner, rows, unseenFailures] = await Promise.all([
-    prisma.user.findUniqueOrThrow({ where: { id: ownerId }, select: { email: true } }),
-    prisma.mailMessage.findMany({
+  const { owner, rows, unseenFailures } = await collectionDb(collectionId).$transaction(async (tx) => ({
+    owner: await tx.user.findUniqueOrThrow({ where: { id: ownerId }, select: { email: true } }),
+    rows: await tx.mailMessage.findMany({
       where: {
         collectionId,
         OR: [
@@ -231,8 +251,8 @@ export async function getMailSettings(
       orderBy: { createdAt: "desc" },
       take: 50,
     }),
-    prisma.mailMessage.count({ where: { collectionId, status: "failed", seenAt: null } }),
-  ]);
+    unseenFailures: await tx.mailMessage.count({ where: { collectionId, status: "failed", seenAt: null } }),
+  }));
 
   return {
     config: summarizeMailConfig(readMailConfig()),
@@ -255,7 +275,7 @@ export async function getMailSettings(
  * leaves the notification centre. The rows stay on the page. A no-op when there is nothing unseen. */
 export async function markFailedMailSeen(ownerId: string, collectionId: string): Promise<number> {
   await assertOwner(ownerId, collectionId);
-  const result = await prisma.mailMessage.updateMany({
+  const result = await collectionDb(collectionId).mailMessage.updateMany({
     where: { collectionId, status: "failed", seenAt: null },
     data: { seenAt: new Date() },
   });
@@ -273,14 +293,13 @@ export async function unseenFailedMail(
 }> {
   await assertOwner(ownerId, collectionId);
   const where = { collectionId, status: "failed", seenAt: null };
-  const [total, messages] = await Promise.all([
-    prisma.mailMessage.count({ where }),
-    prisma.mailMessage.findMany({
+  return collectionDb(collectionId).$transaction(async (tx) => ({
+    total: await tx.mailMessage.count({ where }),
+    messages: await tx.mailMessage.findMany({
       where,
       orderBy: { failedAt: "desc" },
       take: limit,
       select: { id: true, subject: true, lastError: true, failedAt: true },
     }),
-  ]);
-  return { total, messages };
+  }));
 }

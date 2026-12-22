@@ -7,7 +7,7 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
 | Touching… | Read |
 | --- | --- |
 | Sessions, `src/proxy.ts`, sign-in redirects and return addresses | [`platform-auth.md`](platform-auth.md) |
-| Prisma: the extended client, the generated client, PostgreSQL, migrations, triggers, `prisma migrate diff` | [`platform-prisma.md`](platform-prisma.md) |
+| Prisma: the extended client, the generated client, PostgreSQL, migrations, triggers, row-level security, `prisma migrate diff` | [`platform-prisma.md`](platform-prisma.md) |
 | pnpm, corepack, TypeScript, ESLint, the dev server on webpack | [`platform-toolchain.md`](platform-toolchain.md) |
 | Worktree slots and ports; `docker` on the PATH | [`platform-slots-and-docker.md`](platform-slots-and-docker.md) |
 | The connection pool, integration-suite isolation, measuring the suites, `Static checks` | [`platform-test-performance.md`](platform-test-performance.md) |

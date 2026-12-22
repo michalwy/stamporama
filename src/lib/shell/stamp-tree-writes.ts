@@ -8,7 +8,8 @@ import "server-only";
 import { assertIssueFormatInCollection } from "../stamp-issue-formats";
 import { stampSizeProfileWrite } from "../catalog/stamp-size-profile";
 import { assertStampFormReferences } from "../catalog/collection-references";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb } from "../db-handles";
 import { deletePhotoStorageRefs, stampPhotoStorageRefs, type PhotoStorageRef } from "../photos";
 import { recomputeStampSortKeys } from "../catalog-sort-key-recompute";
 import { putStampOnChecklists, syncChecklistsToIssueOrder } from "../checklists";
@@ -41,7 +42,7 @@ import {
  * so the collector is told which copy to edit first instead.
  */
 async function clearStampFromCopiesTx(
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  tx: DbTransaction,
   stampId: string
 ): Promise<void> {
   // A stamp named as one of a copy's possible identities (#1651) is refused for the reason a carried
@@ -69,7 +70,7 @@ async function clearStampFromCopiesTx(
 }
 
 async function deleteStampTreeTx(
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  tx: DbTransaction,
   stampId: string,
   files: PhotoStorageRef[]
 ): Promise<void> {
@@ -102,7 +103,7 @@ export async function deleteStamp(
   const files: PhotoStorageRef[] = [];
 
   if (mode === "reparent") {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       const stamp = await tx.stamp.findUniqueOrThrow({
         where: { id: stampId },
         select: { parentId: true },
@@ -123,7 +124,7 @@ export async function deleteStamp(
       await syncChecklistsToIssueOrder(tx, issues.map((m) => m.issueId));
     });
   } else {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       await deleteStampTreeTx(tx, stampId, files);
     });
   }
@@ -187,7 +188,7 @@ export async function updateStampWithCatalog(
   // The parent this edit made an umbrella while it carried prices of its own, as the policy left
   // them (#1573) — told to a caller with no dialog to ask in, as `addVariantRangeToStamp` tells it.
   let umbrellas: UmbrellaWithOwnPrices[] = [];
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const managesSubtype =
       data.subtypeId !== undefined || data.actsAsVariantOverride !== undefined;
     const subtypeData: { subtypeId?: string | null; actsAsVariantOverride?: boolean | null } = {};

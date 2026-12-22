@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "../db";
+import { randomUUID } from "node:crypto";
+import { collectionDb, personDb } from "../db-handles";
 import { nameToSlugBase } from "../slug";
 import { createFirstScanningProfile } from "../scanning-profiles";
 import { seedDemoData } from "../demo";
@@ -33,7 +34,7 @@ export async function generateUniqueSlug(
 ): Promise<string> {
   const base = nameToSlugBase(name) || "collection";
 
-  const existing = await prisma.collection.findMany({
+  const existing = await personDb(ownerId).collection.findMany({
     where: { ownerId, slug: { startsWith: base } },
     select: { slug: true },
   });
@@ -62,10 +63,12 @@ export async function createCollection(
 
   const slug = await generateUniqueSlug(ownerId, trimmed);
 
-  const created = await prisma.$transaction(
+  // The id comes first, because the collection is created acting for it (#3462; ADR-0095 decision 3).
+  const id = randomUUID();
+  const created = await collectionDb(id).$transaction(
     async (tx) => {
       const created = await tx.collection.create({
-        data: { ownerId, name: trimmed, slug, baseCurrency },
+        data: { id, ownerId, name: trimmed, slug, baseCurrency },
         select: { id: true, slug: true, name: true },
       });
       await seedDefaultConditions(created.id, tx as never);

@@ -63,13 +63,14 @@ export async function createListPresetAction(
 }
 
 export async function updateListPresetViewAction(
+  collectionId: string,
   presetId: string,
   view: unknown,
   refs: unknown
 ): Promise<ListPresetActionState> {
   const session = await getSession();
   try {
-    await updateListPresetView(session.user.id, presetId, { view, refs });
+    await updateListPresetView(session.user.id, collectionId, presetId, { view, refs });
     return { status: "success", presetId };
   } catch (err) {
     return failure(err, "", "Failed to update the preset. Please try again.");
@@ -77,22 +78,26 @@ export async function updateListPresetViewAction(
 }
 
 export async function renameListPresetAction(
+  collectionId: string,
   presetId: string,
   name: string
 ): Promise<ListPresetActionState> {
   const session = await getSession();
   try {
-    await renameListPreset(session.user.id, presetId, name);
+    await renameListPreset(session.user.id, collectionId, presetId, name);
     return { status: "success", presetId };
   } catch (err) {
     return failure(err, name, "Failed to rename the preset. Please try again.");
   }
 }
 
-export async function deleteListPresetAction(presetId: string): Promise<ListPresetActionState> {
+export async function deleteListPresetAction(
+  collectionId: string,
+  presetId: string
+): Promise<ListPresetActionState> {
   const session = await getSession();
   try {
-    await deleteListPreset(session.user.id, presetId);
+    await deleteListPreset(session.user.id, collectionId, presetId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "", "Failed to delete the preset. Please try again.");

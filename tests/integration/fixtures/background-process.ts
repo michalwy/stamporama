@@ -1,5 +1,5 @@
 import { prisma } from "../../../src/lib/db";
-import { attemptMail, claimNextDueMail, requeueStalledMail } from "../../../src/lib/mail/messages";
+import { attemptMail, claimNextDueMail, requeueStalledMail, type QueuedMail } from "../../../src/lib/mail/messages";
 import { MailSendError } from "../../../src/lib/mail/provider";
 import { queueWorker, startBackgroundJobs, stopBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
@@ -36,21 +36,22 @@ const only = { collectionId: options.collectionId };
 const say = (event: BackgroundProcessEvent): void => void process.send?.(event);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const mail = queueWorker<string>({
+const mail = queueWorker<QueuedMail>({
   id: "mail-worker",
   tag: "mail",
   pollEveryMs: options.pollEveryMs ?? 50,
   requeueStalled: async () => say({ event: "gained", requeued: await requeueStalledMail(only) }),
-  giveBack: async (id) => void (await requeueStalledMail({ id })),
+  giveBack: async ({ id }) => void (await requeueStalledMail({ id })),
   claim: () => claimNextDueMail(new Date(), only),
-  async run(id) {
-    const outcome = await attemptMail(id, {
+  async run(message) {
+    const { id } = message;
+    const outcome = await attemptMail(message, {
       label: "Fake",
       from: "stamps@example.com",
-      async send(message) {
-        say({ event: "sending", id, key: message.idempotencyKey ?? "" });
+      async send(outgoing) {
+        say({ event: "sending", id, key: outgoing.idempotencyKey ?? "" });
         await wait(options.sendMs);
-        if (message.subject === "refused") throw new MailSendError("Refused.", 403);
+        if (outgoing.subject === "refused") throw new MailSendError("Refused.", 403);
         return { id: "provider-1" };
       },
     });

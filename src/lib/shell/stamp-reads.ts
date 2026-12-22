@@ -17,7 +17,7 @@ import {
 import { catalogPriceMarkOf } from "../catalog-price-mark";
 import { SCANNING_PROFILE_SELECT, toScanningProfileView } from "../scanning-profiles";
 import { profileLabel } from "../scanning-profile";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import type { AreaFacet } from "../area-facets";
 import {
   type RawCatalogPrice,
@@ -457,7 +457,7 @@ export async function listStampYearFacets(
   await assertCollectionOwner(ownerId, collectionId);
   const where = buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts));
   const [groups, scopes] = await Promise.all([
-    prisma.stamp.groupBy({
+    collectionDb(collectionId).stamp.groupBy({
       by: ["issuedYear"],
       where,
       _count: { _all: true },
@@ -470,7 +470,7 @@ export async function listStampYearFacets(
       ? null
       : new Map(
           (
-            await prisma.stamp.groupBy({
+            await collectionDb(collectionId).stamp.groupBy({
               by: ["issuedYear"],
               where: { AND: [where, stampInGoalScopeWhere(scopes)] },
               _count: { _all: true },
@@ -515,7 +515,7 @@ export async function listStampAreaFacets(
   >
 ): Promise<AreaFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const groups = await prisma.stampCollectionArea.groupBy({
+  const groups = await collectionDb(collectionId).stampCollectionArea.groupBy({
     by: ["collectionAreaId"],
     where: { stamp: buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts)) },
     _count: { _all: true },
@@ -553,7 +553,7 @@ export async function listStampsPaginated(
   // `issueMemberships` relation Prisma can't `orderBy`; resolve it in memory. The stored sort key
   // still supplies the tiebreaker, so no catalog-number re-parsing is needed.
   if (sortBy === "issueName") {
-    const rows = await prisma.stamp.findMany({
+    const rows = await collectionDb(collectionId).stamp.findMany({
       where,
       select: {
         id: true,
@@ -577,7 +577,7 @@ export async function listStampsPaginated(
     const pageRows = rows.slice(offset, offset + pageSize + 1);
     const hasMore = pageRows.length > pageSize;
     const finalIds = (hasMore ? pageRows.slice(0, pageSize) : pageRows).map((r) => r.id);
-    const stamps = await prisma.stamp.findMany({
+    const stamps = await collectionDb(collectionId).stamp.findMany({
       where: { id: { in: finalIds } },
       select: STAMP_LIST_SELECT,
     });
@@ -612,7 +612,7 @@ export async function listStampsPaginated(
             { id: "asc" as const },
           ];
 
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(collectionId).stamp.findMany({
     where,
     orderBy,
     select: STAMP_LIST_SELECT,
@@ -641,7 +641,7 @@ export async function countStamps(
   opts: StampListFilterOpts
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.stamp.count({ where: buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts)) });
+  return collectionDb(collectionId).stamp.count({ where: buildStampListWhere(collectionId, await withGoalStamps(collectionId, opts)) });
 }
 
 /**
@@ -666,7 +666,7 @@ export async function getStampListItem(
     buildEffectivePrimaryCatalogMap(collectionId),
     getCollectionBaseCurrency(collectionId),
     resolveDisplayConditionId(collectionId, opts?.displayConditionId),
-    prisma.stamp.findUniqueOrThrow({ where: { id: stampId }, select: STAMP_LIST_SELECT }),
+    collectionDb(collectionId).stamp.findUniqueOrThrow({ where: { id: stampId }, select: STAMP_LIST_SELECT }),
   ]);
   const [item] = await buildStampListItems(
     [stamp],
@@ -731,7 +731,7 @@ export async function getStampRelatives(
 ): Promise<StampRelatives> {
   const collectionId = await resolveStampCollection(stampId);
   await assertCollectionOwner(ownerId, collectionId);
-  const self = await prisma.stamp.findUniqueOrThrow({
+  const self = await collectionDb(collectionId).stamp.findUniqueOrThrow({
     where: { id: stampId },
     select: {
       parentId: true,
@@ -754,7 +754,7 @@ export async function getStampRelatives(
       buildEffectivePrimaryCatalogMap(collectionId),
       getCollectionBaseCurrency(collectionId),
       resolveDisplayConditionId(collectionId, opts?.displayConditionId),
-      prisma.stamp.findMany({
+      collectionDb(collectionId).stamp.findMany({
         where: {
           collectionId,
           OR: [
@@ -768,7 +768,7 @@ export async function getStampRelatives(
       // Only the tree issue's positions are read: they are the order this card draws and the order
       // a drag from it writes back.
       treeIssueId
-        ? prisma.issueMember.findMany({
+        ? collectionDb(collectionId).issueMember.findMany({
             where: { issueId: treeIssueId },
             select: { stampId: true, sortOrder: true },
           })
@@ -840,7 +840,7 @@ async function resolveAreaCatalogTargets(
     isPrimary: boolean;
   }>
 > {
-  const stamp = await prisma.stamp.findUnique({
+  const stamp = await collectionDb(collectionId).stamp.findUnique({
     where: { id: stampId },
     select: { stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } } },
   });
@@ -858,7 +858,7 @@ async function resolveAreaCatalogTargets(
   if (primaryCatalogNameId) candidateIds.add(primaryCatalogNameId);
   if (candidateIds.size === 0) return [];
 
-  const catalogs = await prisma.catalogName.findMany({
+  const catalogs = await collectionDb(collectionId).catalogName.findMany({
     where: { id: { in: [...candidateIds] } },
     select: {
       id: true,
@@ -915,7 +915,7 @@ export async function getQuickCatalogPriceContext(
     getLatestEditionYearByName(collectionId),
   ]);
 
-  const prices = await prisma.stampCatalogPrice.findMany({
+  const prices = await collectionDb(collectionId).stampCatalogPrice.findMany({
     where: { stampId },
     select: {
       catalogEditionId: true,
@@ -973,8 +973,8 @@ export async function getQuickCatalogPriceContext(
       : null;
   };
 
-  const areaName = await resolvePrimaryAreaName(stampId);
-  const variantFlags = await prisma.stamp.findUnique({
+  const areaName = await resolvePrimaryAreaName(collectionId, stampId);
+  const variantFlags = await collectionDb(collectionId).stamp.findUnique({
     where: { id: stampId },
     select: { variants: { select: VARIANT_FLAG_SELECT } },
   });
@@ -1028,13 +1028,13 @@ async function resolveDisplayFormat(
   displayFormatId: string | null
 ): Promise<QuickCatalogPriceContext["displayFormat"]> {
   if (!displayFormatId) return null;
-  const format = await prisma.stampFormat.findFirst({
+  const format = await collectionDb(collectionId).stampFormat.findFirst({
     where: { id: displayFormatId, collectionId },
     select: { id: true, abbreviation: true },
   });
   if (!format) return null;
   const [stamp, lookup] = await Promise.all([
-    prisma.stamp.findUnique({
+    collectionDb(collectionId).stamp.findUnique({
       where: { id: stampId },
       select: {
         stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
@@ -1059,8 +1059,8 @@ async function resolveDisplayFormat(
 
 /** Name of the stamp's primary (or first) area, for read-only orientation in the quick
  * catalog-price editor. Null when the stamp isn't linked to any area. */
-async function resolvePrimaryAreaName(stampId: string): Promise<string | null> {
-  const stamp = await prisma.stamp.findUnique({
+async function resolvePrimaryAreaName(collectionId: string, stampId: string): Promise<string | null> {
+  const stamp = await collectionDb(collectionId).stamp.findUnique({
     where: { id: stampId },
     select: {
       stampAreaLinks: {

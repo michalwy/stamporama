@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb, personDb } from "../db-handles";
 import { SCANNING_SETUP_SELECT, toScanningSetup } from "../scanning-profiles";
 
 // **Collection access** (#3300): the read every collection route makes to find its collection,
@@ -9,7 +9,7 @@ import { SCANNING_SETUP_SELECT, toScanningSetup } from "../scanning-profiles";
 // module's collection setting lives in that module's folder.
 
 export async function getCollectionsByOwner(ownerId: string) {
-  return prisma.collection.findMany({
+  return personDb(ownerId).collection.findMany({
     where: { ownerId },
     orderBy: { createdAt: "asc" },
     select: { id: true, slug: true, name: true, baseCurrency: true, createdAt: true },
@@ -17,7 +17,7 @@ export async function getCollectionsByOwner(ownerId: string) {
 }
 
 export async function getCollectionBySlug(ownerId: string, slug: string) {
-  const row = await prisma.collection.findUnique({
+  const row = await personDb(ownerId).collection.findUnique({
     where: { ownerId_slug: { ownerId, slug } },
     select: {
       id: true,
@@ -34,11 +34,16 @@ export async function getCollectionBySlug(ownerId: string, slug: string) {
       closedOfferPhotoTtlDays: true,
       scanSheetTtlDays: true,
       departedCopyPhotoTtlDays: true,
-      ...SCANNING_SETUP_SELECT,
+      defaultScanningProfileId: true,
     },
   });
   if (!row) return null;
-  const { defaultScanningProfileId, scanningProfiles, ...rest } = row;
+  const { defaultScanningProfileId, ...rest } = row;
+  // What is inside the collection is read acting for it: a person's own reach ends at its row (#3462).
+  const scanningProfiles = await collectionDb(row.id).scanningProfile.findMany({
+    where: { collectionId: row.id },
+    ...SCANNING_SETUP_SELECT.scanningProfiles,
+  });
   // The collection's scanning profiles (#1443), handed to everything that measures in place of
   // #598's single `scanDpi`.
   return { ...rest, scanning: toScanningSetup({ defaultScanningProfileId, scanningProfiles }) };

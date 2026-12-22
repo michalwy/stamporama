@@ -238,7 +238,7 @@ export function ListPresetsControl({
     setError(undefined);
     startTransition(async () => {
       const { renameListPresetAction } = await import("@/app/actions/list-presets");
-      const result = await renameListPresetAction(preset.id, name);
+      const result = await renameListPresetAction(collectionId, preset.id, name);
       if (result.status === "error") return setError(result.message);
       setDialog({ kind: "none" });
       await invalidate();
@@ -249,7 +249,7 @@ export function ListPresetsControl({
     setOpen(false);
     startTransition(async () => {
       const { updateListPresetViewAction } = await import("@/app/actions/list-presets");
-      const result = await updateListPresetViewAction(preset.id, current, refs);
+      const result = await updateListPresetViewAction(collectionId, preset.id, current, refs);
       if (result.status === "error") toast({ message: result.message, tone: "error" });
       else toast({ message: `“${preset.name}” now holds this view` });
       await invalidate();
@@ -260,7 +260,7 @@ export function ListPresetsControl({
     setError(undefined);
     startTransition(async () => {
       const { deleteListPresetAction } = await import("@/app/actions/list-presets");
-      const result = await deleteListPresetAction(preset.id);
+      const result = await deleteListPresetAction(collectionId, preset.id);
       if (result.status === "error") return setError(result.message);
       if (appliedId === preset.id) setAppliedId("");
       setDialog({ kind: "none" });

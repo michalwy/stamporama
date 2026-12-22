@@ -87,9 +87,9 @@ export const shellActions: readonly ActionList[] = [
     entries: {
       listListPresetsAction: ({ id }) => [id("collection"), "stamps"],
       createListPresetAction: ({ id }) => [id("collection"), "stamps", TYPED, { q: "typed" }, []],
-      updateListPresetViewAction: ({ id }) => [id("list_preset"), { q: "typed" }, []],
-      renameListPresetAction: ({ id }) => [id("list_preset"), TYPED],
-      deleteListPresetAction: ids("list_preset"),
+      updateListPresetViewAction: ({ id }) => [id("collection"), id("list_preset"), { q: "typed" }, []],
+      renameListPresetAction: ({ id }) => [id("collection"), id("list_preset"), TYPED],
+      deleteListPresetAction: ids("collection", "list_preset"),
     },
   },
   {

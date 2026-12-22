@@ -78,6 +78,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "database client, auth and sessions, storage, mail, rate limits, small utilities",
     patterns: [
       "db",
+      "db-handles",
       "auth*",
       "session-*",
       "sign-in-*",

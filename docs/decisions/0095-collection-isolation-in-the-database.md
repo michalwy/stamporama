@@ -2,9 +2,10 @@
 
 ## Status
 
-Accepted (#3442), not implemented yet: the issues of the milestone *Collection isolation in the
-database* carry it out. Until the last of them lands, the app connects as it does today and the
-policies bind nobody but other roles.
+Accepted (#3442). The issues of the milestone *Collection isolation in the database* carry it out: the
+suite at the app's edge (#3461) and the handles, the direct test and the first five tables (#3462) are
+there. Until the last of them lands, the app connects as it does today and the policies bind nobody but
+other roles.
 
 The owner decided on 2026-12-21 that the database itself keeps one collection's data from another
 (row-level security), that this lands module by module and the app switches to a restricted role
@@ -146,6 +147,15 @@ the role itself gives the app its own connection string instead. No migration fi
 **An installation whose database account may not create roles keeps working.** The step says what was
 not done and how to make the role by hand, the app goes on with the one role it has, and it says so
 in its log at the start. The policies then bind nobody, which is how it is today.
+
+**The step also gives the app's role the right to connect to the database**, by name (#3462). PostgreSQL
+lets every role connect until an installation takes that back (`REVOKE CONNECT … FROM PUBLIC`), and in
+one that has, a role without a right of its own is refused at the door. Only the database's owner or a
+superuser can give it; where the migrating role is neither, the step says so and names the statement. It
+belongs to the step and not to a migration, because a migration would have to name the role.
+
+The app's role may read Prisma's `_prisma_migrations` and not write it: whether the app is ready is
+answered from it.
 
 The step does not take the right to connect away from the server's other roles. That would cut off a
 backup or a monitoring account that worked yesterday; the documentation recommends it for a shared

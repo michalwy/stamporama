@@ -1,0 +1,191 @@
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "pg";
+import { COMMANDS_WITHOUT_A_POLICY, INSTALLATION_TABLES, WAITING_TABLES } from "../fixtures/table-isolation";
+import { createIsolationDatabase, type IsolationDatabase } from "./isolation/database";
+import { coverageProblems, guardedTables, rolledBack, tableProblems } from "./isolation/policies";
+import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
+import { addPeople, fillWorld, worldOf } from "./isolation/world";
+
+// **The database keeps one collection's rows from another** (#3462, ADR-0095 decision 8). Both
+// questions are in `isolation/policies.ts`: has every table a policy or a place on a list, and does
+// each policy work for a role it binds. The app itself still connects as the owner of the tables, whom
+// no policy binds.
+//
+// The questions are asked about made-up tables too, each with one thing wrong and all rolled back.
+// Without that, a check that finds nothing would look like a database with nothing to find.
+
+const SHARED = process.env.DATABASE_URL!;
+const own = worldOf("wkjy");
+const other = worldOf("vqzx");
+
+const SCOPE = `"collectionId" = current_setting('stamporama.collection_id', true)`;
+const enabled = "alter table made_up enable row level security;";
+const guarded = `${enabled} create policy collection_scope on made_up using (${SCOPE});`;
+
+describe("every table has a policy or a reason", () => {
+  // The database `prisma migrate deploy` made, so Prisma's own table is there as well.
+  let client: Client;
+  before(async () => {
+    client = new Client({ connectionString: SHARED });
+    await client.connect();
+  });
+  after(() => client.end());
+
+  it("holds for the tables there are", async () => {
+    assert.deepEqual(await coverageProblems(client), []);
+  });
+
+  const lists = { installation: Object.keys(INSTALLATION_TABLES), waiting: WAITING_TABLES, without: COMMANDS_WITHOUT_A_POLICY };
+  const problemsAfter = (sql: string, changed: Partial<typeof lists> = {}) =>
+    rolledBack(client, async () => {
+      await client.query(sql);
+      return coverageProblems(client, { ...lists, ...changed });
+    });
+  const table = `create table made_up (id text primary key, "collectionId" text not null, words text);`;
+
+  for (const [what, sql, expected] of [
+    ["a new table with neither", table, [/^made_up has no policy and is on no list/]],
+    ["one in another schema", "create schema elsewhere; create table elsewhere.made_up (id text);", [/^elsewhere\.made_up has no policy/]],
+    ["row-level security with no policy", table + enabled, [/^made_up has no policy and is on no list/]],
+    ["a policy that is not switched on", table + guarded.replace(enabled, ""), [/^made_up has a policy that binds nobody/]],
+    [
+      "a policy for reading only",
+      `${table}${enabled} create policy collection_scope on made_up for select using (${SCOPE});`,
+      [/^made_up has no policy for INSERT/, /^made_up has no policy for UPDATE/, /^made_up has no policy for DELETE/],
+    ],
+    [
+      "a policy that can only narrow another",
+      `${table}${enabled} create policy collection_scope on made_up as restrictive using (${SCOPE});`,
+      [/^made_up has no policy and is on no list/],
+    ],
+    ["a policy for one role", `${table}${guarded.replace(" using", " to current_user using")}`, [/^made_up has a policy for \w+: a policy names no role/]],
+    ["a view that reads as its owner", "create view made_up as select id from stamp;", [/^made_up reads as its owner/]],
+    ["a function that runs as its owner", "create function made_up() returns int language sql security definer as 'select 1';", [/^made_up\(\) reads as its owner/]],
+  ] as const) {
+    it(`finds ${what}`, async () => {
+      const problems = await problemsAfter(sql);
+      assert.equal(problems.length, expected.length, problems.join("\n"));
+      expected.forEach((pattern, i) => assert.match(problems[i]!, pattern));
+    });
+  }
+
+  it("finds what a list says and the database does not", async () => {
+    assert.match((await problemsAfter(table + guarded, { waiting: [...WAITING_TABLES, "made_up"] })).join("\n"), /^made_up has a policy: take it off WAITING_TABLES$/);
+    assert.match((await problemsAfter("", { installation: [...lists.installation, "gone"] })).join("\n"), /^gone is no table of the database: take it off INSTALLATION_TABLES$/);
+    assert.match(
+      (await problemsAfter(table + guarded, { without: { made_up: { DELETE: "a reason" } } })).join("\n"),
+      /^made_up has a policy for DELETE: take that off COMMANDS_WITHOUT_A_POLICY$/
+    );
+  });
+
+  it("finds nothing in a table that is right, or has its reason", async () => {
+    assert.deepEqual(await problemsAfter(table + guarded), []);
+    assert.deepEqual(await problemsAfter(table, { installation: [...lists.installation, "made_up"] }), []);
+    const reading = `${table}${enabled} create policy collection_scope on made_up for select using (${SCOPE});`;
+    const reasons = { INSERT: "a reason", UPDATE: "a reason", DELETE: "a reason" };
+    assert.deepEqual(await problemsAfter(reading, { without: { made_up: reasons } }), []);
+  });
+});
+
+describe("every policy works for a role it binds", () => {
+  let database: IsolationDatabase;
+  let role: RestrictedRole;
+  before(async () => {
+    database = await createIsolationDatabase("tables", { journal: false });
+    role = await createRestrictedRole(database.client, process.env.DATABASE_URL!);
+    await addPeople(database.client, [own.userId, other.userId]);
+    for (const world of [own, other]) await fillWorld(database.client, world);
+  });
+  after(async () => {
+    await database.drop();
+    const server = new Client({ connectionString: SHARED });
+    await server.connect();
+    await role.drop(server);
+    await server.end();
+  });
+
+  const problemsOf = (table: string) => tableProblems(database.client, role.name, table, own, other);
+
+  it("holds for the tables there are", async () => {
+    const tables = await guardedTables(database.client);
+    assert.ok(tables.includes("collection"), tables.join(", "));
+    const problems: string[] = [];
+    for (const table of tables) problems.push(...(await rolledBack(database.client, () => problemsOf(table))));
+    assert.deepEqual(problems, []);
+  });
+
+  /** `sql` makes `made_up`, which gets a row for each collection and the role's rights. */
+  const made = (sql: string, table = "made_up") =>
+    rolledBack(database.client, async () => {
+      await database.client.query(`create table made_up (id text primary key, "collectionId" text not null, words text);
+        insert into made_up values ('${own.id("made")}', '${own.id("collection")}', 'a'), ('${other.id("made")}', '${other.id("collection")}', 'b');
+        ${sql}
+        grant select, insert, update, delete on all tables in schema public to ${role.name}`);
+      assert.ok((await guardedTables(database.client)).includes(table), "a table with a policy is found by itself");
+      return problemsOf(table);
+    });
+  const reads = `create policy collection_scope on made_up for select using (${SCOPE});`;
+  const writes = (command: string, clause: string) => `create policy writes_${command} on made_up for ${command} ${clause};`;
+  const inserts = writes("insert", `with check (${SCOPE})`);
+  const updates = writes("update", `using (${SCOPE})`);
+  const deletes = writes("delete", `using (${SCOPE})`);
+  /** The names of made-up policies are nobody's way through, which is said once for each. */
+  const besides = (problems: string[]) => problems.filter((problem) => !problem.includes("nothing here tries"));
+
+  it("finds nothing in a table that is right", async () => {
+    assert.deepEqual(await made(guarded), []);
+    assert.deepEqual(besides(await made(enabled + reads + inserts + updates + deletes)), []);
+  });
+
+  it("finds nothing in one that belongs to a collection through its parent", async () => {
+    const child = (rule: string) => `${guarded} create table made_up_child (id text primary key, "parentId" text not null);
+      insert into made_up_child select id, id from made_up; alter table made_up_child enable row level security;
+      create policy collection_scope on made_up_child using (${rule});`;
+    const through = `exists (select 1 from made_up p where p.id = "parentId" and p.${SCOPE})`;
+    assert.deepEqual(await made(child(through), "made_up_child"), []);
+    assert.match((await made(child(`"parentId" is not null`), "made_up_child")).join("\n"), /with nothing set: reads 1 of its own 1 row\(s\) and 1 of the other's 1/);
+  });
+
+  it("finds nothing in the ways through, and each one that shows too much", async () => {
+    const person = (rule: string) => `alter table made_up add "ownerId" text; update made_up set "ownerId" = replace(id, '-made', '-user');
+      ${guarded} create policy person_scope on made_up for select using (${rule});`;
+    assert.deepEqual(await made(person(`"ownerId" = current_setting('stamporama.person_id', true)`)), []);
+    assert.match((await made(person(`current_setting('stamporama.person_id', true) <> ''`))).join("\n"), /^made_up, for a person: reads 1 of its own 1 row\(s\) and 1 of the other's 1$/);
+
+    const secret = (rule: string) => `alter table made_up add "tokenHash" text; update made_up set "tokenHash" = 'h' || id;
+      ${guarded} create policy credential on made_up for select using (${rule});`;
+    assert.deepEqual(await made(secret(`"tokenHash" = current_setting('stamporama.credential', true)`)), []);
+    assert.match((await made(secret(`current_setting('stamporama.credential', true) <> ''`))).join("\n"), /^made_up, for a secret: reads 1 of its own/);
+
+    const forTask = (rule: string) => `${guarded} create policy background_work on made_up for select using (${rule});`;
+    assert.deepEqual(await made(forTask(`current_setting('stamporama.task', true) = 'background_work'`)), []);
+    assert.match((await made(forTask(`current_setting('stamporama.task', true) <> ''`))).join("\n"), /for the task administration: reads 1[\s\S]*for a task nobody named: reads 1/);
+    assert.match((await made(forTask("true"))).join("\n"), /with nothing set: reads 1/);
+    assert.match(
+      (await made(`${guarded} create policy background_work on made_up using (current_setting('stamporama.task', true) = 'background_work');`)).join("\n"),
+      /for the task background_work: adds a row for the other: 1 row\(s\)/
+    );
+    assert.match((await made(`${guarded} create policy another_way on made_up for select using (false);`)).join("\n"), /nothing here tries what its policy another_way lets through/);
+  });
+
+  for (const [what, sql, expected] of [
+    ["a policy that is not switched on", guarded.replace(enabled, ""), /with nothing set: reads 1 of its own 1 row\(s\) and 1 of the other's 1/],
+    ["a policy that lets everything through", `${enabled} create policy collection_scope on made_up using (true);`, /for a collection: reads 1 of its own 1 row\(s\) and 1 of the other's 1/],
+    ["one that lets everything be written", `${guarded.replace(/;$/, "")} with check (true);`, /for a collection: adds a row for the other: 1 row/],
+    ["one that guards reading and leaves adding open", enabled + reads + writes("insert", "with check (true)") + updates + deletes, /with nothing set: adds a row for the other: 1 row/],
+    ["one that leaves changing open", enabled + reads + inserts + writes("update", "using (true)") + deletes, /with nothing set: takes over or changes the other's rows: 1 row/],
+    ["one that lets a row be taken over", enabled + reads + inserts + writes("update", `using (true) with check (${SCOPE})`) + deletes, /for a collection: takes over or changes the other's rows: 1 row/],
+    ["one that lets a row be moved away", enabled + reads + inserts + writes("update", `using (${SCOPE}) with check (true)`) + deletes, /for a collection: moves a row of its own to the other: 1 row/],
+    ["one that leaves deleting open", enabled + reads + inserts + updates + writes("delete", "using (true)"), /with nothing set: deletes the other's rows: 1 row/],
+    ["one that an empty setting satisfies", `${guarded} alter policy collection_scope on made_up using (${SCOPE} or coalesce(current_setting('stamporama.collection_id', true), '') = '');`, /with every setting empty: reads 1/],
+    ["one that lets nobody in", `${enabled} create policy collection_scope on made_up using (false);`, /for a collection: reads 0 of its own 1 row\(s\) and 0 [\s\S]*adds refused by the policy of its own instead of 1/],
+    ["reading only", enabled + reads, /adds refused by the policy of its own instead of 1[\s\S]*changes 0 row\(s\) of its own instead of 1[\s\S]*deletes 0 row\(s\) of its own instead of 1/],
+    ["a row for one collection only", `${guarded} delete from made_up where id = '${other.id("made")}';`, /the fixtures need a row for each of two collections/],
+    ["a row that is nobody's", `${guarded} insert into made_up values ('x', 'y', 'z');`, /the fixtures need a row for each of two collections/],
+  ] as const) {
+    it(`finds ${what}`, async () => {
+      assert.match((await made(sql)).join("\n"), expected);
+    });
+  }
+});

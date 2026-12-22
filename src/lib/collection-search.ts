@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { searchStampsForPicker } from "./stamps";
 import { searchIssues } from "./issues";
 import { listItemsPaginated } from "./holdings/copy-list";
@@ -171,7 +171,7 @@ export async function searchCollection(
   // belonging to the collection just authorized. Asserted **before** the empty-query short-circuit,
   // so an unauthorized caller is refused whatever they asked for. The three searches below assert
   // again on their own — each is entered from elsewhere too, and neither trusts this.
-  const collection = await prisma.collection.findUnique({
+  const collection = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, slug: true },
   });
@@ -185,7 +185,7 @@ export async function searchCollection(
 
   // The prefixed-catalog parse the Copies list does off its own box (#146), so `"Mi PL 200"` reaches
   // the stored `"200"` here exactly as it does there. The stamp search parses the same text itself.
-  const vendors = await prisma.catalogVendor.findMany({
+  const vendors = await collectionDb(collectionId).catalogVendor.findMany({
     where: { collectionId },
     select: { id: true, abbreviation: true },
   });
@@ -212,12 +212,12 @@ export async function searchCollection(
     loadStampCopyCounts(collectionId, stampIds),
     makeCatalogLabeller(collectionId, vendors),
     loadAxisDictionaries(collectionId),
-    loadStampLeadPhotos(photoStampIds),
+    loadStampLeadPhotos(collectionId, photoStampIds),
     // The matched stamps' numbers as **pairs**, which the picker's own answer has already resolved
     // to strings — and a string cannot be ordered by vendor. Read again rather than widening the
     // picker's row: what leads a chip row is this window's question, not the picker's.
     stampIds.length > 0
-      ? prisma.stamp.findMany({
+      ? collectionDb(collectionId).stamp.findMany({
           where: { id: { in: stampIds } },
           select: {
             id: true,
@@ -301,10 +301,10 @@ export async function searchCollection(
  * the Copies list's) are shared with screens that do not draw this window's thumbnail, and the third
  * is looked up by stamp id anyway.
  */
-async function loadStampLeadPhotos(stampIds: string[]): Promise<Map<string, string>> {
+async function loadStampLeadPhotos(collectionId: string, stampIds: string[]): Promise<Map<string, string>> {
   const lead = new Map<string, string>();
   if (stampIds.length === 0) return lead;
-  const photos = await prisma.photo.findMany({
+  const photos = await collectionDb(collectionId).photo.findMany({
     where: { stampId: { in: stampIds } },
     select: { id: true, stampId: true, role: true, sortOrder: true },
   });
@@ -340,7 +340,7 @@ interface AxisDictionaries {
 }
 
 async function loadAxisDictionaries(collectionId: string): Promise<AxisDictionaries> {
-  const certificates = await prisma.certificateStatus.findMany({
+  const certificates = await collectionDb(collectionId).certificateStatus.findMany({
     where: { collectionId },
     select: { id: true, name: true, abbreviation: true },
   });
@@ -386,7 +386,7 @@ export async function makeCatalogLabeller(
   vendors: readonly { id: string; abbreviation: string }[]
 ): Promise<CatalogLabelling> {
   const [areaRows, issuePrefixes, primaryVendorByArea] = await Promise.all([
-    prisma.collectionArea.findMany({
+    collectionDb(collectionId).collectionArea.findMany({
       where: { collectionId },
       select: {
         id: true,
