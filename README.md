@@ -39,9 +39,9 @@ The full-resolution photos of a copy that has left the collection — sold, trad
 If you put the app **behind a reverse proxy** — nginx, Caddy, a Cloudflare tunnel — there is one
 thing worth knowing: a stockbook card scanned at 1200 dpi is 100–200 MB, and card scans are
 therefore uploaded in **chunks** so no single request carries the whole file. The proxy has to pass
-the **chunk** size (512 KB by default), not the file size, which every common default already does —
-so there is usually nothing to configure. Only a proxy set *below* that needs anything: lower
-`STAMPORAMA_UPLOAD_CHUNK_KB` to match it.
+the **chunk** size, not the file size. A chunk is 4 MB, and 512 KB where the proxy refuses that, which
+every common default passes — so there is usually nothing to configure. Only a proxy that passes less
+than 512 KB needs anything: set `STAMPORAMA_UPLOAD_CHUNK_KB` to match it.
 Worth setting too: `STAMPORAMA_CLIENT_IP_HEADER`, naming the header your proxy sets to the
 client's address, which the rate limits key on (see `.env.prod.example`).
 

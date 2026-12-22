@@ -2,22 +2,31 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_UPLOAD_CHUNK_KB,
+  FALLBACK_UPLOAD_CHUNK_BYTES,
   MAX_UPLOAD_CHUNK_KB,
   MIN_UPLOAD_CHUNK_KB,
   chunkCount,
   chunkRange,
+  fallbackUploadChunkBytes,
   resolveUploadChunkBytes,
 } from "../../src/lib/upload-chunk-rules";
 
-// How large a piece of a card scan may be (#590). The default matters more than it looks: it is the
-// figure an operator who has configured nothing gets, and the whole feature is worth nothing if a
-// proxy refuses it unasked.
+// How large a piece of a card scan may be (#590). What an operator who has configured nothing gets
+// matters more than it looks: the whole feature is worth nothing if their proxy refuses it.
 describe("upload chunk rules (#590)", () => {
-  it("defaults below the strictest common proxy default", () => {
+  it("falls back below the strictest common proxy default (#3592)", () => {
     // nginx ships `client_max_body_size 1m`. A chunk sized *at* the limit leaves no room for the
-    // request line and headers a proxy may count with the body, so the default sits under it.
-    assert.ok(resolveUploadChunkBytes(undefined) < 1024 * 1024);
-    assert.equal(resolveUploadChunkBytes(undefined), DEFAULT_UPLOAD_CHUNK_KB * 1024);
+    // request line and headers a proxy may count with the body, so the fallback sits under it.
+    assert.ok(FALLBACK_UPLOAD_CHUNK_BYTES < 1024 * 1024);
+    assert.equal(resolveUploadChunkBytes(undefined), 4 * 1024 * 1024);
+    for (const unset of [undefined, "", "nonsense"]) {
+      assert.equal(fallbackUploadChunkBytes(unset), FALLBACK_UPLOAD_CHUNK_BYTES);
+    }
+  });
+
+  it("does not fall back from a size the operator set (#3592)", () => {
+    assert.equal(fallbackUploadChunkBytes("8192"), null);
+    assert.equal(fallbackUploadChunkBytes("1"), null);
   });
 
   it("takes the operator's override", () => {

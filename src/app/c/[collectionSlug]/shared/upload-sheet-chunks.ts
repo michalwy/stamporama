@@ -1,4 +1,5 @@
 import type { ScanUploadProgress } from "@/lib/scan-uploads";
+import { FALLBACK_UPLOAD_CHUNK_BYTES } from "@/lib/upload-chunk-rules";
 import { scansApiBase } from "./use-scans-query";
 
 /**
@@ -19,6 +20,11 @@ import { scansApiBase } from "./use-scans-query";
  * worth retrying are retried — a network drop or a server error; a refusal (an unsupported format, a
  * batch that no longer exists) is an answer, and asking again three times only delays it.
  *
+ * **A proxy that will not pass a part is met with smaller ones** (#3592). A part is 4 MB unless the
+ * operator says otherwise, and nginx passes 1 MB unless it is told to. That shows on the first part:
+ * it is refused as too large, or the connection is closed under it. Then the server is asked to take
+ * this file in smaller parts, and every later file of this page as well.
+ *
  * **It ends when the bytes are in** (#1567). Preparing the scan — joining the parts, a ~140 Mpx
  * decode and the `view` derivative — runs in the background on the server: finalizing only puts the
  * scan in a queue and answers at once, and the Card scans section shows the card being prepared from
@@ -37,7 +43,24 @@ export interface SheetUploadProgress {
 const CHUNK_ATTEMPTS = 4;
 const RETRY_DELAY_MS = 400;
 
+/** How often the first part is sent before a dropped connection is taken for a proxy that will not pass
+ * its size. Once may be the connection. */
+const FIRST_PART_ATTEMPTS = 2;
+
 export class SheetUploadError extends Error {}
+
+/** A part that may be too large for a proxy on the way: refused as such, or never answered. */
+class PartTooLargeError extends SheetUploadError {
+  constructor(
+    message: string,
+    readonly refused: boolean
+  ) {
+    super(message);
+  }
+}
+
+/** Small parts got through where a large one did not, so nothing on this page is sent in large ones. */
+let smallPartsOnly = false;
 
 /** Where the parts, the finalize and the abort of an upload are addressed. They name the
  * **upload**, which knows its own owner, so the order is not in their path; only the open has to say
@@ -105,20 +128,48 @@ export async function openSheetUpload(input: {
  * so sending an upload again after a failure (#1568's *Try again*) resumes rather than starting the
  * 200 MB over: the first part re-sent is answered with the count already held, and the rest follows
  * from there.
+ *
+ * `onResized` is told when the parts became smaller (#3592), since sending again must use that size.
  */
 export async function sendSheetChunks(input: {
   collectionId: string;
   upload: OpenedSheetUpload;
   file: File;
   onProgress: (progress: SheetUploadProgress) => void;
+  onResized: (upload: OpenedSheetUpload) => void;
 }): Promise<void> {
-  const { id, chunkBytes, chunks } = input.upload;
+  const { id } = input.upload;
   const base = uploadsBase(input.collectionId);
+  let { chunkBytes, chunks } = input.upload;
+
+  const inSmallerParts = async (): Promise<boolean> => {
+    const now = await askForSmallerParts(`${base}/${id}/smaller-parts`);
+    if (!now || now.chunkBytes >= chunkBytes) return false;
+    ({ chunkBytes, chunks } = now);
+    input.onResized(now);
+    return true;
+  };
+
+  const partIsLarge = () => Math.min(chunkBytes, input.file.size) > FALLBACK_UPLOAD_CHUNK_BYTES;
+  let mayShrink = true;
+  let shrunk = false;
+  if (smallPartsOnly && partIsLarge()) await inSmallerParts();
+
   let index = 0;
   while (index < chunks) {
     const start = index * chunkBytes;
     const slice = input.file.slice(start, Math.min(start + chunkBytes, input.file.size));
-    const ack = await putChunk(`${base}/${id}?index=${index}`, slice);
+    let ack: { received: number; chunks: number };
+    try {
+      ack = await putChunk(`${base}/${id}?index=${index}`, slice, index === 0 && mayShrink && partIsLarge());
+    } catch (err) {
+      if (!(err instanceof PartTooLargeError)) throw err;
+      mayShrink = false;
+      shrunk = await inSmallerParts();
+      if (!shrunk && err.refused) throw err;
+      continue;
+    }
+    if (shrunk) smallPartsOnly = true;
     // A server that holds no more than before has refused the part without saying so; asking again
     // would ask for ever.
     if (ack.received <= index) throw new SheetUploadError("The server did not accept part of the scan.");
@@ -209,9 +260,23 @@ export async function discardSheetUpload(collectionId: string, uploadId: string)
   }
 }
 
+/** Ask for an upload to go on in smaller parts (#3592), and hear how it is to be sent. Null where there
+ * was no answer, which leaves it as it was. */
+async function askForSmallerParts(url: string): Promise<OpenedSheetUpload | null> {
+  const res = await fetch(url, { method: "POST" }).catch(() => null);
+  return res?.ok ? ((await res.json().catch(() => null)) as OpenedSheetUpload | null) : null;
+}
+
 /** Send one part, retrying the part alone. A chunk the server already holds is acknowledged rather
- * than refused, so a retry of a request whose response was lost resumes instead of failing. */
-async function putChunk(url: string, body: Blob): Promise<{ received: number; chunks: number }> {
+ * than refused, so a retry of a request whose response was lost resumes instead of failing.
+ *
+ * `mayBeTooLarge` for a part whose size a proxy may refuse: that ends in a {@link PartTooLargeError},
+ * and sooner. */
+async function putChunk(
+  url: string,
+  body: Blob,
+  mayBeTooLarge: boolean
+): Promise<{ received: number; chunks: number }> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt < CHUNK_ATTEMPTS; attempt++) {
     if (attempt > 0) {
@@ -227,6 +292,9 @@ async function putChunk(url: string, body: Blob): Promise<{ received: number; ch
     } catch (err) {
       // The network dropped — the case retries exist for.
       lastError = err;
+      if (mayBeTooLarge && attempt + 1 >= FIRST_PART_ATTEMPTS) {
+        throw new PartTooLargeError("The connection dropped while sending the scan.", false);
+      }
       continue;
     }
     if (res.ok) return await res.json();
@@ -234,7 +302,10 @@ async function putChunk(url: string, body: Blob): Promise<{ received: number; ch
     // expected. Repeating the request cannot change it.
     if (res.status < 500) {
       const body = await res.json().catch(() => ({}));
-      throw new SheetUploadError(body.error ?? "Failed to upload the scan.");
+      const message = body.error ?? "Failed to upload the scan.";
+      throw mayBeTooLarge && res.status === 413
+        ? new PartTooLargeError(message, true)
+        : new SheetUploadError(message);
     }
     lastError = new SheetUploadError(`The server could not store part of the scan.`);
   }

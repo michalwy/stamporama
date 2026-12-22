@@ -310,6 +310,7 @@ async function send(entry: Entry, upload: OpenedSheetUpload): Promise<void> {
       upload,
       file: entry.file,
       onProgress: ({ fraction }) => patch(entry.key, { fraction }),
+      onResized: (resized) => patch(entry.key, { upload: resized }),
     });
     await finalizeSheetUpload(entry.collectionId, upload.id);
   } catch (err) {
@@ -374,10 +375,9 @@ function installPageHooks() {
   });
 
   // A file waiting behind a 200 MB card sends nothing for a long time, and would otherwise look
-  // like one whose tab closed. The one being sent says it is alive with every piece.
+  // like one whose tab closed. So would the one being sent, where a piece takes minutes.
   window.setInterval(() => {
-    const idle = unsent().filter((e) => e.state !== "uploading");
-    for (const [collectionId, ids] of uploadIdsByCollection(idle)) {
+    for (const [collectionId, ids] of uploadIdsByCollection(unsent())) {
       void keepSheetUploadsAlive(collectionId, ids);
     }
   }, SCAN_UPLOAD_KEEPALIVE_MS);
