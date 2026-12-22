@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) (#3442) amends decisions 8 and 9, each
+as its note says: where the parts of a large upload wait, and where the index of the local cache is.
 
 ## Context
 
@@ -145,10 +146,11 @@ anticipated — no schema change, no caller edits:
 
 ### 8. Large uploads chunk over HTTP; they do not upload straight to storage (#590)
 
-> Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 10 (#3442), which
-> answers the reasoning below: parts stay on local disk, except where a remote backend is used and the
-> process that receives them leaves background work to another. Implemented in #3455; what is said below
-> of parts never reaching a backend holds for every other arrangement.
+> Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 10, which answers the
+> reasoning below. Parts stay on local disk, except where a remote backend is used and the process that
+> receives them leaves background work to another: then they are objects under `staging/` until the sheet
+> is assembled (#3455). What is said below of parts never reaching a backend holds for every other
+> arrangement.
 
 A card scanned at 1200 dpi is 100–200 MB, and the request never reached the app: Cloudflare caps a
 body at 100 MB and nginx defaults `client_max_body_size` to 1 MB, so `MAX_UPLOAD_BYTES` (200 MB) was
@@ -186,9 +188,9 @@ The mechanism, its retry rule and its sweep are in `docs/agents/storage-and-jobs
 
 ### 9. A remote backend is fronted by a size-bounded local cache (#591)
 
-> Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 11 (#3442): the index
-> is read from the cache's own directory instead of a table, so that each process describes only its
-> own files. Implemented in #3456; the paragraph on the table below is history.
+> Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 11: the index is read
+> from the cache's own directory instead of a table, so each process describes only its own files
+> (#3456). The paragraph on the table below is history.
 
 With GCS selected, the app fetched back bytes it had written seconds earlier. A card scan is
 assembled, written to the bucket, and the very next thing that happens is detection reading it to

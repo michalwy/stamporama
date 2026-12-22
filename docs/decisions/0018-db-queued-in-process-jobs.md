@@ -2,12 +2,10 @@
 
 ## Status
 
-Accepted. ADR-0094 (#3442) amends it: background work runs in the one process that holds a lease
-(decisions 2 and 3), interrupted jobs are requeued when a process gains that lease instead of at
-every start, and a separate worker becomes possible (decision 6). The lease is there (#3450), so
-*at boot* below reads *when the lease is gained*, and the consequence about replicas is answered for
-the queues and the periodic passes; the rest of the single instance stands until ADR-0094's other
-issues land.
+Accepted, and amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) (#3442): background
+work runs in the one process that holds a lease (decisions 2 and 3), so *at boot* below reads *when the
+lease is gained* (#3450); a process that does nothing else is possible, by choice (decision 6, #3459); and
+the app may run in several copies, which this ADR assumed it does not.
 
 ## Context
 
@@ -119,11 +117,9 @@ administrator's panel — the number that decides whether a separate worker is e
   untouched.
 - Rendering shares CPU with request handling. Acceptable for a single-collector,
   self-hosted app; the one-job-at-a-time cap is what keeps it bounded.
-- **Multiple app replicas would need work.** The claim is a conditional update, so two
-  workers cannot claim the same row, but nothing else about horizontal scaling has been
-  thought through (no lease renewal, no heartbeat, and the boot-time requeue of
-  `running` rows would steal a *live* job from another replica). Single-instance is an
-  assumption, documented here rather than discovered later.
+- **Several copies of the app** were not thought through here: the claim is a conditional update, so two
+  workers cannot claim the same row, but the requeue at boot would have taken a *live* job from another
+  copy. ADR-0094 answers it with the lease, and #3460 tests it.
 - A job that hangs rather than crashing stays `running` until the process restarts.
   There is no timeout; adding one is a change to this ADR.
 - Future triggered work (bulk exports, backfills) should reuse this shape — a table, a

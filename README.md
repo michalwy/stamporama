@@ -173,7 +173,8 @@ nothing needs to be set. A second container, `worker`, can take the work over. I
 
 - pages get slow while a large card scan is prepared or many listing images are drawn, which a machine
   with few cores is likelier to show, or
-- you run several copies of `app` and want the work apart from them.
+- you run [several copies](#several-copies-and-updates-nobody-notices) of `app` and want the work apart
+  from them.
 
 What it costs is memory. Measured with a card scan of 186 MB:
 
@@ -196,7 +197,13 @@ docker compose up -d
 Taking the file out of `COMPOSE_FILE` and running `docker compose up -d --remove-orphans` goes back to
 one container. No work is lost either way: what waits is in the database.
 
-**Several processes**, whichever they are, need
+### Several copies, and updates nobody notices
+
+One container stops for a few seconds in each update. If that is too much, or one machine is not enough,
+run several copies of `app` behind a proxy of your own; this section says what they need. The compose
+files here start one copy, and a stack of your own starts several.
+
+**All processes**, `app` and `worker` alike, need
 
 - **the same version, the same database and the same `.env`**, the secrets in it included;
 - **the same data directory** (`STAMPORAMA_DATA_DIR`), as the two containers above have. Only with photos
@@ -205,11 +212,28 @@ one container. No work is lost either way: what waits is in the database.
 - **enough database connections.** Each process opens up to `STAMPORAMA_DATABASE_POOL_SIZE` of them (10
   unless you set it), and the one that does the background work one more. So `app` and `worker` take up
   to 21, and three copies of `app` with two workers up to 51; PostgreSQL allows 100 unless told otherwise.
-  Set it to no less than 5: some operations use two at once, and one that finds none free for a few
-  seconds fails.
+  Set it to no less than 5, or people wait for each other's pages.
+
+**The proxy** sends requests to the copies whose `/api/health/ready` answers `200`, and to no others. Any
+copy can answer any request, so nobody has to be kept on the same one. `/api/health/live` says only that a
+process is up; use it to decide on a restart.
+
+**To update**, with the old copies serving all the while:
+
+1. Run `pnpm migrate` once, from the new image.
+2. Start the new copies. Each becomes ready by itself, and until the migration has run none does.
+3. Take an old copy out of the proxy, then stop it with `SIGTERM` and allow it 30 seconds: it finishes the
+   requests it has. A copy that is stopped while the proxy still sends it requests refuses them.
+4. Workers the same way: start the new one, then stop the old one and allow it 40 seconds. A new worker is
+   ready before it has any work to do.
+
+Old and new copies work beside each other for as long as that takes, as long as you **go from one release
+to the next**: each version is tested beside the release before it. When you skip releases, or a release's
+notes say so, stop the old copies first. Going back one release works too, on the database as it is.
 
 Only one process does the background work at a time, however many could: another takes over within two
-seconds when it is stopped, within half a minute when it is killed.
+seconds when it is stopped, within half a minute when it is killed. Everything else is yours to arrange:
+the proxy and its certificates, where the copies run, the database and its backups.
 
 ### Accounts from an external provider
 
@@ -274,8 +298,8 @@ the image, the environment and the networks your `app` has:
 ```
 
 - **`migrate`**: brings the database to the version of the image and exits. Update with
-  `docker compose pull && docker compose run --rm migrate && docker compose up -d`, and a migration that
-  fails leaves the old version running instead of an app that does not start.
+  `docker compose pull && docker compose run --rm migrate && docker compose up -d --no-deps app`, and a
+  migration that fails leaves the old version running instead of an app that does not start.
 - **`command`, with `node …`**: the server itself then hears that the container is being stopped.
   With `pnpm start` it does not, so every stop and update waits ten seconds and ends in a kill, which
   cuts off whatever was being saved or worked on.
