@@ -108,4 +108,9 @@ describe("the release build", () => {
     const digest = ci.indexOf("- name: Export digest");
     assert.ok(build !== -1 && smoke > build && digest > smoke);
   });
+
+  it("leaves the image where it is, because the next smoke test of the step runs the same one (#3525)", () => {
+    const script = readFileSync(join(root, "scripts/ci/smoke-image.sh"), "utf8");
+    assert.doesNotMatch(script, /docker (tag|rmi|image (tag|rm|prune)|system prune)\b|--rmi\b/);
+  });
 });
