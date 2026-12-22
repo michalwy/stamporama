@@ -115,13 +115,14 @@ describe("Allegro connections being made (#3451)", () => {
   const codeRows = () => prisma.allegroCodeFlow.findMany({ where: { collectionId } });
   const connection = () => prisma.allegroConnection.findUniqueOrThrow({ where: { collectionId } });
 
+  // Both a second ago and not now: these columns keep milliseconds, so `now()` may be rounded into the future.
   /** Allegro's interval has passed. */
   const intervalPassed = () =>
-    prisma.$executeRaw`UPDATE "allegro_device_flow" SET "nextPollAt" = now() WHERE "collectionId" = ${collectionId}`;
+    prisma.$executeRaw`UPDATE "allegro_device_flow" SET "nextPollAt" = now() - interval '1 second' WHERE "collectionId" = ${collectionId}`;
   /** Ten minutes have passed. */
   async function timeIsUp() {
-    await prisma.$executeRaw`UPDATE "allegro_device_flow" SET "expiresAt" = now() WHERE "collectionId" = ${collectionId}`;
-    await prisma.$executeRaw`UPDATE "allegro_code_flow" SET "expiresAt" = now() WHERE "collectionId" = ${collectionId}`;
+    await prisma.$executeRaw`UPDATE "allegro_device_flow" SET "expiresAt" = now() - interval '1 second' WHERE "collectionId" = ${collectionId}`;
+    await prisma.$executeRaw`UPDATE "allegro_code_flow" SET "expiresAt" = now() - interval '1 second' WHERE "collectionId" = ${collectionId}`;
   }
 
   const secondsLeft = async (table: "device" | "code") => {
