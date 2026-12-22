@@ -1,0 +1,206 @@
+// Holding a lease: how one process at a time comes to do the background work (#3450; ADR-0094
+// decision 6).
+//
+// A lease is a row that says who holds it, in which term, and until when by the database's clock
+// (`leases.ts`). This file is the other half: asking for it, renewing it, noticing that it is gone and
+// giving it back.
+//
+// **The holder stops before its time ends, by its own reckoning.** It counts from the moment it *asked*
+// for the renewal that was granted, so its own end is never later than the database's, and it stops a
+// few seconds earlier still. That needs no answer from anybody, so it also holds for a process that
+// has lost the database, or that stood still for a minute and does not know it yet: `held()` compares
+// clocks when it is asked, and does not wait for a timer to fire.
+//
+// **It asks again only when nothing it began is still going**, because whoever gains the lease puts
+// `running` jobs back in their queues, and its own must not be among them.
+//
+// Pure on purpose, no imports, like `jobs.ts`: the store is a parameter.
+
+/** The lease itself, wherever it is kept. Each question may fail or never be answered. */
+export interface LeaseStore {
+  /** Take it if it is free, has ended or is this holder's own: the new term, or how long it is still somebody else's. */
+  take(): Promise<{ term: number } | { heldForMs: number }>;
+  /** Extend this holder's term. False when it has ended or is somebody else's now. */
+  renew(term: number): Promise<boolean>;
+  /** End this holder's term now, so the next one need not wait. */
+  giveBack(term: number): Promise<void>;
+}
+
+export interface LeaseTimes {
+  /** How long a lease lasts from when it was taken or renewed. */
+  lastsMs: number;
+  renewEveryMs: number;
+  /** How often a process without it looks whether it is free, and how soon a failed question is repeated. */
+  askEveryMs: number;
+  /** How long before the end the holder stops counting on it. */
+  stopBeforeEndMs: number;
+}
+
+export const LEASE_TIMES: LeaseTimes = {
+  lastsMs: 30_000,
+  renewEveryMs: 10_000,
+  askEveryMs: 2_000,
+  stopBeforeEndMs: 5_000,
+};
+
+export interface LeaseKeeper {
+  /** Does this process hold the lease now, with time to spare? */
+  held(): boolean;
+  /** Ask and renew no more, and give the lease back if it is held. Never rejects. */
+  stop(): Promise<void>;
+}
+
+/**
+ * How long ago a moment was. Two clocks, and the longer answer counts: the monotonic one is never set
+ * back, and the wall clock goes on while a suspended machine's monotonic one may not.
+ */
+interface Moment {
+  monotonic: number;
+  wall: number;
+}
+
+function now(): Moment {
+  return { monotonic: performance.now(), wall: Date.now() };
+}
+
+function msSince(moment: Moment): number {
+  return Math.max(performance.now() - moment.monotonic, Date.now() - moment.wall);
+}
+
+/** The answer, or a rejection once `ms` have passed without one: a connection can hang for minutes. */
+async function answeredWithin<T>(ms: number, answer: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the database did not answer within ${Math.round(ms / 1000)} s`)), ms);
+    (timer as { unref?: () => void }).unref?.();
+  });
+  // An answer nobody waits for any more must not be an unhandled rejection.
+  answer.catch(() => {});
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Keep asking for the lease, and hold it for as long as possible. `gained` is called each time this
+ * process gets it; `lost` when it no longer has it, and is waited for before it is asked for again:
+ * it resolves once nothing begun under the lease is still going.
+ */
+export function keepLease({
+  store,
+  gained,
+  lost,
+  times = LEASE_TIMES,
+}: {
+  store: LeaseStore;
+  gained: () => void;
+  lost: () => Promise<void>;
+  times?: LeaseTimes;
+}): LeaseKeeper {
+  let term: number | null = null;
+  /** When the question was asked whose answer is the lease as it stands. */
+  let grantedAt: Moment = now();
+  let stopped = false;
+  let wake = () => {};
+  /** Said once, not every two seconds for as long as it lasts. */
+  let saidWaiting = false;
+  let saidTrouble = false;
+
+  const leftMs = () => times.lastsMs - times.stopBeforeEndMs - msSince(grantedAt);
+  const held = () => term !== null && leftMs() > 0;
+
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      if (stopped) return resolve();
+      const timer = setTimeout(resolve, Math.max(0, ms));
+      (timer as { unref?: () => void }).unref?.();
+      wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+
+  const trouble = (what: string, err: unknown) => {
+    if (!saidTrouble) console.error(`[jobs] ${what}; trying again`, err);
+    saidTrouble = true;
+  };
+
+  /** Renew until it is lost, true, or the process stops, false. */
+  const lostWhileHolding = async (mine: number): Promise<boolean> => {
+    let waitMs = times.renewEveryMs;
+    for (;;) {
+      await pause(Math.min(waitMs, leftMs()));
+      if (stopped) return false;
+      if (!held()) return true;
+      const asked = now();
+      try {
+        if (!(await answeredWithin(leftMs(), store.renew(mine)))) return true;
+        grantedAt = asked;
+        saidTrouble = false;
+        waitMs = times.renewEveryMs;
+      } catch (err) {
+        trouble("renewing the lease on background work failed", err);
+        waitMs = times.askEveryMs;
+      }
+    }
+  };
+
+  const keep = async (): Promise<void> => {
+    while (!stopped) {
+      let waitMs = times.askEveryMs;
+      const asked = now();
+      try {
+        const answer = await answeredWithin(times.lastsMs, store.take());
+        saidTrouble = false;
+        if ("term" in answer) {
+          grantedAt = asked;
+          term = answer.term;
+          if (stopped) return;
+          // An answer that took longer than the lease lasts is worth nothing: ask again.
+          if (held()) {
+            console.log(`[jobs] this process does the background work (term ${term})`);
+            saidWaiting = false;
+            gained();
+            if (!(await lostWhileHolding(term))) return;
+            console.warn("[jobs] the lease on background work is lost: this process claims nothing until it has it again");
+            term = null;
+            await lost();
+          }
+          term = null;
+          continue;
+        }
+        if (!saidWaiting) {
+          console.log(
+            `[jobs] the lease on background work is another process's for ${Math.ceil(answer.heldForMs / 1000)} s more; this one waits for it`
+          );
+          saidWaiting = true;
+        }
+        waitMs = Math.min(waitMs, answer.heldForMs);
+      } catch (err) {
+        trouble("asking for the lease on background work failed", err);
+      }
+      if (!stopped) await pause(waitMs);
+    }
+  };
+
+  const keeping = keep().catch((err) => console.error("[jobs] keeping the lease on background work failed", err));
+
+  return {
+    held,
+    async stop() {
+      stopped = true;
+      wake();
+      await keeping;
+      if (term === null) return;
+      const mine = term;
+      term = null;
+      try {
+        await store.giveBack(mine);
+      } catch (err) {
+        console.error("[jobs] giving the lease on background work back failed; it ends by itself", err);
+      }
+    },
+  };
+}

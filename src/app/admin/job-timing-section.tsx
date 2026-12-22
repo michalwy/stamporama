@@ -62,7 +62,7 @@ export function JobTimingSection({ summary }: { summary: AdminJobTimingSummary }
         Background jobs
       </h2>
       <p style={{ margin: "0 0 0.75rem", fontSize: "0.8125rem", ...muted }}>
-        Every run of every background job in this server process, kept for 30 days. Average, longest and failures
+        Every run of every background job, kept for 30 days. Average, longest and failures
         count the last 24 hours. Times are UTC.
       </p>
 

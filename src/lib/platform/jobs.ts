@@ -9,8 +9,16 @@
 //   requeues what a previous process left mid-run, then polls; `kick` drains at once, so work
 //   queued by a request starts now rather than on the next poll. It runs up to `concurrency` jobs
 //   at a time, one by default;
-// - a **boot job** (`bootJob`): once, when the process starts — a backfill a SQL migration cannot
-//   write. Awaited, or left running in the background.
+// - a **boot job** (`bootJob`): once, when the work starts — a backfill a SQL migration cannot
+//   write. The jobs after it wait for it, or it is left running beside them.
+//
+// **One process works at a time, the one that holds a lease** (#3450; ADR-0094 decision 6). Given a
+// lease, `startBackgroundJobs` starts the list each time this process gains it and pauses it when it is
+// lost, so *at start* above means *when the lease is gained*: that, and not the start of a process, is
+// when a `running` row is known to be nobody's. Gaining, renewing and losing it is `lease-keeper.ts`.
+// The lease does not promise that a job runs once: a process can stand still, lose it and finish
+// anyway, so a job must stay safe to repeat, beside itself too. A periodic job that is about the
+// process it runs in and not about the installation says `everyProcess`, and runs outside the lease.
 //
 // `src/instrumentation-node.ts` lists the jobs and hands the list to `startBackgroundJobs`. A job's
 // own module defines the job when other code needs a handle on it (a worker's `kick`); otherwise the
@@ -18,20 +26,23 @@
 // and hands the run to the recorder `setJobRunRecorder` installed (#3315): the process sets one that
 // writes `background_job_run`; with none set (the unit suite) nothing is recorded.
 //
-// **One setting turns background work off in a process**: `STAMPORAMA_BACKGROUND_JOBS=off` starts
-// nothing and makes every `kick` a no-op, so a process that only serves requests leaves the queues
-// to the process that works them. Unset, or `on`, is today's behaviour: everything runs here.
+// **One setting turns background work off in a process**: with `STAMPORAMA_BACKGROUND_JOBS=off` it
+// never asks for the lease and every `kick` is a no-op, so a process that only serves requests leaves
+// the queues to the process that works them. Unset, or `on`, it does the work when it holds the lease.
 //
 // **The process stops them cleanly** (#3447; ADR-0094 decision 4): `stopBackgroundJobs` clears every
-// timer, claims nothing more, gives what is in hand a limited time and puts a queue job that did not
-// finish back in its queue. It is a courtesy: a killed process does none of it, and the requeue at
-// start is still what recovers its jobs.
+// timer, claims nothing more, gives what is in hand a limited time, puts a queue job that did not
+// finish back in its queue and gives the lease back. It is a courtesy: a killed process does none of
+// it, and the requeue when the lease is next gained is still what recovers its jobs.
 //
 // State lives on `globalThis`, keyed by the job's id, like the Prisma and storage clients: a plain
 // module-level object resets on every `next dev` hot reload, which would leave the old timers
 // running and stack a second set beside them. Starting a job twice is therefore a no-op.
 //
-// Pure on purpose — no imports — so the unit suite can drive it with fake work and mocked timers.
+// Pure on purpose — it imports only the lease keeper, which imports nothing — so the unit suite can
+// drive it with fake work and mocked timers.
+
+import { keepLease, type LeaseKeeper, type LeaseStore, type LeaseTimes } from "./lease-keeper";
 
 /** What a job is, as the registry and its timing (#3315) see it. */
 interface JobBase {
@@ -39,7 +50,7 @@ interface JobBase {
   readonly id: string;
   /** The tag its log lines carry, `[tag] …`. Several jobs may share one. */
   readonly tag: string;
-  /** Start the job in this process. Idempotent. Never rejects. */
+  /** Start the job in this process. Idempotent until the work is paused. Never rejects. */
   start(): Promise<void>;
 }
 
@@ -47,13 +58,16 @@ export interface PeriodicJob extends JobBase {
   readonly kind: "periodic";
   readonly firstRunAfterMs: number;
   readonly everyMs: number;
+  /** Whether it runs in every process, outside the lease and whatever the setting says. */
+  readonly everyProcess: boolean;
 }
 
 export interface QueueWorker<T = unknown> extends JobBase {
   readonly kind: "queue";
   readonly pollEveryMs: number;
   readonly concurrency: number;
-  /** Drain now rather than on the next poll. Fire-and-forget; does nothing with background work off. */
+  /** Drain now rather than on the next poll. Fire-and-forget; does nothing in a process that does not
+   * do the background work, nor before the worker has started, which drains the queue itself. */
   kick(): void;
   /** Put one claimed job back in its queue: what a stop does with a job that did not finish (#3447). */
   giveBack(job: T): Promise<void>;
@@ -63,7 +77,7 @@ export interface QueueWorker<T = unknown> extends JobBase {
 
 export interface BootJob extends JobBase {
   readonly kind: "boot";
-  /** Whether boot waits for it. */
+  /** Whether the jobs after it in the list wait for it. The start of the process never does. */
   readonly wait: boolean;
 }
 
@@ -138,6 +152,8 @@ interface JobState {
   /** A periodic pass in flight, or how many queue jobs are. */
   running: number;
   started: boolean;
+  /** A queue worker's requeue is behind it. Claiming sooner would have the job put back mid-run. */
+  requeued: boolean;
   timers: ReturnType<typeof setTimeout>[];
 }
 
@@ -145,10 +161,22 @@ const globalForJobs = globalThis as unknown as {
   backgroundJobs?: Map<string, JobState>;
   backgroundJobsInHand?: Set<InHand>;
   backgroundJobsStopping?: boolean;
+  backgroundJobsLease?: LeaseKeeper;
 };
 
 function stopping(): boolean {
   return globalForJobs.backgroundJobsStopping === true;
+}
+
+/** Is this process the one that works now? Without a lease, as in the unit suite, it works alone. */
+function holdsLease(): boolean {
+  return globalForJobs.backgroundJobsLease?.held() ?? true;
+}
+
+/** May this process claim a job or begin a pass? Asked right before each, not once per timer: a
+ * process that stood still for a minute finds its timers due and its lease gone. */
+function working(): boolean {
+  return !stopping() && holdsLease();
 }
 
 function inHand(): Set<InHand> {
@@ -165,7 +193,7 @@ function stateOf(id: string): JobState {
   if (!globalForJobs.backgroundJobs) globalForJobs.backgroundJobs = new Map();
   let state = globalForJobs.backgroundJobs.get(id);
   if (!state) {
-    state = { running: 0, started: false, timers: [] };
+    state = { running: 0, started: false, requeued: false, timers: [] };
     globalForJobs.backgroundJobs.set(id, state);
   }
   return state;
@@ -238,11 +266,17 @@ export function periodicJob(spec: {
   failure: string;
   /** A line said once when the job starts, e.g. the retention period it works to. */
   announce?: () => string;
+  /**
+   * Run in every process, outside the lease and with background work off too: for a job about the
+   * process it runs in, such as the files on its own disk (#3450).
+   */
+  everyProcess?: boolean;
   run: () => Promise<JobOutcome>;
 }): PeriodicJob {
+  const everyProcess = spec.everyProcess ?? false;
   const tick = async () => {
     const state = stateOf(spec.id);
-    if (state.running > 0) return;
+    if (state.running > 0 || !(everyProcess ? !stopping() : working())) return;
     state.running = 1;
     try {
       await runGuarded(spec.tag, spec.failure, spec.run, { id: spec.id, kind: "periodic" });
@@ -256,6 +290,7 @@ export function periodicJob(spec: {
     tag: spec.tag,
     firstRunAfterMs: spec.firstRunAfterMs,
     everyMs: spec.everyMs,
+    everyProcess,
     async start() {
       const state = stateOf(spec.id);
       if (state.started) return;
@@ -277,7 +312,8 @@ export function queueWorker<T>(spec: {
   pollEveryMs: number;
   /** Jobs at a time; 1 unless the work is mostly waiting on someone else. */
   concurrency?: number;
-  /** Put back in the queue what a previous process left mid-run; says what it did. Run at start. */
+  /** Put back in the queue what a previous process left mid-run; says what it did. Run at start,
+   * which is when the lease was gained and no other process is at work. */
   requeueStalled: () => Promise<void>;
   /**
    * Put one claimed job back in the queue, because this process is stopping before the job is done
@@ -304,10 +340,11 @@ export function queueWorker<T>(spec: {
 }): QueueWorker<T> {
   const concurrency = spec.concurrency ?? 1;
 
-  /** Claim the next job; one that arrives after the stop began goes straight back. */
-  const claimUnlessStopping = async (running: number): Promise<T | null> => {
+  /** Claim the next job; one that arrives after the stop began, or once the lease is gone, goes
+   * straight back: left as it is, it would say *running* until the lease changes hands again. */
+  const claimWhileWorking = async (running: number): Promise<T | null> => {
     const job = await spec.claim(running);
-    if (job === null || !stopping()) return job;
+    if (job === null || working()) return job;
     await spec.giveBack(job);
     return null;
   };
@@ -315,12 +352,12 @@ export function queueWorker<T>(spec: {
   /** Fill the free slots with claimed jobs; each slot takes the next job when its own is done. */
   const drain = async (): Promise<void> => {
     const state = stateOf(spec.id);
-    while (state.running < concurrency && !stopping()) {
+    while (state.running < concurrency && state.requeued && working()) {
       const running = state.running;
       state.running += 1;
       let job: T | null;
       try {
-        const claiming = claimUnlessStopping(running);
+        const claiming = claimWhileWorking(running);
         hold({ done: claiming.catch(() => {}), tag: spec.tag });
         job = await claiming;
       } catch (err) {
@@ -344,6 +381,7 @@ export function queueWorker<T>(spec: {
   };
 
   const poll = async (): Promise<void> => {
+    if (!working()) return;
     if (spec.onPoll) await runGuarded(spec.tag, "poll failed", spec.onPoll);
     await drain();
   };
@@ -355,7 +393,7 @@ export function queueWorker<T>(spec: {
     pollEveryMs: spec.pollEveryMs,
     concurrency,
     kick() {
-      if (backgroundJobsEnabled()) void drain();
+      if (backgroundJobsEnabled() && working()) void drain();
     },
     giveBack: (job) => spec.giveBack(job),
     async queueDepth() {
@@ -366,7 +404,8 @@ export function queueWorker<T>(spec: {
       if (state.started) return;
       state.started = true;
       await runGuarded(spec.tag, "requeue at start failed", spec.requeueStalled);
-      if (stopping()) return;
+      if (!working()) return;
+      state.requeued = true;
       spec.onStart?.(worker);
       state.timers.push(unref(setInterval(() => void poll(), spec.pollEveryMs)));
       void poll();
@@ -381,7 +420,7 @@ export function bootJob(spec: {
   id: string;
   tag: string;
   failure: string;
-  /** Whether boot waits for it; a job that reads pictures does not hold boot up. */
+  /** Whether the jobs after it wait for it; a job that reads pictures does not hold them up. */
   wait: boolean;
   run: () => Promise<JobOutcome>;
 }): BootJob {
@@ -402,16 +441,59 @@ export function bootJob(spec: {
 
 // ── The registry ──
 
+/** Start the jobs in order: a boot job that waits and a queue worker's requeue are awaited before the
+ * next one starts. */
+async function startInOrder(jobs: readonly BackgroundJob[]): Promise<void> {
+  for (const job of jobs) {
+    if (!working()) return;
+    await job.start();
+  }
+}
+
+/** Clear the jobs' timers, so that they can be started afresh. What is in hand carries on. */
+function pause(jobs: readonly BackgroundJob[]): void {
+  for (const { id } of jobs) {
+    const state = stateOf(id);
+    for (const timer of state.timers) clearTimeout(timer);
+    state.timers = [];
+    state.started = false;
+    state.requeued = false;
+  }
+}
+
 /**
- * Start every job in the list, in order: a boot job that waits and a queue worker's requeue are
- * awaited before the next job starts. Does nothing, and says so, with background work off.
+ * How long a process that lost the lease waits for what it has in hand before it asks for the lease
+ * again. Gaining it puts every job left running back in its queue, this process's own among them, and
+ * a job ended by then is not done twice. Past the wait it asks all the same: one job that hangs must
+ * not keep the only process from its background work.
  */
-export async function startBackgroundJobs(jobs: readonly BackgroundJob[]): Promise<void> {
+const IN_HAND_AFTER_LOSS_MS = 60_000;
+
+/** Resolves once nothing is in hand. */
+async function nothingInHand(): Promise<void> {
+  while (inHand().size > 0) await Promise.allSettled([...inHand()].map((entry) => entry.done));
+}
+
+/**
+ * Start this process's background work. The jobs that belong to every process start at once. The rest
+ * start when `lease` is gained, again each time it is, and are paused while it is lost; the call does
+ * not wait for that, so a process serves requests before it works, and without ever working. With no
+ * `lease` this process works alone, and the call waits for the list to be started.
+ *
+ * With background work off only the jobs of every process start, and it says so.
+ */
+export async function startBackgroundJobs(
+  jobs: readonly BackgroundJob[],
+  lease?: { store: LeaseStore; times?: LeaseTimes }
+): Promise<void> {
   const ids = new Set<string>();
   for (const job of jobs) {
     if (ids.has(job.id)) throw new Error(`Two background jobs share the id "${job.id}".`);
     ids.add(job.id);
   }
+  const ofEveryProcess = (job: BackgroundJob) => job.kind === "periodic" && job.everyProcess;
+  for (const job of jobs.filter(ofEveryProcess)) await job.start();
+  const leased = jobs.filter((job) => !ofEveryProcess(job));
   const setting = backgroundJobsSetting();
   if (!setting.enabled) {
     console.log(`[jobs] background work is off in this process (${BACKGROUND_JOBS_ENV}=off)`);
@@ -422,16 +504,32 @@ export async function startBackgroundJobs(jobs: readonly BackgroundJob[]): Promi
       `[jobs] ${BACKGROUND_JOBS_ENV}=${setting.unrecognised} is neither "on" nor "off"; background work runs`
     );
   }
-  for (const job of jobs) {
-    if (stopping()) return;
-    await job.start();
-  }
+  if (!lease) return startInOrder(leased);
+  if (globalForJobs.backgroundJobsLease) return;
+  let starting: Promise<void> = Promise.resolve();
+  globalForJobs.backgroundJobsLease = keepLease({
+    ...lease,
+    gained() {
+      starting = startInOrder(leased);
+    },
+    async lost() {
+      pause(leased);
+      // The start may be waiting for a boot job or a requeue; it starts nothing more once it sees
+      // the loss.
+      await within(IN_HAND_AFTER_LOSS_MS, starting.then(nothingInHand));
+      pause(leased);
+    },
+  });
 }
 
 // ── Stopping ──
 
-/** How long giving jobs back may take: with the database away, the requeue at the next start does it. */
+/** How long giving jobs back may take: with the database away, the requeue when the lease is next
+ * gained does it. */
 const GIVE_BACK_WITHIN_MS = 3_000;
+
+/** How long giving the lease back may take; not given back, it ends by itself. */
+const LEASE_BACK_WITHIN_MS = 2_000;
 
 /** Resolves true when `work` is done, false when `ms` have passed first. */
 async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
@@ -449,7 +547,8 @@ async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
  * Stop this process's background work (#3447; ADR-0094 decision 4). From the call on nothing new is
  * claimed and no pass begins. Whatever is in hand gets up to `limitMs` to finish, periodic passes
  * included: one cut off between a marketplace's answer and the row that records it costs more than
- * the wait. A queue job still running then goes back to its queue. Never rejects.
+ * the wait. A queue job still running then goes back to its queue. Last, the lease is given back, so
+ * another process takes over at once (#3450). Never rejects.
  */
 export async function stopBackgroundJobs(limitMs: number): Promise<{ finished: number; givenBack: number }> {
   globalForJobs.backgroundJobsStopping = true;
@@ -457,6 +556,14 @@ export async function stopBackgroundJobs(limitMs: number): Promise<{ finished: n
     for (const timer of state.timers) clearTimeout(timer);
     state.timers = [];
   }
+  const answer = await finishOrGiveBack(limitMs);
+  // Renewed until here, so nobody else took over what was still in hand.
+  const lease = globalForJobs.backgroundJobsLease;
+  if (lease) await within(LEASE_BACK_WITHIN_MS, lease.stop());
+  return answer;
+}
+
+async function finishOrGiveBack(limitMs: number): Promise<{ finished: number; givenBack: number }> {
   const held = [...inHand()];
   if (held.length === 0) return { finished: 0, givenBack: 0 };
   console.log(`[jobs] stopping: ${held.length} in hand, up to ${Math.round(limitMs / 1000)} s to finish`);
@@ -464,20 +571,23 @@ export async function stopBackgroundJobs(limitMs: number): Promise<{ finished: n
 
   const unfinished = held.filter((entry) => inHand().has(entry));
   let givenBack = 0;
-  await within(
-    GIVE_BACK_WITHIN_MS,
-    Promise.all(
-      unfinished.map(async ({ giveBack, tag }) => {
-        if (!giveBack) return;
-        try {
-          await giveBack();
-          givenBack += 1;
-        } catch (err) {
-          console.error(`[${tag}] giving a job back failed; the next start requeues it`, err);
-        }
-      })
-    )
-  );
+  // Without the lease they are not this process's to give: another may have them in hand by now.
+  if (holdsLease()) {
+    await within(
+      GIVE_BACK_WITHIN_MS,
+      Promise.all(
+        unfinished.map(async ({ giveBack, tag }) => {
+          if (!giveBack) return;
+          try {
+            await giveBack();
+            givenBack += 1;
+          } catch (err) {
+            console.error(`[${tag}] giving a job back failed; the next requeue recovers it`, err);
+          }
+        })
+      )
+    );
+  }
   const finished = held.length - unfinished.length;
   console.log(`[jobs] stopped: ${finished} finished, ${givenBack} put back in the queue`);
   return { finished, givenBack };
@@ -488,6 +598,8 @@ export function stopBackgroundJobsForTests(): void {
   for (const state of globalForJobs.backgroundJobs?.values() ?? []) {
     for (const timer of state.timers) clearTimeout(timer);
   }
+  void globalForJobs.backgroundJobsLease?.stop();
+  globalForJobs.backgroundJobsLease = undefined;
   globalForJobs.backgroundJobs = new Map();
   globalForJobs.backgroundJobsInHand = new Set();
   globalForJobs.backgroundJobsStopping = false;

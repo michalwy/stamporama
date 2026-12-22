@@ -188,7 +188,9 @@ the image, the environment and the networks your `app` has:
   With `pnpm start` it does not, so every stop and update waits ten seconds and ends in a kill, which
   cuts off whatever was being saved or worked on.
 - **`stop_grace_period`**: how long Docker lets it finish. An idle server stops in about a second; one
-  with background work in hand takes up to twenty more, and puts what is left back in its queue.
+  with background work in hand takes up to twenty more, and puts what is left back in its queue. After
+  a kill or a power cut the new container serves pages at once and takes up the background work within
+  half a minute.
 - **`healthcheck`**: the container is *healthy* once the database answers and has every migration of
   this version, instead of as soon as a page is served.
 

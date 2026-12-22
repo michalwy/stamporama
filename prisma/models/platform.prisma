@@ -193,9 +193,12 @@ model BackgroundJobRun {
 
 // How long the server's event loop was blocked during one sampling window (#3315), from Node's
 // `monitorEventLoopDelay`: the longest delay, the 99th percentile and the mean, in milliseconds.
-// A long block is time no request was answered. Kept for 30 days with the job runs.
+// A long block is time no request was answered. Kept for 30 days with the job runs. `process` is the
+// one it was measured in (`process-id.ts`), as every process samples itself (#3450); null for a
+// sample written before that was recorded.
 model EventLoopSample {
   id        String   @id @default(cuid())
+  process   String?
   sampledAt DateTime
   windowMs  Int
   maxMs     Float
@@ -204,4 +207,18 @@ model EventLoopSample {
 
   @@index([sampledAt])
   @@map("event_loop_sample")
+}
+
+// Who does a piece of work that only one process may do at a time (#3450; ADR-0094 decision 6): one
+// row per name, `background-work` being the queues and the periodic passes. Read and written by
+// `src/lib/platform/leases.ts` alone, always against the database's own clock. The installation's own
+// table: no collection. `holder` is a process's random id, `term` grows with each new holding. A row
+// past `endsAt` is free for whoever asks.
+model Lease {
+  name   String   @id
+  holder String
+  term   Int
+  endsAt DateTime @db.Timestamptz(6)
+
+  @@map("lease")
 }
