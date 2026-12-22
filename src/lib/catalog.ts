@@ -1,20 +1,8 @@
 import "server-only";
-import { collectionDb, personDb } from "./db-handles";
+import { assertCollectionOwner } from "./collection-owner";
+import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { readLearnedCatalogueFactors } from "./realization-ratios";
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** Refuse a vendor that is not one of the caller's own collection. */
 async function assertVendor(ownerId: string, collectionId: string, vendorId: string): Promise<void> {

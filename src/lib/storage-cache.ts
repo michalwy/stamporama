@@ -1,5 +1,5 @@
 import "server-only";
-import { personDb } from "./db-handles";
+import { assertCollectionOwner } from "./collection-owner";
 import {
   clearStorageCacheForCollection,
   collectionStorageCacheBytes,
@@ -22,19 +22,6 @@ import {
  * Summing them would tell an operator that deleting scans is the way to recover space the cache
  * would have given back on its own.
  */
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** What the Settings line shows. `active` is false on the filesystem backend, where the cache is a
  * no-op because the bytes are already local, and when an operator has set the cap to zero. */

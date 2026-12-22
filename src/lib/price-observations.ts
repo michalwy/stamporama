@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
@@ -291,18 +292,6 @@ export function toView(
     url: row.url,
     market: observationMarket(row),
   };
-}
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string,
-  db: DbTransaction = collectionDb(collectionId)
-): Promise<void> {
-  const collection = await db.collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
 }
 
 /** The collection is the owner's and the stamp is in it. */

@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { COUNTED_COPY_WHERE } from "./checklist-completeness";
 import { loadChecklistVariantRollup, rollUpStampIds } from "./checklist-variant-rollup";
@@ -31,16 +32,6 @@ export interface ChecklistGap {
   required: number;
   /** The counted stamps with no counted copy, in the checklist's own order. */
   missingStampIds: string[];
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /**

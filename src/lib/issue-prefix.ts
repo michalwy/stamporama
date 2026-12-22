@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { groupIssuePrefixRows, type IssuePrefixMap, type IssuePrefixRow } from "./area-vendor";
@@ -30,13 +31,7 @@ export async function getIssueCatalogPrefixes(
   ownerId: string,
   collectionId: string
 ): Promise<IssueCatalogPrefixRow[]> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
+  await assertCollectionOwner(ownerId, collectionId);
   return collectionDb(collectionId).issueCatalogPrefix.findMany({
     where: { issue: { collectionId } },
     select: { issueId: true, catalogVendorId: true, areaPrefix: true, prefixJoined: true },

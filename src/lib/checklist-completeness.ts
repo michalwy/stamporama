@@ -1,7 +1,8 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import { NOT_PIECE } from "./multi-stamp";
@@ -93,16 +94,6 @@ export async function getSpanningChecklistsCompleteness(
   return collectionDb(collectionId).$transaction((tx) =>
     completenessOf(tx, collectionId, { issueId: null }, includeSpecialised)
   );
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 async function completenessOf(

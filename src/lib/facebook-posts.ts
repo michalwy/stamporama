@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb, type CollectionDb } from "./db-handles";
 import {
@@ -108,14 +109,6 @@ import {
 // This module sits on the far side of `offers/` (it goes through `setOfferState`, so every gate an
 // activation asks is asked of each lot); `facebook-auctions.ts` is the half `offers/` asks, through
 // the platform module registry (#3311, ADR-0093).
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-}
 
 async function assertPostOwner(
   ownerId: string,

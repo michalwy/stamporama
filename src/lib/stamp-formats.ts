@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import {
   syncEntityTranslations,
   translationsByLanguage,
@@ -33,19 +34,6 @@ export async function assertCopyFormatInCollection(collectionId: string, formatI
  * condition's — and they fall back independently, because a language commonly translates the name
  * and leaves the abbreviation alone. */
 export const FORMAT_TRANSLATION_FIELDS = ["name", "abbreviation"] as const;
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** Refuse a format that is not one of the caller's own collection. */
 async function assertFormat(ownerId: string, collectionId: string, formatId: string): Promise<void> {

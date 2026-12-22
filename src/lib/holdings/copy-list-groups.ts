@@ -4,6 +4,7 @@
 
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { type CopyValuation } from "../valuation";
 import { COPY_VALUATION_SELECT, copyValuationOf, valuateItemRows } from "../item-valuation";
@@ -33,7 +34,7 @@ import {
   type SortableIssueGroup,
 } from "../issue-groups";
 import { buildLocationPath } from "../location-path";
-import { FIRST_ISSUE_MEMBERSHIP, assertCollectionOwner } from "./copies";
+import { FIRST_ISSUE_MEMBERSHIP } from "./copies";
 import {
   type IssueGroupCompleteness,
   type ItemListFiltersPaginated,

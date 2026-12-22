@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { normalizeLanguage } from "./languages";
 import {
@@ -10,14 +11,6 @@ import {
 // The collector's own wording of the copy-choice invitation (#2926), one per buyer language, kept per
 // collection. The rules — which text a language reads, the placeholders — are
 // `buyer-invitation-rules.ts`; this file only stores and reads.
-
-async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const found = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!found) throw new Error("Collection not found or access denied.");
-}
 
 /** The collection's own invitation texts by language; a language with none is not in the map. */
 export async function readBuyerInvitationTemplates(
@@ -41,7 +34,7 @@ export async function setBuyerInvitationTemplate(
   language: string,
   text: string
 ): Promise<void> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   const code = normalizeLanguage(language);
   if (!code || !isBuyerInvitationLanguage(code)) {
     throw new Error("The copy-choice page has no words in this language.");

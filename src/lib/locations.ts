@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { buildLocationPath } from "./location-path";
 import {
@@ -32,19 +33,6 @@ export type { LocationRefInUse, LocationRefSchemeInfo, LocationRefUsage } from "
 // Adjacency-list hierarchy mirroring `CollectionArea` (see areas.ts): grouping-only
 // nodes have `assignable = false`, leaf storage that can hold copies has
 // `assignable = true`. A copy (`Item`) references at most one assignable location.
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertLocationInCollection(collectionId: string, locationId: string): Promise<void> {
   const location = await collectionDb(collectionId).location.findFirst({

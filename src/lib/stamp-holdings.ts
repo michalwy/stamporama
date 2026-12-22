@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { countHeldCopyRowsByStamp, heldCopiesWhere } from "./copy-counts";
 import {
@@ -27,14 +28,6 @@ import { asQuarterTurn, turnedSize } from "./tile-turn";
 export interface StampHoldings {
   /** Held copies split by condition and disposition. Empty when none are held. */
   rows: HeldCopyRow[];
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
 }
 
 export async function getStampHoldings(

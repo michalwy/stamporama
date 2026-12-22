@@ -12,6 +12,7 @@ import { lotCostInputs } from "../cost-basis";
 import { loadCostEstimates } from "../cost-estimates";
 import type { CostEstimate } from "../purchase-allocation";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb } from "../db-handles";
 import { packedFromPlaces, takeOffLocationTx } from "../location-moves";
@@ -200,21 +201,6 @@ export class SaleLinesGoneError extends SaleActionBlockedError {
 }
 
 // ── Ownership helpers ───────────────────────────────────────────────────────
-
-/** Verify collection ownership and return its base currency (needed to freeze the FX rate). */
-export async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<{ baseCurrency: string }> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true, baseCurrency: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-  return { baseCurrency: col.baseCurrency };
-}
 
 async function assertPlatform(
   collectionId: string,

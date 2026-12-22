@@ -1,5 +1,5 @@
 import "server-only";
-import { collectionDb } from "./db-handles";
+import { assertCollectionOwner } from "./collection-owner";
 import { getModulePlatform } from "./module-platform";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 
@@ -12,14 +12,6 @@ import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 // **not** switch on: Delcampe has no Assistant module (`platform-modules.ts` leaves it out of the
 // listing rules), so its offers get no handoff and none of Colnect's preconditions. Listing there is
 // a file upload, and the file is built by this app.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-}
 
 /** The Delcampe platform while it is switched on, or null. */
 export async function getDelcampePlatform(

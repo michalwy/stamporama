@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { candidateIdsOf } from "./candidate-set-rules";
 import {
@@ -69,16 +70,6 @@ import {
 // **The commit re-reads and re-plans; it is never handed a plan** (#717). What the client sends back
 // is the plan it showed, and only to be compared: a copy or an offer not where the preview put it
 // refuses the whole pass by name, and nothing is written.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The request as the server takes it: the list's filters already parsed by the list's own reader. */
 export interface GeneratorInput extends Omit<GeneratorRequest, "filters"> {

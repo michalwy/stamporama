@@ -5,6 +5,7 @@
 import "server-only";
 import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "../copy-picker-search";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { getOrFetchRate } from "../exchange-rates";
 import { type OfferState, isOfferState } from "../offer-rules";
@@ -38,7 +39,6 @@ import {
   FREE_EXTRA_CANDIDATE_WHERE,
   OFFER_SETS_ORDER_BY,
   SaleActionBlockedError,
-  assertCollectionOwner,
   loadFreeExtraPool,
   soldItemIds,
 } from "./sale-core";

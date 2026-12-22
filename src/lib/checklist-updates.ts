@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import { asChecklistKind } from "./checklist-kind";
 import {
   addStampsToChecklistIn,
@@ -100,11 +101,7 @@ export async function runChecklistUpdates(
     readonly alongside?: (tx: DbTransaction, result: ChecklistUpdatesResult) => Promise<void>;
   }
 ): Promise<ChecklistUpdatesResult> {
-  const owned = await personDb(ownerId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!owned) throw new Error("Collection not found or access denied.");
+  await assertCollectionOwner(ownerId, collectionId);
   try {
     return await collectionDb(collectionId).$transaction(
       async (tx) => {

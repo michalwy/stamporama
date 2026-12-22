@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb, credentialDb, instanceTaskDb } from "./db-handles";
 import {
@@ -148,8 +149,7 @@ export async function readShareLinkHistory(
   kind: ShareLinkKind,
   subjectId: string
 ): Promise<ShareLinkHistory> {
-  const collection = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
-  if (!collection) throw new Error("Collection not found or access denied.");
+  await assertCollectionOwner(ownerId, collectionId);
 
   const [rows, live] = await Promise.all([
     collectionDb(collectionId).shareLink.findMany({

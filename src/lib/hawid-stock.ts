@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { type HawidStripInput } from "./hawid";
 
@@ -12,16 +13,6 @@ import { type HawidStripInput } from "./hawid";
 // album's own frozen plan (#767) rather than anything held here.
 //
 // The rule itself lives in `hawid.ts` and knows nothing about this file.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The row, of this collection, with the collection the caller's own. */
 async function assertStripOwner(ownerId: string, collectionId: string, stripId: string): Promise<void> {

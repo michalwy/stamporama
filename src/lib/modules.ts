@@ -79,6 +79,7 @@ export const MODULES: readonly ModuleDefinition[] = [
     patterns: [
       "db",
       "db-handles",
+      "collection-owner",
       "auth*",
       "session-*",
       "sign-in-*",

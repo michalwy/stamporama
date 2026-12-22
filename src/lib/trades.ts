@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { resolvePurchaseContact } from "./contacts";
@@ -42,16 +43,6 @@ export { assertContentEditable, assertSectionOwner, assertTradeOwner };
 // (#640) and everything downstream of it. Each ships with the issue that reads it.
 //
 // All access is collection-owner-scoped and the checks live here, server-side.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The section a trade is created with, so that `TradeLine.sectionId` always has somewhere to
  * point. Named for what it is rather than for what will go in it — the collector renames it the

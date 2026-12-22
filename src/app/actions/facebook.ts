@@ -41,7 +41,7 @@ import { lookupFacebookBuyer, type FacebookBuyerLookup } from "@/lib/facebook-sa
 import { createFacebookPostPreviewToken, revokeFacebookPostPreviewToken } from "@/lib/facebook-post-preview";
 import { patchOffer } from "@/lib/offers/update";
 import { withdrawPhonePostLots } from "@/lib/phone-post-close";
-import { assertCollectionOwner } from "@/lib/platform-category";
+import { assertCollectionOwner } from "@/lib/collection-owner";
 
 // Settings → Facebook (#1543; ADR-0061): the groups under the Facebook platform. The platform's own
 // settings are `platforms.ts`' (#1955).

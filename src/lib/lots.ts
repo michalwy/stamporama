@@ -2,6 +2,7 @@ import "server-only";
 import { catalogNumberTest } from "./catalog-search-scope";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { allocateItemNumbers } from "./holdings/copies";
@@ -99,16 +100,6 @@ import { setMoveSourceTx, type MoveSource } from "./location-moves";
 // `ordered` and not yet in the collection (a purchased copy is a holding only once it
 // arrives). All access is collection-owner-scoped. The copy rows themselves are written by the
 // copies module (`holdings/lot-copy-writes.ts`, #3312): this file decides, that one writes.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The purchase and the status of a lot of this collection, asserting ownership. */
 async function assertLotOwner(

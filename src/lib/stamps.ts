@@ -7,6 +7,7 @@ import {
   catalogPriceMarkOf,
   type CatalogPriceMark,
 } from "./catalog-price-mark";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { assertCollectionReferences } from "./catalog/collection-references";
@@ -64,20 +65,6 @@ import { catalogVendorSearched, catalogVendorWhere } from "./catalog-search-scop
 /** The stamp's translatable fields (#296). Kept beside the domain module so the action parsing the
  * submitted `<field>:<lang>` inputs and the form rendering them cannot drift apart. */
 export const STAMP_TRANSLATION_FIELDS = ["name"] as const;
-
-export async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string,
-  db: DbTransaction = collectionDb(collectionId)
-): Promise<void> {
-  const col = await db.collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** That the stamp is one of the collection the caller names. One of another collection is a stamp that
  * does not exist. */

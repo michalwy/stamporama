@@ -1,8 +1,8 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { getActiveStorage, getStorage, ornamentKey } from "./storage";
-import { assertCollectionOwner } from "./platform-category";
 import {
   AlbumOrnamentSvgError,
   MAX_ORNAMENT_SVG_BYTES,

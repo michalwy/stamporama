@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { settleSupplies } from "./supply-settlement";
@@ -54,16 +55,6 @@ function validated(input: SupplyOwnUseInput): { quantity: number; usedAt: Date; 
   }
   const note = input.note?.trim() || null;
   return { quantity: input.quantity, usedAt, note };
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 async function assertSupplyInCollection(collectionId: string, supplyId: string): Promise<void> {

@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb, credentialDb } from "./db-handles";
 import {
@@ -25,20 +26,6 @@ import {
 // `read_write` by omission.
 
 const TOKEN_PREFIX = "stmpa_";
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string,
-  db: DbTransaction = collectionDb(collectionId)
-): Promise<void> {
-  const col = await db.collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** SHA-256 hex of a raw token — the only form persisted. */
 function hashToken(rawToken: string): string {

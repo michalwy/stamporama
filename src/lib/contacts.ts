@@ -1,5 +1,6 @@
 import "server-only";
 import type { Decimal } from "@prisma/client/runtime/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
@@ -20,19 +21,6 @@ import { findOrCreateContactTx } from "./contacts/contact-writes";
 // the roles are filled in separately. `name` is unique per collection.
 //
 // All access is collection-owner-scoped; checks live here, server-side.
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The contact is one of the collection's, and the collection is the caller's — or this throws. */
 async function assertContactOwner(

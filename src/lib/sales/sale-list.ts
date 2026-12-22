@@ -6,6 +6,7 @@ import "server-only";
 import { searchTextFilter } from "../search-fields";
 import { catalogVendorWhere } from "../catalog-search-scope";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { shipmentGoingBy } from "../sale-rules";
 import { buyerPaidCurrencyOf } from "../sale-buyer-paid";
@@ -24,7 +25,6 @@ import {
 import { SALE_SEARCH_FIELD_KEYS, type SaleSearchField } from "../sale-search-fields";
 import {
   PARCEL_IN_FORCE_SELECT,
-  assertCollectionOwner,
   myShipping,
   num,
   parcelInForce,

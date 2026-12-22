@@ -1,6 +1,7 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
 import { readPhotoForAgent, type StoredPhotoRef } from "../agent-pictures";
@@ -53,11 +54,6 @@ const GIVE_UP_AFTER_MS = 24 * 3600_000;
 const POLL_INTERVAL_MS = 5_000;
 /** What a run says that stopped every process that took it (`platform/shared-queue.ts`). */
 const RUN_STOPPED_THE_APP_TEXT = "Preparing the run stopped the app more than once, so it was given up.";
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const owned = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
-  if (!owned) throw new Error("Collection not found.");
-}
 
 // ── Candidates ────────────────────────────────────────────────────────────────────────────────────
 

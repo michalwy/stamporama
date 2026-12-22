@@ -6,6 +6,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { TilePhotoRole } from "../tile-photo-roles";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { getCollectionBaseCurrency } from "../pricing";
 import { aggregateHoldings, aggregateMarketHoldings, type HoldingsSummary } from "../valuation";
@@ -25,7 +26,7 @@ import {
 } from "../intake-groups";
 import { isHeld } from "../disposal";
 import { lotCatalogBasis, type CatalogBasisCopy, type LotCatalogBasis } from "../cost-to-catalog";
-import { FIRST_ISSUE_MEMBERSHIP, assertCollectionOwner } from "../holdings/copies";
+import { FIRST_ISSUE_MEMBERSHIP } from "../holdings/copies";
 import {
   type ItemListItem,
   type PaginatedItemsResult,

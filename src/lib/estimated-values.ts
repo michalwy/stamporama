@@ -1,5 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { buildDescendantMap, getCollectionBaseCurrency } from "./pricing";
@@ -121,14 +122,6 @@ function cellKeyOf(key: {
   formatId: string | null;
 }): string {
   return `${key.conditionId}~${key.certificateStatusId ?? ""}~${key.formatId ?? ""}`;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
 }
 
 const STAMP_SELECT = {

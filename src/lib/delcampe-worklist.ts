@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { getModulePlatform } from "./module-platform";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
@@ -95,11 +96,7 @@ export async function getDelcampeWorklist(
   ownerId: string,
   collectionId: string
 ): Promise<DelcampeWorklist> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
+  await assertCollectionOwner(ownerId, collectionId);
 
   const [platform, state, listings] = await Promise.all([
     getModulePlatform(collectionId, DELCAMPE_PLATFORM_MODULE),

@@ -15,6 +15,7 @@ import {
   type JobRunRecord,
   type Wakeups,
 } from "../../src/lib/platform/jobs";
+import { isOutsideRequest } from "../../src/lib/platform/outside-request";
 import { clipJobError, formatJobDuration, JOB_ERROR_MAX } from "../../src/lib/platform/job-timing-rules";
 import { LEASE_TIMES } from "../../src/lib/platform/lease-keeper";
 import { deferred, FakeLeaseTable, FakePasses, pass, settle, sharing } from "./fake-lease";
@@ -220,6 +221,29 @@ describe("queueWorker", () => {
     worker.kick();
     await settle();
     assert.deepEqual(ran, ["polled", "kicked"]);
+  });
+
+  it("does the work outside the request that woke it, and the next job too (#3564)", async () => {
+    const jobs = ["first", "second"];
+    const outside: boolean[] = [];
+    const worker = queueWorker<string>({
+      id: "test-kick-from-a-request",
+      tag: "test",
+      pollEveryMs: 60_000,
+      giveBack: async () => {},
+      claim: async () => (woken ? (jobs.shift() ?? null) : null),
+      run: async () => {
+        outside.push(isOutsideRequest());
+      },
+    });
+    let woken = false;
+    await worker.start();
+    await settle();
+    woken = true;
+    worker.kick();
+    await settle();
+    assert.deepEqual(outside, [true, true]);
+    assert.equal(isOutsideRequest(), false, "and whoever woke it goes on as before");
   });
 
   it("finds a job queued while a claim that saw none was on its way back (#3462)", async () => {

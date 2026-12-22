@@ -9,17 +9,6 @@ import { OfferActionBlockedError } from "./errors";
 // starts with, and the platform's currency, templates and photo defaults as an offer inherits them.
 // Split out of `offers.ts` (#3301).
 
-export async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<{ baseCurrency: string }> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true, baseCurrency: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-  return { baseCurrency: col.baseCurrency };
-}
-
 interface OfferRef {
   platformId: string;
   state: OfferState;

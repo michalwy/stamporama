@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import {
   syncEntityTranslations,
   translationsByLanguage,
@@ -61,16 +62,6 @@ export function stampIssueFormatLabel(row: StampIssueFormatDisplayRow): StampIss
     abbreviation: row.issueFormat.abbreviation,
     color: isTagColor(row.issueFormat.color) ? row.issueFormat.color : null,
   };
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** Refuse an issue format that is not one of the caller's own collection. */

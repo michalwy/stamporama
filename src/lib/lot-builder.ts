@@ -1,5 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { areaSubtreeIds } from "./areas";
 import { compareCatalogSortKeys } from "./catalog-sort-key";
@@ -57,16 +58,6 @@ import { formatItemNo } from "./item-number";
 // Nothing here decides anything about the pick. Every rule the collector could describe lives in
 // `lot-builder-rules.ts`, which has no Prisma in it precisely so this module cannot grow a second
 // opinion about which copies belong in a lot.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 // ── The candidate pool ──────────────────────────────────────────────────────────────────────────
 

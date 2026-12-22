@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { SECRET_KEY_ENV, SecretKeyMissingError, sealSecret, secretKeyConfigured } from "../secret-box";
 import {
@@ -20,14 +21,6 @@ import { medianMs } from "./status-text";
 // The key is **write-only**, the Allegro client secret's rule (ADR-0023): it crosses from the browser
 // to the server once, is sealed before it is stored, and nothing here ever returns it — not masked,
 // not its last four characters. The status says only *that* a key is saved and how it last fared.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-}
 
 /** One month of the ledger. */
 export interface AiUsageMonth {

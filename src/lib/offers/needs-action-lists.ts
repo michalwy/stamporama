@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { type OfferState, isOfferState, isLiveState, isPreparedState } from "../offer-rules";
 import { makeOfferLabeller } from "../offer-labels";
@@ -9,7 +10,6 @@ import { offersDueForPriceReview } from "../price-review-store";
 import type { PriceReviewReason } from "../price-review";
 import { lastPostedOn } from "../offer-refresh-rules";
 import { COLNECT_PLATFORM_MODULE } from "../platform-modules";
-import { assertCollectionOwner } from "./access";
 import { type OfferListFilters, endedAuctionWhere, offerListWhere, resolveOfferOverlays } from "./list";
 import {
   type NeedsActionRow,

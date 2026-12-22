@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { AllegroConnection, Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { appBaseUrl } from "./app-url";
@@ -72,14 +73,6 @@ const REFRESH_LIMITS: AllegroRefreshLimits = {
 // ---------------------------------------------------------------------------
 // Access
 // ---------------------------------------------------------------------------
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-}
 
 /** Everything Settings shows about the connection. Carries **no secret** — not the client secret,
  *  not either token — because this crosses to the browser. */

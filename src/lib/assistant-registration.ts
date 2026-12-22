@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb, credentialDb } from "./db-handles";
 import { createAssistantToken } from "./api-tokens";
 import { LEGACY_ASSISTANT_TOKEN_KIND, WIDEST_ASSISTANT_TOKEN_SCOPE } from "./assistant-token-scope";
@@ -43,19 +44,12 @@ export async function createAssistantRegistrationCode(
   ownerId: string,
   collectionId: string
 ): Promise<AssistantRegistrationCodeData> {
-  const db = collectionDb(collectionId);
-  const collection = await db.collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
+  await assertCollectionOwner(ownerId, collectionId);
 
   const rawCode = CODE_PREFIX + randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + CODE_TTL_MS);
 
-  await db.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.assistantRegistrationCode.deleteMany({ where: { collectionId } });
     await tx.assistantRegistrationCode.create({
       data: { collectionId, codeHash: hashCode(rawCode), expiresAt },

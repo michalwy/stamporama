@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import {
@@ -175,20 +176,6 @@ export interface VariantPriceGridData {
   defaultEditionId: string | null;
   prices: VariantPriceRecord[];
   formatFactors: VariantPriceFactor[];
-}
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string,
-  db: DbTransaction = collectionDb(collectionId)
-): Promise<void> {
-  const col = await db.collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** Fields every grid row and every coverage answer is built from. */

@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb } from "../db-handles";
 import { allocateOfferNumber } from "../holdings/copies";
@@ -11,7 +12,6 @@ import { backfillOfferListingCategories, groupPosts } from "../platform-module-r
 import type { FacebookOfferResolution } from "../facebook-auctions";
 import { facebookDefaultStartingPrice } from "../facebook-post-rules";
 import {
-  assertCollectionOwner,
   assertOfferOwner,
   seedPhotoConfig,
   assertPlatform,

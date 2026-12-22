@@ -4,6 +4,7 @@
 
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { getCollectionBaseCurrency } from "../pricing";
 import { aggregateHoldings, aggregateMarketHoldings, type HoldingsSummary } from "../valuation";
@@ -26,7 +27,6 @@ import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "../variant-classifica
 import type { StructureCopy } from "../collection-structure-rules";
 import { isHeld } from "../disposal";
 import { copyIdsByAreaSubtree, copyIdsOutsideSubtrees } from "../value-snapshot-rules";
-import { assertCollectionOwner } from "./copies";
 import {
   type ItemListFiltersPaginated,
   buildItemWhere,

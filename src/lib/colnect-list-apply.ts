@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import {
   listColnectReportKeys,
@@ -110,16 +111,6 @@ export class ColnectApplyError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ColnectApplyError";
-  }
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
   }
 }
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import { NOT_PIECE } from "./multi-stamp";
@@ -135,13 +136,7 @@ export async function getLotSetCompleteness(
   /** Whether specialised checklists are counted too (#1617). */
   includeSpecialised = false
 ): Promise<SetCompletenessByIssue> {
-  const collection = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
+  await assertCollectionOwner(ownerId, collectionId);
 
   const ids = [...new Set(issueIds)];
   if (ids.length === 0) return {};

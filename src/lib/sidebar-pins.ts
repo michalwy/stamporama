@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import {
   isCollectionPath,
   isSidebarPinKind,
@@ -19,16 +20,6 @@ import {
 // purchase) is still there and stays pinned until it is unpinned.
 
 export class SidebarPinInvalidError extends Error {}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The ids among `ids` of records of `kind` that are in the collection. */
 async function existingIds(

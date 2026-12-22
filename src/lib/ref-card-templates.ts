@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import type { RefCardGeometry, RefCardTemplateInput } from "./ref-card-template-rules";
 import { copyName } from "./template-copy-name";
@@ -11,16 +12,6 @@ import { copyName } from "./template-copy-name";
 // So there is nothing to seed and nothing to check. Editing one changes what the *next* print looks
 // like, which is correct — a template describes the collector's stationery, and stationery does not
 // change retroactively.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertTemplateInCollection(collectionId: string, templateId: string): Promise<void> {
   const template = await collectionDb(collectionId).refCardTemplate.findFirst({

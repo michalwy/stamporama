@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import {
   getAllegroCategoryForm,
@@ -16,7 +17,6 @@ import {
   resolveAllegroListingProfileForOffer,
   type AllegroListingProfileData,
 } from "./allegro-listing-profile";
-import { assertCollectionOwner } from "./platform-category";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 import { writeAllegroOfferColumns } from "./offers/marketplace-writes";
 

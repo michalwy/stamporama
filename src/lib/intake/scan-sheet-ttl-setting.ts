@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { parseScanSheetTtlSetting } from "../scan-sheet-cleanup-rules";
 
@@ -24,13 +25,7 @@ export async function setCollectionScanSheetTtl(
       'Retention must be a number of days (0 or more), or "off" to keep the scans for ever.'
     );
   }
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
+  await assertCollectionOwner(ownerId, collectionId);
   await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
     data: { scanSheetTtlDays: value },

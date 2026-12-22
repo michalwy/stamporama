@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { listPreparingOffers, PREPARE_LIST_STATES, readPrepareOffers } from "./offers/prepare";
 import { patchOffer } from "./offers/update";
@@ -27,11 +28,6 @@ import {
 //
 // **Nothing here reads Colnect or sends anything to it.** A strategy prices from the Colnect read an
 // offer already holds (#2454, #2808); taking one stays the collector's click on the Listing screen.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
-  if (!col || col.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
-}
 
 /** The strategy's collection, when the caller owns it. */
 async function ownedStrategy(ownerId: string, collectionId: string, strategyId: string) {

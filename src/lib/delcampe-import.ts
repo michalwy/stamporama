@@ -1,4 +1,5 @@
 import "server-only";
+import { ownedCollection } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { getModulePlatform } from "./module-platform";
@@ -113,11 +114,7 @@ export async function importDelcampeActiveItems(
   text: string,
   fileName: string | null
 ): Promise<DelcampeImportOutcome> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new DelcampeImportError("Collection not found.");
+  if (!(await ownedCollection(ownerId, collectionId))) throw new DelcampeImportError("Collection not found.");
 
   const platform = await getModulePlatform(collectionId, DELCAMPE_PLATFORM_MODULE);
   if (!platform) {

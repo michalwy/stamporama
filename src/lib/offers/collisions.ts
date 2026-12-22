@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { candidateIdsOf } from "../candidate-set-rules";
 import { collidingItemIdsByOffer, type CollisionCopy, type OfferMemberCopy } from "../offer-collision-rules";
@@ -15,7 +16,6 @@ import {
 } from "../listing-catalog-ids";
 import { isUnknownVariantCopy, VARIANT_FLAG_SELECT } from "../variant-classification";
 import { usesPlatformCatalogue } from "../platform-modules";
-import { assertCollectionOwner } from "./access";
 import { OFFER_SETS_ORDER_BY, OFFER_SETS_SELECT } from "./set-rows";
 
 // The non-blocking collision warnings: live offers that already list one of the copies being added

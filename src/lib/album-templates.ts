@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { assertAlbumFrameOrnament } from "./album-ornament-store";
 import { copyName } from "./template-copy-name";
@@ -25,16 +26,6 @@ import {
 //
 // The values themselves are `AlbumRenderPreset` from the pure rules module. This file only moves
 // them; every decision about what is a valid preset lives there.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The row, of this collection, with the collection the caller's own. */
 async function assertTemplateOwner(ownerId: string, collectionId: string, templateId: string): Promise<void> {

@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { COLNECT_CONDITIONS, isColnectConditionValue } from "./colnect-conditions";
 import { NOT_PIECE_SQL } from "./multi-stamp";
@@ -195,16 +196,6 @@ export type ColnectReportCounts = Record<ColnectListBucket, number>;
 export interface ColnectReportCountry {
   country: string;
   rows: number;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** The mapping and its snapshot, or null when the list is not configured or holds no export. Every

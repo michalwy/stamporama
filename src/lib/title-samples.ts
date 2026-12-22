@@ -1,5 +1,6 @@
 import "server-only";
 import { catalogVendorWhere } from "./catalog-search-scope";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { TITLE_COPY_SELECT, makeTitleCopyMapper } from "./title-copy";
 import type { TitleTemplateCopy } from "./offer-title-template";
@@ -17,16 +18,6 @@ export interface TitleSampleCopy {
   /** Short label identifying the copy in the picker, e.g. `Mi 12 · Mercury`. */
   label: string;
   copy: TitleTemplateCopy;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** A short display label for a sample copy: primary catalog number and/or stamp name, falling back

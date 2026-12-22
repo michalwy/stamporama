@@ -1,6 +1,7 @@
 import "server-only";
 import { claimedSaleLines } from "./sale-cancel-rules";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { getModulePlatform } from "./module-platform";
 import { OPEN_OFFER_STATES } from "./offer-rules";
@@ -151,14 +152,6 @@ const LINK_WINDOW_DAYS = 90;
 /** How many candidates the picker offers. Ordered by how close their date is to the order's, so the
  *  cut falls on the least likely ones. */
 const LINK_CANDIDATE_LIMIT = 25;
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-}
 
 type OfferRow = {
   id: string;

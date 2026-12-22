@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { anyHeldCopiesWhere } from "./copy-counts";
@@ -87,20 +88,6 @@ import { childIsVariant, VARIANT_FLAG_SELECT } from "./variant-classification";
 //   read from the copies of every format; with format rows one position per row that applies to
 //   the stamp (its lines' choice), read from the copies of that row's formats only. Every reading
 //   carries its `rowId` — null under *Any format* — so a goal without rows reads exactly as before.
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string,
-  db: DbTransaction = collectionDb(collectionId)
-): Promise<void> {
-  const col = await db.collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 // ── The goals, as the reads use them ─────────────────────────────────────────
 

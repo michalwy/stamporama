@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { isTagColor, type TagColor } from "./tag-colors";
 import {
@@ -9,19 +10,6 @@ import {
 
 /** The certificate status's translatable fields (#294), in dialog render order. */
 export const CERTIFICATE_STATUS_TRANSLATION_FIELDS = ["name", "abbreviation"] as const;
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertStatusInCollection(collectionId: string, statusId: string): Promise<void> {
   const status = await collectionDb(collectionId).certificateStatus.findFirst({

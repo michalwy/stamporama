@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import {
   titleFallbackKey,
@@ -18,7 +19,7 @@ import {
   type ListingTemplateContext,
 } from "../offer-title-template";
 import { TITLE_COPY_SELECT, makeTitleCopyMapper, type TitleCopyRow } from "../title-copy";
-import { assertCollectionOwner, assertOfferOwner, type PlatformTemplates, assertPlatform } from "./access";
+import { assertOfferOwner, type PlatformTemplates, assertPlatform } from "./access";
 import { OFFER_SETS_ORDER_BY, SET_ITEM_ORDER_SELECT, orderedItemIds } from "./set-rows";
 import { candidateIdsOf } from "../candidate-set-rules";
 import { estimateCopiesByGroup } from "../copy-estimates";

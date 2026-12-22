@@ -3,6 +3,7 @@ import { searchTextFilter } from "../search-fields";
 import { catalogVendorWhere } from "../catalog-search-scope";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Decimal } from "@prisma/client/runtime/client";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { getOrFetchRates } from "../exchange-rates";
 import type { BaseCurrency } from "../currencies";
@@ -31,7 +32,6 @@ import {
 } from "../offer-refresh";
 import { assistantActsOn, offerAssistantFacts, type OfferAssistantFacts } from "../offer-assistant-runs";
 import type { OfferSoldElsewhereFacts } from "../offer-fix-everything";
-import { assertCollectionOwner } from "./access";
 import {
   needsActionRows,
   needsActionCounts,

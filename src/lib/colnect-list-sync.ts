@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import {
   COLNECT_LIST_SOURCES,
@@ -30,16 +31,6 @@ import {
 //
 // Nothing here evaluates a `source`. What `items_for_trade` selects is the report's question, asked
 // once against the whole collection rather than per list here (#686).
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /**
  * The mappings this collection **syncs**, as a Prisma filter — optionally narrowed to one list.

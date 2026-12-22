@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { COLNECT_PLATFORM_MODULE } from "./platform-modules";
 import {
@@ -106,8 +107,7 @@ export async function markOffersPriceReviewed(
   offerIds: readonly string[],
   now: Date = new Date()
 ): Promise<{ reviewed: string[]; skipped: { offerId: string; message: string }[] }> {
-  const col = await collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
-  if (!col || col.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
+  await assertCollectionOwner(ownerId, collectionId);
   const live = await collectionDb(collectionId).offer.findMany({
     where: { collectionId, id: { in: [...offerIds] }, state: { in: [...PRICE_REVIEW_STATES] } },
     select: { id: true },

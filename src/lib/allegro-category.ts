@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { getAllegroAccessToken } from "./allegro-connection";
 import {
@@ -21,7 +22,6 @@ import type { CategoryKeyAxis } from "./platform-category-rules";
 import {
   type PlatformCategoryKeyView,
   type PlatformCategoryLessonRow,
-  assertCollectionOwner,
   deletePlatformCategoryLesson,
   getPlatformCategoryKeyForOffer,
   listPlatformCategoryLessons,

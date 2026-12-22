@@ -2,6 +2,7 @@ import "server-only";
 import { searchTextFilter } from "./search-fields";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
@@ -154,21 +155,6 @@ export class AuctionActionBlockedError extends Error {
 }
 
 // ── Ownership helpers ───────────────────────────────────────────────────────
-
-/** The guard every read starts with — and, since #498, the collection's base currency too: every
- * auction screen converts into it, and asking for it separately would be a second round trip for a
- * field the guard already has the row open for. */
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<{ baseCurrency: string }> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { baseCurrency: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-  return collection;
-}
 
 /** Resolve a sale the owner may act on, returning what every mutation guard needs. */
 async function assertSaleOwner(

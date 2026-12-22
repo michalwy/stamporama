@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { catalogIdentityKey, formatCatalogNumber, type ResolvedCatalogPrefix } from "./catalog-number";
 import {
@@ -22,19 +23,6 @@ import type { IssuePrefixMap } from "./area-vendor";
 // issue overrides it (#377) — an issue numbering under a special sub-catalog genuinely holds a
 // different catalog identity, and resolving it here rather than only at display time is what keeps
 // "Mi·SP 1" from colliding with "Mi·PL 1".
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 export type DuplicateCatalogMode = "warn" | "block";
 

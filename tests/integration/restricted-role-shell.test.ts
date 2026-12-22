@@ -10,6 +10,7 @@ runsAsTheRestrictedRole("the shell", [
   "area-prefix-resolution.test.ts",
   "catalog-models.test.ts",
   "collection-areas.test.ts",
+  "collection-owner.test.ts",
   "collection-route-ownership.test.ts",
   "collection-structure.test.ts",
   "collections.test.ts",

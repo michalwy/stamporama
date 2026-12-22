@@ -1,6 +1,7 @@
 import "server-only";
 import { lotCostInputs } from "./cost-basis";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { getOrFetchRate } from "./exchange-rates";
 import { resolvePurchaseContact } from "./contacts";
@@ -45,19 +46,6 @@ import type { PhonePurchaseInput } from "./phone-purchase-rules";
 // at creation.
 //
 // All access is collection-owner-scoped; the checks live here, server-side.
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true, baseCurrency: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** Assert that a purchase is this collection's, and the collection the caller's. Returns the
  * base currency so mutations can (re)freeze the FX rate, and the document's kind, which decides

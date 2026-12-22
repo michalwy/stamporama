@@ -6,6 +6,7 @@
 import { type Franking, type ValuationMethod } from "../piece-valuation";
 import "server-only";
 import type { StoredApiReview } from "../auction-review";
+import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb } from "../db-handles";
 import { COPY_CONDITION_WHERE } from "../condition-price-only";
@@ -50,20 +51,6 @@ import {
 // variant-tree level (base = unknown variant, variant row = identified). Updating
 // `stampId` re-points the copy in place and appends an `ItemVariantHistory` row in
 // the same transaction (variant refinement, ADR-0007 §6).
-
-export async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string,
-  db: DbTransaction = collectionDb(collectionId)
-): Promise<void> {
-  const col = await db.collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 export async function assertItemInCollection(collectionId: string, itemId: string): Promise<void> {
   const item = await collectionDb(collectionId).item.findFirst({

@@ -3,12 +3,20 @@ import { build, type Plugin } from "esbuild";
 
 const root = path.resolve(__dirname, "..", "..");
 
-/** `server-only` throws outside Next.js's server build, and this is one. */
-const serverOnly: Plugin = {
-  name: "server-only",
+/**
+ * What only Next.js has. `server-only` throws outside its server build, and this is one. `headers()`
+ * throws where there is no request, and the worker serves none, so it does without Next.js (#3564).
+ */
+const WITHOUT_NEXT: Readonly<Record<string, string>> = {
+  "server-only": "",
+  "next/headers": 'export async function headers() { throw new Error("The worker serves no request."); }',
+};
+
+const withoutNext: Plugin = {
+  name: "without-next",
   setup({ onResolve, onLoad }) {
-    onResolve({ filter: /^server-only$/ }, () => ({ path: "server-only", namespace: "empty" }));
-    onLoad({ filter: /.*/, namespace: "empty" }, () => ({ contents: "" }));
+    onResolve({ filter: /^(server-only|next\/headers)$/ }, ({ path }) => ({ path, namespace: "without-next" }));
+    onLoad({ filter: /.*/, namespace: "without-next" }, ({ path }) => ({ contents: WITHOUT_NEXT[path] }));
   },
 };
 
@@ -26,7 +34,7 @@ export async function bundleWorker(outfile: string): Promise<void> {
     // The packages stay where they are, as in the server's own build: several bring files of their
     // own (`sharp`, Prisma, the cloud storage client).
     packages: "external",
-    plugins: [serverOnly],
+    plugins: [withoutNext],
     // Two classes of one name in one file: each keeps it, in a log line too.
     keepNames: true,
     logLevel: "warning",
