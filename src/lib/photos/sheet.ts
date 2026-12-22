@@ -1,19 +1,22 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import sharp from "sharp";
+import sharp, { type Metadata, type Sharp } from "sharp";
 import type { StorageInput } from "../storage/types";
 import {
-  FULL_MAX_EDGE,
+  encodeVariants,
   isAcceptedMime,
   orientedSize,
-  processImage,
+  pixelsOf,
+  readInRoom,
+  shrinkToFull,
   UnsupportedImageError,
   type AcceptedMime,
+  type Pixels,
   type ProcessedImage,
   type ProcessedVariant,
 } from "./process";
 import type { Box } from "../scan-boxes";
-import { isSideways, type QuarterTurn } from "../tile-turn";
+import { isSideways, turnedSize, type QuarterTurn } from "../tile-turn";
 
 /**
  * Scan sheet handling (#566, ADR-0033) — the one place in the image pipeline where the **order** is
@@ -21,9 +24,9 @@ import { isSideways, type QuarterTurn } from "../tile-turn";
  *
  * `processImage` downscales every upload to `FULL_MAX_EDGE` (2500 px) and keeps no original. Run a
  * whole stockbook card through that and a card of forty yields ~600 px tiles: the sheet has spent
- * its resolution on being a sheet. So the cut happens **first, on the original**, and each crop is
- * then handed to `processImage` unchanged — giving every tile its own `full` and `thumb` exactly
- * like a photograph taken of that stamp alone. A card scanned at 600 dpi yields ~800 px tiles, well
+ * its resolution on being a sheet. So the cut happens **first, on the original**, and each crop then
+ * goes through the same `encodeVariants` as every upload — giving every tile its own `full` and
+ * `thumb` exactly like a photograph taken of that stamp alone. A card scanned at 600 dpi yields ~800 px tiles, well
  * inside the cap, with no downscale at all.
  *
  * That ordering is easy to get backwards and impossible to notice afterwards: the tiles come out
@@ -34,8 +37,8 @@ import { isSideways, type QuarterTurn } from "../tile-turn";
  *
  * The retained original is the **uploaded bytes, untouched** — re-encoding a scan to normalise it
  * would throw away the quality the whole arrangement exists to keep. EXIF orientation is therefore
- * still in the file, and every read of a sheet goes through `.rotate()`: the `view` derivative, and
- * every crop. The dimensions recorded on the sheet are likewise the *oriented* ones, so a box drawn
+ * still in the file, and every read of a sheet applies it: the `view` derivative through `.rotate()`,
+ * a crop by finding its box in the stored frame and turning what was taken (`readBox`). The dimensions recorded on the sheet are likewise the *oriented* ones, so a box drawn
  * on screen and a box handed to `extract` mean the same thing.
  */
 
@@ -89,11 +92,9 @@ export async function prepareSheet(
     );
   }
 
-  const view = await base
-    .clone()
-    .resize(FULL_MAX_EDGE, FULL_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
-    .toFormat(formatFor(actualMime))
-    .toBuffer({ resolveWithObject: true });
+  const view = await readInRoom(meta, () =>
+    shrinkToFull(base.clone()).toFormat(formatFor(actualMime)).toBuffer({ resolveWithObject: true })
+  );
 
   // Normalised by hand from the metadata rather than measured off a decoded buffer: the answer is
   // the same and this does not re-encode a 30 Mpx scan to learn two numbers. A sheet whose recorded
@@ -117,11 +118,16 @@ export async function prepareSheet(
 }
 
 /**
- * Cut a sheet into crops and put each one through the existing photo pipeline.
+ * Cut a sheet into crops and give each one its `full` and `thumb`.
  *
- * Crops are `extract`ed from the **full-resolution original** — nothing is resized on the way out,
- * because a resample here is resolution spent twice. The decode is shared across every box: one
- * `sharp` pipeline, cloned per crop, so a card of forty decodes the sheet once and not forty times.
+ * Crops are taken from the **full-resolution original** — nothing is resized before the cut, because
+ * a resample there is resolution spent twice. Only a crop larger than `FULL_MAX_EDGE` is brought down
+ * to it, as any upload is.
+ *
+ * **The sheet is decoded once for each strip of neighbouring boxes, not once for each box** (#3573).
+ * A pipeline gives one picture, so forty clones of one are forty decodes, and a sheet that has to be
+ * held whole to be read (`decode-room.ts`) takes seconds for each. The strip is what is kept in
+ * memory, and {@link STRIP_MAX_PIXELS} is how much of it.
  *
  * Boxes are in the sheet's oriented pixels and are assumed already clamped to it (`normalizeBox`);
  * a box outside the image is a programming error and `extract` will say so rather than silently
@@ -131,8 +137,7 @@ export async function prepareSheet(
  * reading order and pairs its own bookkeeping to that order.
  *
  * `turn` stands every crop the right way up (#1006) — the tile's stored quarter-turn, applied **as it
- * is cut** and in the same pipeline, so a turned tile costs no second decode and no second encode.
- * The box stays in the sheet's own frame: it is the crop that turns, never the coordinates.
+ * is cut**. The box stays in the sheet's own frame: it is the crop that turns, never the coordinates.
  */
 export async function cutSheet(
   original: Buffer,
@@ -141,30 +146,148 @@ export async function cutSheet(
 ): Promise<ProcessedImage[]> {
   if (boxes.length === 0) return [];
 
-  const base = sharp(original, { failOn: "error" }).rotate();
-  const meta = await base.metadata();
+  const { meta, mime } = await sheetHeader(original);
+
+  const crops = new Array<ProcessedImage>(boxes.length);
+  for (const { area, members } of stripsOf(boxes)) {
+    // A box alone is shrunk as it is read, so one that covers the whole sheet is never held at the
+    // sheet's own size.
+    const strip = await readBox(original, meta, area, members.length === 1 ? shrinkToFull : undefined);
+    for (const i of members) {
+      const b = boxes[i];
+      const crop =
+        members.length === 1
+          ? strip
+          : await pixelsOf(
+              shrinkToFull(
+                sharp(strip.data, { raw: strip.raw }).extract({
+                  left: b.x - area.x,
+                  top: b.y - area.y,
+                  width: b.w,
+                  height: b.h,
+                })
+              )
+            );
+      crops[i] = {
+        ...(await encodeVariants(await turned(crop, turn), mime)),
+        original: turnedSize({ width: b.w, height: b.h }, turn),
+      };
+    }
+  }
+  return crops;
+}
+
+/** The most pixels of a sheet kept in memory to cut several boxes from: 60 MB at three channels. */
+const STRIP_MAX_PIXELS = 20_000_000;
+
+/** Neighbouring boxes put together, from the top of the sheet down, as long as the area that holds
+ * them all stays within {@link STRIP_MAX_PIXELS}. A box larger than that is alone. */
+export function stripsOf(boxes: readonly Box[]): { area: Box; members: number[] }[] {
+  const strips: { area: Box; members: number[] }[] = [];
+  for (const i of boxes.map((_, i) => i).sort((a, b) => boxes[a].y - boxes[b].y)) {
+    const last = strips.at(-1);
+    const area = last && around(last.area, boxes[i]);
+    if (last && area && area.w * area.h <= STRIP_MAX_PIXELS) {
+      last.area = area;
+      last.members.push(i);
+    } else {
+      strips.push({ area: boxes[i], members: [i] });
+    }
+  }
+  return strips;
+}
+
+function around(a: Box, b: Box): Box {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+async function sheetHeader(original: Buffer): Promise<{ meta: Metadata; mime: AcceptedMime }> {
+  const meta = await sharp(original, { failOn: "error" }).metadata();
   const mime = mimeOf(meta.format);
   if (!mime) {
     throw new UnsupportedImageError(
       `Unsupported or corrupt image (format: ${meta.format ?? "unknown"})`
     );
   }
+  return { meta, mime };
+}
 
-  const crops: ProcessedImage[] = [];
-  for (const b of boxes) {
-    // Encoded back to the source format and handed to `processImage` as if it had been uploaded on
-    // its own. The extra decode is on an ~800 px crop and costs nothing next to the guarantee that
-    // a tile is processed by exactly the code every other photo is.
-    const extracted = base.clone().extract({ left: b.x, top: b.y, width: b.w, height: b.h });
-    // `sharp` takes an explicit angle after the EXIF `.rotate()` above and an `extract`, and applies
-    // them in that order — the orientation normalised, the box taken in the sheet's frame, the crop
-    // then turned.
-    const cropped = await (turn === 0 ? extracted : extracted.rotate(turn))
-      .toFormat(formatFor(mime))
-      .toBuffer();
-    crops.push(await processImage(cropped, mime));
+/**
+ * One box of a sheet as upright pixels, `shrink` having brought it down on the way where given.
+ *
+ * The box is taken **before** the EXIF orientation is applied, in the frame the file stores: turning
+ * first makes `sharp` hold the whole decoded sheet to turn it (#3573).
+ */
+async function readBox(
+  original: Buffer,
+  meta: Metadata,
+  box: Box,
+  shrink: (pipeline: Sharp, sideways: boolean) => Sharp = (pipeline) => pipeline
+): Promise<Pixels> {
+  const orientation = meta.orientation ?? 1;
+  const sheet = orientedSize(meta, { width: box.x + box.w, height: box.y + box.h });
+  const stored = storedBox(box, sheet, orientation);
+  const taken = await readInRoom(meta, () =>
+    pixelsOf(
+      shrink(
+        sharp(original, { failOn: "error" }).extract({
+          left: stored.x,
+          top: stored.y,
+          width: stored.w,
+          height: stored.h,
+        }),
+        orientation >= 5
+      )
+    )
+  );
+  if (orientation < 2 || orientation > 8) return taken;
+  // A mirror comes before the turn in `sharp`, which is also how the two are put together here.
+  const [mirrored, angle] = ORIENTATIONS[orientation];
+  const upright = mirrored
+    ? await pixelsOf(sharp(taken.data, { raw: taken.raw }).flop())
+    : taken;
+  return turned(upright, angle);
+}
+
+/** What stands each EXIF orientation upright: mirrored left to right first, then turned clockwise. */
+const ORIENTATIONS: Record<number, [mirrored: boolean, angle: QuarterTurn]> = {
+  2: [true, 0],
+  3: [false, 180],
+  4: [true, 180],
+  5: [true, 270],
+  6: [false, 90],
+  7: [true, 90],
+  8: [false, 270],
+};
+
+/** A box of the upright sheet in the frame its file stores. `sheet` is the upright size. */
+function storedBox(b: Box, sheet: { width: number; height: number }, orientation: number): Box {
+  const right = sheet.width - b.x - b.w;
+  const below = sheet.height - b.y - b.h;
+  switch (orientation) {
+    case 2:
+      return { x: right, y: b.y, w: b.w, h: b.h };
+    case 3:
+      return { x: right, y: below, w: b.w, h: b.h };
+    case 4:
+      return { x: b.x, y: below, w: b.w, h: b.h };
+    case 5:
+      return { x: b.y, y: b.x, w: b.h, h: b.w };
+    case 6:
+      return { x: b.y, y: right, w: b.h, h: b.w };
+    case 7:
+      return { x: below, y: right, w: b.h, h: b.w };
+    case 8:
+      return { x: below, y: b.x, w: b.h, h: b.w };
+    default:
+      return b;
   }
-  return crops;
+}
+
+async function turned(pixels: Pixels, turn: QuarterTurn): Promise<Pixels> {
+  return turn === 0 ? pixels : pixelsOf(sharp(pixels.data, { raw: pixels.raw }).rotate(turn));
 }
 
 /**
@@ -178,8 +301,7 @@ export async function cutSheet(
  * region comes from the retained original. The bytes are already kept; this is what they are kept
  * for.
  *
- * This is the same `extract` the cut itself uses, on the same untouched bytes through the same
- * `.rotate()`, so a region and a crop of the same box are the same pixels. The one difference is
+ * This is the same `readBox` the cut itself uses, on the same untouched bytes, so a region and a crop of the same box are the same pixels. The one difference is
  * that this one **is** resized — to the pixels the screen has and no more, since the point is what
  * the collector can see, not what the file holds.
  *
@@ -193,30 +315,19 @@ export async function extractSheetRegion(
   renderWidth: number,
   turn: QuarterTurn = 0
 ): Promise<{ buffer: Buffer; mime: AcceptedMime; width: number; height: number }> {
-  const base = sharp(original, { failOn: "error" }).rotate();
-  const meta = await base.metadata();
-  const mime = mimeOf(meta.format);
-  if (!mime) {
-    throw new UnsupportedImageError(
-      `Unsupported or corrupt image (format: ${meta.format ?? "unknown"})`
-    );
-  }
+  const { meta, mime } = await sheetHeader(original);
 
-  const extracted = base.extract({ left: box.x, top: box.y, width: box.w, height: box.h });
   const turnedWidth = isSideways(turn) ? box.h : box.w;
-  // The turn is taken in a pipeline of its own and handed on raw. With a `resize` in the same
-  // pipeline `sharp` does not apply an explicit angle after the extract — the region came back
-  // unturned, and at the size of the box rather than of the picture drawn — so the two are kept
-  // apart rather than trusted to an ordering the cut (which never resizes) does not exercise.
-  let sized = extracted;
-  if (turn !== 0) {
-    const turned = await extracted.rotate(turn).raw().toBuffer({ resolveWithObject: true });
-    sized = sharp(turned.data, {
-      raw: { width: turned.info.width, height: turned.info.height, channels: turned.info.channels },
-    });
-  }
-  const out = await sized
-    .resize(Math.min(renderWidth, turnedWidth), null, { withoutEnlargement: true })
+  const width = Math.min(renderWidth, turnedWidth);
+  // Shrunk as it is read, so the region is never held at the sheet's own size; along the side that
+  // becomes the width once the orientation and the turn are applied.
+  const region = await readBox(original, meta, box, (pipeline, storedSideways) =>
+    storedSideways !== isSideways(turn)
+      ? pipeline.resize(null, width, { withoutEnlargement: true })
+      : pipeline.resize(width, null, { withoutEnlargement: true })
+  );
+  const upright = await turned(region, turn);
+  const out = await sharp(upright.data, { raw: upright.raw })
     .toFormat(formatFor(mime))
     .toBuffer({ resolveWithObject: true });
 

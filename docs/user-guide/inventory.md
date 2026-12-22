@@ -2548,6 +2548,10 @@ in [Settings → Photos & storage](collections.md#how-long-copies-that-have-left
 Accepted formats are **JPEG, PNG, and WebP**, up to **200 MB** each. Each photo is
 automatically downscaled for storage and given a thumbnail for the list and slot views.
 
+A very large picture can need more memory to read than the server has free, above all a
+**progressive JPEG** or an interlaced PNG. It is then refused with a message that says so: save it as
+a standard JPEG, or make it smaller, and upload it again. The same goes for a card scan.
+
 ### A photo's scale
 
 While you are adding photos, **Scanned with** under the strip says what they were scanned with — one

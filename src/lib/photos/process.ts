@@ -1,4 +1,5 @@
-import sharp, { type Metadata } from "sharp";
+import sharp, { type Metadata, type OutputInfo, type Sharp } from "sharp";
+import { PictureNeedsTooMuchMemoryError, withDecodeRoom } from "./decode-room";
 
 // `sharp` image processing for photo uploads (#112). On upload, in a single decode, the
 // original is downscaled to the full-size derivative and a thumbnail is generated. Both are
@@ -82,7 +83,7 @@ export async function processImage(
     throw new UnsupportedImageError(`Unsupported image type: ${declaredMime}`);
   }
 
-  // Decode once; validate the real format from the bytes, not just the declared mime.
+  // Validate the real format from the bytes, not just the declared mime.
   const base = sharp(input, { failOn: "error" }).rotate();
   const meta = await base.metadata();
   const actualMime =
@@ -99,24 +100,63 @@ export async function processImage(
     );
   }
 
-  const out = OUTPUT[actualMime];
+  const pixels = await readInRoom(meta, () => pixelsOf(shrinkToFull(base)));
+  const variants = await encodeVariants(pixels, actualMime);
+  return { ...variants, original: orientedSize(meta, variants.full) };
+}
 
-  const encode = async (maxEdge: number): Promise<ProcessedVariant> => {
-    // Clone the decoded pipeline so full + thumb share the single decode above.
-    const pipeline = base
-      .clone()
-      .resize(maxEdge, maxEdge, { fit: "inside", withoutEnlargement: true })
-      .toFormat(out.format);
-    const { data, info } = await pipeline.toBuffer({ resolveWithObject: true });
-    return { buffer: data, width: info.width, height: info.height, mime: out.mime };
+/** Decoded pixels, as `sharp` takes them back. */
+export interface Pixels {
+  data: Buffer;
+  raw: { width: number; height: number; channels: OutputInfo["channels"] };
+}
+
+/** Run a pipeline to its pixels. */
+export async function pixelsOf(pipeline: Sharp): Promise<Pixels> {
+  const { data, info } = await pipeline.raw().toBuffer({ resolveWithObject: true });
+  return { data, raw: { width: info.width, height: info.height, channels: info.channels } };
+}
+
+/** Bring a pipeline down to the stored size, never up. */
+export function shrinkToFull(pipeline: Sharp): Sharp {
+  return pipeline.resize(FULL_MAX_EDGE, FULL_MAX_EDGE, { fit: "inside", withoutEnlargement: true });
+}
+
+/**
+ * Decode an upload with room for it (#3573), a refusal being the upload's own: a picture too large
+ * for this server is one the person can save differently.
+ */
+export async function readInRoom<T>(meta: Metadata, read: () => Promise<T>): Promise<T> {
+  try {
+    return await withDecodeRoom(meta, read);
+  } catch (err) {
+    if (err instanceof PictureNeedsTooMuchMemoryError) throw new UnsupportedImageError(err.message);
+    throw err;
+  }
+}
+
+/**
+ * The two derivatives of a picture already decoded and no larger than {@link FULL_MAX_EDGE}. From
+ * pixels, because two pipelines on one file are two decodes of it, at the same time: a `clone()`
+ * shares the input and nothing of the work (#3573).
+ */
+export async function encodeVariants(
+  { data, raw }: Pixels,
+  mime: AcceptedMime
+): Promise<{ full: ProcessedVariant; thumb: ProcessedVariant }> {
+  const encode = async (pipeline: Sharp): Promise<ProcessedVariant> => {
+    const { data: buffer, info } = await pipeline
+      .toFormat(OUTPUT[mime].format)
+      .toBuffer({ resolveWithObject: true });
+    return { buffer, width: info.width, height: info.height, mime: OUTPUT[mime].mime };
   };
-
   const [full, thumb] = await Promise.all([
-    encode(FULL_MAX_EDGE),
-    encode(THUMB_MAX_EDGE),
+    encode(sharp(data, { raw })),
+    encode(
+      sharp(data, { raw }).resize(THUMB_MAX_EDGE, THUMB_MAX_EDGE, { fit: "inside", withoutEnlargement: true })
+    ),
   ]);
-
-  return { full, thumb, original: orientedSize(meta, full) };
+  return { full, thumb };
 }
 
 /** The source's visible dimensions. `metadata()` reports what is stored in the file, before the

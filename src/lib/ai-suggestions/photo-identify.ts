@@ -1,5 +1,6 @@
 import "server-only";
 import sharp from "sharp";
+import { PictureNeedsTooMuchMemoryError, withDecodeRoomFor } from "../photos/decode-room";
 import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
@@ -59,17 +60,21 @@ export async function startPhotoRead(
   let thumbnail: Buffer;
   try {
     const image = sharp(input.bytes).rotate();
-    sent = await image
-      .clone()
-      .resize(AI_TILE_EDGE, AI_TILE_EDGE, { fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 88 })
-      .toBuffer({ resolveWithObject: true });
-    thumbnail = await image
-      .clone()
-      .resize(PHOTO_THUMB_EDGE, PHOTO_THUMB_EDGE, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 80 })
-      .toBuffer();
-  } catch {
+    // One after the other: each is a decode of its own.
+    [sent, thumbnail] = await withDecodeRoomFor(input.bytes, async () => [
+      await image
+        .clone()
+        .resize(AI_TILE_EDGE, AI_TILE_EDGE, { fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 88 })
+        .toBuffer({ resolveWithObject: true }),
+      await image
+        .clone()
+        .resize(PHOTO_THUMB_EDGE, PHOTO_THUMB_EDGE, { fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toBuffer(),
+    ]);
+  } catch (err) {
+    if (err instanceof PictureNeedsTooMuchMemoryError) return { ok: false, message: err.message };
     return { ok: false, message: "The photo could not be read." };
   }
   const hint = cleanPhotoHint(input.hint);

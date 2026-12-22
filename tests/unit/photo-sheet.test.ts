@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import { cutSheet, extractSheetRegion } from "../../src/lib/photos/sheet";
+import { cutSheet, extractSheetRegion, stripsOf } from "../../src/lib/photos/sheet";
 
 /** A card with one distinctly coloured patch on it, so a crop can be checked by its colour rather
  * than by trusting the numbers that produced it. */
@@ -54,5 +54,65 @@ describe("extractSheetRegion", () => {
       sharp(crops[0].full.buffer).raw().toBuffer(),
     ]);
     assert.deepEqual(a, b);
+  });
+});
+
+/** A sheet of noise in smooth blobs, so every place on it looks different, stored under `orientation`. */
+async function orientedCard(orientation: number, format: "png" | "jpeg" = "png"): Promise<Buffer> {
+  const grain = await sharp({
+    create: { width: 40, height: 28, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 60 } },
+  })
+    .png()
+    .toBuffer();
+  return sharp(await sharp(grain).resize(400, 280).png().toBuffer())
+    .withMetadata({ orientation })
+    .toFormat(format)
+    .toBuffer();
+}
+
+describe("cutting a sheet with an EXIF orientation (#3573)", () => {
+  for (let orientation = 1; orientation <= 8; orientation++) {
+    it(`takes the box from the upright sheet at orientation ${orientation}`, async () => {
+      const card = await orientedCard(orientation);
+      // Upright first, by sharp itself, then the box: what the cut must be the same as.
+      const upright = sharp(await sharp(card).rotate().png().toBuffer());
+      const boxes = [
+        { x: 30, y: 20, w: 90, h: 50 },
+        { x: 150, y: 35, w: 70, h: 60 },
+        { x: 10, y: 180, w: 60, h: 45 },
+      ];
+      for (const turn of [0, 90] as const) {
+        const crops = await cutSheet(card, boxes, turn);
+        for (const [i, b] of boxes.entries()) {
+          const box = await upright.clone().extract({ left: b.x, top: b.y, width: b.w, height: b.h }).png().toBuffer();
+          const expected = await sharp(box).rotate(turn).raw().toBuffer();
+          assert.deepEqual(await sharp(crops[i].full.buffer).raw().toBuffer(), expected, `box ${i}, turn ${turn}`);
+          assert.deepEqual(crops[i].original, turn === 0 ? { width: b.w, height: b.h } : { width: b.h, height: b.w });
+          const region = await extractSheetRegion(card, b, 10_000, turn);
+          assert.deepEqual(await sharp(region.buffer).raw().toBuffer(), expected, `region ${i}, turn ${turn}`);
+        }
+      }
+    });
+  }
+
+  it("gives a region the width asked for after it is turned", async () => {
+    for (const orientation of [1, 6]) {
+      const region = await extractSheetRegion(await orientedCard(orientation), { x: 20, y: 20, w: 100, h: 60 }, 30, 90);
+      assert.deepEqual([region.width, region.height], [30, 50], `orientation ${orientation}`);
+    }
+  });
+});
+
+describe("stripsOf", () => {
+  it("reads neighbours together and keeps every box's place in the order given", () => {
+    const boxes = [
+      { x: 0, y: 5000, w: 1000, h: 1000 },
+      { x: 0, y: 0, w: 1000, h: 1000 },
+      { x: 5000, y: 10, w: 1000, h: 1000 },
+    ];
+    assert.deepEqual(stripsOf(boxes), [
+      { area: { x: 0, y: 0, w: 6000, h: 1010 }, members: [1, 2] },
+      { area: { x: 0, y: 5000, w: 1000, h: 1000 }, members: [0] },
+    ]);
   });
 });
