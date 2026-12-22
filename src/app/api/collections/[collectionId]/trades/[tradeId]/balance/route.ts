@@ -27,7 +27,7 @@ export async function GET(
   const { collectionId, tradeId } = await params;
 
   try {
-    const balance = await readTradeBalance(session.user.id, tradeId);
+    const balance = await readTradeBalance(session.user.id, collectionId, tradeId);
     if (!balance || balance.collectionId !== collectionId) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

@@ -115,9 +115,9 @@ export async function resolveQuickJump(
     }
 
     case "auctionLot": {
-      // A lot carries no `collectionId` — it reaches its collection through its sale — so the scope
-      // is the join, and `findFirst` rather than `findUnique` for the same reason (the number is
-      // unique per collection by allocation, not by an index that could span the two tables).
+      // A lot reaches its collection through its sale (the `collectionId` beside it is the policy's, and
+      // may be empty until #3549), so the scope is the join, and `findFirst` rather than `findUnique`
+      // for the same reason: the number is unique per collection by allocation, not by an index.
       const lot = await db.auctionLot.findFirst({
         where: { auctionLotNo: no, auctionSale: { collectionId } },
         select: { id: true, auctionSaleId: true },

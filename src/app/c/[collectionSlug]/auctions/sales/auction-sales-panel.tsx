@@ -288,7 +288,7 @@ export function AuctionSalesPanel({ collectionId, collectionSlug }: AuctionSales
             setActionError(undefined);
             startTransition(async () => {
               const { deleteAuctionSaleAction } = await import("@/app/actions/auctions");
-              const result = await deleteAuctionSaleAction(dialog.sale.id);
+              const result = await deleteAuctionSaleAction(collectionId, dialog.sale.id);
               if (result.status === "success") {
                 setDialog({ kind: "none" });
                 invalidateAll(collectionId);

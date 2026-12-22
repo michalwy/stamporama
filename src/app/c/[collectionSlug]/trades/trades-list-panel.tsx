@@ -147,7 +147,7 @@ export function TradesListPanel({
   function setStatus(trade: TradeListItem, next: TradeStatus) {
     startTransition(async () => {
       const { setTradeStatusAction } = await import("@/app/actions/trades");
-      const result = await setTradeStatusAction(trade.id, next);
+      const result = await setTradeStatusAction(collectionId, trade.id, next);
       if (result.status === "success") {
         invalidateList(collectionId);
         toast({ message: `Trade #${trade.tradeNo} — ${TRADE_STATUS_LABEL[next].toLowerCase()}` });
@@ -341,7 +341,7 @@ export function TradesListPanel({
                 } else if (result.status === "error") setActionError(result.message);
               } else if (dialog.kind === "edit") {
                 const { updateTradeAction } = await import("@/app/actions/trades");
-                const result = await updateTradeAction(dialog.trade.id, fd);
+                const result = await updateTradeAction(collectionId, dialog.trade.id, fd);
                 if (result.status === "success") {
                   handleSuccess();
                   toast({ message: "Trade saved" });
@@ -365,7 +365,7 @@ export function TradesListPanel({
           onConfirm={() => {
             startTransition(async () => {
               const { deleteTradeAction } = await import("@/app/actions/trades");
-              const result = await deleteTradeAction(dialog.trade.id);
+              const result = await deleteTradeAction(collectionId, dialog.trade.id);
               if (result.status === "success") {
                 handleSuccess();
                 toast({ message: "Trade deleted" });

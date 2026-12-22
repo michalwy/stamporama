@@ -655,10 +655,10 @@ describe("a piece valued by its method (#2359)", () => {
       currency: "EUR",
       catalogVendorId: vendorId,
     });
-    const { added } = await addTradeGiveLines(userId, trade.sections[0].id, [carrierId]);
+    const { added } = await addTradeGiveLines(userId, collectionId, trade.sections[0].id, [carrierId]);
     assert.equal(added, 1);
 
-    const balance = (await readTradeBalance(userId, trade.id))!;
+    const balance = (await readTradeBalance(userId, collectionId, trade.id))!;
     const [line] = balance.lines.filter((l) => l.side === "give");
     assert.equal(line.own, 79);
     assert.equal(line.agreed, 79);

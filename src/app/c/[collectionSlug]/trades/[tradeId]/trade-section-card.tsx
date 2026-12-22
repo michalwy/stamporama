@@ -303,7 +303,7 @@ export function TradeSectionCard({
             inputType="text"
             editAriaLabel="Rename this section"
             selectOnEdit
-            onSave={(next) => onRun(() => renameTradeSectionAction(section.id, next))}
+            onSave={(next) => onRun(() => renameTradeSectionAction(collectionId, section.id, next))}
           />
           <Tooltip
             content={
@@ -363,6 +363,7 @@ export function TradeSectionCard({
       <div style={{ ...TWO_COLUMNS, borderBottom: "1px solid var(--color-border)" }}>
         <div style={{ borderRight: "1px solid var(--color-border)", minWidth: 0 }}>
           <TradeSectionColnectLists
+            collectionId={collectionId}
             sectionId={section.id}
             side="give"
             lists={section.colnectLists}
@@ -371,6 +372,7 @@ export function TradeSectionCard({
           />
         </div>
         <TradeSectionColnectLists
+          collectionId={collectionId}
           sectionId={section.id}
           side="receive"
           lists={section.colnectLists}

@@ -2,7 +2,8 @@ import "server-only";
 import { searchTextFilter } from "./search-fields";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import {
@@ -161,7 +162,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<{ baseCurrency: string }> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { baseCurrency: true },
   });
@@ -172,19 +173,18 @@ async function assertCollectionOwner(
 /** Resolve a sale the owner may act on, returning what every mutation guard needs. */
 async function assertSaleOwner(
   ownerId: string,
+  collectionId: string,
   saleId: string
 ): Promise<{
   id: string;
-  collectionId: string;
   baseCurrency: string;
   status: string;
   purchaseId: string | null;
 }> {
-  const sale = await prisma.auctionSale.findFirst({
-    where: { id: saleId, collection: { ownerId } },
+  const sale = await collectionDb(collectionId).auctionSale.findFirst({
+    where: { id: saleId, collectionId, collection: { ownerId } },
     select: {
       id: true,
-      collectionId: true,
       status: true,
       purchaseId: true,
       collection: { select: { baseCurrency: true } },
@@ -197,18 +197,18 @@ async function assertSaleOwner(
 /** Resolve a lot the owner may act on, along with its sale. */
 async function assertLotOwner(
   ownerId: string,
+  collectionId: string,
   lotId: string
 ): Promise<{
   id: string;
   auctionSaleId: string;
-  collectionId: string;
   status: string;
   notStamps: boolean;
   purchaseLotId: string | null;
   purchaseExpenseId: string | null;
 }> {
-  const lot = await prisma.auctionLot.findFirst({
-    where: { id: lotId, auctionSale: { collection: { ownerId } } },
+  const lot = await collectionDb(collectionId).auctionLot.findFirst({
+    where: { id: lotId, auctionSale: { collectionId, collection: { ownerId } } },
     select: {
       id: true,
       auctionSaleId: true,
@@ -216,19 +216,10 @@ async function assertLotOwner(
       notStamps: true,
       purchaseLotId: true,
       purchaseExpenseId: true,
-      auctionSale: { select: { collectionId: true } },
     },
   });
   if (!lot) throw new Error("Auction lot not found");
-  return {
-    id: lot.id,
-    auctionSaleId: lot.auctionSaleId,
-    collectionId: lot.auctionSale.collectionId,
-    status: lot.status,
-    notStamps: lot.notStamps,
-    purchaseLotId: lot.purchaseLotId,
-    purchaseExpenseId: lot.purchaseExpenseId,
-  };
+  return lot;
 }
 
 /** A lot already transcribed into a purchase (#28) is history: the purchase lot carries the price
@@ -262,8 +253,8 @@ function assertHoldsStamps(lot: { notStamps: boolean }): void {
 async function assertContact(collectionId: string, id: string, role: "seller" | "platform"): Promise<void> {
   const found =
     role === "seller"
-      ? await prisma.contact.findFirst({ where: { id, collectionId }, select: { id: true } })
-      : await prisma.platform.findFirst({ where: { id, collectionId }, select: { id: true } });
+      ? await collectionDb(collectionId).contact.findFirst({ where: { id, collectionId }, select: { id: true } })
+      : await collectionDb(collectionId).platform.findFirst({ where: { id, collectionId }, select: { id: true } });
   if (found) return;
   throw new AuctionActionBlockedError(
     role === "seller" ? "no-seller" : "no-platform",
@@ -821,10 +812,10 @@ function lotListWhere(
   // An explicit outcome wins; otherwise the list is the watchlist and closed lots stay out of it
   // unless the collector opted in (#504). A sale's own lots are exempt — that screen is the
   // settlement of one parcel, where a won lot is the entire point.
-  if (filters.outcome) and.push(outcomeWhere(filters.outcome));
+  if (filters.outcome) and.push(outcomeWhere(collectionId, filters.outcome));
   else if (!filters.includeClosed && !filters.saleId && !filters.notPurchased)
-    and.push(outcomeWhere("pending"));
-  if (filters.notPurchased) and.push(outcomeWhere("won"), NOT_PURCHASED_WHERE);
+    and.push(outcomeWhere(collectionId, "pending"));
+  if (filters.notPurchased) and.push(outcomeWhere(collectionId, "won"), NOT_PURCHASED_WHERE);
   if (filters.undescribed) and.push(UNDESCRIBED_WHERE);
   if (filters.conditionToSettle) and.push(CONDITION_TO_SETTLE_WHERE);
   if (filters.toReview) and.push(TO_REVIEW_WHERE);
@@ -863,8 +854,8 @@ function lotListWhere(
  * Comparing `finalPrice` to `myBid` is a **column-to-column** comparison, which is why the field
  * references are here rather than a plain value.
  */
-function outcomeWhere(outcome: AuctionLotOutcome): Prisma.AuctionLotWhereInput {
-  const mine = prisma.auctionLot.fields.myBid;
+function outcomeWhere(collectionId: string, outcome: AuctionLotOutcome): Prisma.AuctionLotWhereInput {
+  const mine = collectionDb(collectionId).auctionLot.fields.myBid;
   switch (outcome) {
     case "pending":
       return { status: "open" };
@@ -994,7 +985,7 @@ async function resolveSignals(
   collectionId: string,
   filters: AuctionLotFilters
 ): Promise<Record<LotSignal, string[]>> {
-  const rows = await prisma.auctionLot.findMany({
+  const rows = await collectionDb(collectionId).auctionLot.findMany({
     // A signal only says something about a lot still in play, so the candidate set is that.
     where: lotListWhere(collectionId, { ...filters, signal: undefined, outcome: "pending" }),
     select: SIGNAL_SELECT,
@@ -1104,7 +1095,7 @@ export async function listAuctionLots(
   const derivedIds = await resolveDerivedIds(collectionId, filters);
   if (derivedIds?.length === 0) return { items: [], nextCursor: null };
 
-  const rows = await prisma.auctionLot.findMany({
+  const rows = await collectionDb(collectionId).auctionLot.findMany({
     where: lotListWhere(collectionId, filters, derivedIds),
     orderBy: lotOrderBy(filters),
     take: pageSize + 1,
@@ -1141,7 +1132,7 @@ export async function countAuctionLots(
   filters: Omit<AuctionLotFilters, "offset" | "pageSize" | "signal"> = {}
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.auctionLot.count({
+  return collectionDb(collectionId).auctionLot.count({
     where: lotListWhere(collectionId, filters, await resolveDerivedIds(collectionId, filters)),
   });
 }
@@ -1218,14 +1209,14 @@ export async function auctionLotExposure(
   const derivedIds = await resolveDerivedIds(collectionId, filters);
   if (derivedIds?.length === 0) return empty;
 
-  const rows = await prisma.auctionLot.findMany({
+  const rows = await collectionDb(collectionId).auctionLot.findMany({
     where: lotListWhere(collectionId, filters, derivedIds),
     select: EXPOSURE_LOT_SELECT,
   });
   if (rows.length === 0) return empty;
 
-  const sales = await prisma.auctionSale.findMany({
-    where: { id: { in: [...new Set(rows.map((r) => r.auctionSaleId))] } },
+  const sales = await collectionDb(collectionId).auctionSale.findMany({
+    where: { id: { in: [...new Set(rows.map((r) => r.auctionSaleId))] }, collectionId },
     select: { id: true, currency: true, premiumPercent: true, premiumFixed: true, shippingCost: true },
   });
   const byId = new Map(sales.map((s) => [s.id, s]));
@@ -1429,7 +1420,7 @@ export async function auctionLotFilterCounts(
     // indexed counts, and the alternative is loading every lot in the collection to bucket it.
     Promise.all(
       AUCTION_LOT_OUTCOMES.map((o) =>
-        prisma.auctionLot.count({
+        collectionDb(collectionId).auctionLot.count({
           where: lotListWhere(collectionId, { ...rest, sellerId, platformId, closing, outcome: o }),
         })
       )
@@ -1441,7 +1432,7 @@ export async function auctionLotFilterCounts(
     // Each window counted with the *other* dimensions applied but its own ignored, like the rest.
     Promise.all(
       (["ended", "today", "week"] as const).map((w) =>
-        prisma.auctionLot.count({
+        collectionDb(collectionId).auctionLot.count({
           where: lotListWhere(collectionId, { ...rest, outcome, sellerId, platformId, closing: w }),
         })
       )
@@ -1450,7 +1441,7 @@ export async function auctionLotFilterCounts(
     resolveSignals(collectionId, { ...rest, outcome, sellerId, platformId, closing }),
     // …and this one ignores whether it is itself selected, so its badge always says how many lots
     // clicking it would show.
-    prisma.auctionLot.count({
+    collectionDb(collectionId).auctionLot.count({
       where: lotListWhere(collectionId, {
         ...rest,
         outcome,
@@ -1461,7 +1452,7 @@ export async function auctionLotFilterCounts(
       }),
     }),
     // The same for *condition to settle* (#1623): ignoring its own selection.
-    prisma.auctionLot.count({
+    collectionDb(collectionId).auctionLot.count({
       where: lotListWhere(collectionId, {
         ...rest,
         outcome,
@@ -1477,7 +1468,7 @@ export async function auctionLotFilterCounts(
     (async () => {
       const ids = collidingLotIds(await atRiskLotLines(collectionId));
       if (ids.length === 0) return 0;
-      return prisma.auctionLot.count({
+      return collectionDb(collectionId).auctionLot.count({
         where: lotListWhere(
           collectionId,
           { ...rest, outcome, sellerId, platformId, closing },
@@ -1486,7 +1477,7 @@ export async function auctionLotFilterCounts(
       });
     })(),
     // The *to review* chip (#1626), ignoring whether it is itself selected like the two above.
-    prisma.auctionLot.count({
+    collectionDb(collectionId).auctionLot.count({
       where: lotListWhere(collectionId, {
         ...rest,
         outcome,
@@ -1497,7 +1488,7 @@ export async function auctionLotFilterCounts(
       }),
     }),
     // *Won, not purchased* (#1812), ignoring whether it is itself selected like the chips above.
-    prisma.auctionLot.count({
+    collectionDb(collectionId).auctionLot.count({
       where: lotListWhere(collectionId, {
         ...rest,
         outcome,
@@ -1508,7 +1499,7 @@ export async function auctionLotFilterCounts(
       }),
     }),
     (async () =>
-      prisma.auctionLot.count({
+      collectionDb(collectionId).auctionLot.count({
         where: lotListWhere(
           collectionId,
           filters,
@@ -1518,7 +1509,7 @@ export async function auctionLotFilterCounts(
     // The baseline the band reports `total` against (#1018) — the list with every *narrowing*
     // dropped and only the two things that are not narrowings kept. It is the one count here that
     // ignores what is selected rather than ignoring its own dimension.
-    prisma.auctionLot.count({
+    collectionDb(collectionId).auctionLot.count({
       where: lotListWhere(collectionId, {
         includeClosed: filters.includeClosed,
         saleId: filters.saleId,
@@ -1528,10 +1519,10 @@ export async function auctionLotFilterCounts(
     // own dimension dropped and everything else kept, which is the rule every facet on this
     // endpoint already follows. Neither can be summed from the options under it: `includeClosed`
     // separates the outcome row from its five options, and the three windows overlap.
-    prisma.auctionLot.count({
+    collectionDb(collectionId).auctionLot.count({
       where: lotListWhere(collectionId, { ...rest, sellerId, platformId, closing }),
     }),
-    prisma.auctionLot.count({
+    collectionDb(collectionId).auctionLot.count({
       where: lotListWhere(collectionId, { ...rest, outcome, sellerId, platformId }),
     }),
   ]);
@@ -1581,14 +1572,14 @@ async function lotCountsBySale(
   collectionId: string,
   filters: Omit<AuctionLotFilters, "offset" | "pageSize">
 ): Promise<{ sellerId: string; platformId: string; count: number }[]> {
-  const grouped = await prisma.auctionLot.groupBy({
+  const grouped = await collectionDb(collectionId).auctionLot.groupBy({
     by: ["auctionSaleId"],
     where: lotListWhere(collectionId, filters),
     _count: { _all: true },
   });
   if (grouped.length === 0) return [];
-  const sales = await prisma.auctionSale.findMany({
-    where: { id: { in: grouped.map((g) => g.auctionSaleId) } },
+  const sales = await collectionDb(collectionId).auctionSale.findMany({
+    where: { id: { in: grouped.map((g) => g.auctionSaleId) }, collectionId },
     select: { id: true, sellerId: true, platformId: true },
   });
   const byId = new Map(sales.map((s) => [s.id, s]));
@@ -1615,7 +1606,7 @@ export async function listAuctionParties(
   collectionId: string
 ): Promise<{ sellers: { id: string; name: string }[]; platforms: { id: string; name: string }[] }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const sales = await prisma.auctionSale.findMany({
+  const sales = await collectionDb(collectionId).auctionSale.findMany({
     where: { collectionId },
     select: {
       seller: { select: { id: true, name: true } },
@@ -1845,7 +1836,7 @@ export async function listAuctionSales(
   filters: AuctionSaleListFilters = {}
 ): Promise<AuctionSaleListItem[]> {
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.auctionSale.findMany({
+  const rows = await collectionDb(collectionId).auctionSale.findMany({
     where: {
       collectionId,
       ...(filters.status ? { status: filters.status } : {}),
@@ -1886,12 +1877,16 @@ export interface AuctionSaleDetail extends AuctionSaleListItem {
 /** A sale with its own fields and its lots — the settlement / shipping view. */
 export async function getAuctionSaleDetail(
   ownerId: string,
+  collectionId: string,
   saleId: string
 ): Promise<AuctionSaleDetail> {
-  const sale = await assertSaleOwner(ownerId, saleId);
+  const sale = await assertSaleOwner(ownerId, collectionId, saleId);
   const [row, lots] = await Promise.all([
-    prisma.auctionSale.findUniqueOrThrow({ where: { id: saleId }, select: SALE_SELECT }),
-    prisma.auctionLot.findMany({
+    collectionDb(collectionId).auctionSale.findUniqueOrThrow({
+      where: { id: saleId, collectionId },
+      select: SALE_SELECT,
+    }),
+    collectionDb(collectionId).auctionLot.findMany({
       where: { auctionSaleId: saleId },
       // The parcel reads in closing order: what is still running sits at the top of its own sale
       // exactly as it does on the flat list.
@@ -1901,8 +1896,8 @@ export async function getAuctionSaleDetail(
   ]);
   // The sale's own lot rows and the detail's are the same lots, so one pass serves both the parcel
   // total and each row's catalogue-value cell.
-  const compositions = await compositionsFor(sale.collectionId, lots);
-  const recommendations = await recommendationsFor(sale.collectionId, lots, compositions);
+  const compositions = await compositionsFor(collectionId, lots);
+  const recommendations = await recommendationsFor(collectionId, lots, compositions);
   const detail = {
     ...toSaleListItem(row, sale.baseCurrency, compositions),
     lots: lots.map((lot) => ({
@@ -1917,7 +1912,7 @@ export async function getAuctionSaleDetail(
   };
   // The parcel and its lots share one currency, so this is one rate lookup for the screen — the
   // lots that froze their own keep it (`attachBaseRates` leaves a set rate alone).
-  await attachBaseRates(sale.collectionId, sale.baseCurrency, [detail, ...detail.lots]);
+  await attachBaseRates(collectionId, sale.baseCurrency, [detail, ...detail.lots]);
   return detail;
 }
 
@@ -1950,7 +1945,7 @@ export async function findOpenAuctionSale(
   platformId: string
 ): Promise<AuctionSaleProposal | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const sale = await prisma.auctionSale.findFirst({
+  const sale = await collectionDb(collectionId).auctionSale.findFirst({
     where: { collectionId, sellerId, platformId, status: "open" },
     orderBy: { createdAt: "desc" },
     select: {
@@ -2021,18 +2016,18 @@ async function resolveNewSaleCurrency(
 ): Promise<string> {
   const [seller, platform, collection] = await Promise.all([
     sellerId
-      ? prisma.contact.findFirst({
+      ? collectionDb(collectionId).contact.findFirst({
           where: { id: sellerId, collectionId },
           select: { defaultCurrency: true },
         })
       : null,
     platformId
-      ? prisma.platform.findFirst({
+      ? collectionDb(collectionId).platform.findFirst({
           where: { id: platformId, collectionId },
           select: { platformCurrency: true },
         })
       : null,
-    prisma.collection.findUniqueOrThrow({
+    collectionDb(collectionId).collection.findUniqueOrThrow({
       where: { id: collectionId },
       select: { baseCurrency: true },
     }),
@@ -2061,7 +2056,7 @@ export async function getAuctionSellerDefaults(
   sellerId: string
 ): Promise<AuctionSellerDefaults | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const contact = await prisma.contact.findFirst({
+  const contact = await collectionDb(collectionId).contact.findFirst({
     where: { id: sellerId, collectionId },
     select: {
       defaultCurrency: true,
@@ -2094,7 +2089,7 @@ export async function getAuctionSellerDefaults(
  */
 async function rememberSellerPlatform(collectionId: string, sellerId: string, platformId: string): Promise<void> {
   try {
-    await rememberSellerAuctionPlatformTx(prisma, collectionId, sellerId, platformId);
+    await rememberSellerAuctionPlatformTx(collectionDb(collectionId), collectionId, sellerId, platformId);
   } catch {
     // ignore
   }
@@ -2111,7 +2106,7 @@ export async function createAuctionSale(
   input: AuctionSaleInput
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  const sale = await prisma.auctionSale.create({
+  const sale = await collectionDb(collectionId).auctionSale.create({
     data: await newAuctionSaleData(ownerId, collectionId, input),
     select: { id: true },
   });
@@ -2134,8 +2129,14 @@ async function newAuctionSaleData(
 
   const defaults = await getAuctionSellerDefaults(ownerId, collectionId, input.sellerId);
   const [seller, platform] = await Promise.all([
-    prisma.contact.findUniqueOrThrow({ where: { id: input.sellerId }, select: { name: true } }),
-    prisma.platform.findUniqueOrThrow({ where: { id: input.platformId }, select: { name: true } }),
+    collectionDb(collectionId).contact.findUniqueOrThrow({
+      where: { id: input.sellerId, collectionId },
+      select: { name: true },
+    }),
+    collectionDb(collectionId).platform.findUniqueOrThrow({
+      where: { id: input.platformId, collectionId },
+      select: { name: true },
+    }),
   ]);
   return {
     collectionId,
@@ -2159,25 +2160,32 @@ async function newAuctionSaleData(
  * its figures have already been transcribed into a purchase. */
 export async function updateAuctionSale(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   input: AuctionSaleInput
 ): Promise<void> {
-  const sale = await assertSaleOwner(ownerId, saleId);
+  const sale = await assertSaleOwner(ownerId, collectionId, saleId);
   if (sale.purchaseId) {
     throw new AuctionActionBlockedError(
       "settled",
       "This sale has been settled into a purchase. Edit the purchase instead."
     );
   }
-  await assertContact(sale.collectionId, input.sellerId, "seller");
-  await assertContact(sale.collectionId, input.platformId, "platform");
+  await assertContact(collectionId, input.sellerId, "seller");
+  await assertContact(collectionId, input.platformId, "platform");
   const [seller, platform] = await Promise.all([
-    prisma.contact.findUniqueOrThrow({ where: { id: input.sellerId }, select: { name: true } }),
-    prisma.platform.findUniqueOrThrow({ where: { id: input.platformId }, select: { name: true } }),
+    collectionDb(collectionId).contact.findUniqueOrThrow({
+      where: { id: input.sellerId, collectionId },
+      select: { name: true },
+    }),
+    collectionDb(collectionId).platform.findUniqueOrThrow({
+      where: { id: input.platformId, collectionId },
+      select: { name: true },
+    }),
   ]);
 
-  await prisma.auctionSale.update({
-    where: { id: saleId },
+  await collectionDb(collectionId).auctionSale.update({
+    where: { id: saleId, collectionId },
     data: {
       sellerId: input.sellerId,
       platformId: input.platformId,
@@ -2199,17 +2207,18 @@ export async function updateAuctionSale(
  * the UI, but is accepted here so the vocabulary has one gate. */
 export async function setAuctionSaleStatus(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   status: AuctionSaleStatus
 ): Promise<void> {
-  const sale = await assertSaleOwner(ownerId, saleId);
+  const sale = await assertSaleOwner(ownerId, collectionId, saleId);
   if (sale.purchaseId && status !== "settled") {
     throw new AuctionActionBlockedError(
       "settled",
       "This sale has been settled into a purchase and cannot be reopened here."
     );
   }
-  await prisma.auctionSale.update({ where: { id: saleId }, data: { status } });
+  await collectionDb(collectionId).auctionSale.update({ where: { id: saleId, collectionId }, data: { status } });
 }
 
 /** The collector's answer to *every lot is closed — settle it, close it, or not now?* (#1954). */
@@ -2223,18 +2232,19 @@ export type AuctionSaleFinishAnswer = "settle" | "close" | "later";
  */
 export async function answerAuctionSaleFinish(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   answer: AuctionSaleFinishAnswer
 ): Promise<void> {
-  const sale = await assertSaleOwner(ownerId, saleId);
+  const sale = await assertSaleOwner(ownerId, collectionId, saleId);
   if (answer === "close" && sale.purchaseId) {
     throw new AuctionActionBlockedError(
       "settled",
       "This sale has been settled into a purchase and cannot be closed here."
     );
   }
-  await prisma.auctionSale.update({
-    where: { id: saleId },
+  await collectionDb(collectionId).auctionSale.update({
+    where: { id: saleId, collectionId },
     data: { finishAskedAt: new Date(), ...(answer === "close" ? { status: "closed" } : {}) },
   });
 }
@@ -2250,9 +2260,12 @@ export interface AuctionSaleFinishAsk {
 }
 
 /** {@link AuctionSaleFinishAsk} for a sale, or null when it is not ready or was already asked. */
-async function saleFinishAsk(saleId: string): Promise<AuctionSaleFinishAsk | null> {
-  const sale = await prisma.auctionSale.findUniqueOrThrow({
-    where: { id: saleId },
+async function saleFinishAsk(
+  collectionId: string,
+  saleId: string
+): Promise<AuctionSaleFinishAsk | null> {
+  const sale = await collectionDb(collectionId).auctionSale.findUniqueOrThrow({
+    where: { id: saleId, collectionId },
     select: {
       name: true,
       status: true,
@@ -2285,16 +2298,20 @@ async function saleFinishAsk(saleId: string): Promise<AuctionSaleFinishAsk | nul
 /** Delete a sale. Refused while it still holds lots: the FK cascades, so deleting the parcel would
  * silently take the bidding record — including the lost lots that are the price data (§7) — with
  * it. Empty it, or move the lots to another sale, first. */
-export async function deleteAuctionSale(ownerId: string, saleId: string): Promise<void> {
-  await assertSaleOwner(ownerId, saleId);
-  const lotCount = await prisma.auctionLot.count({ where: { auctionSaleId: saleId } });
+export async function deleteAuctionSale(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<void> {
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  const lotCount = await collectionDb(collectionId).auctionLot.count({ where: { auctionSaleId: saleId } });
   if (lotCount > 0) {
     throw new AuctionActionBlockedError(
       "has-lots",
       `This sale still holds ${lotCount} lot${lotCount === 1 ? "" : "s"}. Delete or move them first.`
     );
   }
-  await prisma.auctionSale.delete({ where: { id: saleId } });
+  await collectionDb(collectionId).auctionSale.delete({ where: { id: saleId, collectionId } });
 }
 
 // ── Lot mutations ───────────────────────────────────────────────────────────
@@ -2328,7 +2345,7 @@ async function assertSaleInCollection(
   collectionId: string,
   saleId: string
 ): Promise<{ sellerId: string; platformId: string }> {
-  const sale = await prisma.auctionSale.findFirst({
+  const sale = await collectionDb(collectionId).auctionSale.findFirst({
     where: { id: saleId, collectionId },
     select: { sellerId: true, platformId: true },
   });
@@ -2355,7 +2372,7 @@ export async function createAuctionLot(
   for (const line of lines) await assertLineTargets(collectionId, line);
   // In a transaction for the number's sake (#432): the counter bump and the lot it belongs to stand
   // or fall together, composition included.
-  const lot = await prisma.$transaction(async (tx) =>
+  const lot = await collectionDb(collectionId).$transaction(async (tx) =>
     tx.auctionLot.create({
       data: {
         auctionSaleId: input.auctionSaleId,
@@ -2503,7 +2520,7 @@ async function findCapturedLot(
   platformOfferId: string,
   lotNoIsListingId: boolean
 ) {
-  return prisma.auctionLot.findFirst({
+  return collectionDb(collectionId).auctionLot.findFirst({
     where: {
       auctionSale: { collectionId },
       OR: [
@@ -2580,8 +2597,8 @@ export async function captureAuctionLot(
     if (rules.observesCurrentBid) refreshes.push("currentBid");
     if (rules.readsMyBid && input.myBid !== null) refreshes.push("myBid");
     if (!dryRun) {
-      if (rules.observesCurrentBid) await setAuctionLotBid(ownerId, existing.id, input.currentBid);
-      if (refreshes.includes("myBid")) await setAuctionLotMyBid(ownerId, existing.id, input.myBid);
+      if (rules.observesCurrentBid) await setAuctionLotBid(ownerId, collectionId, existing.id, input.currentBid);
+      if (refreshes.includes("myBid")) await setAuctionLotMyBid(ownerId, collectionId, existing.id, input.myBid);
     }
     return {
       outcome: "refreshed",
@@ -2619,7 +2636,7 @@ export async function captureAuctionLot(
         "This lot's page names no sale. Reload the lot and capture again."
       );
     }
-    const named = await prisma.auctionSale.findFirst({
+    const named = await collectionDb(collectionId).auctionSale.findFirst({
       where: {
         collectionId,
         platformId: platform.id,
@@ -2672,7 +2689,7 @@ export async function captureAuctionLot(
   // A dry run must leave no trace, so it looks the seller up instead of resolving them: a name that
   // matches nothing is reported as a contact that *would* be created, which is the answer the
   // collector is checking before they press Save.
-  const existingSeller = await prisma.contact.findFirst({
+  const existingSeller = await collectionDb(collectionId).contact.findFirst({
     where: { collectionId, name: { equals: sellerName, mode: "insensitive" } },
     select: { id: true, name: true },
   });
@@ -2743,8 +2760,8 @@ export async function captureAuctionLot(
     notes: null,
   });
 
-  const sale = await prisma.auctionSale.findUniqueOrThrow({
-    where: { id: saleId },
+  const sale = await collectionDb(collectionId).auctionSale.findUniqueOrThrow({
+    where: { id: saleId, collectionId },
     select: { name: true, currency: true },
   });
   return {
@@ -2831,11 +2848,11 @@ export async function findLotsForListings(
   if (ids.length === 0) return [];
 
   const [collection, platform, candidates] = await Promise.all([
-    prisma.collection.findUnique({ where: { id: collectionId }, select: { slug: true } }),
+    collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: { slug: true } }),
     getModulePlatform(collectionId, ALLEGRO_PLATFORM_MODULE),
     // Newest first, as `findCapturedLot` reads them: a relisted piece bid on twice leaves an older
     // lot behind, and the current auction is the one the collector is standing on.
-    prisma.auctionLot.findMany({
+    collectionDb(collectionId).auctionLot.findMany({
       where: {
         auctionSale: { collectionId },
         OR: [{ url: { not: null } }, { lotNo: { not: null } }],
@@ -2920,20 +2937,21 @@ export async function findLotsForListings(
  */
 export async function updateAuctionLot(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   input: AuctionLotInput
 ): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  await assertSaleInCollection(lot.collectionId, input.auctionSaleId);
+  await assertSaleInCollection(collectionId, input.auctionSaleId);
 
-  const current = await prisma.auctionLot.findUniqueOrThrow({
+  const current = await collectionDb(collectionId).auctionLot.findUniqueOrThrow({
     where: { id: lotId },
     select: { currentBid: true, maxBid: true },
   });
   const bidChanged = money(current.currentBid) !== input.currentBid;
 
-  await prisma.auctionLot.update({
+  await collectionDb(collectionId).auctionLot.update({
     where: { id: lotId },
     data: {
       auctionSaleId: input.auctionSaleId,
@@ -2990,13 +3008,14 @@ export interface AuctionLotNotStampsInput {
  */
 export async function setAuctionLotNotStamps(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   input: AuctionLotNotStampsInput
 ): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
   if (input.notStamps) {
-    const lines = await prisma.auctionLotLine.count({ where: { auctionLotId: lotId } });
+    const lines = await collectionDb(collectionId).auctionLotLine.count({ where: { auctionLotId: lotId } });
     if (lines > 0) {
       throw new AuctionActionBlockedError(
         "has-lines",
@@ -3010,7 +3029,7 @@ export async function setAuctionLotNotStamps(
     );
   }
   const description = input.notStamps ? input.description?.trim() || null : null;
-  await prisma.auctionLot.update({
+  await collectionDb(collectionId).auctionLot.update({
     where: { id: lotId },
     data: { notStamps: input.notStamps, notStampsDescription: description },
   });
@@ -3027,12 +3046,13 @@ export async function setAuctionLotNotStamps(
  */
 export async function setAuctionLotBid(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   currentBid: string | null
 ): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  await prisma.auctionLot.update({
+  await collectionDb(collectionId).auctionLot.update({
     where: { id: lotId },
     data: { currentBid, checkedAt: currentBid !== null ? new Date() : null },
   });
@@ -3041,15 +3061,19 @@ export async function setAuctionLotBid(
 /** Record that a lot was looked at and the bid had not moved. The same observation
  * {@link setAuctionLotBid} makes, without retyping a figure that has not changed. A lot with no bid
  * recorded at all is left alone — there is nothing to confirm. */
-export async function touchAuctionLotChecked(ownerId: string, lotId: string): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
+export async function touchAuctionLotChecked(
+  ownerId: string,
+  collectionId: string,
+  lotId: string
+): Promise<void> {
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  const current = await prisma.auctionLot.findUniqueOrThrow({
+  const current = await collectionDb(collectionId).auctionLot.findUniqueOrThrow({
     where: { id: lotId },
     select: { currentBid: true },
   });
   if (current.currentBid === null) return;
-  await prisma.auctionLot.update({ where: { id: lotId }, data: { checkedAt: new Date() } });
+  await collectionDb(collectionId).auctionLot.update({ where: { id: lotId }, data: { checkedAt: new Date() } });
 }
 
 /**
@@ -3061,28 +3085,30 @@ export async function touchAuctionLotChecked(ownerId: string, lotId: string): Pr
  */
 export async function setAuctionLotMyBid(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   myBid: string | null
 ): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  await prisma.auctionLot.update({ where: { id: lotId }, data: { myBid } });
+  await collectionDb(collectionId).auctionLot.update({ where: { id: lotId }, data: { myBid } });
 }
 
 /** Set a ceiling **apart** from the bid from the list (#1515), or clear it with null — the ceiling
  * then follows the bid again (`ceilingOf`). */
 export async function setAuctionLotMaxBid(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   maxBid: string | null
 ): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  const current = await prisma.auctionLot.findUniqueOrThrow({
+  const current = await collectionDb(collectionId).auctionLot.findUniqueOrThrow({
     where: { id: lotId },
     select: { maxBid: true },
   });
-  await prisma.auctionLot.update({
+  await collectionDb(collectionId).auctionLot.update({
     where: { id: lotId },
     data: { maxBid, ...ceilingNoteAfter(current.maxBid, maxBid) },
   });
@@ -3095,16 +3121,17 @@ export async function setAuctionLotMaxBid(
  */
 export async function setAuctionLotMyBidAndCeiling(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   figures: { myBid: string | null; maxBid: string | null }
 ): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  const current = await prisma.auctionLot.findUniqueOrThrow({
+  const current = await collectionDb(collectionId).auctionLot.findUniqueOrThrow({
     where: { id: lotId },
     select: { maxBid: true },
   });
-  await prisma.auctionLot.update({
+  await collectionDb(collectionId).auctionLot.update({
     where: { id: lotId },
     data: {
       myBid: figures.myBid,
@@ -3177,20 +3204,21 @@ async function freezeLotFxRate(
  */
 export async function recordAuctionLotTransition(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   transition: AuctionLotTransition
 ): Promise<{ askToFinish: AuctionSaleFinishAsk | null }> {
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  await prisma.auctionLot.update({
+  await collectionDb(collectionId).auctionLot.update({
     where: { id: lotId },
-    data: await lotTransitionData(lot.collectionId, lotId, transition),
+    data: await lotTransitionData(collectionId, lotId, transition),
   });
   forgetRealizationRatios();
   // Closing the sale's last open lot asks whether to finish the sale too (#1954). Reopening a lot
   // can never leave a sale ready, so only a close or a cancel looks. The agent API's own close does
   // not ask: the sale is left marked as ready, and asks when its screen is next opened.
-  const askToFinish = transition.status === "open" ? null : await saleFinishAsk(lot.auctionSaleId);
+  const askToFinish = transition.status === "open" ? null : await saleFinishAsk(collectionId, lot.auctionSaleId);
   return { askToFinish };
 }
 
@@ -3215,7 +3243,7 @@ async function lotTransitionData(
 }> {
   if (transition.status !== "closed") return { status: transition.status, ...NO_LOT_RESULT };
 
-  const row = await prisma.auctionLot.findUniqueOrThrow({
+  const row = await collectionDb(collectionId).auctionLot.findUniqueOrThrow({
     where: { id: lotId },
     select: {
       myBid: true,
@@ -3267,9 +3295,10 @@ async function lotTransitionData(
 
 /** The lot's own currency and fees, for costing its composition against what it will cost. */
 async function lotCostingContext(
+  collectionId: string,
   lotId: string
 ): Promise<{ currency: string; costed: string | null; fees: { premiumPercent: string | null; premiumFixed: string | null } }> {
-  const lot = await prisma.auctionLot.findUniqueOrThrow({
+  const lot = await collectionDb(collectionId).auctionLot.findUniqueOrThrow({
     where: { id: lotId },
     select: {
       currentBid: true,
@@ -3291,14 +3320,15 @@ async function lotCostingContext(
  * for a lot nothing has been entered against, which is where every lot starts. */
 export async function getAuctionLotComposition(
   ownerId: string,
+  collectionId: string,
   lotId: string
 ): Promise<
   AuctionLotComposition & { allIn: string | null; headroom: string | null; headroomHigh: string | null }
 > {
-  const lot = await assertLotOwner(ownerId, lotId);
+  await assertLotOwner(ownerId, collectionId, lotId);
   const [context, compositions] = await Promise.all([
-    lotCostingContext(lotId),
-    valuateAuctionLotLines(lot.collectionId, [lotId]),
+    lotCostingContext(collectionId, lotId),
+    valuateAuctionLotLines(collectionId, [lotId]),
   ]);
   const composition = compositions.get(lotId) ?? emptyComposition(lotId, context.currency);
   return {
@@ -3328,7 +3358,10 @@ const MAX_VARIANT_DEPTH = 8;
  * collector is currently winning, and a tree that shallow costs a couple of round trips whichever
  * way it is walked.
  */
-async function variantFamilies(stampIds: string[]): Promise<Map<string, string[]>> {
+async function variantFamilies(
+  collectionId: string,
+  stampIds: string[]
+): Promise<Map<string, string[]>> {
   const out = new Map(stampIds.map((id) => [id, new Set<string>()]));
   if (stampIds.length === 0) return new Map();
 
@@ -3336,8 +3369,8 @@ async function variantFamilies(stampIds: string[]): Promise<Map<string, string[]
   // that does not is a stamp in its own right, and its parent is no umbrella over it.
   let up = new Map(stampIds.map((id) => [id, new Set([id])]));
   for (let depth = 0; depth < MAX_VARIANT_DEPTH && up.size > 0; depth++) {
-    const rows = await prisma.stamp.findMany({
-      where: { id: { in: [...up.keys()] } },
+    const rows = await collectionDb(collectionId).stamp.findMany({
+      where: { id: { in: [...up.keys()] }, collectionId },
       select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT },
     });
     const next = new Map<string, Set<string>>();
@@ -3356,7 +3389,7 @@ async function variantFamilies(stampIds: string[]): Promise<Map<string, string[]
   // are the specific variants "variant unrecorded" could turn out to mean.
   let down = new Map(stampIds.map((id) => [id, new Set([id])]));
   for (let depth = 0; depth < MAX_VARIANT_DEPTH && down.size > 0; depth++) {
-    const rows = await prisma.stamp.findMany({
+    const rows = await collectionDb(collectionId).stamp.findMany({
       where: { parentId: { in: [...down.keys()] } },
       select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT },
     });
@@ -3375,9 +3408,9 @@ async function variantFamilies(stampIds: string[]): Promise<Map<string, string[]
   return new Map([...out].map(([id, family]) => [id, [...family]]));
 }
 
-/** The rows the at-risk read needs: the signal inputs, plus enough of each line to name it. */
+/** What the at-risk read says of a lot being won, with enough of each line to name it. */
 const AT_RISK_SELECT = {
-  ...SIGNAL_SELECT,
+  id: true,
   auctionLotNo: true,
   title: true,
   auctionSaleId: true,
@@ -3429,15 +3462,15 @@ export async function listAtRiskLotLines(
 /** {@link listAtRiskLotLines} without the ownership check, for callers inside this module that have
  * already made it — the lot list's duplicate filter and its facet count. */
 async function atRiskLotLines(collectionId: string): Promise<AtRiskLine[]> {
-  const rows = await prisma.auctionLot.findMany({
+  const rows = await collectionDb(collectionId).auctionLot.findMany({
     // A signal only says something about a lot still in play, hence `open` — `won-pending` is an
     // open lot whose `endsAt` has passed, not a closed one.
     where: { status: "open", auctionSale: { collectionId } },
-    select: AT_RISK_SELECT,
+    select: SIGNAL_SELECT,
   });
 
   const now = new Date();
-  const winning = rows.filter((row) => {
+  const winningIds = rows.flatMap((row) => {
     const input = {
       status: "open" as const,
       endsAt: row.endsAt,
@@ -3449,19 +3482,23 @@ async function atRiskLotLines(collectionId: string): Promise<AtRiskLine[]> {
         premiumFixed: money(row.auctionSale.premiumFixed),
       },
     };
-    return lotHasSignal("leading", input, now) || lotHasSignal("won-pending", input, now);
+    return lotHasSignal("leading", input, now) || lotHasSignal("won-pending", input, now) ? [row.id] : [];
   });
+  if (winningIds.length === 0) return [];
 
-  const stampIds = [...new Set(winning.flatMap((row) => row.lines.map((l) => l.stampId)))];
-  if (stampIds.length === 0) return [];
-
-  const [families, areas, issuePrefixes] = await Promise.all([
-    variantFamilies(stampIds),
+  const [winning, areas, issuePrefixes] = await Promise.all([
+    collectionDb(collectionId).auctionLot.findMany({
+      where: { id: { in: winningIds }, auctionSale: { collectionId } },
+      select: AT_RISK_SELECT,
+    }),
     // Named the way every other stamp surface names them (#357/#377), so the banner and the line
     // list the collector is looking at print the same catalog number the same way.
     readCollectionAreas(collectionId),
     loadIssuePrefixMap(collectionId),
   ]);
+  const stampIds = [...new Set(winning.flatMap((row) => row.lines.map((l) => l.stampId)))];
+  if (stampIds.length === 0) return [];
+  const families = await variantFamilies(collectionId, stampIds);
   const { primaryVendorByArea, vendorMapFor } = buildAreaVendorMaps(areas, issuePrefixes);
 
   return winning.flatMap((row) =>
@@ -3535,18 +3572,20 @@ async function assertLineTargets(collectionId: string, input: AuctionLotLineInpu
   const { conditionId, possibleConditionIds } = normalizeLineCondition(input);
   const conditionIds = conditionId !== null ? [conditionId] : possibleConditionIds;
   const [stamp, conditions, certificate, format] = await Promise.all([
-    prisma.stamp.findFirst({ where: { id: input.stampId, collectionId }, select: { id: true } }),
+    collectionDb(collectionId).stamp.findFirst({ where: { id: input.stampId, collectionId }, select: { id: true } }),
     conditionIds.length > 0
-      ? prisma.stampCondition.count({ where: { id: { in: conditionIds }, collectionId, ...COPY_CONDITION_WHERE } })
+      ? collectionDb(collectionId).stampCondition.count({
+          where: { id: { in: conditionIds }, collectionId, ...COPY_CONDITION_WHERE },
+        })
       : Promise.resolve(0),
     input.certificateStatusId
-      ? prisma.certificateStatus.findFirst({
+      ? collectionDb(collectionId).certificateStatus.findFirst({
           where: { id: input.certificateStatusId, collectionId },
           select: { id: true },
         })
       : Promise.resolve(null),
     input.formatId
-      ? prisma.stampFormat.findFirst({
+      ? collectionDb(collectionId).stampFormat.findFirst({
           where: { id: input.formatId, collectionId },
           select: { id: true },
         })
@@ -3584,7 +3623,7 @@ export async function resolveAuctionLineStamps(
   target: { stampId?: string | null; checklistId?: string | null }
 ): Promise<string[]> {
   if (target.checklistId) {
-    const checklist = await prisma.checklist.findFirst({
+    const checklist = await collectionDb(collectionId).checklist.findFirst({
       where: { id: target.checklistId, collectionId },
       select: {
         name: true,
@@ -3610,14 +3649,15 @@ export async function resolveAuctionLineStamps(
 /** Add a line to a lot's composition. */
 export async function createAuctionLotLine(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   input: AuctionLotLineInput
 ): Promise<string> {
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
   assertHoldsStamps(lot);
-  await assertLineTargets(lot.collectionId, input);
-  const line = await prisma.auctionLotLine.create({
+  await assertLineTargets(collectionId, input);
+  const line = await collectionDb(collectionId).auctionLotLine.create({
     data: {
       auctionLotId: lotId,
       stampId: input.stampId,
@@ -3644,12 +3684,11 @@ export async function replaceAuctionLotLines(
   lotId: string,
   lines: AuctionLotLineInput[]
 ): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
-  if (lot.collectionId !== collectionId) throw new Error("Auction lot not found");
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
   if (lines.length > 0) assertHoldsStamps(lot);
   for (const line of lines) await assertLineTargets(collectionId, line);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.auctionLotLine.deleteMany({ where: { auctionLotId: lotId } });
     for (const line of lines) {
       await tx.auctionLotLine.create({
@@ -3670,33 +3709,26 @@ export async function replaceAuctionLotLines(
 /** Resolve a line the owner may act on, along with the lot it belongs to. */
 async function assertLineOwner(
   ownerId: string,
+  collectionId: string,
   lineId: string
 ): Promise<{
   id: string;
   auctionLotId: string;
-  collectionId: string;
   purchaseLotId: string | null;
   purchaseExpenseId: string | null;
 }> {
-  const line = await prisma.auctionLotLine.findFirst({
-    where: { id: lineId, auctionLot: { auctionSale: { collection: { ownerId } } } },
+  const line = await collectionDb(collectionId).auctionLotLine.findFirst({
+    where: { id: lineId, auctionLot: { auctionSale: { collectionId, collection: { ownerId } } } },
     select: {
       id: true,
       auctionLotId: true,
-      auctionLot: {
-        select: {
-          purchaseLotId: true,
-          purchaseExpenseId: true,
-          auctionSale: { select: { collectionId: true } },
-        },
-      },
+      auctionLot: { select: { purchaseLotId: true, purchaseExpenseId: true } },
     },
   });
   if (!line) throw new Error("Composition line not found");
   return {
     id: line.id,
     auctionLotId: line.auctionLotId,
-    collectionId: line.auctionLot.auctionSale.collectionId,
     purchaseLotId: line.auctionLot.purchaseLotId,
     purchaseExpenseId: line.auctionLot.purchaseExpenseId,
   };
@@ -3705,13 +3737,14 @@ async function assertLineOwner(
 /** Edit a line — its stamp, condition, format or quantity. */
 export async function updateAuctionLotLine(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   input: AuctionLotLineInput
 ): Promise<void> {
-  const line = await assertLineOwner(ownerId, lineId);
+  const line = await assertLineOwner(ownerId, collectionId, lineId);
   assertLotEditable(line);
-  await assertLineTargets(line.collectionId, input);
-  await prisma.auctionLotLine.update({
+  await assertLineTargets(collectionId, input);
+  await collectionDb(collectionId).auctionLotLine.update({
     where: { id: lineId },
     data: {
       stampId: input.stampId,
@@ -3725,19 +3758,27 @@ export async function updateAuctionLotLine(
 }
 
 /** Remove a line from a lot's composition. */
-export async function deleteAuctionLotLine(ownerId: string, lineId: string): Promise<void> {
-  const line = await assertLineOwner(ownerId, lineId);
+export async function deleteAuctionLotLine(
+  ownerId: string,
+  collectionId: string,
+  lineId: string
+): Promise<void> {
+  const line = await assertLineOwner(ownerId, collectionId, lineId);
   assertLotEditable(line);
-  await prisma.auctionLotLine.delete({ where: { id: lineId } });
+  await collectionDb(collectionId).auctionLotLine.delete({ where: { id: lineId } });
   forgetRealizationRatios();
 }
 
 /** Delete a lot. Composition lines cascade with it; a lot already settled is refused, because the
  * purchase lot on the other side would be left pointing at nothing. */
-export async function deleteAuctionLot(ownerId: string, lotId: string): Promise<void> {
-  const lot = await assertLotOwner(ownerId, lotId);
+export async function deleteAuctionLot(
+  ownerId: string,
+  collectionId: string,
+  lotId: string
+): Promise<void> {
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  await prisma.auctionLot.delete({ where: { id: lotId } });
+  await collectionDb(collectionId).auctionLot.delete({ where: { id: lotId } });
   forgetRealizationRatios();
 }
 
@@ -3800,11 +3841,11 @@ export async function confirmAuctionLotReviews(
   await assertCollectionOwner(ownerId, collectionId);
   const ids = [...new Set(lotIds)];
   if (ids.length === 0) return 0;
-  const owned = await prisma.auctionLot.count({
+  const owned = await collectionDb(collectionId).auctionLot.count({
     where: { id: { in: ids }, auctionSale: { collectionId } },
   });
   if (owned !== ids.length) throw new Error("Auction lot not found");
-  const { count } = await prisma.auctionLot.updateMany({
+  const { count } = await collectionDb(collectionId).auctionLot.updateMany({
     where: { id: { in: ids }, apiReviewAt: { not: null } },
     data: CONFIRMED_API_REVIEW,
   });
@@ -3815,10 +3856,14 @@ export async function confirmAuctionLotReviews(
  * *Confirm* for a whole sale (#1626): the sale's own marker and every one of its lots', in one
  * transaction. Returns how many lots were cleared, for the toast.
  */
-export async function confirmAuctionSaleReview(ownerId: string, saleId: string): Promise<number> {
-  await assertSaleOwner(ownerId, saleId);
-  return prisma.$transaction(async (tx) => {
-    await tx.auctionSale.update({ where: { id: saleId }, data: CONFIRMED_API_REVIEW });
+export async function confirmAuctionSaleReview(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<number> {
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.auctionSale.update({ where: { id: saleId, collectionId }, data: CONFIRMED_API_REVIEW });
     const { count } = await tx.auctionLot.updateMany({
       where: { auctionSaleId: saleId, apiReviewAt: { not: null } },
       data: CONFIRMED_API_REVIEW,
@@ -3848,7 +3893,7 @@ async function apiPlatformRules(
   collectionId: string,
   platformId: string
 ): Promise<{ id: string; name: string; lotNoIsListingId: boolean; parcelIsNamedSale: boolean }> {
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { id: true, name: true, platformModule: true },
   });
@@ -3908,7 +3953,7 @@ async function findLotTrackingListing(
     arms.push({ lotNo: { equals: lotNo, mode: "insensitive" }, auctionSaleId: listing.saleId });
   }
   if (arms.length === 0) return null;
-  return prisma.auctionLot.findFirst({
+  return collectionDb(collectionId).auctionLot.findFirst({
     where: {
       auctionSale: { collectionId },
       ...(exceptLotId ? { id: { not: exceptLotId } } : {}),
@@ -3921,8 +3966,7 @@ async function findLotTrackingListing(
 
 /** A lot the owner may act on, proved to be in `collectionId` — the token's collection. */
 async function assertApiLot(ownerId: string, collectionId: string, lotId: string) {
-  const lot = await assertLotOwner(ownerId, lotId);
-  if (lot.collectionId !== collectionId) throw new Error("Auction lot not found");
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   return lot;
 }
 
@@ -3984,7 +4028,7 @@ export async function addAuctionLotThroughApi(
         `A lot on ${platform.name} joins the house's sale by its name, and none was given.`
       );
     }
-    joined = await prisma.auctionSale.findFirst({
+    joined = await collectionDb(collectionId).auctionSale.findFirst({
       where: {
         collectionId,
         platformId: platform.id,
@@ -3995,7 +4039,7 @@ export async function addAuctionLotThroughApi(
       select: { id: true, sellerId: true, endsAt: true },
     });
   } else if (input.sellerId) {
-    joined = await prisma.auctionSale.findFirst({
+    joined = await collectionDb(collectionId).auctionSale.findFirst({
       where: { collectionId, sellerId: input.sellerId, platformId: platform.id, status: "open" },
       orderBy: { createdAt: "desc" },
       select: { id: true, sellerId: true, endsAt: true },
@@ -4044,7 +4088,7 @@ export async function addAuctionLotThroughApi(
         premiumFixed: null,
       });
 
-  const written = await prisma.$transaction(async (tx) => {
+  const written = await collectionDb(collectionId).$transaction(async (tx) => {
     const now = new Date();
     let saleId = joined?.id ?? null;
     if (!saleId) {
@@ -4132,7 +4176,7 @@ export async function updateAuctionLotThroughApi(
   const onlyTags = Object.keys(patch).every((key) => key === "tags");
   if (!onlyTags) assertLotEditable(lot);
 
-  const current = await prisma.auctionLot.findUniqueOrThrow({
+  const current = await collectionDb(collectionId).auctionLot.findUniqueOrThrow({
     where: { id: lotId },
     select: {
       title: true,
@@ -4221,7 +4265,7 @@ export async function updateAuctionLotThroughApi(
 
   if (changed.length === 0) return { outcome: "written", changed };
   const marked = lotReviewFields(changed);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     if (Object.keys(data).length > 0) await tx.auctionLot.update({ where: { id: lotId }, data });
     if (tagsChanged) await replaceAuctionLotTagsTx(tx, collectionId, lotId, patch.tags!);
     if (marked.length > 0) {
@@ -4248,7 +4292,7 @@ export async function replaceAuctionLotLinesThroughApi(
   assertLotEditable(lot);
   if (lines.length > 0) assertHoldsStamps(lot);
   for (const line of lines) await assertLineTargets(collectionId, line);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.auctionLotLine.deleteMany({ where: { auctionLotId: lotId } });
     for (const line of lines) {
       await tx.auctionLotLine.create({
@@ -4280,7 +4324,7 @@ export async function setAuctionLotCeilingThroughApi(
 ): Promise<void> {
   const lot = await assertApiLot(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.auctionLot.update({
       where: { id: lotId },
       data: { maxBid: ceiling?.maxBid ?? null, ceilingNote: ceiling?.note?.trim() || null },
@@ -4311,8 +4355,8 @@ export async function recordAuctionLotOutcomeThroughApi(
 ): Promise<{ changed: string[] }> {
   const lot = await assertApiLot(ownerId, collectionId, lotId);
   assertLotEditable(lot);
-  const data = await lotTransitionData(lot.collectionId, lotId, outcome);
-  const current = await prisma.auctionLot.findUniqueOrThrow({
+  const data = await lotTransitionData(collectionId, lotId, outcome);
+  const current = await collectionDb(collectionId).auctionLot.findUniqueOrThrow({
     where: { id: lotId },
     select: { status: true, finalPrice: true, wonTie: true },
   });
@@ -4321,7 +4365,7 @@ export async function recordAuctionLotOutcomeThroughApi(
     money(current.finalPrice) === (data.finalPrice === null ? null : money(new Prisma.Decimal(data.finalPrice))) &&
     current.wonTie === data.wonTie;
   if (same) return { changed: [] };
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.auctionLot.update({ where: { id: lotId }, data });
     await markAuctionLotWrittenByApi(tx, lotId, { kind: "changed", fields: ["outcome"] });
   });
@@ -4351,16 +4395,15 @@ export async function updateAuctionSaleThroughApi(
   saleId: string,
   patch: AuctionSaleApiPatch
 ): Promise<{ changed: string[] }> {
-  const sale = await assertSaleOwner(ownerId, saleId);
-  if (sale.collectionId !== collectionId) throw new Error("Auction sale not found");
+  const sale = await assertSaleOwner(ownerId, collectionId, saleId);
   if (sale.purchaseId) {
     throw new AuctionActionBlockedError(
       "settled",
       "This sale has been settled into a purchase. Edit the purchase instead."
     );
   }
-  const current = await prisma.auctionSale.findUniqueOrThrow({
-    where: { id: saleId },
+  const current = await collectionDb(collectionId).auctionSale.findUniqueOrThrow({
+    where: { id: saleId, collectionId },
     select: {
       name: true,
       url: true,
@@ -4404,8 +4447,8 @@ export async function updateAuctionSaleThroughApi(
     });
   }
   if (changed.length === 0) return { changed };
-  await prisma.$transaction(async (tx) => {
-    await tx.auctionSale.update({ where: { id: saleId }, data });
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.auctionSale.update({ where: { id: saleId, collectionId }, data });
     await markAuctionSaleWrittenByApi(tx, saleId, { kind: "changed", fields: changed });
   });
   return { changed };
@@ -4422,7 +4465,7 @@ export async function getAuctionLotDetail(
   lotId: string
 ): Promise<AuctionLotDetailItem | null> {
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.auctionLot.findMany({
+  const rows = await collectionDb(collectionId).auctionLot.findMany({
     where: { id: lotId, auctionSale: { collectionId } },
     select: LOT_SELECT,
   });
@@ -4540,10 +4583,11 @@ function settlementOutcome(lot: {
  */
 export async function settleAuctionSale(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   input: AuctionSettlementInput
 ): Promise<{ purchaseId: string }> {
-  const owned = await assertSaleOwner(ownerId, saleId);
+  const owned = await assertSaleOwner(ownerId, collectionId, saleId);
   if (owned.purchaseId) {
     throw new AuctionActionBlockedError(
       "settled",
@@ -4551,8 +4595,8 @@ export async function settleAuctionSale(
     );
   }
 
-  const sale = await prisma.auctionSale.findUniqueOrThrow({
-    where: { id: saleId },
+  const sale = await collectionDb(collectionId).auctionSale.findUniqueOrThrow({
+    where: { id: saleId, collectionId },
     select: {
       collectionId: true,
       sellerId: true,
@@ -4602,8 +4646,8 @@ export async function settleAuctionSale(
   // that pick must be among the conditions the line said it might be in.
   const picked = new Map((input.lineConditions ?? []).map((p) => [p.lineId, p.conditionId]));
   const collectionConditionIds = (
-    await prisma.stampCondition.findMany({
-      where: { collectionId: sale.collectionId, ...COPY_CONDITION_WHERE },
+    await collectionDb(collectionId).stampCondition.findMany({
+      where: { collectionId, ...COPY_CONDITION_WHERE },
       select: { id: true },
     })
   ).map((condition) => condition.id);
@@ -4644,7 +4688,7 @@ export async function settleAuctionSale(
   // are dated observations of how each result converted and are not a substitute: a parcel is paid
   // for on one day, whatever days its lots closed on.
   const fxRateToBase = await freezeLotFxRate(
-    sale.collectionId,
+    collectionId,
     sale.currency,
     sale.collection.baseCurrency
   );
@@ -4655,7 +4699,7 @@ export async function settleAuctionSale(
   // purchase lot's title is a plain stored string (#121). A lot with neither, in turn, keeps the
   // house's number (#556, `settlementLotTitle`).
   const labels = await lotTitlesFor(
-    sale.collectionId,
+    collectionId,
     selected.map(({ lot }) => lot)
   );
 
@@ -4664,11 +4708,11 @@ export async function settleAuctionSale(
     0
   );
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const purchase = await tx.purchase.create({
       data: {
-        collectionId: sale.collectionId,
-        purchaseNo: await allocateEntityNumber(tx, sale.collectionId, "purchase"),
+        collectionId,
+        purchaseNo: await allocateEntityNumber(tx, collectionId, "purchase"),
         // A sale's seller and platform are already the two contacts a purchase carries (§1), so
         // this is a rename rather than a mapping.
         contactId: sale.sellerId,
@@ -4687,7 +4731,7 @@ export async function settleAuctionSale(
 
     // One consecutive range for the whole settlement, so a parcel's copies are numbered in the
     // order its lots are listed (#268).
-    const itemNos = await allocateItemNumbers(tx, sale.collectionId, copyCount);
+    const itemNos = await allocateItemNumbers(tx, collectionId, copyCount);
     let nextNo = 0;
 
     // The lines are settled at the conditions picked, so the lot reads afterwards exactly as what
@@ -4733,7 +4777,7 @@ export async function settleAuctionSale(
       // in a format (ADR-0020), which `formatId` carries over unchanged.
       const copies = lot.lines.flatMap((line) =>
         Array.from({ length: Math.max(0, line.quantity) }, () => ({
-          collectionId: sale.collectionId,
+          collectionId,
           itemNo: itemNos[nextNo++],
           stampId: line.stampId,
           // Checked above: every line is settled, or has a condition picked for it.
@@ -4768,7 +4812,7 @@ export async function settleAuctionSale(
     }
 
     await tx.auctionSale.update({
-      where: { id: saleId },
+      where: { id: saleId, collectionId },
       data: { purchaseId: purchase.id, status: "settled" },
     });
 

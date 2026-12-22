@@ -30,7 +30,7 @@ export default async function AuctionSaleDetailPage({ params }: AuctionSaleDetai
   // vendor map (#353), the same context every stamp-picking screen loads.
   const [areas, issueIds] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
-    getAuctionSaleIssueIds(saleId),
+    getAuctionSaleIssueIds(collection.id, saleId),
   ]);
   // Issue headers for the composition's issue groups — the same lookup the offer detail does, so
   // the group headers carry their catalog chips and stamp count here too (#353).

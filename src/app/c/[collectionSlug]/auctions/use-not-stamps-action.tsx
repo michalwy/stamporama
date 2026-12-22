@@ -50,6 +50,7 @@ export interface NotStampsLot {
 }
 
 export function useNotStampsAction(
+  collectionId: string,
   lot: NotStampsLot,
   onChanged: () => void
 ): { action: RowAction; dialog: React.ReactNode } {
@@ -62,7 +63,7 @@ export function useNotStampsAction(
     setError(undefined);
     startTransition(async () => {
       const { setAuctionLotNotStampsAction } = await import("@/app/actions/auctions");
-      const result = await setAuctionLotNotStampsAction(lot.id, notStamps, text);
+      const result = await setAuctionLotNotStampsAction(collectionId, lot.id, notStamps, text);
       if (result.status === "success") {
         setIsOpen(false);
         onChanged();

@@ -573,7 +573,7 @@ export function TradeSideRows({
     );
   }
 
-  const onRemove = (lineId: string) => onRun(() => deleteTradeLineAction(lineId));
+  const onRemove = (lineId: string) => onRun(() => deleteTradeLineAction(collectionId, lineId));
 
   return (
     <>
@@ -596,6 +596,7 @@ export function TradeSideRows({
           (item.side === "give" ? candidates?.lines[item.lineId] : undefined) ?? NO_CANDIDATES;
         const signalActions = tradeLineSignalActions({
           signals,
+          collectionId,
           collectionSlug,
           isPending,
           canRecordRealisation,

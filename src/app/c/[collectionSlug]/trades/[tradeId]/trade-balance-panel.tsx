@@ -261,12 +261,14 @@ function realisedVerdict(realised: TradeRealisedBalance, measure: "count" | "agr
  * collectors struck rather than what one section says about itself.
  */
 export function TradeBalanceSummary({
+  collectionId,
   tradeId,
   balance,
   realisation,
   isLoading,
   onRun,
 }: {
+  collectionId: string;
   tradeId: string;
   balance: TradeBalanceRead | undefined;
   /** What has been recorded about the parcels (#642), and why the trade cannot be closed yet. From
@@ -466,7 +468,7 @@ export function TradeBalanceSummary({
         tradeId={tradeId}
         balance={balance}
         isRefreshing={isRefreshing}
-        onRefresh={() => startRefresh(() => onRun(() => refreshTradeRatesAction(tradeId)))}
+        onRefresh={() => startRefresh(() => onRun(() => refreshTradeRatesAction(collectionId, tradeId)))}
       />
 
       {/* **The closing gate** (#642), met here for the reason every other gate is: a refusal a

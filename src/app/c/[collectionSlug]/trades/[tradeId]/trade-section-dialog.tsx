@@ -86,8 +86,8 @@ export function TradeSectionDialog({
     setError(undefined);
     startTransition(async () => {
       const result = section
-        ? await updateTradeSectionAction(section.id, formData)
-        : await createTradeSectionAction(tradeId, formData);
+        ? await updateTradeSectionAction(collectionId, section.id, formData)
+        : await createTradeSectionAction(collectionId, tradeId, formData);
       if (result.status === "success") onDone();
       else setError(result.message);
     });

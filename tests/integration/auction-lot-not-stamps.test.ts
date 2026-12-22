@@ -66,8 +66,8 @@ describe("auction lots that are not stamps (#1624)", () => {
   }
 
   async function closeWon(lotId: string, finalPrice: string): Promise<void> {
-    await setAuctionLotMyBid(userId, lotId, (Number(finalPrice) + 10).toFixed(2));
-    await recordAuctionLotTransition(userId, lotId, { status: "closed", finalPrice, wonTie: null });
+    await setAuctionLotMyBid(userId, collectionId, lotId, (Number(finalPrice) + 10).toFixed(2));
+    await recordAuctionLotTransition(userId, collectionId, lotId, { status: "closed", finalPrice, wonTie: null });
   }
 
   function blocked(reason: string) {
@@ -131,7 +131,7 @@ describe("auction lots that are not stamps (#1624)", () => {
     const before = await auctionLotFilterCounts(userId, collectionId, { saleId });
     assert.equal(before.undescribed, 1);
 
-    await setAuctionLotNotStamps(userId, lotId, {
+    await setAuctionLotNotStamps(userId, collectionId, lotId, {
       notStamps: true,
       description: "  Fischer catalogue 2020  ",
     });
@@ -150,7 +150,7 @@ describe("auction lots that are not stamps (#1624)", () => {
     assert.equal(undescribed.items.length, 0);
 
     // Payable, so it is still money the parcel costs — but not a lot missing its catalogue value.
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.summary.payableCount, 1);
     assert.equal(detail.summary.unvaluedCount, 0);
   });
@@ -158,7 +158,7 @@ describe("auction lots that are not stamps (#1624)", () => {
   it("refuses the mark on a lot holding stamps, and a stamp on a marked lot", async () => {
     const saleId = await newSale("Mixed up");
     const lotId = await newLot(saleId, "Stockbook", hourFromNow());
-    const lineId = await createAuctionLotLine(userId, lotId, {
+    const lineId = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId,
       conditionId,
       certificateStatusId: null,
@@ -167,15 +167,15 @@ describe("auction lots that are not stamps (#1624)", () => {
     });
 
     await assert.rejects(
-      () => setAuctionLotNotStamps(userId, lotId, { notStamps: true, description: null }),
+      () => setAuctionLotNotStamps(userId, collectionId, lotId, { notStamps: true, description: null }),
       blocked("has-lines")
     );
 
-    await deleteAuctionLotLine(userId, lineId);
-    await setAuctionLotNotStamps(userId, lotId, { notStamps: true, description: null });
+    await deleteAuctionLotLine(userId, collectionId, lineId);
+    await setAuctionLotNotStamps(userId, collectionId, lotId, { notStamps: true, description: null });
     await assert.rejects(
       () =>
-        createAuctionLotLine(userId, lotId, {
+        createAuctionLotLine(userId, collectionId, lotId, {
           stampId,
           conditionId,
           certificateStatusId: null,
@@ -189,22 +189,22 @@ describe("auction lots that are not stamps (#1624)", () => {
   it("comes off while the lot is open, and not once it has closed", async () => {
     const saleId = await newSale("Changed mind");
     const lotId = await newLot(saleId, "Lupa", hourFromNow());
-    await setAuctionLotNotStamps(userId, lotId, { notStamps: true, description: "Magnifier" });
+    await setAuctionLotNotStamps(userId, collectionId, lotId, { notStamps: true, description: "Magnifier" });
 
     // Removing the mark makes it an ordinary lot again, and forgets what it was said to be.
-    await setAuctionLotNotStamps(userId, lotId, { notStamps: false, description: "ignored" });
+    await setAuctionLotNotStamps(userId, collectionId, lotId, { notStamps: false, description: "ignored" });
     let row = await prisma.auctionLot.findUniqueOrThrow({ where: { id: lotId } });
     assert.equal(row.notStamps, false);
     assert.equal(row.notStampsDescription, null);
 
-    await setAuctionLotNotStamps(userId, lotId, { notStamps: true, description: "Magnifier" });
+    await setAuctionLotNotStamps(userId, collectionId, lotId, { notStamps: true, description: "Magnifier" });
     await closeWon(lotId, "20.00");
     await assert.rejects(
-      () => setAuctionLotNotStamps(userId, lotId, { notStamps: false, description: null }),
+      () => setAuctionLotNotStamps(userId, collectionId, lotId, { notStamps: false, description: null }),
       blocked("not-stamps")
     );
     // What it is can still be restated after the close; only the mark itself stays.
-    await setAuctionLotNotStamps(userId, lotId, { notStamps: true, description: "Lupa 10x" });
+    await setAuctionLotNotStamps(userId, collectionId, lotId, { notStamps: true, description: "Lupa 10x" });
     row = await prisma.auctionLot.findUniqueOrThrow({ where: { id: lotId } });
     assert.equal(row.notStamps, true);
     assert.equal(row.notStampsDescription, "Lupa 10x");
@@ -213,7 +213,7 @@ describe("auction lots that are not stamps (#1624)", () => {
   it("settles a won one as an expense with its share of the shipping, and no copy", async () => {
     const saleId = await newSale("Parcel with a catalogue");
     const stampsId = await newLot(saleId, "Poland 1950");
-    await createAuctionLotLine(userId, stampsId, {
+    await createAuctionLotLine(userId, collectionId, stampsId, {
       stampId,
       conditionId,
       certificateStatusId: null,
@@ -221,14 +221,14 @@ describe("auction lots that are not stamps (#1624)", () => {
       quantity: 2,
     });
     const bookId = await newLot(saleId, "Katalog");
-    await setAuctionLotNotStamps(userId, bookId, {
+    await setAuctionLotNotStamps(userId, collectionId, bookId, {
       notStamps: true,
       description: "Fischer catalogue 2020",
     });
     await closeWon(stampsId, "100.00");
     await closeWon(bookId, "40.00");
 
-    const { purchaseId } = await settleAuctionSale(userId, saleId, {
+    const { purchaseId } = await settleAuctionSale(userId, collectionId, saleId, {
       purchasedAt: "2026-10-04",
       shippingCost: 15,
       lots: [
@@ -255,19 +255,19 @@ describe("auction lots that are not stamps (#1624)", () => {
     assert.equal(copies.length, 2);
     assert.ok(copies.every((c) => c.lotId === purchase.lots[0].id));
 
-    const detail = await getAuctionSaleDetail(userId, saleId);
+    const detail = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(detail.lots.find((l) => l.id === bookId)!.settled, true);
   });
 
   it("is frozen once settled, and deleting the expense undoes that", async () => {
     const saleId = await newSale("Only a book");
     const bookId = await newLot(saleId, null);
-    await setAuctionLotNotStamps(userId, bookId, { notStamps: true, description: null });
+    await setAuctionLotNotStamps(userId, collectionId, bookId, { notStamps: true, description: null });
     await closeWon(bookId, "10.00");
 
     // A parcel holding nothing but the book is still a purchase — of one expense. With no
     // description and no title the label falls back to the house's number.
-    const { purchaseId } = await settleAuctionSale(userId, saleId, {
+    const { purchaseId } = await settleAuctionSale(userId, collectionId, saleId, {
       purchasedAt: "2026-10-04",
       shippingCost: null,
       lots: [{ lotId: bookId, price: 13 }],
@@ -280,7 +280,7 @@ describe("auction lots that are not stamps (#1624)", () => {
     );
 
     await assert.rejects(
-      () => setAuctionLotNotStamps(userId, bookId, { notStamps: true, description: "Album" }),
+      () => setAuctionLotNotStamps(userId, collectionId, bookId, { notStamps: true, description: "Album" }),
       blocked("settled")
     );
 
@@ -288,6 +288,6 @@ describe("auction lots that are not stamps (#1624)", () => {
     const lot = await prisma.auctionLot.findUniqueOrThrow({ where: { id: bookId } });
     // The bidding record stands, and is editable again.
     assert.equal(lot.purchaseExpenseId, null);
-    await setAuctionLotNotStamps(userId, bookId, { notStamps: true, description: "Album" });
+    await setAuctionLotNotStamps(userId, collectionId, bookId, { notStamps: true, description: "Album" });
   });
 });

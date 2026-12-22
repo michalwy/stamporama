@@ -161,9 +161,9 @@ async function trade(): Promise<{
     ownValueWarnPct: 25,
   });
   const sectionId = created.sections[0].id;
-  const { refused } = await addTradeGiveLines(f.userId, sectionId, [await copy()]);
+  const { refused } = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [await copy()]);
   assert.deepEqual(refused, [], "the fixture's copy should be promisable");
-  await addTradeReceiveLines(f.userId, sectionId, {
+  await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
     stampId: f.otherStampId,
     conditionId: f.conditionId,
     certificateStatusId: null,
@@ -174,7 +174,7 @@ async function trade(): Promise<{
     where: { tradeId: created.id },
     select: { id: true, side: true },
   });
-  const { token } = await createTradeShareToken(f.userId, created.id, {
+  const { token } = await createTradeShareToken(f.userId, f.collectionId, created.id, {
     showValues: false,
     expiresAt: null,
   });
@@ -204,7 +204,7 @@ describe("partner feedback (#641)", () => {
 
     await savePartnerTradeFeedback(access, giveLineId, { note: "  already have this  " });
 
-    const inbox = await readTradeFeedback(f.userId, tradeId);
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
     assert.equal(inbox.open, 1);
     assert.equal(inbox.items[0].lineId, giveLineId);
     assert.equal(inbox.items[0].note, "already have this");
@@ -220,7 +220,7 @@ describe("partner feedback (#641)", () => {
     await savePartnerTradeFeedback(access, giveLineId, { note: "first thought" });
     await savePartnerTradeFeedback(access, giveLineId, { note: "second thought", rejected: true });
 
-    const inbox = await readTradeFeedback(f.userId, tradeId);
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
     assert.equal(inbox.items.length, 1);
     assert.equal(inbox.items[0].note, "second thought");
     assert.equal(inbox.items[0].rejected, true);
@@ -234,7 +234,7 @@ describe("partner feedback (#641)", () => {
     const cleared = await savePartnerTradeFeedback(access, giveLineId, { note: "  " });
 
     assert.equal(cleared, null);
-    assert.deepEqual(await readTradeFeedback(f.userId, tradeId), { open: 0, items: [] });
+    assert.deepEqual(await readTradeFeedback(f.userId, f.collectionId, tradeId), { open: 0, items: [] });
   });
 
   it("keeps one note about the whole exchange, however many times it is saved", async () => {
@@ -244,7 +244,7 @@ describe("partner feedback (#641)", () => {
     await savePartnerTradeFeedback(access, null, { note: "can we add something mint?" });
     await savePartnerTradeFeedback(access, null, { note: "I can post on Friday" });
 
-    const inbox = await readTradeFeedback(f.userId, tradeId);
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
     assert.equal(inbox.items.length, 1);
     assert.equal(inbox.items[0].lineId, null);
     assert.equal(inbox.items[0].note, "I can post on Friday");
@@ -259,29 +259,29 @@ describe("partner feedback (#641)", () => {
       () => savePartnerTradeFeedback(access, other.giveLineId, { note: "not mine to comment on" }),
       /not on this exchange/i
     );
-    assert.equal((await readTradeFeedback(f.userId, other.tradeId)).items.length, 0);
+    assert.equal((await readTradeFeedback(f.userId, f.collectionId, other.tradeId)).items.length, 0);
   });
 
   it("still takes feedback once the trade is agreed — there it is a request to reopen", async () => {
     const { tradeId, giveLineId, token } = await trade();
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     const access = await accessFor(token);
 
     await savePartnerTradeFeedback(access, giveLineId, { rejected: true });
-    assert.equal((await readTradeFeedback(f.userId, tradeId)).open, 1);
+    assert.equal((await readTradeFeedback(f.userId, f.collectionId, tradeId)).open, 1);
   });
 
   it("takes nothing more once the exchange is closed, and says so", async () => {
     const { tradeId, giveLineId, token } = await trade();
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     // Closing requires a verdict on every line (#642) — the parcels are the point of closing, and a
     // trade closed with lines nobody ever answered for is a record that says nothing about them.
     for (const line of await prisma.tradeLine.findMany({ where: { tradeId }, select: { id: true } })) {
-      await setTradeLineFulfillment(f.userId, line.id, { fulfillment: "fulfilled" });
+      await setTradeLineFulfillment(f.userId, f.collectionId, line.id, { fulfillment: "fulfilled" });
     }
-    await setTradeStatus(f.userId, tradeId, "closed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "closed");
     const access = await accessFor(token);
 
     const read = await readPartnerTradeFeedback(access);
@@ -295,12 +295,12 @@ describe("partner feedback (#641)", () => {
     const access = await accessFor(token);
     await savePartnerTradeFeedback(access, giveLineId, { rejected: true, note: "have it" });
 
-    const inbox = await readTradeFeedback(f.userId, tradeId);
-    await resolveTradeFeedback(f.userId, inbox.items[0].id, "accept");
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
+    await resolveTradeFeedback(f.userId, f.collectionId, inbox.items[0].id, "accept");
 
     assert.equal(await prisma.tradeLine.count({ where: { id: giveLineId } }), 0);
     // The request leaves with the thing it was about: the inbox states what is outstanding.
-    assert.deepEqual(await readTradeFeedback(f.userId, tradeId), { open: 0, items: [] });
+    assert.deepEqual(await readTradeFeedback(f.userId, f.collectionId, tradeId), { open: 0, items: [] });
   });
 
   it("leaves the copy itself alone — a give line is a promise about a copy, not a claim on it", async () => {
@@ -312,22 +312,22 @@ describe("partner feedback (#641)", () => {
     const access = await accessFor(token);
     await savePartnerTradeFeedback(access, giveLineId, { rejected: true });
 
-    const inbox = await readTradeFeedback(f.userId, tradeId);
-    await resolveTradeFeedback(f.userId, inbox.items[0].id, "accept");
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
+    await resolveTradeFeedback(f.userId, f.collectionId, inbox.items[0].id, "accept");
 
     assert.equal(await prisma.item.count({ where: { id: itemId } }), 1);
   });
 
   it("refuses to remove a line while the list is locked, and names the way out", async () => {
     const { tradeId, giveLineId, token } = await trade();
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     const access = await accessFor(token);
     await savePartnerTradeFeedback(access, giveLineId, { rejected: true });
 
-    const inbox = await readTradeFeedback(f.userId, tradeId);
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
     await assert.rejects(
-      () => resolveTradeFeedback(f.userId, inbox.items[0].id, "accept"),
+      () => resolveTradeFeedback(f.userId, f.collectionId, inbox.items[0].id, "accept"),
       /step the trade back to shared/i
     );
     assert.equal(await prisma.tradeLine.count({ where: { id: giveLineId } }), 1);
@@ -338,10 +338,10 @@ describe("partner feedback (#641)", () => {
     const access = await accessFor(token);
     await savePartnerTradeFeedback(access, receiveLineId, { rejected: true });
 
-    const inbox = await readTradeFeedback(f.userId, tradeId);
-    await resolveTradeFeedback(f.userId, inbox.items[0].id, "dismiss");
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
+    await resolveTradeFeedback(f.userId, f.collectionId, inbox.items[0].id, "dismiss");
 
-    const after = await readTradeFeedback(f.userId, tradeId);
+    const after = await readTradeFeedback(f.userId, f.collectionId, tradeId);
     assert.equal(after.open, 0);
     assert.equal(after.items.length, 1, "handled feedback is kept, not deleted");
     assert.equal(after.items[0].resolution, "dismissed");
@@ -352,12 +352,12 @@ describe("partner feedback (#641)", () => {
     const { tradeId, giveLineId, token } = await trade();
     const access = await accessFor(token);
     await savePartnerTradeFeedback(access, giveLineId, { note: "have it" });
-    const inbox = await readTradeFeedback(f.userId, tradeId);
-    await resolveTradeFeedback(f.userId, inbox.items[0].id, "dismiss");
-    assert.equal((await readTradeFeedback(f.userId, tradeId)).open, 0);
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
+    await resolveTradeFeedback(f.userId, f.collectionId, inbox.items[0].id, "dismiss");
+    assert.equal((await readTradeFeedback(f.userId, f.collectionId, tradeId)).open, 0);
 
     await savePartnerTradeFeedback(access, giveLineId, { note: "actually, I do want it" });
-    assert.equal((await readTradeFeedback(f.userId, tradeId)).open, 1);
+    assert.equal((await readTradeFeedback(f.userId, f.collectionId, tradeId)).open, 1);
   });
 
   it("flags the list row from unresolved feedback and clears it when the inbox is emptied", async () => {
@@ -371,8 +371,8 @@ describe("partner feedback (#641)", () => {
     const flagged = await listTradesPaginated(f.userId, f.collectionId, {});
     assert.equal(flagged.items.find((t) => t.id === tradeId)?.hasPartnerFeedback, true);
 
-    const inbox = await readTradeFeedback(f.userId, tradeId);
-    await resolveTradeFeedback(f.userId, inbox.items[0].id, "dismiss");
+    const inbox = await readTradeFeedback(f.userId, f.collectionId, tradeId);
+    await resolveTradeFeedback(f.userId, f.collectionId, inbox.items[0].id, "dismiss");
     const cleared = await listTradesPaginated(f.userId, f.collectionId, {});
     assert.equal(cleared.items.find((t) => t.id === tradeId)?.hasPartnerFeedback, false);
   });

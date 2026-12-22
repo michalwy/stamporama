@@ -152,6 +152,7 @@ export async function createTradeAction(
 }
 
 export async function updateTradeAction(
+  collectionId: string,
   tradeId: string,
   formData: FormData
 ): Promise<TradeActionState> {
@@ -159,7 +160,7 @@ export async function updateTradeAction(
   const { data, error } = parseFields(formData);
   if (error) return { status: "error", message: error };
   try {
-    await updateTrade(session.user.id, tradeId, data);
+    await updateTrade(session.user.id, collectionId, tradeId, data);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to save trade. Please try again.") };
@@ -168,6 +169,7 @@ export async function updateTradeAction(
 
 /** Move a trade along its lifecycle. An illegal transition comes back named, never as a no-op. */
 export async function setTradeStatusAction(
+  collectionId: string,
   tradeId: string,
   status: TradeStatus
 ): Promise<TradeActionState> {
@@ -176,7 +178,7 @@ export async function setTradeStatusAction(
     return { status: "error", message: "Unknown trade status." };
   }
   try {
-    await setTradeStatus(session.user.id, tradeId, status);
+    await setTradeStatus(session.user.id, collectionId, tradeId, status);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to update status. Please try again.") };
@@ -191,12 +193,13 @@ export async function setTradeStatusAction(
  * different instructions and a single nullable argument could only say one of them.
  */
 export async function setTradeShippingAction(
+  collectionId: string,
   tradeId: string,
   shipping: { sentAt?: string | null; receivedAt?: string | null }
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await setTradeShipping(session.user.id, tradeId, {
+    await setTradeShipping(session.user.id, collectionId, tradeId, {
       ...(shipping.sentAt !== undefined ? { sentAt: parseStamp(shipping.sentAt) } : {}),
       ...(shipping.receivedAt !== undefined
         ? { receivedAt: parseStamp(shipping.receivedAt) }
@@ -217,10 +220,13 @@ function parseStamp(value: string | null): Date | null {
   return d;
 }
 
-export async function deleteTradeAction(tradeId: string): Promise<TradeActionState> {
+export async function deleteTradeAction(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await deleteTrade(session.user.id, tradeId);
+    await deleteTrade(session.user.id, collectionId, tradeId);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to delete trade. Please try again.") };
@@ -258,6 +264,7 @@ function parseSectionFields(formData: FormData): { data: TradeSectionInput; erro
 }
 
 export async function createTradeSectionAction(
+  collectionId: string,
   tradeId: string,
   formData: FormData
 ): Promise<TradeActionState> {
@@ -265,7 +272,7 @@ export async function createTradeSectionAction(
   const { data, error } = parseSectionFields(formData);
   if (error) return { status: "error", message: error };
   try {
-    await createTradeSection(session.user.id, tradeId, data);
+    await createTradeSection(session.user.id, collectionId, tradeId, data);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to add section. Please try again.") };
@@ -273,6 +280,7 @@ export async function createTradeSectionAction(
 }
 
 export async function updateTradeSectionAction(
+  collectionId: string,
   sectionId: string,
   formData: FormData
 ): Promise<TradeActionState> {
@@ -280,7 +288,7 @@ export async function updateTradeSectionAction(
   const { data, error } = parseSectionFields(formData);
   if (error) return { status: "error", message: error };
   try {
-    await updateTradeSection(session.user.id, sectionId, data);
+    await updateTradeSection(session.user.id, collectionId, sectionId, data);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to save section. Please try again.") };
@@ -290,12 +298,13 @@ export async function updateTradeSectionAction(
 /** In-place rename from the section's own heading. Deliberately not `updateTradeSectionAction`:
  *  that one rewrites the balance override as a unit, and a rename must not touch it. */
 export async function renameTradeSectionAction(
+  collectionId: string,
   sectionId: string,
   name: string
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await renameTradeSection(session.user.id, sectionId, name);
+    await renameTradeSection(session.user.id, collectionId, sectionId, name);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to rename section. Please try again.") };
@@ -303,22 +312,26 @@ export async function renameTradeSectionAction(
 }
 
 export async function reorderTradeSectionsAction(
+  collectionId: string,
   tradeId: string,
   orderedIds: string[]
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await reorderTradeSections(session.user.id, tradeId, orderedIds);
+    await reorderTradeSections(session.user.id, collectionId, tradeId, orderedIds);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to reorder sections. Please try again.") };
   }
 }
 
-export async function deleteTradeSectionAction(sectionId: string): Promise<TradeActionState> {
+export async function deleteTradeSectionAction(
+  collectionId: string,
+  sectionId: string
+): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await deleteTradeSection(session.user.id, sectionId);
+    await deleteTradeSection(session.user.id, collectionId, sectionId);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to delete section. Please try again.") };
@@ -336,6 +349,7 @@ export type ImportColnectListActionState =
   | { status: "error"; message: string };
 
 export async function importColnectListAction(
+  collectionId: string,
   sectionId: string,
   side: string,
   rows: ColnectImportSettledRow[]
@@ -346,7 +360,7 @@ export async function importColnectListAction(
     return { status: "error", message: "Nothing to import — every row still needs settling." };
   }
   try {
-    const result = await importColnectListRows(session.user.id, sectionId, side, rows);
+    const result = await importColnectListRows(session.user.id, collectionId, sectionId, side, rows);
     return { status: "success", ...result };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to import that list. Please try again.") };
@@ -367,6 +381,7 @@ function parseSide(raw: string): { side: TradeSide } | { error: string } {
 }
 
 export async function addTradeColnectListAction(
+  collectionId: string,
   sectionId: string,
   raw: { url: string; label?: string; side: string }
 ): Promise<TradeActionState> {
@@ -374,7 +389,7 @@ export async function addTradeColnectListAction(
   const side = parseSide(raw.side);
   if ("error" in side) return { status: "error", message: side.error };
   try {
-    await addTradeColnectList(session.user.id, sectionId, {
+    await addTradeColnectList(session.user.id, collectionId, sectionId, {
       url: raw.url,
       label: raw.label,
       side: side.side,
@@ -386,6 +401,7 @@ export async function addTradeColnectListAction(
 }
 
 export async function updateTradeColnectListAction(
+  collectionId: string,
   listId: string,
   raw: { url: string; label?: string; side: string }
 ): Promise<TradeActionState> {
@@ -393,7 +409,7 @@ export async function updateTradeColnectListAction(
   const side = parseSide(raw.side);
   if ("error" in side) return { status: "error", message: side.error };
   try {
-    await updateTradeColnectList(session.user.id, listId, {
+    await updateTradeColnectList(session.user.id, collectionId, listId, {
       url: raw.url,
       label: raw.label,
       side: side.side,
@@ -404,10 +420,13 @@ export async function updateTradeColnectListAction(
   }
 }
 
-export async function deleteTradeColnectListAction(listId: string): Promise<TradeActionState> {
+export async function deleteTradeColnectListAction(
+  collectionId: string,
+  listId: string
+): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await deleteTradeColnectList(session.user.id, listId);
+    await deleteTradeColnectList(session.user.id, collectionId, listId);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to remove that list. Please try again.") };
@@ -415,12 +434,13 @@ export async function deleteTradeColnectListAction(listId: string): Promise<Trad
 }
 
 export async function reorderTradeColnectListsAction(
+  collectionId: string,
   sectionId: string,
   orderedIds: string[]
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await reorderTradeColnectLists(session.user.id, sectionId, orderedIds);
+    await reorderTradeColnectLists(session.user.id, collectionId, sectionId, orderedIds);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to reorder lists. Please try again.") };
@@ -441,12 +461,13 @@ export type AddGiveLinesActionState =
   | { status: "error"; message: string };
 
 export async function addTradeGiveLinesAction(
+  collectionId: string,
   sectionId: string,
   itemIds: string[]
 ): Promise<AddGiveLinesActionState> {
   const session = await getSession();
   try {
-    const result = await addTradeGiveLines(session.user.id, sectionId, itemIds);
+    const result = await addTradeGiveLines(session.user.id, collectionId, sectionId, itemIds);
     return { status: "success", ...result };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to add copies. Please try again.") };
@@ -508,6 +529,7 @@ function parseGiveRequirement(
  * stamp, no condition, a locked trade — comes back as an error.
  */
 export async function addTradeGiveLinesByStampAction(
+  collectionId: string,
   sectionId: string,
   raw: TradeGiveRequirementRaw
 ): Promise<AddGiveRequirementActionState> {
@@ -515,7 +537,7 @@ export async function addTradeGiveLinesByStampAction(
   const { data, error } = parseGiveRequirement(raw);
   if (error) return { status: "error", message: error };
   try {
-    const report = await addTradeGiveLinesFromRequirement(session.user.id, sectionId, data);
+    const report = await addTradeGiveLinesFromRequirement(session.user.id, collectionId, sectionId, data);
     return { status: "success", ...report };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to add copies. Please try again.") };
@@ -569,6 +591,7 @@ function parseReceiveLine(
 
 /** One stamp gives one line; a whole checklist gives one per stamp on it. */
 export async function addTradeReceiveLineAction(
+  collectionId: string,
   sectionId: string,
   raw: TradeReceiveLineRaw
 ): Promise<TradeActionState> {
@@ -576,7 +599,7 @@ export async function addTradeReceiveLineAction(
   const { data, error } = parseReceiveLine(raw);
   if (error) return { status: "error", message: error };
   try {
-    await addTradeReceiveLines(session.user.id, sectionId, data);
+    await addTradeReceiveLines(session.user.id, collectionId, sectionId, data);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to add line. Please try again.") };
@@ -584,6 +607,7 @@ export async function addTradeReceiveLineAction(
 }
 
 export async function updateTradeReceiveLineAction(
+  collectionId: string,
   lineId: string,
   raw: TradeReceiveLineRaw
 ): Promise<TradeActionState> {
@@ -591,17 +615,20 @@ export async function updateTradeReceiveLineAction(
   const { data, error } = parseReceiveLine(raw);
   if (error) return { status: "error", message: error };
   try {
-    await updateTradeReceiveLine(session.user.id, lineId, data);
+    await updateTradeReceiveLine(session.user.id, collectionId, lineId, data);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to save line. Please try again.") };
   }
 }
 
-export async function deleteTradeLineAction(lineId: string): Promise<TradeActionState> {
+export async function deleteTradeLineAction(
+  collectionId: string,
+  lineId: string
+): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await deleteTradeLine(session.user.id, lineId);
+    await deleteTradeLine(session.user.id, collectionId, lineId);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to remove line. Please try again.") };
@@ -619,6 +646,7 @@ export interface TradeLineValueRaw {
 }
 
 export async function setTradeLineValueAction(
+  collectionId: string,
   lineId: string,
   raw: TradeLineValueRaw
 ): Promise<TradeActionState> {
@@ -638,7 +666,7 @@ export async function setTradeLineValueAction(
   }
   if (raw.catalogVendorId !== undefined) input.catalogVendorId = raw.catalogVendorId;
   try {
-    await setTradeLineValue(session.user.id, lineId, input);
+    await setTradeLineValue(session.user.id, collectionId, lineId, input);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to save the value. Please try again.") };
@@ -656,13 +684,14 @@ export async function setTradeLineValueAction(
  * changed would be an explanation of something nobody is claiming any more.
  */
 export async function setTradeLineFulfillmentAction(
+  collectionId: string,
   lineId: string,
   fulfillment: string,
   note: string | null
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await setTradeLineFulfillment(session.user.id, lineId, { fulfillment, note });
+    await setTradeLineFulfillment(session.user.id, collectionId, lineId, { fulfillment, note });
     return { status: "success" };
   } catch (e) {
     return {
@@ -682,13 +711,14 @@ export async function setTradeLineFulfillmentAction(
  * twice. Idempotent in both directions, so the toggle is a plain write — see `setTradeCopyBlock`.
  */
 export async function setTradeCopyBlockAction(
+  collectionId: string,
   tradeId: string,
   itemId: string,
   blocked: boolean
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await setTradeCopyBlock(session.user.id, tradeId, itemId, blocked);
+    await setTradeCopyBlock(session.user.id, collectionId, tradeId, itemId, blocked);
     return { status: "success" };
   } catch (e) {
     return {
@@ -707,12 +737,13 @@ export async function setTradeCopyBlockAction(
  * invisible to every figure on the trade; eligibility is re-run and a lapse is refused by name.
  */
 export async function setTradeGiveLineItemAction(
+  collectionId: string,
   lineId: string,
   itemId: string
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await setTradeGiveLineItem(session.user.id, lineId, itemId);
+    await setTradeGiveLineItem(session.user.id, collectionId, lineId, itemId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -732,11 +763,12 @@ export async function setTradeGiveLineItemAction(
  * what the partner asked for.
  */
 export async function dismissTradeCopyProposalAction(
+  collectionId: string,
   lineId: string
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await dismissTradeCopyProposal(session.user.id, lineId);
+    await dismissTradeCopyProposal(session.user.id, collectionId, lineId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -748,10 +780,13 @@ export async function dismissTradeCopyProposalAction(
 
 /** Take today's rates for a trade still being negotiated. Refused by name anywhere else in the
  *  lifecycle — see `refreshTradeRates`. */
-export async function refreshTradeRatesAction(tradeId: string): Promise<TradeActionState> {
+export async function refreshTradeRatesAction(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await refreshTradeRates(session.user.id, tradeId);
+    await refreshTradeRates(session.user.id, collectionId, tradeId);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to refresh rates. Please try again.") };
@@ -789,6 +824,7 @@ function parseShareOptions(formData: FormData) {
 /** Generate the trade's link, replacing any it had. Regeneration is the same act, because a trade has
  *  one link and asking for a new one is asking for the old one to stop working. */
 export async function createTradeShareLinkAction(
+  collectionId: string,
   tradeId: string,
   formData: FormData
 ): Promise<TradeShareLinkActionState> {
@@ -796,6 +832,7 @@ export async function createTradeShareLinkAction(
   try {
     const { token } = await createTradeShareToken(
       session.user.id,
+      collectionId,
       tradeId,
       parseShareOptions(formData)
     );
@@ -808,22 +845,26 @@ export async function createTradeShareLinkAction(
 /** Change what the existing link shows without changing the address — turning the figures off on a
  *  list the partner is already reading must not break their link. */
 export async function setTradeShareOptionsAction(
+  collectionId: string,
   tradeId: string,
   formData: FormData
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await setTradeShareOptions(session.user.id, tradeId, parseShareOptions(formData));
+    await setTradeShareOptions(session.user.id, collectionId, tradeId, parseShareOptions(formData));
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to update the link. Please try again.") };
   }
 }
 
-export async function revokeTradeShareLinkAction(tradeId: string): Promise<TradeActionState> {
+export async function revokeTradeShareLinkAction(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await revokeTradeShareToken(session.user.id, tradeId);
+    await revokeTradeShareToken(session.user.id, collectionId, tradeId);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to withdraw the link. Please try again.") };
@@ -831,17 +872,24 @@ export async function revokeTradeShareLinkAction(tradeId: string): Promise<Trade
 }
 
 /** The language the partner's page is in, and the languages the share dialog offers (#2606). */
-export async function getTradeShareLanguageAction(tradeId: string): Promise<TradeShareLanguage> {
+export async function getTradeShareLanguageAction(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeShareLanguage> {
   const session = await getSession();
-  return readTradeShareLanguage(session.user.id, tradeId);
+  return readTradeShareLanguage(session.user.id, collectionId, tradeId);
 }
 
 /** Put the partner's page in another language (#2606) — saved on the partner's contact, so the link
  *  they hold follows at the same address and their next material opens in it too. */
-export async function setTradeShareLanguageAction(tradeId: string, language: string): Promise<TradeActionState> {
+export async function setTradeShareLanguageAction(
+  collectionId: string,
+  tradeId: string,
+  language: string
+): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await setTradeShareLanguage(session.user.id, tradeId, language);
+    await setTradeShareLanguage(session.user.id, collectionId, tradeId, language);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to change the language. Please try again.") };
@@ -859,12 +907,13 @@ export async function setTradeShareLanguageAction(tradeId: string, language: str
  * derived *Partner has responded* badge.
  */
 export async function resolveTradeFeedbackAction(
+  collectionId: string,
   feedbackId: string,
   action: "accept" | "dismiss"
 ): Promise<TradeActionState> {
   const session = await getSession();
   try {
-    await resolveTradeFeedback(session.user.id, feedbackId, action);
+    await resolveTradeFeedback(session.user.id, collectionId, feedbackId, action);
     return { status: "success" };
   } catch (e) {
     return { status: "error", message: message(e, "Failed to update the feedback. Please try again.") };

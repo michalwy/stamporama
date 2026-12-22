@@ -334,7 +334,7 @@ export function TradeDetailPanel({
           : "check") as RowAction["icon"],
       hint: tradeTransitionHint(trade.status, next),
       separatorBefore: index === 0,
-      onSelect: () => run(() => setTradeStatusAction(tradeId, next)),
+      onSelect: () => run(() => setTradeStatusAction(collectionId, tradeId, next)),
     })),
     {
       key: "delete",
@@ -456,14 +456,14 @@ export function TradeDetailPanel({
             hint="The day my parcel went out. Clear it to take the mark back."
             value={trade.sentAt}
             disabled={isPending}
-            onSet={(day) => run(() => setTradeShippingAction(tradeId, { sentAt: day }))}
+            onSet={(day) => run(() => setTradeShippingAction(collectionId, tradeId, { sentAt: day }))}
           />
           <ShippingMark
             label="Received"
             hint="The day the partner's parcel arrived. Independent of the one above — parcels cross in the post."
             value={trade.receivedAt}
             disabled={isPending}
-            onSet={(day) => run(() => setTradeShippingAction(tradeId, { receivedAt: day }))}
+            onSet={(day) => run(() => setTradeShippingAction(collectionId, tradeId, { receivedAt: day }))}
           />
         </div>
 
@@ -480,6 +480,7 @@ export function TradeDetailPanel({
             carries are stated here too, so a refusal is met while the list is being composed rather
             than at the moment Share is pressed. */}
         <TradeBalanceSummary
+          collectionId={collectionId}
           tradeId={tradeId}
           balance={balance}
           realisation={data?.realisation}
@@ -501,6 +502,7 @@ export function TradeDetailPanel({
         <TradeIntakeCard collectionSlug={collectionSlug} intake={data?.intake} />
 
         <TradeSignalsSummary
+          collectionId={collectionId}
           feedback={data?.feedback}
           reservation={data?.reservation}
           intake={data?.intake}
@@ -661,7 +663,7 @@ export function TradeDetailPanel({
           onClose={closeDialog}
           onSubmit={(formData) =>
             startTransition(async () => {
-              const result = await updateTradeAction(tradeId, formData);
+              const result = await updateTradeAction(collectionId, tradeId, formData);
               if (result.status === "success") {
                 setDialog({ kind: "none" });
                 setActionError(undefined);
@@ -719,7 +721,7 @@ export function TradeDetailPanel({
             const sectionId = dialog.section.id;
             setActionError(undefined);
             startTransition(async () => {
-              const result = await deleteTradeSectionAction(sectionId);
+              const result = await deleteTradeSectionAction(collectionId, sectionId);
               if (result.status === "success") {
                 setDialog({ kind: "none" });
                 invalidateTrade(collectionId);
@@ -742,7 +744,7 @@ export function TradeDetailPanel({
           onClose={closeDialog}
           onConfirm={() =>
             startTransition(async () => {
-              const result = await deleteTradeAction(tradeId);
+              const result = await deleteTradeAction(collectionId, tradeId);
               if (result.status === "success") {
                 invalidateTrade(collectionId);
                 router.push(`/c/${collectionSlug}/trades`);

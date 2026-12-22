@@ -190,9 +190,9 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
     // Verdicts are recorded only on an agreed trade (#642); the way there is not what is tested here.
     await prisma.trade.update({ where: { id: trade.id }, data: { status: "agreed" } });
 
-    await setTradeLineFulfillment(userId, lineIds[0], { fulfillment: "fulfilled" });
-    await setTradeLineFulfillment(userId, lineIds[1], { fulfillment: "missing", note: "lost in the post" });
-    await setTradeLineFulfillment(userId, lineIds[2], { fulfillment: "withdrawn", note: "damaged" });
+    await setTradeLineFulfillment(userId, collectionId, lineIds[0], { fulfillment: "fulfilled" });
+    await setTradeLineFulfillment(userId, collectionId, lineIds[1], { fulfillment: "missing", note: "lost in the post" });
+    await setTradeLineFulfillment(userId, collectionId, lineIds[2], { fulfillment: "withdrawn", note: "damaged" });
 
     for (const id of [sent, missing]) {
       assert.deepEqual(await placeOf(id), { locationId: null, locationRef: null });
@@ -206,7 +206,7 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
     assert.match(entry.named!.label, /Karel/);
 
     // The trade's packing list still says where the sent copy was.
-    const read = (await readTradePackingList(userId, trade.id, { withValues: false, voice: "own" }))!;
+    const read = (await readTradePackingList(userId, collectionId, trade.id, { withValues: false, voice: "own" }))!;
     const onSheet = read.copies.find((c) => c.line?.id === lineIds[0])!;
     assert.deepEqual([onSheet.locationId, onSheet.locationRef, onSheet.packed], [bookId, "7", true]);
   });

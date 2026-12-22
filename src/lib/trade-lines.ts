@@ -2,7 +2,7 @@ import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "./copy-picker-search";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { assertSectionOwner, assertTradeOwner, assertContentEditable } from "./trades";
 // The per-line guard lives a level down (`trade-access.ts`) since #642: the realisation half asks the
@@ -441,30 +441,35 @@ async function enrichReceiveLines(
  */
 export async function listTradeLinePage(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   params: TradeLinePageParams
 ): Promise<TradeLinePage> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
+  await assertTradeOwner(ownerId, collectionId, tradeId);
   const pageSize = params.pageSize ?? 50;
   const offset = params.offset ?? 0;
   const levels = params.levels ?? [];
   const filters = params.filters ?? {};
 
-  const [sideRows, unfiltered] = await (params.side === "give"
-    ? giveAxisRows(ownerId, collectionId, tradeId, params.sectionId, filters)
-    : receiveAxisRows(collectionId, tradeId, params.sectionId, filters));
+  const [[sideRows, unfiltered], waiting, ctx] = await Promise.all([
+    params.side === "give"
+      ? giveAxisRows(ownerId, collectionId, tradeId, params.sectionId, filters)
+      : receiveAxisRows(collectionId, tradeId, params.sectionId, filters),
+    filters.needsAction ? readTradeActionLineIds(ownerId, collectionId, tradeId) : null,
+    groupContext(collectionId),
+  ]);
 
+  // The lines waiting for the collector (#663). One membership test against the one set the domain
+  // decides, see `trade-line-actions.ts`.
+  //
   // Applied over the whole side, before the arrangement, exactly like the four above it — the
   // headings, the total and the piece count all have to describe what the filter left. Asked of the
   // trade rather than of this column because every one of its conditions is: a remark, a collision
   // and a verdict are read about the exchange, and slicing that read per column would be four reads
   // of it on a trade of four sections. Only when the toggle is on; the count that offers it rides
   // with the screen's own header read.
-  const rows = filters.needsAction
-    ? await filterToWaitingLines(ownerId, tradeId, sideRows)
-    : sideRows;
+  const rows = waiting ? sideRows.filter((row) => waiting.has(row.lineId)) : sideRows;
 
-  const ctx = await groupContext(collectionId);
   const arranged = arrangeByGroups(
     rows,
     (row) => row.subject,
@@ -494,23 +499,11 @@ export async function listTradeLinePage(
   };
 }
 
-/** The lines of this side that are waiting for the collector (#663). One membership test against the
- *  one set the domain decides — see `trade-line-actions.ts`. */
-async function filterToWaitingLines(
-  ownerId: string,
-  tradeId: string,
-  rows: AxisRow[]
-): Promise<AxisRow[]> {
-  if (rows.length === 0) return rows;
-  const waiting = await readTradeActionLineIds(ownerId, tradeId);
-  return rows.filter((row) => waiting.has(row.lineId));
-}
-
 /** The area tree and the condition dictionary, which is everything a heading needs words from. */
 async function groupContext(collectionId: string): Promise<TradeGroupContext> {
   const [areas, conditions] = await Promise.all([
     readCollectionAreas(collectionId),
-    prisma.stampCondition.findMany({
+    collectionDb(collectionId).stampCondition.findMany({
       where: { collectionId },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true },
@@ -534,7 +527,7 @@ async function giveAxisRows(
   sectionId: string,
   filters: TradeLineFilters
 ): Promise<[AxisRow[], number]> {
-  const lines = await prisma.tradeLine.findMany({
+  const lines = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, sectionId, side: "give", itemId: { not: null } },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     select: { id: true, itemId: true },
@@ -558,8 +551,8 @@ async function giveAxisRows(
   const kept = lines.filter((l) => matching.has(l.itemId!));
   if (kept.length === 0) return [[], lines.length];
 
-  const items = await prisma.item.findMany({
-    where: { id: { in: kept.map((l) => l.itemId!) } },
+  const items = await collectionDb(collectionId).item.findMany({
+    where: { id: { in: kept.map((l) => l.itemId!) }, collectionId },
     select: {
       id: true,
       stampId: true,
@@ -612,7 +605,7 @@ async function receiveAxisRows(
   sectionId: string,
   filters: TradeLineFilters
 ): Promise<[AxisRow[], number]> {
-  const lines = await prisma.tradeLine.findMany({
+  const lines = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, sectionId, side: "receive", stampId: { not: null } },
     orderBy: [{ position: "asc" }, { createdAt: "asc" }],
     select: {
@@ -708,7 +701,7 @@ async function enrichReceivePage(
   page: { row: AxisRow; path: string[] }[]
 ): Promise<TradeLinePageItem[]> {
   if (page.length === 0) return [];
-  const rows = await prisma.tradeLine.findMany({
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: { id: { in: page.map((p) => p.row.lineId) } },
     select: RECEIVE_SELECT,
   });
@@ -782,10 +775,11 @@ export interface OfferableCopyFilters extends CopyPickerServerSearch {
  */
 export async function listOfferableCopies(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   filters: OfferableCopyFilters = {}
 ): Promise<{ items: ItemListItem[]; truncated: boolean }> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
+  await assertTradeOwner(ownerId, collectionId, tradeId);
   const committed = await committedItemIds(collectionId, tradeId);
 
   const { items, nextCursor } = await listItemsPaginated(ownerId, collectionId, {
@@ -831,7 +825,7 @@ export async function committedItemIds(
   collectionId: string,
   tradeId: string
 ): Promise<string[]> {
-  const rows = await prisma.tradeLine.findMany({
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: {
       side: "give",
       itemId: { not: null },
@@ -861,8 +855,12 @@ export async function committedItemIds(
  * the screen sorts and nests by; a hand order underneath it would be a second, invisible ordering
  * that the grouping hides most of the time and contradicts the rest.
  */
-async function nextPosition(sectionId: string, side: TradeSide): Promise<number> {
-  const last = await prisma.tradeLine.findFirst({
+async function nextPosition(
+  collectionId: string,
+  sectionId: string,
+  side: TradeSide
+): Promise<number> {
+  const last = await collectionDb(collectionId).tradeLine.findFirst({
     where: { sectionId, side },
     orderBy: { position: "desc" },
     select: { position: true },
@@ -889,17 +887,17 @@ export interface GiveLineRefusal {
  */
 export async function addTradeGiveLines(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   itemIds: string[]
 ): Promise<{ added: number; refused: GiveLineRefusal[] }> {
-  const { tradeId, status } = await assertSectionOwner(ownerId, sectionId);
+  const { tradeId, status } = await assertSectionOwner(ownerId, collectionId, sectionId);
   assertContentEditable(status);
 
   const ids = [...new Set(itemIds.filter(Boolean))];
   if (ids.length === 0) throw new Error("Nothing selected to add.");
 
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
-  const items = await prisma.item.findMany({
+  const items = await collectionDb(collectionId).item.findMany({
     where: { id: { in: ids }, collectionId },
     select: {
       id: true,
@@ -978,8 +976,8 @@ export async function addTradeGiveLines(
   }
 
   if (acceptable.length > 0) {
-    const start = await nextPosition(sectionId, "give");
-    await prisma.tradeLine.createMany({
+    const start = await nextPosition(collectionId, sectionId, "give");
+    await collectionDb(collectionId).tradeLine.createMany({
       data: acceptable.map((itemId, index) => ({
         tradeId,
         sectionId,
@@ -1009,13 +1007,13 @@ export interface TradeReceiveLineInput {
 /** Validate a receive line's members against the collection, so a tampered or cross-collection id
  *  is refused rather than stored. Returns the input as Prisma writes it. */
 async function receiveLineData(collectionId: string, input: TradeReceiveLineInput) {
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: input.stampId, collectionId },
     select: { id: true },
   });
   if (!stamp) throw new Error("Pick a stamp for this line.");
 
-  const condition = await prisma.stampCondition.findFirst({
+  const condition = await collectionDb(collectionId).stampCondition.findFirst({
     where: { id: input.conditionId, collectionId, ...COPY_CONDITION_WHERE },
     select: { id: true },
   });
@@ -1025,7 +1023,7 @@ async function receiveLineData(collectionId: string, input: TradeReceiveLineInpu
   // than raising: "no certificate" and "single" are the readings a blank already has.
   const certificateStatusId = input.certificateStatusId
     ? ((
-        await prisma.certificateStatus.findFirst({
+        await collectionDb(collectionId).certificateStatus.findFirst({
           where: { id: input.certificateStatusId, collectionId },
           select: { id: true },
         })
@@ -1033,7 +1031,7 @@ async function receiveLineData(collectionId: string, input: TradeReceiveLineInpu
     : null;
   const formatId = input.formatId
     ? ((
-        await prisma.stampFormat.findFirst({
+        await collectionDb(collectionId).stampFormat.findFirst({
           where: { id: input.formatId, collectionId },
           select: { id: true },
         })
@@ -1064,21 +1062,21 @@ async function receiveLineData(collectionId: string, input: TradeReceiveLineInpu
  */
 export async function addTradeReceiveLines(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   input: TradeReceiveLineInput & { checklistId?: string | null }
 ): Promise<number> {
-  const { tradeId, status } = await assertSectionOwner(ownerId, sectionId);
+  const { tradeId, status } = await assertSectionOwner(ownerId, collectionId, sectionId);
   assertContentEditable(status);
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
 
   const stampIds = await resolveTradeLineStamps(collectionId, input);
-  const start = await nextPosition(sectionId, "receive");
+  const start = await nextPosition(collectionId, sectionId, "receive");
 
   // Validated once and reused: the condition, certificate and format are the same for every stamp
   // on the set, so twelve round trips to check the same three ids would be twelve for nothing.
   const shared = await receiveLineData(collectionId, { ...input, stampId: stampIds[0] });
 
-  await prisma.tradeLine.createMany({
+  await collectionDb(collectionId).tradeLine.createMany({
     data: stampIds.map((stampId, index) => ({
       tradeId,
       sectionId,
@@ -1116,25 +1114,27 @@ export interface TradeReceiveLineRow {
  */
 export async function addTradeReceiveLinesBulk(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   rows: readonly TradeReceiveLineRow[]
 ): Promise<number> {
-  const { tradeId, status } = await assertSectionOwner(ownerId, sectionId);
+  const { tradeId, status } = await assertSectionOwner(ownerId, collectionId, sectionId);
   assertContentEditable(status);
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
   if (rows.length === 0) return 0;
 
   const stampIds = [...new Set(rows.map((row) => row.stampId))];
   const conditionIds = [...new Set(rows.map((row) => row.conditionId))];
   const [stamps, conditions] = await Promise.all([
-    prisma.stamp.count({ where: { collectionId, id: { in: stampIds } } }),
-    prisma.stampCondition.count({ where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE } }),
+    collectionDb(collectionId).stamp.count({ where: { collectionId, id: { in: stampIds } } }),
+    collectionDb(collectionId).stampCondition.count({
+      where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE },
+    }),
   ]);
   if (stamps !== stampIds.length) throw new Error("Pick a stamp for this line.");
   if (conditions !== conditionIds.length) throw new Error("A condition is required.");
 
-  const start = await nextPosition(sectionId, "receive");
-  await prisma.tradeLine.createMany({
+  const start = await nextPosition(collectionId, sectionId, "receive");
+  await collectionDb(collectionId).tradeLine.createMany({
     data: rows.map((row, index) => ({
       tradeId,
       sectionId,
@@ -1165,7 +1165,7 @@ export async function resolveTradeLineStamps(
 ): Promise<string[]> {
   const checklistId = target.checklistId?.trim();
   if (checklistId) {
-    const checklist = await prisma.checklist.findFirst({
+    const checklist = await collectionDb(collectionId).checklist.findFirst({
       where: { id: checklistId, collectionId },
       select: {
         // The trade's lines come out in the order the set reads (#764).
@@ -1192,16 +1192,17 @@ export async function resolveTradeLineStamps(
  */
 export async function updateTradeReceiveLine(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   input: TradeReceiveLineInput
 ): Promise<void> {
-  const { collectionId, status, side } = await assertLineOwner(ownerId, lineId);
+  const { status, side } = await assertLineOwner(ownerId, collectionId, lineId);
   assertContentEditable(status);
   if (side !== "receive") {
     throw new Error("A give line names a copy, so there is nothing on it to restate.");
   }
 
-  await prisma.tradeLine.update({
+  await collectionDb(collectionId).tradeLine.update({
     where: { id: lineId },
     data: await receiveLineData(collectionId, input),
   });
@@ -1209,8 +1210,12 @@ export async function updateTradeReceiveLine(
 
 /** Take a line off the trade. The copy a give line named is untouched — a give line is a promise
  *  about a copy, never a claim on it (ADR-0039). */
-export async function deleteTradeLine(ownerId: string, lineId: string): Promise<void> {
-  const { status } = await assertLineOwner(ownerId, lineId);
+export async function deleteTradeLine(
+  ownerId: string,
+  collectionId: string,
+  lineId: string
+): Promise<void> {
+  const { status } = await assertLineOwner(ownerId, collectionId, lineId);
   assertContentEditable(status);
-  await prisma.tradeLine.delete({ where: { id: lineId } });
+  await collectionDb(collectionId).tradeLine.delete({ where: { id: lineId } });
 }

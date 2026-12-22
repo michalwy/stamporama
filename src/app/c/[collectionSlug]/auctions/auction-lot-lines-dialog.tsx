@@ -294,7 +294,7 @@ export function AuctionLotLinesDialog({
                   onSelect: () =>
                     run(async () => {
                       const { deleteAuctionLotLineAction } = await import("@/app/actions/auctions");
-                      return deleteAuctionLotLineAction(line.id);
+                      return deleteAuctionLotLineAction(collectionId, line.id);
                     }),
                 },
               ];

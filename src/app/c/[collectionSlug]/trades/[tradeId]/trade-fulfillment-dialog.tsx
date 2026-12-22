@@ -97,7 +97,7 @@ export function TradeFulfillmentDialog({
     e.preventDefault();
     setError(undefined);
     startTransition(async () => {
-      const result = await setTradeLineFulfillmentAction(subject.lineId, fulfillment, note);
+      const result = await setTradeLineFulfillmentAction(collectionId, subject.lineId, fulfillment, note);
       if (result.status === "success") {
         // The whole `trades` key: a verdict moves the realised balance, the shortfall against the
         // agreement, whether the trade can be closed, and — for a withdrawal — whether the copy is

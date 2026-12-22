@@ -27,10 +27,12 @@ interface PageProps {
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { tradeId } = await params;
+  const { collectionSlug, tradeId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const trade = await getTrade(session.user.id, tradeId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const trade = await getTrade(session.user.id, collection.id, tradeId);
   if (!trade) return {};
   return { title: `Packing list — trade #${trade.tradeNo} — ${trade.partnerName}` };
 }
@@ -57,8 +59,8 @@ export default async function TradePackingListPage({ params }: PageProps) {
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const trade = await getTrade(session.user.id, tradeId);
-  if (!trade || trade.collectionId !== collection.id) notFound();
+  const trade = await getTrade(session.user.id, collection.id, tradeId);
+  if (!trade) notFound();
 
   const [areas, issuePrefixes, locations, read, issueFormats, formats] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
@@ -67,7 +69,10 @@ export default async function TradePackingListPage({ params }: PageProps) {
     // No figures at all: this is the sheet you carry to the cabinet, and what a piece is worth is not
     // something you read off a shelf. The figures belong on the enclosure, which is the paper the
     // partner reads.
-    readTradePackingList(session.user.id, tradeId, { withValues: false, voice: "own" }),
+    readTradePackingList(session.user.id, collection.id, tradeId, {
+      withValues: false,
+      voice: "own",
+    }),
     getStampIssueFormats(session.user.id, collection.id),
     getStampFormats(session.user.id, collection.id),
   ]);

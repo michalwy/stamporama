@@ -23,14 +23,14 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { tradeId } = await params;
+  const { collectionId, tradeId } = await params;
   const lineId = request.nextUrl.searchParams.get("lineId");
   if (!lineId) {
     return NextResponse.json({ error: "Which line?" }, { status: 400 });
   }
 
   try {
-    const read = await readTradeLineCandidates(session.user.id, lineId);
+    const read = await readTradeLineCandidates(session.user.id, collectionId, lineId);
     if (read.tradeId !== tradeId) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

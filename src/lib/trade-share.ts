@@ -1,7 +1,7 @@
 import "server-only";
 import { candidateSetLabel } from "./candidate-set-rules";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb, credentialDb } from "./db-handles";
 import { assertTradeOwner } from "./trade-access";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import { listTradeLinePage, type TradeLinePageItem } from "./trade-lines";
@@ -98,10 +98,11 @@ const LINK_SELECT = {
 /** The link on a trade, or null when it has none. */
 export async function readTradeShareLink(
   ownerId: string,
+  collectionId: string,
   tradeId: string
 ): Promise<TradeShareLinkData | null> {
-  await assertTradeOwner(ownerId, tradeId);
-  const row = await prisma.tradeShareToken.findUnique({
+  await assertTradeOwner(ownerId, collectionId, tradeId);
+  const row = await collectionDb(collectionId).tradeShareToken.findUnique({
     where: { tradeId },
     select: LINK_SELECT,
   });
@@ -139,14 +140,15 @@ function toLinkData(row: {
  */
 export async function createTradeShareToken(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   options: TradeShareOptions
 ): Promise<{ token: string; record: TradeShareLinkData }> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
+  await assertTradeOwner(ownerId, collectionId, tradeId);
   const rawToken = TRADE_SHARE_TOKEN_PREFIX + randomBytes(32).toString("base64url");
   const tokenHash = hashToken(rawToken);
   const tokenSealed = sealShareToken(rawToken);
-  const row = await prisma.$transaction(async (tx) => {
+  const row = await collectionDb(collectionId).$transaction(async (tx) => {
     // The history (#2557) in the same transaction: the previous link ends as replaced.
     await recordShareLinkMinted(tx, { collectionId, kind: "trade", subjectId: tradeId, tokenHash });
     return tx.tradeShareToken.upsert({
@@ -185,16 +187,17 @@ export async function createTradeShareToken(
  */
 export async function setTradeShareOptions(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   options: TradeShareOptions
 ): Promise<TradeShareLinkData> {
-  await assertTradeOwner(ownerId, tradeId);
-  const existing = await prisma.tradeShareToken.findUnique({
+  await assertTradeOwner(ownerId, collectionId, tradeId);
+  const existing = await collectionDb(collectionId).tradeShareToken.findUnique({
     where: { tradeId },
     select: { id: true },
   });
   if (!existing) throw new Error("This trade has no share link.");
-  const row = await prisma.tradeShareToken.update({
+  const row = await collectionDb(collectionId).tradeShareToken.update({
     where: { tradeId },
     data: { showValues: options.showValues, expiresAt: options.expiresAt },
     select: LINK_SELECT,
@@ -213,9 +216,9 @@ export interface TradeShareLanguage {
   partnerName: string;
 }
 
-async function readTradePartnerLanguage(tradeId: string) {
-  const trade = await prisma.trade.findUniqueOrThrow({
-    where: { id: tradeId },
+async function readTradePartnerLanguage(collectionId: string, tradeId: string) {
+  const trade = await collectionDb(collectionId).trade.findUniqueOrThrow({
+    where: { id: tradeId, collectionId },
     select: {
       partner: { select: { id: true, name: true, language: true } },
       collection: { select: { defaultLanguage: true } },
@@ -234,9 +237,13 @@ async function readTradePartnerLanguage(tradeId: string) {
  * trade is a material for its partner like a proposal is for its buyer (#2603): it opens in the
  * contact's language, else the collection's.
  */
-export async function readTradeShareLanguage(ownerId: string, tradeId: string): Promise<TradeShareLanguage> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
-  const head = await readTradePartnerLanguage(tradeId);
+export async function readTradeShareLanguage(
+  ownerId: string,
+  collectionId: string,
+  tradeId: string
+): Promise<TradeShareLanguage> {
+  await assertTradeOwner(ownerId, collectionId, tradeId);
+  const head = await readTradePartnerLanguage(collectionId, tradeId);
   return {
     language: head.language,
     languages: await getCollectionLanguageChoices(ownerId, collectionId, [head.language]),
@@ -250,9 +257,14 @@ export async function readTradeShareLanguage(ownerId: string, tradeId: string): 
  * link, so the page the partner already holds follows at the same address. Only a language the
  * collection uses (or the one the partner already has) is taken. Returns the language now in force.
  */
-export async function setTradeShareLanguage(ownerId: string, tradeId: string, language: string): Promise<string> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
-  const head = await readTradePartnerLanguage(tradeId);
+export async function setTradeShareLanguage(
+  ownerId: string,
+  collectionId: string,
+  tradeId: string,
+  language: string
+): Promise<string> {
+  await assertTradeOwner(ownerId, collectionId, tradeId);
+  const head = await readTradePartnerLanguage(collectionId, tradeId);
   const code = normalizeLanguage(language);
   const choices = await getCollectionLanguageChoices(ownerId, collectionId, [head.partnerLanguage]);
   if (!code || !choices.includes(code)) {
@@ -261,9 +273,13 @@ export async function setTradeShareLanguage(ownerId: string, tradeId: string, la
   return (await setContactLanguage(ownerId, collectionId, head.partnerId, code)) ?? code;
 }
 
-export async function revokeTradeShareToken(ownerId: string, tradeId: string): Promise<void> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
-  await prisma.$transaction(async (tx) => {
+export async function revokeTradeShareToken(
+  ownerId: string,
+  collectionId: string,
+  tradeId: string
+): Promise<void> {
+  await assertTradeOwner(ownerId, collectionId, tradeId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await recordShareLinkWithdrawn(tx, { collectionId, kind: "trade", subjectId: tradeId });
     await tx.tradeShareToken.deleteMany({ where: { tradeId } });
   });
@@ -307,37 +323,37 @@ export async function verifyTradeShareToken(
   const token = rawToken.trim();
   if (!isTradeShareTokenShape(token)) return { ok: false, reason: "unknown" };
   const hash = hashToken(token);
-  const row = await prisma.tradeShareToken.findUnique({
+  // The link's own row, found by its hash, says which collection to act for from here on.
+  const row = await credentialDb(hash).tradeShareToken.findUnique({
     where: { tokenHash: hash },
-    select: {
-      id: true,
-      tokenHash: true,
-      showValues: true,
-      expiresAt: true,
-      trade: {
-        select: { id: true, status: true, collectionId: true, collection: { select: { ownerId: true } } },
-      },
-    },
+    select: { id: true, tokenHash: true, showValues: true, expiresAt: true, tradeId: true, collectionId: true },
   });
-  if (!row || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
+  if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
+  const { collectionId, tradeId } = row;
 
-  const status = row.trade.status as TradeStatus;
-  const allowed = resolveTradeShareAccess({ expiresAt: row.expiresAt }, status, now);
-  if (!allowed.ok) return allowed;
-
-  if (touch) {
-    await prisma.tradeShareToken.update({ where: { id: row.id }, data: { lastUsedAt: now } });
-  }
-  return {
-    ok: true,
-    access: {
-      tradeId: row.trade.id,
-      ownerId: row.trade.collection.ownerId,
-      collectionId: row.trade.collectionId,
-      showValues: row.showValues,
-      status,
-    },
-  };
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const trade = await tx.trade.findUnique({
+      where: { id: tradeId, collectionId },
+      select: { status: true, collection: { select: { ownerId: true } } },
+    });
+    if (!trade) return { ok: false, reason: "unknown" } as const;
+    const status = trade.status as TradeStatus;
+    const allowed = resolveTradeShareAccess({ expiresAt: row.expiresAt }, status, now);
+    if (!allowed.ok) return allowed;
+    if (touch) {
+      await tx.tradeShareToken.updateMany({ where: { id: row.id, tokenHash: hash }, data: { lastUsedAt: now } });
+    }
+    return {
+      ok: true,
+      access: {
+        tradeId,
+        ownerId: trade.collection.ownerId,
+        collectionId,
+        showValues: row.showValues,
+        status,
+      },
+    } as const;
+  });
 }
 
 /**
@@ -353,7 +369,7 @@ export async function canServeTradeSharePhoto(
   access: TradeShareAccess,
   photoId: string
 ): Promise<boolean> {
-  const photo = await prisma.photo.findFirst({
+  const photo = await collectionDb(access.collectionId).photo.findFirst({
     where: {
       id: photoId,
       OR: [
@@ -527,7 +543,7 @@ export async function readTradeShareView(
   access: TradeShareAccess,
   levels: readonly TradeGroupLevel[]
 ): Promise<TradeShareView | null> {
-  const trade = await prisma.trade.findUnique({
+  const trade = await collectionDb(access.collectionId).trade.findUnique({
     where: { id: access.tradeId },
     select: {
       id: true,
@@ -556,9 +572,17 @@ export async function readTradeShareView(
   const language = buyerMaterialLanguage(trade.partner.language, trade.collection.defaultLanguage);
   const words = tradeShareLabels(language);
 
-  // The figures are read once for the whole trade — the balance engine's own rule, since the totals
-  // and the lines have to come off one set of numbers taken at one moment.
-  const balance = access.showValues ? await readTradeBalance(access.ownerId, access.tradeId) : null;
+  const [balance, areas, issuePrefixes, fulfillments] = await Promise.all([
+    // The figures are read once for the whole trade — the balance engine's own rule, since the totals
+    // and the lines have to come off one set of numbers taken at one moment.
+    access.showValues ? readTradeBalance(access.ownerId, access.collectionId, access.tradeId) : null,
+    readCollectionAreas(access.collectionId),
+    loadIssuePrefixMap(access.collectionId),
+    // **What the partner is shown to have changed** (#642). One read over the trade's own lines,
+    // beside the figures rather than folded into them: a verdict changes no figure, and the totals
+    // below stay the agreed ones because the agreement is what it is.
+    readTradeLineFulfillments(access.collectionId, access.tradeId),
+  ]);
   const byLine = new Map<string, TradeLineValueRead>(
     (balance?.lines ?? []).map((line) => [line.lineId, line])
   );
@@ -568,14 +592,6 @@ export async function readTradeShareView(
   const kind: "agreed" | "own" = balance?.agreedCatalogVendorId ? "agreed" : "own";
   const currency = balance ? (kind === "agreed" ? balance.tradeCurrency : balance.baseCurrency) : "";
 
-  const [areas, issuePrefixes, fulfillments] = await Promise.all([
-    readCollectionAreas(access.collectionId),
-    loadIssuePrefixMap(access.collectionId),
-    // **What the partner is shown to have changed** (#642). One read over the trade's own lines,
-    // beside the figures rather than folded into them: a verdict changes no figure, and the totals
-    // below stay the agreed ones because the agreement is what it is.
-    readTradeLineFulfillments(access.tradeId),
-  ]);
   const maps = buildAreaVendorMaps(areas, issuePrefixes);
 
   function realisationOf(lineId: string): string | null {
@@ -623,21 +639,23 @@ export async function readTradeShareView(
     };
   }
 
-  // Every side read first, so the names on all of them are translated in one read (#2606).
+  // Every side read first, so the names on all of them are translated in one read (#2606). The two
+  // sides of a section are read side by side, the sections one after another.
   const pages: { sectionId: string; side: TradeSide; page: Awaited<ReturnType<typeof listTradeLinePage>> }[] = [];
   for (const section of trade.sections) {
-    for (const side of ["give", "receive"] as const) {
-      const page = await listTradeLinePage(access.ownerId, access.tradeId, {
+    const both = (["give", "receive"] as const).map(async (side) => {
+      const page = await listTradeLinePage(access.ownerId, access.collectionId, access.tradeId, {
         sectionId: section.id,
         side,
         levels,
         pageSize: TRADE_SHARE_SIDE_LIMIT,
       });
-      pages.push({ sectionId: section.id, side, page });
-    }
+      return { sectionId: section.id, side, page };
+    });
+    pages.push(...(await Promise.all(both)));
   }
   const subjects = pages.flatMap(({ page }) => page.items.map(lineSubject));
-  const names = await loadTradeShareNames(areas, trade.collection.defaultLanguage, language, {
+  const names = await loadTradeShareNames(access.collectionId, areas, trade.collection.defaultLanguage, language, {
     stampIds: subjects.flatMap((s) => [s.stampId, ...s.candidateStampIds]),
     issueIds: subjects.flatMap((s) => (s.issueId ? [s.issueId] : [])),
     conditionIds: subjects.flatMap((s) => (s.conditionId ? [s.conditionId] : [])),

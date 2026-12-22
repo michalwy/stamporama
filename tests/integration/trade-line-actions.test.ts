@@ -183,9 +183,9 @@ async function trade(): Promise<Trade> {
   });
   const sectionId = created.sections[0].id;
   const giveItemId = await copy();
-  const { refused } = await addTradeGiveLines(f.userId, sectionId, [giveItemId]);
+  const { refused } = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [giveItemId]);
   assert.deepEqual(refused, [], "the fixture's copy should be promisable");
-  await addTradeReceiveLines(f.userId, sectionId, {
+  await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
     stampId: f.otherStampId,
     conditionId: f.conditionId,
     certificateStatusId: null,
@@ -206,12 +206,12 @@ async function trade(): Promise<Trade> {
 }
 
 async function agree(tradeId: string): Promise<void> {
-  await setTradeStatus(f.userId, tradeId, "shared");
-  await setTradeStatus(f.userId, tradeId, "agreed");
+  await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+  await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
 }
 
 async function accessFor(tradeId: string): Promise<TradeShareAccess> {
-  const { token } = await createTradeShareToken(f.userId, tradeId, {
+  const { token } = await createTradeShareToken(f.userId, f.collectionId, tradeId, {
     showValues: false,
     expiresAt: null,
   });
@@ -236,7 +236,7 @@ async function listOnMarketplace(itemId: string): Promise<void> {
 
 /** The line ids one side is narrowed to, in the order the column draws them. */
 async function waitingOn(t: Trade, side: "give" | "receive"): Promise<string[]> {
-  const page = await listTradeLinePage(f.userId, t.tradeId, {
+  const page = await listTradeLinePage(f.userId, f.collectionId, t.tradeId, {
     sectionId: t.sectionId,
     side,
     filters: { needsAction: true },
@@ -252,7 +252,7 @@ describe("what is waiting on a trade (#663)", () => {
 
   it("says nothing is waiting on a trade with nothing wrong with it", async () => {
     const t = await trade();
-    const actions = await readTradeActions(f.userId, t.tradeId);
+    const actions = await readTradeActions(f.userId, f.collectionId, t.tradeId);
     assert.deepEqual(actions.lines, {});
     assert.equal(actions.total, 0);
     assert.deepEqual(await waitingOn(t, "give"), []);
@@ -264,12 +264,12 @@ describe("what is waiting on a trade (#663)", () => {
     const access = await accessFor(t.tradeId);
     await savePartnerTradeFeedback(access, t.giveLineId, { note: "already have this" });
 
-    assert.deepEqual((await readTradeActions(f.userId, t.tradeId)).lines[t.giveLineId], ["remark"]);
+    assert.deepEqual((await readTradeActions(f.userId, f.collectionId, t.tradeId)).lines[t.giveLineId], ["remark"]);
     assert.deepEqual(await waitingOn(t, "give"), [t.giveLineId]);
     // The partner's note about the whole exchange has no line to wait on, and must not put every
     // line of the trade into the filter.
     await savePartnerTradeFeedback(access, null, { note: "I can post on Friday" });
-    assert.equal((await readTradeActions(f.userId, t.tradeId)).total, 1);
+    assert.equal((await readTradeActions(f.userId, f.collectionId, t.tradeId)).total, 1);
   });
 
   it("stops waiting once the remark is resolved", async () => {
@@ -278,7 +278,7 @@ describe("what is waiting on a trade (#663)", () => {
     await savePartnerTradeFeedback(access, t.receiveLineId, { note: "cannot send this one" });
     assert.deepEqual(await waitingOn(t, "receive"), [t.receiveLineId]);
 
-    const { items } = await readTradeFeedback(f.userId, t.tradeId);
+    const { items } = await readTradeFeedback(f.userId, f.collectionId, t.tradeId);
     await prisma.tradeFeedback.update({
       where: { id: items[0].id },
       data: { resolvedAt: new Date(), resolution: "dismissed" },
@@ -289,7 +289,7 @@ describe("what is waiting on a trade (#663)", () => {
   it("waits on a promised copy that is live on a marketplace", async () => {
     const t = await trade();
     await listOnMarketplace(t.giveItemId);
-    assert.deepEqual((await readTradeActions(f.userId, t.tradeId)).lines[t.giveLineId], ["listed"]);
+    assert.deepEqual((await readTradeActions(f.userId, f.collectionId, t.tradeId)).lines[t.giveLineId], ["listed"]);
     assert.deepEqual(await waitingOn(t, "give"), [t.giveLineId]);
     // The collision is about a copy, and the partner's material is in nobody's inventory.
     assert.deepEqual(await waitingOn(t, "receive"), []);
@@ -297,7 +297,7 @@ describe("what is waiting on a trade (#663)", () => {
 
   it("waits on a line with no value, and only while one can still be typed", async () => {
     const t = await trade();
-    await addTradeReceiveLines(f.userId, t.sectionId, {
+    await addTradeReceiveLines(f.userId, f.collectionId, t.sectionId, {
       stampId: f.unpricedStampId,
       conditionId: f.conditionId,
       certificateStatusId: null,
@@ -309,11 +309,11 @@ describe("what is waiting on a trade (#663)", () => {
       select: { id: true },
     }))!.id;
 
-    assert.deepEqual((await readTradeActions(f.userId, t.tradeId)).lines[unvaluedId], ["unvalued"]);
+    assert.deepEqual((await readTradeActions(f.userId, f.collectionId, t.tradeId)).lines[unvaluedId], ["unvalued"]);
     assert.deepEqual(await waitingOn(t, "receive"), [unvaluedId]);
 
     // Typing the figure is what resolves it — the same gate that refuses `preparing → shared`.
-    await setTradeLineValue(f.userId, unvaluedId, { manualValue: 4 });
+    await setTradeLineValue(f.userId, f.collectionId, unvaluedId, { manualValue: 4 });
     assert.deepEqual(await waitingOn(t, "receive"), []);
   });
 
@@ -321,15 +321,15 @@ describe("what is waiting on a trade (#663)", () => {
     const t = await trade();
     // Before the agreement every line is pending by construction, so counting them would put a
     // number on every trade being composed.
-    assert.equal((await readTradeActions(f.userId, t.tradeId)).total, 0);
+    assert.equal((await readTradeActions(f.userId, f.collectionId, t.tradeId)).total, 0);
 
     await agree(t.tradeId);
-    const agreed = await readTradeActions(f.userId, t.tradeId);
+    const agreed = await readTradeActions(f.userId, f.collectionId, t.tradeId);
     assert.deepEqual(agreed.lines[t.giveLineId], ["verdict"]);
     assert.deepEqual(agreed.lines[t.receiveLineId], ["verdict"]);
     assert.equal(agreed.total, 2);
 
-    await setTradeLineFulfillment(f.userId, t.giveLineId, { fulfillment: "fulfilled", note: null });
+    await setTradeLineFulfillment(f.userId, f.collectionId, t.giveLineId, { fulfillment: "fulfilled", note: null });
     assert.deepEqual(await waitingOn(t, "give"), []);
     assert.deepEqual(await waitingOn(t, "receive"), [t.receiveLineId]);
   });
@@ -341,7 +341,7 @@ describe("what is waiting on a trade (#663)", () => {
     await savePartnerTradeFeedback(access, t.receiveLineId, { note: "cannot send this one" });
     await listOnMarketplace(t.giveItemId);
 
-    const actions = await readTradeActions(f.userId, t.tradeId);
+    const actions = await readTradeActions(f.userId, f.collectionId, t.tradeId);
     // Two things are waiting on the give line and one on the receive line, but a line is one row to
     // go and look at however many of them there are.
     assert.deepEqual(actions.lines[t.giveLineId], ["listed", "remark"]);
@@ -355,13 +355,13 @@ describe("what is waiting on a trade (#663)", () => {
     // Nine more promisable copies, so the narrowed side is a real minority of a real list.
     const extra: string[] = [];
     for (let i = 0; i < 9; i += 1) extra.push(await copy());
-    await addTradeGiveLines(f.userId, t.sectionId, extra);
+    await addTradeGiveLines(f.userId, f.collectionId, t.sectionId, extra);
     const access = await accessFor(t.tradeId);
     await savePartnerTradeFeedback(access, t.giveLineId, { note: "already have this" });
 
-    const actions = await readTradeActions(f.userId, t.tradeId);
+    const actions = await readTradeActions(f.userId, f.collectionId, t.tradeId);
     const counted = actions.counts[tradeSideActionKey(t.sectionId, "give")];
-    const page = await listTradeLinePage(f.userId, t.tradeId, {
+    const page = await listTradeLinePage(f.userId, f.collectionId, t.tradeId, {
       sectionId: t.sectionId,
       side: "give",
       filters: { needsAction: true },
@@ -381,7 +381,7 @@ describe("what is waiting on a trade (#663)", () => {
   it("narrows within the other filters rather than beside them", async () => {
     const t = await trade();
     const other = await copy(f.otherStampId);
-    await addTradeGiveLines(f.userId, t.sectionId, [other]);
+    await addTradeGiveLines(f.userId, f.collectionId, t.sectionId, [other]);
     const otherLineId = (await prisma.tradeLine.findFirst({
       where: { tradeId: t.tradeId, itemId: other },
       select: { id: true },
@@ -390,7 +390,7 @@ describe("what is waiting on a trade (#663)", () => {
     await savePartnerTradeFeedback(access, t.giveLineId, { note: "already have this" });
     await savePartnerTradeFeedback(access, otherLineId, { note: "and this" });
 
-    const page = await listTradeLinePage(f.userId, t.tradeId, {
+    const page = await listTradeLinePage(f.userId, f.collectionId, t.tradeId, {
       sectionId: t.sectionId,
       side: "give",
       filters: { needsAction: true, search: "Copernicus" },
@@ -407,7 +407,7 @@ describe("what is waiting on a trade (#663)", () => {
     const access = await accessFor(t.tradeId);
     await savePartnerTradeFeedback(access, t.giveLineId, { note: "already have this" });
 
-    const page = await listTradeLinePage(f.userId, t.tradeId, {
+    const page = await listTradeLinePage(f.userId, f.collectionId, t.tradeId, {
       sectionId: t.sectionId,
       side: "give",
       levels: ["condition"],
@@ -422,6 +422,6 @@ describe("what is waiting on a trade (#663)", () => {
 
   it("refuses a trade in somebody else's collection", async () => {
     const t = await trade();
-    await assert.rejects(() => readTradeActions("someone-else", t.tradeId));
+    await assert.rejects(() => readTradeActions("someone-else", f.collectionId, t.tradeId));
   });
 });

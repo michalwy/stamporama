@@ -151,7 +151,7 @@ describe("auction lot line condition ranges (#1623)", () => {
   it("values a line that is one of several conditions as a range, and marks the lot", async () => {
     const saleId = await newSale("One of");
     const lotId = await newLot(saleId, "Czysty");
-    await createAuctionLotLine(userId, lotId, {
+    await createAuctionLotLine(userId, collectionId, lotId, {
       stampId,
       conditionId: null,
       possibleConditionIds: [mnhId, mhId],
@@ -160,7 +160,7 @@ describe("auction lot line condition ranges (#1623)", () => {
       quantity: 2,
     });
 
-    const composition = await getAuctionLotComposition(userId, lotId);
+    const composition = await getAuctionLotComposition(userId, collectionId, lotId);
     const [line] = composition.lines;
     assert.equal(line.conditionId, null);
     assert.deepEqual(line.possibleConditionIds.sort(), [mnhId, mhId].sort());
@@ -189,14 +189,14 @@ describe("auction lot line condition ranges (#1623)", () => {
       "the high end is above the low end"
     );
 
-    const evidence = await getAuctionLotBidEvidence(userId, lotId);
+    const evidence = await getAuctionLotBidEvidence(userId, collectionId, lotId);
     assert.equal(evidence!.lines[0].conditions?.length, 2);
   });
 
   it("ranges an unknown condition over every condition, leaving out the one with no price", async () => {
     const saleId = await newSale("Unknown");
     const lotId = await newLot(saleId, "No grade stated");
-    await createAuctionLotLine(userId, lotId, {
+    await createAuctionLotLine(userId, collectionId, lotId, {
       stampId,
       conditionId: null,
       possibleConditionIds: [],
@@ -204,7 +204,7 @@ describe("auction lot line condition ranges (#1623)", () => {
       formatId: null,
       quantity: 1,
     });
-    const [line] = (await getAuctionLotComposition(userId, lotId)).lines;
+    const [line] = (await getAuctionLotComposition(userId, collectionId, lotId)).lines;
     assert.equal(line.conditions.length, 3);
     assert.equal(line.unitValue, "20.00");
     assert.equal(line.unitValueHigh, "40.00");
@@ -215,7 +215,7 @@ describe("auction lot line condition ranges (#1623)", () => {
   it("collapses a set of one into that condition, and clears the set when the line is settled", async () => {
     const saleId = await newSale("Settle by edit");
     const lotId = await newLot(saleId, "Edited");
-    const lineId = await createAuctionLotLine(userId, lotId, {
+    const lineId = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId,
       conditionId: null,
       possibleConditionIds: [mhId],
@@ -230,7 +230,7 @@ describe("auction lot line condition ranges (#1623)", () => {
     assert.equal(stored.conditionId, mhId);
     assert.equal(stored.possibleConditions.length, 0);
 
-    await updateAuctionLotLine(userId, lineId, {
+    await updateAuctionLotLine(userId, collectionId, lineId, {
       stampId,
       conditionId: null,
       possibleConditionIds: [mnhId, mhId],
@@ -238,7 +238,7 @@ describe("auction lot line condition ranges (#1623)", () => {
       formatId: null,
       quantity: 1,
     });
-    await updateAuctionLotLine(userId, lineId, {
+    await updateAuctionLotLine(userId, collectionId, lineId, {
       stampId,
       conditionId: mnhId,
       certificateStatusId: null,
@@ -251,7 +251,7 @@ describe("auction lot line condition ranges (#1623)", () => {
     });
     assert.equal(stored.conditionId, mnhId);
     assert.equal(stored.possibleConditions.length, 0);
-    const composition = await getAuctionLotComposition(userId, lotId);
+    const composition = await getAuctionLotComposition(userId, collectionId, lotId);
     assert.equal(composition.unsettledLines, 0);
     assert.equal(composition.catalogValueHigh, null);
   });
@@ -260,7 +260,7 @@ describe("auction lot line condition ranges (#1623)", () => {
     const saleId = await newSale("Bad");
     const lotId = await newLot(saleId, "Bad");
     await assert.rejects(
-      createAuctionLotLine(userId, lotId, {
+      createAuctionLotLine(userId, collectionId, lotId, {
         stampId,
         conditionId: null,
         possibleConditionIds: [mnhId, "not-a-condition"],
@@ -283,7 +283,7 @@ describe("auction lot line condition ranges (#1623)", () => {
   it("says the parcel's catalogue total is the low end, with the high end beside it", async () => {
     const saleId = await newSale("Parcel");
     const lotId = await newLot(saleId, "Parcel lot", "10.00");
-    await createAuctionLotLine(userId, lotId, {
+    await createAuctionLotLine(userId, collectionId, lotId, {
       stampId,
       conditionId: null,
       possibleConditionIds: [mnhId, mhId],
@@ -291,7 +291,7 @@ describe("auction lot line condition ranges (#1623)", () => {
       formatId: null,
       quantity: 1,
     });
-    const sale = await getAuctionSaleDetail(userId, saleId);
+    const sale = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(sale.summary.catalogTotal, "20.00");
     assert.equal(sale.summary.catalogTotalHigh, "40.00");
     assert.equal(sale.summary.rangeLotCount, 1);
@@ -300,7 +300,7 @@ describe("auction lot line condition ranges (#1623)", () => {
   it("settles a won lot only once each line has one condition, and settles the line at it", async () => {
     const saleId = await newSale("Won");
     const lotId = await newLot(saleId, "Won lot", "30.00");
-    const lineId = await createAuctionLotLine(userId, lotId, {
+    const lineId = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId,
       conditionId: null,
       possibleConditionIds: [mnhId, mhId],
@@ -308,21 +308,21 @@ describe("auction lot line condition ranges (#1623)", () => {
       formatId: null,
       quantity: 2,
     });
-    await recordAuctionLotTransition(userId, lotId, {
+    await recordAuctionLotTransition(userId, collectionId, lotId, {
       status: "closed",
       finalPrice: "25.00",
       wonTie: null,
     });
     const input = { purchasedAt: "2026-10-04", shippingCost: null, lots: [{ lotId, price: 25 }] };
 
-    await assert.rejects(settleAuctionSale(userId, saleId, input), (e: unknown) => {
+    await assert.rejects(settleAuctionSale(userId, collectionId, saleId, input), (e: unknown) => {
       assert.ok(e instanceof AuctionActionBlockedError);
       assert.equal(e.reason, "condition-unsettled");
       return true;
     });
     // A condition the line never said it might be in is refused too.
     await assert.rejects(
-      settleAuctionSale(userId, saleId, {
+      settleAuctionSale(userId, collectionId, saleId, {
         ...input,
         lineConditions: [{ lineId, conditionId: damagedId }],
       }),
@@ -330,7 +330,7 @@ describe("auction lot line condition ranges (#1623)", () => {
     );
     assert.equal(await prisma.purchase.count({ where: { collectionId } }), 0);
 
-    const { purchaseId } = await settleAuctionSale(userId, saleId, {
+    const { purchaseId } = await settleAuctionSale(userId, collectionId, saleId, {
       ...input,
       lineConditions: [{ lineId, conditionId: mhId }],
     });
@@ -351,7 +351,7 @@ describe("auction lot line condition ranges (#1623)", () => {
   it("leaves a closed lot out of the market evidence until its conditions are settled", async () => {
     const saleId = await newSale("Observed");
     const lotId = await newLot(saleId, "Observed lot");
-    const lineId = await createAuctionLotLine(userId, lotId, {
+    const lineId = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId,
       conditionId: null,
       possibleConditionIds: [mnhId, mhId],
@@ -359,7 +359,7 @@ describe("auction lot line condition ranges (#1623)", () => {
       formatId: null,
       quantity: 1,
     });
-    await recordAuctionLotTransition(userId, lotId, {
+    await recordAuctionLotTransition(userId, collectionId, lotId, {
       status: "closed",
       finalPrice: "33.00",
       wonTie: null,
@@ -369,7 +369,7 @@ describe("auction lot line condition ranges (#1623)", () => {
       values.find((value) => value.conditionId === conditionId)?.n ?? 0;
     const mnhBefore = countAt(before, mnhId);
 
-    await updateAuctionLotLine(userId, lineId, {
+    await updateAuctionLotLine(userId, collectionId, lineId, {
       stampId,
       conditionId: mnhId,
       certificateStatusId: null,

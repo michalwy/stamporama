@@ -1295,25 +1295,25 @@ export function AuctionLotsPanel({
                     onSetBid={(row, value) =>
                       runLotAction(async () => {
                         const { setAuctionLotBidAction } = await import("@/app/actions/auctions");
-                        return setAuctionLotBidAction(row.id, value);
+                        return setAuctionLotBidAction(collectionId, row.id, value);
                       })
                     }
                     onSetMyBid={(row, value) =>
                       runLotAction(async () => {
                         const { setAuctionLotMyBidAction } = await import("@/app/actions/auctions");
-                        return setAuctionLotMyBidAction(row.id, value);
+                        return setAuctionLotMyBidAction(collectionId, row.id, value);
                       })
                     }
                     onSetMaxBid={(row, value) =>
                       runLotAction(async () => {
                         const { setAuctionLotMaxBidAction } = await import("@/app/actions/auctions");
-                        return setAuctionLotMaxBidAction(row.id, value);
+                        return setAuctionLotMaxBidAction(collectionId, row.id, value);
                       })
                     }
                     onSetBidAndCeiling={(row, myBid, maxBid) =>
                       runLotAction(async () => {
                         const { setAuctionLotMyBidAndCeilingAction } = await import("@/app/actions/auctions");
-                        return setAuctionLotMyBidAndCeilingAction(row.id, myBid, maxBid);
+                        return setAuctionLotMyBidAndCeilingAction(collectionId, row.id, myBid, maxBid);
                       })
                     }
                     onMarkChecked={(row) =>
@@ -1321,7 +1321,7 @@ export function AuctionLotsPanel({
                         const { touchAuctionLotCheckedAction } = await import(
                           "@/app/actions/auctions"
                         );
-                        return touchAuctionLotCheckedAction(row.id);
+                        return touchAuctionLotCheckedAction(collectionId, row.id);
                       })
                     }
                     onEditComposition={(row) => setDialog({ kind: "lines", lot: row })}
@@ -1348,31 +1348,31 @@ export function AuctionLotsPanel({
                   onSetBid={(row, value) =>
                     runLotAction(async () => {
                       const { setAuctionLotBidAction } = await import("@/app/actions/auctions");
-                      return setAuctionLotBidAction(row.id, value);
+                      return setAuctionLotBidAction(collectionId, row.id, value);
                     })
                   }
                   onSetMyBid={(row, value) =>
                     runLotAction(async () => {
                       const { setAuctionLotMyBidAction } = await import("@/app/actions/auctions");
-                      return setAuctionLotMyBidAction(row.id, value);
+                      return setAuctionLotMyBidAction(collectionId, row.id, value);
                     })
                   }
                   onSetMaxBid={(row, value) =>
                     runLotAction(async () => {
                       const { setAuctionLotMaxBidAction } = await import("@/app/actions/auctions");
-                      return setAuctionLotMaxBidAction(row.id, value);
+                      return setAuctionLotMaxBidAction(collectionId, row.id, value);
                     })
                   }
                   onSetBidAndCeiling={(row, myBid, maxBid) =>
                     runLotAction(async () => {
                       const { setAuctionLotMyBidAndCeilingAction } = await import("@/app/actions/auctions");
-                      return setAuctionLotMyBidAndCeilingAction(row.id, myBid, maxBid);
+                      return setAuctionLotMyBidAndCeilingAction(collectionId, row.id, myBid, maxBid);
                     })
                   }
                   onMarkChecked={(row) =>
                     runLotAction(async () => {
                       const { touchAuctionLotCheckedAction } = await import("@/app/actions/auctions");
-                      return touchAuctionLotCheckedAction(row.id);
+                      return touchAuctionLotCheckedAction(collectionId, row.id);
                     })
                   }
                   onEditComposition={(row) => setDialog({ kind: "lines", lot: row })}
@@ -1462,7 +1462,7 @@ export function AuctionLotsPanel({
             startTransition(async () => {
               const { deleteAuctionLotAction } = await import("@/app/actions/auctions");
               const label = lotLabel(dialog.lot);
-              const result = await deleteAuctionLotAction(dialog.lot.id);
+              const result = await deleteAuctionLotAction(collectionId, dialog.lot.id);
               if (result.status === "success") {
                 handleSuccess();
                 toast({ message: `${label} deleted — the sale it belonged to stays` });

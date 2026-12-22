@@ -188,7 +188,7 @@ describe("createTrade (#646)", () => {
       currency: "EUR",
     });
     assert.equal(second.tradeNo, 2);
-    await deleteTrade(f.userId, second.id);
+    await deleteTrade(f.userId, f.collectionId, second.id);
     const third = await createTrade(f.userId, f.collectionId, {
       partnerId: f.partnerId,
       currency: "EUR",
@@ -270,37 +270,37 @@ describe("trade lifecycle and shipping (#646)", () => {
   after(() => cleanup(f.userId));
 
   it("walks the line, and refuses a jump over a stage", async () => {
-    await assert.rejects(() => setTradeStatus(f.userId, tradeId, "closed"), /cannot become closed/);
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
-    assert.equal((await getTrade(f.userId, tradeId))!.status, "agreed");
+    await assert.rejects(() => setTradeStatus(f.userId, f.collectionId, tradeId, "closed"), /cannot become closed/);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
+    assert.equal((await getTrade(f.userId, f.collectionId, tradeId))!.status, "agreed");
   });
 
   it("records the two parcels independently, in either order", async () => {
     // The partner's parcel arrives before mine goes out — which is exactly why these are two
     // timestamps and not two states.
-    await setTradeShipping(f.userId, tradeId, { receivedAt: new Date("2026-03-02") });
-    let trade = (await getTrade(f.userId, tradeId))!;
+    await setTradeShipping(f.userId, f.collectionId, tradeId, { receivedAt: new Date("2026-03-02") });
+    let trade = (await getTrade(f.userId, f.collectionId, tradeId))!;
     assert.equal(trade.sentAt, null);
     assert.equal(trade.receivedAt?.slice(0, 10), "2026-03-02");
 
-    await setTradeShipping(f.userId, tradeId, { sentAt: new Date("2026-03-05") });
-    trade = (await getTrade(f.userId, tradeId))!;
+    await setTradeShipping(f.userId, f.collectionId, tradeId, { sentAt: new Date("2026-03-05") });
+    trade = (await getTrade(f.userId, f.collectionId, tradeId))!;
     assert.equal(trade.sentAt?.slice(0, 10), "2026-03-05");
     assert.equal(trade.receivedAt?.slice(0, 10), "2026-03-02");
 
     // A mark can be taken back; leaving the other field out must not touch it.
-    await setTradeShipping(f.userId, tradeId, { sentAt: null });
-    trade = (await getTrade(f.userId, tradeId))!;
+    await setTradeShipping(f.userId, f.collectionId, tradeId, { sentAt: null });
+    trade = (await getTrade(f.userId, f.collectionId, tradeId))!;
     assert.equal(trade.sentAt, null);
     assert.equal(trade.receivedAt?.slice(0, 10), "2026-03-02");
   });
 
   it("closes, and then goes nowhere", async () => {
-    await setTradeStatus(f.userId, tradeId, "closed");
-    await assert.rejects(() => setTradeStatus(f.userId, tradeId, "agreed"), /cannot become agreed/);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "closed");
+    await assert.rejects(() => setTradeStatus(f.userId, f.collectionId, tradeId, "agreed"), /cannot become agreed/);
     await assert.rejects(
-      () => setTradeStatus(f.userId, tradeId, "cancelled"),
+      () => setTradeStatus(f.userId, f.collectionId, tradeId, "cancelled"),
       /cannot become cancelled/
     );
   });
@@ -323,19 +323,19 @@ describe("trade sections (#646)", () => {
   after(() => cleanup(f.userId));
 
   it("appends sections and reorders them", async () => {
-    const mint = await createTradeSection(f.userId, tradeId, { name: "Mint" });
-    const used = await createTradeSection(f.userId, tradeId, { name: "Used" });
+    const mint = await createTradeSection(f.userId, f.collectionId, tradeId, { name: "Mint" });
+    const used = await createTradeSection(f.userId, f.collectionId, tradeId, { name: "Used" });
     assert.equal(mint.position, 1);
     assert.equal(used.position, 2);
 
-    const first = (await getTrade(f.userId, tradeId))!.sections[0];
-    await reorderTradeSections(f.userId, tradeId, [used.id, mint.id, first.id]);
-    const names = (await getTrade(f.userId, tradeId))!.sections.map((s) => s.name);
+    const first = (await getTrade(f.userId, f.collectionId, tradeId))!.sections[0];
+    await reorderTradeSections(f.userId, f.collectionId, tradeId, [used.id, mint.id, first.id]);
+    const names = (await getTrade(f.userId, f.collectionId, tradeId))!.sections.map((s) => s.name);
     assert.deepEqual(names, ["Used", "Mint", DEFAULT_TRADE_SECTION_NAME]);
   });
 
   it("states a balance rule whole, and clears it whole", async () => {
-    const section = await createTradeSection(f.userId, tradeId, {
+    const section = await createTradeSection(f.userId, f.collectionId, tradeId, {
       name: "By the piece",
       balanceByValue: false,
       countTolerance: 3,
@@ -344,7 +344,7 @@ describe("trade sections (#646)", () => {
     assert.equal(section.countTolerance, 3);
 
     // Clearing the discriminator nulls the whole override — no half-inherited rule can exist.
-    const cleared = await updateTradeSection(f.userId, section.id, {
+    const cleared = await updateTradeSection(f.userId, f.collectionId, section.id, {
       name: "By the piece",
       balanceByValue: null,
       countTolerance: 3,
@@ -361,13 +361,13 @@ describe("trade sections (#646)", () => {
   });
 
   it("refuses to delete a section that still holds lines", async () => {
-    const section = await createTradeSection(f.userId, tradeId, { name: "Holding one" });
+    const section = await createTradeSection(f.userId, f.collectionId, tradeId, { name: "Holding one" });
     await prisma.tradeLine.create({
       data: { tradeId, sectionId: section.id, side: "give", itemId: f.itemId },
     });
-    await assert.rejects(() => deleteTradeSection(f.userId, section.id), /empty section/);
+    await assert.rejects(() => deleteTradeSection(f.userId, f.collectionId, section.id), /empty section/);
     await prisma.tradeLine.deleteMany({ where: { sectionId: section.id } });
-    await deleteTradeSection(f.userId, section.id);
+    await deleteTradeSection(f.userId, f.collectionId, section.id);
   });
 
   it("refuses to delete the last section, because a line needs somewhere to go", async () => {
@@ -376,7 +376,7 @@ describe("trade sections (#646)", () => {
       currency: "EUR",
     });
     await assert.rejects(
-      () => deleteTradeSection(f.userId, soloTrade.sections[0].id),
+      () => deleteTradeSection(f.userId, f.collectionId, soloTrade.sections[0].id),
       /at least one section/
     );
   });
@@ -386,12 +386,12 @@ describe("trade sections (#646)", () => {
       partnerId: f.partnerId,
       currency: "EUR",
     });
-    await setTradeStatus(f.userId, locked.id, "shared");
+    await setTradeStatus(f.userId, f.collectionId, locked.id, "shared");
     // Still editable while shared — negotiation is exactly when a list changes.
-    await createTradeSection(f.userId, locked.id, { name: "Added while shared" });
-    await setTradeStatus(f.userId, locked.id, "agreed");
+    await createTradeSection(f.userId, f.collectionId, locked.id, { name: "Added while shared" });
+    await setTradeStatus(f.userId, f.collectionId, locked.id, "agreed");
     await assert.rejects(
-      () => createTradeSection(f.userId, locked.id, { name: "Too late" }),
+      () => createTradeSection(f.userId, f.collectionId, locked.id, { name: "Too late" }),
       /cannot be changed/
     );
   });
@@ -481,7 +481,7 @@ describe("trade lines — the give/receive asymmetry (#646)", () => {
   });
 
   it("takes the lines with it when the trade goes, and leaves the copies alone", async () => {
-    await deleteTrade(f.userId, tradeId);
+    await deleteTrade(f.userId, f.collectionId, tradeId);
     assert.equal(await prisma.tradeLine.count({ where: { tradeId } }), 0);
     assert.equal(await prisma.tradeSection.count({ where: { tradeId } }), 0);
     assert.ok(await prisma.item.findUnique({ where: { id: f.itemId } }));
@@ -497,7 +497,7 @@ describe("trade list and quick jump (#646)", () => {
       partnerName: "Zdeněk Novák",
       currency: "CZK",
     });
-    await setTradeStatus(f.userId, second.id, "shared");
+    await setTradeStatus(f.userId, f.collectionId, second.id, "shared");
   });
   after(() => cleanup(f.userId));
 
@@ -532,7 +532,7 @@ describe("trade list and quick jump (#646)", () => {
   it("updates the header without touching the sections or the status", async () => {
     const { items } = await listTradesPaginated(f.userId, f.collectionId, { tradeNo: 2 });
     const before = items[0];
-    const after = await updateTrade(f.userId, before.id, {
+    const after = await updateTrade(f.userId, f.collectionId, before.id, {
       partnerId: f.partnerId,
       currency: "PLN",
       notes: "swap agreed at the Brno fair",
@@ -560,10 +560,10 @@ describe("trade lines — composing both sides (#637)", () => {
   let markedItemId: string;
 
   /** One page of one side, with the defaults the screen uses. */
-  const give = (opts: Parameters<typeof listTradeLinePage>[2]["filters"] = {}) =>
-    listTradeLinePage(f.userId, tradeId, { sectionId, side: "give", filters: opts });
-  const receive = (opts: Parameters<typeof listTradeLinePage>[2]["filters"] = {}) =>
-    listTradeLinePage(f.userId, tradeId, { sectionId, side: "receive", filters: opts });
+  const give = (opts: Parameters<typeof listTradeLinePage>[3]["filters"] = {}) =>
+    listTradeLinePage(f.userId, f.collectionId, tradeId, { sectionId, side: "give", filters: opts });
+  const receive = (opts: Parameters<typeof listTradeLinePage>[3]["filters"] = {}) =>
+    listTradeLinePage(f.userId, f.collectionId, tradeId, { sectionId, side: "receive", filters: opts });
 
   before(async () => {
     f = await seedFixtures(`compose-${Date.now()}`);
@@ -593,19 +593,19 @@ describe("trade lines — composing both sides (#637)", () => {
   });
 
   it("opens on the for-trade copies and widens to everything held", async () => {
-    const { items: marked } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: true });
+    const { items: marked } = await listOfferableCopies(f.userId, f.collectionId, tradeId, { forTradeOnly: true });
     assert.deepEqual(
       marked.map((i) => i.id),
       [markedItemId]
     );
     // The disposition is a default, not a rule: a partner asks by name for things never marked.
-    const { items: all } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
+    const { items: all } = await listOfferableCopies(f.userId, f.collectionId, tradeId, { forTradeOnly: false });
     assert.equal(all.length, 2);
     assert.ok(all.some((i) => i.id === f.itemId));
   });
 
   it("promises copies in bulk and stops offering them afterwards", async () => {
-    const result = await addTradeGiveLines(f.userId, sectionId, [markedItemId, f.itemId]);
+    const result = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [markedItemId, f.itemId]);
     assert.equal(result.added, 2);
     assert.deepEqual(result.refused, []);
 
@@ -615,11 +615,11 @@ describe("trade lines — composing both sides (#637)", () => {
     // The page carries the copies enriched, so the screen draws them as copy rows.
     assert.ok(page.items.every((i) => i.side === "give" && !!i.copy.itemNo));
 
-    assert.deepEqual((await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false })).items, []);
+    assert.deepEqual((await listOfferableCopies(f.userId, f.collectionId, tradeId, { forTradeOnly: false })).items, []);
   });
 
   it("treats a copy already on this trade as a no-op, not a refusal", async () => {
-    const result = await addTradeGiveLines(f.userId, sectionId, [markedItemId]);
+    const result = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [markedItemId]);
     assert.equal(result.added, 0);
     assert.deepEqual(result.refused, []);
     assert.equal((await give()).total, 2);
@@ -630,11 +630,11 @@ describe("trade lines — composing both sides (#637)", () => {
       partnerId: f.partnerId,
       currency: "EUR",
     });
-    const result = await addTradeGiveLines(f.userId, other.sections[0].id, [markedItemId]);
+    const result = await addTradeGiveLines(f.userId, f.collectionId, other.sections[0].id, [markedItemId]);
     assert.equal(result.added, 0);
     assert.equal(result.refused.length, 1);
     assert.match(result.refused[0].reason, /already promised to trade #1/);
-    await deleteTrade(f.userId, other.id);
+    await deleteTrade(f.userId, f.collectionId, other.id);
   });
 
   it("refuses a copy that has not arrived", async () => {
@@ -644,16 +644,16 @@ describe("trade lines — composing both sides (#637)", () => {
       deliveryState: "in_transit",
     });
     // Not offered in the first place…
-    const { items: offerable } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
+    const { items: offerable } = await listOfferableCopies(f.userId, f.collectionId, tradeId, { forTradeOnly: false });
     assert.ok(!offerable.some((i) => i.id === inTransit.id));
     // …and refused by name if one is submitted anyway.
-    const result = await addTradeGiveLines(f.userId, sectionId, [inTransit.id]);
+    const result = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [inTransit.id]);
     assert.equal(result.added, 0);
     assert.match(result.refused[0].reason, /has not arrived/);
   });
 
   it("takes a receive line at its description, and reads its stamp identity back", async () => {
-    await addTradeReceiveLines(f.userId, sectionId, {
+    await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
       stampId: f.stampId,
       conditionId: f.conditionId,
       // Null on both is a **value** on each axis: no certificate, and a single.
@@ -698,7 +698,7 @@ describe("trade lines — composing both sides (#637)", () => {
     });
 
     const before = (await receive()).total;
-    const added = await addTradeReceiveLines(f.userId, sectionId, {
+    const added = await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
       checklistId: checklist.id,
       stampId: "",
       conditionId: f.conditionId,
@@ -720,7 +720,7 @@ describe("trade lines — composing both sides (#637)", () => {
   it("restates a receive line whole, and refuses to restate a give one", async () => {
     const receiveLine = (await receive()).items[0];
     const giveLine = (await give()).items[0];
-    await updateTradeReceiveLine(f.userId, receiveLine.lineId, {
+    await updateTradeReceiveLine(f.userId, f.collectionId, receiveLine.lineId, {
       stampId: f.stampId,
       conditionId: f.conditionId,
       certificateStatusId: null,
@@ -733,7 +733,7 @@ describe("trade lines — composing both sides (#637)", () => {
 
     await assert.rejects(
       () =>
-        updateTradeReceiveLine(f.userId, giveLine.lineId, {
+        updateTradeReceiveLine(f.userId, f.collectionId, giveLine.lineId, {
           stampId: f.stampId,
           conditionId: f.conditionId,
           certificateStatusId: null,
@@ -774,7 +774,7 @@ describe("trade lines — composing both sides (#637)", () => {
     assert.deepEqual(flat.items[0].path, []);
     assert.deepEqual(flat.headings, {});
 
-    const byCondition = await listTradeLinePage(f.userId, tradeId, {
+    const byCondition = await listTradeLinePage(f.userId, f.collectionId, tradeId, {
       sectionId,
       side: "give",
       levels: ["condition"],
@@ -788,7 +788,7 @@ describe("trade lines — composing both sides (#637)", () => {
   });
 
   it("pages a side, and the next page carries on where the last left off", async () => {
-    const first = await listTradeLinePage(f.userId, tradeId, {
+    const first = await listTradeLinePage(f.userId, f.collectionId, tradeId, {
       sectionId,
       side: "give",
       pageSize: 1,
@@ -797,7 +797,7 @@ describe("trade lines — composing both sides (#637)", () => {
     assert.equal(first.total, 2);
     assert.equal(first.nextCursor, "1");
 
-    const second = await listTradeLinePage(f.userId, tradeId, {
+    const second = await listTradeLinePage(f.userId, f.collectionId, tradeId, {
       sectionId,
       side: "give",
       pageSize: 1,
@@ -812,11 +812,11 @@ describe("trade lines — composing both sides (#637)", () => {
     const item = (await give()).items[0];
     assert.ok(item.side === "give");
     const itemId = item.copy.id;
-    await deleteTradeLine(f.userId, item.lineId);
+    await deleteTradeLine(f.userId, f.collectionId, item.lineId);
     assert.equal((await give()).total, 1);
     assert.ok(await prisma.item.findUnique({ where: { id: itemId } }));
     // Released, so it is offerable again: a give line is a promise, never a claim.
-    const { items: offerable } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
+    const { items: offerable } = await listOfferableCopies(f.userId, f.collectionId, tradeId, { forTradeOnly: false });
     assert.ok(offerable.some((i) => i.id === itemId));
   });
 
@@ -825,15 +825,15 @@ describe("trade lines — composing both sides (#637)", () => {
     // The lifecycle gate (#638) is not what this test is about: this trade holds receive lines for
     // stamps nothing prices, so give every line a figure of its own and get on with the lock.
     for (const line of await prisma.tradeLine.findMany({ where: { tradeId }, select: { id: true } })) {
-      await setTradeLineValue(f.userId, line.id, { manualValue: 1 });
+      await setTradeLineValue(f.userId, f.collectionId, line.id, { manualValue: 1 });
     }
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
 
-    await assert.rejects(() => addTradeGiveLines(f.userId, sectionId, [f.itemId]), /cannot be changed/);
+    await assert.rejects(() => addTradeGiveLines(f.userId, f.collectionId, sectionId, [f.itemId]), /cannot be changed/);
     await assert.rejects(
       () =>
-        addTradeReceiveLines(f.userId, sectionId, {
+        addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
           stampId: f.stampId,
           conditionId: f.conditionId,
           certificateStatusId: null,
@@ -842,16 +842,16 @@ describe("trade lines — composing both sides (#637)", () => {
         }),
       /cannot be changed/
     );
-    await assert.rejects(() => deleteTradeLine(f.userId, giveLine.lineId), /cannot be changed/);
+    await assert.rejects(() => deleteTradeLine(f.userId, f.collectionId, giveLine.lineId), /cannot be changed/);
     // Reading it is untouched — the partner's copy of the list is exactly what is being shown.
     assert.equal((await give()).total, 1);
   });
 
   it("refuses a trade that is not the caller's", async () => {
     await assert.rejects(() =>
-      listTradeLinePage("someone-else", tradeId, { sectionId, side: "give" })
+      listTradeLinePage("someone-else", f.collectionId, tradeId, { sectionId, side: "give" })
     );
-    await assert.rejects(() => listOfferableCopies("someone-else", tradeId));
+    await assert.rejects(() => listOfferableCopies("someone-else", f.collectionId, tradeId));
   });
 });
 
@@ -887,13 +887,13 @@ describe("balancing — the two valuations (#638)", () => {
       stampId: f.stampId,
       conditionId: f.conditionId,
     });
-    await addTradeGiveLines(f.userId, sectionId, [item.id]);
+    await addTradeGiveLines(f.userId, f.collectionId, sectionId, [item.id]);
     return item.id;
   }
 
   it("values both sides from the catalogue, and keeps the two valuations apart", async () => {
     await addGiveCopy();
-    await addTradeReceiveLines(f.userId, sectionId, {
+    await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
       stampId: f.stampId,
       conditionId: f.conditionId,
       certificateStatusId: null,
@@ -901,7 +901,7 @@ describe("balancing — the two valuations (#638)", () => {
       quantity: 3,
     });
 
-    const balance = (await readTradeBalance(f.userId, tradeId))!;
+    const balance = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(balance.baseCurrency, "EUR");
     assert.equal(balance.tradeCurrency, "EUR");
     // One copy out at 10, three stamps in at 10 each — pieces are counted, not lines.
@@ -928,7 +928,7 @@ describe("balancing — the two valuations (#638)", () => {
         stampAreaLinks: { create: { collectionAreaId: f.areaId, isPrimary: true } },
       },
     });
-    await addTradeReceiveLines(f.userId, sectionId, {
+    await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
       stampId: unpriced.id,
       conditionId: f.conditionId,
       certificateStatusId: null,
@@ -940,17 +940,17 @@ describe("balancing — the two valuations (#638)", () => {
       select: { id: true },
     })).id;
 
-    const blocked = (await readTradeBalance(f.userId, tradeId))!;
+    const blocked = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(blocked.trade.receive.ownMissing, 1);
     assert.equal(blocked.blockers[0].kind, "own-unvalued");
     // Named by its **catalogue number**, never merely counted: a refusal that says "1 line" — or
     // "Unnamed stamp" eight times — sends the collector hunting through both sides of every section.
     assert.match(blocked.blockers[0].message, /Mi 412 \(U\)/);
-    await assert.rejects(() => setTradeStatus(f.userId, tradeId, "shared"), /Mi 412/);
+    await assert.rejects(() => setTradeStatus(f.userId, f.collectionId, tradeId, "shared"), /Mi 412/);
 
     // The escape hatch: the collector's own figure, in the base currency, marked as theirs.
-    await setTradeLineValue(f.userId, line, { manualValue: 4.5 });
-    const rescued = (await readTradeBalance(f.userId, tradeId))!;
+    await setTradeLineValue(f.userId, f.collectionId, line, { manualValue: 4.5 });
+    const rescued = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(rescued.blockers.length, 0);
     assert.equal(rescued.trade.receive.ownMissing, 0);
     assert.equal(rescued.trade.receive.ownManual, 1);
@@ -958,7 +958,7 @@ describe("balancing — the two valuations (#638)", () => {
   });
 
   it("names both sides the same way — the catalogue number, and nothing else", async () => {
-    const balance = (await readTradeBalance(f.userId, tradeId))!;
+    const balance = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     // No copy number in front of the give side: that is an internal handle, and it would make the
     // two sides of one refusal look like two different kinds of thing.
     assert.equal(balance.lines.find((l) => l.side === "give")!.label, "Mi 309 (U)");
@@ -974,37 +974,37 @@ describe("balancing — the two valuations (#638)", () => {
       select: { id: true },
     });
     await assert.rejects(
-      () => setTradeLineValue(f.userId, line.id, { manualValue: -5 }),
+      () => setTradeLineValue(f.userId, f.collectionId, line.id, { manualValue: -5 }),
       /cannot be negative/
     );
   });
 
   it("warns on the own-value skew without ever blocking on it", async () => {
-    await updateTrade(f.userId, tradeId, {
+    await updateTrade(f.userId, f.collectionId, tradeId, {
       partnerId: f.partnerId,
       currency: "EUR",
       catalogVendorId: f.vendorId,
       ownValueWarnPct: 5,
     });
-    const balance = (await readTradeBalance(f.userId, tradeId))!;
+    const balance = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(balance.trade.ownWarn, true);
     // And it still shares: an uneven trade is a normal thing.
-    await setTradeStatus(f.userId, tradeId, "shared");
-    assert.equal((await getTrade(f.userId, tradeId))!.status, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    assert.equal((await getTrade(f.userId, f.collectionId, tradeId))!.status, "shared");
   });
 
   it("freezes the rates at the first share, and refuses to refresh them once agreed", async () => {
-    const shared = (await readTradeBalance(f.userId, tradeId))!;
+    const shared = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(shared.ratesFrozen, true);
     // Refreshing is the deliberate act, and it is allowed exactly while the negotiation runs.
-    await refreshTradeRates(f.userId, tradeId);
+    await refreshTradeRates(f.userId, f.collectionId, tradeId);
 
-    await setTradeStatus(f.userId, tradeId, "agreed");
-    await assert.rejects(() => refreshTradeRates(f.userId, tradeId), /frozen/);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
+    await assert.rejects(() => refreshTradeRates(f.userId, f.collectionId, tradeId), /frozen/);
   });
 
   it("snapshots both valuations onto the lines when both sides commit", async () => {
-    const frozen = (await readTradeBalance(f.userId, tradeId))!;
+    const frozen = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(frozen.frozen, true);
     const rows = await prisma.tradeLineValuation.findMany({
       where: { line: { tradeId } },
@@ -1018,7 +1018,7 @@ describe("balancing — the two valuations (#638)", () => {
   });
 
   it("keeps the frozen figure when the catalogue moves under it", async () => {
-    const before = (await readTradeBalance(f.userId, tradeId))!.trade.give.own;
+    const before = (await readTradeBalance(f.userId, f.collectionId, tradeId))!.trade.give.own;
     const edition = await prisma.catalogEdition.create({
       data: { catalogNameId: f.catalogNameId, year: 2027 },
     });
@@ -1032,14 +1032,14 @@ describe("balancing — the two valuations (#638)", () => {
       },
     });
     // The partner is holding a printout: a new edition loaded now must not restate the agreement.
-    assert.equal((await readTradeBalance(f.userId, tradeId))!.trade.give.own, before);
+    assert.equal((await readTradeBalance(f.userId, f.collectionId, tradeId))!.trade.give.own, before);
   });
 
   it("releases the freeze when the trade goes back to a status its list can be edited in", async () => {
-    await setTradeStatus(f.userId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
     assert.equal(await prisma.tradeLineValuation.count({ where: { line: { tradeId } } }), 0);
     // And the live read now sees the new edition, because a list being edited is valued live.
-    const live = (await readTradeBalance(f.userId, tradeId))!;
+    const live = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(live.frozen, false);
     assert.equal(live.trade.give.own, 99);
   });
@@ -1055,29 +1055,29 @@ describe("balancing — the two valuations (#638)", () => {
       stampId: f.stampId,
       conditionId: f.conditionId,
     });
-    await addTradeGiveLines(f.userId, bare.sections[0].id, [item.id]);
+    await addTradeGiveLines(f.userId, f.collectionId, bare.sections[0].id, [item.id]);
 
     // Balanced by value with no agreed catalogue named: refused as the one fault it is — the
     // missing catalogue — rather than as every line being blamed for a figure nothing was asked for.
-    const balance = (await readTradeBalance(f.userId, bare.id))!;
+    const balance = (await readTradeBalance(f.userId, f.collectionId, bare.id))!;
     assert.equal(balance.trade.byValue, true);
     assert.deepEqual(balance.blockers.map((b) => b.kind), ["agreed-no-catalog"]);
     assert.deepEqual(balance.blockers[0].lines, []);
     await assert.rejects(
-      () => setTradeStatus(f.userId, bare.id, "shared"),
+      () => setTradeStatus(f.userId, f.collectionId, bare.id, "shared"),
       /names no agreed catalogue/
     );
 
     // Naming one is all it needed — the lines were priced the whole time.
-    await updateTrade(f.userId, bare.id, {
+    await updateTrade(f.userId, f.collectionId, bare.id, {
       partnerId: f.partnerId,
       currency: "EUR",
       balanceByValue: true,
       valueTolerancePct: 5,
       catalogVendorId: f.vendorId,
     });
-    assert.equal((await readTradeBalance(f.userId, bare.id))!.blockers.length, 0);
-    await setTradeStatus(f.userId, bare.id, "shared");
+    assert.equal((await readTradeBalance(f.userId, f.collectionId, bare.id))!.blockers.length, 0);
+    await setTradeStatus(f.userId, f.collectionId, bare.id, "shared");
   });
 });
 
@@ -1108,8 +1108,8 @@ describe("realisation — verdicts, the closing gate and release (#642)", () => 
     // One copy out, one stamp in, both priced — so the trade can pass the valuation gate and be
     // agreed, which is the only status a verdict may be written in.
     giveItemId = f.itemId;
-    await addTradeGiveLines(f.userId, sectionId, [giveItemId]);
-    await addTradeReceiveLines(f.userId, sectionId, {
+    await addTradeGiveLines(f.userId, f.collectionId, sectionId, [giveItemId]);
+    await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
       stampId: f.stampId,
       conditionId: f.conditionId,
       certificateStatusId: null,
@@ -1142,21 +1142,21 @@ describe("realisation — verdicts, the closing gate and release (#642)", () => 
   it("refuses a verdict before the two sides have agreed", async () => {
     // Nothing has happened yet: a list being composed describes a parcel nobody has packed.
     await assert.rejects(
-      () => setTradeLineFulfillment(f.userId, giveLineId, { fulfillment: "withdrawn" }),
+      () => setTradeLineFulfillment(f.userId, f.collectionId, giveLineId, { fulfillment: "withdrawn" }),
       /Nothing has happened yet/
     );
   });
 
   it("shows no realised balance while the trade is still a plan", async () => {
-    const balance = (await readTradeBalance(f.userId, tradeId))!;
+    const balance = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(balance.realised, null);
   });
 
   it("records a verdict without touching what was agreed", async () => {
-    await setTradeStatus(f.userId, tradeId, "shared");
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
 
-    const frozen = (await readTradeBalance(f.userId, tradeId))!;
+    const frozen = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(frozen.frozen, true);
     const agreedGiveOwn = frozen.trade.give.own;
     const snapshotBefore = await prisma.tradeLineValuation.findMany({
@@ -1165,7 +1165,7 @@ describe("realisation — verdicts, the closing gate and release (#642)", () => 
       select: { kind: true, value: true },
     });
 
-    await setTradeLineFulfillment(f.userId, giveLineId, {
+    await setTradeLineFulfillment(f.userId, f.collectionId, giveLineId, {
       fulfillment: "withdrawn",
       note: "  gum toned  ",
     });
@@ -1190,7 +1190,7 @@ describe("realisation — verdicts, the closing gate and release (#642)", () => 
       snapshotBefore.map((v) => [v.kind, String(v.value)])
     );
 
-    const after = (await readTradeBalance(f.userId, tradeId))!;
+    const after = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(after.trade.give.own, agreedGiveOwn);
     // …and the realised balance is the agreement minus what was struck off.
     assert.equal(after.realised?.verdict.give.pieces, 0);
@@ -1219,12 +1219,12 @@ describe("realisation — verdicts, the closing gate and release (#642)", () => 
       currency: "EUR",
     });
     const otherSection = other.sections[0].id;
-    const result = await addTradeGiveLines(f.userId, otherSection, [giveItemId]);
+    const result = await addTradeGiveLines(f.userId, f.collectionId, otherSection, [giveItemId]);
     assert.equal(result.added, 1);
     assert.deepEqual(result.refused, []);
 
     // …and now the *other* trade holds it, so this one would be refused it back by name.
-    const back = await addTradeGiveLines(f.userId, otherSection, [giveItemId]);
+    const back = await addTradeGiveLines(f.userId, f.collectionId, otherSection, [giveItemId]);
     assert.equal(back.added, 0);
     await prisma.trade.delete({ where: { id: other.id } });
   });
@@ -1232,14 +1232,14 @@ describe("realisation — verdicts, the closing gate and release (#642)", () => 
   it("keeps a withdrawn line out of its own trade's picker — the line is still there", async () => {
     // `@@unique([tradeId, itemId])` says a copy is on a trade once. Offering it back here would be
     // offering a tick that could not do anything.
-    await setTradeStatus(f.userId, tradeId, "shared");
-    const { items: offerable } = await listOfferableCopies(f.userId, tradeId, { forTradeOnly: false });
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+    const { items: offerable } = await listOfferableCopies(f.userId, f.collectionId, tradeId, { forTradeOnly: false });
     assert.equal(offerable.some((copy) => copy.id === giveItemId), false);
     // Re-adding stays the no-op it has always been rather than a constraint violation.
-    const again = await addTradeGiveLines(f.userId, sectionId, [giveItemId]);
+    const again = await addTradeGiveLines(f.userId, f.collectionId, sectionId, [giveItemId]);
     assert.equal(again.added, 0);
     assert.deepEqual(again.refused, []);
-    await setTradeStatus(f.userId, tradeId, "agreed");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
     // Reopening does not clear the verdicts — showing the partner the change is the point of it.
     assert.equal(
       (await prisma.tradeLine.findUniqueOrThrow({ where: { id: giveLineId } })).fulfillment,
@@ -1248,27 +1248,27 @@ describe("realisation — verdicts, the closing gate and release (#642)", () => 
   });
 
   it("refuses to close while a line has no verdict, naming it", async () => {
-    const realisation = await readTradeRealisation(tradeId);
+    const realisation = await readTradeRealisation(f.collectionId, tradeId);
     assert.equal(realisation.recordable, true);
     assert.equal(realisation.struckOff, "1 withdrawn");
     // Named by catalogue number, through the same labeller every other trade refusal names by.
     assert.match(realisation.blocker ?? "", /Mi 309 \(U\)/);
-    await assert.rejects(() => setTradeStatus(f.userId, tradeId, "closed"), /no verdict yet/);
+    await assert.rejects(() => setTradeStatus(f.userId, f.collectionId, tradeId, "closed"), /no verdict yet/);
   });
 
   it("closes once every line has been answered for", async () => {
-    await setTradeLineFulfillment(f.userId, receiveLineId, { fulfillment: "fulfilled" });
-    assert.equal((await readTradeRealisation(tradeId)).blocker, null);
-    await setTradeStatus(f.userId, tradeId, "closed");
-    assert.equal((await getTrade(f.userId, tradeId))!.status, "closed");
+    await setTradeLineFulfillment(f.userId, f.collectionId, receiveLineId, { fulfillment: "fulfilled" });
+    assert.equal((await readTradeRealisation(f.collectionId, tradeId)).blocker, null);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "closed");
+    assert.equal((await getTrade(f.userId, f.collectionId, tradeId))!.status, "closed");
   });
 
   it("stops taking verdicts once the trade is history, and keeps showing the two balances", async () => {
     await assert.rejects(
-      () => setTradeLineFulfillment(f.userId, receiveLineId, { fulfillment: "missing" }),
+      () => setTradeLineFulfillment(f.userId, f.collectionId, receiveLineId, { fulfillment: "missing" }),
       /already recorded/
     );
-    const balance = (await readTradeBalance(f.userId, tradeId))!;
+    const balance = (await readTradeBalance(f.userId, f.collectionId, tradeId))!;
     assert.equal(balance.realised?.verdict.receive.pieces, 1);
     assert.equal(balance.realised?.verdict.give.pieces, 0);
   });
@@ -1285,7 +1285,7 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
 
   /** Everything the read says about the trade's one give line. */
   const count = async () =>
-    (await readTradeCandidates(f.userId, tradeId)).lines[lineId] ?? NO_CANDIDATES;
+    (await readTradeCandidates(f.userId, f.collectionId, tradeId)).lines[lineId] ?? NO_CANDIDATES;
 
   const copyOf = async (over: Partial<Parameters<typeof createItem>[2]> = {}) =>
     (
@@ -1306,8 +1306,8 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
     sectionId = trade.sections[0].id;
     twinA = await copyOf();
     twinB = await copyOf();
-    await addTradeGiveLines(f.userId, sectionId, [f.itemId]);
-    const page = await listTradeLinePage(f.userId, tradeId, { sectionId, side: "give" });
+    await addTradeGiveLines(f.userId, f.collectionId, sectionId, [f.itemId]);
+    const page = await listTradeLinePage(f.userId, f.collectionId, tradeId, { sectionId, side: "give" });
     lineId = page.items[0].lineId;
   });
   after(async () => {
@@ -1319,7 +1319,7 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
 
   it("offers every held copy that answers the line exactly", async () => {
     assert.deepEqual(await count(), { available: 2, blocked: 0 });
-    const read = await readTradeLineCandidates(f.userId, lineId);
+    const read = await readTradeLineCandidates(f.userId, f.collectionId, lineId);
     // The promised copy heads the list and is never one of the alternatives — it is the promise.
     assert.equal(read.promised?.id, f.itemId);
     assert.deepEqual(
@@ -1345,26 +1345,26 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
   });
 
   it("holds a copy back, and lists it still so the decision can be taken back", async () => {
-    await setTradeCopyBlock(f.userId, tradeId, twinA, true);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, twinA, true);
     assert.deepEqual(await count(), { available: 1, blocked: 1 });
-    const read = await readTradeLineCandidates(f.userId, lineId);
+    const read = await readTradeLineCandidates(f.userId, f.collectionId, lineId);
     assert.equal(read.candidates.length, 2);
     assert.equal(read.candidates.find((c) => c.copy.id === twinA)?.blocked, true);
     assert.equal(read.candidates.find((c) => c.copy.id === twinB)?.blocked, false);
   });
 
   it("is idempotent in both directions — the row's presence is the whole state", async () => {
-    await setTradeCopyBlock(f.userId, tradeId, twinA, true);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, twinA, true);
     assert.deepEqual(await count(), { available: 1, blocked: 1 });
-    await setTradeCopyBlock(f.userId, tradeId, twinA, false);
-    await setTradeCopyBlock(f.userId, tradeId, twinA, false);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, twinA, false);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, twinA, false);
     assert.deepEqual(await count(), { available: 2, blocked: 0 });
   });
 
   it("refuses to hold back the copy the trade promises, by name", async () => {
     const itemNo = (await prisma.item.findUnique({ where: { id: f.itemId } }))!.itemNo;
     await assert.rejects(
-      () => setTradeCopyBlock(f.userId, tradeId, f.itemId, true),
+      () => setTradeCopyBlock(f.userId, f.collectionId, tradeId, f.itemId, true),
       new RegExp(`Copy #${itemNo} is what this trade promises`)
     );
   });
@@ -1374,9 +1374,9 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
       partnerId: f.partnerId,
       currency: "EUR",
     });
-    await addTradeGiveLines(f.userId, other.sections[0].id, [twinB]);
+    await addTradeGiveLines(f.userId, f.collectionId, other.sections[0].id, [twinB]);
     assert.deepEqual(await count(), { available: 1, blocked: 0 });
-    await deleteTrade(f.userId, other.id);
+    await deleteTrade(f.userId, f.collectionId, other.id);
     assert.deepEqual(await count(), { available: 2, blocked: 0 });
   });
 
@@ -1389,7 +1389,7 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
     // …and the one still in the post was never offered: what is being asked is "can this go in the
     // envelope".
     assert.ok(
-      !(await readTradeLineCandidates(f.userId, lineId)).candidates.some(
+      !(await readTradeLineCandidates(f.userId, f.collectionId, lineId)).candidates.some(
         (c) => c.copy.id === travelling
       )
     );
@@ -1397,7 +1397,7 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
 
   it("takes the block away with the copy — it records nothing that happened", async () => {
     const spare = await copyOf();
-    await setTradeCopyBlock(f.userId, tradeId, spare, true);
+    await setTradeCopyBlock(f.userId, f.collectionId, tradeId, spare, true);
     assert.deepEqual(await count(), { available: 2, blocked: 1 });
     await prisma.item.delete({ where: { id: spare } });
     assert.equal(await prisma.tradeCopyBlock.count({ where: { itemId: spare } }), 0);
@@ -1405,25 +1405,25 @@ describe("candidate pools — interchangeable copies on a give line (#657)", () 
   });
 
   it("settles the pool along with the rest of the list once the trade is agreed", async () => {
-    await addTradeReceiveLines(f.userId, sectionId, {
+    await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
       stampId: f.stampId,
       conditionId: f.conditionId,
       certificateStatusId: null,
       formatId: null,
       quantity: 1,
     });
-    await setTradeStatus(f.userId, tradeId, "shared");
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
     // Still open while the partner is looking at it: this is exactly when the choice is made.
     assert.deepEqual(await count(), { available: 2, blocked: 0 });
 
-    await setTradeStatus(f.userId, tradeId, "agreed");
-    assert.deepEqual((await readTradeCandidates(f.userId, tradeId)).lines, {});
-    const read = await readTradeLineCandidates(f.userId, lineId);
+    await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
+    assert.deepEqual((await readTradeCandidates(f.userId, f.collectionId, tradeId)).lines, {});
+    const read = await readTradeLineCandidates(f.userId, f.collectionId, lineId);
     assert.equal(read.editable, false);
     assert.deepEqual(read.candidates, []);
     assert.match(read.closedReason ?? "", /agreed trade/);
     await assert.rejects(
-      () => setTradeCopyBlock(f.userId, tradeId, twinA, true),
+      () => setTradeCopyBlock(f.userId, f.collectionId, tradeId, twinA, true),
       /agreed trade/
     );
   });

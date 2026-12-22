@@ -71,12 +71,14 @@ const LINK_BTN: React.CSSProperties = {
 };
 
 export function TradeSectionColnectLists({
+  collectionId,
   sectionId,
   side,
   lists,
   disabled,
   onRun,
 }: {
+  collectionId: string;
   sectionId: string;
   side: TradeSide;
   /** This section's lists, both sides'; the column takes its own. */
@@ -104,7 +106,7 @@ export function TradeSectionColnectLists({
                 onSubmit={(values) => {
                   setEditingId(null);
                   onRun(() =>
-                    updateTradeColnectListAction(list.id, { ...values, side: list.side })
+                    updateTradeColnectListAction(collectionId, list.id, { ...values, side: list.side })
                   );
                 }}
               />
@@ -145,7 +147,7 @@ export function TradeSectionColnectLists({
                 actions={listActions({
                   disabled,
                   onEdit: () => setEditingId(list.id),
-                  onRemove: () => onRun(() => deleteTradeColnectListAction(list.id)),
+                  onRemove: () => onRun(() => deleteTradeColnectListAction(collectionId, list.id)),
                 })}
               />
             </li>
@@ -159,7 +161,7 @@ export function TradeSectionColnectLists({
           onCancel={() => setAdding(false)}
           onSubmit={(values) => {
             setAdding(false);
-            onRun(() => addTradeColnectListAction(sectionId, { ...values, side }));
+            onRun(() => addTradeColnectListAction(collectionId, sectionId, { ...values, side }));
           }}
         />
       ) : (

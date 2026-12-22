@@ -212,7 +212,7 @@ describe("finding the stamp a row is about (#645)", () => {
     await stamp({ colnectId: ANDORRA.colnectId, name: "Coat of arms" });
     const { sectionId } = await trade();
 
-    const preview = await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE);
     const row = rowAt(preview.rows, ANDORRA.line);
     assert.equal(row.matchedBy, "colnect-id");
     assert.equal(row.stampLabel, "Coat of arms");
@@ -224,7 +224,7 @@ describe("finding the stamp a row is about (#645)", () => {
     const found = await stamp({ michel: ANDORRA.michel, name: "By number" });
     const { sectionId } = await trade();
 
-    const preview = await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE);
     const row = rowAt(preview.rows, ANDORRA.line);
     assert.equal(row.matchedBy, "catalog-number");
     assert.equal(row.stampId, found.id);
@@ -247,7 +247,7 @@ describe("finding the stamp a row is about (#645)", () => {
     const { sectionId } = await trade();
 
     const row = rowAt(
-      (await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE)).rows,
+      (await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE)).rows,
       ANDORRA.line
     );
     assert.equal(row.colnectIdMatched, true);
@@ -259,7 +259,7 @@ describe("finding the stamp a row is about (#645)", () => {
     const found = await stamp({ michel: ANDORRA.michel });
     const { sectionId } = await trade();
 
-    await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE);
+    await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE);
 
     const after = await prisma.stamp.findUnique({
       where: { id: found.id },
@@ -270,7 +270,7 @@ describe("finding the stamp a row is about (#645)", () => {
 
   it("reports a row it cannot place rather than dropping it", async () => {
     const { sectionId } = await trade();
-    const preview = await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE);
 
     assert.equal(preview.rows.length, 8, "every row of the file survives to the report");
     const row = rowAt(preview.rows, ANDORRA.line);
@@ -297,7 +297,7 @@ describe("finding the stamp a row is about (#645)", () => {
     const { sectionId } = await trade();
 
     const row = rowAt(
-      (await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE)).rows,
+      (await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE)).rows,
       ANDORRA.line
     );
     assert.equal(row.stampId, null);
@@ -316,7 +316,7 @@ describe("the grade a row is in (#645)", () => {
     const { sectionId } = await trade();
 
     const row = rowAt(
-      (await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE)).rows,
+      (await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE)).rows,
       ANDORRA.line
     );
     const entry = entryOn(row);
@@ -333,7 +333,7 @@ describe("the grade a row is in (#645)", () => {
     const { sectionId } = await trade();
 
     const row = rowAt(
-      (await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE)).rows,
+      (await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE)).rows,
       ANDORRA.line
     );
     assert.equal(entryOn(row).conditionId, null);
@@ -347,13 +347,13 @@ describe("the grade a row is in (#645)", () => {
   it("fills a silent row from the section's default, and marks where it came from", async () => {
     await stamp({ colnectId: ALBANIA.colnectId });
     const { sectionId } = await trade();
-    await updateTradeSection(f.userId, sectionId, {
+    await updateTradeSection(f.userId, f.collectionId, sectionId, {
       name: "Swap",
       defaultConditionId: f.usedId,
     });
 
     const row = rowAt(
-      (await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE)).rows,
+      (await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE)).rows,
       ALBANIA.line
     );
     const entry = entryOn(row);
@@ -367,7 +367,7 @@ describe("the grade a row is in (#645)", () => {
     const { sectionId } = await trade();
 
     const row = rowAt(
-      (await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE)).rows,
+      (await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE)).rows,
       ALBANIA.line
     );
     assert.equal(entryOn(row).conditionId, null);
@@ -378,7 +378,7 @@ describe("the grade a row is in (#645)", () => {
 describe("which of the collector's lists is being imported (#645)", () => {
   it("counts the lists and suggests the one every row carries", async () => {
     const { sectionId } = await trade();
-    const preview = await previewColnectListImport(f.userId, sectionId, "receive", TWO_LISTS);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", TWO_LISTS);
 
     assert.deepEqual(preview.lists, [
       { name: "Test Swap FROM", rows: 12 },
@@ -391,7 +391,7 @@ describe("which of the collector's lists is being imported (#645)", () => {
     await stamp({ colnectId: TWO_GRADES.colnectId });
     const { sectionId } = await trade();
 
-    const preview = await previewColnectListImport(f.userId, sectionId, "receive", TWO_LISTS);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", TWO_LISTS);
     const row = rowAt(preview.rows, TWO_GRADES.line);
 
     // The whole point: neither grade is chosen here, and neither is dropped.
@@ -411,7 +411,7 @@ describe("which of the collector's lists is being imported (#645)", () => {
     const { sectionId } = await trade();
 
     const row = rowAt(
-      (await previewColnectListImport(f.userId, sectionId, "receive", TWO_LISTS)).rows,
+      (await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", TWO_LISTS)).rows,
       16
     );
     assert.deepEqual(
@@ -429,11 +429,11 @@ describe("which of the collector's lists is being imported (#645)", () => {
     const onSwapOnly = await stamp({ colnectId: ANDORRA.colnectId });
     const { tradeId, sectionId } = await trade();
 
-    const preview = await previewColnectListImport(f.userId, sectionId, "receive", TWO_LISTS);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", TWO_LISTS);
 
     // Chosen: Wish. Four rows carry it; only the one whose stamp is here can be written, and the
     // Andorra row — which is on the swap list and not on Wish — is simply not part of it.
-    await importColnectListRows(f.userId, sectionId, "receive", settled(preview.rows, "Wish"));
+    await importColnectListRows(f.userId, f.collectionId, sectionId, "receive", settled(preview.rows, "Wish"));
     let lines = await prisma.tradeLine.findMany({
       where: { tradeId, side: "receive" },
       select: { stampId: true, conditionId: true, quantity: true },
@@ -444,12 +444,14 @@ describe("which of the collector's lists is being imported (#645)", () => {
     const second = await trade();
     const secondPreview = await previewColnectListImport(
       f.userId,
+      f.collectionId,
       second.sectionId,
       "receive",
       TWO_LISTS
     );
     await importColnectListRows(
       f.userId,
+      f.collectionId,
       second.sectionId,
       "receive",
       settled(secondPreview.rows, "Test Swap FROM")
@@ -470,11 +472,12 @@ describe("writing the list into a side (#645)", () => {
   it("writes the receive side with the file's own quantities", async () => {
     const andorra = await stamp({ colnectId: ANDORRA.colnectId });
     const { tradeId, sectionId } = await trade();
-    await updateTradeSection(f.userId, sectionId, { name: "Swap", defaultConditionId: f.usedId });
+    await updateTradeSection(f.userId, f.collectionId, sectionId, { name: "Swap", defaultConditionId: f.usedId });
 
-    const preview = await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE);
     const result = await importColnectListRows(
       f.userId,
+      f.collectionId,
       sectionId,
       "receive",
       settled(preview.rows)
@@ -498,12 +501,12 @@ describe("writing the list into a side (#645)", () => {
     });
     const { tradeId, sectionId } = await trade();
 
-    const preview = await previewColnectListImport(f.userId, sectionId, "give", FIXTURE);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "give", FIXTURE);
     assert.deepEqual(preview.shortfalls, [
       { line: ANDORRA.line, requested: 1, served: 1, missing: 0 },
     ]);
 
-    const result = await importColnectListRows(f.userId, sectionId, "give", settled(preview.rows));
+    const result = await importColnectListRows(f.userId, f.collectionId, sectionId, "give", settled(preview.rows));
     assert.equal(result.added, 1);
     const lines = await prisma.tradeLine.findMany({
       where: { tradeId, side: "give" },
@@ -516,14 +519,14 @@ describe("writing the list into a side (#645)", () => {
     const andorra = await stamp({ colnectId: ANDORRA.colnectId });
     const { sectionId } = await trade();
 
-    const preview = await previewColnectListImport(f.userId, sectionId, "give", FIXTURE);
+    const preview = await previewColnectListImport(f.userId, f.collectionId, sectionId, "give", FIXTURE);
     assert.deepEqual(preview.shortfalls, [
       { line: ANDORRA.line, requested: 1, served: 0, missing: 1 },
     ]);
 
     // Holding one of two asked for is a shortfall, not a refusal: the line that can be promised is.
     await createItem(f.userId, f.collectionId, { stampId: andorra.id, conditionId: f.mnhId });
-    const shortfalls = await resolveColnectImportRows(f.userId, (await trade()).tradeId, [
+    const shortfalls = await resolveColnectImportRows(f.userId, f.collectionId, (await trade()).tradeId, [
       { line: ANDORRA.line, stampId: andorra.id, conditionId: f.mnhId, quantity: 2 },
     ]);
     assert.deepEqual(shortfalls, [
@@ -534,15 +537,15 @@ describe("writing the list into a side (#645)", () => {
   it("writes nothing at all while previewing", async () => {
     await stamp({ colnectId: ANDORRA.colnectId });
     const { tradeId, sectionId } = await trade();
-    await previewColnectListImport(f.userId, sectionId, "give", FIXTURE);
-    await previewColnectListImport(f.userId, sectionId, "receive", FIXTURE);
+    await previewColnectListImport(f.userId, f.collectionId, sectionId, "give", FIXTURE);
+    await previewColnectListImport(f.userId, f.collectionId, sectionId, "receive", FIXTURE);
     assert.equal(await prisma.tradeLine.count({ where: { tradeId } }), 0);
   });
 
   it("refuses a file that is not a Colnect list, by name", async () => {
     const { sectionId } = await trade();
     await assert.rejects(
-      previewColnectListImport(f.userId, sectionId, "give", "a,b\n1,2\n"),
+      previewColnectListImport(f.userId, f.collectionId, sectionId, "give", "a,b\n1,2\n"),
       /Colnect list export/
     );
   });
@@ -551,24 +554,24 @@ describe("writing the list into a side (#645)", () => {
 describe("the Colnect lists a section is about (#645; #680)", () => {
   it("keeps a list per side and does not duplicate the same address", async () => {
     const { sectionId } = await trade();
-    await addTradeColnectList(f.userId, sectionId, {
+    await addTradeColnectList(f.userId, f.collectionId, sectionId, {
       url: "https://colnect.com/en/stamps/list/custom_list__18/partner",
       label: "Their wants",
       side: "give",
     });
-    await addTradeColnectList(f.userId, sectionId, {
+    await addTradeColnectList(f.userId, f.collectionId, sectionId, {
       url: "https://colnect.com/en/stamps/list/custom_list__15/collector",
       label: "My wants",
       side: "receive",
     });
     // The import offers the file's own list every time it reads one; the second offer into the same
     // section is the same list, not a second one.
-    await addTradeColnectList(f.userId, sectionId, {
+    await addTradeColnectList(f.userId, f.collectionId, sectionId, {
       url: "https://colnect.com/en/stamps/list/custom_list__18/partner",
       side: "give",
     });
 
-    const lists = await listTradeColnectLists(f.userId, sectionId);
+    const lists = await listTradeColnectLists(f.userId, f.collectionId, sectionId);
     assert.equal(lists.length, 2);
     assert.deepEqual(
       lists.map((list) => [list.side, list.label]),
@@ -582,15 +585,15 @@ describe("the Colnect lists a section is about (#645; #680)", () => {
 
   it("lets one address sit on two sections, since one export is split across them", async () => {
     const { tradeId, sectionId } = await trade();
-    const used = await createTradeSection(f.userId, tradeId, { name: "Used" });
+    const used = await createTradeSection(f.userId, f.collectionId, tradeId, { name: "Used" });
     const url = "https://colnect.com/en/stamps/list/custom_list__18/partner";
 
-    await addTradeColnectList(f.userId, sectionId, { url, label: "Their wants", side: "give" });
-    await addTradeColnectList(f.userId, used.id, { url, label: "Their wants", side: "give" });
+    await addTradeColnectList(f.userId, f.collectionId, sectionId, { url, label: "Their wants", side: "give" });
+    await addTradeColnectList(f.userId, f.collectionId, used.id, { url, label: "Their wants", side: "give" });
 
-    assert.equal((await listTradeColnectLists(f.userId, sectionId)).length, 1);
+    assert.equal((await listTradeColnectLists(f.userId, f.collectionId, sectionId)).length, 1);
     assert.equal(
-      (await listTradeColnectLists(f.userId, used.id)).length,
+      (await listTradeColnectLists(f.userId, f.collectionId, used.id)).length,
       1,
       "the same file covered mint and used, and each section is honestly about it"
     );
@@ -598,21 +601,21 @@ describe("the Colnect lists a section is about (#645; #680)", () => {
 
   it("takes a section's links with the section", async () => {
     const { tradeId, sectionId } = await trade();
-    const used = await createTradeSection(f.userId, tradeId, { name: "Used" });
-    await addTradeColnectList(f.userId, used.id, {
+    const used = await createTradeSection(f.userId, f.collectionId, tradeId, { name: "Used" });
+    await addTradeColnectList(f.userId, f.collectionId, used.id, {
       url: "https://colnect.com/en/stamps/list/used/partner",
       side: "give",
     });
-    await addTradeColnectList(f.userId, sectionId, {
+    await addTradeColnectList(f.userId, f.collectionId, sectionId, {
       url: "https://colnect.com/en/stamps/list/mint/partner",
       side: "give",
     });
 
-    await deleteTradeSection(f.userId, used.id);
+    await deleteTradeSection(f.userId, f.collectionId, used.id);
 
     assert.equal(await prisma.tradeColnectList.count({ where: { sectionId: used.id } }), 0);
     assert.equal(
-      (await listTradeColnectLists(f.userId, sectionId)).length,
+      (await listTradeColnectLists(f.userId, f.collectionId, sectionId)).length,
       1,
       "the other section keeps its own"
     );
@@ -621,27 +624,27 @@ describe("the Colnect lists a section is about (#645; #680)", () => {
   it("refuses an address a browser should not follow", async () => {
     const { sectionId } = await trade();
     await assert.rejects(
-      addTradeColnectList(f.userId, sectionId, { url: "javascript:alert(1)", side: "give" }),
+      addTradeColnectList(f.userId, f.collectionId, sectionId, { url: "javascript:alert(1)", side: "give" }),
       /http or https/
     );
     await assert.rejects(
-      addTradeColnectList(f.userId, sectionId, { url: "not a link", side: "give" }),
+      addTradeColnectList(f.userId, f.collectionId, sectionId, { url: "not a link", side: "give" }),
       /not a link/
     );
   });
 
   it("refuses to move one list onto another's address in the same section", async () => {
     const { sectionId } = await trade();
-    const first = await addTradeColnectList(f.userId, sectionId, {
+    const first = await addTradeColnectList(f.userId, f.collectionId, sectionId, {
       url: "https://colnect.com/en/stamps/list/a/partner",
       side: "give",
     });
-    await addTradeColnectList(f.userId, sectionId, {
+    await addTradeColnectList(f.userId, f.collectionId, sectionId, {
       url: "https://colnect.com/en/stamps/list/b/partner",
       side: "receive",
     });
     await assert.rejects(
-      updateTradeColnectList(f.userId, first.id, {
+      updateTradeColnectList(f.userId, f.collectionId, first.id, {
         url: "https://colnect.com/en/stamps/list/b/partner",
         side: "give",
       }),

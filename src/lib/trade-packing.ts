@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { listItemsPaginated } from "./holdings/copy-list";
 import { packedFromPlaces } from "./location-moves";
 import type { PackingCopy, PackingLine } from "./packing-list";
@@ -71,13 +71,13 @@ export interface TradePackingRead {
  */
 export async function readTradePackingList(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   options: { withValues: boolean; voice: TradePackingVoice }
 ): Promise<TradePackingRead | null> {
-  const trade = await prisma.trade.findUnique({
-    where: { id: tradeId },
+  const trade = await collectionDb(collectionId).trade.findUnique({
+    where: { id: tradeId, collectionId },
     select: {
-      collectionId: true,
       status: true,
       collection: { select: { ownerId: true } },
       // Section order is the **trade's own** (`position`), because on the enclosure the sections are
@@ -112,14 +112,14 @@ export async function readTradePackingList(
   const [{ items }, balance] = await Promise.all([
     itemIds.length === 0
       ? Promise.resolve({ items: [] })
-      : listItemsPaginated(ownerId, trade.collectionId, { ids: itemIds, pageSize: itemIds.length }),
-    options.withValues ? readTradeBalance(ownerId, tradeId) : Promise.resolve(null),
+      : listItemsPaginated(ownerId, collectionId, { ids: itemIds, pageSize: itemIds.length }),
+    options.withValues ? readTradeBalance(ownerId, collectionId, tradeId) : Promise.resolve(null),
   ]);
   const byId = new Map(items.map((item) => [item.id, item]));
   // A copy that went in the parcel is off its location (#2278); the sheet keeps saying where it was
   // pulled from, read from its history, so one found missing can still be looked for there.
   const takenFrom = await packedFromPlaces(
-    trade.collectionId,
+    collectionId,
     trade.lines
       .filter((l) => l.itemId && byId.get(l.itemId)?.locationId == null)
       .filter((l) => wentInTradeParcel(readTradeFulfillment(l.fulfillment)))

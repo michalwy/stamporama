@@ -34,7 +34,7 @@ export async function POST(
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { tradeId } = await params;
+  const { collectionId, tradeId } = await params;
 
   let form: FormData;
   try {
@@ -60,12 +60,13 @@ export async function POST(
     return NextResponse.json({ error: "Which section, and which side?" }, { status: 400 });
   }
 
-  const belongs = await sectionBelongsToTrade(session.user.id, sectionId, tradeId);
+  const belongs = await sectionBelongsToTrade(session.user.id, collectionId, sectionId, tradeId);
   if (!belongs) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   try {
     const preview = await previewColnectListImport(
       session.user.id,
+      collectionId,
       sectionId,
       side,
       await file.text()
@@ -89,7 +90,7 @@ export async function PATCH(
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { tradeId } = await params;
+  const { collectionId, tradeId } = await params;
 
   let body: { rows?: unknown };
   try {
@@ -102,7 +103,7 @@ export async function PATCH(
   if (!rows) return NextResponse.json({ error: "Invalid rows." }, { status: 400 });
 
   try {
-    const shortfalls = await resolveColnectImportRows(session.user.id, tradeId, rows);
+    const shortfalls = await resolveColnectImportRows(session.user.id, collectionId, tradeId, rows);
     return NextResponse.json({ shortfalls }, { status: 200 });
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -113,11 +114,12 @@ export async function PATCH(
  *  checks that the request is about the trade it says it is. */
 async function sectionBelongsToTrade(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   tradeId: string
 ): Promise<boolean> {
   try {
-    const section = await assertSectionOwner(ownerId, sectionId);
+    const section = await assertSectionOwner(ownerId, collectionId, sectionId);
     return section.tradeId === tradeId;
   } catch {
     return false;

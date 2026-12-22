@@ -2037,11 +2037,11 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     });
     const sectionId = trade.sections[0].id;
     const receive = (stampId: string, conditionId: string) =>
-      addTradeReceiveLines(userId, sectionId, { stampId, conditionId, certificateStatusId: null, formatId: null, quantity: 2 });
+      addTradeReceiveLines(userId, collectionId, sectionId, { stampId, conditionId, certificateStatusId: null, formatId: null, quantity: 2 });
     await receive(p4, d.mnh);
     await receive(p2, d.mh);
     await receive(g1, d.mnh);
-    await addTradeGiveLines(userId, sectionId, [stock4]);
+    await addTradeGiveLines(userId, collectionId, sectionId, [stock4]);
     const coming = await getTradeReceiveLineGoals(userId, collectionId, trade.id);
     assert.deepEqual(Object.keys(coming.stamps).sort(), sorted([p2, p4]));
     assert.deepEqual(say(coming, p4, d.mnh), [["fills", "not_checked"]]);

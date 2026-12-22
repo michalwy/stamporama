@@ -1,6 +1,6 @@
 import "server-only";
 import { VisitorError } from "./visitor-error";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertTradeOwner } from "./trade-access";
 import { loadTradeLineLabeller, LABEL_STAMP_SELECT } from "./trade-line-label";
 import { isTradeContentEditable, isTradeSide, TRADE_STATUS_LABEL, type TradeSide } from "./trade-rules";
@@ -60,7 +60,7 @@ export interface PartnerFeedbackRead {
 export async function readPartnerTradeFeedback(
   access: TradeShareAccess
 ): Promise<PartnerFeedbackRead> {
-  const rows = await prisma.tradeFeedback.findMany({
+  const rows = await collectionDb(access.collectionId).tradeFeedback.findMany({
     where: { tradeId: access.tradeId },
     select: { lineId: true, note: true, rejected: true, updatedAt: true, resolution: true },
   });
@@ -106,7 +106,7 @@ export async function savePartnerTradeFeedback(
   if (lineId) {
     // The one place a reader-supplied id reaches a query, and it is bounded by the token's own trade
     // before it reaches a write.
-    const line = await prisma.tradeLine.findFirst({
+    const line = await collectionDb(access.collectionId).tradeLine.findFirst({
       where: { id: lineId, tradeId: access.tradeId },
       select: { id: true },
     });
@@ -115,7 +115,7 @@ export async function savePartnerTradeFeedback(
 
   const value = parsed.value;
   if (!value) {
-    await prisma.tradeFeedback.deleteMany({
+    await collectionDb(access.collectionId).tradeFeedback.deleteMany({
       where: { tradeId: access.tradeId, lineId: lineId ?? null },
     });
     return null;
@@ -124,7 +124,7 @@ export async function savePartnerTradeFeedback(
   const data = { note: value.note, rejected: value.rejected, resolvedAt: null, resolution: null };
 
   if (lineId) {
-    const row = await prisma.tradeFeedback.upsert({
+    const row = await collectionDb(access.collectionId).tradeFeedback.upsert({
       where: { lineId },
       create: { tradeId: access.tradeId, lineId, ...data },
       update: data,
@@ -136,17 +136,17 @@ export async function savePartnerTradeFeedback(
   // The whole-trade row is one per trade by a **partial** unique index, which Prisma cannot address
   // in an `upsert` — so it is read and then written. Two saves racing would collide on that index
   // rather than quietly making a second note.
-  const existing = await prisma.tradeFeedback.findFirst({
+  const existing = await collectionDb(access.collectionId).tradeFeedback.findFirst({
     where: { tradeId: access.tradeId, lineId: null },
     select: { id: true },
   });
   const row = existing
-    ? await prisma.tradeFeedback.update({
+    ? await collectionDb(access.collectionId).tradeFeedback.update({
         where: { id: existing.id },
         data,
         select: { lineId: true, note: true, rejected: true, updatedAt: true, resolution: true },
       })
-    : await prisma.tradeFeedback.create({
+    : await collectionDb(access.collectionId).tradeFeedback.create({
         data: { tradeId: access.tradeId, lineId: null, ...data },
         select: { lineId: true, note: true, rejected: true, updatedAt: true, resolution: true },
       });
@@ -186,41 +186,42 @@ export interface TradeFeedbackRead {
 
 export async function readTradeFeedback(
   ownerId: string,
+  collectionId: string,
   tradeId: string
 ): Promise<TradeFeedbackRead> {
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
-
-  const rows = await prisma.tradeFeedback.findMany({
-    where: { tradeId },
-    select: {
-      id: true,
-      lineId: true,
-      note: true,
-      rejected: true,
-      createdAt: true,
-      updatedAt: true,
-      resolvedAt: true,
-      resolution: true,
-      line: {
-        select: {
-          side: true,
-          position: true,
-          condition: { select: { name: true, abbreviation: true } },
-          stamp: { select: LABEL_STAMP_SELECT },
-          item: {
-            select: {
-              condition: { select: { name: true, abbreviation: true } },
-              stamp: { select: LABEL_STAMP_SELECT },
+  const [, label, rows] = await Promise.all([
+    assertTradeOwner(ownerId, collectionId, tradeId),
+    loadTradeLineLabeller(collectionId),
+    collectionDb(collectionId).tradeFeedback.findMany({
+      where: { tradeId },
+      select: {
+        id: true,
+        lineId: true,
+        note: true,
+        rejected: true,
+        createdAt: true,
+        updatedAt: true,
+        resolvedAt: true,
+        resolution: true,
+        line: {
+          select: {
+            side: true,
+            position: true,
+            condition: { select: { name: true, abbreviation: true } },
+            stamp: { select: LABEL_STAMP_SELECT },
+            item: {
+              select: {
+                condition: { select: { name: true, abbreviation: true } },
+                stamp: { select: LABEL_STAMP_SELECT },
+              },
             },
+            section: { select: { id: true, name: true, position: true } },
           },
-          section: { select: { id: true, name: true, position: true } },
         },
       },
-    },
-  });
+    }),
+  ]);
   if (rows.length === 0) return { open: 0, items: [] };
-
-  const label = await loadTradeLineLabeller(collectionId);
 
   const items: TradeFeedbackItem[] = rows.map((row) => ({
     id: row.id,
@@ -271,10 +272,11 @@ export async function readTradeFeedback(
  */
 export async function resolveTradeFeedback(
   ownerId: string,
+  collectionId: string,
   feedbackId: string,
   action: "accept" | "dismiss"
 ): Promise<void> {
-  const row = await prisma.tradeFeedback.findUnique({
+  const row = await collectionDb(collectionId).tradeFeedback.findUnique({
     where: { id: feedbackId },
     select: {
       id: true,
@@ -284,7 +286,7 @@ export async function resolveTradeFeedback(
     },
   });
   if (!row) throw new Error("That feedback is no longer there.");
-  const { status } = await assertTradeOwner(ownerId, row.trade.id);
+  const { status } = await assertTradeOwner(ownerId, collectionId, row.trade.id);
 
   if (action === "accept" && row.rejected && row.lineId) {
     if (!isTradeContentEditable(status)) {
@@ -294,11 +296,11 @@ export async function resolveTradeFeedback(
           : `A ${TRADE_STATUS_LABEL[status].toLowerCase()} trade's list cannot be changed.`
       );
     }
-    await prisma.tradeLine.delete({ where: { id: row.lineId } });
+    await collectionDb(collectionId).tradeLine.delete({ where: { id: row.lineId } });
     return;
   }
 
-  await prisma.tradeFeedback.update({
+  await collectionDb(collectionId).tradeFeedback.update({
     where: { id: feedbackId },
     data: {
       resolvedAt: new Date(),

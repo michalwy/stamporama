@@ -119,7 +119,7 @@ export function TradePackingSheet({
     startTransition(async () => {
       // Taking the tick back clears the reason with it, the dialog's own rule: an explanation of
       // something nobody is claiming any more reads as a verdict and is none.
-      const result = await setTradeLineFulfillmentAction(line.id, next, "");
+      const result = await setTradeLineFulfillmentAction(collectionId, line.id, next, "");
       setBusyKey(null);
       if (result.status === "success") router.refresh();
       else setError(result.message);

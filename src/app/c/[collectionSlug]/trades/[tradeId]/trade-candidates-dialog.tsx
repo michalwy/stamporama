@@ -244,13 +244,13 @@ export function TradeCandidatesDialog({
   /** One tick. The write is idempotent in both directions, so this is a plain call rather than a
    *  read-modify-write over a list the other tab may also be looking at. */
   function toggleOffered(itemId: string, blocked: boolean) {
-    run(() => setTradeCopyBlockAction(tradeId, itemId, blocked));
+    run(() => setTradeCopyBlockAction(collectionId, tradeId, itemId, blocked));
   }
 
   /** The other control: which copy actually goes. Granting the partner's request is this same write
    *  — see `setTradeGiveLineItem` — so there is one path and not an accept beside a swap. */
   function send(itemId: string) {
-    run(() => setTradeGiveLineItemAction(lineId, itemId));
+    run(() => setTradeGiveLineItemAction(collectionId, lineId, itemId));
   }
 
   function row(copy: ItemListItem, isLast: boolean, strip: React.ReactNode) {
@@ -339,7 +339,7 @@ export function TradeCandidatesDialog({
             type="button"
             style={BANNER_BUTTON}
             disabled={isPending}
-            onClick={() => run(() => dismissTradeCopyProposalAction(lineId))}
+            onClick={() => run(() => dismissTradeCopyProposalAction(collectionId, lineId))}
           >
             <Icon name="reject" size="sm" /> {tradeProposalActionLabels(askedLabel).dismiss}
           </button>

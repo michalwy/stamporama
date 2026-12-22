@@ -141,6 +141,14 @@ describe("the handles", () => {
     await scoped.listPreset.delete({ where: { id } });
   });
 
+  it("compare two columns of a row", async () => {
+    const lots = handles.collectionDb(mine).auctionLot;
+    const all = await lots.findMany({ select: { id: true, auctionSaleId: true } });
+    assert.ok(all.length > 0);
+    assert.equal(await lots.count({ where: { id: { equals: lots.fields.id } } }), all.length);
+    assert.equal(await lots.count({ where: { id: { equals: lots.fields.auctionSaleId } } }), 0);
+  });
+
   // Prisma joins the `findUnique` calls of one moment into one statement, whoever made them.
   it("answer each caller for its own collection when they ask at the same moment", async () => {
     const ask = async (scope: string, id: string) =>
@@ -203,13 +211,16 @@ describe("the handles", () => {
     const link = handles.credentialDb(hash);
     const read = { select: { collectionId: true, offerId: true } } as const;
     assert.deepEqual(await link.offerSpecificationShareToken.findMany(read), [{ collectionId: mine, offerId: own.id("offer.preparing") }]);
-    // A buyer's links of a sale and a proposal, and the record of a link, which a replaced one leaves (#3469).
+    // A buyer's links of a sale and a proposal, and the record of a link, which a replaced one leaves (#3469); a
+    // trading partner's (#3470).
     const sale = handles.credentialDb(sha256(secretOf(own, "sale")));
     assert.deepEqual(await sale.saleShareToken.findMany({ select: { collectionId: true, saleId: true } }), [{ collectionId: mine, saleId: own.id("sale") }]);
     assert.equal(await sale.proposalShareToken.count(), 0);
     const proposal = handles.credentialDb(sha256(secretOf(own, "proposal")));
     assert.deepEqual(await proposal.proposalShareToken.findMany({ select: { collectionId: true, proposalId: true } }), [{ collectionId: mine, proposalId: own.id("proposal") }]);
     assert.equal(await proposal.saleShareToken.count(), 0);
+    const trade = handles.credentialDb(sha256(secretOf(own, "trade")));
+    assert.deepEqual(await trade.tradeShareToken.findMany({ select: { collectionId: true, tradeId: true } }), [{ collectionId: mine, tradeId: own.id("trade") }]);
     const recorded = await value(`select "tokenHash" from share_link where "collectionId" = '${mine}' limit 1`);
     assert.deepEqual(await handles.credentialDb(recorded as string).shareLink.findMany({ select: { collectionId: true } }), [{ collectionId: mine }]);
     const theirHash = sha256(secretOf(other, "specification"));

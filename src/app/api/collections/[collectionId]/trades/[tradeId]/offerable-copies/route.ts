@@ -22,12 +22,12 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { tradeId } = await params;
+  const { collectionId, tradeId } = await params;
   const sp = request.nextUrl.searchParams;
   const areaIds = sp.getAll("areaId");
 
   try {
-    const { items, truncated } = await listOfferableCopies(session.user.id, tradeId, {
+    const { items, truncated } = await listOfferableCopies(session.user.id, collectionId, tradeId, {
       areaIds: areaIds.length > 0 ? areaIds : null,
       // The text, unquoted, and whether it was typed in double quotes (#2545), as the Copies list reads it.
       ...readCopyPickerSearchParams(sp),

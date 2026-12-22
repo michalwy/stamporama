@@ -180,11 +180,11 @@ async function trade(
   });
   const sectionId = created.sections[0].id;
   if (itemIds.length > 0) {
-    const { refused } = await addTradeGiveLines(f.userId, sectionId, itemIds);
+    const { refused } = await addTradeGiveLines(f.userId, f.collectionId, sectionId, itemIds);
     assert.deepEqual(refused, [], "the fixture's copies should all be promisable");
   }
   for (const line of receive) {
-    await addTradeReceiveLines(f.userId, sectionId, {
+    await addTradeReceiveLines(f.userId, f.collectionId, sectionId, {
       stampId: line.stampId,
       conditionId: f.conditionId,
       certificateStatusId: null,
@@ -208,15 +208,15 @@ async function closeWith(
   tradeId: string,
   verdicts: Record<string, "fulfilled" | "missing" | "withdrawn"> = {}
 ): Promise<void> {
-  await setTradeStatus(f.userId, tradeId, "shared");
-  await setTradeStatus(f.userId, tradeId, "agreed");
+  await setTradeStatus(f.userId, f.collectionId, tradeId, "shared");
+  await setTradeStatus(f.userId, f.collectionId, tradeId, "agreed");
   const lines = await prisma.tradeLine.findMany({ where: { tradeId }, select: { id: true } });
   for (const line of lines) {
-    await setTradeLineFulfillment(f.userId, line.id, {
+    await setTradeLineFulfillment(f.userId, f.collectionId, line.id, {
       fulfillment: verdicts[line.id] ?? "fulfilled",
     });
   }
-  await setTradeStatus(f.userId, tradeId, "closed");
+  await setTradeStatus(f.userId, f.collectionId, tradeId, "closed");
 }
 
 async function cleanup(): Promise<void> {
@@ -346,7 +346,7 @@ describe("closing a trade into a purchase (#644)", () => {
     const { tradeId } = await trade([given], [{ stampId: f.stampId, quantity: 1 }]);
     await closeWith(tradeId);
 
-    const intake = await readTradeIntake(tradeId);
+    const intake = await readTradeIntake(f.collectionId, tradeId);
     assert.equal(intake.settled, false);
     assert.match(intake.pendingMessage ?? "", new RegExp(`order #${purchaseNo}`));
 
@@ -377,7 +377,7 @@ describe("closing a trade into a purchase (#644)", () => {
     const closed = await closeLot(f.userId, f.collectionId, source.id);
     assert.ok(closed.ok);
 
-    assert.equal((await readTradeIntake(tradeId)).settled, true);
+    assert.equal((await readTradeIntake(f.collectionId, tradeId)).settled, true);
     const ok = await closeLot(f.userId, f.collectionId, lot.id);
     assert.ok(ok.ok, `the incoming lot should close once its source has: ${JSON.stringify(ok)}`);
     const basis = await prisma.item.findUniqueOrThrow({
@@ -411,7 +411,7 @@ describe("closing a trade into a purchase (#644)", () => {
     const arrived = await copy(f.otherStampId);
     await attachItemsToLot(f.userId, f.collectionId, lot.id, [arrived]);
 
-    const intake = await readTradeIntake(tradeId);
+    const intake = await readTradeIntake(f.collectionId, tradeId);
     assert.equal(intake.substitutions.length, 1);
     assert.equal(intake.substitutions[0].arrivedStampId, f.otherStampId);
     assert.equal(intake.substitutions[0].promisedStampId, f.stampId);
@@ -425,7 +425,7 @@ describe("closing a trade into a purchase (#644)", () => {
     await closeWith(tradeId);
 
     const next = await trade([], []);
-    const { added, refused } = await addTradeGiveLines(f.userId, next.sectionId, [given]);
+    const { added, refused } = await addTradeGiveLines(f.userId, f.collectionId, next.sectionId, [given]);
     assert.equal(added, 0);
     assert.match(refused[0]?.reason ?? "", /already gone to a partner/);
   });

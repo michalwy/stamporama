@@ -40,7 +40,7 @@ export function SaleFinishQuestion({ collectionId, collectionSlug, ask, onDone }
     setError(undefined);
     startTransition(async () => {
       const { answerAuctionSaleFinishAction } = await import("@/app/actions/auctions");
-      const result = await answerAuctionSaleFinishAction(ask.saleId, choice);
+      const result = await answerAuctionSaleFinishAction(collectionId, ask.saleId, choice);
       if (result.status !== "success") {
         setError(result.message);
         return;
@@ -60,6 +60,7 @@ export function SaleFinishQuestion({ collectionId, collectionSlug, ask, onDone }
   if (settling && sale) {
     return createPortal(
       <AuctionSettleDialog
+        collectionId={collectionId}
         collectionSlug={collectionSlug}
         sale={sale}
         onClose={onDone}

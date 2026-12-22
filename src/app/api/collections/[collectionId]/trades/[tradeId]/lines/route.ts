@@ -26,7 +26,7 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { tradeId } = await params;
+  const { collectionId, tradeId } = await params;
   const sp = request.nextUrl.searchParams;
 
   const sectionId = sp.get("sectionId") ?? "";
@@ -41,7 +41,7 @@ export async function GET(
   const levels = readTradeGroupLevels((sp.get("group") ?? "").split(",").filter(Boolean));
 
   try {
-    const page = await listTradeLinePage(session.user.id, tradeId, {
+    const page = await listTradeLinePage(session.user.id, collectionId, tradeId, {
       sectionId,
       side: sideParam,
       levels,

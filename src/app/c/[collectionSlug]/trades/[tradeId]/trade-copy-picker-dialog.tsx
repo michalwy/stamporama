@@ -203,7 +203,7 @@ export function TradeCopyPickerDialog({
   function submit() {
     setError(undefined);
     startTransition(async () => {
-      const result = await addTradeGiveLinesAction(sectionId, selectedIds);
+      const result = await addTradeGiveLinesAction(collectionId, sectionId, selectedIds);
       if (result.status === "error") {
         setError(result.message);
         return;

@@ -38,7 +38,7 @@ describe("share-link routes answer their visitor", () => {
       data: { collectionId, tokenHash: createHash("sha256").update(PROPOSAL_TOKEN, "utf8").digest("hex") },
     });
     const trade = await createTrade(userId, collectionId, { partnerName: `Partner ${RUN}`, currency: "EUR" });
-    tradeToken = (await createTradeShareToken(userId, trade.id, { showValues: false, expiresAt: null })).token;
+    tradeToken = (await createTradeShareToken(userId, collectionId, trade.id, { showValues: false, expiresAt: null })).token;
     resetRateLimits();
   });
 

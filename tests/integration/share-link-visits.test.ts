@@ -266,8 +266,8 @@ describe("a share link's visit history (#2557)", () => {
       {
         kind: "trade",
         subjectId: tradeId,
-        mint: () => createTradeShareToken(userId, tradeId, { showValues: false, expiresAt: null }),
-        revoke: () => revokeTradeShareToken(userId, tradeId),
+        mint: () => createTradeShareToken(userId, collectionId, tradeId, { showValues: false, expiresAt: null }),
+        revoke: () => revokeTradeShareToken(userId, collectionId, tradeId),
       },
     ];
 

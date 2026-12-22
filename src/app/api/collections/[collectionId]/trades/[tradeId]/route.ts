@@ -64,22 +64,22 @@ export async function GET(
   const { collectionId, tradeId } = await params;
 
   try {
-    const trade = await getTrade(session.user.id, tradeId);
+    const [trade, reservation, feedback, realisation, intake, candidates, proposals] = await Promise.all([
+      getTrade(session.user.id, collectionId, tradeId),
+      readTradeReservation(collectionId, tradeId),
+      readTradeFeedback(session.user.id, collectionId, tradeId),
+      readTradeRealisation(collectionId, tradeId),
+      readTradeIntake(collectionId, tradeId),
+      readTradeCandidates(session.user.id, collectionId, tradeId),
+      readTradeProposals(collectionId, tradeId),
+    ]);
     if (!trade || trade.collectionId !== collectionId) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
-    const [reservation, feedback, realisation, intake, candidates, proposals] = await Promise.all([
-      readTradeReservation(tradeId),
-      readTradeFeedback(session.user.id, tradeId),
-      readTradeRealisation(tradeId),
-      readTradeIntake(tradeId),
-      readTradeCandidates(session.user.id, tradeId),
-      readTradeProposals(tradeId),
-    ]);
     // Handed the four reads it would otherwise make again: what is waiting is a reading of those
     // same answers, and reading them twice on one request would be this route disagreeing with
     // itself the moment a line changed between the two.
-    const actions = await readTradeActions(session.user.id, tradeId, {
+    const actions = await readTradeActions(session.user.id, collectionId, tradeId, {
       feedback,
       reservation,
       realisation,

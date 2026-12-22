@@ -339,7 +339,7 @@ export async function readSaleShareView(
   // the series' — and a line named by its catalogue numbers alone reads as nothing to a buyer. Both
   // in the page's language where the collection has it, the partner page's rule (#2606).
   const allStamps = [...stampsByLine.values()].flat();
-  const names = await loadTradeShareNames([], sale.collection.defaultLanguage, language, {
+  const names = await loadTradeShareNames(collectionId, [], sale.collection.defaultLanguage, language, {
     stampIds: allStamps.map((stamp) => stamp.id),
     issueIds: allStamps.flatMap((stamp) => stamp.issueMemberships.map((m) => m.issueId)),
     conditionIds: allStamps.flatMap((stamp) => (stamp.condition ? [stamp.condition.id] : [])),

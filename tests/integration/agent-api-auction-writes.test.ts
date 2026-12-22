@@ -492,7 +492,7 @@ describe("auction writes through the agent API (#1627)", () => {
 
   describe("set_auction_lot_ceiling", () => {
     it("sets and clears the ceiling with its note, never the bid", async () => {
-      await setAuctionLotMyBid(userId, allegroLot.lot.lotId, "50.00");
+      await setAuctionLotMyBid(userId, collectionId, allegroLot.lot.lotId, "50.00");
       const set = await ok<{ lot: AgentWrittenLot }>(token, "POST", `/auctions/lots/${allegroLot.lot.lotId}/ceiling`, {
         ceiling: "150",
         note: "recommend_bid fair at U",
@@ -515,9 +515,9 @@ describe("auction writes through the agent API (#1627)", () => {
 
     it("loses its note when the collector changes the ceiling in the app", async () => {
       await ok(token, "POST", `/auctions/lots/${allegroLot.lot.lotId}/ceiling`, { ceiling: "150", note: "why" });
-      await setAuctionLotMaxBid(userId, allegroLot.lot.lotId, "150.00");
+      await setAuctionLotMaxBid(userId, collectionId, allegroLot.lot.lotId, "150.00");
       assert.equal((await marker(allegroLot.lot.lotId)).ceilingNote, "why", "an unchanged figure keeps it");
-      await setAuctionLotMaxBid(userId, allegroLot.lot.lotId, "160.00");
+      await setAuctionLotMaxBid(userId, collectionId, allegroLot.lot.lotId, "160.00");
       assert.equal((await marker(allegroLot.lot.lotId)).ceilingNote, null);
     });
   });

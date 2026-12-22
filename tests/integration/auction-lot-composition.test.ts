@@ -210,7 +210,7 @@ describe("auction lot composition (#353)", () => {
   });
 
   it("starts with an empty composition rather than a zero value", async () => {
-    const composition = await getAuctionLotComposition(userId, lotId);
+    const composition = await getAuctionLotComposition(userId, collectionId, lotId);
     assert.equal(composition.lineCount, 0);
     // Not "0.00": a lot nobody has described is unanswered, not worthless.
     assert.equal(composition.catalogValue, null);
@@ -220,14 +220,14 @@ describe("auction lot composition (#353)", () => {
   });
 
   it("values a line at its condition and multiplies by quantity", async () => {
-    const lineId = await createAuctionLotLine(userId, lotId, {
+    const lineId = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId: plainStampId,
       conditionId,
       certificateStatusId: null,
       formatId: null,
       quantity: 3,
     });
-    const composition = await getAuctionLotComposition(userId, lotId);
+    const composition = await getAuctionLotComposition(userId, collectionId, lotId);
     assert.equal(composition.catalogValue, "30.00");
     assert.equal(composition.quantity, 3);
     const line = composition.lines.find((l) => l.id === lineId);
@@ -241,14 +241,14 @@ describe("auction lot composition (#353)", () => {
   });
 
   it("counts an unpriced line without dropping it, and prices it once a value exists", async () => {
-    const lineId = await createAuctionLotLine(userId, lotId, {
+    const lineId = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId: plainStampId,
       conditionId: usedConditionId,
       certificateStatusId: null,
       formatId: null,
       quantity: 1,
     });
-    let composition = await getAuctionLotComposition(userId, lotId);
+    let composition = await getAuctionLotComposition(userId, collectionId, lotId);
     assert.equal(composition.unpricedLines, 1);
     // The priced line still counts; the total simply leaves the gap out and reports it.
     assert.equal(composition.catalogValue, "30.00");
@@ -256,22 +256,22 @@ describe("auction lot composition (#353)", () => {
 
     // Exactly what the quick-price dialog writes from the line's price slot.
     await price(plainStampId, usedConditionId, "4.00");
-    composition = await getAuctionLotComposition(userId, lotId);
+    composition = await getAuctionLotComposition(userId, collectionId, lotId);
     assert.equal(composition.unpricedLines, 0);
     assert.equal(composition.catalogValue, "34.00");
 
-    await deleteAuctionLotLine(userId, lineId);
+    await deleteAuctionLotLine(userId, collectionId, lineId);
   });
 
   it("rolls an unknown-variant umbrella up from its cheapest child, marked uncertain", async () => {
-    const lineId = await createAuctionLotLine(userId, lotId, {
+    const lineId = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId: umbrellaStampId,
       conditionId,
       certificateStatusId: null,
       formatId: null,
       quantity: 1,
     });
-    const composition = await getAuctionLotComposition(userId, lotId);
+    const composition = await getAuctionLotComposition(userId, collectionId, lotId);
     const line = composition.lines.find((l) => l.id === lineId);
     assert.ok(line);
     // 20, not 30: pointing a line at the umbrella says "one of these", and the cheapest is the
@@ -281,12 +281,12 @@ describe("auction lot composition (#353)", () => {
     assert.equal(line.unknownVariant, true);
     assert.equal(composition.uncertain, true);
 
-    await deleteAuctionLotLine(userId, lineId);
+    await deleteAuctionLotLine(userId, collectionId, lineId);
   });
 
   it("prices a multiple by its format, and leaves one with neither price nor factor unpriced", async () => {
     // Explicit price for the format wins.
-    const blockLine = await createAuctionLotLine(userId, lotId, {
+    const blockLine = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId: multipleStampId,
       conditionId,
       certificateStatusId: null,
@@ -294,14 +294,14 @@ describe("auction lot composition (#353)", () => {
       quantity: 1,
     });
     // No explicit price: the single's 8.00 × the 2.5 pair factor.
-    const pairLine = await createAuctionLotLine(userId, lotId, {
+    const pairLine = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId: multipleStampId,
       conditionId,
       certificateStatusId: null,
       formatId: pairFormatId,
       quantity: 1,
     });
-    let composition = await getAuctionLotComposition(userId, lotId);
+    let composition = await getAuctionLotComposition(userId, collectionId, lotId);
     assert.equal(composition.lines.find((l) => l.id === blockLine)?.unitValue, "50.00");
     assert.equal(composition.lines.find((l) => l.id === pairLine)?.unitValue, "20.00");
     // The multiplier each line carries for *Fill catalogue values* (#2094): the pair's, and none
@@ -311,20 +311,20 @@ describe("auction lot composition (#353)", () => {
 
     // Move the pair to a condition with no single price and no factor of its own: the multiple is
     // then unpriced, never valued at the single's figure.
-    await updateAuctionLotLine(userId, pairLine, {
+    await updateAuctionLotLine(userId, collectionId, pairLine, {
       stampId: multipleStampId,
       conditionId: usedConditionId,
       certificateStatusId: null,
       formatId: pairFormatId,
       quantity: 1,
     });
-    composition = await getAuctionLotComposition(userId, lotId);
+    composition = await getAuctionLotComposition(userId, collectionId, lotId);
     assert.equal(composition.lines.find((l) => l.id === pairLine)?.unpriced, true);
     // …and still says what a single typed at that condition would come to there.
     assert.equal(composition.lines.find((l) => l.id === pairLine)?.formatFactor, 2.5);
 
-    await deleteAuctionLotLine(userId, blockLine);
-    await deleteAuctionLotLine(userId, pairLine);
+    await deleteAuctionLotLine(userId, collectionId, blockLine);
+    await deleteAuctionLotLine(userId, collectionId, pairLine);
   });
 
   it("carries the value onto the lot row and into the parcel total", async () => {
@@ -341,7 +341,7 @@ describe("auction lot composition (#353)", () => {
     assert.equal(row.headroom, "-82.00");
     assert.equal(row.catalogUncertain, false);
 
-    const sale = await getAuctionSaleDetail(userId, saleId);
+    const sale = await getAuctionSaleDetail(userId, collectionId, saleId);
     assert.equal(sale.summary.catalogTotal, "30.00");
     assert.equal(sale.summary.unvaluedCount, 0);
     // The parcel adds shipping once: 30 − (112 + 15).
@@ -350,25 +350,25 @@ describe("auction lot composition (#353)", () => {
   });
 
   it("matches the certificate exactly, as a copy does", async () => {
-    const lineId = await createAuctionLotLine(userId, lotId, {
+    const lineId = await createAuctionLotLine(userId, collectionId, lotId, {
       stampId: plainStampId,
       conditionId,
       certificateStatusId: attestId,
       formatId: null,
       quantity: 1,
     });
-    let composition = await getAuctionLotComposition(userId, lotId);
+    let composition = await getAuctionLotComposition(userId, collectionId, lotId);
     // The 10.00 recorded at "no certificate" is a different row and must not stand in: a lot sold
     // with an Attest is worth a different figure, which is the whole reason the column exists.
     assert.equal(composition.lines.find((l) => l.id === lineId)?.unpriced, true);
 
     await price(plainStampId, conditionId, "45.00", null, attestId);
-    composition = await getAuctionLotComposition(userId, lotId);
+    composition = await getAuctionLotComposition(userId, collectionId, lotId);
     const line = composition.lines.find((l) => l.id === lineId);
     assert.equal(line?.unitValue, "45.00");
     assert.equal(line?.certificateStatusId, attestId);
 
-    await deleteAuctionLotLine(userId, lineId);
+    await deleteAuctionLotLine(userId, collectionId, lineId);
   });
 
   it("creates a lot together with its composition in one operation", async () => {
@@ -394,7 +394,7 @@ describe("auction lot composition (#353)", () => {
         },
       ],
     });
-    const composition = await getAuctionLotComposition(userId, newLotId);
+    const composition = await getAuctionLotComposition(userId, collectionId, newLotId);
     assert.equal(composition.lineCount, 2);
     // 2 × 10 + 1 × 50.
     assert.equal(composition.catalogValue, "70.00");
@@ -484,7 +484,7 @@ describe("auction lot composition (#353)", () => {
       data: { collectionId: otherCol.id, name: "Foreign" },
     });
     await assert.rejects(() =>
-      createAuctionLotLine(userId, lotId, {
+      createAuctionLotLine(userId, collectionId, lotId, {
         stampId: foreign.id,
         conditionId,
         certificateStatusId: null,

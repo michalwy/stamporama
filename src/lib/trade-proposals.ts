@@ -1,6 +1,6 @@
 import "server-only";
 import { VisitorError } from "./visitor-error";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertLineOwner } from "./trade-access";
 import {
   CANDIDATE_KEY_SELECT,
@@ -119,7 +119,7 @@ export type TradeShareChoiceRead = Record<string, TradeShareChoiceLine>;
 export async function readTradeShareChoices(
   access: TradeShareAccess
 ): Promise<TradeShareChoiceRead> {
-  const lines = await prisma.tradeLine.findMany({
+  const lines = await collectionDb(access.collectionId).tradeLine.findMany({
     where: { tradeId: access.tradeId, side: "give", itemId: { not: null } },
     select: LINE_SELECT,
   });
@@ -150,6 +150,7 @@ export async function readTradeShareChoices(
   if (chosen.length === 0) return {};
 
   const photos = await photoIdsFor(
+    access.collectionId,
     new Set(chosen.flatMap(({ line, candidateIds }) => [line.itemId!, ...candidateIds]))
   );
 
@@ -180,10 +181,13 @@ export async function readTradeShareChoices(
 
 /** The scans of a set of copies, in the app's own order — front, back, then the extras. One query
  *  for the whole page, never one per row. */
-async function photoIdsFor(itemIds: Set<string>): Promise<Map<string, string[]>> {
+async function photoIdsFor(
+  collectionId: string,
+  itemIds: Set<string>
+): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (itemIds.size === 0) return out;
-  const rows = await prisma.photo.findMany({
+  const rows = await collectionDb(collectionId).photo.findMany({
     where: { itemId: { in: [...itemIds] } },
     select: { id: true, itemId: true, role: true, title: true, sortOrder: true },
   });
@@ -231,7 +235,7 @@ export async function canServeTradeShareCandidatePhoto(
   access: TradeShareAccess,
   photoId: string
 ): Promise<boolean> {
-  const photo = await prisma.photo.findFirst({
+  const photo = await collectionDb(access.collectionId).photo.findFirst({
     where: {
       id: photoId,
       item: {
@@ -246,7 +250,7 @@ export async function canServeTradeShareCandidatePhoto(
   });
   if (!photo?.item) return false;
 
-  const lines = await prisma.tradeLine.findMany({
+  const lines = await collectionDb(access.collectionId).tradeLine.findMany({
     where: { tradeId: access.tradeId, side: "give", itemId: { not: null } },
     select: { item: { select: CANDIDATE_KEY_SELECT } },
   });
@@ -275,14 +279,14 @@ export async function saveTradeCopyProposal(
 
   // The one place a reader-supplied id reaches a query, and it is bounded by the token's own trade
   // before it reaches a write.
-  const line = await prisma.tradeLine.findFirst({
+  const line = await collectionDb(access.collectionId).tradeLine.findFirst({
     where: { id: lineId, tradeId: access.tradeId, side: "give" },
     select: LINE_SELECT,
   });
   if (!line?.itemId || !line.item) throw new VisitorError("That line is not on this exchange.");
 
   if (itemId === null || itemId === line.itemId) {
-    await clearProposal(line.id);
+    await clearProposal(access.collectionId, line.id);
     return { proposedItemId: null };
   }
 
@@ -296,13 +300,13 @@ export async function saveTradeCopyProposal(
     throw new VisitorError(TRADE_PROPOSAL_NOT_OFFERED);
   }
 
-  const taken = await prisma.tradeLine.findFirst({
+  const taken = await collectionDb(access.collectionId).tradeLine.findFirst({
     where: { tradeId: access.tradeId, proposedItemId: itemId, id: { not: line.id } },
     select: { id: true },
   });
   if (taken) throw new VisitorError(TRADE_PROPOSAL_ALREADY_TAKEN);
 
-  await prisma.tradeLine.update({
+  await collectionDb(access.collectionId).tradeLine.update({
     where: { id: line.id },
     data: { proposedItemId: itemId, proposedAt: new Date() },
   });
@@ -310,8 +314,8 @@ export async function saveTradeCopyProposal(
 }
 
 /** Both halves of one fact, cleared as a unit — a CHECK in the migration says so too. */
-async function clearProposal(lineId: string): Promise<void> {
-  await prisma.tradeLine.update({
+async function clearProposal(collectionId: string, lineId: string): Promise<void> {
+  await collectionDb(collectionId).tradeLine.update({
     where: { id: lineId },
     data: { proposedItemId: null, proposedAt: null },
   });
@@ -345,8 +349,11 @@ export interface TradeProposalRead {
  * has already asserted the trade, and a second assertion per read would be a query per read for an
  * answer nobody could have changed in between.
  */
-export async function readTradeProposals(tradeId: string): Promise<TradeProposalRead> {
-  const rows = await prisma.tradeLine.findMany({
+export async function readTradeProposals(
+  collectionId: string,
+  tradeId: string
+): Promise<TradeProposalRead> {
+  const rows = await collectionDb(collectionId).tradeLine.findMany({
     where: { tradeId, proposedItemId: { not: null } },
     select: {
       id: true,
@@ -377,13 +384,17 @@ export async function readTradeProposals(tradeId: string): Promise<TradeProposal
  * still takes a decision about what the partner asked for, and saying "no" to a request changes
  * nothing that was agreed.
  */
-export async function dismissTradeCopyProposal(ownerId: string, lineId: string): Promise<void> {
-  const { side } = await assertLineOwner(ownerId, lineId);
+export async function dismissTradeCopyProposal(
+  ownerId: string,
+  collectionId: string,
+  lineId: string
+): Promise<void> {
+  const { side } = await assertLineOwner(ownerId, collectionId, lineId);
   if (side !== "give") throw new Error("Only a copy you are giving has alternatives.");
-  const line = await prisma.tradeLine.findUnique({
+  const line = await collectionDb(collectionId).tradeLine.findUnique({
     where: { id: lineId },
     select: { proposedItemId: true },
   });
   if (!line?.proposedItemId) throw new Error("There is no request on this line any more.");
-  await clearProposal(lineId);
+  await clearProposal(collectionId, lineId);
 }

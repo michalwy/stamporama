@@ -64,8 +64,8 @@ describe("dashboard: Auctions I bid in (#1812)", () => {
   }
 
   async function close(lotId: string, myBid: string, finalPrice: string): Promise<void> {
-    await setAuctionLotMyBid(userId, lotId, myBid);
-    await recordAuctionLotTransition(userId, lotId, { status: "closed", finalPrice, wonTie: null });
+    await setAuctionLotMyBid(userId, collectionId, lotId, myBid);
+    await recordAuctionLotTransition(userId, collectionId, lotId, { status: "closed", finalPrice, wonTie: null });
   }
 
   async function section() {
@@ -110,7 +110,7 @@ describe("dashboard: Auctions I bid in (#1812)", () => {
     settledSale = await newSale("Autumn sale");
     wonSettled = await newLot(settledSale, "Settled win", inHours(-96));
     await close(wonSettled, "50.00", "35.00");
-    await settleAuctionSale(userId, settledSale, {
+    await settleAuctionSale(userId, collectionId, settledSale, {
       purchasedAt: "2026-10-01",
       shippingCost: null,
       lots: [{ lotId: wonSettled, price: 35 }],
@@ -185,7 +185,7 @@ describe("dashboard: Auctions I bid in (#1812)", () => {
 
   it("drops a won lot the moment it is settled, and keeps one held back from its parcel", async () => {
     const sale = (await prisma.auctionLot.findUniqueOrThrow({ where: { id: wonNew } })).auctionSaleId;
-    await settleAuctionSale(userId, sale, {
+    await settleAuctionSale(userId, collectionId, sale, {
       purchasedAt: "2026-10-02",
       shippingCost: null,
       lots: [{ lotId: wonNew, price: 45 }],

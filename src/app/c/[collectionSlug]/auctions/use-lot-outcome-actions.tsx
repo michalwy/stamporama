@@ -146,6 +146,7 @@ type TieAnswer = boolean | null;
  * confirmation for it would be a dialog that can only be answered one way.
  */
 export function useLotOutcomeActions(
+  collectionId: string,
   lot: OutcomeLot,
   /** Given the sale to ask *settle, close or not now?* when this close left it with no open lot
    * (#1954). The screen asks rather than the row: on the watchlist the row is gone once its lot
@@ -189,7 +190,7 @@ export function useLotOutcomeActions(
     setError(undefined);
     startTransition(async () => {
       const { setAuctionLotStatusAction } = await import("@/app/actions/auctions");
-      const result = await setAuctionLotStatusAction(lot.id, status, price, tie);
+      const result = await setAuctionLotStatusAction(collectionId, lot.id, status, price, tie);
       if (result.status === "success") {
         setDialog({ kind: "none" });
         onChanged(result.askToFinish);

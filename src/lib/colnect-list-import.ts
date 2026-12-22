@@ -13,7 +13,7 @@ import { loadIssuePrefixMap } from "./issue-prefix";
 import { readColnectList, type ColnectListRow } from "./colnect-list-rules";
 import { sortPhotos, type PhotoSummary } from "./photos";
 import { colnectSearchUrl, colnectStampUrl } from "./colnect-link";
-import { assertSectionOwner, assertTradeOwner } from "./trade-access";
+import { assertSectionOwner } from "./trade-access";
 import {
   addTradeGiveLinesForRequirements,
   resolveTradeGiveRequirements,
@@ -231,12 +231,12 @@ export interface ColnectImportResult {
  */
 export async function previewColnectListImport(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   side: TradeSide,
   text: string
 ): Promise<ColnectImportPreview> {
-  const { tradeId } = await assertSectionOwner(ownerId, sectionId);
-  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
+  const { tradeId } = await assertSectionOwner(ownerId, collectionId, sectionId);
 
   const read = readColnectList(text);
   if (!read.ok) throw new Error(read.message);
@@ -297,6 +297,7 @@ export async function previewColnectListImport(
       side === "give"
         ? await resolveColnectImportRows(
             ownerId,
+            collectionId,
             tradeId,
             settledOf(rows, file.suggestedList ?? "")
           )
@@ -313,11 +314,12 @@ export async function previewColnectListImport(
  */
 export async function resolveColnectImportRows(
   ownerId: string,
+  collectionId: string,
   tradeId: string,
   rows: readonly ColnectImportSettledRow[]
 ): Promise<ColnectImportShortfall[]> {
   if (rows.length === 0) return [];
-  const resolutions = await resolveTradeGiveRequirements(ownerId, tradeId, requirementsOf(rows));
+  const resolutions = await resolveTradeGiveRequirements(ownerId, collectionId, tradeId, requirementsOf(rows));
   return resolutions.map((resolution) => ({
     line: rows[resolution.index].line,
     requested: resolution.requested,
@@ -336,6 +338,7 @@ export async function resolveColnectImportRows(
  */
 export async function importColnectListRows(
   ownerId: string,
+  collectionId: string,
   sectionId: string,
   side: TradeSide,
   rows: readonly ColnectImportSettledRow[]
@@ -345,6 +348,7 @@ export async function importColnectListRows(
   if (side === "receive") {
     const added = await addTradeReceiveLinesBulk(
       ownerId,
+      collectionId,
       sectionId,
       rows.map((row) => ({
         stampId: row.stampId,
@@ -355,7 +359,7 @@ export async function importColnectListRows(
     return { added, side, give: null };
   }
 
-  const report = await addTradeGiveLinesForRequirements(ownerId, sectionId, requirementsOf(rows));
+  const report = await addTradeGiveLinesForRequirements(ownerId, collectionId, sectionId, requirementsOf(rows));
   return { added: report.added, side, give: report };
 }
 
