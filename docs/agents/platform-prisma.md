@@ -119,7 +119,9 @@ breaks nothing today and shows in the tests that connect as a restricted role.
   estimates well with it.
 - **One operation on a handle is a transaction of its own**: four round trips where `prisma` made one.
   Reads that belong together go into one `handle.$transaction(async (tx) => …)`, one after another. A
-  list of queries is refused there, since each would run in a transaction of its own before it.
+  list of queries is refused there, since each would run in a transaction of its own before it. A
+  transaction has one connection, so two or three reads that each take long are quicker beside one
+  another, each on the handle (`readStampMarketEvidence`, #3465).
 - **Inside a handle's transaction use `tx` and nothing else.** Another handle, or `prisma`, waits for a
   second connection while the first is held; when every connection of the pool is held that way, nobody
   goes on. So a helper called in there takes the transaction, and one that is called alone as well takes
@@ -130,7 +132,8 @@ breaks nothing today and shows in the tests that connect as a restricted role.
 - **A new collection gets its id first** (`randomUUID()`) and is created acting for it
   (`createCollection`).
 - **Work found across collections is done for one.** `instanceTaskDb("background_work")` says which
-  message is next; claiming, sending and marking it goes through `collectionDb` (`mail/messages.ts`).
+  message is next; claiming, sending and marking it goes through `collectionDb` (`mail/messages.ts`). A
+  pass over every collection lists them that way and then takes them one by one (`recordValueSnapshots`).
 
 **The app's own role** (#3474, ADR-0095 decision 7) is made and checked by `pnpm migrate`
 (`scripts/migrate/app-role.ts`), after the migrations; which role it is, and how to connect as it, is worked
@@ -174,8 +177,9 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
   nothing.
 - **A link between two rows belongs to one of them**, the parent that is the module's own (#3463): a tag
   on a copy to the tag, a fault on a copy to the fault, a stamp on a checklist to the checklist, a stamp
-  in an issue to the issue, an area on a stamp to the stamp. The policy asks that parent alone, so
-  whoever writes the link checks that the other end is the same collection's, as before.
+  in an issue to the issue, an area on a stamp to the stamp, a condition in a preset to the preset, a step
+  of a certificate ladder to its goal. The policy asks that parent alone, so whoever writes the link checks
+  that the other end is the same collection's, as before.
 - **A policy through the parent is slow where many rows of the child are read** (#3464): PostgreSQL runs
   its `EXISTS` once for each row, or reads the whole parent first, and the cost it then expects can
   switch compiling (`JIT`) on, which takes longer than the query. On 20,000 stamps the search went from

@@ -22,6 +22,6 @@ export async function getStampFormatPricingAction(
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
   return stampId
-    ? getStampFormatPricing(session.user.id, stampId)
+    ? getStampFormatPricing(session.user.id, collectionId, stampId)
     : getCollectionFormatsForPricing(session.user.id, collectionId);
 }

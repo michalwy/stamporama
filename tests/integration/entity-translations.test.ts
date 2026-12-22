@@ -179,7 +179,7 @@ describe("certificate status translations (#294)", () => {
     assert.deepEqual(status.nameByLanguage, { pl: "Atest" });
     assert.deepEqual(status.abbreviationByLanguage, { pl: "At." });
 
-    await updateCertificateStatus(userId, status.id, {
+    await updateCertificateStatus(userId, collectionId, status.id, {
       name: "Certificate",
       abbreviation: "Cert",
       translations: { pl: { name: "Atest eksperta", abbreviation: "At." } },

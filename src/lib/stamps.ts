@@ -1035,10 +1035,23 @@ export async function getBulkQuickCatalogPriceContext(
   options: { onFile?: boolean } = {}
 ): Promise<{ catalogs: BulkQuickPriceCatalog[]; rows: BulkQuickPriceRow[] }> {
   if (subjects.length === 0) return { catalogs: [], rows: [] };
+  return collectionDb(collectionId).$transaction((tx) =>
+    readBulkQuickCatalogPrices(tx, ownerId, collectionId, subjects, options)
+  );
+}
+
+/** {@link getBulkQuickCatalogPriceContext}'s reads, in one transaction. */
+async function readBulkQuickCatalogPrices(
+  tx: DbTransaction,
+  ownerId: string,
+  collectionId: string,
+  subjects: BulkQuickPriceSubject[],
+  options: { onFile?: boolean }
+): Promise<{ catalogs: BulkQuickPriceCatalog[]; rows: BulkQuickPriceRow[] }> {
   const stampIds = [...new Set(subjects.map((s) => s.stampId))];
 
-  await assertCollectionOwner(ownerId, collectionId);
-  const stamps = await collectionDb(collectionId).stamp.findMany({
+  await assertCollectionOwner(ownerId, collectionId, tx);
+  const stamps = await tx.stamp.findMany({
     where: { id: { in: stampIds }, collectionId },
     select: {
       id: true,
@@ -1055,10 +1068,8 @@ export async function getBulkQuickCatalogPriceContext(
     return stamp?.stampAreaLinks.find((l) => l.isPrimary) ?? stamp?.stampAreaLinks[0] ?? null;
   };
 
-  const [primaryByArea, booksByArea] = await Promise.all([
-    buildEffectivePrimaryCatalogMap(collectionId),
-    buildEffectiveAreaCatalogMap(collectionId),
-  ]);
+  const primaryByArea = await buildEffectivePrimaryCatalogMap(collectionId, tx);
+  const booksByArea = await buildEffectiveAreaCatalogMap(collectionId, tx);
 
   /** Per area, the catalogs the grid may write to there — `resolveAreaCatalogTargets`' own set. */
   const candidatesByArea = new Map<string, Set<string>>();
@@ -1074,7 +1085,7 @@ export async function getBulkQuickCatalogPriceContext(
   const allCandidateIds = [...new Set([...candidatesByArea.values()].flatMap((s) => [...s]))];
   if (allCandidateIds.length === 0) return { catalogs: [], rows: [] };
 
-  const catalogRows = await collectionDb(collectionId).catalogName.findMany({
+  const catalogRows = await tx.catalogName.findMany({
     where: { id: { in: allCandidateIds } },
     select: {
       id: true,
@@ -1129,7 +1140,7 @@ export async function getBulkQuickCatalogPriceContext(
 
   // The single's rows only (`formatId: null`), on the editions the grid writes to: what a catalogue
   // quotes, and the one row `quickSetCatalogPrices` ever touches.
-  const prices = await collectionDb(collectionId).stampCatalogPrice.findMany({
+  const prices = await tx.stampCatalogPrice.findMany({
     where: {
       stampId: { in: stampIds },
       catalogEditionId: { in: [...editionOf.values()] },
@@ -1190,7 +1201,7 @@ export async function getBulkQuickCatalogPriceContext(
   // Every recorded price of the stamps — any edition, condition, certificate and format: the rows
   // the one-row read lists as `otherPrices`, read once for all of them and summarized per row by
   // that read's own rules. Newest edition first, so the first match is the latest earlier edition.
-  const onFile = await collectionDb(collectionId).stampCatalogPrice.findMany({
+  const onFile = await tx.stampCatalogPrice.findMany({
     where: { stampId: { in: stampIds } },
     select: {
       stampId: true,

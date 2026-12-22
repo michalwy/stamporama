@@ -593,20 +593,20 @@ describe("market valuation (#456)", () => {
 
   // ── The Valuation dialog's two reads (#457) ───────────────────────────────
 
-  it("answers for a stamp whose collection the caller did not name", async () => {
+  it("answers for one stamp what the read of many answers", async () => {
     const saleId = await sale();
     await lot({ saleId, finalPrice: "60.00", endsAt: daysAgo(20), lines: [{ stampId: plainStampId }] });
 
-    // The dialog opens off a row menu holding a stamp id and nothing else; the collection is
-    // resolved from the stamp and then owner-checked, so the answer is the named read's own.
-    const [byStamp] = await getStampMarketValueByStamp(userId, plainStampId);
+    // One refuses a stamp the collection does not hold and the other has nothing for it; for a stamp
+    // it holds they say the same.
+    const [byStamp] = await getStampMarketValueByStamp(userId, collectionId, plainStampId);
     const [named] = await getStampMarketValue(userId, collectionId, plainStampId);
     assert.equal(byStamp.median, named.median);
     assert.equal(byStamp.median, "60.00");
   });
 
   it("refuses a stamp in someone else's collection", async () => {
-    await assert.rejects(() => getStampMarketValueByStamp("nobody", plainStampId));
+    await assert.rejects(() => getStampMarketValueByStamp("nobody", collectionId, plainStampId));
   });
 
   it("sums a checklist's members per key, and says how many stand behind each total", async () => {

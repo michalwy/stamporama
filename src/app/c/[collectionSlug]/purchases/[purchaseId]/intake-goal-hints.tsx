@@ -166,7 +166,7 @@ export function IntakeGoalHintLines({
     setKeepError(null);
     startKeep(async () => {
       const { setItemKeepThisOneAction } = await import("@/app/actions/collecting-goals");
-      const result = await setItemKeepThisOneAction(itemId, true);
+      const result = await setItemKeepThisOneAction(collectionId, itemId, true);
       if (result.status === "error") setKeepError(result.message);
       await queryClient.invalidateQueries({ queryKey: goalHintsKey(collectionId) });
     });

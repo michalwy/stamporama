@@ -84,6 +84,7 @@ export async function createCertificateStatusAction(
 }
 
 export async function updateCertificateStatusAction(
+  collectionId: string,
   statusId: string,
   formData: FormData
 ): Promise<CertificateStatusActionState> {
@@ -94,7 +95,7 @@ export async function updateCertificateStatusAction(
   if (!name) return { status: "error", message: "Name is required." };
   if (!abbreviation) return { status: "error", message: "Abbreviation is required." };
   try {
-    await updateCertificateStatus(session.user.id, statusId, {
+    await updateCertificateStatus(session.user.id, collectionId, statusId, {
       name,
       abbreviation,
       color,
@@ -108,11 +109,12 @@ export async function updateCertificateStatusAction(
 }
 
 export async function deleteCertificateStatusAction(
+  collectionId: string,
   statusId: string
 ): Promise<CertificateStatusActionState> {
   const session = await getSession();
   try {
-    await deleteCertificateStatus(session.user.id, statusId);
+    await deleteCertificateStatus(session.user.id, collectionId, statusId);
     return { status: "success" };
   } catch (err) {
     if (err instanceof CertificateStatusInUseError) {

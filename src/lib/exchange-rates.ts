@@ -1,4 +1,4 @@
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import type { BaseCurrency } from "./currencies";
 import { convertViaEur, parseEcbHistoricCsv, parseEcbXml } from "./ecb-rates";
 
@@ -53,7 +53,7 @@ type Snapshot = { rates: Map<string, number>; fetchedAt: Date };
  * as being as old as its oldest part rather than as current.
  */
 export async function readSnapshot(collectionId: string): Promise<Snapshot | null> {
-  const rows = await prisma.exchangeRate.findMany({
+  const rows = await collectionDb(collectionId).exchangeRate.findMany({
     where: { collectionId, fromCurrency: ANCHOR },
     select: { toCurrency: true, rate: true, fetchedAt: true },
   });
@@ -81,9 +81,9 @@ async function writeSnapshot(
   rates: Map<string, number>,
   fetchedAt: Date
 ): Promise<void> {
-  await prisma.$transaction([
-    prisma.exchangeRate.deleteMany({ where: { collectionId } }),
-    prisma.exchangeRate.createMany({
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.exchangeRate.deleteMany({ where: { collectionId } });
+    await tx.exchangeRate.createMany({
       data: [...rates].map(([currency, rate]) => ({
         collectionId,
         fromCurrency: ANCHOR,
@@ -91,8 +91,8 @@ async function writeSnapshot(
         rate,
         fetchedAt,
       })),
-    }),
-  ]);
+    });
+  });
 }
 
 export async function getOrFetchRate(

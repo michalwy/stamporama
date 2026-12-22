@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   ladderSteps,
   normalizeLadder,
@@ -19,7 +20,7 @@ import {
 // derived on read. For the same reason a set in use is not deleted from under its goals.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -28,13 +29,12 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolvePresetCollection(presetId: string): Promise<string> {
-  const preset = await prisma.certificatePreset.findUnique({
-    where: { id: presetId },
-    select: { collectionId: true },
+async function assertPresetInCollection(collectionId: string, presetId: string): Promise<void> {
+  const preset = await collectionDb(collectionId).certificatePreset.findFirst({
+    where: { id: presetId, collectionId },
+    select: { id: true },
   });
   if (!preset) throw new Error("Certificate requirement set not found.");
-  return preset.collectionId;
 }
 
 /** Raised on `@@unique([collectionId, name])`. */
@@ -102,7 +102,7 @@ export async function listCertificatePresets(
   collectionId: string
 ): Promise<CertificatePresetData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.certificatePreset.findMany({
+  const rows = await collectionDb(collectionId).certificatePreset.findMany({
     where: { collectionId },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: PRESET_SELECT,
@@ -121,7 +121,7 @@ async function validatePreset(
   const ladder = normalizeLadder(input.ladder);
   const statusIds = [...new Set(ladder.map((r) => r.certificateStatusId))];
   if (statusIds.length > 0) {
-    const found = await prisma.certificateStatus.count({
+    const found = await collectionDb(collectionId).certificateStatus.count({
       where: { collectionId, id: { in: statusIds } },
     });
     if (found !== statusIds.length) throw new Error("A certificate status is not in this collection.");
@@ -160,9 +160,9 @@ export async function createCertificatePreset(
   const preset = await validatePreset(collectionId, input);
 
   // New rows sort to the end; `createdAt` orders a tie.
-  const count = await prisma.certificatePreset.count({ where: { collectionId } });
+  const count = await collectionDb(collectionId).certificatePreset.count({ where: { collectionId } });
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       const created = await tx.certificatePreset.create({
         data: { collectionId, name: preset.name, sortOrder: count },
         select: { id: true },
@@ -183,14 +183,15 @@ export async function createCertificatePreset(
  */
 export async function updateCertificatePreset(
   ownerId: string,
+  collectionId: string,
   presetId: string,
   input: CertificatePresetInput
 ): Promise<void> {
-  const collectionId = await resolvePresetCollection(presetId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertPresetInCollection(collectionId, presetId);
   const preset = await validatePreset(collectionId, input);
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       await tx.certificatePreset.update({ where: { id: presetId }, data: { name: preset.name } });
       await writeLadder(tx, presetId, preset.ladder);
     });
@@ -205,21 +206,25 @@ export async function updateCertificatePreset(
  * having said so. The foreign key (`NO ACTION`) is the backstop for a goal that takes the set between
  * the check and the delete.
  */
-export async function deleteCertificatePreset(ownerId: string, presetId: string): Promise<void> {
-  const collectionId = await resolvePresetCollection(presetId);
+export async function deleteCertificatePreset(
+  ownerId: string,
+  collectionId: string,
+  presetId: string
+): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const goals = await prisma.collectingGoal.findMany({
-    where: { certPresetId: presetId },
+  await assertPresetInCollection(collectionId, presetId);
+  const goals = await collectionDb(collectionId).collectingGoal.findMany({
+    where: { collectionId, certPresetId: presetId },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: { name: true },
   });
   if (goals.length > 0) throw new CertificatePresetInUseError(goals.map((g) => g.name));
   try {
-    await prisma.certificatePreset.delete({ where: { id: presetId } });
+    await collectionDb(collectionId).certificatePreset.delete({ where: { id: presetId } });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") {
-      const now = await prisma.collectingGoal.findMany({
-        where: { certPresetId: presetId },
+      const now = await collectionDb(collectionId).collectingGoal.findMany({
+        where: { collectionId, certPresetId: presetId },
         select: { name: true },
       });
       throw new CertificatePresetInUseError(now.map((g) => g.name));
@@ -234,7 +239,7 @@ export async function reorderCertificatePresets(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.certificatePreset.findMany({
+  const existing = await collectionDb(collectionId).certificatePreset.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -246,7 +251,9 @@ export async function reorderCertificatePresets(
   ) {
     throw new Error("Reorder list does not match the collection's certificate requirement sets.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) => prisma.certificatePreset.update({ where: { id }, data: { sortOrder: i } }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.certificatePreset.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }

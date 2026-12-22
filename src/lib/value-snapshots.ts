@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { getHoldingsValuationByAreaSubtree } from "./holdings/value-summaries";
 import { offersSummary } from "./offers/summary";
 import { auctionLotExposure } from "./auctions";
@@ -35,14 +35,14 @@ export async function recordCollectionValueSnapshot(
   collectionId: string,
   now: Date = new Date()
 ): Promise<CollectionSnapshotOutcome | null> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, baseCurrency: true },
   });
   if (!collection) return null;
   const { ownerId, baseCurrency } = collection;
 
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true },
   });
@@ -74,7 +74,7 @@ export async function recordCollectionValueSnapshot(
     exposureUnconvertibleCount: exposure.unconvertibleCount,
   };
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const existing = await tx.collectionValueSnapshot.findUnique({
       where: { collectionId_day: { collectionId, day } },
       select: { id: true },
@@ -110,8 +110,9 @@ export interface ValueSnapshotPass {
 
 /**
  * One pass over every collection (or the given ones — tests pass their own, so a pass never reaches
- * a collection another suite is building). A collection that fails is logged and skipped; it does not
- * stop the rest, and its day stays a gap unless a later pass that day succeeds.
+ * a collection another suite is building). It finds the collections as background work, and each is then
+ * read and recorded acting for it alone (ADR-0095). A collection that fails is logged and skipped; it
+ * does not stop the rest, and its day stays a gap unless a later pass that day succeeds.
  */
 export async function recordValueSnapshots(
   options: { now?: Date; collectionIds?: string[] } = {}
@@ -119,7 +120,7 @@ export async function recordValueSnapshots(
   const now = options.now ?? new Date();
   const ids =
     options.collectionIds ??
-    (await prisma.collection.findMany({ select: { id: true } })).map((c) => c.id);
+    (await instanceTaskDb("background_work").collection.findMany({ select: { id: true } })).map((c) => c.id);
 
   const pass: ValueSnapshotPass = { recorded: 0, created: 0, areaRows: 0, failed: 0 };
   for (const id of ids) {

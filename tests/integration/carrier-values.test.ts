@@ -516,7 +516,7 @@ describe("a piece valued by its method (#2359)", () => {
 
   it("takes the method of the most expensive stamp's area, and a copy's own wins", async () => {
     await setCollectionValuationMethod(userId, collectionId, "sum_of_used");
-    await setAreaValuationMethod(userId, areaId, "fischer");
+    await setAreaValuationMethod(userId, collectionId, areaId, "fischer");
     // 50 % of Mi 200's ⊠ 30 for one loose copy, then the other loose one at 10, the block at 55 and
     // Mi 205 at 4; Mi 201 has neither price. Above the sum of used, 79, so the rule's figure stands.
     const fischer = await valueOf(carrierId);
@@ -536,7 +536,7 @@ describe("a piece valued by its method (#2359)", () => {
     assert.deepEqual(own.piece?.inherited, inherited);
 
     await setPieceValuation(userId, carrierId, { method: null });
-    await setAreaValuationMethod(userId, areaId, null);
+    await setAreaValuationMethod(userId, collectionId, areaId, null);
     const fromCollection = await valueOf(carrierId);
     assert.deepEqual(fromCollection.piece?.inherited, {
       method: "sum_of_used",

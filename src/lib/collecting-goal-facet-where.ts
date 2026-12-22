@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { GOAL_SELECT, toGoalData } from "./collecting-goals";
 import { speakingGoals } from "./collecting-goal-facet-rules";
 import { resolveGoalScope, type ResolvedGoalScope } from "./collecting-goal-scope-rules";
@@ -17,13 +17,13 @@ export async function speakingGoalScopes(
   collectionId: string,
   chosenGoalId: string | undefined
 ): Promise<ResolvedGoalScope[]> {
-  const rows = await prisma.collectingGoal.findMany({
+  const rows = await collectionDb(collectionId).collectingGoal.findMany({
     where: { collectionId },
     select: GOAL_SELECT,
   });
   const goals = speakingGoals(rows.map(toGoalData), chosenGoalId);
   if (goals.length === 0) return [];
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(collectionId).collectionArea.findMany({
     where: { collectionId },
     select: { id: true, parentId: true },
   });

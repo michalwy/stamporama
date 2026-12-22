@@ -77,26 +77,28 @@ export async function buildEffectivePrimaryCatalogMap(
  * Returns Map<areaId, catalogNameId[]>; an area with no books anywhere up its chain maps to `[]`.
  */
 export async function buildEffectiveAreaCatalogMap(
-  collectionId: string
+  collectionId: string,
+  db?: DbTransaction
 ): Promise<Map<string, string[]>> {
-  const [areas, links] = await Promise.all([
-    collectionDb(collectionId).collectionArea.findMany({
-      where: { collectionId },
-      select: { id: true, parentId: true },
-    }),
-    collectionDb(collectionId).collectionAreaCatalog.findMany({
-      where: {
-        collectionArea: { collectionId },
-        catalogName: { vendor: { collectionId } },
-      },
-      select: { collectionAreaId: true, catalogNameId: true },
-      orderBy: [
-        { catalogName: { vendor: { name: "asc" } } },
-        { catalogName: { name: "asc" } },
-        { catalogNameId: "asc" },
-      ],
-    }),
-  ]);
+  if (!db) {
+    return collectionDb(collectionId).$transaction((tx) => buildEffectiveAreaCatalogMap(collectionId, tx));
+  }
+  const areas = await db.collectionArea.findMany({
+    where: { collectionId },
+    select: { id: true, parentId: true },
+  });
+  const links = await db.collectionAreaCatalog.findMany({
+    where: {
+      collectionArea: { collectionId },
+      catalogName: { vendor: { collectionId } },
+    },
+    select: { collectionAreaId: true, catalogNameId: true },
+    orderBy: [
+      { catalogName: { vendor: { name: "asc" } } },
+      { catalogName: { name: "asc" } },
+      { catalogNameId: "asc" },
+    ],
+  });
 
   const own = new Map<string, string[]>();
   for (const l of links) {
@@ -214,9 +216,10 @@ export async function buildPrimaryVendorByAreaMap(
  * Used to detect stale prices (a price whose edition is not the newest for its catalog name).
  */
 export async function getLatestEditionYearByName(
-  collectionId: string
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<Map<string, number>> {
-  const editions = await collectionDb(collectionId).catalogEdition.findMany({
+  const editions = await db.catalogEdition.findMany({
     where: { catalogName: { vendor: { collectionId } } },
     select: { catalogNameId: true, year: true },
   });

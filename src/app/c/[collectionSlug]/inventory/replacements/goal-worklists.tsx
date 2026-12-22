@@ -141,7 +141,7 @@ export function GoalWorklistSections({
   function keepMine(row: GoalReplaceSuggestion) {
     run(async () => {
       const { setItemKeepThisOneAction } = await import("@/app/actions/collecting-goals");
-      return setItemKeepThisOneAction(row.oldCopy.id, true);
+      return setItemKeepThisOneAction(collectionId, row.oldCopy.id, true);
     }, `${label(row.oldCopy.itemNo)} marked keep this one`);
   }
 

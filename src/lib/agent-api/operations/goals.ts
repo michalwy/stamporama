@@ -210,7 +210,7 @@ export async function readGoalPositions(
   ]);
   const read = await getGoalPositionMarks(
     context.ownerId,
-    goal.id,
+    context.collectionId, goal.id,
     page.items.map((stamp) => stamp.id)
   );
 

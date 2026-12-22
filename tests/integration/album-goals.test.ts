@@ -422,7 +422,7 @@ describe("albums on collecting goals (#3261)", () => {
     // The goal gains the Generalgouvernement and loses Postage Due.
     await updateCollectingGoal(
       userId,
-      goalId,
+      collectionId, goalId,
       goalInput({
         lines: [
           { areaId: republic, yearFrom: null, yearTo: null, except: false, checklistKinds: null },
@@ -445,7 +445,7 @@ describe("albums on collecting goals (#3261)", () => {
     // Poland whole except the Generalgouvernement; Second Republic counts specialised too.
     await updateCollectingGoal(
       userId,
-      goalId,
+      collectionId, goalId,
       goalInput({
         lines: [
           { areaId: poland, yearFrom: null, yearTo: null, except: false, checklistKinds: null },
@@ -469,12 +469,12 @@ describe("albums on collecting goals (#3261)", () => {
   });
 
   it("gathers the same whether the goal is paused or not", async () => {
-    await setCollectingGoalPaused(userId, goalId, true);
+    await setCollectingGoalPaused(userId, collectionId, goalId, true);
     const gathering = await getAlbumGathering(userId, goalAlbumId);
     assert.equal(gathering?.goal?.id, goalId);
     assert.equal(gathering?.waiting, 0);
     assert.deepEqual(await outsideNames(goalAlbumId), ["GG 1941"]);
-    await setCollectingGoalPaused(userId, goalId, false);
+    await setCollectingGoalPaused(userId, collectionId, goalId, false);
   });
 
   it("refuses an album on a goal with no line of its own, or on somebody else's goal", async () => {
@@ -493,7 +493,7 @@ describe("albums on collecting goals (#3261)", () => {
     );
     assert.equal(await countAlbumGoalChecklists(userId, collectionId, foreign, { yearFrom: null, yearTo: null }), 0);
     assert.equal(await prisma.album.count({ where: { name: { in: ["Nothing", "Borrowed"] } } }), 0);
-    await deleteCollectingGoal(userId, empty);
+    await deleteCollectingGoal(userId, collectionId, empty);
     // Neither an area nor a goal: there is nothing to make an album of.
     await assert.rejects(
       () => createAlbum(userId, collectionId, { name: "Nowhere", language: "en" }, null),
@@ -542,7 +542,7 @@ describe("albums on collecting goals (#3261)", () => {
     );
     await assert.rejects(() => linkAlbumToGoal(otherUserId, areaAlbumId, goalId), /access denied/i);
     assert.equal((await getAlbum(userId, areaAlbumId))?.goalId, null);
-    await deleteCollectingGoal(userId, part);
+    await deleteCollectingGoal(userId, collectionId, part);
   });
 
   it("links an album by adding only what it lacks, and leaves every printed card as stored", async () => {
@@ -604,7 +604,7 @@ describe("albums on collecting goals (#3261)", () => {
   it("unlinks its albums when a goal is deleted, keeping every entry", async () => {
     const before = await entryNames(goalAlbumId);
     await updateAlbum(userId, goalAlbumId, { name: "Poland to 1939", language: "en", yearFrom: 1918, yearTo: 1939 });
-    await deleteCollectingGoal(userId, goalId);
+    await deleteCollectingGoal(userId, collectionId, goalId);
 
     const album = await getAlbum(userId, goalAlbumId);
     assert.equal(album?.goalId, null);

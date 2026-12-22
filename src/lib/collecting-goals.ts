@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { CHECKLIST_KINDS, type ChecklistKind } from "./checklist-kind";
 import {
   ladderSteps,
@@ -31,8 +32,12 @@ import {
 // A goal writes **nothing** besides itself: no copy assignments, no status. The one thing
 // kept on a copy is the collector's own *keep this one* marker, which is not a goal's.
 
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+async function assertCollectionOwner(
+  ownerId: string,
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
+): Promise<void> {
+  const col = await db.collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -41,13 +46,12 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function resolveGoalCollection(goalId: string): Promise<string> {
-  const goal = await prisma.collectingGoal.findUnique({
-    where: { id: goalId },
-    select: { collectionId: true },
+async function assertGoalInCollection(collectionId: string, goalId: string): Promise<void> {
+  const goal = await collectionDb(collectionId).collectingGoal.findFirst({
+    where: { id: goalId, collectionId },
+    select: { id: true },
   });
   if (!goal) throw new Error("Collecting goal not found.");
-  return goal.collectionId;
 }
 
 /** Raised on `@@unique([collectionId, name])`. */
@@ -246,23 +250,29 @@ export async function listCollectingGoals(
   ownerId: string,
   collectionId: string
 ): Promise<CollectingGoalData[]> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.collectingGoal.findMany({
-    where: { collectionId },
-    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-    select: GOAL_SELECT,
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    await assertCollectionOwner(ownerId, collectionId, tx);
+    const rows = await tx.collectingGoal.findMany({
+      where: { collectionId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: GOAL_SELECT,
+    });
+    return rows.map(toGoalData);
   });
-  return rows.map(toGoalData);
 }
 
 /** One goal, for its editor. */
-export async function getCollectingGoal(ownerId: string, goalId: string): Promise<CollectingGoalData> {
-  const collectionId = await resolveGoalCollection(goalId);
+export async function getCollectingGoal(
+  ownerId: string,
+  collectionId: string,
+  goalId: string
+): Promise<CollectingGoalData> {
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.collectingGoal.findFirstOrThrow({
+  const row = await collectionDb(collectionId).collectingGoal.findFirst({
     where: { id: goalId, collectionId },
     select: GOAL_SELECT,
   });
+  if (!row) throw new Error("Collecting goal not found.");
   return toGoalData(row);
 }
 
@@ -315,14 +325,14 @@ async function validateGoal(collectionId: string, input: CollectingGoalInput): P
   const statusIds = [...new Set(ladder.map((r) => r.certificateStatusId))];
   const [preset, certPreset, areas, statuses] = await Promise.all([
     input.presetId
-      ? prisma.conditionPreset.count({ where: { id: input.presetId, collectionId } })
+      ? collectionDb(collectionId).conditionPreset.count({ where: { id: input.presetId, collectionId } })
       : 1,
-    certPresetId ? prisma.certificatePreset.count({ where: { id: certPresetId, collectionId } }) : 1,
+    certPresetId ? collectionDb(collectionId).certificatePreset.count({ where: { id: certPresetId, collectionId } }) : 1,
     areaIds.length
-      ? prisma.collectionArea.count({ where: { collectionId, id: { in: areaIds } } })
+      ? collectionDb(collectionId).collectionArea.count({ where: { collectionId, id: { in: areaIds } } })
       : 0,
     statusIds.length
-      ? prisma.certificateStatus.count({ where: { collectionId, id: { in: statusIds } } })
+      ? collectionDb(collectionId).certificateStatus.count({ where: { collectionId, id: { in: statusIds } } })
       : 0,
   ]);
   if (preset !== 1) throw new Error("The condition priority preset is not in this collection.");
@@ -347,7 +357,7 @@ async function validateFormats(
   if (rows.length === 0) throw new GoalFormatsError("Add a format row, or choose Any format.");
   const named = [...new Set(rows.flatMap((r) => r.formatIds).filter((id): id is string => id !== null))];
   const usable = named.length
-    ? await prisma.stampFormat.findMany({
+    ? await collectionDb(collectionId).stampFormat.findMany({
         where: { collectionId, id: { in: named }, pieceKind: null },
         select: { id: true },
       })
@@ -453,9 +463,9 @@ export async function createCollectingGoal(
   const goal = await validateGoal(collectionId, input);
 
   // New rows sort to the end; `createdAt` orders a tie.
-  const count = await prisma.collectingGoal.count({ where: { collectionId } });
+  const count = await collectionDb(collectionId).collectingGoal.count({ where: { collectionId } });
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       const created = await tx.collectingGoal.create({
         data: {
           collectionId,
@@ -485,15 +495,16 @@ export async function createCollectingGoal(
  */
 export async function updateCollectingGoal(
   ownerId: string,
+  collectionId: string,
   goalId: string,
   input: CollectingGoalInput
 ): Promise<void> {
-  const collectionId = await resolveGoalCollection(goalId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertGoalInCollection(collectionId, goalId);
   const goal = await validateGoal(collectionId, input);
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       await tx.collectingGoal.update({
         where: { id: goalId },
         data: {
@@ -515,15 +526,16 @@ export async function updateCollectingGoal(
 /** Rename a goal, leaving the rest of it as it is. */
 export async function renameCollectingGoal(
   ownerId: string,
+  collectionId: string,
   goalId: string,
   newName: string
 ): Promise<void> {
-  const collectionId = await resolveGoalCollection(goalId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertGoalInCollection(collectionId, goalId);
   const name = newName.trim();
   if (!name) throw new Error("Name is required.");
   try {
-    await prisma.collectingGoal.update({ where: { id: goalId }, data: { name } });
+    await collectionDb(collectionId).collectingGoal.update({ where: { id: goalId }, data: { name } });
   } catch (err) {
     rethrowNameClash(err, name);
   }
@@ -532,20 +544,25 @@ export async function renameCollectingGoal(
 /** Pause a goal, or resume it. A paused goal keeps everything and says nothing. */
 export async function setCollectingGoalPaused(
   ownerId: string,
+  collectionId: string,
   goalId: string,
   paused: boolean
 ): Promise<void> {
-  const collectionId = await resolveGoalCollection(goalId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.collectingGoal.update({ where: { id: goalId }, data: { paused } });
+  await assertGoalInCollection(collectionId, goalId);
+  await collectionDb(collectionId).collectingGoal.update({ where: { id: goalId }, data: { paused } });
 }
 
 /** Delete a goal with its lines and its ladder. Nothing else was ever written from it — no copy and
  *  no replacement pair changes. */
-export async function deleteCollectingGoal(ownerId: string, goalId: string): Promise<void> {
-  const collectionId = await resolveGoalCollection(goalId);
+export async function deleteCollectingGoal(
+  ownerId: string,
+  collectionId: string,
+  goalId: string
+): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.collectingGoal.delete({ where: { id: goalId } });
+  await assertGoalInCollection(collectionId, goalId);
+  await collectionDb(collectionId).collectingGoal.delete({ where: { id: goalId } });
 }
 
 export async function reorderCollectingGoals(
@@ -554,7 +571,7 @@ export async function reorderCollectingGoals(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.collectingGoal.findMany({
+  const existing = await collectionDb(collectionId).collectingGoal.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -566,9 +583,11 @@ export async function reorderCollectingGoals(
   ) {
     throw new Error("Reorder list does not match the collection's goals.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) => prisma.collectingGoal.update({ where: { id }, data: { sortOrder: i } }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.collectingGoal.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }
 
 /**
@@ -579,14 +598,15 @@ export async function reorderCollectingGoals(
  */
 export async function setItemKeepThisOne(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   keep: boolean
 ): Promise<void> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true },
+  await assertCollectionOwner(ownerId, collectionId);
+  const item = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId },
+    select: { id: true },
   });
   if (!item) throw new Error("Item not found.");
-  await assertCollectionOwner(ownerId, item.collectionId);
-  await prisma.item.update({ where: { id: itemId }, data: { keepThisOne: keep } });
+  await collectionDb(collectionId).item.update({ where: { id: itemId }, data: { keepThisOne: keep } });
 }

@@ -308,7 +308,7 @@ describe("format multipliers", () => {
     const areaRow = rows.find((r) => r.collectionAreaId === parentAreaId);
     assert.ok(areaRow);
 
-    await updateFormatFactor(userId, areaRow.id, {
+    await updateFormatFactor(userId, collectionId, areaRow.id, {
       formatId,
       factor: 7.25,
       collectionAreaId: parentAreaId,
@@ -320,7 +320,7 @@ describe("format multipliers", () => {
       7.25
     );
 
-    await deleteFormatFactor(userId, areaRow.id);
+    await deleteFormatFactor(userId, collectionId, areaRow.id);
     assert.equal(
       (await getCollectionFormatFactors(userId, collectionId)).some((r) => r.id === areaRow.id),
       false

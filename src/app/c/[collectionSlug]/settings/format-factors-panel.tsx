@@ -169,7 +169,7 @@ export function FormatFactorsPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateFormatFactorAction(current.id, fd)
+                  ? updateFormatFactorAction(collectionId, current.id, fd)
                   : createFormatFactorAction(collectionId, fd)
               }
               onSaved={() => {
@@ -188,7 +188,7 @@ export function FormatFactorsPanel({
                           {anchorSummary(current)})? Prices derived from it stop being shown.
                         </>
                       ),
-                      run: () => deleteFormatFactorAction(current.id),
+                      run: () => deleteFormatFactorAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

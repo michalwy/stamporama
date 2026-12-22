@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { getCollectionBaseCurrency } from "./pricing";
@@ -136,7 +137,6 @@ export interface PriceObservationView {
 
 /** One stamp's observations, with what the form needs to add another. */
 export interface StampPriceObservations {
-  collectionId: string;
   baseCurrency: string;
   /** The markets an observation has to come from to count for this stamp (#1634). */
   anchoringMarkets: MarketCode[];
@@ -293,19 +293,28 @@ export function toView(
   };
 }
 
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+async function assertCollectionOwner(
+  ownerId: string,
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
+): Promise<void> {
+  const collection = await db.collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
   if (!collection) throw new Error("Collection not found");
 }
 
-async function stampCollection(ownerId: string, stampId: string): Promise<string> {
-  const stamp = await prisma.stamp.findUnique({ where: { id: stampId }, select: { collectionId: true } });
-  if (!stamp) throw new Error("Stamp not found");
-  await assertCollectionOwner(ownerId, stamp.collectionId);
-  return stamp.collectionId;
+/** The collection is the owner's and the stamp is in it. */
+async function assertOwnedStamp(ownerId: string, collectionId: string, stampId: string): Promise<void> {
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await assertCollectionOwner(ownerId, collectionId, tx);
+    const stamp = await tx.stamp.findFirst({
+      where: { id: stampId, collectionId },
+      select: { id: true },
+    });
+    if (!stamp) throw new Error("Stamp not found");
+  });
 }
 
 /**
@@ -314,25 +323,29 @@ async function stampCollection(ownerId: string, stampId: string): Promise<string
  */
 export async function getStampPriceObservations(
   ownerId: string,
+  collectionId: string,
   stampId: string
 ): Promise<StampPriceObservations> {
-  const collectionId = await stampCollection(ownerId, stampId);
-  const [rows, baseCurrency, stamp, anchoring] = await Promise.all([
-    prisma.priceObservation.findMany({
-      where: { stampId, collectionId },
-      select: OBSERVATION_SELECT,
-      orderBy: [{ soldOn: "desc" }, { createdAt: "desc" }],
-    }),
-    getCollectionBaseCurrency(collectionId),
-    prisma.stamp.findUniqueOrThrow({
-      where: { id: stampId },
+  const { rows, baseCurrency, stamp, anchoring } = await collectionDb(collectionId).$transaction(async (tx) => {
+    await assertCollectionOwner(ownerId, collectionId, tx);
+    const stamp = await tx.stamp.findFirst({
+      where: { id: stampId, collectionId },
       select: { ...VARIANT_FLAG_SELECT, variants: { select: VARIANT_FLAG_SELECT } },
-    }),
-    loadAnchoring(collectionId, [stampId]),
-  ]);
+    });
+    if (!stamp) throw new Error("Stamp not found");
+    return {
+      stamp,
+      rows: await tx.priceObservation.findMany({
+        where: { stampId, collectionId },
+        select: OBSERVATION_SELECT,
+        orderBy: [{ soldOn: "desc" }, { createdAt: "desc" }],
+      }),
+      baseCurrency: await getCollectionBaseCurrency(collectionId, tx),
+      anchoring: await loadAnchoring(collectionId, [stampId], tx),
+    };
+  });
   const views = rows.map((row) => toView(row, baseCurrency, anchoring));
   return {
-    collectionId,
     baseCurrency,
     anchoringMarkets: [...anchoring.anchorsOf(stampId)],
     homeMarket: anchoring.homeMarket,
@@ -351,9 +364,10 @@ export async function getStampPriceObservations(
  */
 export async function readObservationRows(
   collectionId: string,
-  stampIds: string[] | null
+  stampIds: string[] | null,
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<ObservationRow[]> {
-  return prisma.priceObservation.findMany({
+  return db.priceObservation.findMany({
     where: { collectionId, ...(stampIds ? { stampId: { in: stampIds } } : {}) },
     select: OBSERVATION_SELECT,
   });
@@ -422,29 +436,27 @@ export async function listPriceObservations(
   filter: PriceObservationFilter,
   window: { offset: number; limit: number }
 ): Promise<PriceObservationPage> {
-  await assertCollectionOwner(ownerId, collectionId);
-  const [baseCurrency, homeMarket] = await Promise.all([
-    getCollectionBaseCurrency(collectionId),
-    getCollectionHomeMarket(collectionId),
-  ]);
-  const where = observationWhere(collectionId, filter, homeMarket);
-  const [total, rows] = await Promise.all([
-    prisma.priceObservation.count({ where }),
-    prisma.priceObservation.findMany({
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    await assertCollectionOwner(ownerId, collectionId, tx);
+    const baseCurrency = await getCollectionBaseCurrency(collectionId, tx);
+    const homeMarket = await getCollectionHomeMarket(collectionId, tx);
+    const where = observationWhere(collectionId, filter, homeMarket);
+    const total = await tx.priceObservation.count({ where });
+    const rows = await tx.priceObservation.findMany({
       where,
       select: OBSERVATION_SELECT,
       orderBy: [{ soldOn: "desc" }, { createdAt: "desc" }, { id: "asc" }],
       skip: window.offset,
       take: window.limit,
-    }),
-  ]);
-  const anchoring = await loadAnchoring(collectionId, rows.map((row) => row.stampId));
-  return {
-    total,
-    baseCurrency,
-    homeMarket,
-    observations: rows.map((row) => toView(row, baseCurrency, anchoring)),
-  };
+    });
+    const anchoring = await loadAnchoring(collectionId, rows.map((row) => row.stampId), tx);
+    return {
+      total,
+      baseCurrency,
+      homeMarket,
+      observations: rows.map((row) => toView(row, baseCurrency, anchoring)),
+    };
+  });
 }
 
 /** The given observations of a collection, judged — what a write answers with. Missing ids are
@@ -454,15 +466,15 @@ export async function readPriceObservationViews(
   ids: readonly string[]
 ): Promise<Map<string, PriceObservationView>> {
   if (ids.length === 0) return new Map();
-  const rows = await prisma.priceObservation.findMany({
-    where: { collectionId, id: { in: [...ids] } },
-    select: OBSERVATION_SELECT,
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const rows = await tx.priceObservation.findMany({
+      where: { collectionId, id: { in: [...ids] } },
+      select: OBSERVATION_SELECT,
+    });
+    const baseCurrency = await getCollectionBaseCurrency(collectionId, tx);
+    const anchoring = await loadAnchoring(collectionId, rows.map((row) => row.stampId), tx);
+    return new Map(rows.map((row) => [row.id, toView(row, baseCurrency, anchoring)]));
   });
-  const [baseCurrency, anchoring] = await Promise.all([
-    getCollectionBaseCurrency(collectionId),
-    loadAnchoring(collectionId, rows.map((row) => row.stampId)),
-  ]);
-  return new Map(rows.map((row) => [row.id, toView(row, baseCurrency, anchoring)]));
 }
 
 /** An observation as the form would submit it unchanged — what a partial correction is merged onto. */
@@ -495,7 +507,7 @@ export async function getAuctionHouseTerms(
   contactId: string
 ): Promise<AuctionHouseTerms> {
   await assertCollectionOwner(ownerId, collectionId);
-  const contact = await prisma.contact.findFirst({
+  const contact = await collectionDb(collectionId).contact.findFirst({
     where: { id: contactId, collectionId },
     select: { buyerPremiumPercent: true, buyerPremiumFixed: true, defaultCurrency: true },
   });
@@ -570,7 +582,7 @@ async function assertNotRecorded(
 ): Promise<void> {
   const or = sameSourceLot(input);
   if (or.length === 0) return;
-  const existing = await prisma.priceObservation.findFirst({
+  const existing = await collectionDb(collectionId).priceObservation.findFirst({
     where: { collectionId, OR: or, ...(exceptId ? { id: { not: exceptId } } : {}) },
     select: { id: true },
   });
@@ -617,19 +629,19 @@ async function parseObservation(
   const formatId = raw.formatId?.trim() || null;
   const [condition, certificate, format] = await Promise.all([
     conditionId
-      ? prisma.stampCondition.findFirst({
+      ? collectionDb(collectionId).stampCondition.findFirst({
           where: { id: conditionId, collectionId, ...COPY_CONDITION_WHERE },
           select: { id: true },
         })
       : null,
     certificateStatusId
-      ? prisma.certificateStatus.findFirst({
+      ? collectionDb(collectionId).certificateStatus.findFirst({
           where: { id: certificateStatusId, collectionId },
           select: { id: true },
         })
       : null,
     formatId
-      ? prisma.stampFormat.findFirst({
+      ? collectionDb(collectionId).stampFormat.findFirst({
           where: { id: formatId, collectionId },
           select: { id: true },
         })
@@ -710,11 +722,12 @@ async function freezeObservationRate(
  * {@link DuplicatePriceObservationError}. */
 export async function createPriceObservation(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   raw: PriceObservationRaw,
   options: { rateCache?: ObservationRateCache } = {}
 ): Promise<string> {
-  const collectionId = await stampCollection(ownerId, stampId);
+  await assertOwnedStamp(ownerId, collectionId, stampId);
   const input = await parseObservation(collectionId, raw);
   await assertNotRecorded(collectionId, input, null);
   const fxRateToBase = await freezeObservationRate(
@@ -723,7 +736,7 @@ export async function createPriceObservation(
     input.soldOn,
     options.rateCache
   );
-  const row = await prisma.priceObservation.create({
+  const row = await collectionDb(collectionId).priceObservation.create({
     data: { collectionId, stampId, ...input, fxRateToBase },
     select: { id: true },
   });
@@ -738,47 +751,50 @@ export async function createPriceObservation(
  */
 export async function updatePriceObservation(
   ownerId: string,
+  collectionId: string,
   observationId: string,
   raw: PriceObservationRaw
 ): Promise<void> {
-  const existing = await prisma.priceObservation.findUnique({
-    where: { id: observationId },
-    select: { collectionId: true, currency: true, soldOn: true, fxRateToBase: true },
+  await assertCollectionOwner(ownerId, collectionId);
+  const existing = await collectionDb(collectionId).priceObservation.findFirst({
+    where: { id: observationId, collectionId },
+    select: { currency: true, soldOn: true, fxRateToBase: true },
   });
   if (!existing) throw new PriceObservationError("That observation no longer exists.");
-  await assertCollectionOwner(ownerId, existing.collectionId);
-  const input = await parseObservation(existing.collectionId, raw);
+  const input = await parseObservation(collectionId, raw);
   const stampId = raw.stampId?.trim() || undefined;
   if (stampId !== undefined) {
-    const stamp = await prisma.stamp.findFirst({
-      where: { id: stampId, collectionId: existing.collectionId },
+    const stamp = await collectionDb(collectionId).stamp.findFirst({
+      where: { id: stampId, collectionId },
       select: { id: true },
     });
     if (!stamp) throw new PriceObservationError("That stamp is not in this collection.");
   }
-  await assertNotRecorded(existing.collectionId, input, observationId);
+  await assertNotRecorded(collectionId, input, observationId);
 
   const unchanged =
     input.currency === existing.currency && input.soldOn.getTime() === existing.soldOn.getTime();
   const fxRateToBase =
     unchanged && existing.fxRateToBase !== null
       ? existing.fxRateToBase
-      : await freezeObservationRate(existing.collectionId, input.currency, input.soldOn);
+      : await freezeObservationRate(collectionId, input.currency, input.soldOn);
 
-  await prisma.priceObservation.update({
+  await collectionDb(collectionId).priceObservation.update({
     where: { id: observationId },
     data: { ...input, fxRateToBase, ...(stampId !== undefined ? { stampId } : {}) },
   });
   forgetRealizationRatios();
 }
 
-export async function deletePriceObservation(ownerId: string, observationId: string): Promise<void> {
-  const existing = await prisma.priceObservation.findUnique({
-    where: { id: observationId },
-    select: { collectionId: true },
+export async function deletePriceObservation(
+  ownerId: string,
+  collectionId: string,
+  observationId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const { count } = await collectionDb(collectionId).priceObservation.deleteMany({
+    where: { id: observationId, collectionId },
   });
-  if (!existing) return;
-  await assertCollectionOwner(ownerId, existing.collectionId);
-  await prisma.priceObservation.delete({ where: { id: observationId } });
+  if (count === 0) return;
   forgetRealizationRatios();
 }

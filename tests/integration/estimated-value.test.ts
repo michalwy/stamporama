@@ -273,7 +273,7 @@ describe("estimated value (#602)", () => {
   it("multiplies the catalogue value by the ratio learned elsewhere, and names the bucket", async () => {
     await learnFortyPercent();
 
-    const value = await getStampEstimatedValue(userId, plainStampId);
+    const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
     assert.equal(value.baseCurrency, "EUR");
 
     const mnh = value.cells.find((c) => c.conditionAbbreviation === "MNH");
@@ -293,7 +293,7 @@ describe("estimated value (#602)", () => {
   it("expands into the lots the bucket was learned from — other stamps' lots", async () => {
     await learnFortyPercent();
 
-    const value = await getStampEstimatedValue(userId, plainStampId);
+    const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
     const row = value.rows.find((r) => r.conditionId === conditionId);
     assert.ok(row);
     assert.equal(row.lots.length, 3);
@@ -314,7 +314,7 @@ describe("estimated value (#602)", () => {
     // The stamp's own MNH result — a measurement, so that cell is not estimated.
     await lot(saleId, plainStampId, "33.00");
 
-    const value = await getStampEstimatedValue(userId, plainStampId);
+    const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
     assert.equal(value.cells.find((c) => c.conditionAbbreviation === "MNH"), undefined);
 
     const used = value.cells.find((c) => c.conditionAbbreviation === "U");
@@ -330,14 +330,14 @@ describe("estimated value (#602)", () => {
 
   it("has nothing to say about a stamp with no catalogue value", async () => {
     await learnFortyPercent();
-    const value = await getStampEstimatedValue(userId, unpricedStampId);
+    const value = await getStampEstimatedValue(userId, collectionId, unpricedStampId);
     assert.deepEqual(value.cells, []);
     assert.deepEqual(value.rows, []);
   });
 
   it("still answers at the fallback rung, labelled as policy rather than evidence", async () => {
     // No lots at all: nothing has been learned, so `bidFallbackPercent` answers.
-    const value = await getStampEstimatedValue(userId, plainStampId);
+    const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
 
     const mnh = value.cells.find((c) => c.conditionAbbreviation === "MNH");
     assert.ok(mnh);
@@ -357,7 +357,7 @@ describe("estimated value (#602)", () => {
     it("learns from the catalogue's results when the area has none, and says so", async () => {
       await learnFortyPercentOf(await stampElsewhere("German", germanyAreaId, editionId));
 
-      const value = await getStampEstimatedValue(userId, plainStampId);
+      const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
       const row = value.rows.find((r) => r.conditionId === conditionId);
       assert.ok(row);
       assert.equal(row.level, "catalogue");
@@ -370,7 +370,7 @@ describe("estimated value (#602)", () => {
     it("uses the manual factor with nothing recorded, and names it as the collector's", async () => {
       await setManualFactor("4");
 
-      const value = await getStampEstimatedValue(userId, plainStampId);
+      const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
       const row = value.rows.find((r) => r.conditionId === conditionId);
       assert.ok(row);
       assert.equal(row.level, "catalogue-factor");
@@ -386,11 +386,11 @@ describe("estimated value (#602)", () => {
 
       // Without a factor the collection bucket — all Fischer — is never asked for a Michel stamp
       // (#3049): the fallback answers instead.
-      const before = await getStampEstimatedValue(userId, plainStampId);
+      const before = await getStampEstimatedValue(userId, collectionId, plainStampId);
       assert.equal(before.rows.find((r) => r.conditionId === conditionId)?.level, "fallback");
 
       await setManualFactor("10");
-      const after = await getStampEstimatedValue(userId, plainStampId);
+      const after = await getStampEstimatedValue(userId, collectionId, plainStampId);
       const row = after.rows.find((r) => r.conditionId === conditionId);
       assert.equal(row?.level, "catalogue-factor");
       assert.equal(row?.ratio, 0.1);
@@ -400,7 +400,7 @@ describe("estimated value (#602)", () => {
       await learnFortyPercentOf(await stampElsewhere("Fischer-priced", fischerAreaId, fischerEditionId));
       await setVendorFactor("10");
 
-      const value = await getStampEstimatedValue(userId, plainStampId);
+      const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
       const row = value.rows.find((r) => r.conditionId === conditionId);
       assert.equal(row?.level, "catalogue-factor");
       assert.equal(row?.ratio, 0.1);
@@ -412,7 +412,7 @@ describe("estimated value (#602)", () => {
       await setVendorFactor("10");
       await setManualFactor("8");
 
-      const value = await getStampEstimatedValue(userId, plainStampId);
+      const value = await getStampEstimatedValue(userId, collectionId, plainStampId);
       const row = value.rows.find((r) => r.conditionId === conditionId);
       assert.equal(row?.ratio, 0.125);
       assert.equal(row?.bucketLabel, "Michel / Michel Europa — your factor, catalogue ÷ 8");

@@ -219,7 +219,7 @@ export async function updateCollectionAreaAction(
     await syncAreaCatalogBooks(session.user.id, collectionId, areaId, parseCatalogNameIds(formData));
     await syncAreaVendors(session.user.id, collectionId, areaId, parseAreaVendors(formData));
     if (method !== undefined) {
-      await setAreaValuationMethod(session.user.id, areaId, isValuationMethod(method) ? method : null);
+      await setAreaValuationMethod(session.user.id, collectionId, areaId, isValuationMethod(method) ? method : null);
     }
     if (stillValid !== undefined) {
       await setAreaStillValidForPostage(session.user.id, collectionId, areaId, stillValid);

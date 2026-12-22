@@ -166,7 +166,7 @@ describe("price observations (#1633)", () => {
   });
 
   it("records an exact hammer price and counts it in the market value, with its source as evidence", async () => {
-    await createPriceObservation(userId, stampId, raw());
+    await createPriceObservation(userId, collectionId, stampId, raw());
 
     const [value] = await getStampMarketValue(userId, collectionId, stampId);
     assert.ok(value, "an exact observation alone gives the key a market value");
@@ -185,7 +185,7 @@ describe("price observations (#1633)", () => {
   it("reduces an all-in price by its premium before it counts, and lists both figures", async () => {
     await createPriceObservation(
       userId,
-      stampId,
+      collectionId, stampId,
       raw({ price: "124.50", priceBasis: "all_in", premiumPercent: "23", premiumFixed: "1.50" })
     );
 
@@ -193,7 +193,7 @@ describe("price observations (#1633)", () => {
     // (124.50 − 1.50) ÷ 1.23 = 100.00
     assert.equal(value.median, "100.00");
 
-    const { observations } = await getStampPriceObservations(userId, stampId);
+    const { observations } = await getStampPriceObservations(userId, collectionId, stampId);
     assert.equal(observations[0].price, "124.50");
     assert.equal(observations[0].allIn, "124.50");
     assert.equal(observations[0].hammer, "100.00");
@@ -201,18 +201,18 @@ describe("price observations (#1633)", () => {
   });
 
   it("never counts an uncertain observation, and lists it as a hint saying why", async () => {
-    await createPriceObservation(userId, stampId, raw({ conditionId: null, price: "999" }));
+    await createPriceObservation(userId, collectionId, stampId, raw({ conditionId: null, price: "999" }));
     await createPriceObservation(
       userId,
-      stampId,
+      collectionId, stampId,
       raw({ certificateStatusId: attestId, certificateUncertain: true, price: "888" })
     );
-    await createPriceObservation(userId, umbrellaId, raw({ price: "777" }));
+    await createPriceObservation(userId, collectionId, umbrellaId, raw({ price: "777" }));
 
     assert.deepEqual(await getStampMarketValue(userId, collectionId, stampId), []);
     assert.deepEqual(await getStampMarketValue(userId, collectionId, umbrellaId), []);
 
-    const { observations } = await getStampPriceObservations(userId, stampId);
+    const { observations } = await getStampPriceObservations(userId, collectionId, stampId);
     assert.equal(observations.length, 2);
     assert.ok(observations.every((o) => o.notCounted === "uncertain" && o.countedAmount === null));
     assert.deepEqual(
@@ -220,7 +220,7 @@ describe("price observations (#1633)", () => {
       [["certificate"], ["condition"]]
     );
 
-    const umbrella = await getStampPriceObservations(userId, umbrellaId);
+    const umbrella = await getStampPriceObservations(userId, collectionId, umbrellaId);
     assert.equal(umbrella.umbrella, true);
     assert.deepEqual(umbrella.observations[0].doubts, ["variant"]);
   });
@@ -242,8 +242,8 @@ describe("price observations (#1633)", () => {
         lines: { create: [{ stampId, conditionId, quantity: 1 }] },
       },
     });
-    await createPriceObservation(userId, stampId, raw({ price: "40" }));
-    await createPriceObservation(userId, stampId, raw({ price: "90" }));
+    await createPriceObservation(userId, collectionId, stampId, raw({ price: "40" }));
+    await createPriceObservation(userId, collectionId, stampId, raw({ price: "90" }));
 
     const [value] = await getStampMarketValue(userId, collectionId, stampId);
     assert.equal(value.n, 3);
@@ -253,7 +253,7 @@ describe("price observations (#1633)", () => {
   });
 
   it("converts a foreign price at the rate frozen on it, and does not count one without a rate", async () => {
-    const id = await createPriceObservation(userId, stampId, raw({ price: "100" }));
+    const id = await createPriceObservation(userId, collectionId, stampId, raw({ price: "100" }));
     await prisma.priceObservation.update({
       where: { id },
       data: { currency: "PLN", fxRateToBase: "0.25" },
@@ -263,7 +263,7 @@ describe("price observations (#1633)", () => {
 
     await prisma.priceObservation.update({ where: { id }, data: { fxRateToBase: null } });
     assert.deepEqual(await getStampMarketValue(userId, collectionId, stampId), []);
-    const { observations } = await getStampPriceObservations(userId, stampId);
+    const { observations } = await getStampPriceObservations(userId, collectionId, stampId);
     assert.equal(observations[0].notCounted, "no-rate");
 
     // Back in the base currency, nothing is converted and the rate is not needed.
@@ -273,23 +273,23 @@ describe("price observations (#1633)", () => {
   });
 
   it("keeps the frozen rate when a correction leaves the day and the currency alone", async () => {
-    const id = await createPriceObservation(userId, stampId, raw());
+    const id = await createPriceObservation(userId, collectionId, stampId, raw());
     // As if it had been written in PLN with a rate read on the day.
     await prisma.priceObservation.update({ where: { id }, data: { currency: "PLN", fxRateToBase: "0.2345" } });
 
-    await updatePriceObservation(userId, id, raw({ currency: "PLN", price: "80" }));
+    await updatePriceObservation(userId, collectionId, id, raw({ currency: "PLN", price: "80" }));
     const row = await prisma.priceObservation.findUniqueOrThrow({ where: { id } });
     assert.equal(row.fxRateToBase?.toString(), "0.2345");
     assert.equal(row.price.toFixed(2), "80.00");
   });
 
   it("corrects and deletes an observation, and the market value follows", async () => {
-    const id = await createPriceObservation(userId, stampId, raw({ price: "40" }));
-    await updatePriceObservation(userId, id, raw({ price: "45" }));
+    const id = await createPriceObservation(userId, collectionId, stampId, raw({ price: "40" }));
+    await updatePriceObservation(userId, collectionId, id, raw({ price: "45" }));
     const [value] = await getStampMarketValue(userId, collectionId, stampId);
     assert.equal(value.median, "45.00");
 
-    await deletePriceObservation(userId, id);
+    await deletePriceObservation(userId, collectionId, id);
     assert.deepEqual(await getStampMarketValue(userId, collectionId, stampId), []);
     assert.equal(await prisma.priceObservation.count({ where: { id } }), 0);
   });
@@ -297,40 +297,40 @@ describe("price observations (#1633)", () => {
   it("records a source lot once — by its address, or by its number in the same auction at the same house (#1635)", async () => {
     const id = await createPriceObservation(
       userId,
-      stampId,
+      collectionId, stampId,
       raw({ lotNo: "77", auctionName: "Spring Sale", url: "https://example.com/r/77" })
     );
     // The same address, whatever else is typed.
     await assert.rejects(
-      createPriceObservation(userId, umbrellaId, raw({ lotNo: "78", url: "https://example.com/r/77" })),
+      createPriceObservation(userId, collectionId, umbrellaId, raw({ lotNo: "78", url: "https://example.com/r/77" })),
       (err: unknown) => err instanceof DuplicatePriceObservationError && err.existingId === id
     );
     // The same lot number in the same auction at the same house, case aside, with no address.
     await assert.rejects(
-      createPriceObservation(userId, stampId, raw({ lotNo: "77", auctionName: " spring sale ", url: "" })),
+      createPriceObservation(userId, collectionId, stampId, raw({ lotNo: "77", auctionName: " spring sale ", url: "" })),
       DuplicatePriceObservationError
     );
     // The same number in another auction, or with no house at another platform, is another lot.
-    await createPriceObservation(userId, stampId, raw({ lotNo: "77", auctionName: "Autumn Sale", url: "" }));
-    await createPriceObservation(userId, stampId, raw({ lotNo: "77", auctionName: "Spring Sale", auctionHouseId: null, url: "" }));
+    await createPriceObservation(userId, collectionId, stampId, raw({ lotNo: "77", auctionName: "Autumn Sale", url: "" }));
+    await createPriceObservation(userId, collectionId, stampId, raw({ lotNo: "77", auctionName: "Spring Sale", auctionHouseId: null, url: "" }));
     // Neither an address nor a number names no lot, and nothing duplicates it.
-    await createPriceObservation(userId, stampId, raw({ lotNo: "", url: "" }));
-    await createPriceObservation(userId, stampId, raw({ lotNo: "", url: "" }));
+    await createPriceObservation(userId, collectionId, stampId, raw({ lotNo: "", url: "" }));
+    await createPriceObservation(userId, collectionId, stampId, raw({ lotNo: "", url: "" }));
     // A correction is not its own duplicate, and cannot become another's.
     await updatePriceObservation(
       userId,
-      id,
+      collectionId, id,
       raw({ lotNo: "77", auctionName: "Spring Sale", url: "https://example.com/r/77", price: "41" })
     );
-    const other = await createPriceObservation(userId, stampId, raw());
+    const other = await createPriceObservation(userId, collectionId, stampId, raw());
     await assert.rejects(
-      updatePriceObservation(userId, other, raw({ url: "https://example.com/r/77" })),
+      updatePriceObservation(userId, collectionId, other, raw({ url: "https://example.com/r/77" })),
       DuplicatePriceObservationError
     );
   });
 
   it("is never a lot, a sale or a purchase", async () => {
-    await createPriceObservation(userId, stampId, raw());
+    await createPriceObservation(userId, collectionId, stampId, raw());
     const [sales, lots, purchases] = await Promise.all([
       prisma.auctionSale.count({ where: { collectionId } }),
       prisma.auctionLot.count({ where: { auctionSale: { collectionId } } }),
@@ -340,24 +340,24 @@ describe("price observations (#1633)", () => {
   });
 
   it("refuses what it cannot read, in the form's own words", async () => {
-    await assert.rejects(createPriceObservation(userId, stampId, raw({ price: "0" })), /price it sold for/);
+    await assert.rejects(createPriceObservation(userId, collectionId, stampId, raw({ price: "0" })), /price it sold for/);
     await assert.rejects(
-      createPriceObservation(userId, stampId, raw({ platformId: null, platformName: null })),
+      createPriceObservation(userId, collectionId, stampId, raw({ platformId: null, platformName: null })),
       /platform/
     );
-    await assert.rejects(createPriceObservation(userId, stampId, raw({ soldOn: "2999-01-01" })), /future/);
-    await assert.rejects(createPriceObservation(userId, stampId, raw({ soldOn: "2026-02-30" })), /day of the sale/);
-    await assert.rejects(createPriceObservation(userId, stampId, raw({ priceBasis: "total" })), /hammer or all-in/);
+    await assert.rejects(createPriceObservation(userId, collectionId, stampId, raw({ soldOn: "2999-01-01" })), /future/);
+    await assert.rejects(createPriceObservation(userId, collectionId, stampId, raw({ soldOn: "2026-02-30" })), /day of the sale/);
+    await assert.rejects(createPriceObservation(userId, collectionId, stampId, raw({ priceBasis: "total" })), /hammer or all-in/);
     await assert.rejects(
       createPriceObservation(
         userId,
-        stampId,
+        collectionId, stampId,
         raw({ price: "1", priceBasis: "all_in", premiumFixed: "2" })
       ),
       /lot fee/
     );
     await assert.rejects(
-      createPriceObservation(userId, stampId, raw({ conditionId: "not-a-condition" })),
+      createPriceObservation(userId, collectionId, stampId, raw({ conditionId: "not-a-condition" })),
       /condition no longer exists/
     );
     assert.equal(await prisma.priceObservation.count({ where: { collectionId } }), 0);
@@ -367,7 +367,7 @@ describe("price observations (#1633)", () => {
     const suffix = Date.now();
     await createPriceObservation(
       userId,
-      stampId,
+      collectionId, stampId,
       raw({ auctionHouseId: null, auctionHouseName: `Rauhut ${suffix}` })
     );
     const house = await prisma.contact.findFirstOrThrow({ where: { collectionId, name: `Rauhut ${suffix}` } });
@@ -377,7 +377,7 @@ describe("price observations (#1633)", () => {
   it("never creates a platform from a name (#2432)", async () => {
     const suffix = Date.now();
     await assert.rejects(
-      createPriceObservation(userId, stampId, raw({ platformId: null, platformName: `Delcampe ${suffix}` })),
+      createPriceObservation(userId, collectionId, stampId, raw({ platformId: null, platformName: `Delcampe ${suffix}` })),
       /Name the platform/
     );
     assert.equal(await prisma.platform.count({ where: { collectionId, name: `Delcampe ${suffix}` } }), 0);
@@ -389,21 +389,21 @@ describe("price observations (#1633)", () => {
   });
 
   it("is the owner's alone", async () => {
-    const id = await createPriceObservation(userId, stampId, raw());
-    await assert.rejects(getStampPriceObservations(otherUserId, stampId), /not found/i);
-    await assert.rejects(createPriceObservation(otherUserId, stampId, raw()), /not found/i);
-    await assert.rejects(updatePriceObservation(otherUserId, id, raw({ price: "1" })), /not found/i);
-    await assert.rejects(deletePriceObservation(otherUserId, id), /not found/i);
+    const id = await createPriceObservation(userId, collectionId, stampId, raw());
+    await assert.rejects(getStampPriceObservations(otherUserId, collectionId, stampId), /not found/i);
+    await assert.rejects(createPriceObservation(otherUserId, collectionId, stampId, raw()), /not found/i);
+    await assert.rejects(updatePriceObservation(otherUserId, collectionId, id, raw({ price: "1" })), /not found/i);
+    await assert.rejects(deletePriceObservation(otherUserId, collectionId, id), /not found/i);
     assert.equal(await prisma.priceObservation.count({ where: { id } }), 1);
   });
 
   it("teaches the learned realization ratio, and names itself in the bucket's evidence", async () => {
     // Three, the ladder's minimum sample: 30, 40 and 45 of a 50.00 catalogue value.
     for (const price of ["30", "40", "45"]) {
-      await createPriceObservation(userId, stampId, raw({ price }));
+      await createPriceObservation(userId, collectionId, stampId, raw({ price }));
     }
     // A hint never teaches anything.
-    await createPriceObservation(userId, stampId, raw({ conditionId: null, price: "5" }));
+    await createPriceObservation(userId, collectionId, stampId, raw({ conditionId: null, price: "5" }));
 
     const ratios = await loadRealizationRatios(collectionId);
     assert.equal(ratios.observationCount, 3);
@@ -418,7 +418,7 @@ describe("price observations (#1633)", () => {
 
   it("goes with its stamp", async () => {
     const doomed = await prisma.stamp.create({ data: { collectionId, name: "Doomed" } });
-    await createPriceObservation(userId, doomed.id, raw());
+    await createPriceObservation(userId, collectionId, doomed.id, raw());
     await deleteStamp(userId, collectionId, doomed.id);
     assert.equal(await prisma.priceObservation.count({ where: { stampId: doomed.id } }), 0);
   });

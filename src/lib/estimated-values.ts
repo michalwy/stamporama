@@ -1,6 +1,7 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { buildDescendantMap, getCollectionBaseCurrency } from "./pricing";
 import { valuateItemRows, type ValuationRow } from "./item-valuation";
 import { readStampMarketValues } from "./market-values";
@@ -123,7 +124,7 @@ function cellKeyOf(key: {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -145,26 +146,16 @@ interface StampEstimate {
   rows: Map<string, Omit<EstimatedValueRow, "conditionId">>;
 }
 
-/**
- * The estimate for a set of stamps, computed off one load of everything it needs.
- *
- * Everything expensive is loaded **once for the whole set**: the ratio evidence (which is the
- * collection's, not the stamps' — bucket 4 is every ratio recorded), the catalogue valuations, and
- * the market medians that decide which cells are measured rather than estimated.
- */
-async function estimateStamps(
-  collectionId: string,
-  stampIds: string[]
-): Promise<{ baseCurrency: string; byStamp: Map<string, StampEstimate> }> {
-  const baseCurrency = await getCollectionBaseCurrency(collectionId);
-  const byStamp = new Map<string, StampEstimate>();
-  if (stampIds.length === 0) return { baseCurrency, byStamp };
-
-  const stamps = await prisma.stamp.findMany({
-    where: { id: { in: stampIds }, collectionId },
-    select: STAMP_SELECT,
-  });
-  if (stamps.length === 0) return { baseCurrency, byStamp };
+/** The stamps to estimate, the variants each stands for, and every catalogue price recorded on either. */
+async function readEstimateBasis(tx: DbTransaction, collectionId: string, stampIds: string[]) {
+  const baseCurrency = await getCollectionBaseCurrency(collectionId, tx);
+  const stamps =
+    stampIds.length === 0
+      ? []
+      : await tx.stamp.findMany({
+          where: { id: { in: stampIds }, collectionId },
+          select: STAMP_SELECT,
+        });
 
   // An umbrella's value rolls up from its variant children (#238), so their price rows are where
   // its keys come from too. The rollup itself is `valuateItemRows`'s: a descendant that does not
@@ -173,7 +164,8 @@ async function estimateStamps(
   const unknownVariant = new Map(stamps.map((s) => [s.id, isUnknownVariantStamp(s)]));
   const descendantsByStamp = await buildDescendantMap(
     collectionId,
-    new Set(stamps.filter((s) => unknownVariant.get(s.id)).map((s) => s.id))
+    new Set(stamps.filter((s) => unknownVariant.get(s.id)).map((s) => s.id)),
+    tx
   );
 
   const priceStampIds = new Set<string>(stamps.map((s) => s.id));
@@ -189,18 +181,40 @@ async function estimateStamps(
 
   // Every `condition × certificate × format` the catalogue has been asked about, named and ordered
   // — the axes the grid is laid out on.
-  const prices = await prisma.stampCatalogPrice.findMany({
-    where: { stampId: { in: [...priceStampIds] } },
-    select: {
-      stampId: true,
-      conditionId: true,
-      certificateStatusId: true,
-      formatId: true,
-      condition: { select: { name: true, abbreviation: true, sortOrder: true } },
-      certificateStatus: { select: { abbreviation: true, sortOrder: true } },
-      format: { select: { abbreviation: true, sortOrder: true } },
-    },
-  });
+  const prices =
+    priceStampIds.size === 0
+      ? []
+      : await tx.stampCatalogPrice.findMany({
+          where: { stampId: { in: [...priceStampIds] } },
+          select: {
+            stampId: true,
+            conditionId: true,
+            certificateStatusId: true,
+            formatId: true,
+            condition: { select: { name: true, abbreviation: true, sortOrder: true } },
+            certificateStatus: { select: { abbreviation: true, sortOrder: true } },
+            format: { select: { abbreviation: true, sortOrder: true } },
+          },
+        });
+  return { baseCurrency, stamps, unknownVariant, pricedUnder, prices };
+}
+
+/**
+ * The estimate for a set of stamps, computed off one load of everything it needs.
+ *
+ * Everything expensive is loaded **once for the whole set**: the ratio evidence (which is the
+ * collection's, not the stamps' — bucket 4 is every ratio recorded), the catalogue valuations, and
+ * the market medians that decide which cells are measured rather than estimated.
+ */
+async function estimateStamps(
+  collectionId: string,
+  stampIds: string[]
+): Promise<{ baseCurrency: string; byStamp: Map<string, StampEstimate> }> {
+  const { baseCurrency, stamps, unknownVariant, pricedUnder, prices } = await collectionDb(
+    collectionId
+  ).$transaction((tx) => readEstimateBasis(tx, collectionId, stampIds));
+  const byStamp = new Map<string, StampEstimate>();
+  if (stamps.length === 0) return { baseCurrency, byStamp };
 
   // Per stamp, the distinct keys it could carry a figure at.
   type Axes = Omit<EstimatedValueCell, "catalogueValue" | "estimate" | "stampCount">;
@@ -327,16 +341,16 @@ function ordered(
  */
 export async function getStampEstimatedValue(
   ownerId: string,
+  collectionId: string,
   stampId: string
 ): Promise<StampEstimatedValue> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
-    select: { collectionId: true },
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
+    where: { id: stampId, collectionId, collection: { ownerId } },
+    select: { id: true },
   });
   if (!stamp) throw new Error("Stamp not found");
-  await assertCollectionOwner(ownerId, stamp.collectionId);
 
-  const { baseCurrency, byStamp } = await estimateStamps(stamp.collectionId, [stampId]);
+  const { baseCurrency, byStamp } = await estimateStamps(collectionId, [stampId]);
   const estimate = byStamp.get(stampId);
   if (!estimate) return { baseCurrency, rows: [], cells: [] };
 
@@ -364,13 +378,13 @@ export async function getChecklistEstimatedValue(
   checklistId: string
 ): Promise<ChecklistEstimatedValue> {
   await assertCollectionOwner(ownerId, collectionId);
-  const checklist = await prisma.checklist.findFirst({
+  const checklist = await collectionDb(collectionId).checklist.findFirst({
     where: { id: checklistId, collectionId },
     select: { name: true },
   });
   if (!checklist) throw new Error("Checklist not found.");
 
-  const members = await prisma.checklistStamp.findMany({
+  const members = await collectionDb(collectionId).checklistStamp.findMany({
     where: { checklistId, ...COUNTING_CHECKLIST_MEMBER },
     select: { stampId: true },
   });

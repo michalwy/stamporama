@@ -34,10 +34,11 @@ function fail(e: unknown, fallback: string): { status: "error"; message: string 
 }
 
 export async function getStampPriceObservationsAction(
+  collectionId: string,
   stampId: string
 ): Promise<StampPriceObservations> {
   const session = await getSession();
-  return getStampPriceObservations(session.user.id, stampId);
+  return getStampPriceObservations(session.user.id, collectionId, stampId);
 }
 
 export async function getAuctionHouseTermsAction(
@@ -49,12 +50,13 @@ export async function getAuctionHouseTermsAction(
 }
 
 export async function createPriceObservationAction(
+  collectionId: string,
   stampId: string,
   raw: PriceObservationRaw
 ): Promise<PriceObservationActionState> {
   const session = await getSession();
   try {
-    await createPriceObservation(session.user.id, stampId, raw);
+    await createPriceObservation(session.user.id, collectionId, stampId, raw);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to record this price.");
@@ -62,12 +64,13 @@ export async function createPriceObservationAction(
 }
 
 export async function updatePriceObservationAction(
+  collectionId: string,
   observationId: string,
   raw: PriceObservationRaw
 ): Promise<PriceObservationActionState> {
   const session = await getSession();
   try {
-    await updatePriceObservation(session.user.id, observationId, raw);
+    await updatePriceObservation(session.user.id, collectionId, observationId, raw);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to correct this price.");
@@ -75,11 +78,12 @@ export async function updatePriceObservationAction(
 }
 
 export async function deletePriceObservationAction(
+  collectionId: string,
   observationId: string
 ): Promise<PriceObservationActionState> {
   const session = await getSession();
   try {
-    await deletePriceObservation(session.user.id, observationId);
+    await deletePriceObservation(session.user.id, collectionId, observationId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to delete this price.");

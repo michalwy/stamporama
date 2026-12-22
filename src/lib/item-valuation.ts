@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   buildDescendantMap,
   buildEffectivePrimaryCatalogMap,
@@ -226,185 +227,31 @@ export async function valuateItemRows(
   typed?: TypedCatalogPrices
 ): Promise<Map<string, CopyValuation>> {
   if (inputRows.length === 0) return new Map();
-  let rows = inputRows;
-
-  const [primaryCatalogByArea, baseCurrency, latestYearByName] = await Promise.all([
-    override
-      ? Promise.resolve(override.catalogNameByArea)
-      : buildEffectivePrimaryCatalogMap(collectionId),
-    getCollectionBaseCurrency(collectionId),
-    getLatestEditionYearByName(collectionId),
-  ]);
-
-  // The format dictionary's kinds (#2359): which formats make a copy a piece.
-  const formats = await prisma.stampFormat.findMany({
-    where: { collectionId, pieceKind: { not: null } },
-    select: { id: true, pieceKind: true },
-  });
-  const pieceKindByFormat = new Map<string, PieceKind>();
-  for (const f of formats) if (isPieceKind(f.pieceKind)) pieceKindByFormat.set(f.id, f.pieceKind);
-  const kindOf = (formatId: string | null) =>
-    formatId ? (pieceKindByFormat.get(formatId) ?? null) : null;
-
-  // A format of a kind has no prices of its own (#2359), so a lot line or a trade line in it
-  // is valued as a piece of its one stamp (#2375, the collector's call): by its area's method or the
-  // collection's, rate-correct, from the conditions the method maps.
-  rows = rows.map((r) =>
-    r.copy === null && kindOf(r.formatId) !== null
-      ? {
-          ...r,
-          copy: {
-            itemId: r.id,
-            stampCount: 1,
-            franking: DEFAULT_FRANKING,
-            method: null,
-            draftEntries: [{ stampId: r.stampId, quantity: 1, formatId: null }],
-          },
-        }
-      : r
+  const {
+    rows,
+    baseCurrency,
+    latestYearByName,
+    kindOf,
+    pieceIds,
+    entriesByItem,
+    descendantsByStamp,
+    pricesByStamp,
+    unsettledByStamp,
+    primaryCatalogByStamp,
+    areaByStamp,
+    issueByStamp,
+    sortKeyByStamp,
+    isVariantByStamp,
+    umbrellaStampIds,
+    currencies,
+    factorLookup,
+    methods,
+    stillValidFor,
+  } = await collectionDb(collectionId).$transaction((tx) =>
+    readForValuation(tx, collectionId, inputRows, override, typed)
   );
 
-  // A piece is valued by its method from its stamps' prices (#2359), never as its leading stamp —
-  // so its own `stampId` is not priced, its entries are.
-  const pieceRows = rows.filter(
-    (r) => r.copy !== null && isPiece(r.copy.stampCount, kindOf(r.formatId))
-  );
-  const pieceIds = new Set(pieceRows.map((r) => r.id));
-  const catalogRows = rows.filter((r) => !pieceIds.has(r.id));
-  const storedPieces = pieceRows.filter((r) => !r.copy!.draftEntries);
-  const draftPieces = pieceRows.filter((r) => r.copy!.draftEntries);
-  const [storedEntries, draftStamps] = await Promise.all([
-    storedPieces.length
-      ? prisma.itemStamp.findMany({
-          where: { itemId: { in: storedPieces.map((r) => r.copy!.itemId) } },
-          orderBy: [{ itemId: "asc" }, { sortOrder: "asc" }, { id: "asc" }],
-          select: {
-            id: true,
-            itemId: true,
-            stampId: true,
-            quantity: true,
-            formatId: true,
-            stamp: { select: { variants: { select: VARIANT_FLAG_SELECT } } },
-          },
-        })
-      : [],
-    // A piece not yet written (#2353) brings its entries; only whether each stamp is an umbrella is
-    // read, so the preview values them exactly as the copy will be.
-    draftPieces.length
-      ? prisma.stamp.findMany({
-          where: {
-            collectionId,
-            id: { in: draftPieces.flatMap((r) => r.copy!.draftEntries!.map((e) => e.stampId)) },
-          },
-          select: { id: true, variants: { select: VARIANT_FLAG_SELECT } },
-        })
-      : [],
-  ]);
-  const draftStampById = new Map(draftStamps.map((s) => [s.id, s]));
-  const entries = [
-    ...storedEntries,
-    ...draftPieces.flatMap((r) =>
-      r.copy!.draftEntries!.flatMap((e, i) => {
-        const stamp = draftStampById.get(e.stampId);
-        // A stamp outside the collection is not valued — the preview's input is the client's.
-        return stamp
-          ? [{ id: `${r.copy!.itemId}:${i}`, itemId: r.copy!.itemId, ...e, stamp }]
-          : [];
-      })
-    ),
-  ];
-  const entriesByItem = new Map<string, typeof entries>();
-  for (const e of entries) {
-    const list = entriesByItem.get(e.itemId);
-    if (list) list.push(e);
-    else entriesByItem.set(e.itemId, [e]);
-  }
-
-  // A copy with a candidate set (#1651) is valued over its candidates, any of which may be an umbrella
-  // itself — so their descendants are read too, and which of them is an umbrella is told by the tree.
-  const candidateIds = new Set(catalogRows.flatMap((r) => r.candidateStampIds ?? []));
-  const unknownStampIds = new Set([
-    ...catalogRows.filter((r) => r.unknownVariant && !r.candidateStampIds).map((r) => r.stampId),
-    ...entries.filter((e) => isUnknownVariantStamp(e.stamp)).map((e) => e.stampId),
-  ]);
-  const descendantsByStamp = await buildDescendantMap(
-    collectionId,
-    new Set([...unknownStampIds, ...candidateIds])
-  );
-
-  // Every stamp whose prices/area we must load: the copies' own stamps, the stamps on every piece,
-  // the descendant variants of any unknown-variant one, and the candidates of any set.
-  const stampIds = new Set<string>(candidateIds);
-  for (const r of catalogRows) stampIds.add(r.stampId);
-  for (const e of entries) stampIds.add(e.stampId);
-  for (const set of descendantsByStamp.values()) {
-    for (const id of set) stampIds.add(id);
-  }
-
-  // The Michel method works a still-valid stamp's missing cover price out by Michel's rule (#2358).
-  const [stamps, factorLookup, methods, stillValidFor] = await Promise.all([
-    prisma.stamp.findMany({
-      where: { id: { in: [...stampIds] } },
-      select: {
-        id: true,
-        // Which descendants are **fully identified** (#617) is a fact about the tree's shape: a node
-        // with variant children of its own is an umbrella too (ADR-0010 §3), so it is not expected to
-        // carry a price. Read as one column here rather than as a `variants` relation per stamp — the
-        // whole subtree is already in this result set, so the parent edges are enough.
-        parentId: true,
-        // Catalogue order, which breaks a tie between two equally cheap candidates (#1651).
-        primaryCatalogSortKey: true,
-        catalogPrices: { select: VALUATION_PRICE_SELECT },
-        // What a copy still unsettled under an umbrella that can also be the main type is worth
-        // (#2873) — read only for such an umbrella; `canBeMainType` arrives with the variant flags.
-        unsettledPrices: { select: VALUATION_PRICE_SELECT },
-        stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-        // The issue anchors a format multiplier (#343) — the narrowest anchor a catalog prints one
-        // against. A stamp belongs to at most one issue in practice.
-        issueMemberships: { select: { issueId: true }, take: 1 },
-        ...VARIANT_FLAG_SELECT,
-      },
-    }),
-    makeFormatFactorLookup(collectionId),
-    pieceRows.length ? loadValuationMethods(collectionId) : null,
-    pieceRows.length ? makeStillValidLookup(collectionId) : null,
-  ]);
-
-  const pricesByStamp = new Map<string, RawCatalogPrice[]>();
-  /** The unsettled prices of each umbrella that can also be the main type (#2873); absent for the rest. */
-  const unsettledByStamp = new Map<string, RawCatalogPrice[]>();
-  const primaryCatalogByStamp = new Map<string, string | null>();
-  const areaByStamp = new Map<string, string | null>();
-  const issueByStamp = new Map<string, string | null>();
-  const sortKeyByStamp = new Map<string, string | null>();
-  // Which descendants count as variants (ADR-0010 §3): only variant-kind children
-  // feed the lowest-child price; distinct-entry descendants are excluded.
-  const isVariantByStamp = new Map<string, boolean>();
-  /** Stamps that have a variant-kind child of their own — the ones no price is expected of (#617). */
-  const umbrellaStampIds = new Set<string>();
-  const currencies: string[] = [];
-  for (const s of stamps) {
-    pricesByStamp.set(s.id, s.catalogPrices);
-    if (s.canBeMainType) {
-      unsettledByStamp.set(s.id, s.unsettledPrices);
-      for (const p of s.unsettledPrices) currencies.push(p.currency);
-    }
-    isVariantByStamp.set(s.id, childIsVariant(s));
-    if (s.parentId && childIsVariant(s)) umbrellaStampIds.add(s.parentId);
-    for (const p of s.catalogPrices) currencies.push(p.currency);
-    const link = s.stampAreaLinks.find((l) => l.isPrimary) ?? s.stampAreaLinks[0];
-    const areaId = link?.collectionAreaId ?? null;
-    primaryCatalogByStamp.set(
-      s.id,
-      areaId ? (primaryCatalogByArea.get(areaId) ?? null) : null
-    );
-    areaByStamp.set(s.id, areaId);
-    issueByStamp.set(s.id, s.issueMemberships[0]?.issueId ?? null);
-    sortKeyByStamp.set(s.id, s.primaryCatalogSortKey);
-  }
-
-  if (typed && typed.length > 0) await applyTypedPrices(typed);
-
+  // Outside the transaction: a stale table is fetched from the bank first.
   const rates = await safeRateMap(collectionId, baseCurrency, currencies);
 
   const result = new Map<string, CopyValuation>();
@@ -597,52 +444,6 @@ export async function valuateItemRows(
     );
   }
 
-  /** Put the typed prices in place of what is on file at their keys ({@link TypedCatalogPrices}). */
-  async function applyTypedPrices(prices: TypedCatalogPrices): Promise<void> {
-    const catalogIds = new Set<string>();
-    for (const p of prices) {
-      const id = primaryCatalogByStamp.get(p.stampId);
-      if (id) catalogIds.add(id);
-    }
-    const catalogs = await prisma.catalogName.findMany({
-      where: { id: { in: [...catalogIds] } },
-      select: {
-        id: true,
-        currency: true,
-        catalogEditions: { select: { year: true }, orderBy: { year: "desc" }, take: 1 },
-      },
-    });
-    const catalogById = new Map(catalogs.map((c) => [c.id, c]));
-    for (const p of prices) {
-      const own = pricesByStamp.get(p.stampId);
-      const catalogNameId = primaryCatalogByStamp.get(p.stampId);
-      const catalog = catalogNameId ? catalogById.get(catalogNameId) : undefined;
-      const year = catalog?.catalogEditions[0]?.year;
-      const cell = parsePriceCellInput(p.amount);
-      if (!own || !catalog || year === undefined) continue;
-      if (cell.kind !== "amount" && cell.kind !== "mark") continue;
-      const sameKey = (q: RawCatalogPrice) =>
-        q.catalogEdition.catalogNameId === catalog.id &&
-        q.catalogEdition.year === year &&
-        q.conditionId === p.conditionId &&
-        q.certificateStatusId === null &&
-        q.formatId === null;
-      pricesByStamp.set(p.stampId, [
-        ...own.filter((q) => !sameKey(q)),
-        {
-          price: cell.kind === "amount" ? new Prisma.Decimal(roundAmount(cell.amount)) : null,
-          mark: cell.kind === "mark" ? cell.mark : null,
-          currency: catalog.currency,
-          conditionId: p.conditionId,
-          certificateStatusId: null,
-          formatId: null,
-          catalogEdition: { year, catalogNameId: catalog.id },
-        },
-      ]);
-      currencies.push(catalog.currency);
-    }
-  }
-
   /** `r`'s condition, certificate and format, valued as a copy of `stampId` — by Michel's rule for a
    *  stamp still valid for postage when `stillValid` is given (#2358). */
   function valuateAt(
@@ -697,33 +498,296 @@ export async function valuateItemRows(
   }
 }
 
+/** Everything {@link valuateItemRows} asks the database, in the caller's one transaction. */
+async function readForValuation(
+  tx: DbTransaction,
+  collectionId: string,
+  inputRows: ValuationRow[],
+  override: ValuationCatalogOverride | undefined,
+  typed: TypedCatalogPrices | undefined
+) {
+  const primaryCatalogByArea =
+    override?.catalogNameByArea ?? (await buildEffectivePrimaryCatalogMap(collectionId, tx));
+  const baseCurrency = await getCollectionBaseCurrency(collectionId, tx);
+  const latestYearByName = await getLatestEditionYearByName(collectionId, tx);
+
+  // The format dictionary's kinds (#2359): which formats make a copy a piece.
+  const formats = await tx.stampFormat.findMany({
+    where: { collectionId, pieceKind: { not: null } },
+    select: { id: true, pieceKind: true },
+  });
+  const pieceKindByFormat = new Map<string, PieceKind>();
+  for (const f of formats) if (isPieceKind(f.pieceKind)) pieceKindByFormat.set(f.id, f.pieceKind);
+  const kindOf = (formatId: string | null) =>
+    formatId ? (pieceKindByFormat.get(formatId) ?? null) : null;
+
+  // A format of a kind has no prices of its own (#2359), so a lot line or a trade line in it
+  // is valued as a piece of its one stamp (#2375, the collector's call): by its area's method or the
+  // collection's, rate-correct, from the conditions the method maps.
+  const rows = inputRows.map((r) =>
+    r.copy === null && kindOf(r.formatId) !== null
+      ? {
+          ...r,
+          copy: {
+            itemId: r.id,
+            stampCount: 1,
+            franking: DEFAULT_FRANKING,
+            method: null,
+            draftEntries: [{ stampId: r.stampId, quantity: 1, formatId: null }],
+          },
+        }
+      : r
+  );
+
+  // A piece is valued by its method from its stamps' prices (#2359), never as its leading stamp —
+  // so its own `stampId` is not priced, its entries are.
+  const pieceRows = rows.filter(
+    (r) => r.copy !== null && isPiece(r.copy.stampCount, kindOf(r.formatId))
+  );
+  const pieceIds = new Set(pieceRows.map((r) => r.id));
+  const catalogRows = rows.filter((r) => !pieceIds.has(r.id));
+  const storedPieces = pieceRows.filter((r) => !r.copy!.draftEntries);
+  const draftPieces = pieceRows.filter((r) => r.copy!.draftEntries);
+  const storedEntries = storedPieces.length
+    ? await tx.itemStamp.findMany({
+        where: { itemId: { in: storedPieces.map((r) => r.copy!.itemId) } },
+        orderBy: [{ itemId: "asc" }, { sortOrder: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          itemId: true,
+          stampId: true,
+          quantity: true,
+          formatId: true,
+          stamp: { select: { variants: { select: VARIANT_FLAG_SELECT } } },
+        },
+      })
+    : [];
+  // A piece not yet written (#2353) brings its entries; only whether each stamp is an umbrella is
+  // read, so the preview values them exactly as the copy will be.
+  const draftStamps = draftPieces.length
+    ? await tx.stamp.findMany({
+        where: {
+          collectionId,
+          id: { in: draftPieces.flatMap((r) => r.copy!.draftEntries!.map((e) => e.stampId)) },
+        },
+        select: { id: true, variants: { select: VARIANT_FLAG_SELECT } },
+      })
+    : [];
+  const draftStampById = new Map(draftStamps.map((s) => [s.id, s]));
+  const entries = [
+    ...storedEntries,
+    ...draftPieces.flatMap((r) =>
+      r.copy!.draftEntries!.flatMap((e, i) => {
+        const stamp = draftStampById.get(e.stampId);
+        // A stamp outside the collection is not valued — the preview's input is the client's.
+        return stamp
+          ? [{ id: `${r.copy!.itemId}:${i}`, itemId: r.copy!.itemId, ...e, stamp }]
+          : [];
+      })
+    ),
+  ];
+  const entriesByItem = new Map<string, typeof entries>();
+  for (const e of entries) {
+    const list = entriesByItem.get(e.itemId);
+    if (list) list.push(e);
+    else entriesByItem.set(e.itemId, [e]);
+  }
+
+  // A copy with a candidate set (#1651) is valued over its candidates, any of which may be an umbrella
+  // itself — so their descendants are read too, and which of them is an umbrella is told by the tree.
+  const candidateIds = new Set(catalogRows.flatMap((r) => r.candidateStampIds ?? []));
+  const unknownStampIds = new Set([
+    ...catalogRows.filter((r) => r.unknownVariant && !r.candidateStampIds).map((r) => r.stampId),
+    ...entries.filter((e) => isUnknownVariantStamp(e.stamp)).map((e) => e.stampId),
+  ]);
+  const descendantsByStamp = await buildDescendantMap(
+    collectionId,
+    new Set([...unknownStampIds, ...candidateIds]),
+    tx
+  );
+
+  // Every stamp whose prices/area we must load: the copies' own stamps, the stamps on every piece,
+  // the descendant variants of any unknown-variant one, and the candidates of any set.
+  const stampIds = new Set<string>(candidateIds);
+  for (const r of catalogRows) stampIds.add(r.stampId);
+  for (const e of entries) stampIds.add(e.stampId);
+  for (const set of descendantsByStamp.values()) {
+    for (const id of set) stampIds.add(id);
+  }
+
+  const stamps = await tx.stamp.findMany({
+    where: { id: { in: [...stampIds] } },
+    select: {
+      id: true,
+      // Which descendants are **fully identified** (#617) is a fact about the tree's shape: a node
+      // with variant children of its own is an umbrella too (ADR-0010 §3), so it is not expected to
+      // carry a price. Read as one column here rather than as a `variants` relation per stamp — the
+      // whole subtree is already in this result set, so the parent edges are enough.
+      parentId: true,
+      // Catalogue order, which breaks a tie between two equally cheap candidates (#1651).
+      primaryCatalogSortKey: true,
+      catalogPrices: { select: VALUATION_PRICE_SELECT },
+      // What a copy still unsettled under an umbrella that can also be the main type is worth
+      // (#2873) — read only for such an umbrella; `canBeMainType` arrives with the variant flags.
+      unsettledPrices: { select: VALUATION_PRICE_SELECT },
+      stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
+      // The issue anchors a format multiplier (#343) — the narrowest anchor a catalog prints one
+      // against. A stamp belongs to at most one issue in practice.
+      issueMemberships: { select: { issueId: true }, take: 1 },
+      ...VARIANT_FLAG_SELECT,
+    },
+  });
+  const factorLookup = await makeFormatFactorLookup(collectionId, tx);
+  const methods = pieceRows.length ? await loadValuationMethods(collectionId, tx) : null;
+  // The Michel method works a still-valid stamp's missing cover price out by Michel's rule (#2358).
+  const stillValidFor = pieceRows.length ? await makeStillValidLookup(collectionId, tx) : null;
+
+  const pricesByStamp = new Map<string, RawCatalogPrice[]>();
+  /** The unsettled prices of each umbrella that can also be the main type (#2873); absent for the rest. */
+  const unsettledByStamp = new Map<string, RawCatalogPrice[]>();
+  const primaryCatalogByStamp = new Map<string, string | null>();
+  const areaByStamp = new Map<string, string | null>();
+  const issueByStamp = new Map<string, string | null>();
+  const sortKeyByStamp = new Map<string, string | null>();
+  // Which descendants count as variants (ADR-0010 §3): only variant-kind children
+  // feed the lowest-child price; distinct-entry descendants are excluded.
+  const isVariantByStamp = new Map<string, boolean>();
+  /** Stamps that have a variant-kind child of their own — the ones no price is expected of (#617). */
+  const umbrellaStampIds = new Set<string>();
+  const currencies: string[] = [];
+  for (const s of stamps) {
+    pricesByStamp.set(s.id, s.catalogPrices);
+    if (s.canBeMainType) {
+      unsettledByStamp.set(s.id, s.unsettledPrices);
+      for (const p of s.unsettledPrices) currencies.push(p.currency);
+    }
+    isVariantByStamp.set(s.id, childIsVariant(s));
+    if (s.parentId && childIsVariant(s)) umbrellaStampIds.add(s.parentId);
+    for (const p of s.catalogPrices) currencies.push(p.currency);
+    const link = s.stampAreaLinks.find((l) => l.isPrimary) ?? s.stampAreaLinks[0];
+    const areaId = link?.collectionAreaId ?? null;
+    primaryCatalogByStamp.set(
+      s.id,
+      areaId ? (primaryCatalogByArea.get(areaId) ?? null) : null
+    );
+    areaByStamp.set(s.id, areaId);
+    issueByStamp.set(s.id, s.issueMemberships[0]?.issueId ?? null);
+    sortKeyByStamp.set(s.id, s.primaryCatalogSortKey);
+  }
+
+  if (typed && typed.length > 0) {
+    await applyTypedPrices(tx, typed, { pricesByStamp, primaryCatalogByStamp, currencies });
+  }
+
+  return {
+    rows,
+    baseCurrency,
+    latestYearByName,
+    kindOf,
+    pieceIds,
+    entriesByItem,
+    descendantsByStamp,
+    pricesByStamp,
+    unsettledByStamp,
+    primaryCatalogByStamp,
+    areaByStamp,
+    issueByStamp,
+    sortKeyByStamp,
+    isVariantByStamp,
+    umbrellaStampIds,
+    currencies,
+    factorLookup,
+    methods,
+    stillValidFor,
+  };
+}
+
+/** Put the typed prices in place of what is on file at their keys ({@link TypedCatalogPrices}). */
+async function applyTypedPrices(
+  tx: DbTransaction,
+  prices: TypedCatalogPrices,
+  {
+    pricesByStamp,
+    primaryCatalogByStamp,
+    currencies,
+  }: {
+    pricesByStamp: Map<string, RawCatalogPrice[]>;
+    primaryCatalogByStamp: ReadonlyMap<string, string | null>;
+    currencies: string[];
+  }
+): Promise<void> {
+  const catalogIds = new Set<string>();
+  for (const p of prices) {
+    const id = primaryCatalogByStamp.get(p.stampId);
+    if (id) catalogIds.add(id);
+  }
+  const catalogs = await tx.catalogName.findMany({
+    where: { id: { in: [...catalogIds] } },
+    select: {
+      id: true,
+      currency: true,
+      catalogEditions: { select: { year: true }, orderBy: { year: "desc" }, take: 1 },
+    },
+  });
+  const catalogById = new Map(catalogs.map((c) => [c.id, c]));
+  for (const p of prices) {
+    const own = pricesByStamp.get(p.stampId);
+    const catalogNameId = primaryCatalogByStamp.get(p.stampId);
+    const catalog = catalogNameId ? catalogById.get(catalogNameId) : undefined;
+    const year = catalog?.catalogEditions[0]?.year;
+    const cell = parsePriceCellInput(p.amount);
+    if (!own || !catalog || year === undefined) continue;
+    if (cell.kind !== "amount" && cell.kind !== "mark") continue;
+    const sameKey = (q: RawCatalogPrice) =>
+      q.catalogEdition.catalogNameId === catalog.id &&
+      q.catalogEdition.year === year &&
+      q.conditionId === p.conditionId &&
+      q.certificateStatusId === null &&
+      q.formatId === null;
+    pricesByStamp.set(p.stampId, [
+      ...own.filter((q) => !sameKey(q)),
+      {
+        price: cell.kind === "amount" ? new Prisma.Decimal(roundAmount(cell.amount)) : null,
+        mark: cell.kind === "mark" ? cell.mark : null,
+        currency: catalog.currency,
+        conditionId: p.conditionId,
+        certificateStatusId: null,
+        formatId: null,
+        catalogEdition: { year, catalogNameId: catalog.id },
+      },
+    ]);
+    currencies.push(catalog.currency);
+  }
+}
+
 /** The collection's valuation method and every area's own (#2359), for {@link resolveMethod}, and
  *  which condition plays each role of each method (#2375) with how each mapped one is named. */
-async function loadValuationMethods(collectionId: string): Promise<{
+async function loadValuationMethods(
+  collectionId: string,
+  tx: DbTransaction
+): Promise<{
   collection: ValuationMethod;
   areas: Map<string, MethodArea>;
   roles: ValuationMethodRoles;
   columns: Map<string, PieceColumn>;
 }> {
-  const [collection, areas, roleRows] = await Promise.all([
-    prisma.collection.findUniqueOrThrow({
-      where: { id: collectionId },
-      select: { valuationMethod: true },
-    }),
-    prisma.collectionArea.findMany({
-      where: { collectionId },
-      select: { id: true, parentId: true, valuationMethod: true, name: true },
-    }),
-    prisma.valuationMethodRole.findMany({
-      where: { collectionId },
-      select: {
-        method: true,
-        role: true,
-        conditionId: true,
-        condition: { select: { abbreviation: true, symbol: true } },
-      },
-    }),
-  ]);
+  const collection = await tx.collection.findUniqueOrThrow({
+    where: { id: collectionId },
+    select: { valuationMethod: true },
+  });
+  const areas = await tx.collectionArea.findMany({
+    where: { collectionId },
+    select: { id: true, parentId: true, valuationMethod: true, name: true },
+  });
+  const roleRows = await tx.valuationMethodRole.findMany({
+    where: { collectionId },
+    select: {
+      method: true,
+      role: true,
+      conditionId: true,
+      condition: { select: { abbreviation: true, symbol: true } },
+    },
+  });
   return {
     collection: isValuationMethod(collection.valuationMethod)
       ? collection.valuationMethod
@@ -750,7 +814,7 @@ export async function valuateItemsByIds(
   itemIds: string[]
 ): Promise<Map<string, CopyValuation>> {
   if (itemIds.length === 0) return new Map();
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { id: { in: itemIds }, collectionId },
     select: {
       id: true,

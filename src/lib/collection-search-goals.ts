@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import type { PositionStatus } from "./collecting-goal-judging-rules";
 import type { CollectionSearchResult, CollectionSearchStamp } from "./collection-search";
 import { generatedAmount, roundAmount } from "./decimal-input";
@@ -53,8 +53,8 @@ export async function loadSearchStampGoals(
   if (covered.length === 0) return out;
 
   const [conditions, statuses] = await Promise.all([
-    prisma.stampCondition.findMany({ where: { collectionId }, select: { id: true, name: true, abbreviation: true } }),
-    prisma.certificateStatus.findMany({ where: { collectionId }, select: { id: true, name: true } }),
+    collectionDb(collectionId).stampCondition.findMany({ where: { collectionId }, select: { id: true, name: true, abbreviation: true } }),
+    collectionDb(collectionId).certificateStatus.findMany({ where: { collectionId }, select: { id: true, name: true } }),
   ]);
   const conditionById = new Map(conditions.map((c) => [c.id, c.abbreviation || c.name]));
   const statusById = new Map(statuses.map((s) => [s.id, s.name]));

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { isTagColor, type TagColor } from "./tag-colors";
 import {
   syncEntityTranslations,
@@ -14,7 +14,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -23,13 +23,12 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveStatusCollection(statusId: string): Promise<string> {
-  const status = await prisma.certificateStatus.findUnique({
-    where: { id: statusId },
-    select: { collectionId: true },
+async function assertStatusInCollection(collectionId: string, statusId: string): Promise<void> {
+  const status = await collectionDb(collectionId).certificateStatus.findFirst({
+    where: { id: statusId, collectionId },
+    select: { id: true },
   });
   if (!status) throw new Error("Certificate status not found.");
-  return status.collectionId;
 }
 
 export interface CertificateStatusData {
@@ -60,7 +59,7 @@ export async function getCertificateStatuses(
   collectionId: string
 ): Promise<CertificateStatusData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.certificateStatus.findMany({
+  const rows = await collectionDb(collectionId).certificateStatus.findMany({
     where: { collectionId },
     orderBy: { sortOrder: "asc" },
     select: {
@@ -88,20 +87,21 @@ export async function getCertificateStatuses(
 /** Per-language `name` / `abbreviation` rows for a certificate status (#294); see
  * {@link syncEntityTranslations} for the shared blank / delete / untouched rules. */
 async function syncCertificateStatusTranslations(
+  collectionId: string,
   certificateStatusId: string,
   values: TranslationValueMap | undefined
 ): Promise<void> {
   await syncEntityTranslations(values, {
     upsert: async (language, fields) => {
       const data = { name: fields.name ?? null, abbreviation: fields.abbreviation ?? null };
-      await prisma.certificateStatusTranslation.upsert({
+      await collectionDb(collectionId).certificateStatusTranslation.upsert({
         where: { certificateStatusId_language: { certificateStatusId, language } },
         create: { certificateStatusId, language, ...data },
         update: data,
       });
     },
     remove: async (language) => {
-      await prisma.certificateStatusTranslation.deleteMany({
+      await collectionDb(collectionId).certificateStatusTranslation.deleteMany({
         where: { certificateStatusId, language },
       });
     },
@@ -120,13 +120,13 @@ export async function createCertificateStatus(
   }
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const last = await prisma.certificateStatus.findFirst({
+  const last = await collectionDb(collectionId).certificateStatus.findFirst({
     where: { collectionId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true },
   });
   const sortOrder = last ? last.sortOrder + 1 : 0;
-  const created = await prisma.certificateStatus.create({
+  const created = await collectionDb(collectionId).certificateStatus.create({
     data: {
       collectionId,
       name: data.name,
@@ -137,11 +137,12 @@ export async function createCertificateStatus(
     },
     select: { id: true },
   });
-  await syncCertificateStatusTranslations(created.id, data.translations);
+  await syncCertificateStatusTranslations(collectionId, created.id, data.translations);
 }
 
 export async function updateCertificateStatus(
   ownerId: string,
+  collectionId: string,
   statusId: string,
   data: {
     name: string;
@@ -151,9 +152,9 @@ export async function updateCertificateStatus(
     translations?: TranslationValueMap;
   }
 ): Promise<void> {
-  const collectionId = await resolveStatusCollection(statusId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.certificateStatus.update({
+  await assertStatusInCollection(collectionId, statusId);
+  await collectionDb(collectionId).certificateStatus.update({
     where: { id: statusId },
     data: {
       name: data.name,
@@ -162,7 +163,7 @@ export async function updateCertificateStatus(
       pricePercent: data.pricePercent ?? null,
     },
   });
-  await syncCertificateStatusTranslations(statusId, data.translations);
+  await syncCertificateStatusTranslations(collectionId, statusId, data.translations);
 }
 
 /**
@@ -170,25 +171,26 @@ export async function updateCertificateStatus(
  * cannot be deleted. The database also enforces this via an onDelete: Restrict
  * FK; this check surfaces a friendly error before we hit that constraint.
  */
-export async function isCertificateStatusInUse(statusId: string): Promise<boolean> {
+export async function isCertificateStatusInUse(collectionId: string, statusId: string): Promise<boolean> {
   // An umbrella's unsettled prices (#2873) are catalogue prices too.
   const [count, unsettled] = await Promise.all([
-    prisma.stampCatalogPrice.count({ where: { certificateStatusId: statusId } }),
-    prisma.stampUnsettledPrice.count({ where: { certificateStatusId: statusId } }),
+    collectionDb(collectionId).stampCatalogPrice.count({ where: { certificateStatusId: statusId } }),
+    collectionDb(collectionId).stampUnsettledPrice.count({ where: { certificateStatusId: statusId } }),
   ]);
   return count + unsettled > 0;
 }
 
 export async function deleteCertificateStatus(
   ownerId: string,
+  collectionId: string,
   statusId: string
 ): Promise<void> {
-  const collectionId = await resolveStatusCollection(statusId);
   await assertCollectionOwner(ownerId, collectionId);
-  if (await isCertificateStatusInUse(statusId)) {
+  await assertStatusInCollection(collectionId, statusId);
+  if (await isCertificateStatusInUse(collectionId, statusId)) {
     throw new CertificateStatusInUseError();
   }
-  await prisma.certificateStatus.delete({ where: { id: statusId } });
+  await collectionDb(collectionId).certificateStatus.delete({ where: { id: statusId } });
 }
 
 export class CertificateStatusInUseError extends Error {
@@ -209,7 +211,7 @@ export async function reorderCertificateStatuses(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const existing = await prisma.certificateStatus.findMany({
+  const existing = await collectionDb(collectionId).certificateStatus.findMany({
     where: { collectionId },
     select: { id: true },
   });
@@ -220,9 +222,9 @@ export async function reorderCertificateStatuses(
   ) {
     throw new Error("Reorder list does not match the collection's certificate statuses.");
   }
-  await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.certificateStatus.update({ where: { id }, data: { sortOrder: i } })
-    )
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [i, id] of orderedIds.entries()) {
+      await tx.certificateStatus.update({ where: { id }, data: { sortOrder: i } });
+    }
+  });
 }

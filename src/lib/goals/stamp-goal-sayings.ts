@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import type { CertStepRow } from "../collecting-goal-certificate-rules";
 import {
   getGoalMarks,
@@ -61,7 +61,7 @@ export async function getStampGoalSayings(
   const valuesByStamp = new Map<string, { conditionId: string; value: number; edition?: number }[]>();
   if (asked.length > 0) {
     // Every condition a copy can be in, in the dictionary's order; a price column only is no copy's.
-    const conditions = await prisma.stampCondition.findMany({
+    const conditions = await collectionDb(collectionId).stampCondition.findMany({
       where: { collectionId, priceOnly: false },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true },

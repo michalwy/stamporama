@@ -63,12 +63,13 @@ export async function createConditionPresetAction(
 }
 
 export async function updateConditionPresetAction(
+  collectionId: string,
   presetId: string,
   input: ConditionPresetInput
 ): Promise<ConditionPresetActionState> {
   const session = await getSession();
   try {
-    await updateConditionPreset(session.user.id, presetId, input);
+    await updateConditionPreset(session.user.id, collectionId, presetId, input);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to save the preset. Please try again.");
@@ -76,12 +77,13 @@ export async function updateConditionPresetAction(
 }
 
 export async function renameConditionPresetAction(
+  collectionId: string,
   presetId: string,
   name: string
 ): Promise<ConditionPresetActionState> {
   const session = await getSession();
   try {
-    await renameConditionPreset(session.user.id, presetId, name);
+    await renameConditionPreset(session.user.id, collectionId, presetId, name);
     return { status: "success" };
   } catch (err) {
     return toErrorState(err, "Failed to rename the preset. Please try again.");
@@ -89,11 +91,12 @@ export async function renameConditionPresetAction(
 }
 
 export async function deleteConditionPresetAction(
+  collectionId: string,
   presetId: string
 ): Promise<ConditionPresetActionState> {
   const session = await getSession();
   try {
-    await deleteConditionPreset(session.user.id, presetId);
+    await deleteConditionPreset(session.user.id, collectionId, presetId);
     return { status: "success" };
   } catch (err) {
     // *Used by the goal …* is the one refusal worth its own words here.

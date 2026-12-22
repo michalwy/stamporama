@@ -155,7 +155,7 @@ export function ConditionPrioritiesPanel({ collectionId }: { collectionId: strin
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? updateConditionPresetAction(current.id, readInput(fd))
+                  ? updateConditionPresetAction(collectionId, current.id, readInput(fd))
                   : createConditionPresetAction(collectionId, readInput(fd))
               }
               onSaved={() => {
@@ -181,7 +181,7 @@ export function ConditionPrioritiesPanel({ collectionId }: { collectionId: strin
                               current.goals.map((g) => g.name)
                             )}. Choose other priorities there first.`
                           : undefined,
-                      run: () => deleteConditionPresetAction(current.id),
+                      run: () => deleteConditionPresetAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

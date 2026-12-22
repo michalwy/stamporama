@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertCollectionReferences } from "./catalog/collection-references";
 import { resolveFormatFactor, type FormatFactorRow } from "./format-factor";
 
@@ -10,7 +11,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -19,13 +20,12 @@ async function assertCollectionOwner(
   }
 }
 
-async function resolveFactorCollection(factorId: string): Promise<string> {
-  const row = await prisma.stampFormatFactor.findUnique({
-    where: { id: factorId },
-    select: { collectionId: true },
+async function assertFactorInCollection(collectionId: string, factorId: string): Promise<void> {
+  const row = await collectionDb(collectionId).stampFormatFactor.findFirst({
+    where: { id: factorId, collectionId },
+    select: { id: true },
   });
   if (!row) throw new Error("Format multiplier not found.");
-  return row.collectionId;
 }
 
 export interface FormatFactorData {
@@ -55,7 +55,7 @@ export interface FormatFactorInput {
 async function queryFactors(
   where: { collectionId: string; issueId?: string | null; collectionAreaId?: string }
 ): Promise<FormatFactorData[]> {
-  const rows = await prisma.stampFormatFactor.findMany({
+  const rows = await collectionDb(where.collectionId).stampFormatFactor.findMany({
     where,
     select: {
       id: true,
@@ -162,7 +162,7 @@ export async function createFormatFactor(
   await assertCollectionOwner(ownerId, collectionId);
   await assertFactorReferences(collectionId, input);
   try {
-    await prisma.stampFormatFactor.create({ data: { collectionId, ...input } });
+    await collectionDb(collectionId).stampFormatFactor.create({ data: { collectionId, ...input } });
   } catch (err) {
     if (isUniqueViolation(err)) throw new DuplicateFormatFactorError();
     throw err;
@@ -171,14 +171,15 @@ export async function createFormatFactor(
 
 export async function updateFormatFactor(
   ownerId: string,
+  collectionId: string,
   factorId: string,
   input: FormatFactorInput
 ): Promise<void> {
-  const collectionId = await resolveFactorCollection(factorId);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertFactorInCollection(collectionId, factorId);
   await assertFactorReferences(collectionId, input);
   try {
-    await prisma.stampFormatFactor.update({ where: { id: factorId }, data: input });
+    await collectionDb(collectionId).stampFormatFactor.update({ where: { id: factorId }, data: input });
   } catch (err) {
     if (isUniqueViolation(err)) throw new DuplicateFormatFactorError();
     throw err;
@@ -187,11 +188,12 @@ export async function updateFormatFactor(
 
 export async function deleteFormatFactor(
   ownerId: string,
+  collectionId: string,
   factorId: string
 ): Promise<void> {
-  const collectionId = await resolveFactorCollection(factorId);
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.stampFormatFactor.delete({ where: { id: factorId } });
+  await assertFactorInCollection(collectionId, factorId);
+  await collectionDb(collectionId).stampFormatFactor.delete({ where: { id: factorId } });
 }
 
 /**
@@ -199,8 +201,11 @@ export async function deleteFormatFactor(
  * handful of these — one per format plus the few places a catalog deviates — so they are read
  * whole and resolved in memory rather than queried per stamp.
  */
-export async function getFormatFactorRows(collectionId: string): Promise<FormatFactorRow[]> {
-  const rows = await prisma.stampFormatFactor.findMany({
+export async function getFormatFactorRows(
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
+): Promise<FormatFactorRow[]> {
+  const rows = await db.stampFormatFactor.findMany({
     where: { collectionId },
     select: {
       formatId: true,

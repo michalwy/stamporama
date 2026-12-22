@@ -108,7 +108,7 @@ export function CertificateRequirementsPanel({
       return { status: "error" as const, message: (err as Error).message };
     }
     return current
-      ? updateCertificatePresetAction(current.id, input)
+      ? updateCertificatePresetAction(collectionId, current.id, input)
       : createCertificatePresetAction(collectionId, input);
   }
 
@@ -185,7 +185,7 @@ export function CertificateRequirementsPanel({
                               current.goals.map((g) => g.name)
                             )}. Choose other certificate requirements there first.`
                           : undefined,
-                      run: () => deleteCertificatePresetAction(current.id),
+                      run: () => deleteCertificatePresetAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();

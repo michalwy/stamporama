@@ -1,7 +1,7 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   marketKeyOf,
   realizationRatio,
@@ -164,11 +164,20 @@ export interface StampMarketEvidence {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
   if (!collection) throw new Error("Collection not found");
+}
+
+/** The collection is the owner's and the stamp is in it. */
+async function assertOwnedStamp(ownerId: string, collectionId: string, stampId: string): Promise<void> {
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
+    where: { id: stampId, collectionId, collection: { ownerId } },
+    select: { id: true },
+  });
+  if (!stamp) throw new Error("Stamp not found");
 }
 
 const MARKET_LOT_SELECT = {
@@ -305,9 +314,11 @@ export async function readStampMarketEvidence(
   const wanted = new Set(stampIds);
   if (wanted.size === 0) return new Map();
 
-  const [lots, observationRows] = await Promise.all([
-    prisma.auctionLot
-      .findMany({
+  // Three transactions side by side rather than one after another: a lot is read with a dozen tables
+  // around it, which a transaction asks for one at a time.
+  const [lots, observationRows, { baseCurrency, anchoring }] = await Promise.all([
+    collectionDb(collectionId)
+      .auctionLot.findMany({
         where: {
           // The filter is the lifecycle plus a price, and nothing else (ADR-0022 §2): the derived
           // outcome is not consulted, so a lot that was won, lost or merely observed all count —
@@ -327,13 +338,13 @@ export async function readStampMarketEvidence(
     // Every observation of these stamps (#1633): the extraction is what drops the uncertain and the
     // unconvertible ones, so they are not filtered here a second time.
     readObservationRows(collectionId, [...wanted]),
+    collectionDb(collectionId).$transaction(async (tx) => ({
+      baseCurrency: await getCollectionBaseCurrency(collectionId, tx),
+      anchoring: await loadAnchoring(collectionId, [...wanted], tx),
+    })),
   ]);
   if (lots.length === 0 && observationRows.length === 0) return new Map();
 
-  const [baseCurrency, anchoring] = await Promise.all([
-    getCollectionBaseCurrency(collectionId),
-    loadAnchoring(collectionId, [...wanted]),
-  ]);
   const observations = observationRows.filter(hasCondition);
   // Every line of every one of those lots, valued in one pass — the lines pointing elsewhere are
   // what the pro-rata split weighs this stamp's share against — and every observation with a key,
@@ -592,26 +603,22 @@ export async function readMarketMedians(
 }
 
 /**
- * One stamp's market evidence for a caller that holds only the stamp — what the Valuation dialog reads
- * (#1634): the figures, what they were judged by, and the results from other markets left out of them.
- * Owner-checked through the stamp's collection, exactly as {@link getStampMarketValueByStamp} is.
+ * One stamp's market evidence — what the Valuation dialog reads (#1634): the figures, what they were
+ * judged by, and the results from other markets left out of them. A stamp of another collection is
+ * refused rather than answered as one with no results.
  */
 export async function getStampMarketEvidenceByStamp(
   ownerId: string,
+  collectionId: string,
   stampId: string
 ): Promise<StampMarketEvidence> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
-    select: { collectionId: true },
-  });
-  if (!stamp) throw new Error("Stamp not found");
-  await assertCollectionOwner(ownerId, stamp.collectionId);
-  const evidence = (await readStampMarketEvidence(stamp.collectionId, [stampId])).get(stampId);
+  await assertOwnedStamp(ownerId, collectionId, stampId);
+  const evidence = (await readStampMarketEvidence(collectionId, [stampId])).get(stampId);
   if (evidence) return evidence;
   // No result at all: still say what would have counted, so the empty state can name it.
   const [anchoring, baseCurrency] = await Promise.all([
-    loadAnchoring(stamp.collectionId, [stampId]),
-    getCollectionBaseCurrency(stamp.collectionId),
+    loadAnchoring(collectionId, [stampId]),
+    getCollectionBaseCurrency(collectionId),
   ]);
   return {
     anchoringMarkets: [...anchoring.anchorsOf(stampId)],
@@ -633,23 +640,16 @@ export async function getStampMarketValue(
 }
 
 /**
- * {@link getStampMarketValue} for a caller that holds only the stamp (#457).
- *
- * The Valuation dialog opens off a row's `⋮` menu and is handed a stamp id and nothing else — the
- * same shape `getStampPriceDetails` is called in. The collection is resolved from the stamp and
- * then owner-checked, so the authorization is identical; what differs is only which of the two the
- * caller happened to have.
+ * {@link getStampMarketValue} that refuses a stamp the collection does not hold (#457), where the
+ * other answers it with no evidence.
  */
 export async function getStampMarketValueByStamp(
   ownerId: string,
+  collectionId: string,
   stampId: string
 ): Promise<StampMarketValue[]> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
-    select: { collectionId: true },
-  });
-  if (!stamp) throw new Error("Stamp not found");
-  return getStampMarketValue(ownerId, stamp.collectionId, stampId);
+  await assertOwnedStamp(ownerId, collectionId, stampId);
+  return getStampMarketValue(ownerId, collectionId, stampId);
 }
 
 // ── One checklist's market value (#457) ─────────────────────────────────────
@@ -702,13 +702,13 @@ export async function getChecklistMarketValue(
   checklistId: string
 ): Promise<ChecklistMarketValue> {
   await assertCollectionOwner(ownerId, collectionId);
-  const checklist = await prisma.checklist.findFirst({
+  const checklist = await collectionDb(collectionId).checklist.findFirst({
     where: { id: checklistId, collectionId },
     select: { name: true },
   });
   if (!checklist) throw new Error("Checklist not found.");
 
-  const members = await prisma.checklistStamp.findMany({
+  const members = await collectionDb(collectionId).checklistStamp.findMany({
     where: { checklistId, ...COUNTING_CHECKLIST_MEMBER },
     select: { stampId: true },
   });

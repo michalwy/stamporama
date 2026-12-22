@@ -120,7 +120,8 @@ const MAX_VARIANT_DEPTH = 8;
  */
 export async function loadVariantChains(
   collectionId: string,
-  stampIds: readonly string[]
+  stampIds: readonly string[],
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<Map<string, VariantChain>> {
   const chains = new Map<string, string[]>();
   if (stampIds.length === 0) return chains;
@@ -132,7 +133,7 @@ export async function loadVariantChains(
     [...chains.keys()].map((id) => [id, new Set([id])])
   );
   for (let depth = 0; depth < MAX_VARIANT_DEPTH && frontier.size > 0; depth += 1) {
-    const rows = await collectionDb(collectionId).stamp.findMany({
+    const rows = await db.stamp.findMany({
       where: { id: { in: [...frontier.keys()] }, collectionId },
       select: { id: true, parentId: true, ...VARIANT_FLAG_SELECT, ...SERIES_FLAG_SELECT },
     });

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { valuateItemsByIds } from "./item-valuation";
 import { getCollectionBaseCurrency } from "./pricing";
 import { resolveCostBasis, type CostBasisInput } from "./cost-basis";
@@ -44,7 +44,7 @@ export async function loadCostEstimates(
   if (lotIds.length === 0) return new Map();
 
   const [lots, baseCurrency] = await Promise.all([
-    prisma.purchaseLot.findMany({
+    collectionDb(collectionId).purchaseLot.findMany({
       where: { id: { in: lotIds }, purchase: { collectionId } },
       select: {
         id: true,
@@ -113,7 +113,7 @@ export async function estimateWholeLots(
   const lotIds = [...new Set(pending.map((c) => c.lotId!))];
   if (lotIds.length === 0) return new Map();
 
-  const lots = await prisma.purchaseLot.findMany({
+  const lots = await collectionDb(collectionId).purchaseLot.findMany({
     where: { id: { in: lotIds }, purchase: { collectionId } },
     select: {
       id: true,

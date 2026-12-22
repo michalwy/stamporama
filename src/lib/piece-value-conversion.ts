@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { pieceCopyOf, valuateItemRows, valueModifierOf, type ValuationRow } from "./item-valuation";
 import { getCollectionBaseCurrency, safeRateMap } from "./pricing";
 import { convertRecordedValue } from "./piece-value-conversion-rules";
@@ -9,7 +9,7 @@ import { isUnknownVariantStamp, VARIANT_FLAG_SELECT } from "./variant-classifica
 // amount modifier (#2357), so that the piece — now valued by its method — is worth on the day exactly
 // what it was. The method needs the catalogue read in TypeScript, which a SQL migration cannot do;
 // hence a boot pass, as #1800 and #2068 are. Idempotent: a moved row's `explicitValue` is cleared,
-// so every later boot costs one query.
+// so every later boot costs one query per collection.
 //
 // A row is left as it is, and said so in the log, when the move cannot keep its value: the method
 // prices nothing on the piece, or the recorded currency has no rate. It is tried again on the next
@@ -24,12 +24,21 @@ export interface PieceValueConversion {
 }
 
 export async function convertRecordedPieceValues(): Promise<PieceValueConversion> {
-  const rows = await prisma.item.findMany({
-    where: { explicitValue: { not: null } },
+  const result: PieceValueConversion = { moved: 0, cleared: 0, kept: [] };
+  const collections = await instanceTaskDb("background_work").collection.findMany({
+    select: { id: true },
+  });
+  for (const { id } of collections) await convertCollection(id, result);
+  return result;
+}
+
+/** One collection's recorded values, counted into the pass's result. */
+async function convertCollection(collectionId: string, result: PieceValueConversion): Promise<void> {
+  const items = await collectionDb(collectionId).item.findMany({
+    where: { collectionId, explicitValue: { not: null } },
     select: {
       id: true,
       itemNo: true,
-      collectionId: true,
       stampId: true,
       conditionId: true,
       certificateStatusId: true,
@@ -45,69 +54,60 @@ export async function convertRecordedPieceValues(): Promise<PieceValueConversion
       stamp: { select: { variants: { select: VARIANT_FLAG_SELECT } } },
     },
   });
-  const result: PieceValueConversion = { moved: 0, cleared: 0, kept: [] };
-  const byCollection = new Map<string, typeof rows>();
-  for (const row of rows) {
-    const list = byCollection.get(row.collectionId);
-    if (list) list.push(row);
-    else byCollection.set(row.collectionId, [row]);
-  }
+  if (items.length === 0) return;
 
-  for (const [collectionId, items] of byCollection) {
-    // The method's figure alone: no modifier and no fault reduction, which the move keeps as they are.
-    const valuationRows: ValuationRow[] = items.map((row) => ({
-      id: row.id,
-      stampId: row.stampId,
-      conditionId: row.conditionId,
-      certificateStatusId: row.certificateStatusId,
-      formatId: row.formatId,
-      unknownVariant: isUnknownVariantStamp(row.stamp),
-      copy: pieceCopyOf(row),
-      faultReductionPercent: null,
-      valueModifier: null,
-      candidateStampIds: null,
-    }));
-    const baseCurrency = await getCollectionBaseCurrency(collectionId);
-    const [valuations, rates] = await Promise.all([
-      valuateItemRows(collectionId, valuationRows),
-      safeRateMap(
-        collectionId,
-        baseCurrency,
-        items.flatMap((row) => (row.explicitValueCurrency ? [row.explicitValueCurrency] : []))
-      ),
-    ]);
-    const kept: number[] = [];
-    for (const row of items) {
-      const valuation = valuations.get(row.id);
-      const clear = { explicitValue: null, explicitValueCurrency: null };
-      if (!valuation?.piece || !row.explicitValueCurrency) {
-        await prisma.item.update({ where: { id: row.id }, data: clear });
-        result.cleared++;
-        continue;
-      }
-      const conversion = convertRecordedValue({
-        recorded: { amount: Number(row.explicitValue!.toString()), currency: row.explicitValueCurrency },
-        modifier: valueModifierOf(row),
-        computedBase: valuation.baseAmount,
-        baseCurrency,
-        rates,
-      });
-      if (conversion.status !== "moved") {
-        kept.push(row.itemNo);
-        continue;
-      }
-      await prisma.item.update({
-        where: { id: row.id },
-        data: {
-          ...clear,
-          valueModifierPercent: conversion.modifier?.percent ?? null,
-          valueModifierAmount: conversion.modifier?.amount ?? null,
-          valueModifierNote: conversion.modifier?.note ?? null,
-        },
-      });
-      result.moved++;
+  // The method's figure alone: no modifier and no fault reduction, which the move keeps as they are.
+  const valuationRows: ValuationRow[] = items.map((row) => ({
+    id: row.id,
+    stampId: row.stampId,
+    conditionId: row.conditionId,
+    certificateStatusId: row.certificateStatusId,
+    formatId: row.formatId,
+    unknownVariant: isUnknownVariantStamp(row.stamp),
+    copy: pieceCopyOf(row),
+    faultReductionPercent: null,
+    valueModifier: null,
+    candidateStampIds: null,
+  }));
+  const baseCurrency = await getCollectionBaseCurrency(collectionId);
+  const [valuations, rates] = await Promise.all([
+    valuateItemRows(collectionId, valuationRows),
+    safeRateMap(
+      collectionId,
+      baseCurrency,
+      items.flatMap((row) => (row.explicitValueCurrency ? [row.explicitValueCurrency] : []))
+    ),
+  ]);
+  const kept: number[] = [];
+  for (const row of items) {
+    const valuation = valuations.get(row.id);
+    const clear = { explicitValue: null, explicitValueCurrency: null };
+    if (!valuation?.piece || !row.explicitValueCurrency) {
+      await collectionDb(collectionId).item.update({ where: { id: row.id }, data: clear });
+      result.cleared++;
+      continue;
     }
-    if (kept.length > 0) result.kept.push({ collectionId, itemNos: kept });
+    const conversion = convertRecordedValue({
+      recorded: { amount: Number(row.explicitValue!.toString()), currency: row.explicitValueCurrency },
+      modifier: valueModifierOf(row),
+      computedBase: valuation.baseAmount,
+      baseCurrency,
+      rates,
+    });
+    if (conversion.status !== "moved") {
+      kept.push(row.itemNo);
+      continue;
+    }
+    await collectionDb(collectionId).item.update({
+      where: { id: row.id },
+      data: {
+        ...clear,
+        valueModifierPercent: conversion.modifier?.percent ?? null,
+        valueModifierAmount: conversion.modifier?.amount ?? null,
+        valueModifierNote: conversion.modifier?.note ?? null,
+      },
+    });
+    result.moved++;
   }
-  return result;
+  if (kept.length > 0) result.kept.push({ collectionId, itemNos: kept });
 }
