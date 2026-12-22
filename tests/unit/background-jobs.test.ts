@@ -222,6 +222,40 @@ describe("queueWorker", () => {
     assert.deepEqual(ran, ["polled", "kicked"]);
   });
 
+  it("finds a job queued while a claim that saw none was on its way back (#3462)", async () => {
+    const queue: string[] = [];
+    const ran: string[] = [];
+    let gate = deferred();
+    let claims = 0;
+    const worker = queueWorker<string>({
+      id: "test-kick-during-claim",
+      tag: "test",
+      pollEveryMs: 60_000,
+      requeueStalled: async () => {},
+      giveBack: async () => {},
+      claim: async () => {
+        claims += 1;
+        const seen = queue.shift() ?? null;
+        await gate.promise;
+        return seen;
+      },
+      run: async (job) => void ran.push(job),
+    });
+    await worker.start();
+    await settle();
+    assert.equal(claims, 1, "it has looked, and has not heard back");
+    queue.push("a");
+    worker.kick();
+    gate.resolve();
+    gate = deferred();
+    gate.resolve();
+    await settle();
+    assert.deepEqual(ran, ["a"]);
+    const looked = claims;
+    await settle();
+    assert.equal(claims, looked, "and it does not go on looking");
+  });
+
   it("carries on past a job that throws and a claim that fails", async () => {
     mock.timers.enable({ apis: ["setInterval"] });
     const error = mock.method(console, "error", () => {});
