@@ -29,7 +29,7 @@ import {
   tryRemoveParts,
   type PartsPlace,
 } from "./scan-upload-parts";
-import { chunkCount, chunkRange, resolveUploadChunkBytes } from "./upload-chunk-rules";
+import { chunkCount, chunkRange, fallbackUploadChunkBytes, resolveUploadChunkBytes } from "./upload-chunk-rules";
 import { isBackTurnover } from "./back-turnover";
 import { closestDuplicate, fromStoredHash } from "./perceptual-hash";
 import {
@@ -109,8 +109,8 @@ export interface ScanChunkAck {
 }
 
 /** The chunk size this instance opens uploads at. `STAMPORAMA_UPLOAD_CHUNK_KB` is the operator's
- * dial: the default is below every proxy default we know of, and someone behind something stricter
- * lowers it rather than being stuck. Read per upload, so a change takes effect on the next scan and
+ * dial; where it is not set, an upload whose first piece a proxy refuses goes on in smaller ones
+ * ({@link sendInSmallerParts}). Read per upload, so a change takes effect on the next scan and
  * never under one already in flight. */
 export function uploadChunkBytes(): number {
   return resolveUploadChunkBytes(process.env.STAMPORAMA_UPLOAD_CHUNK_KB);
@@ -313,6 +313,31 @@ async function loadUpload(
 }
 
 /**
+ * Go on in smaller parts (#3592): the first one did not get through, and a proxy that refuses its size
+ * is the likely reason. The upload stays the same one, so a back sent with its front (#2163) still
+ * names it.
+ *
+ * Only while nothing of it is held, since every part but the last is one size. Answers how the upload
+ * is to be sent from here, which is as before where a part did arrive or the operator set the size.
+ */
+export async function sendInSmallerParts(
+  ownerId: string,
+  collectionId: string,
+  uploadId: string
+): Promise<OpenedScanUpload> {
+  await loadUpload(ownerId, collectionId, uploadId);
+  const chunkBytes = fallbackUploadChunkBytes(process.env.STAMPORAMA_UPLOAD_CHUNK_KB);
+  if (chunkBytes != null) {
+    await collectionDb(collectionId).scanUpload.updateMany({
+      where: { id: uploadId, status: "uploading", receivedChunks: 0, chunkBytes: { gt: chunkBytes } },
+      data: { chunkBytes },
+    });
+  }
+  const now = await loadUpload(ownerId, collectionId, uploadId);
+  return { id: now.id, chunkBytes: now.chunkBytes, chunks: chunkCount(now.totalBytes, now.chunkBytes) };
+}
+
+/**
  * Store one part.
  *
  * Chunks arrive **in order**, so `receivedChunks` is both the count of what is held and the index of
@@ -373,9 +398,10 @@ export async function receiveScanChunk(
   await storePart(upload, index, bytes);
 
   // Guarded on the count it was read at, so two deliveries of the same chunk racing each other
-  // write the same file twice (harmless — one path, one part) but advance the count once.
+  // write the same file twice (harmless — one path, one part) but advance the count once. And on the
+  // size, which may have become a smaller one meanwhile (#3592).
   const { count } = await collectionDb(collectionId).scanUpload.updateMany({
-    where: { id: upload.id, receivedChunks: index, status: "uploading" },
+    where: { id: upload.id, receivedChunks: index, chunkBytes: upload.chunkBytes, status: "uploading" },
     data: {
       receivedChunks: index + 1,
       receivedBytes: upload.receivedBytes + bytes.byteLength,
@@ -384,7 +410,12 @@ export async function receiveScanChunk(
   if (count === 0) {
     await dropLatePart(upload);
     const current = await loadUpload(ownerId, collectionId, uploadId);
-    return { received: current.receivedChunks, chunks };
+    if (current.chunkBytes < upload.chunkBytes && current.status === "uploading") {
+      // The first part in its earlier size, written late and perhaps over the smaller one (#3592). Both
+      // start the file, so the smaller one is the beginning of this.
+      await storePart(upload, index, bytes.subarray(0, current.chunkBytes));
+    }
+    return { received: current.receivedChunks, chunks: chunkCount(current.totalBytes, current.chunkBytes) };
   }
   return { received: index + 1, chunks };
 }

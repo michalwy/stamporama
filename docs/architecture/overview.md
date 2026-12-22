@@ -186,15 +186,16 @@ is exactly one thing it has to be told, since #590:
 A card scanned at 1200 dpi is 100–200 MB, and no ordinary proxy passes a request body that large:
 nginx defaults `client_max_body_size` to 1 MB, and Cloudflare caps a body at 100 MB on Free and Pro
 and 200 MB on Business. So a card scan is **uploaded in pieces** (`STAMPORAMA_UPLOAD_CHUNK_KB`,
-default 512 KB) and no single request carries more than one of them. The default is below every
-proxy default we know of, which means an unconfigured proxy needs nothing done to it at all — and a
+default 4 MB) and no single request carries more than one of them. Where the proxy refuses the first
+piece, the page goes on in pieces of 512 KB (#3592), which is below every proxy default we know of, so
+an unconfigured proxy needs nothing done to it at all — and a
 proxy configured to pass 200 MB was never going to be enough anyway, because the app's ceiling is
 what a card may weigh and not what a request may.
 
 Raising `client_max_body_size` to the size of a *scan* is therefore the wrong fix and is no longer
 needed. What is worth checking is the opposite: a proxy configured **below 512 KB** needs
-`STAMPORAMA_UPLOAD_CHUNK_KB` lowered to match, and one on a permissive path can raise it to make
-fewer, larger requests. Copy photos still upload in a single request — a few megabytes, comfortably
+`STAMPORAMA_UPLOAD_CHUNK_KB` set to match. A size that is set is used as it is, with nothing smaller
+tried. Letting the proxy pass 4 MB saves the smaller, slower pieces. Copy photos still upload in a single request — a few megabytes, comfortably
 inside every default.
 
 The second thing worth telling the app, since #2747, is **which header carries the client's
@@ -1029,7 +1030,7 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `STAMPORAMA_DATA_DIR` | no | Directory for uploaded photo bytes (default `/data` in prod, `./.data` in dev). Backed by the `stamporama-data` Docker volume (#112) |
 | `STAMPORAMA_PHOTO_UPLOAD_TTL_HOURS` | no | Hours a staged, unsaved photo upload survives before the orphan-GC sweep (default `3`). Since #590 it covers a chunked card-scan upload that stopped arriving as well — the same kind of bytes, swept in the same pass |
 | `STAMPORAMA_CLIENT_IP_HEADER` | no | The header the reverse proxy sets to the client's address, replacing the client's own (#2747). The per-address rate limits and Better Auth's sign-in limiter key on it. Unset: the last `X-Forwarded-For` entry. See *Behind a reverse proxy* |
-| `STAMPORAMA_UPLOAD_CHUNK_KB` | no | How large a piece of a card scan may be, in KB (#590; default `512`). **A reverse proxy in front of the app must pass this size, not the size of the file** — the default is under every proxy default we know of, so an unconfigured proxy needs nothing done to it. Lower it behind something stricter; raise it to make fewer, larger requests |
+| `STAMPORAMA_UPLOAD_CHUNK_KB` | no | How large a piece of a card scan may be, in KB (#590; default `4096`, and `512` where a proxy refuses that, #3592). **A reverse proxy in front of the app must pass this size, not the size of the file**; one that passes 1 MB, as nginx does by default, needs nothing done to it. A size set here is used as it is, with nothing smaller tried |
 | `STAMPORAMA_STORAGE_CACHE_MAX_MB` | no | How much local disk the cache of **remote** storage objects may use, in MB (#591; default `2048`). Only reads and writes that feed a server-side operation populate it — a card scan about to be cut, an offer's copy scans about to be composed — never bytes on their way to a browser. One cap for the **instance**, because the disk it protects is one disk; clearing is per collection, from Settings → Photos & storage. `0` / `off` disables it. A no-op on the filesystem backend, where the bytes are already local |
 | `STAMPORAMA_CLOSED_OFFER_PHOTO_TTL_DAYS` | no | The **instance default** for how long a sold / withdrawn offer keeps its **generated** listing images before the purge sweep deletes them (#512; default `7`), counted for a sold offer from its sale being delivered (#2457). `0` purges at the next sweep; `off` / `never` keeps them for ever. A collection that sets its own period in Settings → Photos & storage overrides this (#577); one that does not follows it. Originals are never in scope |
 | `STAMPORAMA_SCAN_SHEET_TTL_DAYS` | no | The **instance default** for how long a batch that has been finished with keeps its retained card scans before the sweep deletes them (#578; default `off`). Same grammar as the row above — `0` sweeps at the next pass, `off` / `never` keeps for ever — and a collection may set its own period in Settings → Photos & storage. Defaults to keeping, because a scan is a source and a broken-up stockbook cannot be scanned again |

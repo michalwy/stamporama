@@ -19,6 +19,7 @@ import {
   prepareScanUpload,
   receiveScanChunk,
   retryScanUpload,
+  sendInSmallerParts,
   ScanTakenOverError,
 } from "../../src/lib/scan-uploads";
 import { scanUploadQueue } from "../../src/lib/scan-upload-worker";
@@ -280,6 +281,79 @@ describe("the parts of a card scan (#3455)", () => {
     await claim(opened.id);
     assert.ok(await prepare(ONE_PROCESS_REMOTE, opened.id), "nothing of it is lost");
     await assertNothingLeft(opened.id);
+  });
+
+  describe("in smaller parts, when a proxy will not pass the first one (#3592)", () => {
+    const KB = 1024;
+    /** With the size left to the app, a card of 1.6 MB is one part of up to 4 MB, or four of 512 KB. */
+    async function withNoSizeSet(step: () => Promise<void>): Promise<void> {
+      const set = process.env.STAMPORAMA_UPLOAD_CHUNK_KB;
+      delete process.env.STAMPORAMA_UPLOAD_CHUNK_KB;
+      try {
+        await step();
+      } finally {
+        process.env.STAMPORAMA_UPLOAD_CHUNK_KB = set;
+      }
+    }
+
+    async function becomesTheCard(opened: Opened): Promise<void> {
+      await finalizeScanUpload(userId, collectionId, opened.id);
+      await claim(opened.id);
+      const sheetId = await prepare(ONE_PROCESS_REMOTE, opened.id);
+      assert.ok(sheetId);
+      assert.ok((await storedOriginal(sheetId)).equals(card), "the card that was sent");
+      await assertNothingLeft(opened.id);
+    }
+
+    it("goes on as the same upload", () =>
+      withNoSizeSet(async () => {
+        arrange(ONE_PROCESS_REMOTE);
+        const opened = await open();
+        assert.deepEqual([opened.chunkBytes, opened.chunks], [4096 * KB, 1]);
+        const smaller = await sendInSmallerParts(userId, collectionId, opened.id);
+        assert.deepEqual(smaller, { id: opened.id, chunkBytes: 512 * KB, chunks: 4 });
+        for (let i = 0; i < smaller.chunks; i++) await send(smaller, i);
+        await becomesTheCard(smaller);
+      }));
+
+    it("keeps the size once a part is in, and where the operator set it", async () => {
+      arrange(ONE_PROCESS_REMOTE);
+      await withNoSizeSet(async () => {
+        const opened = await open();
+        await send(opened, 0);
+        assert.deepEqual(await sendInSmallerParts(userId, collectionId, opened.id), opened);
+        await abortScanUpload(userId, collectionId, opened.id);
+      });
+      process.env.STAMPORAMA_UPLOAD_CHUNK_KB = "1024";
+      try {
+        const opened = await open();
+        assert.deepEqual(await sendInSmallerParts(userId, collectionId, opened.id), opened);
+        await abortScanUpload(userId, collectionId, opened.id);
+      } finally {
+        process.env.STAMPORAMA_UPLOAD_CHUNK_KB = "64";
+      }
+    });
+
+    it("is not open to somebody else", () =>
+      withNoSizeSet(async () => {
+        const opened = await open();
+        await assert.rejects(sendInSmallerParts("somebody-else", collectionId, opened.id), ScanAuthError);
+        await abortScanUpload(userId, collectionId, opened.id);
+      }));
+
+    it("is not spoiled by the large part arriving late after all", () =>
+      withNoSizeSet(async () => {
+        arrange(APART_REMOTE);
+        const opened = await open();
+        let smaller = opened;
+        bucket.beforeNextPut = async () => {
+          smaller = await sendInSmallerParts(userId, collectionId, opened.id);
+          await send(smaller, 0);
+        };
+        assert.deepEqual(await send(opened, 0), { received: 1, chunks: 4 });
+        for (let i = 1; i < smaller.chunks; i++) await send(smaller, i);
+        await becomesTheCard(smaller);
+      }));
   });
 
   describe("in storage, when something goes wrong", () => {

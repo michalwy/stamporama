@@ -362,6 +362,7 @@ const calls: Record<string, RouteCall> = {
     params: ({ id }) => ({ uploadId: id("scan_upload.received") }),
   },
   "POST scan-sheets/uploads/[uploadId]/retry": { params: ({ id }) => ({ uploadId: id("scan_upload") }) },
+  "POST scan-sheets/uploads/[uploadId]/smaller-parts": { params: ({ id }) => ({ uploadId: id("scan_upload.open") }) },
   "PUT scan-sheets/uploads/[uploadId]": {
     params: ({ id }) => ({ uploadId: id("scan_upload.open") }),
     query: () => ({ index: "0" }),
