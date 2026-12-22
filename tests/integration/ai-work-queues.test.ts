@@ -43,7 +43,6 @@ describe("AI work started by a press, with several processes (#3452)", () => {
   let provider: AiProvider;
   let restore = () => {};
   let running: BackgroundProcess<AiProcessEvent>[] = [];
-  const leases: string[] = [];
 
   before(() => aiUser(ownerId));
 
@@ -55,7 +54,7 @@ describe("AI work started by a press, with several processes (#3452)", () => {
   });
 
   after(async () => {
-    await prisma.lease.deleteMany({ where: { name: { in: leases } } });
+    await prisma.lease.deleteMany({ where: { name: { contains: stamp } } });
     await removeAiUser(ownerId);
     await rm(DATA_DIR, { recursive: true, force: true });
   });
@@ -72,7 +71,6 @@ describe("AI work started by a press, with several processes (#3452)", () => {
       providerUrl: provider.url,
       stampsPerBatch: 2,
     };
-    leases.push(options.lease);
     return {
       collectionId,
       /** Start a process; the first one gets the lease before this answers. */

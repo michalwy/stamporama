@@ -264,8 +264,9 @@ files here start one copy, and a stack of your own starts several.
   in cloud storage and `STAMPORAMA_BACKGROUND_JOBS=off` for every process that serves pages may each have
   a directory of its own;
 - **enough database connections.** Each process opens up to `STAMPORAMA_DATABASE_POOL_SIZE` of them (10
-  unless you set it), and the one that does the background work one more. So `app` and `worker` take up
-  to 21, and three copies of `app` with two workers up to 51; PostgreSQL allows 100 unless told otherwise.
+  unless you set it), and one more if it can do background work, which every process can unless
+  `STAMPORAMA_BACKGROUND_JOBS` is `off` in it. So `app` and `worker` take up to 21, and three copies of
+  `app` with two workers up to 52; PostgreSQL allows 100 unless told otherwise.
   Set it to no less than 5, or people wait for each other's pages.
 
 **The proxy** sends requests to the copies whose `/api/health/ready` answers `200`, and to no others. Any

@@ -1,29 +1,25 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
-import type { LeaseTimes } from "../../src/lib/platform/lease-keeper";
-import { leaseStore } from "../../src/lib/platform/leases";
+import { keepLease, type LeaseKeeper, type LeaseTimes } from "../../src/lib/platform/lease-keeper";
+import { backgroundWorkLeases, leaseStore } from "../../src/lib/platform/leases";
 import { cuttableDatabase, until, wait, Worker } from "./fixtures/background-workers";
 
-// Background work in one process at a time (#3450; ADR-0094 decision 6), with what only a database and
-// real processes can prove: that of several asking at once one gets the lease, and that two processes
+// The two leases of the background work (#3450, #3533; ADR-0094 decision 6, ADR-0097 decision 7), with
+// what only a database and real processes can prove: that of several asking at once one gets a lease, that
+// the ones that share the work hold theirs together and keep an older version out, and that two processes
 // on one database hand the work over when the one that has it is killed, stopped, standing still or cut
 // off from the database. The rules in between, on a clock of their own, are the unit suite's
 // (`lease-keeper.test.ts`, `background-jobs.test.ts`).
 
 const stamp = `${Date.now()}-${process.pid}`;
 
-const leases = new Set<string>();
 /** A lease nobody else asks for. */
-function leaseName(what: string): string {
-  const name = `test-${what}-${stamp}`;
-  leases.add(name);
-  return name;
-}
+const leaseName = (what: string) => `test-${what}-${stamp}`;
 const leaseRow = (name: string) => prisma.lease.findUniqueOrThrow({ where: { name } });
 
 after(async () => {
-  await prisma.lease.deleteMany({ where: { name: { in: [...leases] } } });
+  await prisma.lease.deleteMany({ where: { name: { contains: stamp } } });
 });
 
 describe("a lease in the database (#3450)", () => {
@@ -79,9 +75,89 @@ describe("a lease in the database (#3450)", () => {
   });
 });
 
+describe("a lease that processes hold together (#3533)", () => {
+  /** One process's way to the shared lease. */
+  const sharing = (name: string, process: string, generation = 1, lastsMs = 60_000) =>
+    backgroundWorkLeases(name, { process, generation, lastsMs }).shared;
+  const present = async (name: string) =>
+    (await prisma.lease.findMany({ where: { name: { startsWith: `${name}/` } }, orderBy: { name: "asc" } })).map((row) =>
+      row.name.slice(name.length)
+    );
+
+  it("goes to all that ask at once, in one term, each of them written down", async () => {
+    const name = leaseName("together");
+    const processes = Array.from({ length: 8 }, (_, i) => `p${i}`);
+    const answers = await Promise.all(processes.map((process) => sharing(name, process).take()));
+    assert.deepEqual(answers, processes.map(() => ({ term: 1 })));
+    assert.equal((await leaseRow(name)).holder, "shared:1");
+    assert.deepEqual(await present(name), processes.map((process) => `/process/${process}`));
+    const renewed = await Promise.all(processes.map((process) => sharing(name, process).renew(1)));
+    assert.ok(renewed.every((held) => held));
+  });
+
+  it("is another version's to wait for until the last of them gives it back, and the other way round", async () => {
+    const name = leaseName("versions");
+    const [a, b] = [sharing(name, "a"), sharing(name, "b")];
+    const older = leaseStore(name, { holder: "a-process", lastsMs: 60_000 });
+    const younger = sharing(name, "c", 2);
+    await a.take();
+    await b.take();
+    for (const other of [older, younger]) assert.ok("heldForMs" in (await other.take()));
+    await a.giveBack(1);
+    assert.equal(await a.renew(1), false, "one that gave it back is not there any more");
+    for (const other of [older, younger]) assert.ok("heldForMs" in (await other.take()));
+    await b.giveBack(1);
+    assert.deepEqual(await present(name), []);
+
+    assert.deepEqual(await older.take(), { term: 2 });
+    assert.ok("heldForMs" in (await a.take()));
+    assert.deepEqual(await present(name), [], "one that waits is not there");
+    await older.giveBack(2);
+    assert.deepEqual(await younger.take(), { term: 3 });
+    assert.ok("heldForMs" in (await a.take()));
+  });
+
+  it("is ended by the last of many that stop at once, each time", async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const name = leaseName(`all-stop-${round}`);
+      const processes = Array.from({ length: 6 }, (_, i) => sharing(name, `p${i}`));
+      await Promise.all(processes.map((process) => process.take()));
+      await Promise.all(processes.map((process) => process.giveBack(1)));
+      assert.deepEqual(await leaseStore(name, { holder: "older" }).take(), { term: 2 });
+    }
+  });
+
+  it("is not ended under one that comes as the last one goes", async () => {
+    for (let round = 0; round < 20; round += 1) {
+      const name = leaseName(`crossing-${round}`);
+      const [goes, comes] = [sharing(name, "goes"), sharing(name, "comes")];
+      await goes.take();
+      const [, answer] = await Promise.all([goes.giveBack(1), comes.take()]);
+      assert.ok("term" in answer);
+      assert.equal(await comes.renew(answer.term), true);
+      assert.ok("heldForMs" in (await leaseStore(name, { holder: "older" }).take()));
+    }
+  });
+
+  it("ends by itself after a kill, whatever the killed one left written", async () => {
+    const name = leaseName("last-killed");
+    const [killed, last] = [sharing(name, "killed", 1, 300), sharing(name, "last", 1, 300)];
+    await killed.take();
+    await last.take();
+    await wait(200);
+    assert.equal(await last.renew(1), true);
+    await wait(200);
+    await last.giveBack(1);
+    assert.deepEqual(await leaseStore(name, { holder: "older" }).take(), { term: 2 }, "at once, by the one left");
+  });
+});
+
 describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
   const userId = `test-user-lease-${stamp}`;
   const workers: Worker[] = [];
+  const olderOnes: LeaseKeeper[] = [];
+  /** How many processes hold the shared lease. */
+  const sharingOf = (lease: string) => prisma.lease.count({ where: { name: { startsWith: `${lease}/process/` } } });
 
   before(async () => {
     const at = new Date();
@@ -91,7 +167,7 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
   });
 
   after(async () => {
-    await Promise.all(workers.map((worker) => worker.end()));
+    await Promise.all([...workers.map((worker) => worker.end()), ...olderOnes.map((older) => older.stop())]);
     await prisma.collection.deleteMany({ where: { ownerId: userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
   });
@@ -108,6 +184,8 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
     const lease = leaseName(what);
     return {
       lease,
+      /** The row of the lease of the one that does the work. */
+      single: () => leaseRow(`${lease}/single`),
       async queue(count: number): Promise<string[]> {
         const rows = await prisma.mailMessage.createManyAndReturn({
           data: Array.from({ length: count }, (_, i) => ({ collectionId, subject: `m${i}`, text: "t" })),
@@ -144,7 +222,7 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
     const [worked, waited] = a.has("gained") ? [a, b] : [b, a];
     assert.deepEqual(worked.sends().map((send) => send.id).sort(), [...ids, ...more].sort(), "each once");
     assert.deepEqual(waited.events, []);
-    assert.equal((await leaseRow(setup.lease)).term, 1);
+    assert.equal((await setup.single()).term, 1);
   });
 
   it("hands over from a process that was killed when its time is up, with the job it had in hand", async () => {
@@ -154,7 +232,7 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
     await until("the message is with the provider", () => a.sends().length === 1);
     a.signal("SIGKILL");
     await a.exited();
-    const { endsAt } = await leaseRow(setup.lease);
+    const { endsAt } = await setup.single();
     await until("the other process gains the lease", () => b.has("gained"));
     const [{ now }] = await prisma.$queryRaw<{ now: Date }[]>`SELECT now()::timestamptz AS now`;
     assert.ok(now >= endsAt, "not while the killed one's time ran");
@@ -226,5 +304,67 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
     } finally {
       line.close();
     }
+  });
+
+  /** A process of a version that knows one lease only (#3450), and holds it under its own id. */
+  function olderVersion(lease: string, times: LeaseTimes): LeaseKeeper {
+    const older = keepLease({
+      store: leaseStore(lease, { holder: `older-${stamp}`, lastsMs: times.lastsMs }),
+      words: { lease: "the older version's lease", othersAre: "another's", gained: "the older version works" },
+      times,
+      gained: () => {},
+      lost: async () => {},
+    });
+    olderOnes.push(older);
+    return older;
+  }
+
+  it("keeps an older version from the work until the last of them has stopped, and then lets it in at once (#3533)", async () => {
+    // Far longer than the test may take: only a lease given back is free in time.
+    const times = { ...TIMES, lastsMs: 120_000 };
+    const setup = await setUp("older-waits", { times });
+    const [a, b] = await startTwo(setup);
+    await until("both share the work", async () => (await sharingOf(setup.lease)) === 2);
+    const older = olderVersion(setup.lease, times);
+    a.signal("SIGTERM");
+    await until("the first process has stopped", () => a.has("stopped"));
+    await until("the other has the work", () => b.has("gained"));
+    await wait(5 * TIMES.askEveryMs);
+    assert.equal(older.held(), false);
+    b.signal("SIGTERM");
+    await until("the second has stopped too", () => b.has("stopped"));
+    await until("the older version works", () => older.held(), 5_000);
+  });
+
+  it("lets an older version in once their time is up when they were killed (#3533)", async () => {
+    const setup = await setUp("older-after-kill");
+    const [a, b] = await startTwo(setup);
+    await until("both share the work", async () => (await sharingOf(setup.lease)) === 2);
+    const older = olderVersion(setup.lease, TIMES);
+    for (const one of [a, b]) {
+      assert.equal(older.held(), false);
+      one.signal("SIGKILL");
+      await one.exited();
+    }
+    const { endsAt } = await leaseRow(setup.lease);
+    await until("the older version works", () => older.held());
+    const [{ now }] = await prisma.$queryRaw<{ now: Date }[]>`SELECT now()::timestamptz AS now`;
+    assert.ok(now >= endsAt && now.getTime() - endsAt.getTime() < 3_000);
+  });
+
+  it("waits while an older version works, all of them, and takes the work when it stops (#3533)", async () => {
+    const setup = await setUp("older-first");
+    const older = olderVersion(setup.lease, TIMES);
+    await until("the older version works", () => older.held());
+    const [id] = await setup.queue(1);
+    const both = [setup.start(), setup.start()];
+    await wait(TIMES.lastsMs + 1_000);
+    assert.ok(older.held());
+    assert.deepEqual(both.map((one) => one.events), [[], []]);
+    assert.equal(await sharingOf(setup.lease), 0);
+    await older.stop();
+    await until("the message is sent", async () => (await setup.statuses())[0] === "sent");
+    assert.deepEqual(both.flatMap((one) => one.sends().map((send) => send.id)), [id]);
+    await until("both share the work", async () => (await sharingOf(setup.lease)) === 2);
   });
 });

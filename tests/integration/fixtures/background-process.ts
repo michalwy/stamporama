@@ -3,7 +3,7 @@ import { attemptMail, claimNextDueMail, requeueStalledMail, type QueuedMail } fr
 import { MailSendError } from "../../../src/lib/mail/provider";
 import { queueWorker, startBackgroundJobs, stopBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
-import { leaseStore } from "../../../src/lib/platform/leases";
+import { backgroundWorkLeases } from "../../../src/lib/platform/leases";
 import { databaseWakeups } from "../../../src/lib/platform/wakeups";
 
 // One process that does background work (#3450), as `background-workers.ts` starts it: the app's own
@@ -77,7 +77,7 @@ process.once("SIGTERM", () => {
 process.once("disconnect", () => process.exit(0));
 
 void startBackgroundJobs([mail], {
-  store: leaseStore(options.lease, { lastsMs: options.times.lastsMs }),
+  ...backgroundWorkLeases(options.lease, { lastsMs: options.times.lastsMs }),
   times: options.times,
   wakeups: options.wakeups && databaseWakeups(options.wakeups),
 });

@@ -8,8 +8,8 @@ import type { BackgroundProcessOptions } from "./fixtures/background-process";
 import { cuttableDatabase, until, wait, Worker } from "./fixtures/background-workers";
 
 // Work queued in one process starts in another (#3454; ADR-0094 decision 7), with real processes on one
-// database: one that does the background work and one that does not, a mail queue they share, and a
-// third connection that hears what they send. When a wake is sent, and that it is never passed on, is
+// database: one that works the queue and one that does not, a mail queue they share, and a third
+// connection that hears what they send. When a wake is sent, and that it is never passed on, is
 // the unit suite's (`background-jobs.test.ts`).
 
 const stamp = `${Date.now()}-${process.pid}`;
@@ -23,7 +23,6 @@ describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
   const userId = `test-user-wake-${stamp}`;
   const workers: Worker[] = [];
   const listeners: Client[] = [];
-  const leases: string[] = [];
 
   before(async () => {
     const at = new Date();
@@ -35,7 +34,7 @@ describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
   after(async () => {
     await Promise.all(workers.map((worker) => worker.end()));
     await Promise.all(listeners.map((client) => client.end()));
-    await prisma.lease.deleteMany({ where: { name: { in: leases } } });
+    await prisma.lease.deleteMany({ where: { name: { contains: stamp } } });
     await prisma.collection.deleteMany({ where: { ownerId: userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
   });
@@ -46,7 +45,6 @@ describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
       data: { slug: `wake-${what}-${stamp}`, name: what, baseCurrency: "EUR", ownerId: userId },
     });
     const lease = `test-wake-${what}-${stamp}`;
-    leases.push(lease);
     const channel = `test_${what}_${stamp}`;
     const heard: string[] = [];
     const client = new Client({ connectionString: process.env.DATABASE_URL });
@@ -64,16 +62,18 @@ describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
       workers.push(worker);
       return worker;
     };
-    /** The connection the working process listens on, as the database sees it. */
-    const listening = async () => {
+    /** The connections processes listen on, as the database sees them. */
+    const ears = async () => {
       const rows = await prisma.$queryRaw<{ pid: number }[]>`
         SELECT pid FROM pg_stat_activity
         WHERE application_name = 'stamporama queue' AND query = ${`LISTEN "${channel}"`} AND state = 'idle'`;
-      return rows[0]?.pid ?? null;
+      return rows.map((row) => row.pid);
     };
+    const listening = async () => (await ears())[0] ?? null;
     return {
       heard,
       start,
+      ears,
       listening,
       async startWorking(): Promise<Worker> {
         const worker = start();
@@ -92,6 +92,8 @@ describe("work queued in another process (#3454)", { concurrency: 3 }, () => {
     let count = 0;
     for (const backgroundJobs of ["on", "off"] as const) {
       const serving = setup.start(backgroundJobs);
+      // One that could work the queue listens too, whether or not it is the one that does (#3533).
+      await until("each process with work on listens", async () => (await setup.ears()).length === 2);
       serving.queue();
       await until("the message is queued", () => serving.has("queued"));
       await until("and sent by the process that works", sent(working, (count += 1)), SOON_MS);

@@ -23,6 +23,8 @@ import type { DelcampeProcessEvent, DelcampeProcessOptions } from "./fixtures/de
 const LEASE = "delcampe-categories";
 const stamp = `${Date.now()}-${process.pid}`;
 const background = `test-delcampe-${stamp}`;
+/** Both leases of the background work, and who is there. */
+const backgroundLeases = { name: { startsWith: background } };
 
 const stored = async () =>
   (await prisma.delcampeCategory.findMany({ orderBy: { id: "asc" }, select: { id: true } })).map((row) => row.id);
@@ -63,7 +65,7 @@ describe("reading Delcampe's category list once at a time (#3453)", () => {
   let installation: Installation;
 
   const forget = async () => {
-    await prisma.lease.deleteMany({ where: { name: { in: [LEASE, background] } } });
+    await prisma.lease.deleteMany({ where: { OR: [{ name: LEASE }, backgroundLeases] } });
     await prisma.delcampeCategory.deleteMany({});
   };
 
@@ -139,7 +141,7 @@ describe("reading Delcampe's category list once at a time (#3453)", () => {
     assert.equal(await beginDelcampePass(), null);
 
     await letItsTimePass();
-    await prisma.lease.deleteMany({ where: { name: background } });
+    await prisma.lease.deleteMany({ where: backgroundLeases });
     const second = await installation.start("on");
     await wait(500);
     assert.deepEqual(await delcampePassState(), { state: "cut-off" });

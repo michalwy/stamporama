@@ -2,7 +2,7 @@ import { refreshDelcampeCategories } from "../../../src/lib/delcampe-category-ca
 import { askForDelcampePass } from "../../../src/lib/delcampe-category-pass";
 import { delcampeCategoryWorker } from "../../../src/lib/delcampe-category-worker";
 import { startBackgroundJobs } from "../../../src/lib/platform/jobs";
-import { leaseStore } from "../../../src/lib/platform/leases";
+import { backgroundWorkLeases } from "../../../src/lib/platform/leases";
 import { databaseWakeups } from "../../../src/lib/platform/wakeups";
 import { categoryPages } from "./delcampe-pages";
 
@@ -41,6 +41,6 @@ process.on("message", async (what) => {
 process.once("disconnect", () => process.exit(0));
 
 void startBackgroundJobs([delcampeCategoryWorker], {
-  store: leaseStore(lease),
+  ...backgroundWorkLeases(lease),
   wakeups: databaseWakeups({ channel }),
 }).then(() => say({ event: "ready" }));

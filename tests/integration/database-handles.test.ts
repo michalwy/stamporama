@@ -63,7 +63,13 @@ describe("the restricted role", () => {
     const { checkReadiness } = await import("../../src/lib/platform/health");
     assert.deepEqual(await checkReadiness(), { ready: true });
 
-    const { leaseStore } = await import("../../src/lib/platform/leases");
+    const { backgroundWorkLeases, leaseStore } = await import("../../src/lib/platform/leases");
+    const { shared } = backgroundWorkLeases("made-up-together");
+    const joined = await shared.take();
+    assert.ok("term" in joined);
+    assert.equal(await shared.renew(joined.term), true);
+    await shared.giveBack(joined.term);
+
     const lease = leaseStore("made-up", { holder: "one" });
     const taken = await lease.take();
     assert.ok("term" in taken);

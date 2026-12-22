@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted (#3531), not implemented yet: the issues of the milestone *Several workers at once* do it, one
-kind of work at a time (*In steps*, below). Until the first of them lands, ADR-0094 decision 6 describes
-the app.
+Accepted (#3531). The issues of the milestone *Several workers at once* implement it, one kind of work at a
+time (*In steps*, below), and `docs/agents/storage-and-jobs.md` says how far they have got. For what has
+not moved, ADR-0094 decision 6 describes the app.
 
 The owner decided on 2026-12-22 that several workers of one installation work at the same time, and that
 this is done now: one person must not hold up another, an autoscaler has to be able to help by adding
