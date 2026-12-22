@@ -8,6 +8,7 @@
 #   SMOKE_WORKER=1              with docker-compose.worker.yml, the background work in a container of its own
 #   SMOKE_READ_ONLY=1           as an ordinary user on a read-only file system, with only the data directory
 #                               and `.next/cache` to write to
+#   SMOKE_PREVIOUS=<image>      on a database that this image, the previous release's, has migrated
 #
 # The image is run with docker-compose.prod.yml itself — its commands and its health check — against
 # an empty PostgreSQL in the same compose project, so what is tested is what an installation runs:
@@ -16,7 +17,8 @@
 # process belongs to `node`. Then it is stopped (#3447): the server must end by itself within
 # SMOKE_STOP_WITHIN seconds (default 10; it has nothing in hand), rather than be killed once the
 # compose file's grace period is over. With a worker both containers have to pass all of it, and the
-# background work has to be in the worker and nowhere else (#3459). On a failure the containers' logs
+# background work has to be in the worker and nowhere else (#3459). The `migrate` step has to have made
+# the app's own database role and found it right (#3474). On a failure the containers' logs
 # are printed; they hold nothing but this throwaway instance's own output.
 #
 # The release build runs it after pushing an image by digest and before the version tag is put on
@@ -134,8 +136,15 @@ fail() {
   exit 1
 }
 
-arrangement="docker-compose.prod.yml${SMOKE_NETWORK:+, network}${SMOKE_WORKER:+, worker}${SMOKE_READ_ONLY:+, read-only}"
+arrangement="docker-compose.prod.yml${SMOKE_NETWORK:+, network}${SMOKE_WORKER:+, worker}${SMOKE_READ_ONLY:+, read-only}${SMOKE_PREVIOUS:+, a database from $SMOKE_PREVIOUS}"
 echo "smoke: starting $image ($arrangement)"
+if [ -n "${SMOKE_PREVIOUS:-}" ]; then
+  compose up -d --quiet-pull --wait db || fail "the database did not start."
+  network="${project}_default"
+  [ -z "${SMOKE_NETWORK:-}" ] || network="$project-db"
+  docker run --rm --network "$network" --env-file "$work/.env" "$SMOKE_PREVIOUS" pnpm prisma:migrate:deploy >"$work/previous.log" 2>&1 ||
+    { cat "$work/previous.log" >&2; fail "the previous release did not migrate the database."; }
+fi
 compose up -d --quiet-pull || fail "docker compose up failed."
 
 deadline=$((SECONDS + timeout_s))
@@ -159,6 +168,20 @@ for service in "${services[@]}"; do
 done
 
 echo "smoke: healthy, no restarts, running as node"
+
+# The app's own database role (#3474). The step has connected as it before it says so.
+if grep -q '^  migrate:$' "$file"; then
+  role_said='checked: it reads and writes rows, changes no table, and the policies bind it'
+  [[ "$(compose logs --no-color migrate)" == *"made the app's own database role \"stamporama_app\""*"$role_said"* ]] ||
+    fail "the migrate step did not make the app's own database role."
+  # What an update without a change does.
+  if [ -n "${SMOKE_PREVIOUS:-}" ]; then
+    again="$(compose run --rm -T migrate </dev/null 2>&1)" || { echo "$again" >&2; fail "the migrate step failed when it was run again."; }
+    [[ "$again" == *'role "stamporama_app" is there and has all it needs'*"$role_said"* ]] ||
+      { echo "$again" >&2; fail "the migrate step changed the app's own database role when it was run again."; }
+  fi
+  echo "smoke: the app's own database role is there and right"
+fi
 
 # Which process does the background work (#3459). A compose file or an image from before the worker does it
 # in the app and is not asked.

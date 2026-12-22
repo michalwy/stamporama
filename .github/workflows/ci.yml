@@ -644,6 +644,9 @@ jobs:
           # data directory and `.next/cache` (#3459).
           SMOKE_WORKER=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
           SMOKE_WORKER=1 SMOKE_READ_ONLY=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
+          # An update (#3474): `latest` is still the release before this one.
+          docker pull --quiet "$IMAGE_NAME:latest"
+          SMOKE_PREVIOUS="$IMAGE_NAME:latest" scripts/ci/smoke-image.sh "$IMAGE_REF"
 
       - name: Export digest
         run: |

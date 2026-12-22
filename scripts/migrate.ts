@@ -1,11 +1,12 @@
 import "dotenv/config";
 import { spawnSync } from "node:child_process";
+import { prepareAppRole } from "./migrate/app-role";
 import { DATABASE_WITHIN_MS, waitForDatabase } from "./migrate/wait-for-database";
 
 /**
  * `pnpm migrate` (#3448, ADR-0094 decision 1): brings the database to this version and exits, with an
  * error when a migration fails. It is run once before the new version starts, while the old one still
- * serves; the server itself never migrates.
+ * serves; the server itself never migrates. Then it makes and checks the app's own database role (#3474).
  *
  * The script starts it with `node --import tsx` and without tsx's cache, as it does every command meant
  * for an installation: `tsx` itself writes to `/tmp`, which a read-only container does not have (#3459).
@@ -32,7 +33,13 @@ async function main(): Promise<number> {
     return 1;
   }
   console.log("[migrate] the database is at this version");
-  return 0;
+
+  const { outcome, lines, stops } = await prepareAppRole(process.env);
+  const say = outcome === "ready" ? console.log : console.warn;
+  for (const line of lines) say(`[migrate] ${line}`);
+  if (!stops) return 0;
+  console.error("[migrate] failed: the database is at this version, but the role chosen for the app cannot be used.");
+  return 1;
 }
 
 void main().then((code) => {

@@ -165,6 +165,56 @@ and update again.
 is how it should look. If an overlay of your own gives `app` something it needs to reach the database —
 a network, `extra_hosts`, a `DATABASE_URL` — give the same to `migrate`.
 
+### The app's own database role
+
+The user in `DATABASE_URL` owns the tables, which it has to: updates change them. The app needs much
+less, so after the migrations `migrate` also makes a second role for it, which may read and write rows and
+do nothing else, and which the database keeps to one collection at a time. **Nothing connects with it
+yet**, and you need to do nothing: a later release will use it, and until then it is only made and
+checked.
+
+- **Its name** is the database's with `_app` after it, such as `stamporama_app`, or what
+  `STAMPORAMA_APP_DATABASE_ROLE` in `.env` says.
+- **Its password** is worked out from the one in `DATABASE_URL`, so there is none to keep. It is never
+  shown, and when you change the one in `DATABASE_URL`, the next `migrate` changes this one too.
+
+**If your database user may not create roles**, `migrate` says so and the update goes on. To have the role
+anyway, make it by hand, as an administrator of the database server, in `psql`:
+
+```sql
+CREATE ROLE stamporama_app LOGIN;
+\password stamporama_app
+```
+
+and give its connection string in `.env`: that of `DATABASE_URL` with this user and password.
+
+```sh
+STAMPORAMA_APP_DATABASE_URL=postgresql://stamporama_app:its-password@host:5432/stamporama
+```
+
+`docker compose run --rm migrate` then gives the role its rights and checks it. It never changes the password
+of a role you made.
+
+**What it refuses**: a role that is a superuser, has `BYPASSRLS`, may create roles or databases or
+replicate, owns tables, or is used by another database of the server, and a member of one that does. Such a
+role is left as it is. A role you named in one of the two settings and that cannot be used ends `migrate` with an
+error, and the version you have keeps running; if you set neither, the update goes on without the role.
+
+**If the server is shared with others**, know that PostgreSQL lets every role of a server connect to every
+database of it until you take that back. `migrate` does not, because a backup or a monitoring account may
+rely on it. It gives the app's role a right of its own, so afterwards you can, as the database's owner; give
+the right by name to whoever else needs it:
+
+```sql
+REVOKE CONNECT ON DATABASE stamporama FROM PUBLIC;
+```
+
+Several installations can share one server: each has its own database, and so its own role.
+
+**A backup names the role** in the rights it holds, and a server that has no such role reports an error for
+each of them when the backup is restored there. Restore with `pg_restore --no-privileges`, or let the errors
+pass; the next `migrate` makes the role and gives it its rights again.
+
 ### Background work in a container of its own
 
 One container serves the pages and does the work behind them: listing images, card scans, mail,

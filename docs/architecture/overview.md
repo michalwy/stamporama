@@ -58,6 +58,12 @@ one-shot `migrate` service, and `app` starts once that has succeeded. `scripts/u
 `scripts/install.sh` run it before they start or replace the app, so a failed migration leaves the
 version that was running. A compose file whose start command migrates by itself works as before.
 
+After the migrations the same step makes **the app's own database role** and checks it by connecting as it
+(#3474, ADR-0095 decision 7; `scripts/migrate/app-role.ts`): it may read and write rows, reads the history
+of the migrations, and owns and changes nothing, so the policies bind it. It is `<database>_app`, or what
+`STAMPORAMA_APP_DATABASE_ROLE` or `STAMPORAMA_APP_DATABASE_URL` names. **The app does not connect as it
+yet.** Where the database user may not create roles the step says so and succeeds.
+
 ### Health and stopping (ADR-0094)
 
 Two addresses say how a process is doing; neither needs a sign-in or says more than its status
