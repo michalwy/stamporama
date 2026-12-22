@@ -1,5 +1,6 @@
 import "server-only";
 import { claimedSaleLines } from "./sale-cancel-rules";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { getModulePlatform } from "./module-platform";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
@@ -116,14 +117,6 @@ export interface AllegroSalePrefill {
   /** Why the live read of the order did not happen, when it did not. The prefill is still usable —
    *  it simply carries no delivery method and no email. */
   liveReadError: string | null;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
 }
 
 /** Raised for the ways recording is refused, so the caller can say which. Mirrors

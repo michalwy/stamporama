@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import { isTagColor, nextTagColor, type TagColor } from "./tag-colors";
 import { findTagByName, type TagEntry } from "./tag-entry";
 
@@ -59,16 +60,6 @@ export class TagNameTakenError extends Error {
   constructor() {
     super("A tag with this name already exists.");
     this.name = "TagNameTakenError";
-  }
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
   }
 }
 

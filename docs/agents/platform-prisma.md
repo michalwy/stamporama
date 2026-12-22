@@ -116,6 +116,14 @@ the app as both.
 - **The caller names the collection, always.** Never take it from an ambient context: Prisma joins the
   `findUnique` calls of one moment into one statement, whoever made them. A handle does not ask whether
   the collection is the caller's either; that check stays where it is.
+- **Whose a collection is, is asked in one place**: `assertCollectionOwner(ownerId, collectionId)` of
+  `collection-owner.ts`, or `ownedCollection` where a refusal is not that error (#3564). Every function that
+  takes a collection's id from outside calls it, whoever called it before, and never compares `ownerId` in a
+  copy of its own. **Within one request the database is asked once** for the same person and collection, in a
+  page, a server action and a route alike; another person, another collection and the next request ask anew,
+  and a refusal is not remembered. Its answer carries the base currency, which never changes; nothing that
+  can change may join it. Inside a transaction pass `tx`: it then asks there, every time. Background work is
+  no request's, also when a request woke it (`outsideRequest`, which every job runs in).
 - **An id alone does not say whose a record is.** Under a policy there is no row to look the collection
   up in, so a function that takes a record's id takes the collection's id with it, from the caller
   (`updateListPresetView`), and a queue passes a message about with its collection (`QueuedMail`).

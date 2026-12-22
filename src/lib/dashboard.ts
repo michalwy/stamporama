@@ -1,5 +1,4 @@
 import "server-only";
-import { assertCollectionOwner } from "./platform-category";
 import { auctionLotWindows, platformSaleGroup } from "./action-items";
 import { countAuctionLots, listAuctionLots, type AuctionLotListItem } from "./auctions";
 import { auctionLotName, NOT_PURCHASED_LABEL } from "./auction-rules";
@@ -45,6 +44,7 @@ import {
   offersDueForPriceReviewForDashboard,
 } from "./offers/needs-action-lists";
 import { formatEntityNo } from "./quick-jump";
+import { assertCollectionOwner } from "./collection-owner";
 
 /**
  * The operational Dashboard's reads (#1808; ADR-0067). The shape and its rules are in the pure

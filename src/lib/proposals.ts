@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { markContactBuyerTx } from "./contacts/contact-writes";
@@ -73,15 +74,6 @@ import {
 // (#2289) or declined. Built like a Facebook post: the proposal is the workspace and its lots are
 // ordinary offers (`Offer.proposalId`), so pricing, photos and texts are the offers' own and nothing
 // here restates them. The rules are `proposal-rules.ts`.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<{ baseCurrency: string }> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { baseCurrency: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-  return collection;
-}
 
 async function assertProposalOwner(
   ownerId: string,

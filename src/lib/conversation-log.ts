@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import type { Prisma } from "@/generated/prisma/client";
@@ -105,14 +106,6 @@ const ENTRY_ORDER: Prisma.ConversationEntryOrderByWithRelationInput[] = [
   { createdAt: "desc" },
   { id: "desc" },
 ];
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
-}
 
 // ── Reading ──────────────────────────────────────────────────────────────────────────────────────
 

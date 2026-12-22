@@ -17,6 +17,7 @@ import {
 import { catalogPriceMarkOf } from "../catalog-price-mark";
 import { SCANNING_PROFILE_SELECT, toScanningProfileView } from "../scanning-profiles";
 import { profileLabel } from "../scanning-profile";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import type { AreaFacet } from "../area-facets";
 import {
@@ -58,7 +59,6 @@ import {
   STAMP_CHILD_ACTS_AS_VARIANT,
   type StampListFilterOpts,
   type StampListItem,
-  assertCollectionOwner,
   priceCellInput,
   assertStampOwner,
 } from "../stamps";

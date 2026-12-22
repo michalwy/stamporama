@@ -1,5 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { buildItemFilterWhere, type ItemListFiltersPaginated } from "./holdings/copy-list";
 import { listableOnPlatformFilters, loadPoolChecklists } from "./lot-builder";
@@ -73,16 +74,6 @@ import {
 //
 // Composing a listed series (#1211) lives here too, because it has to read the same two pools the
 // screen lists from: the commit re-reads them rather than trusting what the screen showed (#717).
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** An offer a filler copy sits in, named the way the offers list names it. */
 export interface RecombinationOfferRef {

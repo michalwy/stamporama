@@ -1,11 +1,12 @@
 import "server-only";
 import { atLeastMinimum } from "../price-floor";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { describePartialEstimate } from "../offer-price-table";
 import { type OfferListingType, isAuctionListing, pricingReadyFor } from "../offer-rules";
 import { countsForRefresh, lastPostedOn } from "../offer-refresh-rules";
 import { groupPosts } from "../platform-module-registry";
-import { assertCollectionOwner, assertOfferOwner } from "./access";
+import { assertOfferOwner } from "./access";
 import { OfferActionBlockedError } from "./errors";
 import { resolveColnectSaleId } from "./input";
 import { setOfferState } from "./lifecycle";

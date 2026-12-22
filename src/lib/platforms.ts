@@ -1,5 +1,6 @@
 import "server-only";
 import type { Decimal } from "@prisma/client/runtime/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { normalizeLanguage } from "./languages";
 import { proposalMessageTemplateRows, type ProposalMessageTemplate } from "./proposal-message-rules";
@@ -34,16 +35,6 @@ import {
 // platform picker for a new record, and every record already naming it keeps showing it.
 //
 // All access is collection-owner-scoped; checks live here, server-side.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** Resolve a platform to its collection and module, verifying the caller owns it. */
 async function assertPlatformOwner(

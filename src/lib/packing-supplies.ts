@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { roundAmount } from "./decimal-input";
 import { intakeDocumentName, type PurchaseKind } from "./purchase-kind";
@@ -37,16 +38,6 @@ export interface PackingSupplyData {
   saleLineCount: number;
   /** Uses without a sale (#1900). A supply with any cannot be deleted either. */
   ownUseCount: number;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 async function assertSupplyOwner(

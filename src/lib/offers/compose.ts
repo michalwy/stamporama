@@ -1,12 +1,12 @@
 import "server-only";
 import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "../copy-picker-search";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import type { OwnOffers } from "../copy-open-offers";
 import { listItemsPaginated, type ItemListItem } from "../holdings/copy-list";
 import { type OfferState, isOfferState } from "../offer-rules";
 import { makeOfferLabeller, STAMP_LABEL_SELECT } from "../offer-labels";
 import { composeSetCatalogKeys, composeSetSearchText } from "../offer-compose-search";
-import { assertCollectionOwner } from "./access";
 import { collidingItemIds } from "./collisions";
 import { OFFER_SETS_ORDER_BY } from "./set-rows";
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { buildLocationPath } from "./location-path";
@@ -88,16 +89,6 @@ export async function packedFromPlaces(
     }
   }
   return places;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** One end of a move. `locationId` is null for *no location*, and for a location since deleted —

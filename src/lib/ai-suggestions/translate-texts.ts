@@ -1,5 +1,5 @@
 import "server-only";
-import { collectionDb } from "../db-handles";
+import { assertCollectionOwner } from "../collection-owner";
 import { getCollectionTranslationContext } from "../contacts";
 import { callStructured } from "./structured-call";
 import {
@@ -25,8 +25,7 @@ export async function suggestTranslations(
   collectionId: string,
   items: readonly TranslateItem[]
 ): Promise<SuggestTranslationsResult> {
-  const collection = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
-  if (!collection) throw new Error("Collection not found");
+  await assertCollectionOwner(ownerId, collectionId);
   const context = await getCollectionTranslationContext(ownerId, collectionId);
   const clean = cleanTranslateItems(items, context.titleLanguages, context.defaultLanguage);
   if (clean.length === 0) return { ok: true, translations: [] };

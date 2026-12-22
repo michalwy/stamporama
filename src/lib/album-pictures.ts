@@ -1,9 +1,9 @@
 import "server-only";
 import sharp, { type Metadata } from "sharp";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { albumPictureKey, getActiveStorage, getStorage } from "./storage";
-import { assertCollectionOwner } from "./platform-category";
 import {
   AlbumOrnamentSvgError,
   readOrnamentSvg,

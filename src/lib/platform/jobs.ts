@@ -47,10 +47,11 @@
 // module-level object resets on every `next dev` hot reload, which would leave the old timers
 // running and stack a second set beside them. Starting a job twice is therefore a no-op.
 //
-// Pure on purpose — it imports only the lease keeper, which imports nothing — so the unit suite can
-// drive it with fake work and mocked timers.
+// Pure on purpose — what it imports imports nothing of the app — so the unit suite can drive it with
+// fake work and mocked timers.
 
 import { keepLease, type LeaseKeeper, type LeaseStore, type LeaseTimes, type LeaseWords } from "./lease-keeper";
+import { outsideRequest } from "./outside-request";
 import type { QueueLoad } from "./turns";
 
 /** What a job is, as the registry and its timing (#3315) see it. */
@@ -284,7 +285,8 @@ async function runAndRecord(
   let outcome: "ok" | "failed" = "ok";
   let error: string | null = null;
   try {
-    const answer = await work();
+    // A queue is woken from a request, which this work is no part of (`outside-request.ts`).
+    const answer = await outsideRequest(work);
     if (answer && typeof answer === "object" && "failed" in answer && typeof answer.failed === "string") {
       outcome = "failed";
       error = answer.failed;

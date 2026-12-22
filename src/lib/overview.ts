@@ -1,6 +1,7 @@
 import "server-only";
 import { lotCostInputs } from "./cost-basis";
-import { collectionDb, personDb } from "./db-handles";
+import { assertCollectionOwner } from "./collection-owner";
+import { collectionDb } from "./db-handles";
 import { countItems } from "./holdings/copy-list";
 import { getHoldingsValuation, getHoldingsValuationOutsideAreas } from "./holdings/value-summaries";
 import { listIssueGroupCompleteness } from "./holdings/copy-list-groups";
@@ -43,20 +44,6 @@ import { getGoalBoard } from "./collecting-goal-reads";
  * are never summed into one figure; and each tile is one server read over the whole set — no N+1
  * across copies, which is what `realizedProceedsByGroup` exists for.
  */
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<{ baseCurrency: string }> {
-  const collection = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true, baseCurrency: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-  return { baseCurrency: collection.baseCurrency };
-}
 
 // ── Holdings (#1398) ─────────────────────────────────────────────────────────
 

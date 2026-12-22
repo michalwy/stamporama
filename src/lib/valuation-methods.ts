@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import type { ValuationMethod } from "./piece-valuation";
 import {
@@ -12,16 +13,6 @@ import {
 // own, inherited downwards. A copy's own is written with the copy (`updateItem`, `setPieceValuation`).
 // The rule that reads them is `resolveMethod` in `piece-valuation.ts`. And which condition plays each
 // role of each method (#2375; ADR-0077), set on Settings → Valuation methods.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 export async function setCollectionValuationMethod(
   ownerId: string,

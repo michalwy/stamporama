@@ -11,6 +11,7 @@ import { searchTextFilter } from "../search-fields";
 import { nameSearchClauses } from "../search-fold";
 import { catalogVendorWhere } from "../catalog-search-scope";
 import { COUNTING_CHECKLIST_MEMBER } from "../issue-format-series";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import type { AreaFacet } from "../area-facets";
 import { orderTagSummaries, TAG_SUMMARY_SELECT, type TagSummary } from "../tags";
@@ -65,7 +66,6 @@ import {
   type PaginatedIssuesResult,
   type UmbrellaVariantPrices,
   type YearFacet,
-  assertCollectionOwner,
   computeChecklistPriceTotal,
   loadVariantPricesForUmbrellas,
   resolveIssueArea,

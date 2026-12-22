@@ -1,9 +1,9 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import {
   type PlatformCategoryLessonRow,
-  assertCollectionOwner,
   listPlatformCategoryLessons,
 } from "./platform-category";
 import {

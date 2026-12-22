@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import {
   collectCatalogImportNumbers,
@@ -47,16 +48,6 @@ import {
 // error, where it spans two issues or a stamp on none). The candidates a `new-issue` row creates are
 // by construction the numbers *nothing* in the collection holds, so there is nothing for block mode
 // to block.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** Where an import lands, resolved once for the whole file. */
 export interface CatalogImportTarget {

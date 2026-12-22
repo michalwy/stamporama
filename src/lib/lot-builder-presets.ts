@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import {
   LOT_RECIPE_KEYS,
@@ -19,16 +20,6 @@ import { isOfferListingType } from "./offer-rules";
 // offer that query string commits records its own copies. So there is no in-use check and no
 // snapshot — an edited preset simply builds the next lot differently, which is what editing it
 // means.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertPreset(collectionId: string, presetId: string): Promise<void> {
   const preset = await collectionDb(collectionId).lotBuilderPreset.findFirst({

@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { settleCopyConditionsTx } from "./item-condition";
@@ -54,16 +55,6 @@ const ENTRY_SELECT = {
 /** The order the entries are always read in. `sortOrder` is the collector's; `id` only keeps the
  *  order total, so one read cannot present two entries in a different order than the next. */
 const ENTRY_ORDER = [{ sortOrder: "asc" as const }, { id: "asc" as const }];
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The copy is in the collection, and the collection is the caller's. */
 async function assertItemOwner(ownerId: string, collectionId: string, itemId: string): Promise<void> {

@@ -1,7 +1,8 @@
 import "server-only";
 import { NO_ADDRESS_MESSAGE, isPlaceholderAddress } from "../auth-placeholder-address";
+import { assertCollectionOwner } from "../collection-owner";
 import { prisma, type DbTransaction } from "../db";
-import { collectionDb, instanceTaskDb, personDb } from "../db-handles";
+import { collectionDb, instanceTaskDb } from "../db-handles";
 import type { Narrowing } from "../platform/shared-queue";
 import type { Waiting } from "../platform/turns";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./config";
@@ -33,14 +34,6 @@ async function sendToOwner(provider: MailProvider, mail: OutgoingMail): Promise<
 export interface QueuedMail {
   id: string;
   collectionId: string;
-}
-
-async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const found = await personDb(ownerId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!found) throw new Error("Collection not found");
 }
 
 /** The provider this instance was deployed with, or null when it sends no mail. */
@@ -219,7 +212,7 @@ export async function sendTestMail(
   ownerId: string,
   collectionId: string
 ): Promise<{ status: "sent"; to: string } | { status: "error"; message: string }> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   const provider = activeMailProvider();
   if (!provider) return { status: "error", message: "Mail is not set up on this instance." };
 
@@ -269,7 +262,7 @@ export async function getMailSettings(
   collectionId: string,
   now: Date = new Date()
 ): Promise<MailSettings> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   const since = new Date(now.getTime() - UNDELIVERED_DAYS * 86_400_000);
   const { owner, rows, unseenFailures } = await collectionDb(collectionId).$transaction(async (tx) => ({
     owner: await tx.user.findUniqueOrThrow({ where: { id: ownerId }, select: { email: true } }),
@@ -308,7 +301,7 @@ export async function getMailSettings(
 /** Opening Settings → Email is reading the notification: every failed message of this collection
  * leaves the notification centre. The rows stay on the page. A no-op when there is nothing unseen. */
 export async function markFailedMailSeen(ownerId: string, collectionId: string): Promise<number> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   const result = await collectionDb(collectionId).mailMessage.updateMany({
     where: { collectionId, status: "failed", seenAt: null },
     data: { seenAt: new Date() },
@@ -325,7 +318,7 @@ export async function unseenFailedMail(
   total: number;
   messages: { id: string; subject: string; lastError: string | null; failedAt: Date | null }[];
 }> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   const where = { collectionId, status: "failed", seenAt: null };
   return collectionDb(collectionId).$transaction(async (tx) => ({
     total: await tx.mailMessage.count({ where }),

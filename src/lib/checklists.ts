@@ -1,7 +1,8 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER, SERIES_FLAG_SELECT, stampCountsTowardsSeries } from "./issue-format-series";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import { DEFAULT_CHECKLIST } from "./checklist-vocabulary";
 import {
   asChecklistKind,
@@ -37,16 +38,6 @@ import {
 // the issue's tree or such a checklist's stamps ends with {@link syncChecklistsToIssueOrder}, which
 // rewrites its `sortOrder` in the issue's order — so album pages, intakes, lots, trades and gaps,
 // which all read `sortOrder`, follow the issue without knowing it.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The issue a checklist of the caller's own collection is anchored to; any other checklist is not
  *  found. Every write that takes a checklist's id starts here. */

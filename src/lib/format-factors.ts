@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { assertCollectionReferences } from "./catalog/collection-references";
@@ -6,19 +7,6 @@ import { resolveFormatFactor, type FormatFactorRow } from "./format-factor";
 
 // Storage and read paths for the format multipliers. The *resolution* rule is pure and lives in
 // `format-factor.ts`; this module only fetches rows and asserts ownership.
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertFactorInCollection(collectionId: string, factorId: string): Promise<void> {
   const row = await collectionDb(collectionId).stampFormatFactor.findFirst({

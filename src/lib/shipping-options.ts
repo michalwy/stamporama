@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { assertCarrierServiceInCollection } from "./carriers";
 
@@ -35,16 +36,6 @@ export interface ShippingOptionServiceData {
   currency: string;
   /** Its usual packing supplies, by supply name (#1899). */
   supplies: { supplyId: string; name: string; quantity: number }[];
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** The option is one of the collection's, and the collection is the caller's — or this throws. */

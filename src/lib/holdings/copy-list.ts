@@ -19,6 +19,7 @@ import { COUNTING_CHECKLIST_MEMBER } from "../issue-format-series";
 import type { ApiReviewMark } from "../auction-review";
 import { readCopyApiReview } from "../copy-review";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { COPY_CONDITION_WHERE } from "../condition-price-only";
 import { STAMP_ISSUE_FORMAT_DISPLAY_SELECT, stampIssueFormatLabel } from "../stamp-issue-formats";
@@ -109,7 +110,6 @@ import {
   FIRST_ISSUE_MEMBERSHIP,
   ITEM_SELECT,
   type ItemData,
-  assertCollectionOwner,
   toItemData,
 } from "./copies";
 

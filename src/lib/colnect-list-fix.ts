@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { NOT_PIECE } from "./multi-stamp";
 import { NOT_ACROSS_TREES } from "./candidate-set-predicates";
@@ -82,16 +83,6 @@ export interface ColnectLocalFixPreview {
  *  collector asked about a stamp and is told how many of its rows moved. */
 export interface ColnectLocalFixResult {
   changed: number;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** The list this fix is against, or a refusal. Every entry point starts here, so a stale list id

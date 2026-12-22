@@ -1,5 +1,6 @@
 import "server-only";
 import sharp from "sharp";
+import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
 import { discardStagedUploads, readWorkPicture, stageWorkPicture } from "../photos";
@@ -38,11 +39,6 @@ import {
 // and `startedAt` tells one that waits from one being read. The picture as it is sent waits with it,
 // staged like an unsaved upload, and is deleted when the read ends, when the read is deleted, or by the
 // sweep of unsaved uploads.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const owned = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
-  if (!owned) throw new Error("Collection not found.");
-}
 
 export type StartPhotoReadResult = { ok: true; readId: string } | { ok: false; message: string };
 

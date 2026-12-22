@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import type { Prisma } from "@/generated/prisma/client";
+import { ownedCollection } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
@@ -204,19 +205,12 @@ export async function assertScanOwner(ownerId: string, owner: ScanOwner): Promis
 
 /** Shared with `scan-tiles.ts` (#567), which works on the same collections through the same check
  * rather than growing a second one that could drift from this. A row carries its `collectionId`
- * since #725, so this is the check every path that starts from a row passes.
- *
- * Written here rather than imported from `collections.ts`, which imports enough of the app that a
- * cycle would be one edit away; the query is two columns. */
+ * since #725, so this is the check every path that starts from a row passes. */
 export async function assertScanCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) {
+  if (!(await ownedCollection(ownerId, collectionId))) {
     throw new ScanAuthError("Collection not found or access denied.");
   }
 }

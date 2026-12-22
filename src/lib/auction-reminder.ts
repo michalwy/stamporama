@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
 import { auctionLotScreenUrl } from "./app-url";
@@ -37,14 +38,6 @@ export interface AuctionReminderSettings {
   /** The instance's mail as Settings may show it — never the key. The reminder cannot be switched on
    * unless it is `ready`. */
   mail: MailConfigSummary;
-}
-
-async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const found = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!found) throw new Error("Collection not found or access denied.");
 }
 
 export async function getAuctionReminderSettings(
@@ -91,7 +84,7 @@ export async function setAuctionReminder(
   if (patch.timeZone !== undefined && !isValidTimeZone(patch.timeZone)) {
     throw new Error(`"${patch.timeZone}" is not a time zone this instance knows.`);
   }
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
 
   const current = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },

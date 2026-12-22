@@ -1,7 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { buildEffectivePrimaryCatalogMap } from "./pricing";
-import { assertCollectionOwner } from "./platform-category";
 import { parsePriceCellInput } from "./catalog-price-mark";
 import { priceCellInput, quickSetCatalogPrices } from "./stamps";
 import { getVariantSubtrees, type VariantPriceRow } from "./variant-prices";

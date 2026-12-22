@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { buffer } from "node:stream/consumers";
+import { ownedCollection } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
 import type { Prisma } from "@/generated/prisma/client";
@@ -240,11 +241,7 @@ export async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
+  if (!(await ownedCollection(ownerId, collectionId))) {
     throw new PhotoAuthError("Collection not found or access denied.");
   }
 }

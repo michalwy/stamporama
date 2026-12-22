@@ -5,6 +5,7 @@ import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { assertIssueFormatInCollection } from "./stamp-issue-formats";
 import { stampSizeProfileWrite } from "./catalog/stamp-size-profile";
 import { assertCollectionReferences, assertStampFormReferences } from "./catalog/collection-references";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { type TagSummary } from "./tags";
@@ -72,19 +73,6 @@ import { foldChecklistPrices, type ChecklistPricePick } from "./catalog-price";
 /** The issue's translatable fields (#295). Kept beside the domain module so the action parsing the
  * submitted `<field>:<lang>` inputs and the form rendering them cannot drift apart. */
 export const ISSUE_TRANSLATION_FIELDS = ["name"] as const;
-
-export async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The issue of the collection the caller names, and the area it is in. An issue of another collection
  * is one that does not exist. `what` names it in the sentence a screen shows. */

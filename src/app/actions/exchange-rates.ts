@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { collectionDb } from "@/lib/db-handles";
+import { ownedCollection } from "@/lib/collection-owner";
 import { getOrFetchRate } from "@/lib/exchange-rates";
 
 async function getSession() {
@@ -28,11 +28,7 @@ export async function convertPriceAction(
   to: string
 ): Promise<ConvertPriceState> {
   const session = await getSession();
-  const owned = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId, ownerId: session.user.id },
-    select: { id: true },
-  });
-  if (!owned) return { status: "error", message: "Collection not found or access denied." };
+  if (!(await ownedCollection(session.user.id, collectionId))) return { status: "error", message: "Collection not found or access denied." };
 
   const value = Number(amount);
   if (!Number.isFinite(value)) return { status: "error", message: "Invalid amount." };

@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import {
@@ -18,16 +19,6 @@ import {
 // A set is **referenced** by the goals that name it (the owner, 2026-12-13, "Tak, zestaw wspólny"):
 // editing one changes every such goal at once, which is safe because everything a goal says is
 // derived on read. For the same reason a set in use is not deleted from under its goals.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertPresetInCollection(collectionId: string, presetId: string): Promise<void> {
   const preset = await collectionDb(collectionId).certificatePreset.findFirst({

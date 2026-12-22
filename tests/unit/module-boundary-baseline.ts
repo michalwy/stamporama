@@ -15,9 +15,7 @@
  * the generated `Prisma` namespace for its error classes: that loads no client of its own.
  */
 export const DATABASE_CLIENT_OUTSIDE_LIB: readonly string[] = [
-  "src/app/actions/ai-suggestions.ts",
   "src/app/actions/duplicate-catalog.ts",
-  "src/app/actions/exchange-rates.ts",
   "src/app/api/allegro/callback/route.ts",
   "src/app/api/collections/[collectionId]/conversation-entries/[entryId]/attachments/route.ts",
   "src/app/api/collections/[collectionId]/sales/[saleId]/attachments/route.ts",
@@ -40,8 +38,6 @@ export const DATABASE_CLIENT_OUTSIDE_LIB: readonly string[] = [
  */
 export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
   [
-    ["album-ornament-store.ts", "platform-category.ts"],
-    ["album-pictures.ts", "platform-category.ts"],
     ["area-vendor.ts", "copy-sort.ts"],
     ["areas.ts", "market-anchoring.ts"],
     ["areas.ts", "piece-valuation.ts"],
@@ -49,7 +45,6 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["auctions.ts", "module-platform.ts"],
     ["auth.ts", "registration-server.ts"],
     ["auth.ts", "registration.ts"],
-    ["carrier-values.ts", "platform-category.ts"],
     ["catalog-price.ts", "format-factor.ts"],
     ["catalog.ts", "realization-ratio-cache.ts"],
     ["catalog.ts", "realization-ratios.ts"],
@@ -92,7 +87,6 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["photos/collage.ts", "collage-label.ts"],
     ["photos/collage.ts", "collage-layout.ts"],
     ["photos/dhash.ts", "perceptual-hash.ts"],
-    ["piece-prices.ts", "platform-category.ts"],
     ["price-observation.ts", "auction-lot.ts"],
     ["price-observations.ts", "auction-rules.ts"],
     ["price-observations.ts", "contacts.ts"],
@@ -119,7 +113,6 @@ export const UPWARD_IMPORTS: readonly (readonly [from: string, to: string])[] =
     ["stamp-holdings.ts", "location-path.ts"],
     ["stamp-issue-formats.ts", "colnect-attributes.ts"],
     ["stamp-measured-size.ts", "scanning-profiles.ts"],
-    ["stamp-selection.ts", "platform-category.ts"],
     ["subtypes.ts", "item-candidates.ts"],
     ["tile-candidates.ts", "ai-suggestions/tile-ai.ts"],
     ["value-snapshots.ts", "auctions.ts"],

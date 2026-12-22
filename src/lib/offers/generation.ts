@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb } from "../db-handles";
 import { type OfferState, CLOSED_OFFER_STATES } from "../offer-rules";
@@ -7,7 +8,7 @@ import { backfillOfferListingCategories, groupPosts } from "../platform-module-r
 import { FACEBOOK_PLATFORM_MODULE } from "../platform-modules";
 import type { PlanDrift } from "../offer-generator-rules";
 import type { GenerationStepReport } from "../offer-generation-progress-rules";
-import { assertCollectionOwner, assertOfferOwner, assertPlatform } from "./access";
+import { assertOfferOwner, assertPlatform } from "./access";
 import { assertNotInAnotherFacebookAuction, assertAddableCopies, assertNotCommittedElsewhere } from "./copy-guards";
 import { type PreparedOfferCreation, prepareOfferCreation, writeOfferCreation, finishOfferCreation } from "./create";
 import { OfferActionBlockedError } from "./errors";

@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { intakeDocumentRef } from "./purchase-kind";
 import {
@@ -31,14 +32,6 @@ interface ScanNotice {
   purchaseId: string;
 }
 
-async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const found = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!found) throw new Error("Collection not found");
-}
-
 /** Preparations that failed and are still waiting for a retry or a discard. Newest first.
  *
  * With `held`, instead: scans held because they look like one already uploaded (#3273), waiting for
@@ -49,7 +42,7 @@ export async function failedScanPreparations(
   limit: number,
   which: "failed" | "held" = "failed"
 ): Promise<{ total: number; uploads: ScanNotice[] }> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   const where = { collectionId, status: which === "held" ? "duplicate" : "failed" };
   const [total, rows] = await Promise.all([
     collectionDb(collectionId).scanUpload.count({ where }),
@@ -100,7 +93,7 @@ export async function scansInPreparation(
   ownerId: string,
   collectionId: string
 ): Promise<ScanInPreparation[]> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   const rows = await collectionDb(collectionId).scanUpload.findMany({
     where: { collectionId, status: { in: ["queued", "preparing"] } },
     orderBy: [{ queuedAt: "asc" }, { id: "asc" }],

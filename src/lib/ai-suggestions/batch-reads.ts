@@ -1,6 +1,7 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
 import { kickQueue } from "../platform/jobs";
@@ -74,11 +75,6 @@ interface KeptConversation {
 }
 
 type BatchReadKind = "compare" | "suggest_batch";
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const owned = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
-  if (!owned) throw new Error("Collection not found or access denied.");
-}
 
 /** What a live tile read of `model` has typically cost this collection, from its last reads. */
 async function typicalLiveReadMicroUsd(collectionId: string, model: string): Promise<number | null> {

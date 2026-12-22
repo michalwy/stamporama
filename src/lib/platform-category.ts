@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import {
   type CategoryKeyAxis,
@@ -26,14 +27,6 @@ import {
 // register and its title-guess stay in `allegro-category.ts`; Delcampe's published category list
 // stays in `delcampe-category-catalog.ts`. Only the half both marketplaces genuinely share is
 // shared, which is what stops this becoming a union of two unrelated features.
-
-export async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-}
 
 // ---------------------------------------------------------------------------
 // The area tree lookup walks

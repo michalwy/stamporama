@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { buildLocationPath } from "./location-path";
 import { refSchemeShapeProblem } from "./ref-scheme";
@@ -9,16 +10,6 @@ import { refSchemeShapeProblem } from "./ref-scheme";
 // forgotten. A location points at the scheme it numbers by, so editing one changes what every such
 // location suggests next (the owner's decision, 2026-12-09) and a scheme in use cannot be deleted.
 // Nothing already written changes on either: refs live on the copies.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertSchemeInCollection(collectionId: string, schemeId: string): Promise<void> {
   const scheme = await collectionDb(collectionId).refScheme.findFirst({

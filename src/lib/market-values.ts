@@ -1,6 +1,7 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import {
   marketKeyOf,
@@ -161,14 +162,6 @@ export interface StampMarketEvidence {
   values: StampMarketValue[];
   /** Every result from another market, newest first, whatever its key. */
   hints: MarketValueHint[];
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
 }
 
 /** The collection is the owner's and the stamp is in it. */

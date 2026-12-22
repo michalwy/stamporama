@@ -1,5 +1,6 @@
 import "server-only";
-import { collectionDb, personDb } from "./db-handles";
+import { assertCollectionOwner } from "./collection-owner";
+import { collectionDb } from "./db-handles";
 
 /**
  * The areas the Overview breaks the collection down by (#1330), chosen by the collector on the
@@ -9,16 +10,6 @@ import { collectionDb, personDb } from "./db-handles";
  * `overview-rules.ts`; Value over time and Progress both go through it, so the two never break down
  * by different areas.
  */
-
-async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!collection || collection.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** The chosen area ids, unordered — no ownership check; the Overview reads assert it first. */
 export async function readOverviewAreaIds(collectionId: string): Promise<string[]> {
@@ -30,7 +21,7 @@ export async function readOverviewAreaIds(collectionId: string): Promise<string[
 }
 
 export async function getOverviewAreaIds(ownerId: string, collectionId: string): Promise<string[]> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   return readOverviewAreaIds(collectionId);
 }
 
@@ -46,7 +37,7 @@ export async function saveOverviewAreaIds(
   collectionId: string,
   areaIds: string[]
 ): Promise<string[]> {
-  await assertOwner(ownerId, collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   const unique = [...new Set(areaIds)];
   if (unique.length > 0) {
     const found = await collectionDb(collectionId).collectionArea.count({

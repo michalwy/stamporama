@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   syncEntityTranslations,
@@ -313,16 +314,6 @@ const STORES: Readonly<Record<StampAttributeKind, AttributeStore>> = {
       db.stampPrintingTranslation.deleteMany({ where: { stampPrintingId, language } }),
   },
 };
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** Refuse a row that is not one of the caller's own collection. */
 async function assertAttribute(

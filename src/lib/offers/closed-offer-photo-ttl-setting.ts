@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { parseClosedOfferPhotoTtlSetting } from "../offer-photo-cleanup-rules";
 
@@ -25,13 +26,7 @@ export async function setCollectionClosedOfferPhotoTtl(
       'Retention must be a number of days (0 or more), or "off" to keep the images for ever.'
     );
   }
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
+  await assertCollectionOwner(ownerId, collectionId);
   await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
     data: { closedOfferPhotoTtlDays: value },

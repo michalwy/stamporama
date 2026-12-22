@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import { refreshCandidateCopiesTx } from "./item-candidates";
 import {
   syncEntityTranslations,
@@ -10,19 +11,6 @@ import {
 
 /** The subtype's translatable fields (#338). One column — a subtype has no abbreviation. */
 export const SUBTYPE_TRANSLATION_FIELDS = ["name"] as const;
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** Refuse a subtype that is not one of the caller's own collection. */
 async function assertSubtype(ownerId: string, collectionId: string, subtypeId: string): Promise<void> {

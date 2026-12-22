@@ -1,5 +1,6 @@
 import "server-only";
 import { isValuationMethod, type ValuationMethod } from "./piece-valuation";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { assertCollectionReferences } from "./catalog/collection-references";
@@ -39,19 +40,6 @@ export async function areaSubtreeIds(collectionId: string, rootId: string): Prom
     stack.push(...(childrenByParent.get(id) ?? []));
   }
   return out;
-}
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 async function assertArea(collectionId: string, areaId: string): Promise<void> {

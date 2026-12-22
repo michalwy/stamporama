@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { getItemStamps, type ItemStampSummary } from "./holdings/copies";
 import {
@@ -9,7 +10,6 @@ import {
 } from "./item-valuation";
 import { getCollectionBaseCurrency } from "./pricing";
 import { pieceCopyOf, type DraftPieceEntry } from "./carrier-value";
-import { assertCollectionOwner } from "./platform-category";
 import { DEFAULT_FRANKING, type Franking, type ValuationMethod } from "./piece-valuation";
 import type { CopyValuation, ValueModifier } from "./valuation";
 import type { TypedPiecePrice } from "./piece-price-entry";

@@ -6,7 +6,7 @@ import { ProviderKeysError } from "./auth-provider-keys";
 import { externalProvider, type ExternalProvider } from "./auth-source";
 import type { TokenSurface } from "./auth-token-rules";
 import { personOfToken } from "./auth-tokens";
-import { collectionDb } from "./db-handles";
+import { ownedCollection } from "./collection-owner";
 import { recordAssistantTokenUse, verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
 // From `mcp-reach.ts`, never from `mcp.ts`: that one loads the MCP SDK, and this module is in the
@@ -86,11 +86,7 @@ export async function authorizeCollectionCaller(
   const token = bearerToken(authorization);
 
   if (sessionUserId) {
-    const owned = await collectionDb(collectionId).collection.findFirst({
-      where: { id: collectionId, ownerId: sessionUserId },
-      select: { id: true },
-    });
-    if (!owned) return null;
+    if (!(await ownedCollection(sessionUserId, collectionId))) return null;
     // The session decided; a bearer beside it is not consulted for that. But it is the extension's,
     // sent with the cookie of a collector signed in in the same browser, and Settings' "Last used"
     // is the only way to tell its live token from stale ones — so its use is still recorded (#3104).

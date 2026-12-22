@@ -1,11 +1,11 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
 import { OPEN_OFFER_STATES } from "./offer-rules";
 import { LISTABLE_DELIVERY_STATES } from "./delivery-state";
 import { NOT_TRADED_AWAY } from "./trade-exit";
-import { assertCollectionOwner } from "./platform-category";
 import { markListingContentChanged } from "./offer-listing-sync";
 import { syncGeneratedTexts } from "./offers/text-writes";
 import { isProposalOpen, proposalStatusOf } from "./proposal-rules";

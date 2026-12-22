@@ -1,5 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { readCollectionAreas } from "./areas";
 import { buildAreaVendorMaps } from "./area-vendor";
@@ -27,16 +28,6 @@ import { withIssueAncestors } from "./checklist-branches";
 // recompute only ever proposes a widening; here the collector has just edited the numbers the range
 // summarises, and chose on 2026-09-18 that it should follow them outright — widening, narrowing,
 // appearing and going away.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** One catalogue column: a vendor the stamp form offers for the issue's area. */
 export interface CatalogNumberGridColumn {

@@ -1,5 +1,6 @@
 import "server-only";
 import { lotCostInputs } from "./cost-basis";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { listSaleProfitRows, type SaleProfitRow } from "./sales/sale-profit";
 import { NOT_TRADED_AWAY } from "./trade-exit";
@@ -17,20 +18,6 @@ import {
  * own screen shows (`listSaleProfitRows`, the read the Overview's realized figure sums), and the
  * grouping is pure in `profit-and-loss-rules.ts`.
  */
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<{ baseCurrency: string }> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true, baseCurrency: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-  return { baseCurrency: col.baseCurrency };
-}
 
 /**
  * The copies written off in a range: disposed of as lost, damaged or other (#394), by when the

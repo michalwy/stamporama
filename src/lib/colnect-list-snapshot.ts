@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { syncedColnectListWhere } from "./colnect-list-sync";
 import {
@@ -117,16 +118,6 @@ export interface ColnectListImportResult {
   duplicateIds: number;
   /** Whether this replaced a snapshot rather than being the first. */
   replaced: boolean;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** The lists this collection actually syncs. A mapping row that exists but is switched off is not

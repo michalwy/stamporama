@@ -1,6 +1,7 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { assertAlbumFrameOrnament } from "./album-ornament-store";
 import {
@@ -72,16 +73,6 @@ import {
 //
 // The geometry itself is not in this file and must not arrive here. `album-layout.ts` is the plan,
 // `album-plan.ts` is what feeds it from these rows, and this module only moves data.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** Refuses an album that is not the collection's, or whose collection is not the caller's. */
 async function assertAlbumOwner(ownerId: string, collectionId: string, albumId: string): Promise<void> {

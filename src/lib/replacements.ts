@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { stampLabel } from "./holdings/copies";
@@ -34,16 +35,6 @@ import {
 // copies has gone ({@link closeMootReplacements}), so whatever the screen shows is already true, and
 // a copy whose partner was sold is free to be paired again.
 
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 /** What the moot test reads of a copy: whether it was sold, traded away or disposed of. */
 const COPY_STATE_SELECT = {

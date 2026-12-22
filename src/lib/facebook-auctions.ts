@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma, type FacebookGroup } from "@/generated/prisma/client";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
@@ -116,11 +117,7 @@ export async function listFacebookGroupChoices(
   platformId: string,
   includeGroupId: string | null = null
 ): Promise<FacebookPlatformChoices> {
-  const owned = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!owned) throw new Error("Collection not found");
+  await assertCollectionOwner(ownerId, collectionId);
   const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { platformModule: true, platformCurrency: true },

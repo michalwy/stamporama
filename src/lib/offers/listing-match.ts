@@ -1,10 +1,10 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import type { OfferState } from "../offer-rules";
 import { makeOfferLabeller } from "../offer-labels";
 import { offerDisplayLabel } from "../offer-set-rules";
 import { urlNamesPlatformOffer } from "../platform-offer-url";
-import { assertCollectionOwner } from "./access";
 import { OFFER_SETS_ORDER_BY, OFFER_SETS_SELECT } from "./set-rows";
 
 // The offer behind a marketplace listing (#466): the collection's own offers for a batch of

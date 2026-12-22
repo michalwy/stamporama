@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { getAllegroAccessToken } from "./allegro-connection";
 import {
@@ -61,14 +62,6 @@ export interface AllegroListingProfileList {
   platformName: string | null;
   profiles: AllegroListingProfileData[];
   defaultProfileId: string | null;
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
 }
 
 /** Resolve the collection a profile belongs to, checking it is the caller's. Every write goes

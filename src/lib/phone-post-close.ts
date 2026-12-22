@@ -1,6 +1,6 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
-import { assertCollectionOwner } from "./platform-category";
 import { addSaleLines, createSaleWithLines, readSaleHeadline } from "./sales/sale-core";
 import { listSellableOffers } from "./sales/sale-line-pickers";
 import { resolveSaleHeader } from "./sale-header-input";

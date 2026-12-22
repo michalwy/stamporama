@@ -1,7 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
-import { assertCollectionOwner } from "./platform-category";
 import type { StampSelectionAnswer } from "./stamp-tree-selection";
 
 /**

@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
 import { collectionDb } from "./db-handles";
 import { isTagColor, type TagColor } from "./tag-colors";
@@ -22,19 +23,6 @@ import {
 
 /** The condition's translatable fields (#294), in the order the translations dialog renders them. */
 export const CONDITION_TRANSLATION_FIELDS = ["name", "abbreviation"] as const;
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertConditionInCollection(collectionId: string, conditionId: string): Promise<void> {
   const condition = await collectionDb(collectionId).stampCondition.findFirst({

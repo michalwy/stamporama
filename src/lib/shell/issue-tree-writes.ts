@@ -4,12 +4,13 @@
 // the composition layer, above both modules; the catalogue core knows nothing of copies.
 
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { refreshCandidateCopiesTx } from "../item-candidates";
 import { syncChecklistsToIssueOrder } from "../checklists";
 import { settleUmbrellaPrices, wouldActAsVariant } from "../umbrella-prices";
 import type { UmbrellaPricesPolicy, UmbrellaWithOwnPrices } from "../umbrella-prices-question";
-import { assertCollectionOwner, nextIssueSortOrder, resolveIssueArea } from "../issues";
+import { nextIssueSortOrder, resolveIssueArea } from "../issues";
 
 /**
  * Reassign a stamp to a different **parent** within its issue (#656) — or to no parent at all.

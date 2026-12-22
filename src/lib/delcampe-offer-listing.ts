@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
 import { writeDelcampeOfferColumns } from "./offers/marketplace-writes";
@@ -8,7 +9,6 @@ import {
   resolveDelcampeListingProfileForOffer,
 } from "./delcampe-listing-profile";
 import {
-  assertCollectionOwner,
   getPlatformCategoryKeyForOffer,
   lookupPlatformCategoryLesson,
   matchedPartNames,

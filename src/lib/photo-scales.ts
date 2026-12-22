@@ -1,4 +1,5 @@
 import "server-only";
+import { ownedCollection } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { FULL_MAX_EDGE } from "./photos/process";
 import { photoMeasureFrame } from "./photo-measure-frame";
@@ -41,11 +42,7 @@ export interface CopyPhotoScales {
 }
 
 async function assertOwnedCollection(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new PhotoScaleError("Collection not found or access denied.");
+  if (!(await ownedCollection(ownerId, collectionId))) throw new PhotoScaleError("Collection not found or access denied.");
 }
 
 /** A collection's scanning profiles, owner-checked — what a dialog that picks a scale offers. */

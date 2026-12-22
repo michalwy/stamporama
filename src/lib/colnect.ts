@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import {
@@ -55,19 +56,6 @@ import {
 // AFA, Pol…); matching them to our stamps needs a translation to our local vendors, because some
 // abbreviations differ — notably Colnect `Pol` is Fischer, which we abbreviate `Fi`. Only the
 // mismatches need an explicit row; see {@link resolveColnectAbbreviation} for the fallback.
-
-async function assertCollectionOwner(
-  ownerId: string,
-  collectionId: string
-): Promise<void> {
-  const col = await collectionDb(collectionId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
-}
 
 async function assertMappingOwner(ownerId: string, collectionId: string, mappingId: string): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);

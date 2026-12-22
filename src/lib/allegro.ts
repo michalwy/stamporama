@@ -1,5 +1,5 @@
 import "server-only";
-import { collectionDb } from "./db-handles";
+import { assertCollectionOwner } from "./collection-owner";
 import { getModulePlatform } from "./module-platform";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 
@@ -9,14 +9,6 @@ import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 //
 // Deliberately a thin file: the module rule is `module-platform.ts`'s, and everything a capture then
 // does is `auctions.ts`'s.
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new Error("Collection not found");
-}
 
 /** The Allegro platform while it is switched on, or null. */
 export async function getAllegroPlatform(

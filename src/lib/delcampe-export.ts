@@ -1,4 +1,5 @@
 import "server-only";
+import { ownedCollection } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { zip, type ZipEntry } from "./zip";
 import { DELCAMPE_PLATFORM_MODULE } from "./platform-modules";
@@ -115,11 +116,7 @@ export async function buildDelcampeUploadBundle(
   collectionId: string,
   offerIds: readonly string[]
 ): Promise<DelcampeExportResult> {
-  const collection = await collectionDb(collectionId).collection.findFirst({
-    where: { id: collectionId, ownerId },
-    select: { id: true },
-  });
-  if (!collection) throw new DelcampeExportError("Collection not found.");
+  if (!(await ownedCollection(ownerId, collectionId))) throw new DelcampeExportError("Collection not found.");
 
   if (offerIds.length === 0) throw new DelcampeExportError("No offers to export.");
   if (offerIds.length > DELCAMPE_EXPORT_MAX_OFFERS) {

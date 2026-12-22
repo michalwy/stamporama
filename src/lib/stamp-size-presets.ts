@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { collectionDb, personDb } from "./db-handles";
+import { assertCollectionOwner } from "./collection-owner";
+import { collectionDb } from "./db-handles";
 import { buildDescendantMap } from "./pricing";
 import { MAX_SIZE_MM, MIN_SIZE_MM, roundSizeMm } from "./stamp-size";
 
@@ -118,16 +119,6 @@ function normalizePair(input: StampSizePresetPair, ofPreset = true): StampSizePr
     widthMm: normalizeFigure(input.widthMm, "width", ofPreset),
     heightMm: normalizeFigure(input.heightMm, "height", ofPreset),
   };
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
-  }
 }
 
 /** One preset of the caller's own collection; any other is not found. */

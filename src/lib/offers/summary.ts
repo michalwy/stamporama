@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { getHoldingsValuationByGroup, getHoldingsValuationForItems } from "../holdings/value-summaries";
 import type { HoldingsSummary } from "../valuation";
@@ -10,7 +11,6 @@ import {
 } from "../offer-summary";
 import { getOrFetchRates } from "../exchange-rates";
 import type { BaseCurrency } from "../currencies";
-import { assertCollectionOwner } from "./access";
 import { type OfferListFilters, offerListWhere, resolveOfferOverlays } from "./list";
 import { unrecordedPlatformSales } from "./needs-action";
 

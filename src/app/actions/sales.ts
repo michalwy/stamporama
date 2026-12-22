@@ -54,7 +54,6 @@ import {
 } from "@/lib/sale-share";
 import { parseAmount, parsePrice } from "@/lib/sale-rules";
 import { parseSaleShareExpiry } from "@/lib/sale-share-rules";
-import { assertCollectionOwner } from "@/lib/platform-category";
 import { facebookOfferSaleCurrency } from "@/lib/facebook-sales";
 import { sellPhoneOffer, type PhoneOfferSaleInput } from "@/lib/phone-offers";
 import { sellPhonePostLots, type PhonePostSaleInput, type PhonePostSaleResult } from "@/lib/phone-post-close";
@@ -75,6 +74,7 @@ import {
   type SaleHeaderRaw,
   type SaleShippingRaw,
 } from "@/lib/sale-header-input";
+import { assertCollectionOwner } from "@/lib/collection-owner";
 
 export type { SaleHeaderRaw, SaleShippingRaw };
 

@@ -1,6 +1,7 @@
 import "server-only";
+import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, personDb } from "./db-handles";
+import { collectionDb } from "./db-handles";
 import { findFaultByName, type FaultEntry } from "./fault-entry";
 import {
   syncEntityTranslations,
@@ -78,16 +79,6 @@ export class FaultInUseError extends Error {
   constructor(readonly copyCount: number) {
     super(`The fault is on ${copyCount} ${copyCount === 1 ? "copy" : "copies"}.`);
     this.name = "FaultInUseError";
-  }
-}
-
-async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await personDb(ownerId).collection.findUnique({
-    where: { id: collectionId },
-    select: { ownerId: true },
-  });
-  if (!col || col.ownerId !== ownerId) {
-    throw new Error("Collection not found or access denied.");
   }
 }
 

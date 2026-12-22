@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCollectionOwner } from "../collection-owner";
 import { collectionDb } from "../db-handles";
 import { makeOfferLabeller } from "../offer-labels";
 import { catalogueMarket } from "../platform-module-registry";
@@ -7,7 +8,6 @@ import type { ListingCardBlocker } from "../offer-photo-readiness";
 import { evaluateListingTextLimits, type PlatformTextLimits } from "../listing-text-limits";
 import type { OfferPhotoGenerationStatus } from "../offer-photo-generation";
 import type { OfferAreaYear } from "../listing-groups";
-import { assertCollectionOwner } from "./access";
 import { attachBasePrices } from "./list";
 import { LISTING_SETS_SELECT, resolveSetCatalogItemIds, listingBlockersFor, distinctAreaYears } from "./ready-blockers";
 import { OFFER_SETS_ORDER_BY } from "./set-rows";
