@@ -89,6 +89,11 @@ registry that starts the job list when the lease is gained and pauses it when it
 - A process alone gets the lease as it starts. After a clean stop the next one has it within two
   seconds, after a kill within 30; requests are served all the while.
 - With `STAMPORAMA_BACKGROUND_JOBS=off` a process never asks for it.
+- Work queued in another process starts at once in the holder (#3454): `kick` there sends a PostgreSQL
+  notification with the queue's id, and the holder listens on a connection of its own
+  (`src/lib/platform/wakeups.ts`), opened again when it breaks. The holder's own `kick` sends none. The
+  poll stays the guarantee: a connection pooler that does not pass notifications on costs the wait for
+  it, 3 to 15 seconds, and nothing else.
 - The sweep of the local cache and the event-loop sample are about the process they run in, and run in
   every one.
 

@@ -24,11 +24,7 @@ import {
   type RawConditionAnswer,
 } from "./condition-read-rules";
 import { DEFAULT_AI_MODEL, ESCALATION_MODEL } from "./models";
-import {
-  CONDITION_TILE_SELECT,
-  conditionCheckSettings,
-  setAiConditionKick,
-} from "./queue";
+import { AI_CONDITION_WORKER, CONDITION_TILE_SELECT, conditionCheckSettings } from "./queue";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS, type AiBlockedReason } from "./shortlist-rules";
 import { callStructured } from "./structured-call";
 
@@ -306,7 +302,7 @@ export async function requeueStalledConditionReads(only?: { tileId: string }): P
 }
 
 export const aiConditionWorker = queueWorker<ClaimedConditionRow>({
-  id: "ai-condition-worker",
+  id: AI_CONDITION_WORKER,
   tag: "ai-condition",
   pollEveryMs: POLL_INTERVAL_MS,
   concurrency: CONCURRENCY,
@@ -336,5 +332,4 @@ export const aiConditionWorker = queueWorker<ClaimedConditionRow>({
       console.error("[ai-condition] resuming paused tiles failed", err);
     }
   },
-  onStart: (worker) => setAiConditionKick(() => worker.kick()),
 });

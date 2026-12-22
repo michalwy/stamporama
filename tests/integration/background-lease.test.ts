@@ -1,13 +1,9 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fork, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
-import { connect, createServer, type Socket } from "node:net";
-import path from "node:path";
 import { prisma } from "../../src/lib/db";
 import type { LeaseTimes } from "../../src/lib/platform/lease-keeper";
 import { leaseStore } from "../../src/lib/platform/leases";
-import type { BackgroundProcessEvent, BackgroundProcessOptions } from "./fixtures/background-process";
+import { cuttableDatabase, until, wait, Worker } from "./fixtures/background-workers";
 
 // Background work in one process at a time (#3450; ADR-0094 decision 6), with what only a database and
 // real processes can prove: that of several asking at once one gets the lease, and that two processes
@@ -15,9 +11,7 @@ import type { BackgroundProcessEvent, BackgroundProcessOptions } from "./fixture
 // off from the database. The rules in between, on a clock of their own, are the unit suite's
 // (`lease-keeper.test.ts`, `background-jobs.test.ts`).
 
-const DATABASE_URL = process.env.DATABASE_URL!;
 const stamp = `${Date.now()}-${process.pid}`;
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const leases = new Set<string>();
 /** A lease nobody else asks for. */
@@ -85,90 +79,6 @@ describe("a lease in the database (#3450)", () => {
   });
 });
 
-/** A way to the database that can be cut: every connection through it dropped, and new ones refused. */
-async function cuttableDatabase() {
-  const target = new URL(DATABASE_URL);
-  const open = new Set<Socket>();
-  let away = false;
-  const server = createServer((from) => {
-    if (away) return void from.destroy();
-    const to = connect(Number(target.port || 5432), target.hostname);
-    for (const [one, theOther] of [[from, to], [to, from]] as const) {
-      open.add(one);
-      one.on("error", () => {});
-      one.on("close", () => {
-        open.delete(one);
-        theOther.destroy();
-      });
-      one.pipe(theOther);
-    }
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const url = new URL(DATABASE_URL);
-  url.hostname = "127.0.0.1";
-  url.port = String((server.address() as { port: number }).port);
-  return {
-    url: url.toString(),
-    cut() {
-      away = true;
-      for (const socket of open) socket.destroy();
-    },
-    mend: () => void (away = false),
-    close() {
-      this.cut();
-      server.close();
-    },
-  };
-}
-
-type Sending = Extract<BackgroundProcessEvent, { event: "sending" }>;
-
-/** A process that does background work, and what it said. */
-class Worker {
-  readonly events: BackgroundProcessEvent[] = [];
-  private readonly child: ChildProcess;
-
-  constructor(options: BackgroundProcessOptions, databaseUrl = DATABASE_URL) {
-    // The loader this file runs under comes along with `process.execArgv`.
-    this.child = fork(path.join(__dirname, "fixtures/background-process.ts"), [JSON.stringify(options)], {
-      env: { ...process.env, DATABASE_URL: databaseUrl, STAMPORAMA_BACKGROUND_JOBS: "on" },
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-    });
-    this.child.on("message", (event) => this.events.push(event as BackgroundProcessEvent));
-  }
-
-  signal(signal: NodeJS.Signals): void {
-    this.child.kill(signal);
-  }
-
-  async exited(): Promise<void> {
-    if (this.child.exitCode === null && this.child.signalCode === null) await once(this.child, "exit");
-  }
-
-  async end(): Promise<void> {
-    this.child.kill("SIGKILL");
-    await this.exited();
-  }
-
-  has(event: BackgroundProcessEvent["event"]): boolean {
-    return this.events.some((e) => e.event === event);
-  }
-
-  sends(): Sending[] {
-    return this.events.filter((e): e is Sending => e.event === "sending");
-  }
-}
-
-/** Wait for something another process does; `within` is far more than it should take. */
-async function until(what: string, holds: () => boolean | Promise<boolean>, within = 20_000): Promise<void> {
-  const deadline = Date.now() + within;
-  while (!(await holds())) {
-    if (Date.now() > deadline) assert.fail(`${what}: not within ${within / 1000} s`);
-    await wait(20);
-  }
-}
-
 describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
   const userId = `test-user-lease-${stamp}`;
   const workers: Worker[] = [];
@@ -208,7 +118,7 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
       statuses: async () =>
         (await prisma.mailMessage.findMany({ where: { collectionId }, select: { status: true } })).map((r) => r.status),
       start(databaseUrl?: string): Worker {
-        const worker = new Worker({ lease, times, collectionId, sendMs }, databaseUrl);
+        const worker = new Worker({ lease, times, collectionId, sendMs }, { databaseUrl });
         workers.push(worker);
         return worker;
       },
