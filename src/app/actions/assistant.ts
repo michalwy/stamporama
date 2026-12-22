@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
+import { externalProvider } from "@/lib/auth-source";
 import { createAssistantToken, revokeAssistantToken } from "@/lib/api-tokens";
 import { createAssistantRegistrationCode } from "@/lib/assistant-registration";
 import {
@@ -88,6 +89,11 @@ export async function createAssistantTokenAction(
       status: "error",
       message: `Choose what the token is for: ${ASSISTANT_TOKEN_KINDS.join(" or ")}.`,
     };
+  }
+  // An agent's token comes from the external provider then, and one made here would open nothing
+  // (#3481; ADR-0096 decision 7). The extension's goes on being made here.
+  if (kind === "agent" && externalProvider()) {
+    return { status: "error", message: "Access for an agent is given in your account, not here." };
   }
   try {
     const { token } = await createAssistantToken(session.user.id, collectionId, {

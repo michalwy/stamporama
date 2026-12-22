@@ -85,6 +85,10 @@ To make a token by hand — for a script, an agent, or a browser without the Ass
 **Generate token** at the top right of the page and pick both. The token is shown **only once**, in a
 window of its own: copy it then, and if you lose it, revoke it and make another.
 
+Where you sign in [with an account you have elsewhere](authentication.md#when-you-sign-in-somewhere-else), the tokens
+here are the extension's only, and an agent gets its access
+[in that account](agent-api.md#when-you-sign-in-somewhere-else).
+
 **To hand this collection to an AI assistant**, that is the token you want, and
 [Connecting an AI assistant](agent-api.md) is the rest of it: where to point the client, and what
 such an assistant can and cannot do.

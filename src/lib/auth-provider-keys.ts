@@ -60,6 +60,8 @@ const ABOUT_THE_TOKEN = [
   errors.JOSEAlgNotAllowed,
   errors.JOSENotSupported,
   errors.JWKSNoMatchingKey,
+  // It names no key, and more than one would fit.
+  errors.JWKSMultipleMatchingKeys,
 ];
 
 /** The provider's keys cannot be had, so nothing can be said about what it signed. */

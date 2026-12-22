@@ -109,5 +109,6 @@ that you may still be signed in elsewhere, sign out in your account too when the
 to the address. Until you sign in with the address you have now, Stamporama has none for you, and
 [mail](email.md) to you waits and says why.
 
-**What is not there yet** in such an instance: connecting an assistant, and the API.
-The browser extension works as usual.
+**Assistants and the API** are connected in your account too: see
+[Connecting an AI assistant](agent-api.md#when-you-sign-in-somewhere-else). The browser extension is connected
+in Stamporama, as usual.

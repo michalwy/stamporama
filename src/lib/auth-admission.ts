@@ -16,6 +16,7 @@ export type GrantOf = (arrival: Arrival) => Promise<"good" | GrantRefusal | null
 export interface ArrivalRow {
   readonly userId: string;
   readonly name: string;
+  readonly email: string;
   readonly collections: number;
 }
 
@@ -28,14 +29,14 @@ export async function findArrivalRow(arrival: Pick<Arrival, "issuer" | "subject"
         accountId: externalAccountKey(arrival.issuer, arrival.subject),
       },
     },
-    select: { user: { select: { id: true, name: true } } },
+    select: { user: { select: { id: true, name: true, email: true } } },
   });
   if (!account) return null;
-  const { id, name } = account.user;
+  const { id, name, email } = account.user;
   // Counted acting for the person and not through the relation: a query that has not said whom it acts
   // for sees no collection of anybody's (`platform-prisma.md`, *Acting for one collection*).
   const collections = await personDb(id).collection.count({ where: { ownerId: id } });
-  return { userId: id, name, collections };
+  return { userId: id, name, email, collections };
 }
 
 /** Decide whether this person is let in. Reads only. */
@@ -64,7 +65,10 @@ export async function checkAdmission(
  * arriving person then cannot be given their address: the sign-in ends as one that did not complete,
  * with the reason in the log.
  */
-export async function releaseAddress(arrival: Arrival, ownRow: ArrivalRow | null): Promise<boolean> {
+export async function releaseAddress(
+  arrival: Pick<Arrival, "email">,
+  ownRow: Pick<ArrivalRow, "userId"> | null
+): Promise<boolean> {
   if (!arrival.email || isPlaceholderAddress(arrival.email)) return false;
   const holder = await prisma.user.findUnique({
     where: { email: arrival.email },

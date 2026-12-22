@@ -54,6 +54,10 @@ import {
 //    production instance without anyone having to remember which is which.
 // 2. **A token by hand** — for a script, curl, or a browser without the extension.
 //
+// **With an external provider only the extension is connected here** (#3481; ADR-0096 decision 8). Apps
+// and agents are given access in the person's account there, so in their place stands the way to it, and
+// a token made by hand is the extension's.
+//
 // Since #707 a token also says **how far it reaches** (`read` / `read_write`) and **what it is
 // for** (`extension` / `agent`), both chosen when it is minted by hand and both shown on its row.
 // The vocabulary comes from the pure `assistant-token-scope.ts` rather than from `api-tokens.ts`,
@@ -142,6 +146,8 @@ interface AssistantPanelProps {
   /** The account's collections, for a connected app's *Change access* (#2728). */
   accountCollections: { id: string; name: string }[];
   mcpUrl: string | null;
+  /** The person's account at the external provider; `null` when the instance keeps its own accounts. */
+  accountUrl: string | null;
 }
 
 /** What the page hands the extension. Mirrored in `extension/src/core/registration.ts`. */
@@ -164,6 +170,7 @@ export function AssistantPanel({
   connectedApps,
   accountCollections,
   mcpUrl,
+  accountUrl,
 }: AssistantPanelProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -308,8 +315,11 @@ export function AssistantPanel({
           Assistant tokens
           <InfoHint>
             Every connection — registered or generated — is a token listed here, and revoking one
-            cuts that client off immediately. Generate one by hand only for something that cannot
-            connect itself, such as a script or an AI agent; its value is shown only once.
+            cuts that client off immediately. Generate one by hand only for{" "}
+            {accountUrl
+              ? "an extension that cannot connect itself"
+              : "something that cannot connect itself, such as a script or an AI agent"}
+            ; its value is shown only once.
           </InfoHint>
         </h2>
 
@@ -413,7 +423,7 @@ export function AssistantPanel({
                 }}
                 onCancelNew={sel.cancelAdding}
               >
-                <NewTokenFields />
+                <NewTokenFields extensionOnly={accountUrl !== null} />
               </DetailForm>
             ) : current ? (
               <DetailCard
@@ -478,7 +488,9 @@ export function AssistantPanel({
               </DetailCard>
             ) : (
               <DetailPlaceholder>
-                No tokens yet. Connect the extension above, or generate one for a script or an agent.
+                {accountUrl
+                  ? "No tokens yet. Connect the extension above."
+                  : "No tokens yet. Connect the extension above, or generate one for a script or an agent."}
               </DetailPlaceholder>
             )
           }
@@ -487,17 +499,30 @@ export function AssistantPanel({
 
       {/* ── Connected apps (#2715): signed in through the instance's own OAuth screen ── */}
 
-      <section style={{ marginTop: "2.5rem", paddingTop: "1.5rem", borderTop: "1px solid var(--color-border)" }}>
-        <h2 style={sectionHeadingStyle}>
-          Connected apps
-          <InfoHint>
-            An app such as Claude connects by this instance&apos;s address alone: it sends you here to
-            sign in and to choose which collections it reaches — all of them or a selection — and
-            what it may do. There is no token to copy; change what it reaches or disconnect it here.
-          </InfoHint>
-        </h2>
-        <ConnectedAppsSection mcpUrl={mcpUrl} apps={connectedApps} collections={accountCollections} />
-      </section>
+      {accountUrl ? (
+        <section style={{ marginTop: "2.5rem", paddingTop: "1.5rem", borderTop: "1px solid var(--color-border)" }}>
+          <h2 style={sectionHeadingStyle}>Apps and agents</h2>
+          <p style={{ ...helpTextStyle, margin: 0, maxWidth: "40rem" }}>
+            Apps such as Claude, and access for an agent or a script, are managed in{" "}
+            <a href={accountUrl} style={{ color: "var(--color-accent)" }}>
+              your account
+            </a>
+            . There you choose which collections each one reaches and whether it may change them.
+          </p>
+        </section>
+      ) : (
+        <section style={{ marginTop: "2.5rem", paddingTop: "1.5rem", borderTop: "1px solid var(--color-border)" }}>
+          <h2 style={sectionHeadingStyle}>
+            Connected apps
+            <InfoHint>
+              An app such as Claude connects by this instance&apos;s address alone: it sends you here to
+              sign in and to choose which collections it reaches — all of them or a selection — and
+              what it may do. There is no token to copy; change what it reaches or disconnect it here.
+            </InfoHint>
+          </h2>
+          <ConnectedAppsSection mcpUrl={mcpUrl} apps={connectedApps} collections={accountCollections} />
+        </section>
+      )}
 
       {shownToken && <ShowTokenDialog token={shownToken} onClose={() => setShownToken(null)} />}
     </>
@@ -508,8 +533,9 @@ function tokenName(token: AssistantTokenData): string {
   return token.label || "Unlabelled token";
 }
 
-/** What is asked when a token is generated by hand: a label, what it is for, and how far it reaches. */
-function NewTokenFields() {
+/** What is asked when a token is generated by hand: a label, what it is for, and how far it reaches.
+ *  Where it can only be the extension's, what it is for is not asked. */
+function NewTokenFields({ extensionOnly }: { extensionOnly: boolean }) {
   return (
     <Fields>
       <div>
@@ -525,25 +551,29 @@ function NewTokenFields() {
         <FieldNote>A name to recognise it by. Treat the token itself like a password.</FieldNote>
       </div>
 
-      <div>
-        <LabelWithError htmlFor="f-token-kind">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-            What is it for?
-            <InfoHint>
-              A label, so you can tell one line of this list from another. It does not change what
-              the token may do — that is the next question. The extension normally connects itself
-              with Connect Stamporama Assistant above.
-            </InfoHint>
-          </span>
-        </LabelWithError>
-        <select id="f-token-kind" name="kind" defaultValue={DEFAULT_TOKEN_KIND} style={SELECT_STYLE}>
-          {ASSISTANT_TOKEN_KINDS.map((kind) => (
-            <option key={kind} value={kind}>
-              {ASSISTANT_TOKEN_KIND_LABELS[kind]}
-            </option>
-          ))}
-        </select>
-      </div>
+      {extensionOnly ? (
+        <input type="hidden" name="kind" value="extension" />
+      ) : (
+        <div>
+          <LabelWithError htmlFor="f-token-kind">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+              What is it for?
+              <InfoHint>
+                A label, so you can tell one line of this list from another. It does not change what
+                the token may do — that is the next question. The extension normally connects itself
+                with Connect Stamporama Assistant above.
+              </InfoHint>
+            </span>
+          </LabelWithError>
+          <select id="f-token-kind" name="kind" defaultValue={DEFAULT_TOKEN_KIND} style={SELECT_STYLE}>
+            {ASSISTANT_TOKEN_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {ASSISTANT_TOKEN_KIND_LABELS[kind]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div>
         <LabelWithError htmlFor="f-token-scope">

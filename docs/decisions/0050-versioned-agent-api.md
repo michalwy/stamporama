@@ -63,6 +63,11 @@ wrong — never useful. `GET /api/v1/items` is enough.
 This removes a whole class of agent mistake and one value the agent would otherwise have to obtain
 from somewhere.
 
+**Added to by [ADR-0096](0096-accounts-from-an-external-identity-provider.md) decision 7** (#3481): an
+external provider's token can reach several collections, and then a call names one in the header
+`Stamporama-Collection`. The path stays as it is, a token of the app's own still reaches one, and no call
+that carried no header changed.
+
 **The consequence the issue body does not state is that `/api/v1` cannot call
 `resolveCollectionOwner` at all**, and it is the same reasoning one step on rather than a second
 decision. That function is handed a collection and asks whether the credential covers it, which is

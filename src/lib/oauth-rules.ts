@@ -91,9 +91,9 @@ export function mcpResourceUrl(baseUrl: string): string {
   return `${baseUrl}${MCP_RESOURCE_PATH}`;
 }
 
-/** Where the protected-resource metadata of the MCP endpoint is served (RFC 9728 §3.1). */
-export function protectedResourceMetadataUrl(baseUrl: string): string {
-  return `${baseUrl}${OAUTH_PATHS.protectedResourceMetadata}${MCP_RESOURCE_PATH}`;
+/** Where a resource's protected-resource metadata is served (RFC 9728 §3.1). */
+export function protectedResourceMetadataUrl(baseUrl: string, resourcePath: string = MCP_RESOURCE_PATH): string {
+  return `${baseUrl}${OAUTH_PATHS.protectedResourceMetadata}${resourcePath}`;
 }
 
 /**
@@ -115,6 +115,23 @@ export function protectedResourceMetadata(baseUrl: string): Record<string, unkno
     resource: mcpResourceUrl(baseUrl),
     authorization_servers: [baseUrl],
     scopes_supported: [...OAUTH_SCOPES],
+    bearer_methods_supported: ["header"],
+    resource_name: "Stamporama",
+  };
+}
+
+/**
+ * The same document in an installation with an external provider (#3481, ADR-0096): for either
+ * surface, naming the provider's issuer. What may be asked for there is the provider's to say, so no
+ * scopes are listed.
+ */
+export function externalResourceMetadata(
+  provider: { readonly issuer: string; readonly publicUrl: string },
+  resourcePath: string
+): Record<string, unknown> {
+  return {
+    resource: `${provider.publicUrl}${resourcePath}`,
+    authorization_servers: [provider.issuer],
     bearer_methods_supported: ["header"],
     resource_name: "Stamporama",
   };
@@ -147,7 +164,16 @@ export function authorizationServerMetadata(baseUrl: string): Record<string, unk
  * client to refresh or to start over rather than to conclude it was never connected.
  */
 export function mcpChallenge(baseUrl: string, credentialRefused: boolean): string {
-  const parts = [`resource_metadata="${protectedResourceMetadataUrl(baseUrl)}"`];
+  return protectedResourceChallenge(baseUrl, MCP_RESOURCE_PATH, credentialRefused);
+}
+
+/** The same for any resource; `/api/v1` has one with an external provider only (#3481). */
+export function protectedResourceChallenge(
+  baseUrl: string,
+  resourcePath: string,
+  credentialRefused: boolean
+): string {
+  const parts = [`resource_metadata="${protectedResourceMetadataUrl(baseUrl, resourcePath)}"`];
   if (credentialRefused) parts.unshift('error="invalid_token"');
   return `Bearer ${parts.join(", ")}`;
 }

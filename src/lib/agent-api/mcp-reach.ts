@@ -9,7 +9,7 @@
 // `tests/unit/agent-api-mcp.test.ts` fails if a second module under `src/` starts importing `mcp.ts`.
 //
 // What a reach means, and how a call chooses within one, is in `mcp.ts` § *Which collection a call
-// acts on*.
+// acts on*. How a call to `/api/v1` does is in `collection-header.ts`.
 
 /** A collection a credential reaches. */
 export interface McpCollection {

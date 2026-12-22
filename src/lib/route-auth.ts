@@ -2,13 +2,19 @@ import "server-only";
 import { headers } from "next/headers";
 import type { NextRequest } from "next/server";
 import { auth } from "./auth";
-import { externalProvider } from "./auth-source";
+import { ProviderKeysError } from "./auth-provider-keys";
+import { externalProvider, type ExternalProvider } from "./auth-source";
+import type { TokenSurface } from "./auth-token-rules";
+import { personOfToken } from "./auth-tokens";
 import { prisma } from "./db";
 import { recordAssistantTokenUse, verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
 // From `mcp-reach.ts`, never from `mcp.ts`: that one loads the MCP SDK, and this module is in the
 // import graph of every API route (#3235).
 import { pinnedReach, type McpReach } from "./agent-api/mcp-reach";
+import { accessPlace } from "./agent-api/access-place";
+import { COLLECTION_HEADER, resolveHeaderCollection } from "./agent-api/collection-header";
+import { unavailable } from "./agent-api/errors";
 import { assertOperationScope, type ScopedOperation } from "./agent-api/scope";
 import { scopeAllowsWrite, type AssistantTokenScope } from "./assistant-token-scope";
 
@@ -77,7 +83,7 @@ export async function authorizeCollectionCaller(
   authorization: string | null,
   collectionId: string
 ): Promise<CollectionCaller | null> {
-  const match = (authorization ?? "").match(/^Bearer\s+(.+)$/i);
+  const token = bearerToken(authorization);
 
   if (sessionUserId) {
     const owned = await prisma.collection.findFirst({
@@ -88,14 +94,17 @@ export async function authorizeCollectionCaller(
     // The session decided; a bearer beside it is not consulted for that. But it is the extension's,
     // sent with the cookie of a collector signed in in the same browser, and Settings' "Last used"
     // is the only way to tell its live token from stale ones — so its use is still recorded (#3104).
-    if (match) await recordTokenUseQuietly(match[1], collectionId);
+    if (token) await recordTokenUseQuietly(token, collectionId);
     return { ownerId: sessionUserId, canWrite: true };
   }
 
-  if (!match) return null;
+  if (!token) return null;
 
-  const verified = await verifyAssistantToken(match[1]);
+  const verified = await verifyAssistantToken(token);
   if (!verified || verified.collectionId !== collectionId) return null;
+  // With an external provider the extension's token is the only one of the app's own that is good for
+  // anything (ADR-0096 decision 7). One made for an agent while the app kept its own accounts is not.
+  if (externalProvider() && verified.kind !== "extension") return null;
   return { ownerId: verified.ownerId, canWrite: scopeAllowsWrite(verified.scope) };
 }
 
@@ -117,49 +126,55 @@ export interface AgentApiCaller {
 }
 
 /**
+ * Who a credential of the agent API acts as, how far it reaches, and on which collections — before a
+ * call has said which of them it is for.
+ *
+ * A connected app's grant may reach several collections, or all of the account's (#2728), and so may
+ * an external provider's token (#3481); a token of the app's own is pinned to one.
+ */
+export interface McpCaller {
+  readonly ownerId: string;
+  readonly scope: AssistantTokenScope;
+  readonly reach: McpReach;
+}
+
+/**
  * Resolve the caller of a versioned agent API request (#706), or `null` when unauthorized.
  *
- * **Token only, and no collection id anywhere.** This is the sibling of `resolveCollectionOwner`
+ * **Token only, and no collection id in the path.** This is the sibling of `resolveCollectionOwner`
  * turned inside out: that one is handed a collection and asks whether the credential covers it,
  * because a screen route knows its collection from the URL. `/api/v1` deliberately carries no
  * collection id — an Assistant token is pinned to exactly one collection, so the collection is
  * derived *from* the credential, which removes a whole class of agent mistake and one value the
  * agent would otherwise have to obtain from somewhere.
  *
+ * **A token that reaches several names one in a header** (#3481; `resolveHeaderCollection`), which only
+ * an external provider's can. A header that names a collection the token does not reach is refused
+ * whatever the token is, never ignored: the call was meant for another collection.
+ *
  * **A Better Auth session is not accepted here, and that is what makes the decision sound.** A
- * session covers every collection its user owns, so a session caller would leave the surface with no
- * way at all to say which collection it meant — the id would have to come back into the path, which
- * is the thing being removed. A browser that wants this surface mints a token like any other agent.
+ * session covers every collection its user owns and says nothing about how far a caller may go. A
+ * browser that wants this surface gets a token like any other agent.
  *
  * The screen routes are untouched: they keep `resolveCollectionOwner` and keep accepting both.
+ *
+ * Throws an `ApiError` for a collection that is not named or not reached, and when the external
+ * provider's keys cannot be had.
  */
 export async function resolveAgentApiCaller(request: NextRequest): Promise<AgentApiCaller | null> {
-  const authHeader = request.headers.get("authorization") ?? "";
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (!match) return null;
-  // With an external provider no token of the app's own is taken here (ADR-0096 decision 7), and
-  // until the provider's are (#3481) none is.
-  if (externalProvider()) return null;
-
-  const verified = await verifyAssistantToken(match[1]);
-  if (!verified) return null;
-  return {
-    ownerId: verified.ownerId,
-    collectionId: verified.collectionId,
-    scope: verified.scope,
-  };
+  const access = await resolveAgentApiAccess(request);
+  if (!access) return null;
+  const collection = resolveHeaderCollection(access.reach, request.headers.get(COLLECTION_HEADER));
+  return { ownerId: access.ownerId, collectionId: collection.id, scope: access.scope };
 }
 
-/**
- * Who an `/api/mcp` call is acting as, how far its credential reaches, and on which collections.
- *
- * The one difference from `AgentApiCaller`: a connected app's grant may reach several collections,
- * or all of the account's (#2728), so there is a `reach` where `/api/v1` has a `collectionId`.
- */
-export interface McpCaller {
-  readonly ownerId: string;
-  readonly scope: AssistantTokenScope;
-  readonly reach: McpReach;
+/** {@link resolveAgentApiCaller} without choosing a collection, for what is the same in all of them. */
+export async function resolveAgentApiAccess(request: NextRequest): Promise<McpCaller | null> {
+  const token = bearerToken(request.headers.get("authorization"));
+  if (!token) return null;
+  // One kind or the other, never both (ADR-0096 decision 7).
+  const provider = externalProvider();
+  return provider ? providerCaller(provider, token, "api") : assistantCaller(token);
 }
 
 /** How a request to `/api/mcp` stood with its credential: accepted, absent, or sent and refused. */
@@ -170,9 +185,10 @@ export type McpCallerResolution =
 
 /**
  * Resolve the caller of an MCP request (#2715): an Assistant token as on `/api/v1`, **or** an access
- * token this instance's OAuth authorization server issued to a connected app (ADR-0084).
+ * token this instance's OAuth authorization server issued to a connected app (ADR-0084). With an
+ * external provider neither is taken, and its access tokens are instead (#3481, ADR-0096).
  *
- * Both verify to the same three facts — whose account, which collections, how far it reaches — so
+ * All verify to the same three facts — whose account, which collections, how far it reaches — so
  * everything behind this line is one path: `assertAgentApiScope` is still the one place a scope is
  * checked, and the collection a call acts on is still taken from the credential. An Assistant token
  * reaches the one collection it is pinned to; a grant reaches what the collector chose, and where
@@ -181,43 +197,62 @@ export type McpCallerResolution =
  *
  * **`/api/v1` does not take the OAuth token, deliberately.** It was issued for one resource, the MCP
  * endpoint, and a token honoured somewhere it was not issued for is the thing audience binding
- * exists to prevent. `resolveAgentApiCaller` above is untouched.
+ * exists to prevent. A provider's token says in its `aud` which of the two it is for.
  *
  * A credential that was sent and refused is told apart from one that was never sent, because the
- * `401` says so: `invalid_token` is what makes a client refresh instead of giving up.
+ * `401` says so: `invalid_token` is what makes a client refresh instead of giving up. **Why** it was
+ * refused is not said. Throws an `ApiError` when the external provider's keys cannot be had.
  */
 export async function resolveMcpCaller(request: NextRequest): Promise<McpCallerResolution> {
-  const authHeader = request.headers.get("authorization") ?? "";
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (!match) return { kind: "missing" };
-  // As on `/api/v1` above.
-  if (externalProvider()) return { kind: "refused" };
+  const token = bearerToken(request.headers.get("authorization"));
+  if (!token) return { kind: "missing" };
+  const provider = externalProvider();
+  const caller = provider
+    ? await providerCaller(provider, token, "mcp")
+    : ((await assistantCaller(token)) ?? (await connectedAppCaller(token)));
+  return caller ? { kind: "caller", caller } : { kind: "refused" };
+}
 
-  const assistant = await verifyAssistantToken(match[1]);
-  if (assistant) {
-    const collection = await findReachableCollection(assistant.collectionId);
-    if (!collection) return { kind: "refused" };
-    return {
-      kind: "caller",
-      caller: {
-        ownerId: assistant.ownerId,
-        scope: assistant.scope,
-        reach: pinnedReach(collection),
-      },
-    };
+/** The token a request was sent with, good or not. */
+export function bearerToken(authorization: string | null): string | null {
+  return authorization?.match(/^Bearer\s+(.+)$/i)?.[1] ?? null;
+}
+
+/** An Assistant token: the one collection it is pinned to. */
+async function assistantCaller(token: string): Promise<McpCaller | null> {
+  const verified = await verifyAssistantToken(token);
+  const collection = verified && (await findReachableCollection(verified.collectionId));
+  if (!collection) return null;
+  return { ownerId: verified.ownerId, scope: verified.scope, reach: pinnedReach(collection) };
+}
+
+/** A connected app's access token: what the collector chose for it. */
+async function connectedAppCaller(token: string): Promise<McpCaller | null> {
+  const connected = await verifyOAuthAccessToken(token);
+  if (!connected) return null;
+  const { ownerId, scope, allCollections, collections } = connected;
+  return { ownerId, scope, reach: { all: allCollections, collections } };
+}
+
+/** An external provider's access token for this surface: what it says, among what its person owns. */
+async function providerCaller(
+  provider: ExternalProvider,
+  token: string,
+  surface: TokenSurface
+): Promise<McpCaller | null> {
+  try {
+    const person = await personOfToken(provider, token.trim(), surface);
+    if (!person) return null;
+    const { userId, mayWrite, all, collections } = person;
+    return { ownerId: userId, scope: mayWrite ? "read_write" : "read", reach: { all, collections } };
+  } catch (error) {
+    if (!(error instanceof ProviderKeysError)) throw error;
+    // Not a refusal: a client told its token is no good throws away one that is.
+    console.error(`[auth] ${error.message}`);
+    throw unavailable(
+      "Stamporama cannot check this token at the moment, because the sign-in provider does not answer. Wait half a minute and send the same call again."
+    );
   }
-  const connected = await verifyOAuthAccessToken(match[1]);
-  if (connected) {
-    return {
-      kind: "caller",
-      caller: {
-        ownerId: connected.ownerId,
-        scope: connected.scope,
-        reach: { all: connected.allCollections, collections: connected.collections },
-      },
-    };
-  }
-  return { kind: "refused" };
 }
 
 /**
@@ -242,5 +277,5 @@ export function assertAgentApiScope(
   caller: Pick<AgentApiCaller, "scope">,
   operation: ScopedOperation
 ): void {
-  assertOperationScope(caller.scope, operation);
+  assertOperationScope(caller.scope, operation, accessPlace(externalProvider()));
 }

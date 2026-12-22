@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertAgentApiScope, resolveMcpCaller } from "@/lib/route-auth";
+import { assertAgentApiScope, resolveMcpCaller, type McpCallerResolution } from "@/lib/route-auth";
+import { externalProvider } from "@/lib/auth-source";
 import { appBaseUrl } from "@/lib/app-url";
 import { mcpChallenge, oauthBaseUrl } from "@/lib/oauth-rules";
-import { errorResponseBody, unauthorized } from "@/lib/agent-api/errors";
+import { mcpCredentialSentence } from "@/lib/agent-api/access-place";
+import { errorResponseBody, isApiError, unauthorized } from "@/lib/agent-api/errors";
+import { apiErrorResponse } from "@/lib/agent-api/http";
 import {
   JSON_RPC,
   SUPPORTED_MCP_PROTOCOL_VERSIONS,
@@ -67,12 +70,13 @@ import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
  * address — claude.ai adding a connector — finds the rest. A credential that was sent and refused
  * also gets `error="invalid_token"`, which tells a connected app to refresh rather than to conclude
  * it was never connected.
+ *
+ * With an external provider the metadata names that one instead (#3481), and the answer is the same
+ * whatever was wrong with the token.
  */
 function unauthenticated(request: NextRequest, credentialRefused: boolean): NextResponse {
   const { status, body } = errorResponseBody(
-    unauthorized(
-      "Connect through this server's OAuth sign-in, or send an Assistant token as `Authorization: Bearer stmpa_…`. Mint one in Settings → Assistant & API."
-    )
+    unauthorized(mcpCredentialSentence(externalProvider()))
   );
   return NextResponse.json(body, {
     status,
@@ -92,7 +96,14 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
     );
   }
 
-  const resolved = await resolveMcpCaller(request);
+  let resolved: McpCallerResolution;
+  try {
+    resolved = await resolveMcpCaller(request);
+  } catch (error) {
+    // Whether the token is good cannot be told now. A `401` would make a client drop it.
+    if (isApiError(error)) return apiErrorResponse(error, request, "api/mcp");
+    throw error;
+  }
   if (resolved.kind !== "caller") return unauthenticated(request, resolved.kind === "refused");
   const caller = resolved.caller;
 

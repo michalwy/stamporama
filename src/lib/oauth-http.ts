@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { appBaseUrl } from "./app-url";
+import { externalProvider } from "./auth-source";
 import { oauthBaseUrl } from "./oauth-rules";
 import { clientAddress } from "./rate-limit";
 import { rateLimit } from "./rate-limit-store";
@@ -32,6 +33,15 @@ export function oauthJson(body: unknown, status = 200): NextResponse {
 
 export function oauthError(error: string, description: string, status = 400): NextResponse {
   return oauthJson({ error, error_description: description }, status);
+}
+
+/**
+ * The answer of every address of the app's own authorization server in an installation with an
+ * external provider, `null` in one without (#3481; ADR-0096 decision 7). There the provider connects
+ * apps, and this server is not found: nothing registers, no code is exchanged, no token is renewed.
+ */
+export function authorizationServerOff(): NextResponse | null {
+  return externalProvider() ? oauthError("not_found", "This server issues no tokens.", 404) : null;
 }
 
 const WINDOW_MS = 10 * 60 * 1000;

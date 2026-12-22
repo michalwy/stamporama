@@ -1,6 +1,7 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
-import { resolveAgentApiCaller, resolveCollectionOwner } from "./route-auth";
+import { externalProvider } from "./auth-source";
+import { resolveAgentApiAccess, resolveCollectionOwner } from "./route-auth";
 import { getStorage, toWebStream } from "./storage";
 
 // **Serving a kept file** — a conversation entry's (#2150) or a sale's (#2198) — to the screen that
@@ -43,8 +44,9 @@ export async function serveAttachment(
 ): Promise<Response> {
   let ownerId: string | null;
   if (request.headers.has("authorization")) {
-    const caller = await resolveAgentApiCaller(request);
-    ownerId = caller && caller.collectionId === collectionId ? caller.ownerId : null;
+    // An external provider's token is for `/api/mcp` or `/api/v1` and this is neither (ADR-0096).
+    const caller = externalProvider() ? null : await resolveAgentApiAccess(request);
+    ownerId = caller?.reach.collections.some(({ id }) => id === collectionId) ? caller.ownerId : null;
   } else {
     ownerId = await resolveCollectionOwner(request, collectionId);
   }

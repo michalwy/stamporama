@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { externalProvider } from "@/lib/auth-source";
 import { getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { headersBaseUrl } from "@/lib/oauth-http";
@@ -44,6 +45,8 @@ export default async function AuthorizePage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const requestHeaders = await headers();
+  // With an external provider an app is allowed in there, and this page does not exist (ADR-0096).
+  if (externalProvider()) notFound();
   const session = await auth.api.getSession({ headers: requestHeaders });
   if (!session) redirect(await signInPath());
 

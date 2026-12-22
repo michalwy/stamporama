@@ -5,6 +5,7 @@ import { prisma } from "../../src/lib/db";
 import { createAssistantToken, revokeAssistantToken } from "../../src/lib/api-tokens";
 import { assertAgentApiScope, resolveAgentApiCaller } from "../../src/lib/route-auth";
 import { isApiError } from "../../src/lib/agent-api/errors";
+import { COLLECTION_HEADER } from "../../src/lib/agent-api/collection-header";
 import type { Operation } from "../../src/lib/agent-api/types";
 
 // `/api/v1` carries **no collection id in any path** (#706, ADR-0050), and this is the function that
@@ -168,6 +169,21 @@ describe("agent API caller resolution", () => {
       (await resolveAgentApiCaller(request(`Bearer ${write.token}`)))?.scope,
       "read_write"
     );
+  });
+
+  it("takes a header that names the token's own collection, and refuses one that names another", async () => {
+    // A token of the app's own reaches one collection, so a call need not say which (#3481). One that
+    // says another was meant for another, and is not answered from this one.
+    const { token } = await createAssistantToken(userId, collectionId, { scope: "read", kind: "agent" });
+    const naming = (collection: string) => {
+      const call = request(`Bearer ${token}`);
+      call.headers.set(COLLECTION_HEADER, collection);
+      return resolveAgentApiCaller(call);
+    };
+    assert.equal((await naming(collectionId))?.collectionId, collectionId);
+    for (const other of [otherCollectionId, "no-such-collection"]) {
+      await assert.rejects(naming(other), (error) => isApiError(error) && error.status === 400);
+    }
   });
 
   it("refuses a read token on a writing operation, and accepts it on a reading one", async () => {

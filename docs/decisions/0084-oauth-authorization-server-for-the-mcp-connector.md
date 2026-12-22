@@ -17,9 +17,9 @@ account's including ones made later**, instead of exactly one — § 2 below is 
 said before is kept in its last paragraph. One more table and one non-destructive migration.
 
 **This describes an installation that keeps its own accounts.** With an external identity provider
-([ADR-0096](0096-accounts-from-an-external-identity-provider.md) decision 7, #3476, not implemented
-yet) this authorization server is off and `/api/mcp` and `/api/v1` accept the provider's tokens, with
-the same reach and scope as here.
+([ADR-0096](0096-accounts-from-an-external-identity-provider.md) decision 7, #3481) this authorization
+server is off and `/api/mcp` and `/api/v1` accept the provider's tokens, with the same reach and scope as
+here.
 
 ## Context
 

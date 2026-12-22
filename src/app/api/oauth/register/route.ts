@@ -1,5 +1,5 @@
 import type { NextRequest, NextResponse } from "next/server";
-import { oauthError, oauthJson, oauthRateLimited } from "@/lib/oauth-http";
+import { authorizationServerOff, oauthError, oauthJson, oauthRateLimited } from "@/lib/oauth-http";
 import { checkClientRegistration, clientRegistrationResponse } from "@/lib/oauth-rules";
 import { registerOAuthClient } from "@/lib/oauth-server";
 
@@ -9,6 +9,8 @@ import { registerOAuthClient } from "@/lib/oauth-server";
 // registration must say is `checkClientRegistration`'s, on the pure side.
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const off = authorizationServerOff();
+  if (off) return off;
   const limited = await oauthRateLimited(request, "register");
   if (limited) return limited;
 

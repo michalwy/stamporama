@@ -240,6 +240,36 @@ describe("the code that says whom it acts for", () => {
     await db.prisma.user.delete({ where: { id: newcomer.id } });
   });
 
+  it("finds the collections a provider's access token reaches", async (t) => {
+    const { OidcProvider } = await import("./fixtures/oidc-provider");
+    const { personOfToken } = await import("../../src/lib/auth-tokens");
+    const { EXTERNAL_PROVIDER_ID, externalAccountKey } = await import("../../src/lib/auth-source");
+    const issuing = new OidcProvider();
+    await issuing.start();
+    t.after(() => issuing.stop());
+    const { issuer, clientId, clientSecret } = issuing;
+    const publicUrl = "https://stamps.example.test";
+    const provider = { issuer, clientId, clientSecret, publicUrl, accountUrl: issuer, newCollectionUrl: null, apiAudience: null };
+    const now = { createdAt: new Date(), updatedAt: new Date() };
+    await db.prisma.account.create({
+      data: { id: "token", providerId: EXTERNAL_PROVIDER_ID, accountId: externalAccountKey(issuer, "43"), userId: own.userId, ...now },
+    });
+    const iat = Math.floor(Date.now() / 1000);
+    const token = await issuing.sign("at+jwt", {
+      iss: issuer,
+      aud: `${publicUrl}/api/mcp`,
+      sub: "43",
+      iat,
+      exp: iat + 60,
+      stamporama_collections: "*",
+      stamporama_access: "read-only",
+    });
+    const person = await personOfToken(provider, token, "mcp");
+    assert.equal(person?.userId, own.userId);
+    assert.ok(person.collections.some(({ id }) => id === mine));
+    assert.ok(person.collections.every(({ id }) => id !== theirs));
+  });
+
   it("keeps a collection's pins, presets and chosen areas", async () => {
     const pins = await import("../../src/lib/sidebar-pins");
     const presets = await import("../../src/lib/list-presets");

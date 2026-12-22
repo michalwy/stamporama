@@ -12,11 +12,13 @@ import {
   classifyRefresh,
   clientRegistrationResponse,
   deniedRedirect,
+  externalResourceMetadata,
   isAcceptableRedirectUri,
   isMcpResource,
   mcpChallenge,
   oauthBaseUrl,
   offeredScopes,
+  protectedResourceChallenge,
   protectedResourceMetadata,
   redirectUriMatches,
   tokenResponse,
@@ -85,6 +87,22 @@ describe("the metadata documents", () => {
     const where = `resource_metadata="${BASE}/.well-known/oauth-protected-resource/api/mcp"`;
     assert.equal(mcpChallenge(BASE, false), `Bearer ${where}`);
     assert.equal(mcpChallenge(BASE, true), `Bearer error="invalid_token", ${where}`);
+  });
+});
+
+describe("the metadata with an external provider", () => {
+  it("names the provider for each of the two surfaces, and lists nothing of the provider's own", () => {
+    const provider = { issuer: "https://account.example", publicUrl: "https://stamps.example" };
+    assert.deepEqual(externalResourceMetadata(provider, "/api/v1"), {
+      resource: "https://stamps.example/api/v1",
+      authorization_servers: ["https://account.example"],
+      bearer_methods_supported: ["header"],
+      resource_name: "Stamporama",
+    });
+    assert.equal(
+      protectedResourceChallenge(provider.publicUrl, "/api/v1", true),
+      'Bearer error="invalid_token", resource_metadata="https://stamps.example/.well-known/oauth-protected-resource/api/v1"'
+    );
   });
 });
 

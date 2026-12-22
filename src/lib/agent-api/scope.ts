@@ -26,6 +26,7 @@
 //
 // Pure: no Prisma, no `next/server`, no `server-only`.
 
+import { LOCAL_ACCESS_PLACE } from "./access-place";
 import { forbidden } from "./errors";
 import {
   ASSISTANT_TOKEN_SCOPES,
@@ -46,15 +47,18 @@ export type ScopedOperation = Pick<Operation, "name" | "writes">;
  * the rejected value is the token's own scope, so `accepted` is the scopes that would have worked
  * and the sentence names the one to mint. An agent cannot widen its own token; what it can do is
  * stop retrying and say which scope the collector needs to grant, and that is worth the sentence.
+ *
+ * `place` is where they grant it: with an external provider that is not here (`access-place.ts`).
  */
 export function assertOperationScope(
   scope: AssistantTokenScope,
-  operation: ScopedOperation
+  operation: ScopedOperation,
+  place: string = LOCAL_ACCESS_PLACE
 ): void {
   if (!operation.writes || scopeAllowsWrite(scope)) return;
   const required = scopeRequiredForWrites(operation.writes);
   throw forbidden(
-    `\`${operation.name}\` writes, and this token is \`${scope}\`. It needs a token with the \`${required}\` scope — mint one in Settings → Assistant & API.`,
+    `\`${operation.name}\` writes, and this token is \`${scope}\`. It needs a token with the \`${required}\` scope — mint one in ${place}.`,
     ASSISTANT_TOKEN_SCOPES
   );
 }
