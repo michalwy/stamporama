@@ -4,6 +4,7 @@ import {
   failScanUpload,
   prepareScanUpload,
   requeueStalledScanUploads,
+  ScanTakenOverError,
 } from "./scan-uploads";
 import { DuplicateScanError } from "./scan-sheets";
 import { queueWorker } from "./platform/jobs";
@@ -18,8 +19,9 @@ import { prisma } from "./db";
  * decode through `sharp`, and two at once would only make the web requests sharing this process
  * slower for longer. The app may slow briefly while a large scan is prepared; that was accepted.
  *
- * Crash safety comes from the queue, not from the worker: a scan left `preparing` by a restart is
- * requeued at boot, and a preparation is all-or-nothing, so repeating one never makes a second card.
+ * Crash safety comes from the queue, not from the worker: a scan left `preparing` by a process that
+ * went away is requeued when the background work is next gained (#3450), and a preparation is
+ * all-or-nothing, so repeating one never makes a second card.
  *
  * `kick` exists so a scan starts being prepared the moment its last piece is in rather than on the
  * next poll. It is best-effort and unawaited — the poll is what guarantees the scan is prepared.
@@ -46,6 +48,10 @@ export const scanUploadWorker = queueWorker<string>({
       // Held as a lookalike (#3273): the row already says so and waits for the collector.
       if (err instanceof DuplicateScanError) {
         console.log(`[scan-uploads] scan ${uploadId} looks like one already uploaded; held`);
+        return;
+      }
+      if (err instanceof ScanTakenOverError) {
+        console.warn(`[scan-uploads] scan ${uploadId} was taken over while it was prepared; dropped here`);
         return;
       }
       console.error(`[scan-uploads] preparing scan ${uploadId} failed`, err);

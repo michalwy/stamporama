@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
@@ -37,6 +37,7 @@ import {
 import { offerPhotoWorker } from "../../src/lib/offer-photo-worker";
 import { getStorage, variantKey } from "../../src/lib/storage";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
+import { duringNextPut } from "./fixtures/during-next-put";
 
 // Bytes go through the filesystem backend, so point it at a throwaway directory rather than the repo's
 // `.data`. `dataDir()` reads the env var on every call, so setting it here — before any test body runs
@@ -425,6 +426,44 @@ describe("offer photo generation (#311)", () => {
     await offerPhotoWorker.giveBack({ kind: "offer", offerId });
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "ready", "a finished run is left alone");
     assert.equal(await claimNextOfferPhotoGeneration({ offerId }), null, "the queue is drained");
+  });
+
+  it("a process that stalled drops its run once another has taken it over (#3450)", async () => {
+    const generated = () =>
+      prisma.photo.findMany({ where: { offerId, kind: "generated" }, orderBy: { sortOrder: "asc" }, select: { id: true } });
+    const kept = await generated();
+    await enqueueOfferPhotoGeneration(userId, offerId);
+    assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
+
+    // The second process claims it while this one renders its first image.
+    const takeOver = async () => {
+      assert.equal(await requeueStalledOfferPhotoGenerations({ offerId }), 1);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      assert.equal(await claimNextOfferPhotoGeneration({ offerId }), offerId);
+    };
+    const files = async () => (await readdir(DATA_DIR, { recursive: true })).length;
+    const filesBefore = await files();
+    let met = duringNextPut(takeOver);
+    assert.equal(await runOfferPhotoGeneration(offerId), "superseded");
+    assert.ok(met());
+    const row = await prisma.offerPhotoGeneration.findUniqueOrThrow({ where: { offerId } });
+    assert.equal(row.status, "running", "the other process's run is untouched");
+    assert.equal(row.renderedCount, 0);
+    assert.deepEqual(await generated(), kept, "the images are left to the other process");
+    assert.ok((await files()) <= filesBefore + 2, "what it rendered is deleted, but for its empty folders");
+
+    // Its own failure is not the other run's either.
+    met = duringNextPut(async () => {
+      await takeOver();
+      throw new Error("the disk went away");
+    });
+    assert.equal(await runOfferPhotoGeneration(offerId), "superseded");
+    assert.ok(met());
+    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "running");
+
+    assert.equal(await runOfferPhotoGeneration(offerId), "done");
+    assert.equal((await generated()).length, kept.length);
+    assert.equal((await getOfferPhotoPlanState(userId, offerId)).status, "ready");
   });
 
   // ── Tile labels (#312) ─────────────────────────────────────────────────────

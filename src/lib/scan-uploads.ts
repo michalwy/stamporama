@@ -1,6 +1,7 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { prisma } from "./db";
@@ -128,9 +129,23 @@ function partPath(uploadId: string, index: number): string {
   return path.join(uploadDir(uploadId), `part-${String(index).padStart(6, "0")}`);
 }
 
-/** The parts, joined. Handed to `prepareSheet` as a path and deleted with everything else. */
-function assembledPath(uploadId: string): string {
-  return path.join(uploadDir(uploadId), "scan");
+const ASSEMBLED = "scan";
+
+/** The parts, joined. Handed to `prepareSheet` as a path and deleted when the preparation ends. Named
+ * afresh by every preparation (#3450), so one by a process that stalled and one by the process that
+ * took over never write into the same file. */
+function newAssembledPath(uploadId: string): string {
+  return path.join(uploadDir(uploadId), `${ASSEMBLED}-${randomUUID()}`);
+}
+
+/** Remove what earlier preparations left behind: one killed on its way never deletes its own, and a
+ * card weighs up to 200 MB. */
+async function dropAssembled(uploadId: string): Promise<void> {
+  const dir = uploadDir(uploadId);
+  const names = await readdir(dir).catch(() => []);
+  await Promise.all(
+    names.filter((name) => name.startsWith(ASSEMBLED)).map((name) => rm(path.join(dir, name), { force: true }))
+  );
 }
 
 // ── Opening ───────────────────────────────────────────────────────────────────────────────────
@@ -558,6 +573,15 @@ export async function requeueStalledScanUploads(only?: { id: string }): Promise<
   return count;
 }
 
+/** A preparation that is no longer this process's: another took the scan over, it was discarded, or it
+ * is already a card. */
+export class ScanTakenOverError extends Error {
+  constructor() {
+    super("The scan is no longer this preparation's.");
+    this.name = "ScanTakenOverError";
+  }
+}
+
 /**
  * Prepare one claimed scan: join its parts and run the ordinary sheet upload over the result.
  *
@@ -584,12 +608,18 @@ export async function requeueStalledScanUploads(only?: { id: string }): Promise<
  * not compared a second time; *Discard* throws it away. Nothing is refused: the collector decides.
  * The hold is reported by throwing {@link DuplicateScanError}, which the worker does not count as a
  * failure. Backs are not compared — a back joins a card and never makes tiles of its own.
+ *
+ * **Safe when two processes prepare one scan** (#3450): one that stalled long enough to lose the
+ * background work may come back to a scan another has since taken over. The preparation answers for the
+ * row as it found it, still without a sheet and untouched since; once the row says otherwise it makes
+ * no card and records nothing, and says so by throwing {@link ScanTakenOverError}.
  */
 export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet> {
   const upload = await prisma.scanUpload.findUniqueOrThrow({
     where: { id: uploadId },
-    select: { ...UPLOAD_SELECT, collection: { select: { ownerId: true } } },
+    select: { ...UPLOAD_SELECT, updatedAt: true, collection: { select: { ownerId: true } } },
   });
+  const ours = { id: upload.id, status: "preparing", sheetId: null, updatedAt: upload.updatedAt };
   // A back sent with its front (#2163) is given the front's batch when the front becomes a card. Still
   // without one, there is no card for it: said in words, and the parts kept, so once the front is
   // tried again and made a card this back is too.
@@ -602,7 +632,7 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
   }
   const chunks = chunkCount(upload.totalBytes, upload.chunkBytes);
 
-  const scan = assembledPath(upload.id);
+  const scan = newAssembledPath(upload.id);
   // **One** pipeline over a generator that reads the parts in turn, rather than one pipeline per
   // part into a shared destination kept open with `end: false`. That shape worked and leaked
   // listeners: every `pipeline` call attaches `error`/`close`/`finish`/`end` handlers to the
@@ -613,11 +643,14 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
   //
   // Written afresh on every attempt, so a retry or a resumed preparation never trusts a file an
   // interrupted one left half-written.
-  await pipeline(async function* () {
-    for (let i = 0; i < chunks; i++) {
-      yield* createReadStream(partPath(upload.id, i));
-    }
-  }, createWriteStream(scan));
+  const assemble = async () => {
+    await dropAssembled(upload.id);
+    await pipeline(async function* () {
+      for (let i = 0; i < chunks; i++) {
+        yield* createReadStream(partPath(upload.id, i));
+      }
+    }, createWriteStream(scan));
+  };
 
   const screen =
     upload.side === "front" && !upload.allowDuplicate
@@ -645,6 +678,7 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
 
   let sheet: UploadedSheet;
   try {
+    await assemble();
     sheet = await uploadSheet(
       upload.collection.ownerId,
       { purchaseId: upload.purchaseId },
@@ -659,10 +693,11 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
         screen,
       },
       async (tx, sheetId) => {
-        // `update`, not `updateMany`: a scan discarded while it was being prepared has no row, and
-        // this throwing is what rolls the sheet back rather than leaving a card nobody asked for.
+        // `update`, not `updateMany`: a scan discarded while it was being prepared has no row, one
+        // another process prepares is no longer ours, and this throwing is what rolls the sheet
+        // back rather than leaving a card nobody asked for.
         await tx.scanUpload.update({
-          where: { id: upload.id, status: "preparing" },
+          where: { id: upload.id, AND: ours },
           data: { status: upload.commitDetectedCut ? "preparing" : "done", sheetId, error: null },
         });
         // The backs sent with this front (#2163) join the card it has just become.
@@ -679,13 +714,16 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
       }
     );
   } catch (err) {
+    // The joined copy goes; the parts are enough to join again.
+    await rm(scan, { force: true });
     if (err instanceof DuplicateScanError) {
-      // Held, parts kept for *Upload anyway*; the joined copy goes, the parts are enough to join again.
+      // Held, parts kept for *Upload anyway*.
       await prisma.scanUpload.updateMany({
-        where: { id: upload.id, status: "preparing" },
+        where: ours,
         data: { status: "duplicate", duplicateOfSheetId: err.sheetId, error: null },
       });
-      await rm(scan, { force: true });
+    } else if ((await prisma.scanUpload.count({ where: ours })) === 0) {
+      throw new ScanTakenOverError();
     }
     throw err;
   }
@@ -719,8 +757,9 @@ export async function failScanUpload(uploadId: string, err: unknown): Promise<vo
       : `Something went wrong while preparing the scan${
           err instanceof Error && err.message ? `: ${err.message}` : "."
         }`;
+  // Never a scan that is a card already, whose cut is still being made.
   await prisma.scanUpload.updateMany({
-    where: { id: uploadId, status: "preparing" },
+    where: { id: uploadId, status: "preparing", sheetId: null },
     data: { status: "failed", error: reason.slice(0, 500) },
   });
 }

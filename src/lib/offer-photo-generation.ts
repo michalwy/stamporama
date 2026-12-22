@@ -2051,11 +2051,12 @@ export async function claimNextOfferPhotoGeneration(only?: { offerId: string }):
 }
 
 /**
- * Requeue runs left `running` by a process that went away (a container restart mid-render). Called once
- * at boot: a render is a full replacement, so re-running it is always safe. Returns how many.
+ * Requeue runs left `running` by a process that went away (a container restart mid-render). Called each
+ * time this process gains the background work (#3450): a render is a full replacement, so re-running it
+ * is always safe. Returns how many.
  *
  * `only` narrows it to one offer, for the same test-isolation reason as
- * {@link claimNextOfferPhotoGeneration}; the boot path passes nothing.
+ * {@link claimNextOfferPhotoGeneration}; the worker passes nothing.
  */
 export async function requeueStalledOfferPhotoGenerations(only?: { offerId: string }): Promise<number> {
   const { count } = await prisma.offerPhotoGeneration.updateMany({
@@ -2158,7 +2159,7 @@ export interface ClosedOfferPhotoPurge {
  * different for each, and a collection that keeps for ever has no cutoff at all.
  *
  * `only` narrows the sweep to one offer, for the same test-isolation reason as
- * {@link claimNextOfferPhotoGeneration}; the boot path passes nothing.
+ * {@link claimNextOfferPhotoGeneration}; the worker passes nothing.
  */
 export async function purgeClosedOfferPhotos(
   now: Date = new Date(),
@@ -2556,20 +2557,34 @@ async function renderPlannedAttachment(
  * Everything is rendered before anything is replaced, so a failure leaves the previous images intact.
  * Progress is written per image (`renderedCount`) purely so the panel can show it.
  *
+ * **Safe when two processes render one offer** (#3450): one that stalled long enough to lose the
+ * background work may come back to a run another has since taken over. The run answers for the row as
+ * it found it, status and start; once the row says otherwise it stops at the next image, drops what it
+ * rendered and records nothing, a failure included: `superseded`.
+ *
  * @throws whatever the renderer or storage throws; the worker records it on the row.
  */
-export async function runOfferPhotoGeneration(offerId: string): Promise<void> {
+export async function runOfferPhotoGeneration(offerId: string): Promise<"done" | "superseded"> {
   const inputs = await readInputs(offerId);
   if (!inputs) throw new OfferPhotoGenerationError("Offer not found.");
+  const ours = {
+    offerId,
+    ...(await prisma.offerPhotoGeneration.findUniqueOrThrow({
+      where: { offerId },
+      select: { status: true, startedAt: true },
+    })),
+  };
+  const rendered: RenderedImage[] = [];
+  const dropRendered = () =>
+    Promise.all(rendered.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime)));
 
   const plan = planFor(inputs);
   const fingerprint = fingerprintFor(inputs, plan);
-  await prisma.offerPhotoGeneration.update({
-    where: { offerId },
+  await prisma.offerPhotoGeneration.updateMany({
+    where: ours,
     data: { plannedCount: plan.images.length },
   });
 
-  const rendered: RenderedImage[] = [];
   try {
     for (const [index, image] of plan.images.entries()) {
       rendered.push(
@@ -2577,15 +2592,18 @@ export async function runOfferPhotoGeneration(offerId: string): Promise<void> {
           ? await renderPlannedCollage(image, index, inputs)
           : await renderPlannedAttachment(image, index, inputs)
       );
-      await prisma.offerPhotoGeneration.update({
-        where: { offerId },
+      const { count } = await prisma.offerPhotoGeneration.updateMany({
+        where: ours,
         data: { renderedCount: rendered.length },
       });
+      if (count === 0) {
+        await dropRendered();
+        return "superseded";
+      }
     }
   } catch (err) {
-    await Promise.all(
-      rendered.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime))
-    );
+    await dropRendered();
+    if ((await prisma.offerPhotoGeneration.count({ where: ours })) === 0) return "superseded";
     throw err;
   }
 
@@ -2595,11 +2613,24 @@ export async function runOfferPhotoGeneration(offerId: string): Promise<void> {
   // rendered from again on every run. Nor is the offer's captioned Facebook lot photo (#1861): it is
   // drawn from these images by a run of its own, which their new fingerprint queues, and a published
   // post keeps the one it went up with.
-  const previous = await prisma.photo.findMany({
-    where: { offerId, kind: "generated", facebookLotPhoto: { is: null } },
-    select: { id: true, storageBackend: true, storageKey: true, mime: true },
-  });
-  await prisma.$transaction(async (tx) => {
+  const previous = await prisma.$transaction(async (tx) => {
+    // The row first: it is held until the images are in, so of two runs only one swaps them.
+    const { count } = await tx.offerPhotoGeneration.updateMany({
+      where: ours,
+      data: {
+        status: "ready",
+        fingerprint,
+        plannedCount: plan.images.length,
+        renderedCount: rendered.length,
+        error: null,
+        finishedAt: new Date(),
+      },
+    });
+    if (count === 0) return null;
+    const previous = await tx.photo.findMany({
+      where: { offerId, kind: "generated", facebookLotPhoto: { is: null } },
+      select: { id: true, storageBackend: true, storageKey: true, mime: true },
+    });
     if (previous.length > 0) {
       await tx.photo.deleteMany({ where: { id: { in: previous.map((p) => p.id) } } });
     }
@@ -2634,23 +2665,18 @@ export async function runOfferPhotoGeneration(offerId: string): Promise<void> {
         },
       });
     }
-    await tx.offerPhotoGeneration.update({
-      where: { offerId },
-      data: {
-        status: "ready",
-        fingerprint,
-        plannedCount: plan.images.length,
-        renderedCount: rendered.length,
-        error: null,
-        finishedAt: new Date(),
-      },
-    });
+    return previous;
   });
+  if (previous === null) {
+    await dropRendered();
+    return "superseded";
+  }
 
   // Post-commit: the displaced files. Their rows are already gone.
   await Promise.all(
     previous.map((p) => deleteVariants(p.storageBackend, p.storageKey, p.mime))
   );
+  return "done";
 }
 
 /** Record a failed run on its row, so the panel can show why. Never throws. */

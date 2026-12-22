@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
@@ -22,12 +22,14 @@ import {
   receiveScanChunk,
   requeueStalledScanUploads,
   retryScanUpload,
+  ScanTakenOverError,
   uploadChunkBytes,
 } from "../../src/lib/scan-uploads";
 import { scanUploadWorker } from "../../src/lib/scan-upload-worker";
 import { getActionItems } from "../../src/lib/action-items";
 import { SCAN_UPLOAD_STALL_MS } from "../../src/lib/scan-upload-status-rules";
 import { getStorage, sheetVariantKey } from "../../src/lib/storage";
+import { duringNextPut } from "./fixtures/during-next-put";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-scan-chunks-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
@@ -346,6 +348,64 @@ describe("chunked card scan upload (#590)", () => {
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore + 1);
     await scanUploadWorker.giveBack(opened.id);
     assert.equal(await status(), "done", "a finished scan is left alone");
+  });
+
+  it("makes one card of a scan two processes prepare, whichever of them ends first (#3450)", async () => {
+    const opened = await sendParts(await card());
+    await finalizeScanUpload(userId, opened.id);
+    await prisma.scanUpload.update({ where: { id: opened.id }, data: { allowDuplicate: true } });
+    const row = () => prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id } });
+    const sheets = () => prisma.scanSheet.count({ where: { purchaseId } });
+    const sheetsBefore = await sheets();
+    const takeOver = async () => {
+      assert.ok((await requeueStalledScanUploads({ id: opened.id })) === 1);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      assert.equal(await claimNextScanUpload(), opened.id);
+    };
+
+    // Taken over while the stalled process stores the sheet: it makes no card, and says nothing of
+    // the scan the other one is preparing.
+    assert.equal(await claimNextScanUpload(), opened.id);
+    let met = duringNextPut(takeOver);
+    await assert.rejects(() => prepareScanUpload(opened.id), ScanTakenOverError);
+    assert.ok(met());
+    assert.equal((await row()).status, "preparing");
+    assert.equal(await sheets(), sheetsBefore);
+    assert.deepEqual(
+      (await readdir(path.join(DATA_DIR, "scan-uploads", opened.id))).filter((name) => !name.startsWith("part-")),
+      [],
+      "the joined copy is deleted, the parts are kept"
+    );
+
+    // The other way round: the second process made the card while the first was storing its own.
+    met = duringNextPut(async () => {
+      await takeOver();
+      await prepareScanUpload(opened.id);
+    });
+    await assert.rejects(() => prepareScanUpload(opened.id), ScanTakenOverError);
+    assert.ok(met());
+    assert.equal((await row()).status, "done");
+    assert.equal(await sheets(), sheetsBefore + 1);
+  });
+
+  it("never makes a second card, or a failure, of one whose detected cut is still being made (#3450)", async () => {
+    const opened = await sendParts(await card());
+    await finalizeScanUpload(userId, opened.id);
+    await prisma.scanUpload.update({ where: { id: opened.id }, data: { allowDuplicate: true, commitDetectedCut: true } });
+    assert.equal(await claimNextScanUpload(), opened.id);
+    const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
+    // The row stays `preparing` past the sheet, while the cut is made; a second preparation of it
+    // begins and ends in that time.
+    const sheet = await prepareScanUpload(opened.id);
+    await prisma.scanUpload.update({ where: { id: opened.id }, data: { status: "preparing" } });
+    await assert.rejects(() => prepareScanUpload(opened.id));
+    await failScanUpload(opened.id, new Error("too late"));
+    const row = await prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id } });
+    assert.equal(row.status, "preparing");
+    assert.equal(row.sheetId, sheet.id);
+    assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore + 1);
+    assert.equal(await requeueStalledScanUploads({ id: opened.id }), 0);
+    assert.equal((await prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id } })).status, "done");
   });
 
   it("makes no card of a scan discarded while it was being prepared", async () => {

@@ -213,6 +213,51 @@ describe("mail to the collector (#1372)", () => {
     assert.equal(provider.sent[0].idempotencyKey, `mail-${id}-1`);
   });
 
+  describe("a process that stalled and comes back to a message another has taken over (#3450)", () => {
+    /** The second process: it finds the message left mid-send, and attempts it. */
+    async function takeOver(id: string, provider: MailProvider, now = new Date()) {
+      assert.equal(await requeueStalledMail({ id }), 1);
+      assert.equal(await claimNextDueMail(now, only()), id);
+      return attemptMail(id, provider, () => now);
+    }
+    /** A provider that answers `outcome` once `meanwhile` is over. */
+    function slowProvider(outcome: "ok" | "fail", meanwhile: () => Promise<unknown>) {
+      const inner = fakeProvider([outcome]);
+      return { ...inner, send: async (mail: OutgoingMail) => (await meanwhile(), inner.send(mail)) };
+    }
+    const read = (id: string) => prisma.mailMessage.findUniqueOrThrow({ where: { id } });
+
+    it("does not send it again", async () => {
+      const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
+      assert.equal(await claimNextDueMail(new Date(), only()), id);
+      const second = fakeProvider(["ok"]);
+      assert.equal(await takeOver(id, second), "sent");
+      const stalled = fakeProvider(["ok"]);
+      assert.equal(await attemptMail(id, stalled), "superseded");
+      assert.equal(stalled.sent.length, 0);
+    });
+
+    it("leaves a message that went out as sent when its own attempt fails late", async () => {
+      const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
+      assert.equal(await claimNextDueMail(new Date(), only()), id);
+      const second = fakeProvider(["ok"]);
+      const stalled = slowProvider("fail", () => takeOver(id, second));
+      assert.equal(await attemptMail(id, stalled), "superseded");
+      assert.equal((await read(id)).status, "sent");
+      assert.equal(await claimNextDueMail(new Date(Date.now() + 3_600_000), only()), null, "nothing is sent again");
+      assert.equal(stalled.sent[0].idempotencyKey, second.sent[0].idempotencyKey, "one message to the provider");
+    });
+
+    it("records that its own attempt went out, though the other process gave up on the message", async () => {
+      const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
+      assert.equal(await claimNextDueMail(new Date(), only()), id);
+      const stalled = slowProvider("ok", () => takeOver(id, fakeProvider(["fail"])));
+      assert.equal(await attemptMail(id, stalled), "sent");
+      assert.equal((await read(id)).status, "sent");
+      assert.equal(await claimNextDueMail(new Date(Date.now() + 3_600_000), only()), null, "nothing is sent again");
+    });
+  });
+
   it("follows a changed account address", async () => {
     const id = await enqueueMail(collectionId, { subject: "s", text: "t" });
     const changed = `changed-${email}`;

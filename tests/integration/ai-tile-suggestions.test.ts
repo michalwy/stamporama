@@ -684,6 +684,82 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     await prisma.scanTileSuggestion.deleteMany({ where: { tileId: { in: [tileIds[0], tileIds[1]] } } });
   });
 
+  describe("a process that stalled and comes back to a read another has taken over (#3450)", () => {
+    /** The tile queued again and claimed by the second process, whose read is under way. */
+    async function takeOver(tileId: string) {
+      assert.equal(await requeueStalledSuggestions({ tileId }), 1);
+      const row = await claimNextSuggestion(new Date(Date.now() + 1), collectionId);
+      assert.equal(row?.tileId, tileId);
+      return row!;
+    }
+    /** Take the read over while request number `n` is with the provider. */
+    function takeOverDuringRequest(n: number, tileId: string) {
+      const answer = globalThis.fetch;
+      let asked = 0;
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        if (++asked === n) await takeOver(tileId);
+        return answer(...args);
+      }) as typeof fetch;
+    }
+    const answers = () => [
+      { body: message([toolUse("s", "search_catalogue", { text: "Birds" })]) },
+      {
+        body: message([
+          toolUse("a", "submit_shortlist", {
+            reads: "A bird.",
+            candidates: [{ ref: `st ${other.no}`, likelihood: "most_likely", reason: "Frame." }],
+          }),
+        ]),
+      },
+    ];
+    async function claimed(): Promise<NonNullable<Awaited<ReturnType<typeof claimNextSuggestion>>>> {
+      await prisma.scanTileCandidate.deleteMany({ where: { tileId: tileIds[1] } });
+      await prisma.scanTileRuledOut.deleteMany({ where: { tileId: tileIds[1] } });
+      await prisma.scanTileSuggestion.deleteMany({ where: { tileId: tileIds[1] } });
+      await requestTileSuggestions(userId, [tileIds[1]]);
+      return (await claimNextSuggestion(new Date(), collectionId))!;
+    }
+    const spent = () => prisma.aiUsage.count({ where: { tileId: tileIds[1], purpose: "suggest" } });
+
+    it("sends the provider nothing", async () => {
+      const row = await claimed();
+      const second = await takeOver(row.tileId);
+      stubProvider(answers());
+      await runSuggestion(row);
+      assert.equal(sent.length, 0, "no request is paid for");
+      const now = await suggestion(row.tileId);
+      assert.equal(now.status, "running");
+      assert.deepEqual(now.startedAt, second.startedAt, "the read is still the other process's");
+    });
+
+    it("sends no further request, and puts on the ledger what it had spent", async () => {
+      const row = await claimed();
+      const before = await spent();
+      stubProvider(answers());
+      takeOverDuringRequest(1, row.tileId);
+      await runSuggestion(row);
+      assert.equal(sent.length, 1);
+      assert.equal((await suggestion(row.tileId)).status, "running");
+      assert.equal(await spent(), before + 1);
+    });
+
+    it("drops its answer, and the other process's lands", async () => {
+      const row = await claimed();
+      stubProvider(answers());
+      takeOverDuringRequest(2, row.tileId);
+      await runSuggestion(row);
+      assert.equal(sent.length, 2);
+      const taken = await suggestion(row.tileId);
+      assert.equal(taken.status, "running");
+      assert.deepEqual(await shortlist(row.tileId), []);
+      stubProvider(answers());
+      await runSuggestion({ ...row, startedAt: taken.startedAt! });
+      assert.equal((await suggestion(row.tileId)).status, "done");
+      assert.deepEqual((await shortlist(row.tileId)).map((r) => r.stampId), [other.id]);
+      await prisma.scanTileSuggestion.deleteMany({ where: { tileId: row.tileId } });
+    });
+  });
+
   it("queues nothing on a cut when tiles are read on demand", async () => {
     await updateAiSuggestionSettings(userId, collectionId, { runWhen: "on_demand" });
     const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });

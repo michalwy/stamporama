@@ -499,8 +499,8 @@ export async function claimNextFacebookLotPhoto(only?: { offerId: string }): Pro
   return count === 1 ? next.offerId : null;
 }
 
-/** Requeue lot photos left `running` by a process that went away. Called once at boot; drawing one
- *  replaces it whole, so running it again is always safe. */
+/** Requeue lot photos left `running` by a process that went away. Called each time this process gains
+ *  the background work (#3450); drawing one replaces it whole, so running it again is always safe. */
 export async function requeueStalledFacebookLotPhotos(only?: { offerId: string }): Promise<number> {
   const { count } = await prisma.facebookLotPhoto.updateMany({
     where: { status: "running", ...(only ? { offerId: only.offerId } : {}) },
@@ -530,16 +530,26 @@ export async function failFacebookLotPhoto(offerId: string, err: unknown, finger
  * Draw a lot's photo and store it in place of the one it had (#1861). Runs in the worker, so it takes
  * no `ownerId`: the row it claimed is authorization enough. The new image is written before the old
  * one goes, so a failure leaves the previous photo where it was; a failure is recorded on the row.
+ *
+ * As an offer's own run (#3450), it answers for the row as it found it: once another process has taken
+ * the drawing over, or the lot has left its post, what was drawn is dropped and nothing is recorded.
  */
 export async function runFacebookLotPhoto(offerId: string): Promise<void> {
   const offer = await prisma.offer.findUnique({
     where: { id: offerId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
+    select: {
+      collectionId: true,
+      collection: { select: { ownerId: true } },
+      facebookLotPhoto: { select: { status: true, startedAt: true } },
+    },
   });
-  if (!offer) return; // Deleted since it was queued; its row went with it.
+  if (!offer?.facebookLotPhoto) return; // Deleted since it was queued, or no longer a post's lot.
+  const ours = { offerId, ...offer.facebookLotPhoto };
+  const superseded = async () => (await prisma.facebookLotPhoto.count({ where: ours })) === 0;
 
   const source = await readLotPhotoSource(offer.collection.ownerId, offerId);
   if ("reason" in source) {
+    if (await superseded()) return;
     await failFacebookLotPhoto(offerId, new OfferPhotoGenerationError(source.reason));
     return;
   }
@@ -571,11 +581,17 @@ export async function runFacebookLotPhoto(offerId: string): Promise<void> {
     await storage.put(variantKey(prefix, "full", drawn.mime), drawn.bytes, drawn.mime, "delivery");
     await storage.put(variantKey(prefix, "thumb", drawn.mime), thumb.buffer, drawn.mime, "delivery");
 
-    const previous = await prisma.facebookLotPhoto.findUnique({
-      where: { offerId },
-      select: { photo: { select: { id: true, storageBackend: true, storageKey: true, mime: true } } },
-    });
-    await prisma.$transaction(async (tx) => {
+    const replaced = await prisma.$transaction(async (tx) => {
+      // The row first: it is held until the photo is in, so of two runs only one stores its own.
+      const { count } = await tx.facebookLotPhoto.updateMany({
+        where: ours,
+        data: { status: "ready", fingerprint: source.fingerprint, error: null, finishedAt: new Date() },
+      });
+      if (count === 0) return null;
+      const previous = await tx.facebookLotPhoto.findUniqueOrThrow({
+        where: { offerId },
+        select: { photo: { select: { id: true, storageBackend: true, storageKey: true, mime: true } } },
+      });
       await tx.photo.create({
         data: {
           id: photoId,
@@ -590,25 +606,21 @@ export async function runFacebookLotPhoto(offerId: string): Promise<void> {
           sizeBytes: drawn.bytes.byteLength,
         },
       });
-      // Throws when the row was dropped meanwhile — the lot left its post — which undoes the photo.
-      await tx.facebookLotPhoto.update({
-        where: { offerId },
-        data: {
-          status: "ready",
-          fingerprint: source.fingerprint,
-          photoId,
-          error: null,
-          finishedAt: new Date(),
-        },
-      });
-      if (previous?.photo) await tx.photo.delete({ where: { id: previous.photo.id } });
+      await tx.facebookLotPhoto.update({ where: { offerId }, data: { photoId } });
+      if (previous.photo) await tx.photo.delete({ where: { id: previous.photo.id } });
+      return previous;
     });
-    if (previous?.photo) {
-      const old = previous.photo;
+    if (replaced === null) {
+      await deleteVariants(storage.backend, prefix, writtenMime);
+      return;
+    }
+    if (replaced.photo) {
+      const old = replaced.photo;
       await deleteVariants(old.storageBackend, old.storageKey, old.mime);
     }
   } catch (err) {
     if (writtenMime) await deleteVariants(storage.backend, prefix, writtenMime);
+    if (await superseded()) return;
     await failFacebookLotPhoto(offerId, err, source.fingerprint);
     throw err;
   }
