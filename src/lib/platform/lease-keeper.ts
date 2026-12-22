@@ -89,14 +89,19 @@ async function answeredWithin<T>(ms: number, answer: Promise<T>): Promise<T> {
  * Keep asking for the lease, and hold it for as long as possible. `gained` is called each time this
  * process gets it; `lost` when it no longer has it, and is waited for before it is asked for again:
  * it resolves once nothing begun under the lease is still going.
+ *
+ * `ready` is asked first, and nothing else is until it has once answered yes: a process may be started
+ * before the database has what its version needs, and must not take the work from one that can do it.
  */
 export function keepLease({
   store,
+  ready = async () => true,
   gained,
   lost,
   times = LEASE_TIMES,
 }: {
   store: LeaseStore;
+  ready?: () => Promise<boolean>;
   gained: () => void;
   lost: () => Promise<void>;
   times?: LeaseTimes;
@@ -150,6 +155,7 @@ export function keepLease({
   };
 
   const keep = async (): Promise<void> => {
+    while (!stopped && !(await ready())) await pause(times.askEveryMs);
     while (!stopped) {
       let waitMs = times.askEveryMs;
       const asked = now();

@@ -539,16 +539,17 @@ async function nothingInHand(): Promise<void> {
 
 /**
  * Start this process's background work. The jobs that belong to every process start at once. The rest
- * start when `lease` is gained, again each time it is, and are paused while it is lost; the call does
- * not wait for that, so a process serves requests before it works, and without ever working. While it
- * holds the lease it listens to `lease.wakeups`, and while it does not, work it queues is sent there. With
- * no `lease` this process works alone, and the call waits for the list to be started.
+ * start when `lease` is gained, again each time it is, and are paused while it is lost; it is not asked
+ * for before `lease.ready` has said yes. The call does not wait for that, so a process serves requests
+ * before it works, and without ever working. While it holds the lease it listens to `lease.wakeups`, and
+ * while it does not, work it queues is sent there. With no `lease` this process works alone, and the call
+ * waits for the list to be started.
  *
  * With background work off only the jobs of every process start, and it says so.
  */
 export async function startBackgroundJobs(
   jobs: readonly BackgroundJob[],
-  lease?: { store: LeaseStore; times?: LeaseTimes; wakeups?: Wakeups }
+  lease?: { store: LeaseStore; ready?: () => Promise<boolean>; times?: LeaseTimes; wakeups?: Wakeups }
 ): Promise<void> {
   const ids = new Set<string>();
   for (const job of jobs) {
@@ -579,6 +580,7 @@ export async function startBackgroundJobs(
   let starting: Promise<void> = Promise.resolve();
   globalForJobs.backgroundJobsLease = keepLease({
     store: lease.store,
+    ready: lease.ready,
     times: lease.times,
     gained() {
       starting = startInOrder(leased);

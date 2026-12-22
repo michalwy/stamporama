@@ -32,6 +32,7 @@ import {
   stopBackgroundJobs,
   type BackgroundJob,
 } from "@/lib/platform/jobs";
+import { isReady } from "@/lib/platform/health";
 import { BACKGROUND_WORK_LEASE, leaseStore } from "@/lib/platform/leases";
 import { databaseWakeups } from "@/lib/platform/wakeups";
 import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
@@ -478,6 +479,8 @@ export async function startBackgroundWork(): Promise<void> {
   setJobRunRecorder(recordJobRun);
   await startBackgroundJobs(BACKGROUND_JOBS, {
     store: leaseStore(BACKGROUND_WORK_LEASE),
+    // Not before the migrations of this version have run: until then the work is the old version's.
+    ready: isReady,
     wakeups: databaseWakeups(),
   });
 }

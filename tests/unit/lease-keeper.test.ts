@@ -17,10 +17,11 @@ const { lastsMs, askEveryMs, stopBeforeEndMs } = LEASE_TIMES;
 let keepers: LeaseKeeper[] = [];
 
 /** One process keeping the lease, and what it was told. */
-function process_(store: LeaseStore, ended: () => Promise<void> = async () => {}) {
+function process_(store: LeaseStore, ended: () => Promise<void> = async () => {}, ready?: () => Promise<boolean>) {
   const told: string[] = [];
   const keeper = keepLease({
     store,
+    ready,
     gained: () => void told.push("gained"),
     async lost() {
       told.push("lost");
@@ -70,6 +71,23 @@ describe("keepLease (#3450)", () => {
       await pass(1_000);
     }
     assert.deepEqual(b.told, []);
+  });
+
+  it("is not asked for by a process that is not ready, and ready once is enough (#3460)", async () => {
+    const table = new FakeLeaseTable();
+    let answer = false;
+    let asked = 0;
+    const early = process_(table.store("early"), undefined, async () => (asked++, answer));
+    await settle();
+    await pass(5 * askEveryMs, askEveryMs);
+    assert.equal(asked, 6);
+    assert.equal(table.row, null, "the lease is left alone");
+
+    answer = true;
+    await pass(askEveryMs, askEveryMs);
+    assert.deepEqual([early.keeper.held(), early.told], [true, ["gained"]]);
+    await pass(10 * lastsMs, 1_000);
+    assert.equal(asked, 7);
   });
 
   it("goes to the next process as soon as a holder that stops has given it back", async () => {
