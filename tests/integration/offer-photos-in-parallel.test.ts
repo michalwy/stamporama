@@ -185,20 +185,24 @@ describe("listing photos made by several processes (#3534)", () => {
   });
 
   it("makes the photos of a killed process's offer in another, which carries on meanwhile", async () => {
-    const shop = await shopOf(people[0], "killed", 3);
+    const shop = await shopOf(people[0], "killed", 2);
+    const [first, next] = shop.offers;
     const start = startFor("killed", [shop], SOON_OVER);
-    await ask(shop, [shop.offers[0]]);
-    await holdPhotosOf([shop.offers[0]]);
+    await ask(shop, [first]);
+    await holdPhotosOf([first]);
     const killed = start();
-    await reach([shop.offers[0]], ["running"]);
-    await ask(shop, shop.offers.slice(1));
+    await reach([first], ["running"]);
+    // The other one is at work before the first dies: starting takes about as long as a claim lasts, and
+    // with that over it would take the dead one's offer first, and be held up by it.
     start();
+    const there = { name: { startsWith: `test-offer-photos-killed-${stamp}/process/` } };
+    await until("the other process works", async () => (await prisma.lease.count({ where: there })) === 2, 30_000);
     await killed.end();
-    // The others do not wait for the claim of the dead one to end.
-    await reach(shop.offers, ["running", "ready", "ready"]);
+    await ask(shop, [next]);
+    await reach(shop.offers, ["running", "ready"]);
     letGo();
-    await reach(shop.offers, ["ready", "ready", "ready"]);
-    assert.equal(await prisma.photo.count({ where: { offerId: shop.offers[0], kind: "generated" } }), 1);
+    await reach(shop.offers, ["ready", "ready"]);
+    assert.equal(await prisma.photo.count({ where: { offerId: first, kind: "generated" } }), 1);
   });
 
   it("gives up an offer that stopped three processes, and says so to whoever waits for it to be Ready", async () => {

@@ -259,7 +259,7 @@ describe("a token that is no good", () => {
 
     const bad: Record<string, string> = {
       "has ended": await tokenFor(gus, { iat: now - 900, exp: now - 100 }),
-      "lives too long": await tokenFor(gus, { exp: now + 3_601 }),
+      "lives too long": await tokenFor(gus, { iat: now, exp: now + 3_601 }),
       "is from the future": await tokenFor(gus, { iat: now + 300, exp: now + 900 }),
       "is by another issuer": await tokenFor(gus, { iss: "https://elsewhere.example" }),
       "is for something else": await tokenFor(gus, { aud: "https://elsewhere.example/api/mcp" }),
