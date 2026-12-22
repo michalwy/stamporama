@@ -30,7 +30,7 @@ The schema, counted on 2026-12-21, has 219 tables:
 | 94 | reach a table with `collectionId` in one step |
 | 9 | reach one in two steps; none needs more |
 | 1 | `Collection` itself |
-| 2 | `Photo`, which belongs to one of seven kinds of owner, each an optional reference, and `PhotoCover`, which belongs to a photo |
+| 2 | `Photo`, which belongs to one of five kinds of owner, each an optional reference, and `PhotoCover`, which belongs to a photo |
 | 10 | are the installation's own |
 
 About 380 files import the database client, 33 statements in 15 files are written by hand, and nine
@@ -48,7 +48,7 @@ the row with it:
   `current_setting('stamporama.collection_id', true)`;
 - `Collection` compares its `id`;
 - a table that belongs through its parent has an `EXISTS` on the parent, in one or two steps;
-- `Photo` is visible when its owner is, whichever of the seven it has, and `PhotoCover` when its photo
+- `Photo` is visible when its owner is, whichever of the five it has, and `PhotoCover` when its photo
   is.
 
 With nothing set, the comparison is not true, and a session reads no row and writes none.

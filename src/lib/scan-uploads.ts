@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { assertCollectionProfile, ScanningProfileError } from "./catalog/stamp-size-profile";
 import { isAcceptedMime, MAX_UPLOAD_BYTES } from "./photos/process";
 import { uploadTtlMs } from "./photos";
@@ -10,7 +10,7 @@ import {
   ScanValidationError,
   commitDetectedCut,
   uploadSheet,
-  type ScanOwnerRef,
+  type ScanOwner,
   type SheetSide,
   type UploadedSheet,
 } from "./scan-sheets";
@@ -123,7 +123,7 @@ export function uploadChunkBytes(): number {
  */
 export async function openScanUpload(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   input: {
     mime: string;
     side: SheetSide;
@@ -141,8 +141,8 @@ export async function openScanUpload(
 ): Promise<OpenedScanUpload> {
   // The same check the finished sheet will pass, taken once at the open: an upload is
   // staging for a `uploadSheet` call, so the two must not be able to disagree about who may write
-  // where. The resolved owner is written onto the row and handed straight back at finalize.
-  const owner = await assertScanOwner(ownerId, ref);
+  // where. The owner is written onto the row and handed straight back at finalize.
+  await assertScanOwner(ownerId, owner);
 
   if (!Number.isInteger(input.totalBytes) || input.totalBytes <= 0) {
     throw new ScanValidationError("No file provided.");
@@ -163,11 +163,11 @@ export async function openScanUpload(
   // *Commit detected cuts* (#2164), as the switch stands now — the moment the scan is added. Read
   // here rather than sent: it is the collection's setting, and the scan keeps the answer it was
   // added with however the switch moves before it is ready.
-  const { commitDetectedCuts } = await prisma.collection.findUniqueOrThrow({
+  const { commitDetectedCuts } = await collectionDb(owner.collectionId).collection.findUniqueOrThrow({
     where: { id: owner.collectionId },
     select: { commitDetectedCuts: true },
   });
-  const upload = await prisma.scanUpload.create({
+  const upload = await collectionDb(owner.collectionId).scanUpload.create({
     data: {
       collectionId: owner.collectionId,
       purchaseId: owner.purchaseId,
@@ -201,7 +201,7 @@ async function chosenProfile(
 ): Promise<string | null> {
   if (!chosen) return null;
   try {
-    await assertCollectionProfile(prisma, collectionId, chosen);
+    await assertCollectionProfile(collectionDb(collectionId), collectionId, chosen);
   } catch (err) {
     if (err instanceof ScanningProfileError) throw new ScanValidationError(err.message);
     throw err;
@@ -224,23 +224,18 @@ function chosenTurnover(side: SheetSide, chosen: string | null | undefined): str
  * that already failed or was closed would only wait for a card that is not coming.
  */
 async function chosenFrontUpload(
-  owner: { collectionId: string; purchaseId: string },
+  owner: ScanOwner,
   input: { side: SheetSide; batchNo?: number; frontUploadId?: string | null }
 ): Promise<string | null> {
   if (!input.frontUploadId) return null;
   if (input.side !== "back" || input.batchNo != null) {
     throw new ScanValidationError("Only a back sent with its front names the front's upload.");
   }
-  const front = await prisma.scanUpload.findUnique({
-    where: { id: input.frontUploadId },
-    select: { collectionId: true, purchaseId: true, side: true, status: true },
+  const front = await collectionDb(owner.collectionId).scanUpload.findUnique({
+    where: { id: input.frontUploadId, ...owner },
+    select: { side: true, status: true },
   });
-  if (
-    !front ||
-    front.collectionId !== owner.collectionId ||
-    front.purchaseId !== owner.purchaseId ||
-    front.side !== "front"
-  ) {
+  if (!front || front.side !== "front") {
     throw new ScanValidationError("The front this back belongs to was not found.");
   }
   if (!isScanUploadOnItsWay(asScanUploadStatus(front.status))) {
@@ -251,8 +246,10 @@ async function chosenFrontUpload(
 
 // ── Receiving a chunk ─────────────────────────────────────────────────────────────────────────
 
-interface UploadRow extends PartsPlace {
-  collectionId: string;
+/** An upload's parts, and the collection to act for when its row is looked at again. */
+type UploadParts = PartsPlace & { collectionId: string };
+
+interface UploadRow extends UploadParts {
   purchaseId: string;
   side: string;
   batchNo: number | null;
@@ -295,9 +292,13 @@ const UPLOAD_SELECT = {
   sheetId: true,
 } as const;
 
-async function loadUpload(ownerId: string, uploadId: string): Promise<UploadRow> {
-  const upload = await prisma.scanUpload.findUnique({
-    where: { id: uploadId },
+async function loadUpload(
+  ownerId: string,
+  collectionId: string,
+  uploadId: string
+): Promise<UploadRow> {
+  const upload = await collectionDb(collectionId).scanUpload.findUnique({
+    where: { id: uploadId, collectionId },
     select: { ...UPLOAD_SELECT, collection: { select: { ownerId: true } } },
   });
   if (!upload || upload.collection.ownerId !== ownerId) {
@@ -326,11 +327,12 @@ async function loadUpload(ownerId: string, uploadId: string): Promise<UploadRow>
  */
 export async function receiveScanChunk(
   ownerId: string,
+  collectionId: string,
   uploadId: string,
   index: number,
   bytes: Buffer
 ): Promise<ScanChunkAck> {
-  const upload = await loadUpload(ownerId, uploadId);
+  const upload = await loadUpload(ownerId, collectionId, uploadId);
   const chunks = chunkCount(upload.totalBytes, upload.chunkBytes);
 
   // Stopped because the page sending it was taken for closed (#1568): its parts are gone, so there
@@ -367,7 +369,7 @@ export async function receiveScanChunk(
 
   // Guarded on the count it was read at, so two deliveries of the same chunk racing each other
   // write the same file twice (harmless — one path, one part) but advance the count once.
-  const { count } = await prisma.scanUpload.updateMany({
+  const { count } = await collectionDb(collectionId).scanUpload.updateMany({
     where: { id: upload.id, receivedChunks: index, status: "uploading" },
     data: {
       receivedChunks: index + 1,
@@ -376,7 +378,7 @@ export async function receiveScanChunk(
   });
   if (count === 0) {
     await dropLatePart(upload);
-    const current = await loadUpload(ownerId, uploadId);
+    const current = await loadUpload(ownerId, collectionId, uploadId);
     return { received: current.receivedChunks, chunks };
   }
   return { received: index + 1, chunks };
@@ -384,8 +386,11 @@ export async function receiveScanChunk(
 
 /** A part written while its upload was being stopped, thrown away or finished by a second delivery of the
  * same part: the parts have been deleted by then, and nothing would come back for this one. */
-async function dropLatePart(upload: PartsPlace): Promise<void> {
-  const now = await prisma.scanUpload.findUnique({ where: { id: upload.id }, select: { status: true } });
+async function dropLatePart(upload: UploadParts): Promise<void> {
+  const now = await collectionDb(upload.collectionId).scanUpload.findUnique({
+    where: { id: upload.id },
+    select: { status: true },
+  });
   if (!now || now.status === "interrupted" || now.status === "done") await tryRemoveParts(upload);
 }
 
@@ -416,9 +421,10 @@ export interface ScanUploadProgress {
  */
 export async function finalizeScanUpload(
   ownerId: string,
+  collectionId: string,
   uploadId: string
 ): Promise<ScanUploadProgress> {
-  const upload = await loadUpload(ownerId, uploadId);
+  const upload = await loadUpload(ownerId, collectionId, uploadId);
   const status = asScanUploadStatus(upload.status);
   if (status !== "uploading") return progressOf(upload);
 
@@ -429,11 +435,11 @@ export async function finalizeScanUpload(
     );
   }
 
-  await prisma.scanUpload.updateMany({
+  await collectionDb(collectionId).scanUpload.updateMany({
     where: { id: upload.id, status: "uploading" },
     data: { status: "queued", queuedAt: new Date(), error: null },
   });
-  return progressOf(await loadUpload(ownerId, uploadId));
+  return progressOf(await loadUpload(ownerId, collectionId, uploadId));
 }
 
 /**
@@ -443,17 +449,18 @@ export async function finalizeScanUpload(
  */
 export async function retryScanUpload(
   ownerId: string,
+  collectionId: string,
   uploadId: string
 ): Promise<ScanUploadProgress> {
-  const upload = await loadUpload(ownerId, uploadId);
+  const upload = await loadUpload(ownerId, collectionId, uploadId);
   if (!canRetryScanUpload(asScanUploadStatus(upload.status))) {
     throw new ScanValidationError("Only a scan that could not be prepared can be tried again.");
   }
-  await prisma.scanUpload.updateMany({
+  await collectionDb(collectionId).scanUpload.updateMany({
     where: { id: upload.id, status: "failed" },
     data: { status: "queued", queuedAt: new Date(), error: null },
   });
-  return progressOf(await loadUpload(ownerId, uploadId));
+  return progressOf(await loadUpload(ownerId, collectionId, uploadId));
 }
 
 /**
@@ -463,13 +470,14 @@ export async function retryScanUpload(
  */
 export async function uploadDuplicateAnyway(
   ownerId: string,
+  collectionId: string,
   uploadId: string
 ): Promise<ScanUploadProgress> {
-  const upload = await loadUpload(ownerId, uploadId);
+  const upload = await loadUpload(ownerId, collectionId, uploadId);
   if (!canUploadDuplicateAnyway(asScanUploadStatus(upload.status))) {
     throw new ScanValidationError("Only a scan held as a possible duplicate can be uploaded anyway.");
   }
-  await prisma.scanUpload.updateMany({
+  await collectionDb(collectionId).scanUpload.updateMany({
     where: { id: upload.id, status: "duplicate" },
     data: {
       status: "queued",
@@ -479,7 +487,7 @@ export async function uploadDuplicateAnyway(
       error: null,
     },
   });
-  return progressOf(await loadUpload(ownerId, uploadId));
+  return progressOf(await loadUpload(ownerId, collectionId, uploadId));
 }
 
 function progressOf(upload: Pick<UploadRow, "id" | "status" | "error" | "sheetId">): ScanUploadProgress {
@@ -493,6 +501,12 @@ function progressOf(upload: Pick<UploadRow, "id" | "status" | "error" | "sheetId
 
 // ── The worker's half ─────────────────────────────────────────────────────────────────────────
 
+/** A scan taken from the queue, with the collection its preparation acts for. */
+export interface QueuedScan {
+  id: string;
+  collectionId: string;
+}
+
 /** Take the scan that has waited longest and mark it being prepared, or null when none is waiting.
  * Conditional on the status it was read at, so two passes can never claim the same scan.
  *
@@ -500,9 +514,9 @@ function progressOf(upload: Pick<UploadRow, "id" | "status" | "error" | "sheetId
  * becomes a card, so while the front is still arriving or in the queue — sent again after a failed
  * send, say, and now behind its own back — the back is passed over. Once the front is a card, failed
  * or gone, the back takes its turn, and its preparation says so if there is no card to join. */
-export async function claimNextScanUpload(): Promise<string | null> {
+export async function claimNextScanUpload(): Promise<QueuedScan | null> {
   for (;;) {
-    const next = await prisma.scanUpload.findFirst({
+    const next = await instanceTaskDb("background_work").scanUpload.findFirst({
       where: {
         status: "queued",
         OR: [
@@ -511,14 +525,14 @@ export async function claimNextScanUpload(): Promise<string | null> {
         ],
       },
       orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-      select: { id: true },
+      select: { id: true, collectionId: true },
     });
     if (!next) return null;
-    const { count } = await prisma.scanUpload.updateMany({
+    const { count } = await collectionDb(next.collectionId).scanUpload.updateMany({
       where: { id: next.id, status: "queued" },
       data: { status: "preparing" },
     });
-    if (count === 1) return next.id;
+    if (count === 1) return next;
   }
 }
 
@@ -533,15 +547,24 @@ export async function claimNextScanUpload(): Promise<string | null> {
  * `only` narrows it to one scan: the one a stopping process gives back (#3447). A preparation that
  * carries on for a moment after that makes no card, since its transaction asks for `preparing`. */
 export async function requeueStalledScanUploads(only?: { id: string }): Promise<number> {
-  await prisma.scanUpload.updateMany({
-    where: { status: "preparing", sheetId: { not: null }, ...only },
-    data: { status: "done" },
-  });
-  const { count } = await prisma.scanUpload.updateMany({
+  const stalled = await instanceTaskDb("background_work").scanUpload.findMany({
     where: { status: "preparing", ...only },
-    data: { status: "queued" },
+    distinct: ["collectionId"],
+    select: { collectionId: true },
   });
-  return count;
+  let requeued = 0;
+  for (const { collectionId } of stalled) {
+    await collectionDb(collectionId).scanUpload.updateMany({
+      where: { collectionId, status: "preparing", sheetId: { not: null }, ...only },
+      data: { status: "done" },
+    });
+    const { count } = await collectionDb(collectionId).scanUpload.updateMany({
+      where: { collectionId, status: "preparing", ...only },
+      data: { status: "queued" },
+    });
+    requeued += count;
+  }
+  return requeued;
 }
 
 /** A preparation that is no longer this process's: another took the scan over, it was discarded, or it
@@ -585,9 +608,12 @@ export class ScanTakenOverError extends Error {
  * row as it found it, still without a sheet and untouched since; once the row says otherwise it makes
  * no card and records nothing, and says so by throwing {@link ScanTakenOverError}.
  */
-export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet> {
-  const upload = await prisma.scanUpload.findUniqueOrThrow({
-    where: { id: uploadId },
+export async function prepareScanUpload({
+  id: uploadId,
+  collectionId,
+}: QueuedScan): Promise<UploadedSheet> {
+  const upload = await collectionDb(collectionId).scanUpload.findUniqueOrThrow({
+    where: { id: uploadId, collectionId },
     select: { ...UPLOAD_SELECT, updatedAt: true, collection: { select: { ownerId: true } } },
   });
   const ours = { id: upload.id, status: "preparing", sheetId: null, updatedAt: upload.updatedAt };
@@ -605,9 +631,9 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
   const screen =
     upload.side === "front" && !upload.allowDuplicate
       ? async (dhash: bigint) => {
-          const sheets = await prisma.scanSheet.findMany({
+          const sheets = await collectionDb(collectionId).scanSheet.findMany({
             where: {
-              collectionId: upload.collectionId,
+              collectionId,
               side: "front",
               dhash: { not: null },
               // A front sent to replace a batch's uncut scan is not a copy of the scan it replaces.
@@ -632,7 +658,7 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
     scan = await joinParts(upload);
     sheet = await uploadSheet(
       upload.collection.ownerId,
-      { purchaseId: upload.purchaseId },
+      { collectionId, purchaseId: upload.purchaseId },
       {
         source: { path: scan },
         mime: upload.mime,
@@ -669,11 +695,11 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
     if (scan) await dropJoined(upload, scan);
     if (err instanceof DuplicateScanError) {
       // Held, parts kept for *Upload anyway*.
-      await prisma.scanUpload.updateMany({
+      await collectionDb(collectionId).scanUpload.updateMany({
         where: ours,
         data: { status: "duplicate", duplicateOfSheetId: err.sheetId, error: null },
       });
-    } else if ((await prisma.scanUpload.count({ where: ours })) === 0) {
+    } else if ((await collectionDb(collectionId).scanUpload.count({ where: ours })) === 0) {
       throw new ScanTakenOverError();
     }
     throw err;
@@ -684,11 +710,11 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
 
   if (upload.commitDetectedCut) {
     try {
-      await commitDetectedCut(upload.collection.ownerId, sheet.id);
+      await commitDetectedCut(upload.collection.ownerId, collectionId, sheet.id);
     } catch (err) {
       console.error(`[scan-uploads] cutting scan ${upload.id} from its detected boxes failed`, err);
     }
-    await prisma.scanUpload.updateMany({
+    await collectionDb(collectionId).scanUpload.updateMany({
       where: { id: upload.id, status: "preparing" },
       data: { status: "done" },
     });
@@ -702,7 +728,10 @@ export async function prepareScanUpload(uploadId: string): Promise<UploadedSheet
  * else is said as what went wrong, since the collector of a self-hosted app is usually also the
  * person who can do something about a full disk.
  */
-export async function failScanUpload(uploadId: string, err: unknown): Promise<void> {
+export async function failScanUpload(
+  { id: uploadId, collectionId }: QueuedScan,
+  err: unknown
+): Promise<void> {
   const reason =
     err instanceof ScanValidationError
       ? err.message
@@ -710,7 +739,7 @@ export async function failScanUpload(uploadId: string, err: unknown): Promise<vo
           err instanceof Error && err.message ? `: ${err.message}` : "."
         }`;
   // Never a scan that is a card already, whose cut is still being made.
-  await prisma.scanUpload.updateMany({
+  await collectionDb(collectionId).scanUpload.updateMany({
     where: { id: uploadId, status: "preparing", sheetId: null },
     data: { status: "failed", error: reason.slice(0, 500) },
   });
@@ -723,8 +752,12 @@ export async function failScanUpload(uploadId: string, err: unknown): Promise<vo
  * would take it anyway; this is what stops 200 MB of parts sitting on the volume for hours after the
  * collector already knows they are not wanted. Refused while the scan is being prepared, when the
  * worker holds its files, and once it is a card, which is deleted as a batch. */
-export async function abortScanUpload(ownerId: string, uploadId: string): Promise<void> {
-  const upload = await loadUpload(ownerId, uploadId);
+export async function abortScanUpload(
+  ownerId: string,
+  collectionId: string,
+  uploadId: string
+): Promise<void> {
+  const upload = await loadUpload(ownerId, collectionId, uploadId);
   if (!canDiscardScanUpload(asScanUploadStatus(upload.status))) {
     throw new ScanValidationError(
       upload.status === "preparing"
@@ -738,15 +771,16 @@ export async function abortScanUpload(ownerId: string, uploadId: string): Promis
 /** Delete an upload's parts and then its row, so that a deletion cut short leaves the row for the
  * sweep. A part counted in between is deleted too: the row goes only while it says what it said before
  * the parts went. One counted later still finds no row, and deletes itself ({@link dropLatePart}). */
-async function discardUpload(upload: PartsPlace & { receivedChunks: number }): Promise<void> {
+async function discardUpload(upload: UploadParts & { receivedChunks: number }): Promise<void> {
+  const db = collectionDb(upload.collectionId);
   let seen: (PartsPlace & { receivedChunks: number }) | null = upload;
   while (seen) {
     await removeParts(seen);
-    const { count } = await prisma.scanUpload.deleteMany({
+    const { count } = await db.scanUpload.deleteMany({
       where: { id: seen.id, receivedChunks: seen.receivedChunks },
     });
     if (count > 0) return;
-    seen = await prisma.scanUpload.findUnique({
+    seen = await db.scanUpload.findUnique({
       where: { id: seen.id },
       select: { id: true, storageBackend: true, receivedChunks: true },
     });
@@ -769,13 +803,17 @@ async function discardUpload(upload: PartsPlace & { receivedChunks: number }): P
  * not. Only uploads still `uploading` are touched — a file whose last piece made it is in the queue
  * and safe — and only the owner's.
  */
-export async function interruptScanUploads(ownerId: string, uploadIds: readonly string[]): Promise<number> {
+export async function interruptScanUploads(
+  ownerId: string,
+  collectionId: string,
+  uploadIds: readonly string[]
+): Promise<number> {
   if (uploadIds.length === 0) return 0;
-  const rows = await prisma.scanUpload.findMany({
-    where: { id: { in: [...uploadIds] }, status: "uploading", collection: { ownerId } },
+  const rows = await collectionDb(collectionId).scanUpload.findMany({
+    where: { id: { in: [...uploadIds] }, collectionId, status: "uploading", collection: { ownerId } },
     select: { id: true, storageBackend: true },
   });
-  return interrupt(rows);
+  return interrupt(collectionId, rows);
 }
 
 /**
@@ -787,11 +825,13 @@ export async function interruptScanUploads(ownerId: string, uploadIds: readonly 
  */
 export async function interruptStalledScanUploads(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   now: number = Date.now()
 ): Promise<number> {
-  const rows = await prisma.scanUpload.findMany({
+  const rows = await collectionDb(collectionId).scanUpload.findMany({
     where: {
+      collectionId,
       purchaseId,
       status: "uploading",
       updatedAt: { lt: new Date(now - SCAN_UPLOAD_STALL_MS) },
@@ -799,43 +839,53 @@ export async function interruptStalledScanUploads(
     },
     select: { id: true, storageBackend: true },
   });
-  return interrupt(rows);
+  return interrupt(collectionId, rows);
 }
 
 /**
  * Say that the page sending these uploads is still open (#1568). A file waiting behind a 200 MB card
  * sends nothing for a long time, and without this it would look exactly like one whose page closed.
  */
-export async function keepScanUploadsAlive(ownerId: string, uploadIds: readonly string[]): Promise<void> {
+export async function keepScanUploadsAlive(
+  ownerId: string,
+  collectionId: string,
+  uploadIds: readonly string[]
+): Promise<void> {
   if (uploadIds.length === 0) return;
-  await prisma.scanUpload.updateMany({
-    where: { id: { in: [...uploadIds] }, status: "uploading", collection: { ownerId } },
+  await collectionDb(collectionId).scanUpload.updateMany({
+    where: { id: { in: [...uploadIds] }, collectionId, status: "uploading", collection: { ownerId } },
     data: { updatedAt: new Date() },
   });
 }
 
 /** Mark the rows first, so a piece arriving now is refused rather than written, then remove what
  * they had received. Parts that storage would not delete stay named by the row, for the sweep. */
-async function interrupt(uploads: PartsPlace[]): Promise<number> {
+async function interrupt(collectionId: string, uploads: PartsPlace[]): Promise<number> {
   if (uploads.length === 0) return 0;
-  const { count } = await prisma.scanUpload.updateMany({
+  const { count } = await collectionDb(collectionId).scanUpload.updateMany({
     where: { id: { in: uploads.map((u) => u.id) }, status: "uploading" },
     data: { status: "interrupted", error: null, receivedChunks: 0, receivedBytes: 0 },
   });
   for (const upload of uploads) {
-    await dropInterruptedParts(upload);
+    await dropInterruptedParts(collectionId, upload);
   }
   return count;
 }
 
 /** An interrupted upload holds no parts, so once they are gone its row names no place in storage. */
-async function dropInterruptedParts(upload: PartsPlace): Promise<void> {
+async function dropInterruptedParts(collectionId: string, upload: PartsPlace): Promise<void> {
   const { id, storageBackend } = upload;
-  const row = await prisma.scanUpload.findUnique({ where: { id }, select: { status: true } });
+  const row = await collectionDb(collectionId).scanUpload.findUnique({
+    where: { id },
+    select: { status: true },
+  });
   // Its last piece made it after all: it is in the queue, and safe.
   if (row && row.status !== "interrupted") return;
   if ((await tryRemoveParts(upload)) && storageBackend) {
-    await prisma.scanUpload.updateMany({ where: { id, status: "interrupted" }, data: { storageBackend: null } });
+    await collectionDb(collectionId).scanUpload.updateMany({
+      where: { id, status: "interrupted" },
+      data: { storageBackend: null },
+    });
   }
 }
 
@@ -868,18 +918,29 @@ async function dropInterruptedParts(upload: PartsPlace): Promise<void> {
  * retried goes the way an unfinished upload does, its age measured from the failure; a done row has
  * no bytes left and is only the note that let an open page find its card.
  *
+ * What is stale is found across the instance as background work, and each upload is then swept acting
+ * for its own collection.
+ *
  * Idempotent, like the sweep it runs with. Returns what it freed.
  */
 export async function gcStaleScanUploads(
   now: number = Date.now()
 ): Promise<{ uploads: number; bytes: number }> {
   const cutoff = new Date(now - uploadTtlMs());
-  const stale = await prisma.scanUpload.findMany({
+  const queue = instanceTaskDb("background_work").scanUpload;
+  const stale = await queue.findMany({
     where: {
       updatedAt: { lt: cutoff },
       status: { in: [...SWEEPABLE_SCAN_UPLOAD_STATUSES] },
     },
-    select: { id: true, storageBackend: true, receivedChunks: true, receivedBytes: true, status: true },
+    select: {
+      id: true,
+      collectionId: true,
+      storageBackend: true,
+      receivedChunks: true,
+      receivedBytes: true,
+      status: true,
+    },
   });
   const swept: typeof stale = [];
   for (const upload of stale) {
@@ -891,11 +952,11 @@ export async function gcStaleScanUploads(
     }
   }
 
-  const interrupted = await prisma.scanUpload.findMany({
+  const interrupted = await queue.findMany({
     where: { updatedAt: { lt: cutoff }, status: "interrupted", storageBackend: { not: null } },
-    select: { id: true, storageBackend: true },
+    select: { id: true, collectionId: true, storageBackend: true },
   });
-  for (const upload of interrupted) await dropInterruptedParts(upload);
+  for (const upload of interrupted) await dropInterruptedParts(upload.collectionId, upload);
   await removeLeftoverDirectories(cutoff);
 
   // A done row's parts went when its sheet was made, so it frees a row and no bytes.

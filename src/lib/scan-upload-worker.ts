@@ -5,10 +5,11 @@ import {
   prepareScanUpload,
   requeueStalledScanUploads,
   ScanTakenOverError,
+  type QueuedScan,
 } from "./scan-uploads";
 import { DuplicateScanError } from "./scan-sheets";
 import { queueWorker } from "./platform/jobs";
-import { prisma } from "./db";
+import { instanceTaskDb } from "./db-handles";
 
 /**
  * In-process worker preparing uploaded card scans (#1567; ADR-0018).
@@ -27,7 +28,7 @@ import { prisma } from "./db";
  * next poll. It is best-effort and unawaited — the poll is what guarantees the scan is prepared.
  */
 
-export const scanUploadWorker = queueWorker<string>({
+export const scanUploadWorker = queueWorker<QueuedScan>({
   id: "scan-upload-worker",
   tag: "scan-uploads",
   pollEveryMs: 5_000,
@@ -37,29 +38,29 @@ export const scanUploadWorker = queueWorker<string>({
       console.log(`[scan-uploads] requeued ${requeued} scan(s) left mid-preparation by a restart`);
     }
   },
-  giveBack: async (uploadId) => void (await requeueStalledScanUploads({ id: uploadId })),
+  giveBack: async ({ id }) => void (await requeueStalledScanUploads({ id })),
   claim: () => claimNextScanUpload(),
   /** Never throws: a failing scan is recorded on its row, with the reason the card shows, and said
    * to the job's timing (#3315). */
-  async run(uploadId) {
+  async run(scan) {
     try {
-      await prepareScanUpload(uploadId);
+      await prepareScanUpload(scan);
     } catch (err) {
       // Held as a lookalike (#3273): the row already says so and waits for the collector.
       if (err instanceof DuplicateScanError) {
-        console.log(`[scan-uploads] scan ${uploadId} looks like one already uploaded; held`);
+        console.log(`[scan-uploads] scan ${scan.id} looks like one already uploaded; held`);
         return;
       }
       if (err instanceof ScanTakenOverError) {
-        console.warn(`[scan-uploads] scan ${uploadId} was taken over while it was prepared; dropped here`);
+        console.warn(`[scan-uploads] scan ${scan.id} was taken over while it was prepared; dropped here`);
         return;
       }
-      console.error(`[scan-uploads] preparing scan ${uploadId} failed`, err);
-      await failScanUpload(uploadId, err);
+      console.error(`[scan-uploads] preparing scan ${scan.id} failed`, err);
+      await failScanUpload(scan, err);
       return { failed: err instanceof Error ? err.message : String(err) };
     }
   },
-  queueDepth: () => prisma.scanUpload.count({ where: { status: "queued" } }),
+  queueDepth: () => instanceTaskDb("background_work").scanUpload.count({ where: { status: "queued" } }),
 });
 
 /** Nudge the worker after a scan joins the queue. Fire-and-forget. */

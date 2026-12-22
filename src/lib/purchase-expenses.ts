@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { roundAmount } from "./decimal-input";
 import { isOpeningBalance } from "./purchase-kind";
 import type { PurchaseExpenseData } from "./purchases";
@@ -24,9 +24,13 @@ import type { PurchaseExpenseData } from "./purchases";
 // All access is collection-owner-scoped; the checks live here, server-side.
 
 /** The purchase an expense is written onto, proved to be the caller's and to be a purchase. */
-async function assertPurchase(ownerId: string, purchaseId: string): Promise<void> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
+async function assertPurchase(
+  ownerId: string,
+  collectionId: string,
+  purchaseId: string
+): Promise<void> {
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
     select: { kind: true, collection: { select: { ownerId: true } } },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
@@ -38,9 +42,13 @@ async function assertPurchase(ownerId: string, purchaseId: string): Promise<void
 }
 
 /** The expense this call is about, proved to be the caller's. */
-async function assertExpense(ownerId: string, expenseId: string): Promise<void> {
-  const expense = await prisma.purchaseExpense.findUnique({
-    where: { id: expenseId },
+async function assertExpense(
+  ownerId: string,
+  collectionId: string,
+  expenseId: string
+): Promise<void> {
+  const expense = await collectionDb(collectionId).purchaseExpense.findUnique({
+    where: { id: expenseId, purchase: { collectionId } },
     select: { purchase: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!expense || expense.purchase.collection.ownerId !== ownerId) {
@@ -67,16 +75,17 @@ function expenseData(input: PurchaseExpenseInput): { label: string; price: Prism
 /** A purchase's expenses, oldest first — the order they were added in. */
 export async function listPurchaseExpenses(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
 ): Promise<PurchaseExpenseData[]> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
     select: { collection: { select: { ownerId: true } } },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
     throw new Error("Purchase not found or access denied.");
   }
-  const rows = await prisma.purchaseExpense.findMany({
+  const rows = await collectionDb(collectionId).purchaseExpense.findMany({
     where: { purchaseId },
     select: { id: true, label: true, price: true },
     orderBy: { id: "asc" },
@@ -87,11 +96,12 @@ export async function listPurchaseExpenses(
 /** Add an expense to a purchase. Returns its id. */
 export async function createPurchaseExpense(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   input: PurchaseExpenseInput
 ): Promise<string> {
-  await assertPurchase(ownerId, purchaseId);
-  const created = await prisma.purchaseExpense.create({
+  await assertPurchase(ownerId, collectionId, purchaseId);
+  const created = await collectionDb(collectionId).purchaseExpense.create({
     data: { purchaseId, ...expenseData(input) },
     select: { id: true },
   });
@@ -101,15 +111,20 @@ export async function createPurchaseExpense(
 /** Restate an expense's label and price. */
 export async function updatePurchaseExpense(
   ownerId: string,
+  collectionId: string,
   expenseId: string,
   input: PurchaseExpenseInput
 ): Promise<void> {
-  await assertExpense(ownerId, expenseId);
-  await prisma.purchaseExpense.update({ where: { id: expenseId }, data: expenseData(input) });
+  await assertExpense(ownerId, collectionId, expenseId);
+  await collectionDb(collectionId).purchaseExpense.update({ where: { id: expenseId }, data: expenseData(input) });
 }
 
 /** Remove an expense. Nothing hangs off one, so nothing else goes with it. */
-export async function deletePurchaseExpense(ownerId: string, expenseId: string): Promise<void> {
-  await assertExpense(ownerId, expenseId);
-  await prisma.purchaseExpense.delete({ where: { id: expenseId } });
+export async function deletePurchaseExpense(
+  ownerId: string,
+  collectionId: string,
+  expenseId: string
+): Promise<void> {
+  await assertExpense(ownerId, collectionId, expenseId);
+  await collectionDb(collectionId).purchaseExpense.delete({ where: { id: expenseId } });
 }

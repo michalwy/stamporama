@@ -1,7 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { buffer } from "node:stream/consumers";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   getActiveStorage,
@@ -216,13 +217,14 @@ export function parsePhotoPromotions(formData: FormData): PhotoPromotion[] {
  * never the one it had when the dialog opened. Only this copy's own photos are promoted. */
 export async function applyPhotoPromotions(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   promotions: readonly PhotoPromotion[]
 ): Promise<void> {
   if (promotions.length === 0) return;
   const own = new Set(
     (
-      await prisma.photo.findMany({
+      await collectionDb(collectionId).photo.findMany({
         where: { itemId, id: { in: promotions.map((p) => p.photoId) } },
         select: { id: true },
       })
@@ -230,7 +232,7 @@ export async function applyPhotoPromotions(
   );
   for (const p of promotions) {
     if (!own.has(p.photoId)) throw new PhotoValidationError("Photo is not this copy's photo.");
-    await promoteCopyPhotoToStamp(ownerId, p.photoId, { role: p.role, title: p.title });
+    await promoteCopyPhotoToStamp(ownerId, collectionId, p.photoId, { role: p.role, title: p.title });
   }
 }
 
@@ -238,7 +240,7 @@ export async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -254,44 +256,28 @@ export async function assertCollectionProfiles(
 ): Promise<void> {
   const ids = [...new Set(profileIds)];
   if (ids.length === 0) return;
-  const found = await prisma.scanningProfile.count({ where: { id: { in: ids }, collectionId } });
+  const found = await collectionDb(collectionId).scanningProfile.count({
+    where: { id: { in: ids }, collectionId },
+  });
   if (found !== ids.length) {
     throw new PhotoValidationError("That scanning profile is not one of this collection's.");
   }
 }
 
-async function resolveItemCollection(itemId: string): Promise<string> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true },
-  });
-  if (!item) throw new PhotoAuthError("Item not found.");
-  return item.collectionId;
-}
-
-export async function resolveStampCollection(stampId: string): Promise<string> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
-    select: { collectionId: true },
-  });
-  if (!stamp) throw new PhotoAuthError("Stamp not found.");
-  return stamp.collectionId;
-}
-
-async function resolvePurchaseCollection(purchaseId: string): Promise<string> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
-    select: { collectionId: true },
-  });
-  if (!purchase) throw new PhotoAuthError("Purchase not found.");
-  return purchase.collectionId;
-}
-
-/** The collection that owns a photo owner (item, stamp or purchase). */
-async function resolveOwnerCollection(owner: PhotoOwner): Promise<string> {
-  if (isItemOwner(owner)) return resolveItemCollection(owner.itemId);
-  if ("stampId" in owner) return resolveStampCollection(owner.stampId);
-  return resolvePurchaseCollection(owner.purchaseId);
+/** What the photos hang off — an item, a stamp or a purchase — is one of this collection's. */
+async function assertPhotoOwnerInCollection(collectionId: string, owner: PhotoOwner): Promise<void> {
+  const db = collectionDb(collectionId);
+  if (isItemOwner(owner)) {
+    if (!(await db.item.count({ where: { id: owner.itemId, collectionId } }))) {
+      throw new PhotoAuthError("Item not found.");
+    }
+  } else if ("stampId" in owner) {
+    if (!(await db.stamp.count({ where: { id: owner.stampId, collectionId } }))) {
+      throw new PhotoAuthError("Stamp not found.");
+    }
+  } else if (!(await db.purchase.count({ where: { id: owner.purchaseId, collectionId } }))) {
+    throw new PhotoAuthError("Purchase not found.");
+  }
 }
 
 /** Delete both stored variants under a photo/upload prefix, best-effort. Never throws — byte
@@ -380,7 +366,7 @@ export async function stageUpload(
 
   const sizeBytes = processed.full.buffer.byteLength;
   try {
-    await prisma.photoUpload.create({
+    await collectionDb(collectionId).photoUpload.create({
       data: {
         id,
         collectionId,
@@ -411,36 +397,40 @@ export async function stageUpload(
 /** Apply the dialog's pending change-set to an inventory copy in one logical Save (#112). */
 export async function applyPhotoChangeSet(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   changeSet: PhotoChangeSet
 ): Promise<void> {
-  return applyPhotoChangeSetForOwner(ownerId, { itemId }, changeSet);
+  return applyPhotoChangeSetForOwner(ownerId, collectionId, { itemId }, changeSet);
 }
 
 /** Apply the dialog's pending change-set to a catalog stamp in one logical Save (#137). */
 export async function applyStampPhotoChangeSet(
   ownerId: string,
+  collectionId: string,
   stampId: string,
   changeSet: PhotoChangeSet
 ): Promise<void> {
-  return applyPhotoChangeSetForOwner(ownerId, { stampId }, changeSet);
+  return applyPhotoChangeSetForOwner(ownerId, collectionId, { stampId }, changeSet);
 }
 
 /** Add staged uploads to a purchase as its photos (#2011), after the ones it has, in the order
  * given. A purchase's photos are of what was bought as a whole and carry no role. */
 export async function addPurchasePhotos(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   uploadIds: readonly string[]
 ): Promise<void> {
   if (uploadIds.length === 0) return;
-  const last = await prisma.photo.aggregate({
+  const last = await collectionDb(collectionId).photo.aggregate({
     where: { purchaseId },
     _max: { sortOrder: true },
   });
   const next = (last._max.sortOrder ?? -1) + 1;
   await applyPhotoChangeSetForOwner(
     ownerId,
+    collectionId,
     { purchaseId },
     {
       add: uploadIds.map((uploadId, i) => ({
@@ -458,10 +448,16 @@ export async function addPurchasePhotos(
 /** Remove one of a purchase's photos (#2011), its bytes with it. */
 export async function removePurchasePhoto(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   photoId: string
 ): Promise<void> {
-  await applyPhotoChangeSetForOwner(ownerId, { purchaseId }, { add: [], update: [], remove: [photoId] });
+  await applyPhotoChangeSetForOwner(
+    ownerId,
+    collectionId,
+    { purchaseId },
+    { add: [], update: [], remove: [photoId] }
+  );
 }
 
 /** Apply a pending change-set to one photo owner (item, stamp or purchase) in one logical Save. Removals
@@ -471,13 +467,14 @@ export async function removePurchasePhoto(
  * the DB writes commit, so committed rows always reference existing bytes. */
 async function applyPhotoChangeSetForOwner(
   ownerId: string,
+  collectionId: string,
   owner: PhotoOwner,
   changeSet: PhotoChangeSet
 ): Promise<void> {
-  const collectionId = await resolveOwnerCollection(owner);
   await assertCollectionOwner(ownerId, collectionId);
+  await assertPhotoOwnerInCollection(collectionId, owner);
 
-  const existing = await prisma.photo.findMany({
+  const existing = await collectionDb(collectionId).photo.findMany({
     where: owner,
     select: {
       id: true,
@@ -502,7 +499,7 @@ async function applyPhotoChangeSetForOwner(
   }
   const uploads =
     changeSet.add.length > 0
-      ? await prisma.photoUpload.findMany({
+      ? await collectionDb(collectionId).photoUpload.findMany({
           where: {
             id: { in: changeSet.add.map((a) => a.uploadId) },
             collectionId,
@@ -633,7 +630,7 @@ async function applyPhotoChangeSetForOwner(
       mime: p.mime,
     }));
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     if (removeIds.size > 0) {
       await tx.photo.deleteMany({ where: { id: { in: [...removeIds] } } });
     }
@@ -699,7 +696,7 @@ async function applyPhotoChangeSetForOwner(
   if (isItemOwner(owner)) {
     const newFront = prepared.find((p) => p.role === "front");
     if (newFront) {
-      await autoSeedStampMainFromFront(ownerId, owner.itemId, newFront.photoId).catch(
+      await autoSeedStampMainFromFront(ownerId, collectionId, owner.itemId, newFront.photoId).catch(
         (err) => {
           console.error("Auto-promote copy front → stamp main failed", err);
         }
@@ -719,18 +716,21 @@ async function applyPhotoChangeSetForOwner(
  * would be a difference nobody could explain. */
 export async function autoSeedStampMainFromFront(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   frontPhotoId: string
 ): Promise<void> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
+  const item = await collectionDb(collectionId).item.findUnique({
+    where: { id: itemId, collectionId },
     select: { stampId: true, formatId: true, stampCount: true },
   });
   if (!item?.stampId) return;
   if (!pieceIsItsStamp(item)) return;
-  const stampPhotoCount = await prisma.photo.count({ where: { stampId: item.stampId } });
+  const stampPhotoCount = await collectionDb(collectionId).photo.count({
+    where: { stampId: item.stampId },
+  });
   if (stampPhotoCount > 0) return;
-  await promoteCopyPhotoToStamp(ownerId, frontPhotoId, { role: "main", title: null });
+  await promoteCopyPhotoToStamp(ownerId, collectionId, frontPhotoId, { role: "main", title: null });
 }
 
 /** Promote a copy photo to its stamp (#137). The source photo is a copy photo whose copy is
@@ -751,11 +751,12 @@ export async function autoSeedStampMainFromFront(
  * **act as a variant** of its parent (#368). */
 export async function promoteCopyPhotoToStamp(
   ownerId: string,
+  collectionId: string,
   photoId: string,
   target: { role: PhotoRole; title: string | null }
 ): Promise<void> {
-  const source = await loadPromotableCopyPhoto(ownerId, photoId);
-  const ancestors = await ancestorsToFill(source.collectionId, source.stampId, null);
+  const source = await loadPromotableCopyPhoto(ownerId, collectionId, photoId);
+  const ancestors = await ancestorsToFill(collectionId, source.stampId, null);
   await duplicateUpTheTree(source, ancestors, normalizeRole(target.role), target.title);
 }
 
@@ -782,13 +783,17 @@ export async function promoteCopyPhotoToStamp(
  *
  * With no main on the stamp this is exactly {@link promoteCopyPhotoToStamp} into Main.
  */
-export async function makeCopyPhotoStampMain(ownerId: string, photoId: string): Promise<void> {
-  const source = await loadPromotableCopyPhoto(ownerId, photoId);
-  const incumbent = await prisma.photo.findFirst({
+export async function makeCopyPhotoStampMain(
+  ownerId: string,
+  collectionId: string,
+  photoId: string
+): Promise<void> {
+  const source = await loadPromotableCopyPhoto(ownerId, collectionId, photoId);
+  const incumbent = await collectionDb(collectionId).photo.findFirst({
     where: { stampId: source.stampId, role: "main" },
     select: PICTURE_SELECT,
   });
-  const ancestors = await ancestorsToFill(source.collectionId, source.stampId, incumbent);
+  const ancestors = await ancestorsToFill(collectionId, source.stampId, incumbent);
   await duplicateUpTheTree(source, ancestors, "main", null);
 }
 
@@ -809,10 +814,11 @@ interface PromotableCopyPhoto {
 /** A copy photo that can be promoted: on a copy identified to a stamp, in the owner's collection. */
 async function loadPromotableCopyPhoto(
   ownerId: string,
+  collectionId: string,
   photoId: string
 ): Promise<PromotableCopyPhoto> {
-  const source = await prisma.photo.findUnique({
-    where: { id: photoId },
+  const source = await collectionDb(collectionId).photo.findUnique({
+    where: { id: photoId, item: { collectionId } },
     select: {
       storageBackend: true,
       storageKey: true,
@@ -822,14 +828,14 @@ async function loadPromotableCopyPhoto(
       originalWidth: true,
       originalHeight: true,
       sizeBytes: true,
-      item: { select: { collectionId: true, stampId: true } },
+      item: { select: { stampId: true } },
     },
   });
   if (!source || !source.item) {
     throw new PhotoValidationError("Photo is not a copy photo.");
   }
   const { item, ...photo } = source;
-  const { collectionId, stampId } = item;
+  const { stampId } = item;
   if (!stampId) {
     throw new PhotoValidationError(
       "This copy isn't identified to a stamp, so its photo can't be promoted."
@@ -920,7 +926,7 @@ async function ancestorsToFill(
       parentId: string | null;
       actsAsVariantOverride: boolean | null;
       subtype: { actsAsVariant: boolean } | null;
-    } | null = await prisma.stamp.findFirst({
+    } | null = await collectionDb(collectionId).stamp.findFirst({
       where: { id: currentId, collectionId },
       select: { parentId: true, ...VARIANT_FLAG_SELECT },
     });
@@ -929,7 +935,7 @@ async function ancestorsToFill(
     if (!parentId || seen.has(parentId)) break;
     if (!childIsVariant(current)) break;
     seen.add(parentId);
-    const photos = await prisma.photo.findMany({
+    const photos = await collectionDb(collectionId).photo.findMany({
       where: { stampId: parentId },
       select: { role: true, ...PICTURE_SELECT },
     });
@@ -1033,7 +1039,7 @@ async function duplicatePhotoOntoStamp(
     await dstStorage.put(toKey, obj.stream, source.mime, "delivery");
   }
 
-  const stampPhotos = await prisma.photo.findMany({
+  const stampPhotos = await collectionDb(collectionId).photo.findMany({
     where: { stampId },
     select: { id: true, role: true, sortOrder: true, storageBackend: true, storageKey: true, mime: true },
   });
@@ -1044,7 +1050,7 @@ async function duplicatePhotoOntoStamp(
       ? stampPhotos.reduce((max, p) => Math.max(max, p.sortOrder), -1) + 1
       : 0;
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     if (displaced) {
       await tx.photo.delete({ where: { id: displaced.id } });
     }
@@ -1080,34 +1086,38 @@ async function duplicatePhotoOntoStamp(
 /** All photos on a copy, ordered front, back, then extras by `sortOrder` (#112 display). */
 export async function listItemPhotos(
   ownerId: string,
+  collectionId: string,
   itemId: string
 ): Promise<PhotoData[]> {
-  return listOwnerPhotos(ownerId, { itemId });
+  return listOwnerPhotos(ownerId, collectionId, { itemId });
 }
 
 /** All photos on a catalog stamp, ordered front, back, then extras by `sortOrder` (#137). */
 export async function listStampPhotos(
   ownerId: string,
+  collectionId: string,
   stampId: string
 ): Promise<PhotoData[]> {
-  return listOwnerPhotos(ownerId, { stampId });
+  return listOwnerPhotos(ownerId, collectionId, { stampId });
 }
 
 /** A purchase's photos (#2011), in the order they were added. */
 export async function listPurchasePhotos(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
 ): Promise<PhotoData[]> {
-  return listOwnerPhotos(ownerId, { purchaseId });
+  return listOwnerPhotos(ownerId, collectionId, { purchaseId });
 }
 
 async function listOwnerPhotos(
   ownerId: string,
+  collectionId: string,
   owner: PhotoOwner
 ): Promise<PhotoData[]> {
-  const collectionId = await resolveOwnerCollection(owner);
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.photo.findMany({ where: owner });
+  await assertPhotoOwnerInCollection(collectionId, owner);
+  const rows = await collectionDb(collectionId).photo.findMany({ where: owner });
   return rows
     .map((r) => ({
       id: r.id,
@@ -1128,14 +1138,17 @@ async function listOwnerPhotos(
 
 /** Resolve a committed photo for the serving route: its owning collection + owner (for the
  * auth check) plus the bytes address. Returns null when the photo does not exist. */
-export async function getPhotoForServing(photoId: string): Promise<{
+export async function getPhotoForServing(
+  collectionId: string,
+  photoId: string
+): Promise<{
   collectionId: string;
   ownerId: string;
   storageBackend: string;
   storageKey: string;
   mime: string;
 } | null> {
-  const photo = await prisma.photo.findUnique({
+  const photo = await collectionDb(collectionId).photo.findUnique({
     where: { id: photoId },
     select: {
       storageBackend: true,
@@ -1157,9 +1170,9 @@ export async function getPhotoForServing(photoId: string): Promise<{
   });
   if (!photo) return null;
   const owner = photo.item ?? photo.stamp ?? photo.offer ?? photo.tile ?? photo.purchase;
-  if (!owner) return null;
+  if (!owner || owner.collectionId !== collectionId) return null;
   return {
-    collectionId: owner.collectionId,
+    collectionId,
     ownerId: owner.collection.ownerId,
     storageBackend: photo.storageBackend,
     storageKey: photo.storageKey,
@@ -1169,15 +1182,18 @@ export async function getPhotoForServing(photoId: string): Promise<{
 
 /** Delete all stored bytes for an item's photos. Called before deleting the `Item` — Prisma
  * cascade drops the `Photo` rows, but not the files (#112 byte cleanup on delete). */
-export async function deletePhotoBytesForItem(itemId: string): Promise<void> {
-  await deletePhotoBytesForOwner({ itemId });
+export async function deletePhotoBytesForItem(collectionId: string, itemId: string): Promise<void> {
+  await deletePhotoBytesForOwner(collectionId, { itemId });
 }
 
 /** Where a purchase's photos' bytes are (#2011), read **before** the purchase is deleted — the
  * cascade drops the rows, never the files — and deleted with {@link deletePhotoStorageRefs} only
  * **after** the delete went through, since it can be refused (a lot still holding copies). */
-export async function purchasePhotoStorageRefs(purchaseId: string): Promise<PhotoStorageRef[]> {
-  return prisma.photo.findMany({
+export async function purchasePhotoStorageRefs(
+  collectionId: string,
+  purchaseId: string
+): Promise<PhotoStorageRef[]> {
+  return collectionDb(collectionId).photo.findMany({
     where: { purchaseId },
     select: { storageBackend: true, storageKey: true, mime: true },
   });
@@ -1228,8 +1244,8 @@ export async function deletePhotoStorageRefs(refs: readonly PhotoStorageRef[]): 
   await Promise.all(refs.map((r) => deleteVariants(r.storageBackend, r.storageKey, r.mime)));
 }
 
-async function deletePhotoBytesForOwner(owner: PhotoOwner): Promise<void> {
-  const rows = await prisma.photo.findMany({
+async function deletePhotoBytesForOwner(collectionId: string, owner: PhotoOwner): Promise<void> {
+  const rows = await collectionDb(collectionId).photo.findMany({
     where: owner,
     select: { storageBackend: true, storageKey: true, mime: true },
   });
@@ -1257,39 +1273,39 @@ export async function getCollectionPhotoStorageBytes(
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
   const [copyPhotos, stampPhotos, offerPhotos, tilePhotos, purchasePhotos, scanSheets, attachments, saleFiles] = await Promise.all([
-    prisma.photo.aggregate({
+    collectionDb(collectionId).photo.aggregate({
       where: { item: { collectionId } },
       _sum: { sizeBytes: true },
     }),
-    prisma.photo.aggregate({
+    collectionDb(collectionId).photo.aggregate({
       where: { stamp: { collectionId } },
       _sum: { sizeBytes: true },
     }),
-    prisma.photo.aggregate({
+    collectionDb(collectionId).photo.aggregate({
       where: { offer: { collectionId } },
       _sum: { sizeBytes: true },
     }),
     // Straight through `collectionId` since #725: a tile and a sheet carry it themselves, and a
     // card scanned outside any order has no purchase to be reached through.
-    prisma.photo.aggregate({
+    collectionDb(collectionId).photo.aggregate({
       where: { tile: { collectionId } },
       _sum: { sizeBytes: true },
     }),
-    prisma.photo.aggregate({
+    collectionDb(collectionId).photo.aggregate({
       where: { purchase: { collectionId } },
       _sum: { sizeBytes: true },
     }),
-    prisma.scanSheet.aggregate({
+    collectionDb(collectionId).scanSheet.aggregate({
       where: { collectionId },
       _sum: { sizeBytes: true },
     }),
     // The files kept with conversation log entries (#2150): the collector's data, on the same volume.
-    prisma.conversationAttachment.aggregate({
+    collectionDb(collectionId).conversationAttachment.aggregate({
       where: { collectionId },
       _sum: { sizeBytes: true },
     }),
     // A sale's own files (#2198), for the same reason.
-    prisma.saleAttachment.aggregate({
+    collectionDb(collectionId).saleAttachment.aggregate({
       where: { collectionId },
       _sum: { sizeBytes: true },
     }),
@@ -1321,7 +1337,7 @@ export async function stageWorkPicture(
   const storage = getActiveStorage();
   try {
     await storage.put(variantKey(storageKey, "full", picture.mime), picture.bytes, picture.mime, "work");
-    await prisma.photoUpload.create({
+    await collectionDb(collectionId).photoUpload.create({
       data: {
         id,
         collectionId,
@@ -1341,19 +1357,31 @@ export async function stageWorkPicture(
 }
 
 /** The bytes `stageWorkPicture` stored. Throws when they are gone. */
-export async function readWorkPicture(uploadId: string): Promise<{ bytes: Buffer; mime: string }> {
-  const { storageBackend, storageKey, mime } = await prisma.photoUpload.findUniqueOrThrow({ where: { id: uploadId } });
+export async function readWorkPicture(
+  collectionId: string,
+  uploadId: string
+): Promise<{ bytes: Buffer; mime: string }> {
+  const upload = await collectionDb(collectionId).photoUpload.findUniqueOrThrow({
+    where: { id: uploadId, collectionId },
+  });
+  const { storageBackend, storageKey, mime } = upload;
   const object = await getStorage(storageBackend).get(variantKey(storageKey, "full", mime), mime, "work");
   return { bytes: await buffer(object.stream), mime };
 }
 
 /** Delete staged uploads, bytes first, so that a deletion cut short leaves the row for the sweep. */
-export async function discardStagedUploads(ids: readonly string[]): Promise<number> {
+export async function discardStagedUploads(
+  collectionId: string,
+  ids: readonly string[]
+): Promise<number> {
   if (ids.length === 0) return 0;
-  const where = { id: { in: [...ids] } };
-  const rows = await prisma.photoUpload.findMany({ where, select: { storageBackend: true, storageKey: true, mime: true } });
+  const where = { id: { in: [...ids] }, collectionId };
+  const rows = await collectionDb(collectionId).photoUpload.findMany({
+    where,
+    select: { storageBackend: true, storageKey: true, mime: true },
+  });
   await Promise.all(rows.map((u) => deleteVariants(u.storageBackend, u.storageKey, u.mime)));
-  return (await prisma.photoUpload.deleteMany({ where })).count;
+  return (await collectionDb(collectionId).photoUpload.deleteMany({ where })).count;
 }
 
 /** Default orphan-GC TTL: staged uploads not attached within this window are swept. A few
@@ -1365,13 +1393,24 @@ export function uploadTtlMs(): number {
 }
 
 /** Orphan-GC sweep (#112): delete `PhotoUpload` rows older than the TTL and their bytes. The
- * only cleanup path for abandoned drops. Idempotent — safe to run concurrently. Returns how
- * many rows were swept. `now` is injectable for tests. */
+ * only cleanup path for abandoned drops. The collections are found as background work, and each is
+ * swept acting for it alone. Idempotent — safe to run concurrently. Returns how many rows were
+ * swept. `now` is injectable for tests. */
 export async function gcStaleUploads(now: number = Date.now()): Promise<number> {
   const cutoff = new Date(now - uploadTtlMs());
-  const stale = await prisma.photoUpload.findMany({
-    where: { createdAt: { lt: cutoff } },
+  const collections = await instanceTaskDb("background_work").collection.findMany({
     select: { id: true },
   });
-  return discardStagedUploads(stale.map((u) => u.id));
+  let swept = 0;
+  for (const { id: collectionId } of collections) {
+    const stale = await collectionDb(collectionId).photoUpload.findMany({
+      where: { collectionId, createdAt: { lt: cutoff } },
+      select: { id: true },
+    });
+    swept += await discardStagedUploads(
+      collectionId,
+      stale.map((u) => u.id)
+    );
+  }
+  return swept;
 }

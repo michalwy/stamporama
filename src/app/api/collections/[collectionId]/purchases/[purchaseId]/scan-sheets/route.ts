@@ -29,12 +29,12 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { purchaseId } = await params;
+  const { collectionId, purchaseId } = await params;
   try {
     // A batch whose page closed without saying so (#1568) is reported from the read that opens the
     // purchase, not hours later from the sweep.
-    await interruptStalledScanUploads(session.user.id, purchaseId);
-    return NextResponse.json(await listScans(session.user.id, { purchaseId }));
+    await interruptStalledScanUploads(session.user.id, collectionId, purchaseId);
+    return NextResponse.json(await listScans(session.user.id, { collectionId, purchaseId }));
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

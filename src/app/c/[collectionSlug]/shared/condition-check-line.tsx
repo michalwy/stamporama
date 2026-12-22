@@ -16,11 +16,13 @@ import type { IdentifiedPiece } from "./tile-zoom-view";
  * remembered on the tile so the same trait is not raised there again.
  */
 export function ConditionCheckLine({
+  collectionId,
   pieces,
   conditions,
   conditionId,
   onChange,
 }: {
+  collectionId: string;
   pieces: readonly IdentifiedPiece[] | undefined;
   conditions: readonly StampConditionData[];
   conditionId: string;
@@ -81,7 +83,7 @@ export function ConditionCheckLine({
                 onClick={() => {
                   setKept((prev) => new Set(prev).add(`${piece.tileId}:${conditionId}`));
                   startTransition(async () => {
-                    await resolveTileMarkFlagAction(piece.tileId, {
+                    await resolveTileMarkFlagAction(collectionId, piece.tileId, {
                       keep: check.flags.map((f) => f.trait),
                       red: check.level === "red",
                     });

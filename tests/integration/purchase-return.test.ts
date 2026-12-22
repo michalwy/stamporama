@@ -185,7 +185,7 @@ describe("purchase return (spent vs. realized)", () => {
   }
 
   it("reads as a whole-order loss while nothing has sold", async () => {
-    const ret = await getPurchaseReturn(userId, purchaseB);
+    const ret = await getPurchaseReturn(userId, collectionId, purchaseB);
     assert.equal(ret.baseCurrency, "EUR");
     assert.equal(ret.copyCount, 2);
     assert.equal(ret.soldCount, 0);
@@ -199,7 +199,7 @@ describe("purchase return (spent vs. realized)", () => {
     // 60.00 − 10.00 commission − 5.00 shipping = 45.00, for two copies costing 10.00 each.
     await sell([a1, a2], "60.00", { commission: "10.00", shippingCost: "5.00" });
 
-    const ret = await getPurchaseReturn(userId, purchaseA);
+    const ret = await getPurchaseReturn(userId, collectionId, purchaseA);
     assert.equal(ret.copyCount, 6);
     assert.equal(ret.soldCount, 2);
     assert.equal(ret.unattributedCount, 0);
@@ -217,11 +217,11 @@ describe("purchase return (spent vs. realized)", () => {
     // Cheap (1.00) beside dear (9.00): a tenth of the 100.00 net belongs to purchase A.
     await sell([a3, b1], "100.00");
 
-    const a = await getPurchaseReturn(userId, purchaseA);
+    const a = await getPurchaseReturn(userId, collectionId, purchaseA);
     assert.equal(a.soldCount, 3);
     assert.equal(a.realized, "55.00");
 
-    const b = await getPurchaseReturn(userId, purchaseB);
+    const b = await getPurchaseReturn(userId, collectionId, purchaseB);
     assert.equal(b.soldCount, 1);
     assert.equal(b.realized, "90.00");
   });
@@ -230,7 +230,7 @@ describe("purchase return (spent vs. realized)", () => {
     // `b2` carries no catalogue price, so the line cannot be split at all (ADR-0012 §6.3).
     await sell([a4, b2], "50.00");
 
-    const a = await getPurchaseReturn(userId, purchaseA);
+    const a = await getPurchaseReturn(userId, collectionId, purchaseA);
     assert.equal(a.copyCount, 6);
     assert.equal(a.soldCount, 4);
     assert.equal(a.unattributedCount, 1);
@@ -238,7 +238,7 @@ describe("purchase return (spent vs. realized)", () => {
     assert.equal(a.realized, "55.00");
     assert.equal(a.soldCost.totalCostBasis, "40.00");
 
-    const b = await getPurchaseReturn(userId, purchaseB);
+    const b = await getPurchaseReturn(userId, collectionId, purchaseB);
     assert.equal(b.soldCount, 2);
     assert.equal(b.unattributedCount, 1);
     assert.equal(b.realized, "90.00");
@@ -250,11 +250,11 @@ describe("purchase return (spent vs. realized)", () => {
     // shared with another purchase would be split by.
     await sell([a5, a6], "100.00");
 
-    const order = await getPurchaseReturn(userId, purchaseA);
+    const order = await getPurchaseReturn(userId, collectionId, purchaseA);
     assert.equal(order.soldCount, 6);
     assert.equal(order.realized, "155.00");
 
-    const first = await getLotReturn(userId, lotA1);
+    const first = await getLotReturn(userId, collectionId, lotA1);
     assert.equal(first.copyCount, 5);
     assert.equal(first.soldCount, 5);
     assert.equal(first.unattributedCount, 1);
@@ -265,7 +265,7 @@ describe("purchase return (spent vs. realized)", () => {
     assert.equal(first.netReturn, "15.00");
     assert.equal(first.soldMargin, "15.00");
 
-    const second = await getLotReturn(userId, lotA2);
+    const second = await getLotReturn(userId, collectionId, lotA2);
     assert.equal(second.copyCount, 1);
     assert.equal(second.soldCount, 1);
     assert.equal(second.realized, "90.00");
@@ -275,6 +275,6 @@ describe("purchase return (spent vs. realized)", () => {
   });
 
   it("refuses a lot in someone else's collection", async () => {
-    await assert.rejects(() => getLotReturn(`${userId}-stranger`, lotA1), /not found|denied/i);
+    await assert.rejects(() => getLotReturn(`${userId}-stranger`, collectionId, lotA1), /not found|denied/i);
   });
 });

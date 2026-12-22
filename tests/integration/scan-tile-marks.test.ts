@@ -95,12 +95,12 @@ describe("tile marks (#1550)", () => {
       currency: "EUR",
       purchasedAt: "2026-10-01",
     });
-    await createLot(userId, purchase.id, 100);
+    await createLot(userId, collectionId, purchase.id, 100);
     return purchase.id;
   }
 
   async function upload(purchaseId: string, side: "front" | "back", batchNo?: number) {
-    return uploadSheet(userId, { purchaseId }, {
+    return uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(),
       mime: "image/png",
       side,
@@ -195,12 +195,12 @@ describe("tile marks (#1550)", () => {
   it("marks one tile or several, changes one half at a time, and clears them", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
     assert.equal(a.markConditionId, null, "a tile is cut unmarked");
 
-    await setTileMarks(userId, [a.id, b.id], { conditionId: mng });
-    await setTileMarks(userId, [a.id], { certificateStatusId: cert });
+    await setTileMarks(userId, collectionId, [a.id, b.id], { conditionId: mng });
+    await setTileMarks(userId, collectionId, [a.id], { certificateStatusId: cert });
     let [ma, mb] = await tilesOf(purchaseId);
     assert.equal(ma.markConditionId, mng);
     assert.equal(ma.markCertificateStatusId, cert, "a certificate joins the condition already there");
@@ -209,54 +209,54 @@ describe("tile marks (#1550)", () => {
     assert.ok(ma.markedAt, "a mark records when it was given");
 
     // The strip reads them back, so they survive a reload.
-    const scans = await listScans(userId, { purchaseId });
+    const scans = await listScans(userId, { collectionId, purchaseId });
     const listed = scans.batches[0].tiles.find((t) => t.id === a.id)!;
     assert.deepEqual(listed.mark, { conditionId: mng, certificateStatusId: cert });
     assert.ok(listed.markedAt);
 
-    await setTileMarks(userId, [a.id], { conditionId: null, certificateStatusId: null });
-    await setTileMarks(userId, [b.id], { conditionId: null });
+    await setTileMarks(userId, collectionId, [a.id], { conditionId: null, certificateStatusId: null });
+    await setTileMarks(userId, collectionId, [b.id], { conditionId: null });
     [ma, mb] = await tilesOf(purchaseId);
     assert.equal(ma.markConditionId, null);
     assert.equal(ma.markCertificateStatusId, null);
     assert.equal(ma.markedAt, null, "a cleared mark has no time either");
     assert.equal(mb.markConditionId, null);
-    assert.equal((await listScans(userId, { purchaseId })).batches[0].tiles[0].mark, null);
+    assert.equal((await listScans(userId, { collectionId, purchaseId })).batches[0].tiles[0].mark, null);
   });
 
   it("marks all unmarked tiles half by half, leaving the marked ones and their times alone (#1556)", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
     // The exception is marked first: a with MNG, b with a certificate only.
-    await setTileMarks(userId, [a.id], { conditionId: mng });
-    await setTileMarks(userId, [b.id], { certificateStatusId: cert });
+    await setTileMarks(userId, collectionId, [a.id], { conditionId: mng });
+    await setTileMarks(userId, collectionId, [b.id], { certificateStatusId: cert });
     const before = await tilesOf(purchaseId);
 
-    await setTileMarks(userId, [a.id, b.id], { conditionId: mnh }, { onlyUnmarked: true });
+    await setTileMarks(userId, collectionId, [a.id, b.id], { conditionId: mnh }, { onlyUnmarked: true });
     let [ma, mb] = await tilesOf(purchaseId);
     assert.equal(ma.markConditionId, mng, "a tile with a condition keeps it");
     assert.equal(ma.markedAt?.getTime(), before[0].markedAt?.getTime(), "and the time it was given");
     assert.equal(mb.markConditionId, mnh, "a tile without a condition takes it, whatever its certificate");
     assert.equal(mb.markCertificateStatusId, cert);
 
-    await setTileMarks(userId, [a.id, b.id], { certificateStatusId: cert }, { onlyUnmarked: true });
+    await setTileMarks(userId, collectionId, [a.id, b.id], { certificateStatusId: cert }, { onlyUnmarked: true });
     [ma, mb] = await tilesOf(purchaseId);
     assert.equal(ma.markCertificateStatusId, cert, "the certificate fills the tile without one");
     assert.equal(ma.markConditionId, mng);
 
     // A fill never clears.
-    await setTileMarks(userId, [a.id, b.id], { conditionId: null }, { onlyUnmarked: true });
+    await setTileMarks(userId, collectionId, [a.id, b.id], { conditionId: null }, { onlyUnmarked: true });
     [ma, mb] = await tilesOf(purchaseId);
     assert.equal(ma.markConditionId, mng);
     assert.equal(mb.markConditionId, mnh);
 
     // Still only over open tiles.
-    await discardTile(userId, b.id, "junk");
+    await discardTile(userId, collectionId, b.id, "junk");
     await assert.rejects(
-      () => setTileMarks(userId, [a.id, b.id], { conditionId: mnh }, { onlyUnmarked: true }),
+      () => setTileMarks(userId, collectionId, [a.id, b.id], { conditionId: mnh }, { onlyUnmarked: true }),
       ScanValidationError
     );
   });
@@ -264,16 +264,16 @@ describe("tile marks (#1550)", () => {
   it("marks all unmarked tiles across every card of the purchase at once (#2456)", async () => {
     const purchaseId = await newOrder();
     const first = await upload(purchaseId, "front");
-    await commitCut(userId, first.id, BOXES);
+    await commitCut(userId, collectionId, first.id, BOXES);
     const second = await upload(purchaseId, "front");
-    await commitCut(userId, second.id, BOXES);
+    await commitCut(userId, collectionId, second.id, BOXES);
     const tiles = await tilesOf(purchaseId);
     const sheets = new Set(tiles.map((t) => t.frontSheetId));
     assert.equal(sheets.size, 2, "two cards");
     const [exception] = tiles.filter((t) => t.frontSheetId === second.id);
-    await setTileMarks(userId, [exception.id], { conditionId: mng });
+    await setTileMarks(userId, collectionId, [exception.id], { conditionId: mng });
 
-    await setTileMarks(userId, tiles.map((t) => t.id), { conditionId: mnh }, { onlyUnmarked: true });
+    await setTileMarks(userId, collectionId, tiles.map((t) => t.id), { conditionId: mnh }, { onlyUnmarked: true });
     const after = await tilesOf(purchaseId);
     for (const t of after) {
       assert.equal(t.markConditionId, t.id === exception.id ? mng : mnh);
@@ -283,23 +283,23 @@ describe("tile marks (#1550)", () => {
   it("refuses a tile already dealt with, another collection's condition, and someone else's tile", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
-    await discardTile(userId, b.id, "junk");
-    await assert.rejects(() => setTileMarks(userId, [b.id], { conditionId: mng }), ScanValidationError);
+    await discardTile(userId, collectionId, b.id, "junk");
+    await assert.rejects(() => setTileMarks(userId, collectionId, [b.id], { conditionId: mng }), ScanValidationError);
     await assert.rejects(
-      () => setTileMarks(userId, [a.id], { conditionId: foreignCondition }),
+      () => setTileMarks(userId, collectionId, [a.id], { conditionId: foreignCondition }),
       ScanValidationError
     );
-    await assert.rejects(() => setTileMarks(otherUserId, [a.id], { conditionId: mng }), ScanAuthError);
+    await assert.rejects(() => setTileMarks(otherUserId, collectionId, [a.id], { conditionId: mng }), ScanAuthError);
     assert.equal((await tilesOf(purchaseId))[0].markConditionId, null, "nothing was written");
   });
 
   it("writes a box's mark onto its tile, and keeps it through a re-cut that carries it", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, [
+    await commitCut(userId, collectionId, front.id, [
       { ...BOXES[0], mark: { conditionId: mng, certificateStatusId: null } },
       BOXES[1],
     ]);
@@ -309,17 +309,17 @@ describe("tile marks (#1550)", () => {
     assert.equal(b.markConditionId, null);
 
     // A re-cut reopens on the tiles' boxes with their marks — read off the strip, as the screen does.
-    const listed = (await listScans(userId, { purchaseId })).batches[0].tiles;
+    const listed = (await listScans(userId, { collectionId, purchaseId })).batches[0].tiles;
     const reopened = listed.map((t) => ({ ...t.frontBox!, mark: t.mark, markedAt: t.markedAt }));
-    await recutBatch(userId, { purchaseId }, front.batchNo);
-    await commitCut(userId, front.id, reopened);
+    await recutBatch(userId, { collectionId, purchaseId }, front.batchNo);
+    await commitCut(userId, collectionId, front.id, reopened);
     const [ra, rb] = await tilesOf(purchaseId);
     assert.equal(ra.markConditionId, mng, "a box kept through the re-cut keeps its mark");
     assert.equal(ra.markedAt?.getTime(), a.markedAt?.getTime(), "…and the time it was given");
     assert.equal(rb.markConditionId, null);
 
     await assert.rejects(
-      () => commitCut(userId, front.id, [{ ...BOXES[0], mark: { conditionId: foreignCondition, certificateStatusId: null } }]),
+      () => commitCut(userId, collectionId, front.id, [{ ...BOXES[0], mark: { conditionId: foreignCondition, certificateStatusId: null } }]),
       ScanValidationError
     );
   });
@@ -327,7 +327,7 @@ describe("tile marks (#1550)", () => {
   it("pairs a back by position into one mark, the mark given last winning and the replacement said", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, [
+    await commitCut(userId, collectionId, front.id, [
       { ...BOXES[0], mark: { conditionId: mnh, certificateStatusId: null } },
       { ...BOXES[1], mark: { conditionId: mng, certificateStatusId: null } },
     ]);
@@ -335,7 +335,7 @@ describe("tile marks (#1550)", () => {
     const back = await upload(purchaseId, "back", front.batchNo);
     // The back of the first piece shows no gum: marked MNG on the back, after the front's MNH. The
     // second back is unmarked, so its front's mark stands.
-    const report = await commitCut(userId, back.id, [
+    const report = await commitCut(userId, collectionId, back.id, [
       { ...BOXES[0], mark: { conditionId: mng, certificateStatusId: null } },
       BOXES[1],
     ]);
@@ -355,13 +355,13 @@ describe("tile marks (#1550)", () => {
   it("keeps a front's mark over an older one a back box carried in", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, [
+    await commitCut(userId, collectionId, front.id, [
       { ...BOXES[0], mark: { conditionId: mnh, certificateStatusId: null } },
       BOXES[1],
     ]);
     const back = await upload(purchaseId, "back", front.batchNo);
     // A back box whose mark came with it from an earlier tile, given long before the front's.
-    const report = await commitCut(userId, back.id, [
+    const report = await commitCut(userId, collectionId, back.id, [
       {
         ...BOXES[0],
         mark: { conditionId: mng, certificateStatusId: null },
@@ -383,24 +383,24 @@ describe("tile marks (#1550)", () => {
   it("carries an unpaired back's mark onto its tile on pairing, and says what it replaced", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [first, second] = await tilesOf(purchaseId);
 
     // One back only, so nothing pairs by position (#647) and the back waits on the strip.
     const back = await upload(purchaseId, "back", front.batchNo);
-    await commitCut(userId, back.id, [BOXES[0]]);
+    await commitCut(userId, collectionId, back.id, [BOXES[0]]);
     const backOnly = (await tilesOf(purchaseId)).find((t) => t.frontSheetId == null)!;
 
     // Marked on the unpaired back, then dropped on a front with no mark: the tile takes it.
-    await setTileMarks(userId, [backOnly.id], { conditionId: mng, certificateStatusId: cert });
-    const quiet = await pairTilesManually(userId, backOnly.id, first.id);
+    await setTileMarks(userId, collectionId, [backOnly.id], { conditionId: mng, certificateStatusId: cert });
+    const quiet = await pairTilesManually(userId, collectionId, backOnly.id, first.id);
     assert.equal(quiet.replaced, null);
     const paired = await prisma.scanTile.findUniqueOrThrow({ where: { id: first.id } });
     assert.equal(paired.markConditionId, mng);
     assert.equal(paired.markCertificateStatusId, cert);
 
     // A front marked MNH, and a back marked MNG afterwards: the back's is the later and wins.
-    await setTileMarks(userId, [second.id], { conditionId: mnh });
+    await setTileMarks(userId, collectionId, [second.id], { conditionId: mnh });
     const back2 = await prisma.scanTile.create({
       data: {
         collectionId,
@@ -414,8 +414,8 @@ describe("tile marks (#1550)", () => {
         backH: BOXES[1].h,
       },
     });
-    await setTileMarks(userId, [back2.id], { conditionId: mng });
-    const loud = await pairTilesManually(userId, back2.id, second.id);
+    await setTileMarks(userId, collectionId, [back2.id], { conditionId: mng });
+    const loud = await pairTilesManually(userId, collectionId, back2.id, second.id);
     assert.deepEqual(loud.mark, { conditionId: mng, certificateStatusId: null });
     assert.deepEqual(loud.replaced, { conditionId: mnh, certificateStatusId: null });
     assert.equal(
@@ -427,10 +427,10 @@ describe("tile marks (#1550)", () => {
   it("lets the tiles keeping their marks keep them when several are identified as one stamp", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
-    const copies = await identifyTilesAsNewCopies(userId, [a.id, b.id], {
+    const copies = await identifyTilesAsNewCopies(userId, collectionId, [a.id, b.id], {
       stampId,
       conditionId: mnh,
       tileAnswers: [{ tileId: a.id, conditionId: mng, certificateStatusId: cert }],
@@ -460,10 +460,10 @@ describe("tile marks (#1550)", () => {
   it("lets a tile marked with a condition only keep no certificate, the rest taking the step's (#2159)", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
-    const copies = await identifyTilesAsNewCopies(userId, [a.id, b.id], {
+    const copies = await identifyTilesAsNewCopies(userId, collectionId, [a.id, b.id], {
       stampId,
       conditionId: mnh,
       certificateStatusId: cert,
@@ -482,12 +482,12 @@ describe("tile marks (#1550)", () => {
   it("refuses an own answer for a tile not being identified, or from another collection", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
     await assert.rejects(
       () =>
-        identifyTilesAsNewCopies(userId, [a.id], {
+        identifyTilesAsNewCopies(userId, collectionId, [a.id], {
           stampId,
           conditionId: mnh,
           tileAnswers: [{ tileId: b.id, conditionId: mng }],
@@ -496,7 +496,7 @@ describe("tile marks (#1550)", () => {
     );
     await assert.rejects(
       () =>
-        identifyTilesAsNewCopies(userId, [a.id, b.id], {
+        identifyTilesAsNewCopies(userId, collectionId, [a.id, b.id], {
           stampId,
           conditionId: mnh,
           tileAnswers: [{ tileId: a.id, conditionId: foreignCondition }],
@@ -519,28 +519,28 @@ describe("tile marks (#1550)", () => {
   it("marks faults on tiles, adds and removes them one at a time, and clears them with the mark", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
-    await setTileMarks(userId, [a.id, b.id], { addFaultIds: [crease] });
-    await setTileMarks(userId, [a.id], { addFaultIds: [thinGum], conditionId: mng });
+    await setTileMarks(userId, collectionId, [a.id, b.id], { addFaultIds: [crease] });
+    await setTileMarks(userId, collectionId, [a.id], { addFaultIds: [thinGum], conditionId: mng });
     assert.deepEqual(await faultsOf(a.id), [crease, thinGum].sort());
     assert.deepEqual(await faultsOf(b.id), [crease]);
 
-    const listed = (await listScans(userId, { purchaseId })).batches[0].tiles;
+    const listed = (await listScans(userId, { collectionId, purchaseId })).batches[0].tiles;
     assert.deepEqual(
       [...(listed.find((t) => t.id === a.id)!.mark?.faultIds ?? [])].sort(),
       [crease, thinGum].sort(),
       "the strip reads the faults with the mark"
     );
 
-    await setTileMarks(userId, [a.id, b.id], { removeFaultIds: [crease] });
+    await setTileMarks(userId, collectionId, [a.id, b.id], { removeFaultIds: [crease] });
     assert.deepEqual(await faultsOf(a.id), [thinGum]);
     assert.deepEqual(await faultsOf(b.id), []);
     const unmarked = await prisma.scanTile.findUniqueOrThrow({ where: { id: b.id } });
     assert.equal(unmarked.markedAt, null, "a tile left with nothing marked is unmarked");
 
-    await setTileMarks(userId, [a.id], {
+    await setTileMarks(userId, collectionId, [a.id], {
       conditionId: null,
       certificateStatusId: null,
       removeFaultIds: [thinGum],
@@ -548,7 +548,7 @@ describe("tile marks (#1550)", () => {
     assert.deepEqual(await faultsOf(a.id), []);
 
     await assert.rejects(
-      () => setTileMarks(userId, [a.id], { addFaultIds: [foreignFault] }),
+      () => setTileMarks(userId, collectionId, [a.id], { addFaultIds: [foreignFault] }),
       ScanValidationError
     );
     assert.deepEqual(await faultsOf(a.id), [], "nothing was written");
@@ -557,7 +557,7 @@ describe("tile marks (#1550)", () => {
   it("writes a box's faults onto its tile, and a paired back and front keep the faults of both", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, [
+    await commitCut(userId, collectionId, front.id, [
       { ...BOXES[0], mark: { conditionId: mnh, certificateStatusId: null, faultIds: [crease] } },
       BOXES[1],
     ]);
@@ -566,7 +566,7 @@ describe("tile marks (#1550)", () => {
 
     // The back shows the thinned gum the front could not: both are the piece's.
     const back = await upload(purchaseId, "back", front.batchNo);
-    const report = await commitCut(userId, back.id, [
+    const report = await commitCut(userId, collectionId, back.id, [
       { ...BOXES[0], mark: { conditionId: null, certificateStatusId: null, faultIds: [thinGum] } },
       BOXES[1],
     ]);
@@ -577,7 +577,7 @@ describe("tile marks (#1550)", () => {
     const second = await upload(purchaseId, "front");
     await assert.rejects(
       () =>
-        commitCut(userId, second.id, [
+        commitCut(userId, collectionId, second.id, [
           { ...BOXES[0], mark: { conditionId: null, certificateStatusId: null, faultIds: [foreignFault] } },
         ]),
       ScanValidationError
@@ -587,10 +587,10 @@ describe("tile marks (#1550)", () => {
   it("gives the copies the step's faults, a tile keeping its own marked ones, and a typed one born once", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
-    const copies = await identifyTilesAsNewCopies(userId, [a.id, b.id], {
+    const copies = await identifyTilesAsNewCopies(userId, collectionId, [a.id, b.id], {
       stampId,
       conditionId: mnh,
       faults: [
@@ -621,20 +621,20 @@ describe("tile marks (#1550)", () => {
     // A plain identification gives no faults at all.
     const c = await newOrder();
     const f2 = await upload(c, "front");
-    await commitCut(userId, f2.id, [BOXES[0]]);
+    await commitCut(userId, collectionId, f2.id, [BOXES[0]]);
     const [only] = await tilesOf(c);
-    const [plain] = await identifyTilesAsNewCopies(userId, [only.id], { stampId, conditionId: mnh });
+    const [plain] = await identifyTilesAsNewCopies(userId, collectionId, [only.id], { stampId, conditionId: mnh });
     assert.deepEqual(await faultNames(plain.itemId), []);
   });
 
   it("refuses a tile's own fault from another collection before creating anything", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
     await assert.rejects(
       () =>
-        identifyTilesAsNewCopies(userId, [a.id, b.id], {
+        identifyTilesAsNewCopies(userId, collectionId, [a.id, b.id], {
           stampId,
           conditionId: mnh,
           tileAnswers: [{ tileId: a.id, faultIds: [foreignFault] }],
@@ -647,10 +647,10 @@ describe("tile marks (#1550)", () => {
   it("drops a fault's marks when the fault is deleted from the dictionary", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, [BOXES[0]]);
+    await commitCut(userId, collectionId, front.id, [BOXES[0]]);
     const [a] = await tilesOf(purchaseId);
     const stain = (await prisma.fault.create({ data: { collectionId, name: "Stain", sortOrder: 9 } })).id;
-    await setTileMarks(userId, [a.id], { addFaultIds: [stain, crease] });
+    await setTileMarks(userId, collectionId, [a.id], { addFaultIds: [stain, crease] });
     // Not refused: a mark is owed to nobody, unlike a copy's fault.
     await deleteFault(userId, collectionId, stain);
     assert.deepEqual(await faultsOf(a.id), [crease]);
@@ -672,23 +672,23 @@ describe("tile marks (#1550)", () => {
   it("marks tags on tiles, adds and removes them one at a time, and clears them with the mark", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
-    await setTileMarks(userId, [a.id, b.id], { addTagIds: [toCheck] });
-    await setTileMarks(userId, [a.id], { addTagIds: [fromBox], addFaultIds: [crease] });
+    await setTileMarks(userId, collectionId, [a.id, b.id], { addTagIds: [toCheck] });
+    await setTileMarks(userId, collectionId, [a.id], { addTagIds: [fromBox], addFaultIds: [crease] });
     assert.deepEqual(await tagsOf(a.id), [toCheck, fromBox].sort());
     assert.deepEqual(await tagsOf(b.id), [toCheck]);
     assert.deepEqual(await faultsOf(a.id), [crease], "tags and faults sit side by side");
 
-    const listed = (await listScans(userId, { purchaseId })).batches[0].tiles;
+    const listed = (await listScans(userId, { collectionId, purchaseId })).batches[0].tiles;
     assert.deepEqual(
       [...(listed.find((t) => t.id === a.id)!.mark?.tagIds ?? [])].sort(),
       [toCheck, fromBox].sort(),
       "the strip reads the tags with the mark"
     );
 
-    await setTileMarks(userId, [a.id, b.id], { removeTagIds: [toCheck] });
+    await setTileMarks(userId, collectionId, [a.id, b.id], { removeTagIds: [toCheck] });
     assert.deepEqual(await tagsOf(a.id), [fromBox]);
     assert.deepEqual(await tagsOf(b.id), []);
     assert.equal(
@@ -698,7 +698,7 @@ describe("tile marks (#1550)", () => {
     );
 
     await assert.rejects(
-      () => setTileMarks(userId, [a.id], { addTagIds: [foreignTag] }),
+      () => setTileMarks(userId, collectionId, [a.id], { addTagIds: [foreignTag] }),
       ScanValidationError
     );
     assert.deepEqual(await tagsOf(a.id), [fromBox], "nothing was written");
@@ -707,7 +707,7 @@ describe("tile marks (#1550)", () => {
   it("writes a box's tags onto its tile, and a paired back and front keep the tags of both", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, [
+    await commitCut(userId, collectionId, front.id, [
       { ...BOXES[0], mark: { conditionId: mnh, certificateStatusId: null, tagIds: [toCheck] } },
       BOXES[1],
     ]);
@@ -715,7 +715,7 @@ describe("tile marks (#1550)", () => {
     assert.deepEqual(await tagsOf(a.id), [toCheck]);
 
     const back = await upload(purchaseId, "back", front.batchNo);
-    const report = await commitCut(userId, back.id, [
+    const report = await commitCut(userId, collectionId, back.id, [
       { ...BOXES[0], mark: { conditionId: null, certificateStatusId: null, tagIds: [fromBox] } },
       BOXES[1],
     ]);
@@ -725,7 +725,7 @@ describe("tile marks (#1550)", () => {
     const second = await upload(purchaseId, "front");
     await assert.rejects(
       () =>
-        commitCut(userId, second.id, [
+        commitCut(userId, collectionId, second.id, [
           { ...BOXES[0], mark: { conditionId: null, certificateStatusId: null, tagIds: [foreignTag] } },
         ]),
       ScanValidationError
@@ -735,10 +735,10 @@ describe("tile marks (#1550)", () => {
   it("gives every copy the step's tags, a tile's own marked ones beside them, and a typed one born once", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
 
-    const copies = await identifyTilesAsNewCopies(userId, [a.id, b.id], {
+    const copies = await identifyTilesAsNewCopies(userId, collectionId, [a.id, b.id], {
       stampId,
       conditionId: mnh,
       tags: [
@@ -762,20 +762,20 @@ describe("tile marks (#1550)", () => {
     // A plain identification gives no tags at all — nothing is carried over.
     const c = await newOrder();
     const f2 = await upload(c, "front");
-    await commitCut(userId, f2.id, [BOXES[0]]);
+    await commitCut(userId, collectionId, f2.id, [BOXES[0]]);
     const [only] = await tilesOf(c);
-    const [plain] = await identifyTilesAsNewCopies(userId, [only.id], { stampId, conditionId: mnh });
+    const [plain] = await identifyTilesAsNewCopies(userId, collectionId, [only.id], { stampId, conditionId: mnh });
     assert.deepEqual(await copyTagNames(plain.itemId), []);
   });
 
   it("refuses a tile's own tag from another collection before creating anything", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, BOXES);
+    await commitCut(userId, collectionId, front.id, BOXES);
     const [a, b] = await tilesOf(purchaseId);
     await assert.rejects(
       () =>
-        identifyTilesAsNewCopies(userId, [a.id, b.id], {
+        identifyTilesAsNewCopies(userId, collectionId, [a.id, b.id], {
           stampId,
           conditionId: mnh,
           tileAnswers: [{ tileId: a.id, tagIds: [foreignTag] }],
@@ -788,10 +788,10 @@ describe("tile marks (#1550)", () => {
   it("drops a tag's marks when the tag is deleted", async () => {
     const purchaseId = await newOrder();
     const front = await upload(purchaseId, "front");
-    await commitCut(userId, front.id, [BOXES[0]]);
+    await commitCut(userId, collectionId, front.id, [BOXES[0]]);
     const [a] = await tilesOf(purchaseId);
     const gone = (await prisma.tag.create({ data: { collectionId, name: "gone" } })).id;
-    await setTileMarks(userId, [a.id], { addTagIds: [gone, toCheck] });
+    await setTileMarks(userId, collectionId, [a.id], { addTagIds: [gone, toCheck] });
     await deleteTag(userId, collectionId, gone);
     assert.deepEqual(await tagsOf(a.id), [toCheck]);
   });

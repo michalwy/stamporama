@@ -950,7 +950,7 @@ export async function deleteItem(
   await assertItemInCollection(collectionId, itemId);
   // Prisma cascade removes the copy's `Photo` rows, but not their stored bytes. Delete the
   // files first so no orphans are left behind (#112).
-  await deletePhotoBytesForItem(itemId);
+  await deletePhotoBytesForItem(collectionId, itemId);
   await collectionDb(collectionId).item.delete({ where: { id: itemId } });
 }
 

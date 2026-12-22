@@ -123,11 +123,11 @@ describe("faults on copies (#1557)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    await setPurchaseStatus(userId, purchase.id, "arrived");
-    const lotId = await createLot(userId, purchase.id, 10);
+    await setPurchaseStatus(userId, collectionId, purchase.id, "arrived");
+    const lotId = await createLot(userId, collectionId, purchase.id, 10);
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
-      const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
       ids.push(copy.itemId);
     }
     return ids;
@@ -174,10 +174,10 @@ describe("faults on copies (#1557)", () => {
   it("adds and removes named faults in bulk, leaving the others alone", async () => {
     const ids = await addCopies(3);
     await setItemFaults(userId, collectionId, ids[0]!, [creaseId]);
-    await bulkUpdateLotItems(userId, ids, { addFaultIds: [thinId, foreignFaultId] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { addFaultIds: [thinId, foreignFaultId] });
     assert.deepEqual(await faultNamesOn(ids[0]!), ["Thin", "Crease"]);
     assert.deepEqual(await faultNamesOn(ids[2]!), ["Thin"]);
-    await bulkUpdateLotItems(userId, ids, { removeFaultIds: [thinId] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { removeFaultIds: [thinId] });
     assert.deepEqual(await faultNamesOn(ids[0]!), ["Crease"]);
     assert.deepEqual(await faultNamesOn(ids[1]!), []);
   });
@@ -199,7 +199,7 @@ describe("faults on copies (#1557)", () => {
 
   it("refuses to delete a fault in use, naming the count, and deletes it once taken off", async () => {
     const ids = await addCopies(2);
-    await bulkUpdateLotItems(userId, ids, { addFaultIds: [creaseId] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { addFaultIds: [creaseId] });
     const inUse = (await getFaults(userId, collectionId)).find((f) => f.id === creaseId)!;
     await assert.rejects(deleteFault(userId, collectionId, creaseId), (err: unknown) => {
       assert.ok(err instanceof FaultInUseError);

@@ -263,7 +263,7 @@ describe("promoting a copy photo up the variant tree", () => {
     remote.puts = 0;
     remote.copies = 0;
 
-    await promoteCopyPhotoToStamp(userId, photoId, { role: "main", title: null });
+    await promoteCopyPhotoToStamp(userId, collectionId, photoId, { role: "main", title: null });
 
     // The issue's own measurement, and the whole point of the change. Before it, this same tree
     // cost 6 downloads + 6 uploads: two variants fetched and re-uploaded once per target, because
@@ -318,7 +318,7 @@ describe("promoting a copy photo up the variant tree", () => {
     remote.puts = 0;
     remote.copies = 0;
 
-    await promoteCopyPhotoToStamp(userId, photoId, { role: "main", title: null });
+    await promoteCopyPhotoToStamp(userId, collectionId, photoId, { role: "main", title: null });
 
     assert.deepEqual(
       { gets: remote.gets, puts: remote.puts, copies: remote.copies },

@@ -57,10 +57,12 @@ import {
  * and pan between them, and a click on a stretch already marked moves whichever end is nearer.
  */
 export function ScanningCalibrationDialog({
+  collectionId,
   profile,
   onClose,
   onSaved,
 }: {
+  collectionId: string;
   profile: ScanningProfileView;
   onClose: () => void;
   onSaved: () => void;
@@ -153,7 +155,7 @@ export function ScanningCalibrationDialog({
     if (!result?.ok || !across || !along) return;
     setError(undefined);
     startTransition(async () => {
-      const state = await calibrateScanningProfileAction(profile.id, { across, along });
+      const state = await calibrateScanningProfileAction(collectionId, profile.id, { across, along });
       if (state.status === "error") {
         setError(state.message);
         return;

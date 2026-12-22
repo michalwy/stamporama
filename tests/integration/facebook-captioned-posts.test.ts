@@ -155,7 +155,7 @@ describe("a captioned Facebook post (#1841)", () => {
     const item = await createItem(userId, collectionId, { stampId, conditionId, forSale: true });
     for (const [role, red] of withBack ? ([["front", 20], ["back", 220]] as const) : ([["front", 20]] as const)) {
       const upload = await stageUpload(userId, collectionId, { bytes: await scan(120, 160, red), mime: "image/png" });
-      await applyPhotoChangeSet(userId, item.id, {
+      await applyPhotoChangeSet(userId, collectionId, item.id, {
         add: [{ uploadId: upload.id, role, title: null, sortOrder: 0 }],
         update: [],
         remove: [],

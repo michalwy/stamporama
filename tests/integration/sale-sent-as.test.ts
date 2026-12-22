@@ -129,7 +129,7 @@ describe("a sale's Sent as", () => {
       })
     ).id;
     for (const supplyId of [envelopeId, cardId, bubbleId]) {
-      await createPurchaseSupplyLine(userId, purchaseId, { supplyId, quantity: 50, price: 1 });
+      await createPurchaseSupplyLine(userId, collectionId, purchaseId, { supplyId, quantity: 50, price: 1 });
     }
 
     await createCarrier(userId, collectionId, { name: "Poczta Polska", trackingUrlTemplate: null });

@@ -1,6 +1,6 @@
 import "server-only";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import { NOT_PIECE } from "./multi-stamp";
 import { NOT_ACROSS_TREES } from "./candidate-set-predicates";
@@ -107,8 +107,11 @@ function forSaleStockWhere(collectionId: string, stampIds: string[]) {
 }
 
 /** The distinct stamps of `stampIds` that `where` matches — the two sets the pure rule takes. */
-async function stampsWithStock(where: ReturnType<typeof forSaleStockWhere>): Promise<string[]> {
-  const rows = await prisma.item.groupBy({ by: ["stampId"], where });
+async function stampsWithStock(
+  collectionId: string,
+  where: ReturnType<typeof forSaleStockWhere>
+): Promise<string[]> {
+  const rows = await collectionDb(collectionId).item.groupBy({ by: ["stampId"], where });
   return rows.map((r) => r.stampId);
 }
 
@@ -132,7 +135,7 @@ export async function getLotSetCompleteness(
   /** Whether specialised checklists are counted too (#1617). */
   includeSpecialised = false
 ): Promise<SetCompletenessByIssue> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -143,7 +146,7 @@ export async function getLotSetCompleteness(
   const ids = [...new Set(issueIds)];
   if (ids.length === 0) return {};
 
-  const checklists = await prisma.checklist.findMany({
+  const checklists = await collectionDb(collectionId).checklist.findMany({
     where: { collectionId, issueId: { in: ids }, ...shownChecklistWhere(includeSpecialised) },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -168,8 +171,8 @@ export async function getLotSetCompleteness(
   const rollup = await loadChecklistVariantRollup(collectionId, stampIds);
   const counting = rollup.countingStampIds;
   const [stock, fromLot] = await Promise.all([
-    stampsWithStock(forSaleStockWhere(collectionId, counting)),
-    stampsWithStock({ ...forSaleStockWhere(collectionId, counting), ...scopeWhere(scope) }),
+    stampsWithStock(collectionId, forSaleStockWhere(collectionId, counting)),
+    stampsWithStock(collectionId, { ...forSaleStockWhere(collectionId, counting), ...scopeWhere(scope) }),
   ]);
 
   const computed = checklists.map((c) => {
@@ -199,7 +202,7 @@ export async function getLotSetCompleteness(
   }
 
   const [missingStamps, areas, prefixByIssue] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: missingIds }, collectionId },
       select: {
         id: true,

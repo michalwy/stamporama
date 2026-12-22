@@ -120,7 +120,7 @@ describe("closeLot batches cost-basis writes by value", () => {
   });
 
   it("freezes every staying copy and leaves not-delivered pending, summing to the pool", async () => {
-    const result = await closeLot(userId, lotId);
+    const result = await closeLot(userId, collectionId, lotId);
     assert.deepEqual(result, {
       ok: true,
       snapshotCount: CHEAP_COPIES + DEAR_COPIES,

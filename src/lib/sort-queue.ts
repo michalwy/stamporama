@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   getPurchaseIntakePage,
   type CopyDispositionFilter,
@@ -71,7 +71,7 @@ export async function getPurchaseSortQueue(
   }
   if (wanted.size === 0) return { items, cards: [], catalogue };
 
-  const tiles = await prisma.scanTile.findMany({
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
     where: {
       collectionId,
       OR: [...wanted.values()].map((w) => ({
@@ -162,12 +162,12 @@ async function readCatalogueKeys(
 ): Promise<Record<string, SortCatalogueKey>> {
   if (items.length === 0) return {};
   const [areas, stamps] = await Promise.all([
-    prisma.collectionArea.findMany({
+    collectionDb(collectionId).collectionArea.findMany({
       where: { collectionId },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, parentId: true },
     }),
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: {
         collectionId,
         id: { in: [...new Set(items.map((i) => i.stampId))] },

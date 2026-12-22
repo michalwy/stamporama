@@ -112,7 +112,7 @@ describe("the phone offer read (#2008)", () => {
     const pictured = await createItem(userId, collectionId, { stampId: stamp.id, conditionId, forSale: true });
     const back = await stageUpload(userId, collectionId, { bytes: await scan(30), mime: "image/png" });
     const front = await stageUpload(userId, collectionId, { bytes: await scan(200), mime: "image/png" });
-    await applyPhotoChangeSet(userId, pictured.id, {
+    await applyPhotoChangeSet(userId, collectionId, pictured.id, {
       add: [
         { uploadId: back.id, role: "back", title: null, sortOrder: 0 },
         { uploadId: front.id, role: "front", title: null, sortOrder: 1 },
@@ -152,7 +152,7 @@ describe("the phone offer read (#2008)", () => {
   it("shows the first listing image once the images are generated", async () => {
     // A collage is drawn only when every copy in it has a scan of the side, so the bare copy gets one.
     const scanned = await stageUpload(userId, collectionId, { bytes: await scan(120), mime: "image/png" });
-    await applyPhotoChangeSet(userId, bareItemId, {
+    await applyPhotoChangeSet(userId, collectionId, bareItemId, {
       add: [{ uploadId: scanned.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],

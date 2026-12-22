@@ -26,10 +26,12 @@ interface PhonePurchasePageProps {
 
 // The number leads the tab title, as on the record's desk screen (#2112).
 export async function generateMetadata({ params }: PhonePurchasePageProps): Promise<Metadata> {
-  const { purchaseId } = await params;
+  const { collectionSlug, purchaseId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return { title: "Purchase" };
-  const purchase = await getPurchaseDetail(session.user.id, purchaseId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return { title: "Purchase" };
+  const purchase = await getPurchaseDetail(session.user.id, collection.id, purchaseId);
   return { title: purchase ? `Purchase ${formatEntityNo(purchase.purchaseNo)}` : "Purchase" };
 }
 
@@ -46,11 +48,11 @@ export default async function PhonePurchasePage({ params }: PhonePurchasePagePro
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const purchase = await getPurchaseDetail(session.user.id, purchaseId);
-  if (!purchase || purchase.collectionId !== collection.id || purchase.kind !== "purchase") notFound();
+  const purchase = await getPurchaseDetail(session.user.id, collection.id, purchaseId);
+  if (!purchase || purchase.kind !== "purchase") notFound();
   const [stamps, photos] = await Promise.all([
-    listPurchaseNotedStamps(session.user.id, purchase.id),
-    listPurchasePhotos(session.user.id, purchase.id),
+    listPurchaseNotedStamps(session.user.id, collection.id, purchase.id),
+    listPurchasePhotos(session.user.id, collection.id, purchase.id),
   ]);
 
   return (

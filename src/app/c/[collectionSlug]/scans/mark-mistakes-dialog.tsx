@@ -54,7 +54,7 @@ export function MarkMistakesDialog({
     setError(null);
     startTransition(async () => {
       const red = tile.markCheck.level === "red";
-      const result = await resolveTileMarkFlagAction(tile.id, { ...how, red });
+      const result = await resolveTileMarkFlagAction(collectionId, tile.id, { ...how, red });
       if (result.status === "error") setError(result.message);
       await invalidateScans(collectionId);
     });

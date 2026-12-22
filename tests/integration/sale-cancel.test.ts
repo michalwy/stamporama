@@ -80,7 +80,7 @@ describe("cancelling a sale (#2500)", () => {
         data: { collectionId, purchaseNo: nextPurchaseNo++, purchasedAt: new Date("2026-01-01"), currency: "EUR" },
       })
     ).id;
-    await createPurchaseSupplyLine(userId, purchaseId, { supplyId: envelopeId, quantity: 10, price: 0.5 });
+    await createPurchaseSupplyLine(userId, collectionId, purchaseId, { supplyId: envelopeId, quantity: 10, price: 0.5 });
   });
 
   after(async () => {

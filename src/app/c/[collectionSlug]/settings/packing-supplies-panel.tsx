@@ -86,7 +86,7 @@ export function PackingSuppliesPanel({
               isNew={!current}
               onSave={(fd) =>
                 current
-                  ? renamePackingSupplyAction(current.id, fd)
+                  ? renamePackingSupplyAction(collectionId, current.id, fd)
                   : createPackingSupplyAction(collectionId, fd)
               }
               onSaved={() => {
@@ -103,7 +103,7 @@ export function PackingSuppliesPanel({
                           Delete packing supply <strong>{current.name}</strong>?
                         </>
                       ),
-                      run: () => deletePackingSupplyAction(current.id),
+                      run: () => deletePackingSupplyAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         router.refresh();

@@ -211,7 +211,7 @@ describe("editing and filing copies through the agent API (#2985)", () => {
     assert.ok(after.apiReviewAt! >= before.apiReviewAt!);
 
     // Only the collector's confirm takes it off.
-    assert.equal(await confirmCopyApiReviews(userId, { itemIds: [copyId] }), 1);
+    assert.equal(await confirmCopyApiReviews(userId, collectionId, { itemIds: [copyId] }), 1);
     const confirmed = await ok<AgentCopyDetail>(token, "GET", `/copies/${copyId}`);
     assert.equal(confirmed.toReview, undefined);
   });

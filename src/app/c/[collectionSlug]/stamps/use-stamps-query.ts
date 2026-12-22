@@ -110,7 +110,7 @@ export function useStampPhotos(collectionId: string, stampId: string | null) {
     queryKey: stampKeys.photos(collectionId, stampId ?? ""),
     queryFn: async () => {
       const { listStampPhotosAction } = await import("@/app/actions/stamps");
-      return listStampPhotosAction(stampId as string);
+      return listStampPhotosAction(collectionId, stampId as string);
     },
     enabled: stampId !== null,
   });

@@ -459,7 +459,7 @@ export function ScanCutEditor({
 
       setPicking(true);
       try {
-        const result = await pickBoxAction(sheet.id, {
+        const result = await pickBoxAction(collectionId, sheet.id, {
           x: Math.round(p.x),
           y: Math.round(p.y),
         });
@@ -476,7 +476,7 @@ export function ScanCutEditor({
         setPicking(false);
       }
     },
-    [lockedBoxes, picking, regions, sheet.id]
+    [collectionId, lockedBoxes, picking, regions, sheet.id]
   );
 
   // ── Marking (#1550) ────────────────────────────────────────────────────────────────────────

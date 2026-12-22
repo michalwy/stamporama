@@ -266,7 +266,7 @@ async function loadPurchase(
   ref: PurchaseRef
 ): Promise<AgentPurchase> {
   const [detail, header, linked] = await Promise.all([
-    getPurchaseDetail(context.ownerId, purchaseId),
+    getPurchaseDetail(context.ownerId, context.collectionId, purchaseId),
     loadCollectionHeader(context),
     prisma.purchaseLot.findMany({
       where: {
@@ -629,11 +629,11 @@ export async function editPurchase(
     [...clear].some((field) => field !== "note");
   if (headerTouched || !noteTouched) assertEditable(ref, "editing its header");
   if (noteTouched) {
-    await setPurchaseNote(context.ownerId, purchaseId, clear.has("note") ? null : note);
+    await setPurchaseNote(context.ownerId, context.collectionId, purchaseId, clear.has("note") ? null : note);
   }
   if (!headerTouched && noteTouched) return loadPurchase(context, purchaseId, ref);
 
-  const current = await getPurchase(context.ownerId, purchaseId);
+  const current = await getPurchase(context.ownerId, context.collectionId, purchaseId);
   if (!current) {
     throw notFound(
       `No purchase with id "${purchaseId}" is in this token's collection. Use \`list_purchases\` to find the right id.`
@@ -642,7 +642,7 @@ export async function editPurchase(
 
   // `updatePurchase` replaces the whole header, so every field is restated: what was sent, or
   // what is there. The delivery status is always restated as it stands — nothing here moves it.
-  await updatePurchase(context.ownerId, purchaseId, {
+  await updatePurchase(context.ownerId, context.collectionId, purchaseId, {
     kind: "purchase",
     contactId: clear.has("seller")
       ? null
@@ -732,6 +732,7 @@ export async function addLot(
   assertEditable(ref, "adding a lot");
   const lotId = await createLot(
     context.ownerId,
+    context.collectionId,
     purchaseId,
     parseAmount(requiredString(params, "price"), "price"),
     optionalString(params, "title")
@@ -839,7 +840,7 @@ export async function editLot(
   }
 
   // `updateLot` writes both, so each is restated: what was sent, or what is there.
-  await updateLot(context.ownerId, lotId, {
+  await updateLot(context.ownerId, context.collectionId, lotId, {
     title: clearTitle ? null : (title ?? lot.title),
     price: price !== null ? parseAmount(price, "price") : Number(lot.price ?? 0),
   });
@@ -891,7 +892,7 @@ export async function removeLot(
       "This lot is what a won auction lot or a trade line points at, so removing it would cut that record's link to the purchase. The collector decides that on the purchase's screen."
     );
   }
-  if (!(await deleteEmptyLot(context.ownerId, lotId))) throw holdsCopies();
+  if (!(await deleteEmptyLot(context.ownerId, context.collectionId, lotId))) throw holdsCopies();
 
   const purchase = await loadPurchase(context, lot.purchaseId, lot.purchase);
   return { removed: 1, purchaseSpend: purchase.spend };
@@ -955,7 +956,7 @@ export async function addExpense(
   const purchaseId = requiredString(params, "purchaseId");
   const ref = await assertPurchase(context, purchaseId);
   assertEditable(ref, "adding an expense");
-  const expenseId = await createPurchaseExpense(context.ownerId, purchaseId, {
+  const expenseId = await createPurchaseExpense(context.ownerId, context.collectionId, purchaseId, {
     label: requiredString(params, "label"),
     price: parseAmount(requiredString(params, "price"), "price"),
   });
@@ -1031,7 +1032,7 @@ export async function editExpense(
   if (label === null && price === null) {
     throw invalidRequest('Nothing to change: send "label", "price", or both.');
   }
-  await updatePurchaseExpense(context.ownerId, expenseId, {
+  await updatePurchaseExpense(context.ownerId, context.collectionId, expenseId, {
     label: label ?? expense.label,
     price: price !== null ? parseAmount(price, "price") : Number(expense.price),
   });
@@ -1063,7 +1064,7 @@ export async function removeExpense(
   const expenseId = requiredString(params, "expenseId");
   const expense = await assertExpense(context, expenseId);
   assertEditable(expense.purchase, "removing an expense");
-  await deletePurchaseExpense(context.ownerId, expenseId);
+  await deletePurchaseExpense(context.ownerId, context.collectionId, expenseId);
   const purchase = await loadPurchase(context, expense.purchaseId, expense.purchase);
   return { removed: 1, purchaseSpend: purchase.spend };
 }
@@ -1103,7 +1104,7 @@ export async function addSupplyLine(
   if (quantity < 1) {
     throw invalidRequest('"quantity" must be a whole number of at least 1 — a box of 100 envelopes is 100.');
   }
-  const lineId = await createPurchaseSupplyLine(context.ownerId, purchaseId, {
+  const lineId = await createPurchaseSupplyLine(context.ownerId, context.collectionId, purchaseId, {
     supplyId,
     quantity,
     price: parseAmount(requiredString(params, "price"), "price"),

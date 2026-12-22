@@ -402,7 +402,7 @@ export async function createItemAction(
       candidateStampIds: parseCandidateStampIds(formData),
     });
     if (changeSet) {
-      await applyPhotoChangeSet(session.user.id, item.id, changeSet);
+      await applyPhotoChangeSet(session.user.id, collectionId, item.id, changeSet);
     }
     await applyTypedTags(session.user.id, collectionId, item.id, formData, "add");
     await applyChosenFaults(session.user.id, collectionId, item.id, formData, "add");
@@ -462,7 +462,7 @@ export async function createItemForOfferAction(
   try {
     const created = await createItem(session.user.id, collectionId, data);
     if (changeSet) {
-      await applyPhotoChangeSet(session.user.id, created.id, changeSet);
+      await applyPhotoChangeSet(session.user.id, collectionId, created.id, changeSet);
     }
     await applyTypedTags(session.user.id, collectionId, created.id, formData, "add");
     await applyChosenFaults(session.user.id, collectionId, created.id, formData, "add");
@@ -508,9 +508,9 @@ export async function updateItemAction(
     // Promotions held back while the copy's stamp change was unsaved (#1878): after the re-point, so
     // they reach the stamp chosen in the dialog, and before the change-set, so a photo promoted and
     // then removed from the copy still has its bytes to duplicate.
-    await applyPhotoPromotions(session.user.id, itemId, parsePhotoPromotions(formData));
+    await applyPhotoPromotions(session.user.id, collectionId, itemId, parsePhotoPromotions(formData));
     if (changeSet) {
-      await applyPhotoChangeSet(session.user.id, itemId, changeSet);
+      await applyPhotoChangeSet(session.user.id, collectionId, itemId, changeSet);
     }
     await applyTypedTags(session.user.id, collectionId, itemId, formData, "edit");
     await applyChosenFaults(session.user.id, collectionId, itemId, formData, "edit");

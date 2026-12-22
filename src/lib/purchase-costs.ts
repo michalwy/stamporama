@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import { NOT_PIECE } from "./multi-stamp";
 import { UNAVAILABLE_DELIVERY_STATES } from "./delivery-state";
@@ -82,24 +82,24 @@ const EMPTY: Omit<StampPurchaseCosts, "baseCurrency"> = {
 /**
  * What this stamp's held copies cost, per key (#560).
  *
- * Owner-checked through the stamp's own collection, exactly as `getStampMarketValueByStamp` is: the
- * Valuation dialog opens off a row's `⋮` menu holding a stamp id and nothing else.
+ * Owner-checked through the stamp's own collection, exactly as `getStampMarketValueByStamp` is.
  */
 export async function getStampPurchaseCosts(
   ownerId: string,
+  collectionId: string,
   stampId: string
 ): Promise<StampPurchaseCosts> {
-  const stamp = await prisma.stamp.findUnique({
-    where: { id: stampId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
+  const stamp = await collectionDb(collectionId).stamp.findUnique({
+    where: { id: stampId, collectionId },
+    select: { collection: { select: { ownerId: true } } },
   });
   if (!stamp || stamp.collection.ownerId !== ownerId) throw new Error("Stamp not found");
 
-  const baseCurrency = await getCollectionBaseCurrency(stamp.collectionId);
+  const baseCurrency = await getCollectionBaseCurrency(collectionId);
 
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: {
-      collectionId: stamp.collectionId,
+      collectionId,
       // That stamp exactly — no rollup from variant children (#348's rule for copies).
       stampId,
       // Held and unsold: the same three guards the copies-held badge narrows by, so the section and
@@ -147,7 +147,7 @@ export async function getStampPurchaseCosts(
   // A pending copy's estimate (#1696), the one its purchase order and its own page show — beside the
   // pending count, never averaged in.
   const estimates = await loadCostEstimates(
-    stamp.collectionId,
+    collectionId,
     items.map((item) => ({
       id: item.id,
       costBasis: item.costBasis?.toString() ?? null,

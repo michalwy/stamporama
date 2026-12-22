@@ -110,7 +110,7 @@ describe("a piece has no condition (#2383)", () => {
     const purchaseId = (
       await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-01-01" })
     ).id;
-    lotId = await createLot(userId, purchaseId, 10);
+    lotId = await createLot(userId, collectionId, purchaseId, 10);
   });
 
   after(async () => {
@@ -201,7 +201,7 @@ describe("a piece has no condition (#2383)", () => {
     const other = await prisma.stampCondition.create({
       data: { collectionId, name: "Mint", abbreviation: "M", sortOrder: 1 },
     });
-    await bulkUpdateLotItems(userId, [loose.id, cover.id], { conditionId: other.id });
+    await bulkUpdateLotItems(userId, collectionId, [loose.id, cover.id], { conditionId: other.id });
     assert.equal(await conditionOf(loose.id), other.id);
     assert.equal(await conditionOf(cover.id), null);
     await prisma.item.deleteMany({ where: { id: { in: [loose.id, cover.id] } } });

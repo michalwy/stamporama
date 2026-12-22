@@ -1629,6 +1629,7 @@ export async function markOfferPhotosNothingToCover(
   );
   return markPhotosNothingToCover(
     ownerId,
+    inputs.collectionId,
     unchecked.map((c) => c.photoId)
   );
 }

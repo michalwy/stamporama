@@ -188,7 +188,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
 
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-12-01" });
     purchaseId = purchase.id;
-    await createLot(userId, purchaseId, 100);
+    await createLot(userId, collectionId, purchaseId, 100);
   });
 
   afterEach(() => {
@@ -203,8 +203,8 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("queues nothing on a cut while suggestions are off", async () => {
-    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
-    await commitCut(userId, sheet.id, BOXES);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     assert.equal(await prisma.scanTileSuggestion.count({ where: { collectionId } }), 0);
     // That card's tiles are this test's; the next card is cut with suggestions on.
     await prisma.scanTile.updateMany({ where: { purchaseId }, data: { state: "discarded" } });
@@ -214,8 +214,8 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     stubProvider([{ body: message([{ type: "text", text: "ok" }], "end_turn") }]);
     await saveAiApiKey(userId, collectionId, KEY);
     globalThis.fetch = realFetch;
-    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
-    await commitCut(userId, sheet.id, BOXES);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     tileIds = (
       await prisma.scanTile.findMany({
         where: { purchaseId, frontSheetId: sheet.id },
@@ -297,7 +297,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("draws the read on the card: AI rows first, with likelihood and reason, and the read's state", async () => {
-    const scans = await listScans(userId, { purchaseId });
+    const scans = await listScans(userId, { collectionId, purchaseId });
     assert.deepEqual(scans.ai, {
       enabled: true,
       hasKey: true,
@@ -314,11 +314,11 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("keeps a ruled-out stamp off the tile when it is suggested again, and the collector's own rows", async () => {
-    await removeTileCandidate(userId, [tileIds[0]], variantA.id);
+    await removeTileCandidate(userId, collectionId, [tileIds[0]], variantA.id);
     assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[0], stampId: variantA.id } }), 1);
     // Taking the AI's top row off and putting it back by hand makes it the collector's row.
-    await removeTileCandidate(userId, [tileIds[0]], umbrella.id);
-    await addTileCandidate(userId, [tileIds[0]], umbrella.id);
+    await removeTileCandidate(userId, collectionId, [tileIds[0]], umbrella.id);
+    await addTileCandidate(userId, collectionId, [tileIds[0]], umbrella.id);
     assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[0], stampId: umbrella.id } }), 0);
 
     await requestTileSuggestions(userId, [tileIds[0]]);
@@ -442,7 +442,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     await setReadProgress({ tileId: tileIds[1], startedAt }, "searching “uhlan”…");
     await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[0] }, data: { progress: "a line left behind" } });
     try {
-      const { tiles } = await tileAiReads(userId, { purchaseId }, [tileIds[0], tileIds[1], tileIds[1], "not-a-tile"]);
+      const { tiles } = await tileAiReads(userId, { collectionId, purchaseId }, [tileIds[0], tileIds[1], tileIds[1], "not-a-tile"]);
       assert.deepEqual(tiles.map((t) => t.id).sort(), [tileIds[0], tileIds[1]].sort());
       const reading = tiles.find((t) => t.id === tileIds[1])!;
       assert.equal(reading.aiSuggestion?.status, "running");
@@ -451,14 +451,14 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
       assert.equal(read.aiSuggestion?.status, "done");
       assert.equal(read.aiSuggestion?.progress, null, "a read that ended says nothing of what it is doing");
       // The same answer the order's own read gives for those tiles.
-      const all = (await listScans(userId, { purchaseId })).batches.flatMap((b) => b.tiles);
+      const all = (await listScans(userId, { collectionId, purchaseId })).batches.flatMap((b) => b.tiles);
       for (const t of tiles) {
         const same = all.find((x) => x.id === t.id)!;
         assert.deepEqual(t.candidates, same.candidates);
         assert.deepEqual(t.aiSuggestion, same.aiSuggestion);
       }
-      assert.deepEqual(await tileAiReads(userId, { purchaseId }, []), { tiles: [] });
-      await assert.rejects(tileAiReads("nobody", { purchaseId }, [tileIds[0]]));
+      assert.deepEqual(await tileAiReads(userId, { collectionId, purchaseId }, []), { tiles: [] });
+      await assert.rejects(tileAiReads("nobody", { collectionId, purchaseId }, [tileIds[0]]));
     } finally {
       await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[0] }, data: { progress: null } });
       // Put back in line, it says nothing until it is read again.
@@ -557,7 +557,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     assert.match(toolResults(sent[1]), /checklists: With left tab/);
 
     // The dialog reads the hint with the read that came of it.
-    const { tiles } = await tileAiReads(userId, { purchaseId }, [tileIds[0]]);
+    const { tiles } = await tileAiReads(userId, { collectionId, purchaseId }, [tileIds[0]]);
     assert.equal(tiles[0].aiSuggestion?.status, "done");
     assert.equal(tiles[0].aiSuggestion?.hint, "only postage dues, 1970s");
 
@@ -631,9 +631,9 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("goes past a tile settled or set aside since it was queued", async () => {
-    await discardTiles(userId, [tileIds[2]]);
+    await discardTiles(userId, collectionId, [tileIds[2]]);
     await prisma.scanTileSuggestion.update({ where: { tileId: tileIds[1] }, data: { notBefore: null } });
-    await parkTiles(userId, [tileIds[1]]);
+    await parkTiles(userId, collectionId, [tileIds[1]]);
     stubProvider([{ body: message([], "end_turn") }]);
     await workNext();
     await workNext();
@@ -644,7 +644,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
 
   it("never sends a set-aside tile, even when asked; put back, it can be", async () => {
     await assert.rejects(requestTileSuggestions(userId, [tileIds[1]]), /set-aside tile is not sent/);
-    await returnTilesToQueue(userId, [tileIds[1]]);
+    await returnTilesToQueue(userId, collectionId, [tileIds[1]]);
     // Putting it back forgets the read it had.
     assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: tileIds[1] } }), 0);
     await requestTileSuggestions(userId, [tileIds[1]]);
@@ -659,13 +659,13 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
   });
 
   it("forgets the read and the ruled-out stamps when a tile is put back", async () => {
-    await parkTiles(userId, [tileIds[1]]);
-    await returnTilesToQueue(userId, [tileIds[1]]);
+    await parkTiles(userId, collectionId, [tileIds[1]]);
+    await returnTilesToQueue(userId, collectionId, [tileIds[1]]);
     assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: tileIds[1] } }), 0);
-    await removeTileCandidate(userId, [tileIds[1]], other.id);
+    await removeTileCandidate(userId, collectionId, [tileIds[1]], other.id);
     assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[1] } }), 1);
-    await parkTiles(userId, [tileIds[1]]);
-    await returnTilesToQueue(userId, [tileIds[1]]);
+    await parkTiles(userId, collectionId, [tileIds[1]]);
+    await returnTilesToQueue(userId, collectionId, [tileIds[1]]);
     assert.equal(await prisma.scanTileRuledOut.count({ where: { tileId: tileIds[1] } }), 0);
   });
 
@@ -778,8 +778,8 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
 
   it("queues nothing on a cut when tiles are read on demand", async () => {
     await updateAiSuggestionSettings(userId, collectionId, { runWhen: "on_demand" });
-    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
-    await commitCut(userId, sheet.id, BOXES);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     const fresh = await prisma.scanTile.findMany({ where: { frontSheetId: sheet.id }, select: { id: true } });
     assert.equal(await prisma.scanTileSuggestion.count({ where: { tileId: { in: fresh.map((t) => t.id) } } }), 0);
   });

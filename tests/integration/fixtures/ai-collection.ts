@@ -78,8 +78,8 @@ export async function waitingTiles(ownerId: string, collectionId: string, count:
     )
     .png()
     .toBuffer();
-  const sheet = await uploadSheet(ownerId, { purchaseId: purchase.id }, { source, mime: "image/png", side: "front" });
-  await commitCut(ownerId, sheet.id, boxes);
+  const sheet = await uploadSheet(ownerId, { collectionId, purchaseId: purchase.id }, { source, mime: "image/png", side: "front" });
+  await commitCut(ownerId, collectionId, sheet.id, boxes);
   const tiles = await prisma.scanTile.findMany({ where: { frontSheetId: sheet.id }, orderBy: { position: "asc" }, select: { id: true } });
   const ids = tiles.map((t) => t.id);
   await prisma.scanTileSuggestion.deleteMany({ where: { tileId: { in: ids } } });

@@ -134,21 +134,21 @@ describe("scanning profiles (#1443)", () => {
   });
 
   it("solves the marked stretches itself, stores the result, and refuses one past the band", async () => {
-    const view = await calibrateScanningProfile(userId, epsonId, stretches(1195.37, 1198.02));
+    const view = await calibrateScanningProfile(userId, collectionId, epsonId, stretches(1195.37, 1198.02));
     assert.deepEqual(view.calibration, { x: 1195.37, y: 1198.02 });
     await assert.rejects(
-      calibrateScanningProfile(userId, epsonId, stretches(1100, 1198)),
+      calibrateScanningProfile(userId, collectionId, epsonId, stretches(1100, 1198)),
       ScanningProfileError
     );
     await assert.rejects(
-      calibrateScanningProfile(otherUserId, epsonId, stretches(1195, 1198)),
+      calibrateScanningProfile(otherUserId, collectionId, epsonId, stretches(1195, 1198)),
       ScanningProfileError
     );
   });
 
   it("refuses a stretch shorter than the minimum, whoever sent it (#1486)", async () => {
     await assert.rejects(
-      calibrateScanningProfile(userId, epsonId, stretches(1195.37, 1198.02, 150, 99)),
+      calibrateScanningProfile(userId, collectionId, epsonId, stretches(1195.37, 1198.02, 150, 99)),
       /at least 100 mm/
     );
     const [epson] = (await listScanningProfiles(userId, collectionId)).filter((p) => p.id === epsonId);
@@ -156,22 +156,22 @@ describe("scanning profiles (#1443)", () => {
   });
 
   it("drops the calibration when the nominal resolution changes, and keeps it on a rename", async () => {
-    const renamed = await updateScanningProfile(userId, epsonId, { name: "Epson V600 Photo" });
+    const renamed = await updateScanningProfile(userId, collectionId, epsonId, { name: "Epson V600 Photo" });
     assert.notEqual(renamed.calibration, null);
-    const halved = await updateScanningProfile(userId, epsonId, { nominalDpi: 600 });
+    const halved = await updateScanningProfile(userId, collectionId, epsonId, { nominalDpi: 600 });
     assert.equal(halved.calibration, null);
-    await updateScanningProfile(userId, epsonId, { name: "Epson V600", nominalDpi: 1200 });
-    await calibrateScanningProfile(userId, epsonId, stretches(1195.37, 1198.02));
+    await updateScanningProfile(userId, collectionId, epsonId, { name: "Epson V600", nominalDpi: 1200 });
+    await calibrateScanningProfile(userId, collectionId, epsonId, stretches(1195.37, 1198.02));
   });
 
   it("records the default on a scan uploaded without a choice, and the chosen one otherwise", async () => {
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-09-28" });
-    const plain = await uploadSheet(userId, { purchaseId: purchase.id }, {
+    const plain = await uploadSheet(userId, { collectionId, purchaseId: purchase.id }, {
       source: await card(),
       mime: "image/png",
       side: "front",
     });
-    const chosen = await uploadSheet(userId, { purchaseId: purchase.id }, {
+    const chosen = await uploadSheet(userId, { collectionId, purchaseId: purchase.id }, {
       source: await card(),
       mime: "image/png",
       side: "front",
@@ -186,7 +186,7 @@ describe("scanning profiles (#1443)", () => {
     assert.equal(profileOf.get(chosen.id), epsonId);
 
     await assert.rejects(
-      uploadSheet(userId, { purchaseId: purchase.id }, {
+      uploadSheet(userId, { collectionId, purchaseId: purchase.id }, {
         source: await card(),
         mime: "image/png",
         side: "front",
@@ -261,8 +261,8 @@ describe("scanning profiles (#1443)", () => {
   });
 
   it("refuses to delete a profile in use, says what uses it, and deletes one that is not", async () => {
-    await assert.rejects(deleteScanningProfile(userId, defaultId), /default profile/);
-    await assert.rejects(deleteScanningProfile(userId, epsonId), /1 scan was taken with it, and 1 stamp size was measured with it/);
+    await assert.rejects(deleteScanningProfile(userId, collectionId, defaultId), /default profile/);
+    await assert.rejects(deleteScanningProfile(userId, collectionId, epsonId), /1 scan was taken with it, and 1 stamp size was measured with it/);
 
     const rows = await listScanningProfiles(userId, collectionId);
     const epson = rows.find((r) => r.id === epsonId);
@@ -270,20 +270,20 @@ describe("scanning profiles (#1443)", () => {
     assert.equal(epson?.stampSizeCount, 1);
 
     const spare = await createScanningProfile(userId, collectionId, { name: "Spare", nominalDpi: 600 });
-    await deleteScanningProfile(userId, spare.id);
+    await deleteScanningProfile(userId, collectionId, spare.id);
     assert.equal(await prisma.scanningProfile.count({ where: { id: spare.id } }), 0);
   });
 
   it("moves the default, after which the old one is deletable once nothing else uses it", async () => {
-    await setDefaultScanningProfile(userId, epsonId);
+    await setDefaultScanningProfile(userId, collectionId, epsonId);
     const rows = await listScanningProfiles(userId, collectionId);
     assert.deepEqual(
       rows.filter((r) => r.isDefault).map((r) => r.id),
       [epsonId]
     );
     // The first profile still has the scan uploaded without a choice.
-    await assert.rejects(deleteScanningProfile(userId, defaultId), /1 scan was taken with it/);
-    await assert.rejects(setDefaultScanningProfile(otherUserId, defaultId), ScanningProfileError);
+    await assert.rejects(deleteScanningProfile(userId, collectionId, defaultId), /1 scan was taken with it/);
+    await assert.rejects(setDefaultScanningProfile(otherUserId, collectionId, defaultId), ScanningProfileError);
   });
 
   it("still lets a whole collection go, profiles in use and all", async () => {

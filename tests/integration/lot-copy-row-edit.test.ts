@@ -53,9 +53,9 @@ describe("one copy's row edit on a purchase (#2262)", () => {
         status: "arrived",
       })
     ).id;
-    lotId = await createLot(userId, purchaseId, 10, null);
+    lotId = await createLot(userId, collectionId, purchaseId, 10, null);
     [copyId, otherCopyId] = (
-      await intakeStamps(userId, { lotId }, { stampId, conditionId, copies: 2 })
+      await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId, copies: 2 })
     ).map((c) => c.itemId);
   });
 
@@ -65,7 +65,7 @@ describe("one copy's row edit on a purchase (#2262)", () => {
   });
 
   it("answers with the copy as it now stands and the lot it sits in", async () => {
-    const r = await updateLotCopy(userId, copyId, { forSale: true });
+    const r = await updateLotCopy(userId, collectionId, copyId, { forSale: true });
     assert.equal(r.copy.forSale, true);
     assert.deepEqual(r.lotIds, [lotId]);
     const other = await prisma.item.findUniqueOrThrow({ where: { id: otherCopyId } });
@@ -80,7 +80,7 @@ describe("one copy's row edit on a purchase (#2262)", () => {
       { locationId },
       { locationId: null },
     ]) {
-      const r = await updateLotCopy(userId, copyId, changes);
+      const r = await updateLotCopy(userId, collectionId, copyId, changes);
       for (const [field, value] of Object.entries(copyRowPatch(changes))) {
         assert.equal(r.copy[field as keyof typeof r.copy], value, `${JSON.stringify(changes)} ${field}`);
       }

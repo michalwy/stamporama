@@ -729,7 +729,7 @@ export function PurchaseDetailPanel({
     let lotIds: Set<string> | null = new Set(scope.lotIds ?? []);
     if (scope.itemIds?.length || scope.stampIds?.length) {
       const { resolveTouchedLotsAction } = await import("@/app/actions/purchases");
-      const r = await resolveTouchedLotsAction(purchase.id, {
+      const r = await resolveTouchedLotsAction(collectionId, purchase.id, {
         lotIds: scope.lotIds,
         itemIds: scope.itemIds,
         stampIds: scope.stampIds,
@@ -861,7 +861,7 @@ export function PurchaseDetailPanel({
       if (purchase.status === "completed") {
         run(async () => {
           const { reopenCompletedPurchaseAction } = await import("@/app/actions/purchases");
-          return reopenCompletedPurchaseAction(purchase.id);
+          return reopenCompletedPurchaseAction(collectionId, purchase.id);
         });
       } else {
         setArriving(true);
@@ -870,7 +870,7 @@ export function PurchaseDetailPanel({
     }
     run(async () => {
       const { setPurchaseStatusAction } = await import("@/app/actions/purchases");
-      return setPurchaseStatusAction(purchase.id, next);
+      return setPurchaseStatusAction(collectionId, purchase.id, next);
     });
   }
 
@@ -878,7 +878,7 @@ export function PurchaseDetailPanel({
     run(
       async () => {
         const { markPurchaseCompletedAction } = await import("@/app/actions/purchases");
-        return markPurchaseCompletedAction(purchase.id);
+        return markPurchaseCompletedAction(collectionId, purchase.id);
       },
       () => setCompleting(false)
     );
@@ -1375,6 +1375,7 @@ export function PurchaseDetailPanel({
       {/* The document's note (#2378), under the figures and above the work — what was agreed, what is
           still missing from the parcel. Drawn once it has one, or while the first is written. */}
       <PurchaseNoteCard
+        collectionId={collectionId}
         purchaseId={purchase.id}
         note={purchase.note}
         editing={editingNote}
@@ -1388,6 +1389,7 @@ export function PurchaseDetailPanel({
       {/* Started on the phone (#2006): the mark, the stamps it noted and *Done at the desk*, above
           everything the desk does to complete it. */}
       <PurchasePhoneCard
+        collectionId={collectionId}
         purchaseId={purchase.id}
         collectionSlug={collectionSlug}
         toCompleteSince={purchase.toCompleteSince}
@@ -1439,7 +1441,7 @@ export function PurchaseDetailPanel({
             // Not through `run`: its refresh would re-render a document that no longer exists.
             startTransition(async () => {
               const { deletePurchaseAction } = await import("@/app/actions/purchases");
-              const result = await deletePurchaseAction(purchase.id);
+              const result = await deletePurchaseAction(collectionId, purchase.id);
               if (result.status === "success") {
                 invalidatePurchaseList(collectionId);
                 toast({ message: purchaseDeletedMessage(purchase.kind) });
@@ -1456,6 +1458,7 @@ export function PurchaseDetailPanel({
           (#1907); mounted regardless, because the header's *Add expense* dialog is its own. */}
       {!openingBalance && (
         <PurchaseExpensesCard
+          collectionId={collectionId}
           purchaseId={purchase.id}
           currency={purchase.currency}
           expenses={purchase.expenses}
@@ -1472,6 +1475,7 @@ export function PurchaseDetailPanel({
           supply's stock. On an opening balance too — supplies already on the shelf come in as stamps
           do. Drawn only once it has a line, as the Expenses card is (#1907). */}
       <PurchaseSuppliesCard
+        collectionId={collectionId}
         purchaseId={purchase.id}
         currency={purchase.currency}
         openingBalance={openingBalance}
@@ -2004,7 +2008,7 @@ export function PurchaseDetailPanel({
             run(
               async () => {
                 const { updatePurchaseAction } = await import("@/app/actions/purchases");
-                return updatePurchaseAction(purchase.id, fd);
+                return updatePurchaseAction(collectionId, purchase.id, fd);
               },
               () => setEditingHeader(false)
             )
@@ -2029,7 +2033,7 @@ export function PurchaseDetailPanel({
             run(
               async () => {
                 const { createLotAction } = await import("@/app/actions/purchases");
-                return createLotAction(purchase.id, fd);
+                return createLotAction(collectionId, purchase.id, fd);
               },
               (result) => {
                 setAddingLot(false);
@@ -2069,7 +2073,7 @@ export function PurchaseDetailPanel({
             run(
               async () => {
                 const { markPurchaseArrivedAction } = await import("@/app/actions/purchases");
-                return markPurchaseArrivedAction(purchase.id, fd);
+                return markPurchaseArrivedAction(collectionId, purchase.id, fd);
               },
               () => setArriving(false)
             );
@@ -2131,7 +2135,7 @@ export function PurchaseDetailPanel({
                 fd.set("itemIds", item.id);
                 if (how === "remove") {
                   const { removeLotItemsAction } = await import("@/app/actions/purchases");
-                  const r = await removeLotItemsAction(purchase.id, fd);
+                  const r = await removeLotItemsAction(collectionId, purchase.id, fd);
                   if (r.status === "error") {
                     setSortModeError(r.message);
                     return r;
@@ -2150,7 +2154,7 @@ export function PurchaseDetailPanel({
                 fd.set("purchaseId", purchase.id);
                 appendBulkChanges(fd, { deliveryState: "damaged" });
                 const { bulkUpdateLotItemsAction } = await import("@/app/actions/purchases");
-                const r = await bulkUpdateLotItemsAction(fd);
+                const r = await bulkUpdateLotItemsAction(collectionId, fd);
                 if (r.status === "error") setSortModeError(r.message);
                 return withTouchedLots(r);
               },
@@ -2176,7 +2180,7 @@ export function PurchaseDetailPanel({
                   locationRef,
                 });
                 const { bulkUpdateLotItemsAction } = await import("@/app/actions/purchases");
-                const r = await bulkUpdateLotItemsAction(fd);
+                const r = await bulkUpdateLotItemsAction(collectionId, fd);
                 if (r.status === "error") setSortModeError(r.message);
                 return withTouchedLots(r);
               },
@@ -2275,7 +2279,7 @@ export function PurchaseDetailPanel({
             run(
               async () => {
                 const { createLotWithStampsAction } = await import("@/app/actions/purchases");
-                return createLotWithStampsAction(purchase.id, fd);
+                return createLotWithStampsAction(collectionId, purchase.id, fd);
               },
               (result) => {
                 resetWithStamps();
@@ -2468,7 +2472,7 @@ function useCopyEditing(ctx: {
       const fd = new FormData();
       appendBulkChanges(fd, changes);
       const { updateLotCopyAction } = await import("@/app/actions/purchases");
-      const r = await updateLotCopyAction(item.id, fd);
+      const r = await updateLotCopyAction(collectionId, item.id, fd);
       if (r.status === "error") {
         if (latest()) patchCopyRow(collectionId, item.id, undo);
         toast({ message: r.message, tone: "error" });
@@ -2490,7 +2494,7 @@ function useCopyEditing(ctx: {
         fd.set("purchaseId", purchaseId);
         appendBulkChanges(fd, changes);
         const { bulkUpdateLotItemsAction } = await import("@/app/actions/purchases");
-        const r = await bulkUpdateLotItemsAction(fd);
+        const r = await bulkUpdateLotItemsAction(collectionId, fd);
         if (r.status === "error") setCopyError(r.message);
         return withTouchedLots(r);
       },
@@ -2546,7 +2550,7 @@ function useCopyEditing(ctx: {
           for (const [name, value] of bulkScopeFields(target.scope)) fd.set(name, value);
         }
         const { moveCopiesToLotAction } = await import("@/app/actions/purchases");
-        const r = await moveCopiesToLotAction(lotId, fd);
+        const r = await moveCopiesToLotAction(collectionId, lotId, fd);
         if (r.status === "error") {
           setCopyError(r.message);
           return r;
@@ -2585,7 +2589,7 @@ function useCopyEditing(ctx: {
           for (const [name, value] of bulkScopeFields(target.scope)) fd.set(name, value);
         }
         const { removeLotItemsAction } = await import("@/app/actions/purchases");
-        const r = await removeLotItemsAction(purchaseId, fd);
+        const r = await removeLotItemsAction(collectionId, purchaseId, fd);
         if (r.status === "error") {
           setCopyError(r.message);
           return r;
@@ -2613,7 +2617,7 @@ function useCopyEditing(ctx: {
   function confirmCopyReview(item: ItemListItem) {
     run(async () => {
       const { confirmCopyApiReviewsAction } = await import("@/app/actions/purchases");
-      const r = await confirmCopyApiReviewsAction({ itemIds: [item.id] });
+      const r = await confirmCopyApiReviewsAction(collectionId, { itemIds: [item.id] });
       return { ...r, refresh: { lotIds: item.lotId ? [item.lotId] : [], orderChanged: false } };
     });
   }
@@ -2621,7 +2625,7 @@ function useCopyEditing(ctx: {
   function removeCopy(item: ItemListItem) {
     run(async () => {
       const { removeLotItemAction } = await import("@/app/actions/purchases");
-      const r = await removeLotItemAction(item.id);
+      const r = await removeLotItemAction(collectionId, item.id);
       // The lot it left, named here: once off the lot, the copy no longer says which it was.
       return { ...r, refresh: { lotIds: item.lotId ? [item.lotId] : [], orderChanged: true } };
     });
@@ -3875,7 +3879,7 @@ function LotCard({
             onSelect: () =>
               onRun(async () => {
                 const { confirmCopyApiReviewsAction } = await import("@/app/actions/purchases");
-                const r = await confirmCopyApiReviewsAction({ lotId: lot.id });
+                const r = await confirmCopyApiReviewsAction(collectionId, { lotId: lot.id });
                 if (r.status === "error") setCopyError(r.message);
                 return { ...r, refresh: { lotIds: [lot.id], orderChanged: false } };
               }),
@@ -4313,7 +4317,7 @@ function LotCard({
             onRun(
               async () => {
                 const { intakeStampsAction } = await import("@/app/actions/purchases");
-                const r = await intakeStampsAction(lot.id, fd);
+                const r = await intakeStampsAction(collectionId, lot.id, fd);
                 if (r.status === "error") setCopyError(r.message);
                 // The stamp as well as the lot: the intake step prices the stamp and its variants
                 // (#593, #1337), and those prices reach every lot holding a copy they value.
@@ -4385,7 +4389,7 @@ function LotCard({
             onRun(
               async () => {
                 const { updateLotAction } = await import("@/app/actions/purchases");
-                const r = await updateLotAction(lot.id, fd);
+                const r = await updateLotAction(collectionId, lot.id, fd);
                 if (r.status === "error") setCopyError(r.message);
                 // Every lot's pool moves with a price — the shipping is split by it — and the pools
                 // arrive with the server render, so that is what is re-read beyond this lot.
@@ -4418,7 +4422,7 @@ function LotCard({
             onRun(
               async () => {
                 const { deleteLotAction } = await import("@/app/actions/purchases");
-                const r = await deleteLotAction(lot.id);
+                const r = await deleteLotAction(collectionId, lot.id);
                 if (r.status === "error") setCopyError(r.message);
                 return r;
               },
@@ -4505,7 +4509,7 @@ function LotCard({
             onRun(
               async () => {
                 const { reopenLotAction } = await import("@/app/actions/purchases");
-                const r = await reopenLotAction(lot.id);
+                const r = await reopenLotAction(collectionId, lot.id);
                 if (r.status === "error") setCopyError(r.message);
                 return { ...r, refresh: { lotIds: [lot.id], orderChanged: true } };
               },
@@ -4522,7 +4526,7 @@ function LotCard({
     onRun(
       async () => {
         const { closeLotAction } = await import("@/app/actions/purchases");
-        const r = await closeLotAction(lot.id);
+        const r = await closeLotAction(collectionId, lot.id);
         if (r.status === "blocked") {
           setBlockMessage(r.message);
           setBlockedIds(new Set(r.itemIds));

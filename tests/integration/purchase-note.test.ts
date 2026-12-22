@@ -80,37 +80,37 @@ describe("an intake document's note (#2378)", () => {
   });
 
   it("starts with none", async () => {
-    const detail = await getPurchaseDetail(userId, purchaseId);
+    const detail = await getPurchaseDetail(userId, collectionId, purchaseId);
     assert.equal(detail?.note, null);
   });
 
   it("writes, rewrites and clears a note on each of the three kinds", async () => {
     for (const id of [purchaseId, openingId, tradeIntakeId]) {
-      await setPurchaseNote(userId, id, "Seller owes two stamps.\r\nAsk at the next fair.  ");
+      await setPurchaseNote(userId, collectionId, id, "Seller owes two stamps.\r\nAsk at the next fair.  ");
       assert.equal(await stored(id), "Seller owes two stamps.\nAsk at the next fair.", "line breaks kept, the ends trimmed");
-      assert.equal((await getPurchaseDetail(userId, id))?.note, "Seller owes two stamps.\nAsk at the next fair.");
+      assert.equal((await getPurchaseDetail(userId, collectionId, id))?.note, "Seller owes two stamps.\nAsk at the next fair.");
 
-      await setPurchaseNote(userId, id, "Settled.");
+      await setPurchaseNote(userId, collectionId, id, "Settled.");
       assert.equal(await stored(id), "Settled.");
 
-      await setPurchaseNote(userId, id, "   \n ");
+      await setPurchaseNote(userId, collectionId, id, "   \n ");
       assert.equal(await stored(id), null, "a blank note clears it, never an empty string");
-      await setPurchaseNote(userId, id, "Back again.");
-      await setPurchaseNote(userId, id, null);
+      await setPurchaseNote(userId, collectionId, id, "Back again.");
+      await setPurchaseNote(userId, collectionId, id, null);
       assert.equal(await stored(id), null);
     }
   });
 
   it("keeps a trade's intake note apart from the trade's own notes", async () => {
-    await setPurchaseNote(userId, tradeIntakeId, "Two stamps thinned.");
+    await setPurchaseNote(userId, collectionId, tradeIntakeId, "Two stamps thinned.");
     const trade = await prisma.trade.findUniqueOrThrow({ where: { id: tradeId }, select: { notes: true } });
     assert.equal(trade.notes, "The trade's own");
     assert.equal(await stored(tradeIntakeId), "Two stamps thinned.");
   });
 
   it("marks the documents on the Purchases list that have one", async () => {
-    await setPurchaseNote(userId, purchaseId, "Paid by transfer.");
-    await setPurchaseNote(userId, openingId, null);
+    await setPurchaseNote(userId, collectionId, purchaseId, "Paid by transfer.");
+    await setPurchaseNote(userId, collectionId, openingId, null);
     const { items } = await listPurchasesPaginated(userId, collectionId);
     const noteOf = (id: string) => items.find((item) => item.id === id)?.note;
     assert.equal(noteOf(purchaseId), "Paid by transfer.");
@@ -119,12 +119,12 @@ describe("an intake document's note (#2378)", () => {
   });
 
   it("is left alone by an edit of the header", async () => {
-    await updatePurchase(userId, purchaseId, { currency: "EUR", purchasedAt: "2026-11-02" });
+    await updatePurchase(userId, collectionId, purchaseId, { currency: "EUR", purchasedAt: "2026-11-02" });
     assert.equal(await stored(purchaseId), "Paid by transfer.");
   });
 
   it("refuses anybody but the collection's owner", async () => {
-    await assert.rejects(setPurchaseNote(otherUserId, purchaseId, "Not mine"), /not found or access denied/);
+    await assert.rejects(setPurchaseNote(otherUserId, collectionId, purchaseId, "Not mine"), /not found or access denied/);
     assert.equal(await stored(purchaseId), "Paid by transfer.");
   });
 });

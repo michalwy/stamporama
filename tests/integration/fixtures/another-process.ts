@@ -12,7 +12,7 @@ export type AnotherProcessTask =
   | { do: "code-flow"; ownerId: string; collectionId: string; sessionId: string }
   | { do: "generation"; ownerId: string; collectionId: string; runId: string; reports: GenerationStepReport[] }
   /** Prepare a scan claimed for it, with a data directory of its own and the bucket, if there is one. */
-  | { do: "prepare-scan"; uploadId: string; dataDir: string; bucket: string | null };
+  | { do: "prepare-scan"; collectionId: string; uploadId: string; dataDir: string; bucket: string | null };
 
 const task = JSON.parse(process.argv[2]) as AnotherProcessTask;
 
@@ -44,9 +44,9 @@ async function run(): Promise<unknown> {
       process.env.STAMPORAMA_BACKGROUND_JOBS = "on";
       if (task.bucket) installBucket(task.bucket);
       try {
-        return { sheetId: (await prepareScanUpload(task.uploadId)).id };
+        return { sheetId: (await prepareScanUpload({ id: task.uploadId, collectionId: task.collectionId })).id };
       } catch (err) {
-        await failScanUpload(task.uploadId, err);
+        await failScanUpload({ id: task.uploadId, collectionId: task.collectionId }, err);
         return { sheetId: null };
       }
   }

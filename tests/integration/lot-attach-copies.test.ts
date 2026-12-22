@@ -136,6 +136,7 @@ describe("attachItemsToLot (#388)", () => {
       (
         await listAttachableCopies(
           userId,
+          collectionId,
           targetLotId,
           {
             // The route's reading of the chips: none lit asks for every state.
@@ -161,7 +162,7 @@ describe("attachItemsToLot (#388)", () => {
     const itemId = await addCopy(null, { deliveryState: "delivered", inCollection: true });
     const before = await prisma.item.findUniqueOrThrow({ where: { id: itemId } });
 
-    const result = await attachItemsToLot(userId, targetLotId, [itemId]);
+    const result = await attachItemsToLot(userId, collectionId, targetLotId, [itemId]);
     assert.deepEqual(result, { attached: 1, refused: [] });
 
     const after = await prisma.item.findUniqueOrThrow({ where: { id: itemId } });
@@ -176,7 +177,7 @@ describe("attachItemsToLot (#388)", () => {
 
   it("is a no-op for a copy already on the lot", async () => {
     const itemId = await addCopy(targetLotId);
-    const result = await attachItemsToLot(userId, targetLotId, [itemId]);
+    const result = await attachItemsToLot(userId, collectionId, targetLotId, [itemId]);
     assert.deepEqual(result, { attached: 0, refused: [] });
     const after = await prisma.item.findUniqueOrThrow({ where: { id: itemId } });
     assert.equal(after.lotId, targetLotId);
@@ -185,7 +186,7 @@ describe("attachItemsToLot (#388)", () => {
   it("refuses a copy on another open lot until the move is confirmed", async () => {
     const itemId = await addCopy(otherOpenLotId);
 
-    const refusedRun = await attachItemsToLot(userId, targetLotId, [itemId]);
+    const refusedRun = await attachItemsToLot(userId, collectionId, targetLotId, [itemId]);
     assert.equal(refusedRun.attached, 0);
     assert.equal(refusedRun.refused.length, 1);
     assert.equal(refusedRun.refused[0].itemId, itemId);
@@ -195,7 +196,7 @@ describe("attachItemsToLot (#388)", () => {
       otherOpenLotId
     );
 
-    const allowed = await attachItemsToLot(userId, targetLotId, [itemId], { allowRelink: true });
+    const allowed = await attachItemsToLot(userId, collectionId, targetLotId, [itemId], { allowRelink: true });
     assert.deepEqual(allowed, { attached: 1, refused: [] });
     assert.equal(
       (await prisma.item.findUniqueOrThrow({ where: { id: itemId } })).lotId,
@@ -205,7 +206,7 @@ describe("attachItemsToLot (#388)", () => {
 
   it("refuses a copy frozen into a closed lot, even with the move confirmed", async () => {
     const itemId = await addCopy(closedLotId);
-    const result = await attachItemsToLot(userId, targetLotId, [itemId], { allowRelink: true });
+    const result = await attachItemsToLot(userId, collectionId, targetLotId, [itemId], { allowRelink: true });
     assert.equal(result.attached, 0);
     assert.match(result.refused[0].reason, /closed lot/);
     assert.equal(
@@ -217,7 +218,7 @@ describe("attachItemsToLot (#388)", () => {
   it("collects refusals rather than abandoning the copies that can go on", async () => {
     const good = await addCopy(null);
     const stuck = await addCopy(closedLotId);
-    const result = await attachItemsToLot(userId, targetLotId, [good, stuck]);
+    const result = await attachItemsToLot(userId, collectionId, targetLotId, [good, stuck]);
     assert.equal(result.attached, 1);
     assert.equal(result.refused.length, 1);
     assert.equal(result.refused[0].itemId, stuck);
@@ -230,7 +231,7 @@ describe("attachItemsToLot (#388)", () => {
   it("refuses to attach anything to a closed lot at all", async () => {
     const itemId = await addCopy(null);
     await assert.rejects(
-      () => attachItemsToLot(userId, closedLotId, [itemId]),
+      () => attachItemsToLot(userId, collectionId, closedLotId, [itemId]),
       /This lot is closed\. Reopen it/
     );
   });
@@ -242,7 +243,7 @@ describe("attachItemsToLot (#388)", () => {
     const alreadyHere = await addCopy(targetLotId);
 
     const offered = new Set(
-      (await listAttachableCopies(userId, targetLotId, {}, { pageSize: 100_000 })).items.map((i) => i.id)
+      (await listAttachableCopies(userId, collectionId, targetLotId, {}, { pageSize: 100_000 })).items.map((i) => i.id)
     );
     assert.ok(offered.has(unlinked), "an unlinked copy is attachable");
     assert.ok(offered.has(onOpenLot), "a copy on another open lot is attachable (with consent)");
@@ -252,7 +253,7 @@ describe("attachItemsToLot (#388)", () => {
 
   it("reports the owning purchase on an offered copy, so the dialog can name what it leaves", async () => {
     const onOpenLot = await addCopy(otherOpenLotId);
-    const { items: rows } = await listAttachableCopies(userId, targetLotId, {}, { pageSize: 100_000 });
+    const { items: rows } = await listAttachableCopies(userId, collectionId, targetLotId, {}, { pageSize: 100_000 });
     const row = rows.find((r) => r.id === onOpenLot);
     assert.ok(row, "the copy is offered");
     assert.ok(row.purchase, "it carries its purchase (#387)");
@@ -270,7 +271,7 @@ describe("attachItemsToLot (#388)", () => {
     const ids = async (states?: ("held" | "gone" | "disposed")[]) =>
       new Set(
         (
-          await listAttachableCopies(userId, targetLotId, { states }, { pageSize: 100_000 })
+          await listAttachableCopies(userId, collectionId, targetLotId, { states }, { pageSize: 100_000 })
         ).items.map((i) => i.id)
       );
     const held = await ids();
@@ -280,7 +281,7 @@ describe("attachItemsToLot (#388)", () => {
     const both = await ids(["held", "disposed"]);
     assert.ok(both.has(written) && both.has(kept));
 
-    const result = await attachItemsToLot(userId, targetLotId, [written]);
+    const result = await attachItemsToLot(userId, collectionId, targetLotId, [written]);
     assert.equal(result.attached, 1);
     const after = await prisma.item.findUniqueOrThrow({ where: { id: written } });
     assert.equal(after.lotId, targetLotId);
@@ -334,7 +335,7 @@ describe("attachItemsToLot (#388)", () => {
     const ofFirst = await copyOf(first.id);
     const ofVariant = await copyOf(variant.id);
 
-    const { items: rows } = await listAttachableCopies(userId, targetLotId, {}, { pageSize: 100_000 });
+    const { items: rows } = await listAttachableCopies(userId, collectionId, targetLotId, {}, { pageSize: 100_000 });
     const order = (id: string) => rows.find((r) => r.id === id)?.catalogueOrder;
     assert.deepEqual(order(ofFirst), {
       issueSortKey: "0000000100",

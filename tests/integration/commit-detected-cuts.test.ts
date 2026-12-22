@@ -141,7 +141,7 @@ describe("commit detected cuts (#2164)", () => {
     bytes: Buffer,
     opts: { side?: "front" | "back"; batchNo?: number } = {}
   ) {
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: opts.side ?? "front",
       batchNo: opts.batchNo,
@@ -151,6 +151,7 @@ describe("commit detected cuts (#2164)", () => {
       const start = i * opened.chunkBytes;
       await receiveScanChunk(
         userId,
+        collectionId,
         opened.id,
         i,
         bytes.subarray(start, Math.min(start + opened.chunkBytes, bytes.byteLength))
@@ -164,12 +165,12 @@ describe("commit detected cuts (#2164)", () => {
     // These tests draw the same card again and again into one collection; holding it as a lookalike
     // of the last one (#3273) is proved in `scan-duplicates.test.ts`, not here.
     await prisma.scanUpload.updateMany({ where: { id: uploadId }, data: { allowDuplicate: true } });
-    await finalizeScanUpload(userId, uploadId);
-    assert.equal(await claimNextScanUpload(), uploadId);
+    await finalizeScanUpload(userId, collectionId, uploadId);
+    assert.deepEqual(await claimNextScanUpload(), { id: uploadId, collectionId });
     try {
-      return await prepareScanUpload(uploadId);
+      return await prepareScanUpload({ id: uploadId, collectionId });
     } catch (err) {
-      await failScanUpload(uploadId, err);
+      await failScanUpload({ id: uploadId, collectionId }, err);
       throw err;
     }
   }
@@ -219,12 +220,12 @@ describe("commit detected cuts (#2164)", () => {
     assert.equal((await sheetRow(back.sheet.id)).cutUnreviewed, true);
 
     // Read as one card: the batch and every tile on it say so, and the order counts one card.
-    const scans = await listScans(userId, { purchaseId });
+    const scans = await listScans(userId, { collectionId, purchaseId });
     assert.equal(scans.batches.length, 1);
     assert.equal(scans.batches[0].cutUnreviewed, true);
     assert.ok(scans.batches[0].tiles.every((t) => t.cutUnreviewed));
     assert.equal(scans.uploads.find((u) => u.id === front.uploadId)?.commitDetectedCut, true);
-    const detail = await getPurchaseDetail(userId, purchaseId);
+    const detail = await getPurchaseDetail(userId, collectionId, purchaseId);
     assert.equal(detail?.unreviewedCutCount, 1);
     assert.equal(detail?.commitDetectedCuts, true);
   });
@@ -266,7 +267,7 @@ describe("commit detected cuts (#2164)", () => {
     const back = await add(purchaseId, BOXES, { side: "back", batchNo: blank.sheet.batchNo });
     assert.equal((await uploadRow(back.uploadId)).status, "done");
     assert.equal((await tilesOn(purchaseId)).length, 0, "no back is cut against no fronts");
-    assert.equal((await getPurchaseDetail(userId, purchaseId))?.unreviewedCutCount, 0);
+    assert.equal((await getPurchaseDetail(userId, collectionId, purchaseId))?.unreviewedCutCount, 0);
   });
 
   it("clears the mark by saying the cut is fine, by a commit by hand and by a re-cut", async () => {
@@ -277,19 +278,19 @@ describe("commit detected cuts (#2164)", () => {
     const f = await add(fine, BOXES);
     const fb = await add(fine, BOXES, { side: "back", batchNo: f.sheet.batchNo });
     const before = (await tilesOn(fine)).map((t) => t.id);
-    await markCutReviewed(userId, { purchaseId: fine }, f.sheet.batchNo);
+    await markCutReviewed(userId, { collectionId, purchaseId: fine }, f.sheet.batchNo);
     assert.equal((await sheetRow(f.sheet.id)).cutUnreviewed, false);
     assert.equal((await sheetRow(fb.sheet.id)).cutUnreviewed, false);
     assert.deepEqual((await tilesOn(fine)).map((t) => t.id), before);
-    assert.equal((await getPurchaseDetail(userId, fine))?.unreviewedCutCount, 0);
+    assert.equal((await getPurchaseDetail(userId, collectionId, fine))?.unreviewedCutCount, 0);
 
     // Reviewed in the editor: the re-cut takes the mark off the card, and the commit by hand that
     // follows does not put it back.
     const reviewed = await newOrder();
     const r = await add(reviewed, BOXES);
-    await recutBatch(userId, { purchaseId: reviewed }, r.sheet.batchNo);
+    await recutBatch(userId, { collectionId, purchaseId: reviewed }, r.sheet.batchNo);
     assert.equal((await sheetRow(r.sheet.id)).cutUnreviewed, false);
-    await commitCut(userId, r.sheet.id, await proposeCut(userId, r.sheet.id));
+    await commitCut(userId, collectionId, r.sheet.id, await proposeCut(userId, collectionId, r.sheet.id));
     assert.equal((await sheetRow(r.sheet.id)).cutUnreviewed, false);
     assert.equal((await tilesOn(reviewed)).length, BOXES.length);
   });

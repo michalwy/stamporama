@@ -17,14 +17,14 @@ import { abortScanUpload, receiveScanChunk } from "@/lib/scan-uploads";
  */
 export async function PUT(
   request: NextRequest,
-  { params }: { params: Promise<{ uploadId: string }> }
+  { params }: { params: Promise<{ collectionId: string; uploadId: string }> }
 ) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { uploadId } = await params;
+  const { collectionId, uploadId } = await params;
   const index = Number(request.nextUrl.searchParams.get("index"));
   if (!Number.isInteger(index) || index < 0) {
     return NextResponse.json({ error: "Invalid chunk index." }, { status: 400 });
@@ -38,7 +38,9 @@ export async function PUT(
   }
 
   try {
-    return NextResponse.json(await receiveScanChunk(session.user.id, uploadId, index, bytes));
+    return NextResponse.json(
+      await receiveScanChunk(session.user.id, collectionId, uploadId, index, bytes)
+    );
   } catch (err) {
     if (err instanceof ScanAuthError) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -56,16 +58,16 @@ export async function PUT(
  * unwanted. Refused with `409` while the scan is being prepared or is already a card. */
 export async function DELETE(
   _request: NextRequest,
-  { params }: { params: Promise<{ uploadId: string }> }
+  { params }: { params: Promise<{ collectionId: string; uploadId: string }> }
 ) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { uploadId } = await params;
+  const { collectionId, uploadId } = await params;
   try {
-    await abortScanUpload(session.user.id, uploadId);
+    await abortScanUpload(session.user.id, collectionId, uploadId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof ScanAuthError) {

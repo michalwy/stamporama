@@ -11,16 +11,16 @@ import { kickScanUploadWorker } from "@/lib/scan-upload-worker";
  */
 export async function POST(
   _request: NextRequest,
-  { params }: { params: Promise<{ uploadId: string }> }
+  { params }: { params: Promise<{ collectionId: string; uploadId: string }> }
 ) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { uploadId } = await params;
+  const { collectionId, uploadId } = await params;
   try {
-    const progress = await retryScanUpload(session.user.id, uploadId);
+    const progress = await retryScanUpload(session.user.id, collectionId, uploadId);
     kickScanUploadWorker();
     return NextResponse.json(progress, { status: 202 });
   } catch (err) {

@@ -104,24 +104,24 @@ describe("purchase cost as a share of catalogue (#1395)", () => {
     ).id;
 
     const intake = async (lotId: string, stampId: string) =>
-      (await intakeStamps(userId, { lotId }, { stampId, conditionId }))[0].itemId;
+      (await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId }))[0].itemId;
 
     // Closed: 10 EUR over two priced copies (2 EUR each); a third never arrived, so its share went to
     // the other two and it is out of both sides.
-    closedLotId = await createLot(userId, purchaseId, 10, null);
+    closedLotId = await createLot(userId, collectionId, purchaseId, 10, null);
     await intake(closedLotId, pricedStampId);
     await intake(closedLotId, pricedStampId);
     const lost = await intake(closedLotId, pricedStampId);
     await prisma.item.update({ where: { id: lost }, data: { deliveryState: "not_delivered" } });
-    assert.equal((await closeLot(userId, closedLotId)).ok, true);
+    assert.equal((await closeLot(userId, collectionId, closedLotId)).ok, true);
 
     // Open, one copy priced at 2 EUR and one not: 3 EUR against 2 EUR is at most 150%.
-    partLotId = await createLot(userId, purchaseId, 3, null);
+    partLotId = await createLot(userId, collectionId, purchaseId, 3, null);
     await intake(partLotId, pricedStampId);
     await intake(partLotId, unpricedStampId);
 
     // Open and nothing priced: no figure.
-    unpricedLotId = await createLot(userId, purchaseId, 4, null);
+    unpricedLotId = await createLot(userId, collectionId, purchaseId, 4, null);
     await intake(unpricedLotId, unpricedStampId);
 
     // Being sorted: two open lots, each partly priced — 1 EUR against 2 EUR, and 2 EUR against 4 EUR.
@@ -132,10 +132,10 @@ describe("purchase cost as a share of catalogue (#1395)", () => {
         status: "arrived",
       })
     ).id;
-    const firstSortingLotId = await createLot(userId, sortingPurchaseId, 1, null);
+    const firstSortingLotId = await createLot(userId, collectionId, sortingPurchaseId, 1, null);
     await intake(firstSortingLotId, pricedStampId);
     await intake(firstSortingLotId, unpricedStampId);
-    const secondSortingLotId = await createLot(userId, sortingPurchaseId, 2, null);
+    const secondSortingLotId = await createLot(userId, collectionId, sortingPurchaseId, 2, null);
     await intake(secondSortingLotId, pricedStampId);
     await intake(secondSortingLotId, pricedStampId);
     await intake(secondSortingLotId, unpricedStampId);
@@ -151,11 +151,11 @@ describe("purchase cost as a share of catalogue (#1395)", () => {
         currency: "EUR",
       })
     ).id;
-    const valuedLotId = await createLot(userId, openingId, 3, null);
+    const valuedLotId = await createLot(userId, collectionId, openingId, 3, null);
     await intake(valuedLotId, pricedStampId);
     await intake(valuedLotId, pricedStampId);
-    assert.equal((await closeLot(userId, valuedLotId)).ok, true);
-    const unvaluedLotId = await createLot(userId, openingId, null, null);
+    assert.equal((await closeLot(userId, collectionId, valuedLotId)).ok, true);
+    const unvaluedLotId = await createLot(userId, collectionId, openingId, null, null);
     await intake(unvaluedLotId, pricedStampId);
     await intake(unvaluedLotId, pricedStampId);
   });
@@ -171,7 +171,7 @@ describe("purchase cost as a share of catalogue (#1395)", () => {
     bases: Record<string, LotCatalogBasis>,
     ofPurchaseId = purchaseId
   ): Promise<CostToCatalogLot[]> {
-    const detail = await getPurchaseDetail(userId, ofPurchaseId);
+    const detail = await getPurchaseDetail(userId, collectionId, ofPurchaseId);
     assert.ok(detail);
     return detail.lots.map((l: LotSummary) => ({
       open: l.status === "open",
@@ -204,7 +204,7 @@ describe("purchase cost as a share of catalogue (#1395)", () => {
     assert.equal(summary.catalogBasis.copyCount, 2);
     assert.equal(summary.catalogBasis.unpricedCount, 1);
     assert.equal(summary.catalogBasis.pricedValue, 2);
-    const detail = await getPurchaseDetail(userId, purchaseId);
+    const detail = await getPurchaseDetail(userId, collectionId, purchaseId);
     const lot = detail!.lots.find((l) => l.id === partLotId)!;
     const r = lotCostToCatalog({
       open: true,
@@ -219,7 +219,7 @@ describe("purchase cost as a share of catalogue (#1395)", () => {
   it("gives an unpriced lot no figure at all", async () => {
     const summary = await getLotIntakeSummary(userId, collectionId, unpricedLotId);
     assert.equal(summary.catalogBasis.pricedValue, 0);
-    const detail = await getPurchaseDetail(userId, purchaseId);
+    const detail = await getPurchaseDetail(userId, collectionId, purchaseId);
     const lot = detail!.lots.find((l) => l.id === unpricedLotId)!;
     assert.equal(
       lotCostToCatalog({

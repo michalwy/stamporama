@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { roundAmount } from "./decimal-input";
 import { intakeDocumentName, type PurchaseKind } from "./purchase-kind";
 import {
@@ -40,7 +40,7 @@ export interface PackingSupplyData {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -49,14 +49,17 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-async function assertSupplyOwner(ownerId: string, supplyId: string): Promise<string> {
-  const supply = await prisma.packingSupply.findUnique({
-    where: { id: supplyId },
-    select: { collectionId: true },
+async function assertSupplyOwner(
+  ownerId: string,
+  collectionId: string,
+  supplyId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const supply = await collectionDb(collectionId).packingSupply.findUnique({
+    where: { id: supplyId, collectionId },
+    select: { id: true },
   });
   if (!supply) throw new Error("Packing supply not found.");
-  await assertCollectionOwner(ownerId, supply.collectionId);
-  return supply.collectionId;
 }
 
 // ── The dictionary ────────────────────────────────────────────────────────────────────────────
@@ -67,7 +70,7 @@ export async function listPackingSupplies(
   collectionId: string
 ): Promise<PackingSupplyData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.packingSupply.findMany({
+  const rows = await collectionDb(collectionId).packingSupply.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: {
@@ -100,7 +103,7 @@ export async function listPackingSuppliesOnHand(
   collectionId: string
 ): Promise<PackingSupplyOnHand[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.packingSupply.findMany({
+  const rows = await collectionDb(collectionId).packingSupply.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: {
@@ -139,7 +142,7 @@ export async function createPackingSupply(
   name: string
 ): Promise<string> {
   await assertCollectionOwner(ownerId, collectionId);
-  const created = await prisma.packingSupply.create({
+  const created = await collectionDb(collectionId).packingSupply.create({
     data: { collectionId, name: supplyName(name) },
     select: { id: true },
   });
@@ -148,11 +151,12 @@ export async function createPackingSupply(
 
 export async function renamePackingSupply(
   ownerId: string,
+  collectionId: string,
   supplyId: string,
   name: string
 ): Promise<void> {
-  await assertSupplyOwner(ownerId, supplyId);
-  await prisma.packingSupply.update({ where: { id: supplyId }, data: { name: supplyName(name) } });
+  await assertSupplyOwner(ownerId, collectionId, supplyId);
+  await collectionDb(collectionId).packingSupply.update({ where: { id: supplyId }, data: { name: supplyName(name) } });
 }
 
 /** Thrown when a supply that was bought, or used on a sale (#1898) or without one (#1900), is
@@ -169,17 +173,21 @@ export class PackingSupplyInUseError extends Error {
 }
 
 /** Delete a supply nothing has bought or used. The constraints are the backstop; this says why. */
-export async function deletePackingSupply(ownerId: string, supplyId: string): Promise<void> {
-  await assertSupplyOwner(ownerId, supplyId);
+export async function deletePackingSupply(
+  ownerId: string,
+  collectionId: string,
+  supplyId: string
+): Promise<void> {
+  await assertSupplyOwner(ownerId, collectionId, supplyId);
   const [lineCount, saleLineCount, ownUseCount] = await Promise.all([
-    prisma.purchaseSupplyLine.count({ where: { supplyId } }),
-    prisma.saleSupplyLine.count({ where: { supplyId } }),
-    prisma.supplyOwnUse.count({ where: { supplyId } }),
+    collectionDb(collectionId).purchaseSupplyLine.count({ where: { supplyId } }),
+    collectionDb(collectionId).saleSupplyLine.count({ where: { supplyId } }),
+    collectionDb(collectionId).supplyOwnUse.count({ where: { supplyId } }),
   ]);
   if (lineCount > 0 || saleLineCount > 0 || ownUseCount > 0) {
     throw new PackingSupplyInUseError(lineCount, saleLineCount, ownUseCount);
   }
-  await prisma.packingSupply.delete({ where: { id: supplyId } });
+  await collectionDb(collectionId).packingSupply.delete({ where: { id: supplyId } });
 }
 
 // ── Supply lines of a purchase order ─────────────────────────────────────────────────────────
@@ -204,33 +212,35 @@ function lineData(input: PurchaseSupplyLineInput): { quantity: number; price: Pr
   return { quantity: input.quantity, price: new Prisma.Decimal(roundAmount(input.price)) };
 }
 
-/** The purchase a line is written onto, proved to be the caller's; returns its collection. */
-async function assertPurchase(ownerId: string, purchaseId: string): Promise<string> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
+/** The purchase a line is written onto, proved to be this collection's and the caller's. */
+async function assertPurchase(
+  ownerId: string,
+  collectionId: string,
+  purchaseId: string
+): Promise<void> {
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
+    select: { collection: { select: { ownerId: true } } },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
     throw new Error("Purchase not found or access denied.");
   }
-  return purchase.collectionId;
 }
 
-/** The line this call is about, proved to be the caller's; returns its purchase's collection. */
-async function assertLine(ownerId: string, lineId: string): Promise<string> {
-  const line = await prisma.purchaseSupplyLine.findUnique({
-    where: { id: lineId },
-    select: { purchase: { select: { collectionId: true, collection: { select: { ownerId: true } } } } },
+/** The line this call is about, proved to be this collection's and the caller's. */
+async function assertLine(ownerId: string, collectionId: string, lineId: string): Promise<void> {
+  const line = await collectionDb(collectionId).purchaseSupplyLine.findUnique({
+    where: { id: lineId, purchase: { collectionId } },
+    select: { purchase: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!line || line.purchase.collection.ownerId !== ownerId) {
     throw new Error("Supply line not found or access denied.");
   }
-  return line.purchase.collectionId;
 }
 
 /** The supply a line names must be one of the purchase's own collection's. */
 async function assertSupplyInCollection(collectionId: string, supplyId: string): Promise<void> {
-  const supply = await prisma.packingSupply.findFirst({
+  const supply = await collectionDb(collectionId).packingSupply.findFirst({
     where: { id: supplyId, collectionId },
     select: { id: true },
   });
@@ -240,12 +250,13 @@ async function assertSupplyInCollection(collectionId: string, supplyId: string):
 /** Add a supply line — a batch — to a purchase or an opening balance. Returns its id. */
 export async function createPurchaseSupplyLine(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   input: PurchaseSupplyLineInput
 ): Promise<string> {
-  const collectionId = await assertPurchase(ownerId, purchaseId);
+  await assertPurchase(ownerId, collectionId, purchaseId);
   await assertSupplyInCollection(collectionId, input.supplyId);
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const created = await tx.purchaseSupplyLine.create({
       data: { purchaseId, supplyId: input.supplyId, ...lineData(input) },
       select: { id: true },
@@ -261,12 +272,13 @@ export async function createPurchaseSupplyLine(
  * a batch moved to another supply gives back everything taken from it. */
 export async function updatePurchaseSupplyLine(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   input: PurchaseSupplyLineInput
 ): Promise<void> {
-  const collectionId = await assertLine(ownerId, lineId);
+  await assertLine(ownerId, collectionId, lineId);
   await assertSupplyInCollection(collectionId, input.supplyId);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const before = await tx.purchaseSupplyLine.findUniqueOrThrow({
       where: { id: lineId },
       select: { supplyId: true },
@@ -285,9 +297,13 @@ export async function updatePurchaseSupplyLine(
 
 /** Remove a line, and with it its batch from the supply's stock. What sales took from it is then
  * short, and the supply's other batches cover it where they can (#1898). */
-export async function deletePurchaseSupplyLine(ownerId: string, lineId: string): Promise<void> {
-  await assertLine(ownerId, lineId);
-  await prisma.$transaction(async (tx) => {
+export async function deletePurchaseSupplyLine(
+  ownerId: string,
+  collectionId: string,
+  lineId: string
+): Promise<void> {
+  await assertLine(ownerId, collectionId, lineId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const line = await tx.purchaseSupplyLine.delete({
       where: { id: lineId },
       select: { supplyId: true },
@@ -389,11 +405,11 @@ export async function getSuppliesStock(
   collectionId: string
 ): Promise<SuppliesStock> {
   await assertCollectionOwner(ownerId, collectionId);
-  const collection = await prisma.collection.findUniqueOrThrow({
+  const collection = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
-  const supplies = await prisma.packingSupply.findMany({
+  const supplies = await collectionDb(collectionId).packingSupply.findMany({
     where: { collectionId },
     orderBy: { name: "asc" },
     select: {

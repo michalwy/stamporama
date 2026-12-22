@@ -103,7 +103,7 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
       .png()
       .toBuffer();
     const upload = await stageUpload(userId, collectionId, { bytes: scan, mime: "image/png" });
-    await applyPhotoChangeSet(userId, item.id, {
+    await applyPhotoChangeSet(userId, collectionId, item.id, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],

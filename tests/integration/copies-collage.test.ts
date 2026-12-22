@@ -152,7 +152,7 @@ describe("a one-off collage of ticked copies (#2052)", () => {
           bytes: await scan(120 + index * 10, 160, role === "front" ? 40 + index * 30 : 220),
           mime: "image/png",
         });
-        await applyPhotoChangeSet(userId, item.id, {
+        await applyPhotoChangeSet(userId, collectionId, item.id, {
           add: [{ uploadId: upload.id, role, title: null, sortOrder: 0 }],
           update: [],
           remove: [],

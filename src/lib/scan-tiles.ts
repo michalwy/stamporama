@@ -1,6 +1,8 @@
 import "server-only";
 import type { Franking, ValuationMethod } from "./piece-valuation";
-import { prisma, type DbTransaction } from "./db";
+import type { Prisma } from "@/generated/prisma/client";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { setCopyStamp } from "./item-candidates";
 import { getRunChecklist } from "./checklists";
@@ -206,12 +208,13 @@ export interface TileIdentification {
 
 export async function identifyTileAsNewCopy(
   ownerId: string,
+  collectionId: string,
   tileId: string,
   input: TileIdentification
 ): Promise<TileOutcome> {
   // One tile is the pass below with one tile in it (#596), not a second implementation of it: the
   // ordinary case must keep behaving identically, and it does so by *being* the same call.
-  const [outcome] = await identifyTilesAsNewCopies(ownerId, [tileId], input);
+  const [outcome] = await identifyTilesAsNewCopies(ownerId, collectionId, [tileId], input);
   return outcome;
 }
 
@@ -243,6 +246,7 @@ export async function identifyTileAsNewCopy(
  */
 export async function identifyTilesAsNewCopies(
   ownerId: string,
+  collectionId: string,
   tileIds: string[],
   input: TileIdentification
 ): Promise<ArrivingCopy[]> {
@@ -259,15 +263,15 @@ export async function identifyTilesAsNewCopies(
   // the outcomes that followed this one. The duplicate guard inside it matters most here: the same
   // tile named twice would otherwise create two copies and give the second one no images, the images
   // having moved to the first.
-  const tiles = await loadSelectedTiles(ownerId, tileIds);
+  const tiles = await loadSelectedTiles(ownerId, collectionId, tileIds);
   // Refused as a sentence before a copy exists, not as a failed write after (#2398).
   assertValueModifier(input.valueModifier);
   const stampPhotoFrom = chosenStampPhoto(tiles, input.stampPhotoTileId, {
     formatId: input.formatId,
     stampCount: input.stamps?.length ? stampTotal(input.stamps) : 1,
   });
-  const target = { lotId: await resolveTileLot(tiles[0].purchaseId, input.lotId) };
-  const own = await tileOwnAnswers(tiles, input.tileAnswers ?? []);
+  const target = { lotId: await resolveTileLot(collectionId, tiles[0].purchaseId, input.lotId) };
+  const own = await tileOwnAnswers(collectionId, tiles, input.tileAnswers ?? []);
   // The copy it replaces (#1937), refused here or recorded at the end — never a copy without its pair.
   if (input.replacesItemId && tiles.length !== 1) {
     throw new ScanValidationError("A copy replaces one copy: identify the tile on its own.");
@@ -292,12 +296,12 @@ export async function identifyTilesAsNewCopies(
   // (#2526) — so the numbers still run the way the collector chose.
   const oneAnswer = own.size === 0;
   const copies: ArrivingCopy[] = oneAnswer
-    ? await intakeStamps(ownerId, target, { ...shared, copies: tiles.length })
+    ? await intakeStamps(ownerId, collectionId, target, { ...shared, copies: tiles.length })
     : [];
   if (!oneAnswer) {
     for (const tile of tiles) {
       const answer = own.get(tile.id);
-      const [copy] = await intakeStamps(ownerId, target, {
+      const [copy] = await intakeStamps(ownerId, collectionId, target, {
         ...shared,
         conditionId: answer?.conditionId ?? shared.conditionId,
         // Null is the tile's own *no certificate* (#2159), never a gap for the shared one to fill.
@@ -321,7 +325,7 @@ export async function identifyTilesAsNewCopies(
   // The piece's franking (#2359) and own method (#2369), as the step answered them beside the
   // stamps on it, and the value modifier (#2398) — on every copy of the pass.
   if (input.franking || input.valuationMethod || input.valueModifier) {
-    await prisma.item.updateMany({
+    await collectionDb(collectionId).item.updateMany({
       where: { id: { in: copies.map((c) => c.itemId) } },
       data: {
         ...(input.franking ? { franking: input.franking } : {}),
@@ -359,12 +363,12 @@ export async function identifyTilesAsNewCopies(
   // path, which is the one that can meet an occupied slot.
   for (const [i, tile] of tiles.entries()) {
     const copy = copies[i];
-    await consumeTile(tile.id, copy.itemId);
-    if (input.stampPhotoTileId === undefined) await seedStampImage(ownerId, copy.itemId);
+    await consumeTile(tile.collectionId, tile.id, copy.itemId);
+    if (input.stampPhotoTileId === undefined) await seedStampImage(ownerId, collectionId, copy.itemId);
   }
   // The collector's own answer (#1340), once every copy exists: the chosen tile's front — the same
   // row, now on its copy — becomes the stamp's picture.
-  if (stampPhotoFrom) await giveStampTilePhoto(ownerId, stampPhotoFrom);
+  if (stampPhotoFrom) await giveStampTilePhoto(ownerId, collectionId, stampPhotoFrom);
   if (input.replacesItemId) {
     await recordReplacements(tiles[0].collectionId, [
       { newItemId: copies[0].itemId, oldItemId: input.replacesItemId },
@@ -396,7 +400,8 @@ function ownFaultEntries(answer: TileOwnAnswer | undefined): FaultEntry[] | unde
  * collection holds — a refusal on the ninth copy would leave eight tiles identified and the rest not.
  */
 async function tileOwnAnswers(
-  tiles: readonly { id: string; collectionId: string }[],
+  collectionId: string,
+  tiles: readonly { id: string }[],
   answers: readonly TileOwnAnswer[]
 ): Promise<Map<string, TileOwnAnswer>> {
   const own = new Map<string, TileOwnAnswer>();
@@ -409,7 +414,6 @@ async function tileOwnAnswers(
     if (own.has(a.tileId)) throw new ScanValidationError("The same tile was named twice.");
     own.set(a.tileId, a);
   }
-  const { collectionId } = tiles[0];
   const conditionIds = [...new Set(answers.flatMap((a) => (a.conditionId ? [a.conditionId] : [])))];
   const certIds = [
     ...new Set(answers.flatMap((a) => (a.certificateStatusId ? [a.certificateStatusId] : []))),
@@ -417,10 +421,10 @@ async function tileOwnAnswers(
   const faultIds = [...new Set(answers.flatMap((a) => a.faultIds ?? []))];
   const tagIds = [...new Set(answers.flatMap((a) => a.tagIds ?? []))];
   const [conditions, certs, faults, tags] = await Promise.all([
-    prisma.stampCondition.count({ where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE } }),
-    prisma.certificateStatus.count({ where: { collectionId, id: { in: certIds } } }),
-    prisma.fault.count({ where: { collectionId, id: { in: faultIds } } }),
-    prisma.tag.count({ where: { collectionId, id: { in: tagIds } } }),
+    collectionDb(collectionId).stampCondition.count({ where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE } }),
+    collectionDb(collectionId).certificateStatus.count({ where: { collectionId, id: { in: certIds } } }),
+    collectionDb(collectionId).fault.count({ where: { collectionId, id: { in: faultIds } } }),
+    collectionDb(collectionId).tag.count({ where: { collectionId, id: { in: tagIds } } }),
   ]);
   if (conditions !== conditionIds.length) {
     throw new ScanValidationError("Condition not found in this collection.");
@@ -451,18 +455,19 @@ async function tileOwnAnswers(
  * another order's money.
  */
 async function resolveTileLot(
+  collectionId: string,
   purchaseId: string,
   lotId: string | null | undefined
 ): Promise<string> {
   if (lotId) {
-    const lot = await prisma.purchaseLot.findFirst({
+    const lot = await collectionDb(collectionId).purchaseLot.findFirst({
       where: { id: lotId, purchaseId },
       select: { id: true },
     });
     if (!lot) throw new ScanValidationError("That lot is not on this order.");
     return lot.id;
   }
-  const lots = await prisma.purchaseLot.findMany({
+  const lots = await collectionDb(collectionId).purchaseLot.findMany({
     where: { purchaseId },
     select: { id: true },
     take: 2,
@@ -506,14 +511,16 @@ async function resolveTileLot(
  */
 export async function identifyTilesAsChecklistStamps(
   ownerId: string,
+  collectionId: string,
   input: IssueRunIdentification
 ): Promise<ArrivingCopy[]> {
   if (input.tiles.length === 0) throw new ScanValidationError("Pick at least one tile to identify.");
   const tiles = await loadSelectedTiles(
     ownerId,
+    collectionId,
     input.tiles.map((t) => t.tileId)
   );
-  const { collectionId, purchaseId } = tiles[0];
+  const { purchaseId } = tiles[0];
   const tileName = (i: number) => `Tile ${tiles[i].position + 1}`;
 
   for (const [i, t] of input.tiles.entries()) {
@@ -533,7 +540,7 @@ export async function identifyTilesAsChecklistStamps(
     // Every tile is that stamp, and the stamp is this collection's — nothing else is offered.
     const stampId = input.stampId;
     if (!stampId) throw new ScanValidationError("Pick the stamp the tiles are.");
-    const stamp = await prisma.stamp.findFirst({
+    const stamp = await collectionDb(collectionId).stamp.findFirst({
       where: { id: stampId, collectionId },
       select: { id: true },
     });
@@ -553,7 +560,7 @@ export async function identifyTilesAsChecklistStamps(
         );
       }
       const distinct = [...new Set(candidateStampIds)];
-      const known = await prisma.stamp.count({ where: { id: { in: distinct }, collectionId } });
+      const known = await collectionDb(collectionId).stamp.count({ where: { id: { in: distinct }, collectionId } });
       if (known !== distinct.length) {
         throw new ScanValidationError("Stamp not found in this collection.");
       }
@@ -580,7 +587,7 @@ export async function identifyTilesAsChecklistStamps(
     if (!checklist) throw new ScanValidationError("That checklist is not in this collection.");
     const stampIds = [...new Set(input.tiles.map((t) => t.stampId as string))];
     const allowed = new Set(checklist.stampIds);
-    for (const m of await prisma.issueMember.findMany({
+    for (const m of await collectionDb(collectionId).issueMember.findMany({
       where: { issueId: { in: checklist.issues.map((i) => i.id) }, stampId: { in: stampIds } },
       select: { stampId: true },
     })) {
@@ -624,8 +631,8 @@ export async function identifyTilesAsChecklistStamps(
   // off halfway.
   const lotByAnswer = new Map<string, string>();
   for (const lotId of new Set(answers.map((a) => a.lotId))) {
-    const resolved = await resolveTileLot(purchaseId, lotId || null);
-    const lot = await prisma.purchaseLot.findUniqueOrThrow({
+    const resolved = await resolveTileLot(collectionId, purchaseId, lotId || null);
+    const lot = await collectionDb(collectionId).purchaseLot.findUniqueOrThrow({
       where: { id: resolved },
       select: { status: true },
     });
@@ -642,7 +649,7 @@ export async function identifyTilesAsChecklistStamps(
   for (const [i, tile] of tiles.entries()) {
     const a = answers[i];
     const target = { lotId: lotByAnswer.get(a.lotId) as string };
-    const [copy] = await intakeStamps(ownerId, target, {
+    const [copy] = await intakeStamps(ownerId, collectionId, target, {
       stampId: input.tiles[i].stampId,
       conditionId: a.conditionId,
       certificateStatusId: a.certificateStatusId || null,
@@ -668,23 +675,23 @@ export async function identifyTilesAsChecklistStamps(
     // The tile's own value modifier (#3215), on its copy as the single tile's step puts it (#2398).
     const modifier = input.tiles[i].valueModifier;
     if (modifier) {
-      await prisma.item.update({
+      await collectionDb(collectionId).item.update({
         where: { id: copy.itemId },
         data: valueModifierColumns(modifier),
       });
     }
     // Each copy gets **its own** tile's pictures — #596's rule, unchanged.
-    await consumeTile(tile.id, copy.itemId);
+    await consumeTile(collectionId, tile.id, copy.itemId);
     // #149's auto-seed, unless the collector answered for this stamp (#3212).
     if (!stampPhotos.has(input.tiles[i].stampId as string)) {
-      await seedStampImage(ownerId, copy.itemId);
+      await seedStampImage(ownerId, collectionId, copy.itemId);
     }
     outcomes.push(copy);
   }
   // The collector's own answers (#3212), once every copy exists: each chosen tile's front — the same
   // row, now on its copy — becomes its stamp's picture.
   for (const photoId of stampPhotos.values()) {
-    if (photoId) await giveStampTilePhoto(ownerId, photoId);
+    if (photoId) await giveStampTilePhoto(ownerId, collectionId, photoId);
   }
   await recordReplacements(
     collectionId,
@@ -711,10 +718,10 @@ async function assertRunAnswersExist(
   const formatIds = distinct((a) => a.formatId);
   const locationIds = distinct((a) => a.location.locationId);
   const [conditions, certs, formats, locations] = await Promise.all([
-    prisma.stampCondition.count({ where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE } }),
-    prisma.certificateStatus.count({ where: { collectionId, id: { in: certIds } } }),
-    prisma.stampFormat.count({ where: { collectionId, id: { in: formatIds } } }),
-    prisma.location.findMany({
+    collectionDb(collectionId).stampCondition.count({ where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE } }),
+    collectionDb(collectionId).certificateStatus.count({ where: { collectionId, id: { in: certIds } } }),
+    collectionDb(collectionId).stampFormat.count({ where: { collectionId, id: { in: formatIds } } }),
+    collectionDb(collectionId).location.findMany({
       where: { collectionId, id: { in: locationIds } },
       select: { assignable: true },
     }),
@@ -755,12 +762,13 @@ async function assertRunAnswersExist(
  */
 export async function assignTileToCopy(
   ownerId: string,
+  collectionId: string,
   tileId: string,
   itemId: string
 ): Promise<TileOutcome> {
-  const tile = await loadOpenTile(ownerId, tileId);
+  const tile = await loadOpenTile(ownerId, collectionId, tileId);
 
-  const item = await prisma.item.findUnique({
+  const item = await collectionDb(collectionId).item.findUnique({
     where: { id: itemId },
     select: {
       id: true,
@@ -796,8 +804,8 @@ export async function assignTileToCopy(
     );
   }
 
-  await consumeTile(tile.id, item.id);
-  await seedStampImage(ownerId, item.id);
+  await consumeTile(tile.collectionId, tile.id, item.id);
+  await seedStampImage(ownerId, collectionId, item.id);
   return { itemId: item.id, itemNo: item.itemNo };
 }
 
@@ -875,6 +883,7 @@ export interface TileReidentification {
  */
 export async function reidentifyTileCopy(
   ownerId: string,
+  collectionId: string,
   tileId: string,
   input: TileReidentification
 ): Promise<TileOutcome> {
@@ -887,7 +896,7 @@ export async function reidentifyTileCopy(
   if (stamps && stamps[0].stampId !== input.stampId) {
     throw new ScanValidationError("The first stamp on the piece has to be the one it is identified as.");
   }
-  const tile = await loadTileForOwner(ownerId, tileId);
+  const tile = await loadTileForOwner(ownerId, collectionId, tileId);
   if (tile.state !== "consumed") {
     throw new ScanValidationError("This tile has not become a copy, so there is nothing to correct.");
   }
@@ -901,14 +910,14 @@ export async function reidentifyTileCopy(
   }
   // The stamp's picture (#1340) is checked by the identification's own rule, against the tile as it
   // was cut: its crops left it for the copy, and the copy's front is that very row.
-  const copyPhotos = await prisma.photo.findMany({
+  const copyPhotos = await collectionDb(collectionId).photo.findMany({
     where: { itemId: tile.itemId },
     select: { id: true, role: true },
   });
   // The stamps on the piece as the correction leaves them: the list sent, or the copy's own.
   const stampCount = stamps
     ? stampTotal(stamps)
-    : (await prisma.item.findUniqueOrThrow({ where: { id: tile.itemId }, select: { stampCount: true } }))
+    : (await collectionDb(collectionId).item.findUniqueOrThrow({ where: { id: tile.itemId }, select: { stampCount: true } }))
         .stampCount;
   const stampPhotoFrom = chosenStampPhoto(
     [{ id: tile.id, photos: copyPhotos }],
@@ -936,8 +945,8 @@ export async function reidentifyTileCopy(
     candidateStampIds: input.candidateStampIds ?? [],
     ...(input.franking ? { franking: input.franking } : {}),
   }, { source: "scan" });
-  if (input.stampPhotoTileId === undefined) await seedStampImage(ownerId, item.id);
-  if (stampPhotoFrom) await giveStampTilePhoto(ownerId, stampPhotoFrom);
+  if (input.stampPhotoTileId === undefined) await seedStampImage(ownerId, collectionId, item.id);
+  if (stampPhotoFrom) await giveStampTilePhoto(ownerId, collectionId, stampPhotoFrom);
   // A correction says what the piece really is, so the AI's read is scored again against it (#3182).
   await recordReadOutcome(tile.id, item.id);
   return { itemId: item.id, itemNo: item.itemNo };
@@ -960,10 +969,11 @@ export async function reidentifyTileCopy(
  */
 export async function discardTile(
   ownerId: string,
+  collectionId: string,
   tileId: string,
   note?: string | null
 ): Promise<void> {
-  await discardTiles(ownerId, [tileId], note);
+  await discardTiles(ownerId, collectionId, [tileId], note);
 }
 
 /**
@@ -977,24 +987,29 @@ export async function discardTile(
  */
 export async function discardTiles(
   ownerId: string,
+  collectionId: string,
   tileIds: string[],
   note?: string | null
 ): Promise<void> {
-  const tiles = await loadSelectedTiles(ownerId, tileIds);
-  for (const tile of tiles) {
-    await prisma.scanTile.update({
-      where: { id: tile.id },
-      data: {
-        state: "discarded",
-        // A blank note leaves whatever is already there, which matters for exactly one tile: a
-        // **parked** one (#597), whose note says what the doubt was. Discarding it is the answer to
-        // that doubt turning out to be "nothing worth keeping", so *dark or light blue?* is a fair
-        // record of why it went — and the screen sends a blank note on every discard, so clearing it
-        // here would silently throw away the only sentence the collector wrote about the piece.
-        note: note?.trim() || tile.note,
-      },
-    });
-    await stampBatchIfFinished(tile, tile.batchNo);
+  const tiles = await loadSelectedTiles(ownerId, collectionId, tileIds);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const tile of tiles) {
+      await tx.scanTile.update({
+        where: { id: tile.id },
+        data: {
+          state: "discarded",
+          // A blank note leaves whatever is already there, which matters for exactly one tile: a
+          // **parked** one (#597), whose note says what the doubt was. Discarding it is the answer to
+          // that doubt turning out to be "nothing worth keeping", so *dark or light blue?* is a fair
+          // record of why it went — and the screen sends a blank note on every discard, so clearing
+          // it here would silently throw away the only sentence the collector wrote about the piece.
+          note: note?.trim() || tile.note,
+        },
+      });
+    }
+  });
+  for (const batchNo of new Set(tiles.map((tile) => tile.batchNo))) {
+    await stampBatchIfFinished(tiles[0], batchNo);
   }
 }
 
@@ -1033,10 +1048,11 @@ export async function discardTiles(
  */
 export async function parkTile(
   ownerId: string,
+  collectionId: string,
   tileId: string,
   note?: string | null
 ): Promise<void> {
-  await parkTiles(ownerId, [tileId], note);
+  await parkTiles(ownerId, collectionId, [tileId], note);
 }
 
 /**
@@ -1051,10 +1067,11 @@ export async function parkTile(
  */
 export async function parkTiles(
   ownerId: string,
+  collectionId: string,
   tileIds: string[],
   note?: string | null
 ): Promise<void> {
-  const tiles = await loadSelectedTiles(ownerId, tileIds);
+  const tiles = await loadSelectedTiles(ownerId, collectionId, tileIds);
   for (const tile of tiles) {
     if (tile.state === "parked") {
       // Already where it is being asked to go — not an error worth a sentence, the note being all a
@@ -1063,10 +1080,10 @@ export async function parkTiles(
       // parked pieces may be carrying doubts written on another day, and a sentence overwritten by a
       // press aimed at the pieces beside it would be gone with nothing saying so. Changing one is
       // the tile's own note field.
-      if (note?.trim() && !tile.note?.trim()) await noteTile(ownerId, tile.id, note);
+      if (note?.trim() && !tile.note?.trim()) await noteTile(ownerId, collectionId, tile.id, note);
       continue;
     }
-    await prisma.scanTile.update({
+    await collectionDb(collectionId).scanTile.update({
       where: { id: tile.id },
       data: { state: "parked", note: note?.trim() || null },
     });
@@ -1079,7 +1096,7 @@ export async function parkTiles(
 
 /** A shortlist's stamp, listed or ruled out, is one of the tile's own collection. */
 async function assertStampInCollection(collectionId: string, stampId: string): Promise<void> {
-  const stamp = await prisma.stamp.findFirst({ where: { id: stampId, collectionId }, select: { id: true } });
+  const stamp = await collectionDb(collectionId).stamp.findFirst({ where: { id: stampId, collectionId }, select: { id: true } });
   if (!stamp) throw new ScanValidationError("That stamp is not in this collection.");
 }
 
@@ -1106,25 +1123,22 @@ async function assertStampInCollection(collectionId: string, stampId: string): P
  */
 export async function addTileCandidate(
   ownerId: string,
+  collectionId: string,
   tileIds: string[],
   stampId: string
 ): Promise<void> {
-  const tiles = await loadSelectedTiles(ownerId, tileIds);
+  const tiles = await loadSelectedTiles(ownerId, collectionId, tileIds);
   await assertStampInCollection(tiles[0].collectionId, stampId);
   // Written to every ticked tile, because a shortlist built through a selection is a statement about
   // the run: five pieces narrowed to the same pair is one trip to the colour key, and it is read off
-  // whichever of them the collector opens when they get back. The upsert is what makes a stamp
-  // pressed twice — or pressed onto a run one tile already carries it on — mean what the first press
-  // did.
-  for (const tile of tiles) {
-    await prisma.scanTileCandidate.upsert({
-      where: { tileId_stampId: { tileId: tile.id, stampId } },
-      create: { tileId: tile.id, stampId },
-      update: {},
-    });
-  }
+  // whichever of them the collector opens when they get back. A stamp pressed twice — or pressed onto
+  // a run one tile already carries it on — means what the first press did.
+  await collectionDb(collectionId).scanTileCandidate.createMany({
+    data: tiles.map((tile) => ({ tileId: tile.id, stampId })),
+    skipDuplicates: true,
+  });
   // Listing a stamp again is taking back its ruling out (#3181): the AI may suggest it again.
-  await prisma.scanTileRuledOut.deleteMany({ where: { tileId: { in: tiles.map((t) => t.id) }, stampId } });
+  await collectionDb(collectionId).scanTileRuledOut.deleteMany({ where: { tileId: { in: tiles.map((t) => t.id) }, stampId } });
 }
 
 /** Take a stamp off a tile's shortlist. A possibility ruled out is the ordinary progress of the
@@ -1132,19 +1146,20 @@ export async function addTileCandidate(
  * is not on the list is not an error, the end state being what was asked for either way. */
 export async function removeTileCandidate(
   ownerId: string,
+  collectionId: string,
   tileIds: string[],
   stampId: string
 ): Promise<void> {
-  const tiles = await loadSelectedTiles(ownerId, tileIds);
+  const tiles = await loadSelectedTiles(ownerId, collectionId, tileIds);
   await assertStampInCollection(tiles[0].collectionId, stampId);
   // Off all of them, the mirror of adding: ruling a possibility out is a conclusion about the run,
   // and a stamp left standing on one tile of five would be the shortlist disagreeing with itself.
-  await prisma.scanTileCandidate.deleteMany({
+  await collectionDb(collectionId).scanTileCandidate.deleteMany({
     where: { tileId: { in: tiles.map((t) => t.id) }, stampId },
   });
   // And remembered as ruled out (#3181), so an AI read — the next one on this tile, or Suggest
   // again — never puts it back. Only adding the stamp by hand takes it off this list.
-  await prisma.scanTileRuledOut.createMany({
+  await collectionDb(collectionId).scanTileRuledOut.createMany({
     data: tiles.map((t) => ({ tileId: t.id, stampId })),
     skipDuplicates: true,
   });
@@ -1165,14 +1180,15 @@ export async function removeTileCandidate(
  */
 export async function noteTile(
   ownerId: string,
+  collectionId: string,
   tileId: string,
   note: string | null
 ): Promise<void> {
-  const tile = await loadTileForOwner(ownerId, tileId);
+  const tile = await loadTileForOwner(ownerId, collectionId, tileId);
   if (tile.state !== "discarded" && tile.state !== "parked") {
     throw new ScanValidationError("Only a discarded or parked tile carries a note.");
   }
-  await prisma.scanTile.update({
+  await collectionDb(collectionId).scanTile.update({
     where: { id: tile.id },
     data: { note: note?.trim() || null },
   });
@@ -1190,23 +1206,25 @@ export async function noteTile(
  * A **consumed** tile has no such door — its images belong to a copy now, and the way back is to
  * delete that copy.
  */
-export async function returnTilesToQueue(ownerId: string, tileIds: string[]): Promise<void> {
+export async function returnTilesToQueue(
+  ownerId: string,
+  collectionId: string,
+  tileIds: string[]
+): Promise<void> {
   // Loaded and checked in full first, the rule every plural verb here follows: a run of parked
   // pieces put back together is one act, and one of them having been discarded in another tab is a
   // sentence rather than half a run restored.
-  const tiles = [];
-  for (const tileId of [...new Set(tileIds)]) {
-    const tile = await loadTileForOwner(ownerId, tileId);
-    if (tile.state !== "discarded" && tile.state !== "parked") {
-      throw new ScanValidationError("Only a discarded or parked tile can be put back.");
-    }
-    tiles.push(tile);
+  const tiles = await loadTilesForOwner(ownerId, collectionId, [...new Set(tileIds)]);
+  if (tiles.some((tile) => tile.state !== "discarded" && tile.state !== "parked")) {
+    throw new ScanValidationError("Only a discarded or parked tile can be put back.");
   }
-  for (const tile of tiles) await restoreTile(tile);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const tile of tiles) await restoreTile(tx, tile);
+  });
 }
 
-async function restoreTile(tile: ScanOwner & { id: string; batchNo: number }) {
-  await prisma.scanTile.update({
+async function restoreTile(tx: DbTransaction, tile: WorkedTile): Promise<void> {
+  await tx.scanTile.update({
     where: { id: tile.id },
     data: { state: "unidentified", note: null },
   });
@@ -1214,15 +1232,15 @@ async function restoreTile(tile: ScanOwner & { id: string; batchNo: number }) {
   // collector saying the doubt is spent — either it was a mis-click or the answer is now known — so
   // what was written *about the doubt* is spent with it. A discard is the other case and keeps both,
   // being the only record of what a sight-unseen parcel held.
-  await prisma.scanTileCandidate.deleteMany({ where: { tileId: tile.id } });
+  await tx.scanTileCandidate.deleteMany({ where: { tileId: tile.id } });
   // The AI's read and the stamps ruled out are part of that doubt (#3181), and go with it.
-  await prisma.scanTileRuledOut.deleteMany({ where: { tileId: tile.id } });
-  await prisma.scanTileSuggestion.deleteMany({ where: { tileId: tile.id } });
+  await tx.scanTileRuledOut.deleteMany({ where: { tileId: tile.id } });
+  await tx.scanTileSuggestion.deleteMany({ where: { tileId: tile.id } });
   // The batch has something waiting again, so it is no longer finished with. Clearing this is what
   // keeps #578 from sweeping the original out from under a batch still being worked. A parked tile
   // never let it be stamped in the first place, so this is a no-op on that path and the guard on
   // `batchDoneAt: { not: null }` says so.
-  await prisma.scanSheet.updateMany({
+  await tx.scanSheet.updateMany({
     where: { ...scanOwnerWhere(tile), batchNo: tile.batchNo, batchDoneAt: { not: null } },
     data: { batchDoneAt: null },
   });
@@ -1233,8 +1251,8 @@ async function restoreTile(tile: ScanOwner & { id: string; batchNo: number }) {
 /** Hand the tile's `Photo` rows to the copy, mark the tile consumed, and stamp the batch if that
  * was the last one waiting — one transaction, because a tile whose images moved but whose state
  * did not would be a tile the re-cut guard no longer protects. */
-async function consumeTile(tileId: string, itemId: string): Promise<void> {
-  const tile = await prisma.$transaction(async (tx) => {
+async function consumeTile(collectionId: string, tileId: string, itemId: string): Promise<void> {
+  const tile = await collectionDb(collectionId).$transaction(async (tx) => {
     await movePhotosToItem(tx, tileId, itemId);
     // **Nothing survives the identification** (#607). What the copy became is the record, and
     // refinement history (#101/#130) is where a later change of mind is written — a shortlist left
@@ -1369,8 +1387,12 @@ function stampTotal(stamps: readonly ItemStampEntryInput[]): number {
 /** Make a tile's front — by then its copy's — the stamp's main picture (#1340). Best-effort for
  * {@link seedStampImage}'s reason: the copy and its images are already committed, and failing the
  * identification over the catalogue picture would leave the collector unsure the copy exists. */
-async function giveStampTilePhoto(ownerId: string, photoId: string): Promise<void> {
-  await makeCopyPhotoStampMain(ownerId, photoId).catch((err) => {
+async function giveStampTilePhoto(
+  ownerId: string,
+  collectionId: string,
+  photoId: string
+): Promise<void> {
+  await makeCopyPhotoStampMain(ownerId, collectionId, photoId).catch((err) => {
     console.error("Tile front → stamp main failed", err);
   });
 }
@@ -1378,13 +1400,17 @@ async function giveStampTilePhoto(ownerId: string, photoId: string): Promise<voi
 /** #149's auto-seed, reached from the scan path: the first photograph of a stamp identifies the
  * catalogue entry too. Best-effort — the copy and its images are already committed, and a stamp
  * that stays imageless is a smaller thing to go wrong than a failed identification. */
-async function seedStampImage(ownerId: string, itemId: string): Promise<void> {
-  const front = await prisma.photo.findFirst({
+async function seedStampImage(
+  ownerId: string,
+  collectionId: string,
+  itemId: string
+): Promise<void> {
+  const front = await collectionDb(collectionId).photo.findFirst({
     where: { itemId, role: "front" },
     select: { id: true },
   });
   if (!front) return;
-  await autoSeedStampMainFromFront(ownerId, itemId, front.id).catch((err) => {
+  await autoSeedStampMainFromFront(ownerId, collectionId, itemId, front.id).catch((err) => {
     console.error("Auto-promote tile front → stamp main failed", err);
   });
 }
@@ -1405,17 +1431,17 @@ async function stampBatchIfFinished(owner: ScanOwner, batchNo: number): Promise<
   // a copy, and the retention sweep taking the card's scan would remove the very picture the
   // collector is coming back to it for — so both outstanding states count here, and the list is
   // `scan-sheets.ts`' one rather than a second reading of what "still waiting" means.
-  const waiting = await prisma.scanTile.count({
+  const waiting = await collectionDb(owner.collectionId).scanTile.count({
     where: { ...scanOwnerWhere(owner), batchNo, state: { in: [...OPEN_TILE_STATES] } },
   });
   if (waiting > 0) return;
   // **Nor is one with a sheet waiting to be cut again** (#2055): a re-cut around copies leaves the
   // rest of the card to be drawn, and the sweep must not take the scan it is drawn on.
-  const pendingCut = await prisma.scanSheet.count({
+  const pendingCut = await collectionDb(owner.collectionId).scanSheet.count({
     where: { ...scanOwnerWhere(owner), batchNo, recutPending: true },
   });
   if (pendingCut > 0) return;
-  await prisma.scanSheet.updateMany({
+  await collectionDb(owner.collectionId).scanSheet.updateMany({
     where: { ...scanOwnerWhere(owner), batchNo, batchDoneAt: null },
     data: { batchDoneAt: new Date() },
   });
@@ -1423,27 +1449,46 @@ async function stampBatchIfFinished(owner: ScanOwner, batchNo: number): Promise<
 
 // ── Loading ───────────────────────────────────────────────────────────────────────────────────
 
-async function loadTileForOwner(ownerId: string, tileId: string) {
-  const tile = await prisma.scanTile.findUnique({
-    where: { id: tileId },
-    select: {
-      id: true,
-      collectionId: true,
-      purchaseId: true,
-      batchNo: true,
-      // Only for naming a tile in a refusal — *Tile 7 has no stamp* is findable on the card.
-      position: true,
-      state: true,
-      note: true,
-      // Only a consumed tile has one, and only `reidentifyTileCopy` reads it — the copy the tile
-      // became, which is what a correction re-points.
-      itemId: true,
-      photos: { select: { id: true, role: true } },
-    },
-  });
-  if (!tile) throw new ScanAuthError("Tile not found or access denied.");
-  await assertScanCollectionOwner(ownerId, tile.collectionId);
+const WORKED_TILE_SELECT = {
+  id: true,
+  collectionId: true,
+  purchaseId: true,
+  batchNo: true,
+  // Only for naming a tile in a refusal — *Tile 7 has no stamp* is findable on the card.
+  position: true,
+  state: true,
+  note: true,
+  // Only a consumed tile has one, and only `reidentifyTileCopy` reads it — the copy the tile
+  // became, which is what a correction re-points.
+  itemId: true,
+  photos: { select: { id: true, role: true } },
+} satisfies Prisma.ScanTileSelect;
+
+type WorkedTile = Prisma.ScanTileGetPayload<{ select: typeof WORKED_TILE_SELECT }>;
+
+async function loadTileForOwner(ownerId: string, collectionId: string, tileId: string) {
+  const [tile] = await loadTilesForOwner(ownerId, collectionId, [tileId]);
   return tile;
+}
+
+/** The tiles named, in the order they were named, in one read: a card of forty-eight is worked in
+ * one go. Any that is not this owner's refuses them all. */
+async function loadTilesForOwner(
+  ownerId: string,
+  collectionId: string,
+  tileIds: readonly string[]
+): Promise<WorkedTile[]> {
+  await assertScanCollectionOwner(ownerId, collectionId);
+  const found = await collectionDb(collectionId).scanTile.findMany({
+    where: { id: { in: [...tileIds] }, collectionId },
+    select: WORKED_TILE_SELECT,
+  });
+  const byId = new Map(found.map((tile) => [tile.id, tile]));
+  return tileIds.map((tileId) => {
+    const tile = byId.get(tileId);
+    if (!tile) throw new ScanAuthError("Tile not found or access denied.");
+    return tile;
+  });
 }
 
 /**
@@ -1466,27 +1511,26 @@ async function loadTileForOwner(ownerId: string, tileId: string) {
  * kind of disagreement nobody notices, and everything here must stay on **one order** — the pass is
  * about a card on the desk.
  */
-async function loadSelectedTiles(ownerId: string, tileIds: string[]) {
+async function loadSelectedTiles(ownerId: string, collectionId: string, tileIds: string[]) {
   if (tileIds.length === 0) throw new ScanValidationError("Pick at least one tile.");
   if (new Set(tileIds).size !== tileIds.length) {
     throw new ScanValidationError("The same tile was named twice.");
   }
-  const tiles: Awaited<ReturnType<typeof loadOpenTile>>[] = [];
-  for (const tileId of tileIds) tiles.push(await loadOpenTile(ownerId, tileId));
-  // Both halves of the owner: two tiles of one collection can still belong to different orders. A
-  // selection is a pass over **one card's** pieces, and a card has exactly one owner.
-  if (
-    tiles.some(
-      (t) => t.collectionId !== tiles[0].collectionId || t.purchaseId !== tiles[0].purchaseId
-    )
-  ) {
+  const tiles = await loadTilesForOwner(ownerId, collectionId, tileIds);
+  tiles.forEach(assertOpenTile);
+  // Two tiles of one collection can still belong to different orders. A selection is a pass over
+  // **one card's** pieces, and a card has exactly one owner.
+  if (tiles.some((t) => t.purchaseId !== tiles[0].purchaseId)) {
     throw new ScanValidationError("Those tiles are not all on the same card.");
   }
   return tiles;
 }
 
-async function loadOpenTile(ownerId: string, tileId: string) {
-  const tile = await loadTileForOwner(ownerId, tileId);
+async function loadOpenTile(ownerId: string, collectionId: string, tileId: string) {
+  return assertOpenTile(await loadTileForOwner(ownerId, collectionId, tileId));
+}
+
+function assertOpenTile(tile: WorkedTile): WorkedTile {
   if (!isOpenTileState(tile.state)) {
     throw new ScanValidationError(
       tile.state === "consumed"

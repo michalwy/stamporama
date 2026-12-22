@@ -107,13 +107,13 @@ describe("opening value: profit and loss, never spend (#1324)", () => {
             purchasedAt: "2026-09-01",
             currency: "EUR",
           });
-    const lotId = await createLot(userId, doc.id, price, null);
+    const lotId = await createLot(userId, collectionId, doc.id, price, null);
     const itemIds: string[] = [];
     for (let i = 0; i < copies; i++) {
-      const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
       itemIds.push(copy.itemId);
     }
-    const closed = await closeLot(userId, lotId);
+    const closed = await closeLot(userId, collectionId, lotId);
     assert.equal(closed.ok, true);
     return { purchaseId: doc.id, lotId, itemIds };
   }
@@ -140,7 +140,7 @@ describe("opening value: profit and loss, never spend (#1324)", () => {
     const [holdings, overview, stampCosts] = await Promise.all([
       getHoldingsValuation(userId, collectionId, { excludeGone: true }),
       getOverviewValue(userId, collectionId),
-      getStampPurchaseCosts(userId, stampId),
+      getStampPurchaseCosts(userId, collectionId, stampId),
     ]);
     return {
       purchaseCost: holdings.cost,
@@ -196,7 +196,7 @@ describe("opening value: profit and loss, never spend (#1324)", () => {
     assert.equal(record.profit.profit, "30.00");
 
     // The document's own return runs against its opening value, and names it so.
-    const ret = await getPurchaseReturn(userId, purchaseId);
+    const ret = await getPurchaseReturn(userId, collectionId, purchaseId);
     assert.equal(ret.basis, "opening_value");
     assert.equal(ret.soldMargin, "30.00");
   });

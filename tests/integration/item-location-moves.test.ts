@@ -124,12 +124,13 @@ describe("item location moves (#2277)", () => {
   it("records Bulk edit, and a purchase's own screen as the purchase — but never another collection's", async () => {
     const a = await createItem(userId, collectionId, { stampId, conditionId });
     const b = await createItem(userId, collectionId, { stampId, conditionId });
-    await bulkUpdateLotItems(userId, [a.id, b.id], { locationId: bookBId, locationRef: "7" });
+    await bulkUpdateLotItems(userId, collectionId, [a.id, b.id], { locationId: bookBId, locationRef: "7" });
 
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-02-01" });
-    await bulkUpdateLotItems(userId, [a.id], { locationId: safeId }, { source: "purchase", sourceId: purchase.id });
+    await bulkUpdateLotItems(userId, collectionId, [a.id], { locationId: safeId }, { source: "purchase", sourceId: purchase.id });
     await bulkUpdateLotItems(
       userId,
+      collectionId,
       [b.id],
       { locationId: safeId },
       { source: "purchase", sourceId: foreignPurchaseId }
@@ -152,9 +153,9 @@ describe("item location moves (#2277)", () => {
 
   it("records copies added on a purchase, and filed on its arrival, as the purchase's", async () => {
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-03-01" });
-    const lotId = await createLot(userId, purchase.id, 10);
-    const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
-    await markPurchaseArrived(userId, purchase.id, { locationId: bookAId });
+    const lotId = await createLot(userId, collectionId, purchase.id, 10);
+    const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
+    await markPurchaseArrived(userId, collectionId, purchase.id, { locationId: bookAId });
 
     const moves = await movesOf(copy.itemId);
     assert.deepEqual(
@@ -193,7 +194,7 @@ describe("item location moves (#2277)", () => {
   it("reads a copy's history newest first, with the purchase and the places named", async () => {
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-04-01" });
     const item = await createItem(userId, collectionId, { stampId, conditionId, locationId: bookAId });
-    await bulkUpdateLotItems(userId, [item.id], { locationId: bookBId, locationRef: "5" }, {
+    await bulkUpdateLotItems(userId, collectionId, [item.id], { locationId: bookBId, locationRef: "5" }, {
       source: "purchase",
       sourceId: purchase.id,
     });

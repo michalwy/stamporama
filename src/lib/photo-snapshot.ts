@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   getActiveStorage,
   getStorage,
@@ -68,7 +68,7 @@ export async function saveAnnotatedSnapshot(
   collectionId: string,
   request: SnapshotRequest
 ): Promise<{ photoId: string; owner: SnapshotOwner }> {
-  const photo = await prisma.photo.findUnique({
+  const photo = await collectionDb(collectionId).photo.findUnique({
     where: { id: request.photoId },
     select: {
       itemId: true,
@@ -166,7 +166,7 @@ export async function saveAnnotatedSnapshot(
         ? { stampId: photo.stampId! }
         : { tileId: photo.tileId! };
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       const last = await tx.photo.aggregate({ where: ownerField, _max: { sortOrder: true } });
       await tx.photo.create({
         data: {

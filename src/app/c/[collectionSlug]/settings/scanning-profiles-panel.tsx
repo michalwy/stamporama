@@ -123,12 +123,12 @@ export function ScanningProfilesPanel({
               title={current ? `${current.name}, ${current.nominalDpi} dpi` : "New scanner"}
               context={current ? (uses ? `Used by ${uses}` : "Not used yet") : undefined}
               isNew={!current}
-              headerAction={current && !current.isDefault ? <MakeDefault profile={current} onDone={refresh} /> : undefined}
+              headerAction={current && !current.isDefault ? <MakeDefault collectionId={collectionId} profile={current} onDone={refresh} /> : undefined}
               onSave={async (fd) => {
                 const input = readProfile(fd);
                 if ("error" in input) return { status: "error", message: input.error };
                 return current
-                  ? updateScanningProfileAction(current.id, { name: input.name, nominalDpi: input.dpi })
+                  ? updateScanningProfileAction(collectionId, current.id, { name: input.name, nominalDpi: input.dpi })
                   : createScanningProfileAction(collectionId, input.name, input.dpi);
               }}
               onSaved={() => {
@@ -149,7 +149,7 @@ export function ScanningProfilesPanel({
                       // Refused while anything uses it (collector's call, 2026-09-28), and the
                       // button says what — the server refuses again whatever this says.
                       disabledHint: uses ? `In use: ${uses}` : undefined,
-                      run: () => deleteScanningProfileAction(current.id),
+                      run: () => deleteScanningProfileAction(collectionId, current.id),
                       onDone: () => {
                         sel.cleared();
                         refresh();
@@ -159,7 +159,7 @@ export function ScanningProfilesPanel({
               }
             >
               <ProfileFields profile={current} />
-              {current && <Calibration profile={current} onChanged={refresh} />}
+              {current && <Calibration collectionId={collectionId} profile={current} onChanged={refresh} />}
             </DetailForm>
           ) : (
             <DetailPlaceholder>No scanners yet. Add one to calibrate it.</DetailPlaceholder>
@@ -223,9 +223,11 @@ function ProfileFields({ profile }: { profile: ScanningProfileListRow | null }) 
  * portal to `<body>`: the pane is sticky, and a dialog left inside it would rank only within it.
  */
 function Calibration({
+  collectionId,
   profile,
   onChanged,
 }: {
+  collectionId: string;
   profile: ScanningProfileListRow;
   onChanged: () => void;
 }) {
@@ -236,7 +238,7 @@ function Calibration({
   function uncalibrate() {
     setError(null);
     startTransition(async () => {
-      const result = await calibrateScanningProfileAction(profile.id, null);
+      const result = await calibrateScanningProfileAction(collectionId, profile.id, null);
       if (result.status !== "success") {
         setError(result.message ?? "Could not remove the calibration.");
         return;
@@ -288,6 +290,7 @@ function Calibration({
       {open === "calibrate" &&
         createPortal(
           <ScanningCalibrationDialog
+            collectionId={collectionId}
             profile={profile}
             onClose={() => setOpen(null)}
             onSaved={() => {
@@ -325,9 +328,11 @@ function Calibration({
 
 /** *Make default*, in the pane's header: a one-click change of which scanner a new scan is offered. */
 function MakeDefault({
+  collectionId,
   profile,
   onDone,
 }: {
+  collectionId: string;
   profile: ScanningProfileListRow;
   onDone: () => void;
 }) {
@@ -340,7 +345,7 @@ function MakeDefault({
         onClick={() => {
           setError(null);
           startTransition(async () => {
-            const result = await setDefaultScanningProfileAction(profile.id);
+            const result = await setDefaultScanningProfileAction(collectionId, profile.id);
             if (result.status === "success") onDone();
             else setError(result.message ?? "Could not make it the default.");
           });

@@ -36,12 +36,13 @@ function failure(err: unknown, fallback: string): Failure {
 }
 
 export async function setCopyPhotoScalesAction(
+  collectionId: string,
   itemId: string,
   changes: { photoId: string; scale: unknown }[]
 ): Promise<{ status: "success" } | Failure> {
   const session = await getSession();
   try {
-    await setCopyPhotoScales(session.user.id, itemId, changes);
+    await setCopyPhotoScales(session.user.id, collectionId, itemId, changes);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to save the scales. Please try again.");

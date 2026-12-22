@@ -186,9 +186,9 @@ describe("card-scan tiles through the agent API (#3158)", () => {
 
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-12-01" });
     purchaseId = purchase.id;
-    await createLot(userId, purchaseId, 100);
-    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
-    await commitCut(userId, sheet.id, BOXES);
+    await createLot(userId, collectionId, purchaseId, 100);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     tileIds = (
       await prisma.scanTile.findMany({ where: { purchaseId }, orderBy: { position: "asc" }, select: { id: true } })
     ).map((tile) => tile.id);
@@ -310,7 +310,7 @@ describe("card-scan tiles through the agent API (#3158)", () => {
   });
 
   it("on an identified tile: hides the answer unless asked, shows its picture from the copy, and keeps the shortlist closed", async () => {
-    await identifyTileAsNewCopy(userId, tileIds[0], { stampId: variantA, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, tileIds[0], { stampId: variantA, conditionId });
 
     const blind = await ok<TileList>(token, "GET", `/scan-tiles${query({ state: "identified" })}`);
     assert.deepEqual(blind.items.map((tile) => [tile.id, tile.state]), [[tileIds[0], "identified"]]);

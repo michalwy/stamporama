@@ -2,7 +2,7 @@ import "server-only";
 import { catalogNumberTest } from "./catalog-search-scope";
 import { COUNTING_CHECKLIST_MEMBER } from "./issue-format-series";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { allocateItemNumbers } from "./holdings/copies";
 import {
@@ -101,7 +101,7 @@ import { setMoveSourceTx, type MoveSource } from "./location-moves";
 // copies module (`holdings/lot-copy-writes.ts`, #3312): this file decides, that one writes.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -110,26 +110,24 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-/** Resolve the owning collection + purchase of a lot, asserting ownership. */
+/** The purchase and the status of a lot of this collection, asserting ownership. */
 async function assertLotOwner(
   ownerId: string,
+  collectionId: string,
   lotId: string
-): Promise<{ collectionId: string; purchaseId: string; purchaseKind: string; status: string }> {
-  const lot = await prisma.purchaseLot.findUnique({
-    where: { id: lotId },
+): Promise<{ purchaseId: string; purchaseKind: string; status: string }> {
+  const lot = await collectionDb(collectionId).purchaseLot.findUnique({
+    where: { id: lotId, purchase: { collectionId } },
     select: {
       status: true,
       purchaseId: true,
-      purchase: {
-        select: { collectionId: true, kind: true, collection: { select: { ownerId: true } } },
-      },
+      purchase: { select: { kind: true, collection: { select: { ownerId: true } } } },
     },
   });
   if (!lot || lot.purchase.collection.ownerId !== ownerId) {
     throw new Error("Lot not found or access denied.");
   }
   return {
-    collectionId: lot.purchase.collectionId,
     purchaseId: lot.purchaseId,
     purchaseKind: lot.purchase.kind,
     status: lot.status,
@@ -138,16 +136,17 @@ async function assertLotOwner(
 
 async function assertPurchaseOwner(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
-): Promise<{ collectionId: string; kind: string }> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
-    select: { collectionId: true, kind: true, collection: { select: { ownerId: true } } },
+): Promise<{ kind: string }> {
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
+    select: { kind: true, collection: { select: { ownerId: true } } },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
     throw new Error("Purchase not found or access denied.");
   }
-  return { collectionId: purchase.collectionId, kind: purchase.kind };
+  return { kind: purchase.kind };
 }
 
 function money(n: number): Prisma.Decimal {
@@ -298,8 +297,11 @@ function dateToIso(d: Date): string {
 /** Distinct issue ids across every copy identified into any of a purchase's lots (#172).
  * Lets the intake page load issue headers for the grouped-by-issue view without first
  * loading every copy — the copies themselves now stream in paginated pages. */
-export async function getPurchaseIssueIds(purchaseId: string): Promise<string[]> {
-  const rows = await prisma.issueMember.findMany({
+export async function getPurchaseIssueIds(
+  collectionId: string,
+  purchaseId: string
+): Promise<string[]> {
+  const rows = await collectionDb(collectionId).issueMember.findMany({
     where: { stamp: { items: { some: { lot: { purchaseId } } } } },
     select: { issueId: true },
     distinct: ["issueId"],
@@ -311,10 +313,11 @@ export async function getPurchaseIssueIds(purchaseId: string): Promise<string[]>
  * intake screen. Returns null if not found / not owned. */
 export async function getPurchaseDetail(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
 ): Promise<PurchaseDetail | null> {
-  const row = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
+  const row = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
     select: {
       id: true,
       collectionId: true,
@@ -366,7 +369,7 @@ export async function getPurchaseDetail(
   // relation count each: Prisma's `_count` cannot carry the same relation twice under two `where`s,
   // and the header wants them apart — *N unidentified* is the sweep, *N to check* is the trip to
   // the colour key, and *N discarded* is the trip back to the stockbook on the desk.
-  const tileStates = await prisma.scanTile.groupBy({
+  const tileStates = await collectionDb(collectionId).scanTile.groupBy({
     by: ["state"],
     where: { purchaseId, state: { in: ["unidentified", "parked", "discarded"] } },
     _count: { _all: true },
@@ -375,7 +378,7 @@ export async function getPurchaseDetail(
     tileStates.find((g) => g.state === state)?._count._all ?? 0;
   // Cards cut from their detected boxes and not looked at since (#2164) — counted by batch, since
   // either sheet of a card can carry the mark and the chip names cards.
-  const unreviewedCuts = await prisma.scanSheet.findMany({
+  const unreviewedCuts = await collectionDb(collectionId).scanSheet.findMany({
     where: { purchaseId, cutUnreviewed: true },
     distinct: ["batchNo"],
     select: { batchNo: true },
@@ -526,14 +529,15 @@ export interface IntakeWriteTouched {
  */
 export async function resolveTouchedLots(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   touched: IntakeWriteTouched
 ): Promise<string[]> {
-  const { collectionId } = await assertPurchaseOwner(ownerId, purchaseId);
+  await assertPurchaseOwner(ownerId, collectionId, purchaseId);
   const lotIds = new Set<string>();
 
   if (touched.lotIds?.length) {
-    const own = await prisma.purchaseLot.findMany({
+    const own = await collectionDb(collectionId).purchaseLot.findMany({
       where: { purchaseId, id: { in: touched.lotIds } },
       select: { id: true },
     });
@@ -545,7 +549,7 @@ export async function resolveTouchedLots(
     : [];
   const itemIds = touched.itemIds ?? [];
   if (itemIds.length > 0 || stampIds.length > 0) {
-    const rows = await prisma.item.findMany({
+    const rows = await collectionDb(collectionId).item.findMany({
       where: {
         collectionId,
         lot: { purchaseId },
@@ -570,7 +574,7 @@ async function stampLineage(collectionId: string, stampIds: string[]): Promise<s
 
   let frontier = [...seen];
   while (frontier.length > 0) {
-    const parents = await prisma.stamp.findMany({
+    const parents = await collectionDb(collectionId).stamp.findMany({
       where: { collectionId, id: { in: frontier }, parentId: { not: null } },
       select: { parentId: true },
     });
@@ -580,7 +584,7 @@ async function stampLineage(collectionId: string, stampIds: string[]): Promise<s
 
   frontier = [...stampIds];
   while (frontier.length > 0) {
-    const children = await prisma.stamp.findMany({
+    const children = await collectionDb(collectionId).stamp.findMany({
       where: { collectionId, parentId: { in: frontier } },
       select: { id: true },
     });
@@ -602,12 +606,13 @@ async function stampLineage(collectionId: string, stampIds: string[]): Promise<s
  * where it is the lot's optional opening value (#1323). */
 export async function createLot(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   price: number | null,
   title?: string | null
 ): Promise<string> {
-  const { kind } = await assertPurchaseOwner(ownerId, purchaseId);
-  const lot = await prisma.purchaseLot.create({
+  const { kind } = await assertPurchaseOwner(ownerId, collectionId, purchaseId);
+  const lot = await collectionDb(collectionId).purchaseLot.create({
     data: {
       purchaseId,
       title: title?.trim() || null,
@@ -626,6 +631,7 @@ export async function createLot(
  * the new lot id and how many copies were created. */
 export async function createLotWithStamps(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   input: {
     price: number | null;
@@ -645,25 +651,30 @@ export async function createLotWithStamps(
     forTrade?: boolean;
   }
 ): Promise<{ lotId: string; count: number; copies: ArrivingCopy[] }> {
-  const lotId = await createLot(ownerId, purchaseId, input.price, input.title);
+  const lotId = await createLot(ownerId, collectionId, purchaseId, input.price, input.title);
   try {
-    const copies = await intakeStamps(ownerId, { lotId }, {
-      stampId: input.stampId,
-      checklistId: input.checklistId,
-      conditionId: input.conditionId,
-      certificateStatusId: input.certificateStatusId,
-      locationId: input.locationId,
-      locationRef: input.locationRef,
-      photoChangeSet: input.photoChangeSet,
-      formatId: input.formatId,
-      inCollection: input.inCollection,
-      forSale: input.forSale,
-      forTrade: input.forTrade,
-    });
+    const copies = await intakeStamps(
+      ownerId,
+      collectionId,
+      { lotId },
+      {
+        stampId: input.stampId,
+        checklistId: input.checklistId,
+        conditionId: input.conditionId,
+        certificateStatusId: input.certificateStatusId,
+        locationId: input.locationId,
+        locationRef: input.locationRef,
+        photoChangeSet: input.photoChangeSet,
+        formatId: input.formatId,
+        inCollection: input.inCollection,
+        forSale: input.forSale,
+        forTrade: input.forTrade,
+      }
+    );
     return { lotId, count: copies.length, copies };
   } catch (err) {
     // Compensate: drop the empty lot we created so a failed intake doesn't strand it.
-    await prisma.purchaseLot.delete({ where: { id: lotId } }).catch(() => {});
+    await collectionDb(collectionId).purchaseLot.delete({ where: { id: lotId } }).catch(() => {});
     throw err;
   }
 }
@@ -673,14 +684,15 @@ export async function createLotWithStamps(
  * price change on a closed lot is rejected here — reopen the lot first, then close again. */
 export async function updateLot(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   data: { price: number | null; title?: string | null }
 ): Promise<void> {
-  const { status, purchaseKind } = await assertLotOwner(ownerId, lotId);
+  const { status, purchaseKind } = await assertLotOwner(ownerId, collectionId, lotId);
   if (status !== "open") {
     throw new Error("Reopen the lot before changing its price.");
   }
-  await prisma.purchaseLot.update({
+  await collectionDb(collectionId).purchaseLot.update({
     where: { id: lotId },
     data: { title: data.title?.trim() || null, price: lotPriceFor(purchaseKind, data.price) },
   });
@@ -690,15 +702,19 @@ export async function updateLot(
  * (they are created `ordered`, not in the collection — see `intakeStamps` / `removeLotItem`),
  * so deleting the lot deletes them too rather than stranding them; `Item.lotId onDelete:
  * Restrict` would otherwise block the delete. Done in one transaction. */
-export async function deleteLot(ownerId: string, lotId: string): Promise<void> {
-  const { collectionId } = await assertLotOwner(ownerId, lotId);
+export async function deleteLot(
+  ownerId: string,
+  collectionId: string,
+  lotId: string
+): Promise<void> {
+  await assertLotOwner(ownerId, collectionId, lotId);
   // **Nothing scan-shaped is touched** (#586). Card scans and their tiles belong to the *purchase*
   // now, and a lot line being removed is not the card being thrown away — the parcel it was cut
   // from is still here, and so is every other lot the same card holds pieces of. A tile that had
   // already become a copy on this lot keeps its record and its `itemId` goes null through #567's
   // `SetNull`, which is the case the strip already draws in words as *copy deleted*.
   // The copies' own photo files go after the commit (#3337): the cascade drops the rows only.
-  const files = await prisma.$transaction(async (tx) => {
+  const files = await collectionDb(collectionId).$transaction(async (tx) => {
     const deleted = await deleteLotCopiesTx(tx, collectionId, lotId);
     await tx.purchaseLot.delete({ where: { id: lotId } });
     return deleted;
@@ -714,9 +730,13 @@ export async function deleteLot(ownerId: string, lotId: string): Promise<void> {
  * part of the delete's own `where`, so a copy identified into the lot between a caller's check and
  * this call leaves the lot standing rather than being deleted with it.
  */
-export async function deleteEmptyLot(ownerId: string, lotId: string): Promise<boolean> {
-  await assertLotOwner(ownerId, lotId);
-  const { count } = await prisma.purchaseLot.deleteMany({
+export async function deleteEmptyLot(
+  ownerId: string,
+  collectionId: string,
+  lotId: string
+): Promise<boolean> {
+  await assertLotOwner(ownerId, collectionId, lotId);
+  const { count } = await collectionDb(collectionId).purchaseLot.deleteMany({
     where: { id: lotId, items: { none: {} } },
   });
   return count === 1;
@@ -725,15 +745,22 @@ export async function deleteEmptyLot(ownerId: string, lotId: string): Promise<bo
 /** Remove a copy from its lot. Copies are created by intake purely to populate the lot
  * (ADR-0009 §5, #121), so removing one from the lot **deletes** the underlying `Item`
  * rather than orphaning an `ordered` copy that was never really in the collection. */
-export async function removeLotItem(ownerId: string, itemId: string): Promise<void> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
-    select: { collectionId: true },
+export async function removeLotItem(
+  ownerId: string,
+  collectionId: string,
+  itemId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const files = await collectionDb(collectionId).$transaction(async (tx) => {
+    const item = await tx.item.findUnique({
+      where: { id: itemId, collectionId },
+      select: { id: true },
+    });
+    if (!item) throw new Error("Copy not found.");
+    return deleteLotCopyTx(tx, itemId);
   });
-  if (!item) throw new Error("Copy not found.");
-  await assertCollectionOwner(ownerId, item.collectionId);
   // Its photo files go once the delete went through (#3337); a refused delete keeps them.
-  await deletePhotoStorageRefs(await deleteLotCopyTx(prisma, itemId));
+  await deletePhotoStorageRefs(files);
 }
 
 /**
@@ -748,21 +775,23 @@ export async function removeLotItem(ownerId: string, itemId: string): Promise<vo
  */
 export async function removeLotItems(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   copies: { itemIds: string[] } | { scope: LotBulkScope }
 ): Promise<{ removed: number; refused: MoveRefusal[]; lotIds: string[] }> {
-  const { collectionId } = await assertPurchaseOwner(ownerId, purchaseId);
+  await assertPurchaseOwner(ownerId, collectionId, purchaseId);
 
   let ids: string[];
   if ("itemIds" in copies) {
     ids = [...new Set(copies.itemIds.filter(Boolean))];
   } else {
     const where = await resolveLotBulkScope(collectionId, { ...copies.scope, purchaseId });
-    ids = (await prisma.item.findMany({ where, select: { id: true } })).map((i) => i.id);
+    const items = await collectionDb(collectionId).item.findMany({ where, select: { id: true } });
+    ids = items.map((i) => i.id);
   }
   if (ids.length === 0) throw new Error("Nothing selected to remove.");
 
-  const { files, ...result } = await prisma.$transaction(async (tx) => {
+  const { files, ...result } = await collectionDb(collectionId).$transaction(async (tx) => {
     const items = await tx.item.findMany({
       where: { id: { in: ids }, collectionId },
       select: {
@@ -833,6 +862,7 @@ export type AttachableCopy = ItemListItem & {
  * sorts by it. Three reads over the issues and stamps of the copies, whatever their number.
  */
 async function readCatalogueOrder(
+  collectionId: string,
   items: readonly { id: string; issueId: string | null; stampId: string }[]
 ): Promise<Map<string, AttachCatalogueOrder>> {
   const issueIds = [...new Set(items.flatMap((i) => (i.issueId ? [i.issueId] : [])))];
@@ -840,13 +870,13 @@ async function readCatalogueOrder(
   const [issues, members, stamps] = await Promise.all([
     issueIds.length === 0
       ? []
-      : prisma.issue.findMany({
+      : collectionDb(collectionId).issue.findMany({
           where: { id: { in: issueIds } },
           select: { id: true, primaryCatalogSortKey: true },
         }),
     issueIds.length === 0
       ? []
-      : prisma.issueMember.findMany({
+      : collectionDb(collectionId).issueMember.findMany({
           where: { issueId: { in: issueIds } },
           select: {
             issueId: true,
@@ -857,7 +887,7 @@ async function readCatalogueOrder(
         }),
     stampIds.length === 0
       ? []
-      : prisma.stamp.findMany({
+      : collectionDb(collectionId).stamp.findMany({
           where: { id: { in: stampIds } },
           select: { id: true, primaryCatalogSortKey: true },
         }),
@@ -925,11 +955,12 @@ export interface AttachableCopiesPage {
  */
 async function planAttachableCopies(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   query: AttachableCopiesQuery,
   onlyIds?: readonly string[]
-): Promise<AttachPlan & { collectionId: string; catalogueOrder: Map<string, AttachCatalogueOrder> | null }> {
-  const { collectionId } = await assertLotOwner(ownerId, lotId);
+): Promise<AttachPlan & { catalogueOrder: Map<string, AttachCatalogueOrder> | null }> {
+  await assertLotOwner(ownerId, collectionId, lotId);
   const where = await buildItemFilterWhere(collectionId, {
     attachableToLotId: lotId,
     holdingStates: query.states && query.states.length > 0 ? query.states : ["held"],
@@ -964,7 +995,7 @@ async function planAttachableCopies(
   const [areas, prefixes, catalogueOrder, values] = await Promise.all([
     needsAreas ? readCollectionAreas(collectionId) : [],
     search.trim() ? loadIssuePrefixMap(collectionId) : undefined,
-    sortBy === "catalogue" ? readCatalogueOrder(keys) : null,
+    sortBy === "catalogue" ? readCatalogueOrder(collectionId, keys) : null,
     sortBy === "value" ? valuateItemsByIds(collectionId, keys.map((k) => k.id)) : null,
   ]);
   const { vendorMapFor } = buildAreaVendorMaps(areas, prefixes);
@@ -995,7 +1026,7 @@ async function planAttachableCopies(
       });
     }
   );
-  return { ...plan, collectionId, catalogueOrder };
+  return { ...plan, catalogueOrder };
 }
 
 /** The copies an open lot could take on (#388): every copy in the collection that is not already
@@ -1013,24 +1044,25 @@ async function planAttachableCopies(
  * reading it all grew with the collection at every opening. */
 export async function listAttachableCopies(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   query: AttachableCopiesQuery = {},
   page: { offset?: number; pageSize?: number } = {}
 ): Promise<AttachableCopiesPage> {
-  const plan = await planAttachableCopies(ownerId, lotId, query);
+  const plan = await planAttachableCopies(ownerId, collectionId, lotId, query);
   const offset = page.offset ?? 0;
   const pageSize = page.pageSize ?? ATTACHABLE_PAGE_SIZE;
   const pageIds = plan.ids.slice(offset, offset + pageSize);
-  const items = await getItemListItems(ownerId, plan.collectionId, pageIds);
+  const items = await getItemListItems(ownerId, collectionId, pageIds);
   const soldIds = items.filter((i) => i.sold).map((i) => i.id);
   const [sales, catalogueOrder] = await Promise.all([
     soldIds.length === 0
       ? []
-      : prisma.saleLineItem.findMany({
+      : collectionDb(collectionId).saleLineItem.findMany({
           where: { itemId: { in: soldIds } },
           select: { itemId: true, saleLine: { select: { sale: { select: { id: true, saleNo: true } } } } },
         }),
-    plan.catalogueOrder ?? readCatalogueOrder(items),
+    plan.catalogueOrder ?? readCatalogueOrder(collectionId, items),
   ]);
   const saleByItem = new Map(
     sales.map((s) => [s.itemId, { saleId: s.saleLine.sale.id, saleNo: s.saleLine.sale.saleNo }])
@@ -1052,13 +1084,14 @@ export async function listAttachableCopies(
  * page has loaded yet, and that copy is not hidden; read over the ticked copies alone. */
 export async function countAttachableAmong(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   query: AttachableCopiesQuery,
   itemIds: readonly string[]
 ): Promise<number> {
   if (itemIds.length === 0) return 0;
   // The order is not asked, so the cheapest key is sorted by.
-  const plan = await planAttachableCopies(ownerId, lotId, { ...query, sortBy: "copyNo" }, itemIds);
+  const plan = await planAttachableCopies(ownerId, collectionId, lotId, { ...query, sortBy: "copyNo" }, itemIds);
   return plan.ids.length;
 }
 
@@ -1092,18 +1125,19 @@ export interface AttachRefusal {
  */
 export async function attachItemsToLot(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   itemIds: string[],
   opts: { allowRelink?: boolean } = {}
 ): Promise<{ attached: number; refused: AttachRefusal[] }> {
-  const { collectionId, status } = await assertLotOwner(ownerId, lotId);
+  const { status } = await assertLotOwner(ownerId, collectionId, lotId);
   if (status !== "open") {
     throw new Error("This lot is closed. Reopen it before attaching copies.");
   }
   const ids = [...new Set(itemIds.filter(Boolean))];
   if (ids.length === 0) throw new Error("Nothing selected to attach.");
 
-  const items = await prisma.item.findMany({
+  const items = await collectionDb(collectionId).item.findMany({
     where: { id: { in: ids }, collectionId },
     select: {
       id: true,
@@ -1160,7 +1194,7 @@ export async function attachItemsToLot(
     // The cost basis is written when the lot closes, so a copy joining an open lot has a
     // pending one. A copy coming off another *open* lot has one already pending; setting it
     // explicitly keeps the invariant true whichever way the copy arrived.
-    await setCopiesLotTx(prisma, collectionId, { itemIds: toAttach }, lotId);
+    await setCopiesLotTx(collectionDb(collectionId), collectionId, { itemIds: toAttach }, lotId);
   }
   return { attached: toAttach.length, refused };
 }
@@ -1196,10 +1230,11 @@ export interface MoveRefusal {
  */
 export async function moveItemsToLot(
   ownerId: string,
+  collectionId: string,
   lotId: string,
   copies: { itemIds: string[] } | { scope: LotBulkScope }
 ): Promise<{ moved: number; refused: MoveRefusal[]; lotIds: string[] }> {
-  const { collectionId, purchaseId, status } = await assertLotOwner(ownerId, lotId);
+  const { purchaseId, status } = await assertLotOwner(ownerId, collectionId, lotId);
   if (status !== "open") {
     throw new Error("This lot is closed. Reopen it before moving copies into it.");
   }
@@ -1211,11 +1246,12 @@ export async function moveItemsToLot(
     // The purchase is the target's own, never the client's: a scope can only name copies of the
     // order the move is within.
     const where = await resolveLotBulkScope(collectionId, { ...copies.scope, purchaseId });
-    ids = (await prisma.item.findMany({ where, select: { id: true } })).map((i) => i.id);
+    const items = await collectionDb(collectionId).item.findMany({ where, select: { id: true } });
+    ids = items.map((i) => i.id);
   }
   if (ids.length === 0) throw new Error("Nothing selected to move.");
 
-  const items = await prisma.item.findMany({
+  const items = await collectionDb(collectionId).item.findMany({
     where: { id: { in: ids }, collectionId },
     select: {
       id: true,
@@ -1260,7 +1296,7 @@ export async function moveItemsToLot(
   if (toMove.length > 0) {
     // Both ends are open, so the basis was pending and stays so — set explicitly for
     // `attachItemsToLot`'s reason: the invariant holds whichever way the copy arrived.
-    await setCopiesLotTx(prisma, collectionId, { itemIds: toMove }, lotId);
+    await setCopiesLotTx(collectionDb(collectionId), collectionId, { itemIds: toMove }, lotId);
   }
   return {
     moved: toMove.length,
@@ -1296,10 +1332,11 @@ export interface CopiesMoveTarget {
  * a document whose lots are all closed is still a target, since the move can open a new lot there. */
 export async function listCopiesMoveTargets(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
 ): Promise<CopiesMoveTarget[]> {
-  const { collectionId } = await assertPurchaseOwner(ownerId, purchaseId);
-  const rows = await prisma.purchase.findMany({
+  await assertPurchaseOwner(ownerId, collectionId, purchaseId);
+  const rows = await collectionDb(collectionId).purchase.findMany({
     where: { collectionId, id: { not: purchaseId } },
     orderBy: [{ purchasedAt: "desc" }, { createdAt: "desc" }],
     select: {
@@ -1367,22 +1404,21 @@ export type CopiesMoveDestination =
  */
 export async function moveCopiesToDocument(
   ownerId: string,
+  collectionId: string,
   source: { purchaseId: string } | { lotId: string },
   destination: CopiesMoveDestination
 ): Promise<{ moved: number; fromLotIds: string[]; lotId: string; purchaseId: string }> {
   const from =
     "lotId" in source
-      ? await assertLotOwner(ownerId, source.lotId)
-      : await assertPurchaseOwner(ownerId, source.purchaseId).then((p) => ({
-          ...p,
+      ? await assertLotOwner(ownerId, collectionId, source.lotId)
+      : await assertPurchaseOwner(ownerId, collectionId, source.purchaseId).then(() => ({
           purchaseId: source.purchaseId,
         }));
   const sourcePurchaseId = from.purchaseId;
-  const collectionId = from.collectionId;
 
   // Every lot of the source document, for its place: an untitled lot is named `Lot N` by it, as the
   // lot cards name it (the screen orders them by id).
-  const documentLots = await prisma.purchaseLot.findMany({
+  const documentLots = await collectionDb(collectionId).purchaseLot.findMany({
     where: { purchaseId: sourcePurchaseId },
     orderBy: { id: "asc" },
     select: { id: true, title: true, status: true, _count: { select: { items: true } } },
@@ -1402,8 +1438,7 @@ export async function moveCopiesToDocument(
 
   let target: { lotId: string } | { purchaseId: string; kind: string };
   if ("lotId" in destination) {
-    const to = await assertLotOwner(ownerId, destination.lotId);
-    if (to.collectionId !== collectionId) throw new Error("Lot not found or access denied.");
+    const to = await assertLotOwner(ownerId, collectionId, destination.lotId);
     if (to.purchaseId === sourcePurchaseId) {
       throw new Error("That lot is on this purchase. Use Move to lot… to move copies between its lots.");
     }
@@ -1412,15 +1447,14 @@ export async function moveCopiesToDocument(
     }
     target = { lotId: destination.lotId };
   } else {
-    const to = await assertPurchaseOwner(ownerId, destination.purchaseId);
-    if (to.collectionId !== collectionId) throw new Error("Purchase not found or access denied.");
+    const to = await assertPurchaseOwner(ownerId, collectionId, destination.purchaseId);
     if (destination.purchaseId === sourcePurchaseId) {
       throw new Error("Choose another purchase or opening balance to move the copies to.");
     }
     target = { purchaseId: destination.purchaseId, kind: to.kind };
   }
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     let lotId: string;
     let purchaseId: string;
     if ("lotId" in target) {
@@ -1478,6 +1512,7 @@ export async function moveCopiesToDocument(
  * condition. The count callers used to get is the array's length. */
 export async function intakeStamps(
   ownerId: string,
+  collectionId: string,
   /** Where the copies land: the lot on a purchase or an opening balance. #725's lot-less target, for
    * cards scanned outside any order, went with Card scans (#1326). */
   target: { lotId: string },
@@ -1533,15 +1568,14 @@ export async function intakeStamps(
   }
 ): Promise<ArrivingCopy[]> {
   const { lotId } = target;
-  const lot = await assertLotOwner(ownerId, lotId);
+  const lot = await assertLotOwner(ownerId, collectionId, lotId);
   if (lot.status !== "open") {
     throw new Error("This lot is closed. Reopen it before identifying more copies.");
   }
-  const collectionId = lot.collectionId;
   // Once the order has arrived, copies identified during the sort pass skip `ordered` and
   // land straight in `to_sort` — they are already in hand, just not filed yet (#121). A completed
   // order has arrived too (#1449): a piece left for later still comes off the desk.
-  const purchase = await prisma.purchase.findUniqueOrThrow({
+  const purchase = await collectionDb(collectionId).purchase.findUniqueOrThrow({
     where: { id: lot.purchaseId },
     select: { status: true },
   });
@@ -1551,7 +1585,7 @@ export async function intakeStamps(
   // has none, and a loose stamp without one is refused there.
   const conditionId = input.conditionId?.trim() || null;
   if (conditionId) {
-    const condition = await prisma.stampCondition.findFirst({
+    const condition = await collectionDb(collectionId).stampCondition.findFirst({
       where: { id: conditionId, collectionId, ...COPY_CONDITION_WHERE },
       select: { id: true },
     });
@@ -1560,7 +1594,7 @@ export async function intakeStamps(
 
   const certificateStatusId = input.certificateStatusId?.trim() || null;
   if (certificateStatusId) {
-    const cert = await prisma.certificateStatus.findFirst({
+    const cert = await collectionDb(collectionId).certificateStatus.findFirst({
       where: { id: certificateStatusId, collectionId },
       select: { id: true },
     });
@@ -1571,7 +1605,7 @@ export async function intakeStamps(
   // certificate is "no certificate" — so only a named one is checked against the collection.
   const formatId = input.formatId?.trim() || null;
   if (formatId) {
-    const format = await prisma.stampFormat.findFirst({
+    const format = await collectionDb(collectionId).stampFormat.findFirst({
       where: { id: formatId, collectionId },
       select: { id: true },
     });
@@ -1582,7 +1616,7 @@ export async function intakeStamps(
   // collection (grouping-only nodes cannot hold copies, #56).
   const locationId = input.locationId?.trim() || null;
   if (locationId) {
-    const location = await prisma.location.findFirst({
+    const location = await collectionDb(collectionId).location.findFirst({
       where: { id: locationId, collectionId },
       select: { assignable: true },
     });
@@ -1595,7 +1629,7 @@ export async function intakeStamps(
   // Resolve the target stamp ids: a whole checklist expands to the stamps on it.
   let stampIds: string[];
   if (input.checklistId) {
-    const checklist = await prisma.checklist.findFirst({
+    const checklist = await collectionDb(collectionId).checklist.findFirst({
       where: { id: input.checklistId, collectionId },
       select: {
         name: true,
@@ -1609,7 +1643,7 @@ export async function intakeStamps(
       throw new Error(`"${checklist.name}" has no stamps on it yet.`);
     }
   } else if (input.stampId) {
-    const stamp = await prisma.stamp.findFirst({
+    const stamp = await collectionDb(collectionId).stamp.findFirst({
       where: { id: input.stampId, collectionId },
       select: { id: true },
     });
@@ -1670,7 +1704,11 @@ export async function intakeStamps(
   // several distinct copies and never carries photos, so it keeps the bulk `createMany`.
   // Internal copy numbers (#268) are reserved as one consecutive range for the whole intake, so a
   // whole-issue expansion numbers its copies in the order the stamps were resolved.
-  const itemNos = await allocateItemNumbers(prisma, collectionId, stampIds.length);
+  const itemNos = await allocateItemNumbers(
+    collectionDb(collectionId),
+    collectionId,
+    stampIds.length
+  );
   // `createManyAndReturn` rather than `createMany`: the caller needs each copy's id and number,
   // and re-reading the lot to find "the ones just added" would be a guess.
   const created: { id: string; itemNo: number; stampId: string }[] = [];
@@ -1684,7 +1722,7 @@ export async function intakeStamps(
   // Every copy's history starts with the purchase it was added on (#2277).
   const move: MoveSource = { source: "purchase", sourceId: lot.purchaseId };
   if (singleStamp && stampIds.length === 1 && input.photoChangeSet) {
-    const item = await prisma.$transaction(async (tx) => {
+    const item = await collectionDb(collectionId).$transaction(async (tx) => {
       await setMoveSourceTx(tx, move);
       const row = await createLotCopyTx(tx, copyData(stampIds[0], itemNos[0]));
       // The whole list where the piece carries several (#750), else the one leading entry — either
@@ -1693,10 +1731,10 @@ export async function intakeStamps(
       else await createLeadingEntriesTx(tx, [row]);
       return row;
     });
-    await applyPhotoChangeSet(ownerId, item.id, input.photoChangeSet);
+    await applyPhotoChangeSet(ownerId, collectionId, item.id, input.photoChangeSet);
     created.push(item);
   } else {
-    const rows = await prisma.$transaction(async (tx) => {
+    const rows = await collectionDb(collectionId).$transaction(async (tx) => {
       await setMoveSourceTx(tx, move);
       const made = await createLotCopiesTx(
         tx,
@@ -1718,7 +1756,7 @@ export async function intakeStamps(
   // The condition as written — a piece's was dropped (#2383) — so the caller reads the copy.
   const pieceIds = new Set(
     (
-      await prisma.item.findMany({
+      await collectionDb(collectionId).item.findMany({
         where: { id: { in: created.map((row) => row.id) }, conditionId: null },
         select: { id: true },
       })
@@ -1756,8 +1794,12 @@ export type CloseLotResult =
  * cost-basis snapshot — all in one transaction, alongside flipping the lot to `closed`.
  * Not-delivered copies are dropped from the split and keep a null cost-basis. Returns a
  * structured block result instead of throwing when the pool cannot be split. */
-export async function closeLot(ownerId: string, lotId: string): Promise<CloseLotResult> {
-  const { collectionId, purchaseId, status } = await assertLotOwner(ownerId, lotId);
+export async function closeLot(
+  ownerId: string,
+  collectionId: string,
+  lotId: string
+): Promise<CloseLotResult> {
+  const { purchaseId, status } = await assertLotOwner(ownerId, collectionId, lotId);
   if (status !== "open") {
     // Idempotent-ish: closing an already-closed lot is a no-op success.
     return { ok: true, snapshotCount: 0 };
@@ -1779,7 +1821,7 @@ export async function closeLot(ownerId: string, lotId: string): Promise<CloseLot
   // itself never mutates, so it stays outside the write transaction. Copies added or removed
   // between here and the txn are reconciled below: a copy present in the txn but absent from
   // `valuations` resolves to a null weight and blocks the close (never a wrong snapshot).
-  const valuationItems = await prisma.item.findMany({
+  const valuationItems = await collectionDb(collectionId).item.findMany({
     where: { lotId, collectionId },
     select: { id: true },
   });
@@ -1794,7 +1836,7 @@ export async function closeLot(ownerId: string, lotId: string): Promise<CloseLot
   );
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await collectionDb(collectionId).$transaction(async (tx) => {
       // Re-read the authoritative state inside the transaction so the snapshot we freeze is
       // consistent with the purchase costs, item set, and lifecycle status at write time —
       // and two concurrent closes cannot both write.
@@ -1875,10 +1917,14 @@ export async function closeLot(ownerId: string, lotId: string): Promise<CloseLot
 
 /** Reopen a closed lot for corrections (ADR-0009 §5): flip it back to `open` and return
  * every copy's cost-basis to pending (null), since the frozen split no longer holds. */
-export async function reopenLot(ownerId: string, lotId: string): Promise<void> {
-  const { collectionId, status } = await assertLotOwner(ownerId, lotId);
+export async function reopenLot(
+  ownerId: string,
+  collectionId: string,
+  lotId: string
+): Promise<void> {
+  const { status } = await assertLotOwner(ownerId, collectionId, lotId);
   if (status === "open") return;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await clearLotCostBasesTx(tx, collectionId, lotId);
     await tx.purchaseLot.update({ where: { id: lotId }, data: { status: "open" } });
   });
@@ -1897,7 +1943,7 @@ export async function reopenLot(ownerId: string, lotId: string): Promise<void> {
 /** A copy is only assignable to a location that lives in this collection and can hold
  * copies (grouping-only nodes are rejected, #56). Shared by arrival + bulk sorting. */
 async function assertLocationAssignable(collectionId: string, locationId: string): Promise<void> {
-  const location = await prisma.location.findFirst({
+  const location = await collectionDb(collectionId).location.findFirst({
     where: { id: locationId, collectionId },
     select: { assignable: true },
   });
@@ -1913,17 +1959,18 @@ async function assertLocationAssignable(collectionId: string, locationId: string
  * (e.g. an "Incoming box"). One transaction, owner-scoped. Returns how many copies moved. */
 export async function markPurchaseArrived(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   opts: { locationId?: string | null } = {}
 ): Promise<{ toSortCount: number }> {
-  const { collectionId, kind } = await assertPurchaseOwner(ownerId, purchaseId);
+  const { kind } = await assertPurchaseOwner(ownerId, collectionId, purchaseId);
   // Its copies are in hand from the start (#1323): nothing is ever `ordered` on it to arrive.
   if (kind === "opening_balance") throw new Error("An opening balance has no delivery status.");
 
   const locationId = opts.locationId?.trim() || null;
   if (locationId) await assertLocationAssignable(collectionId, locationId);
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     await setMoveSourceTx(tx, { source: "purchase", sourceId: purchaseId });
     // Conditional, so marking an order that is already arrived again leaves the moment it arrived
     // alone — `statusChangedAt` is when the status changed, not when it was last written (#1810).
@@ -1949,21 +1996,21 @@ async function assertVariantDictionaries(
   changes: LotBulkChanges
 ): Promise<void> {
   if (changes.conditionId) {
-    const condition = await prisma.stampCondition.findFirst({
+    const condition = await collectionDb(collectionId).stampCondition.findFirst({
       where: { id: changes.conditionId, collectionId, ...COPY_CONDITION_WHERE },
       select: { id: true },
     });
     if (!condition) throw new Error("Condition not found in this collection.");
   }
   if (changes.certificateStatusId) {
-    const cert = await prisma.certificateStatus.findFirst({
+    const cert = await collectionDb(collectionId).certificateStatus.findFirst({
       where: { id: changes.certificateStatusId, collectionId },
       select: { id: true },
     });
     if (!cert) throw new Error("Certificate status not found in this collection.");
   }
   if (changes.formatId) {
-    const format = await prisma.stampFormat.findFirst({
+    const format = await collectionDb(collectionId).stampFormat.findFirst({
       where: { id: changes.formatId, collectionId },
       select: { id: true },
     });
@@ -2008,7 +2055,7 @@ async function applyLotBulkChanges(
   changes: LotBulkChanges,
   move: MoveSource
 ): Promise<void> {
-  await prisma.$transaction((tx) =>
+  await collectionDb(collectionId).$transaction((tx) =>
     applyCopyBulkChangesTx(tx, collectionId, baseWhere, changes, move)
   );
 }
@@ -2029,6 +2076,7 @@ async function applyLotBulkChanges(
  * over a set too large to enumerate client-side, use {@link bulkUpdateLotItemsScoped}. */
 export async function bulkUpdateLotItems(
   ownerId: string,
+  collectionId: string,
   itemIds: string[],
   changes: LotBulkChanges,
   // What a move is recorded as (#2277): Bulk edit from the Copies list, the purchase when the
@@ -2043,18 +2091,13 @@ export async function bulkUpdateLotItems(
   assertRefHasLocation(changes);
   if (isNoopBulk(changes)) return { count: 0, lotIds: [] };
 
-  const rows = await prisma.item.findMany({
-    where: { id: { in: ids } },
-    select: { collectionId: true, lotId: true, collection: { select: { ownerId: true } } },
+  const rows = await collectionDb(collectionId).item.findMany({
+    where: { id: { in: ids }, collectionId },
+    select: { lotId: true, collection: { select: { ownerId: true } } },
   });
   if (rows.length !== ids.length || rows.some((r) => r.collection.ownerId !== ownerId)) {
     throw new Error("One or more copies were not found or access denied.");
   }
-  const collectionIds = new Set(rows.map((r) => r.collectionId));
-  if (collectionIds.size !== 1) {
-    throw new Error("Copies must belong to a single collection.");
-  }
-  const collectionId = [...collectionIds][0];
 
   if (changes.locationId) await assertLocationAssignable(collectionId, changes.locationId);
   await assertVariantDictionaries(collectionId, changes);
@@ -2084,21 +2127,23 @@ export interface LotCopyRowFields {
  *  rather than reading its lot again. */
 export async function updateLotCopy(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   changes: LotBulkChanges
 ): Promise<BulkUpdateResult & { copy: LotCopyRowFields }> {
   // A row of the intake screen is its purchase's: a move from it names the purchase (#2277).
-  const lot = await prisma.item.findUnique({
+  const lot = await collectionDb(collectionId).item.findUnique({
     where: { id: itemId },
     select: { lot: { select: { purchaseId: true } } },
   });
   const result = await bulkUpdateLotItems(
     ownerId,
+    collectionId,
     [itemId],
     changes,
     lot?.lot ? { source: "purchase", sourceId: lot.lot.purchaseId } : { source: "bulk_edit" }
   );
-  const copy = await prisma.item.findUniqueOrThrow({
+  const copy = await collectionDb(collectionId).item.findUniqueOrThrow({
     where: { id: itemId },
     select: {
       inCollection: true,
@@ -2116,7 +2161,7 @@ export async function updateLotCopy(
  *  client, and an entry must not name another collection's order. */
 async function ownMoveSource(collectionId: string, move: MoveSource): Promise<MoveSource> {
   if (move.source !== "purchase" || !move.sourceId) return move;
-  const purchase = await prisma.purchase.findFirst({
+  const purchase = await collectionDb(collectionId).purchase.findFirst({
     where: { id: move.sourceId, collectionId },
     select: { id: true },
   });
@@ -2350,14 +2395,14 @@ export async function bulkUpdateLotItemsScoped(
   const where = await resolveLotBulkScope(collectionId, scope);
   // Counted per lot, and **before** the write: a scope ticked under a chip (`to sort`) stops
   // matching the copies the write has just sorted, so afterwards it would name no lot at all.
-  const perLot = await prisma.item.groupBy({ by: ["lotId"], where, _count: { _all: true } });
+  const perLot = await collectionDb(collectionId).item.groupBy({ by: ["lotId"], where, _count: { _all: true } });
   const count = perLot.reduce((sum, g) => sum + g._count._all, 0);
   if (count === 0) return { count: 0, lotIds: [] };
   // Scoped changes are the purchase screen's, so a move names the purchase (#2277).
   const purchaseId =
     scope.purchaseId ??
     (scope.lotId
-      ? (await prisma.purchaseLot.findFirst({
+      ? (await collectionDb(collectionId).purchaseLot.findFirst({
           where: { id: scope.lotId, purchase: { collectionId } },
           select: { purchaseId: true },
         }))?.purchaseId
@@ -2409,7 +2454,7 @@ export async function countLotBulkScope(
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
   if (!scope.lotId && !scope.purchaseId) return 0;
-  return prisma.item.count({ where: await resolveLotBulkScope(collectionId, scope) });
+  return collectionDb(collectionId).item.count({ where: await resolveLotBulkScope(collectionId, scope) });
 }
 
 /**
@@ -2439,7 +2484,7 @@ export async function listLotBulkScopeRefs(
         ? { collectionId, id: { in: scope.itemIds } }
         : null;
   if (!where) return [];
-  const grouped = await prisma.item.groupBy({
+  const grouped = await collectionDb(collectionId).item.groupBy({
     by: ["locationRef"],
     where: { AND: [where, { locationId, NOT: { locationRef: null } }] },
     _count: { id: true },

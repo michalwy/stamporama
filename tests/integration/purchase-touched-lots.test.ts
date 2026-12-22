@@ -76,17 +76,17 @@ describe("the lots a write on the order screen touched (#1409)", () => {
       })
     ).id;
     for (let i = 0; i < LOTS; i++) {
-      const lotId = await createLot(userId, purchaseId, 10, null);
-      const [copy] = await intakeStamps(userId, { lotId }, { stampId: unrelatedId, conditionId });
+      const lotId = await createLot(userId, collectionId, purchaseId, 10, null);
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId: unrelatedId, conditionId });
       lotIds.push(lotId);
       firstCopyOfLot.push(copy.itemId);
     }
     umbrellaLot = lotIds[3];
     variantLot = lotIds[11];
     subVariantLot = lotIds[20];
-    await intakeStamps(userId, { lotId: umbrellaLot }, { stampId: umbrellaId, conditionId });
-    await intakeStamps(userId, { lotId: variantLot }, { stampId: variantId, conditionId });
-    await intakeStamps(userId, { lotId: subVariantLot }, { stampId: subVariantId, conditionId });
+    await intakeStamps(userId, collectionId, { lotId: umbrellaLot }, { stampId: umbrellaId, conditionId });
+    await intakeStamps(userId, collectionId, { lotId: variantLot }, { stampId: variantId, conditionId });
+    await intakeStamps(userId, collectionId, { lotId: subVariantLot }, { stampId: subVariantId, conditionId });
 
     // Another order of the same collection, holding the same stamps: never an answer.
     const otherPurchase = (
@@ -96,9 +96,9 @@ describe("the lots a write on the order screen touched (#1409)", () => {
         status: "arrived",
       })
     ).id;
-    foreignLot = await createLot(userId, otherPurchase, 10, null);
+    foreignLot = await createLot(userId, collectionId, otherPurchase, 10, null);
     foreignCopy = (
-      await intakeStamps(userId, { lotId: foreignLot }, { stampId: variantId, conditionId })
+      await intakeStamps(userId, collectionId, { lotId: foreignLot }, { stampId: variantId, conditionId })
     )[0].itemId;
   });
 
@@ -110,14 +110,14 @@ describe("the lots a write on the order screen touched (#1409)", () => {
   const sorted = (ids: string[]) => [...ids].sort();
 
   it("answers a written lot with that lot alone, whatever the order holds", async () => {
-    assert.deepEqual(await resolveTouchedLots(userId, purchaseId, { lotIds: [lotIds[7]] }), [
+    assert.deepEqual(await resolveTouchedLots(userId, collectionId, purchaseId, { lotIds: [lotIds[7]] }), [
       lotIds[7],
     ]);
   });
 
   it("answers a written copy with its own lot alone", async () => {
     assert.deepEqual(
-      await resolveTouchedLots(userId, purchaseId, { itemIds: [firstCopyOfLot[17]] }),
+      await resolveTouchedLots(userId, collectionId, purchaseId, { itemIds: [firstCopyOfLot[17]] }),
       [lotIds[17]]
     );
   });
@@ -126,25 +126,25 @@ describe("the lots a write on the order screen touched (#1409)", () => {
     // A price on the variant revalues the umbrella's unknown-variant copies, and the intake step
     // prices the sub-variant beneath it.
     assert.deepEqual(
-      sorted(await resolveTouchedLots(userId, purchaseId, { stampIds: [variantId] })),
+      sorted(await resolveTouchedLots(userId, collectionId, purchaseId, { stampIds: [variantId] })),
       sorted([umbrellaLot, variantLot, subVariantLot])
     );
     // From the bottom of the tree, every generation above it.
     assert.deepEqual(
-      sorted(await resolveTouchedLots(userId, purchaseId, { stampIds: [subVariantId] })),
+      sorted(await resolveTouchedLots(userId, collectionId, purchaseId, { stampIds: [subVariantId] })),
       sorted([umbrellaLot, variantLot, subVariantLot])
     );
   });
 
   it("does not answer lots holding only an unrelated stamp", async () => {
-    const touched = await resolveTouchedLots(userId, purchaseId, { stampIds: [umbrellaId] });
+    const touched = await resolveTouchedLots(userId, collectionId, purchaseId, { stampIds: [umbrellaId] });
     assert.equal(touched.length, 3);
     assert.ok(!touched.includes(lotIds[0]));
   });
 
   it("answers nothing outside the order", async () => {
     assert.deepEqual(
-      await resolveTouchedLots(userId, purchaseId, {
+      await resolveTouchedLots(userId, collectionId, purchaseId, {
         lotIds: [foreignLot],
         itemIds: [foreignCopy],
       }),
@@ -154,12 +154,12 @@ describe("the lots a write on the order screen touched (#1409)", () => {
 
   it("refuses an order that is not the caller's", async () => {
     await assert.rejects(() =>
-      resolveTouchedLots("someone-else", purchaseId, { lotIds: [lotIds[0]] })
+      resolveTouchedLots("someone-else", collectionId, purchaseId, { lotIds: [lotIds[0]] })
     );
   });
 
   it("reports the lots a bulk change reached", async () => {
-    const result = await bulkUpdateLotItems(userId, [firstCopyOfLot[4], firstCopyOfLot[9]], {
+    const result = await bulkUpdateLotItems(userId, collectionId, [firstCopyOfLot[4], firstCopyOfLot[9]], {
       locationId: null,
     });
     assert.deepEqual(sorted(result.lotIds), sorted([lotIds[4], lotIds[9]]));

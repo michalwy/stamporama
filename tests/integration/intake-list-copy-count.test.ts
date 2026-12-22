@@ -55,11 +55,12 @@ describe("Intake documents list — how many copies a document holds (#2125)", (
 
   it("counts every copy across the lots, a sold one and a cover of two stamps included, and no tile", async () => {
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-10-01" });
-    const first = await createLot(userId, purchase.id, 10);
-    const second = await createLot(userId, purchase.id, 5);
-    const [sold] = await intakeStamps(userId, { lotId: first }, { stampId: stampA, conditionId, copies: 2 });
+    const first = await createLot(userId, collectionId, purchase.id, 10);
+    const second = await createLot(userId, collectionId, purchase.id, 5);
+    const [sold] = await intakeStamps(userId, collectionId, { lotId: first }, { stampId: stampA, conditionId, copies: 2 });
     await intakeStamps(
       userId,
+      collectionId,
       { lotId: second },
       { stampId: stampA, conditionId, stamps: [{ stampId: stampA }, { stampId: stampB }] }
     );
@@ -88,7 +89,7 @@ describe("Intake documents list — how many copies a document holds (#2125)", (
 
   it("says 0 on a document with no copies yet, an opening balance as a purchase", async () => {
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-10-02" });
-    await createLot(userId, purchase.id, 10);
+    await createLot(userId, collectionId, purchase.id, 10);
     const opening = await createPurchase(userId, collectionId, {
       kind: "opening_balance",
       title: "Stockbook",
@@ -106,8 +107,8 @@ describe("Intake documents list — how many copies a document holds (#2125)", (
       currency: "EUR",
       purchasedAt: "2026-10-03",
     });
-    const lotId = await createLot(userId, opening.id, null);
-    await intakeStamps(userId, { lotId }, { stampId: stampB, conditionId, copies: 4 });
+    const lotId = await createLot(userId, collectionId, opening.id, null);
+    await intakeStamps(userId, collectionId, { lotId }, { stampId: stampB, conditionId, copies: 4 });
     assert.equal(await copyCountOf(opening.id), 4);
   });
 });

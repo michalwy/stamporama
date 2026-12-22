@@ -1574,6 +1574,16 @@ async function completeItemRows(collectionId: string, rows: readonly { id: strin
   });
 }
 
+/** The copies matching `query`, each with everything {@link enrichItemRows} draws a row from, in the
+ * query's order — for the lists of another module that show copies as this one does (the intake). */
+export async function readItemListRows(
+  collectionId: string,
+  query: Pick<Prisma.ItemFindManyArgs, "where" | "orderBy" | "take" | "skip">
+): Promise<ItemListRow[]> {
+  const found = await collectionDb(collectionId).item.findMany({ ...query, select: ITEM_ROW_SELECT });
+  return completeItemRows(collectionId, found);
+}
+
 /** The valuation input for one enriched copy row — its stamp/condition/certificate/format plus
  * the unknown-variant flag — as consumed by {@link valuateItemRows}. */
 function valuationInputFromRow(row: ItemListRow): ValuationRow {

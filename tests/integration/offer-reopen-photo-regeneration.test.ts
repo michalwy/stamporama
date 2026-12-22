@@ -142,7 +142,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
     });
     const item = await createItem(userId, collectionId, { stampId: stamp.id, conditionId, forSale: true });
     const upload = await stageUpload(userId, collectionId, { bytes: await scan(20 + seq), mime: "image/png" });
-    await applyPhotoChangeSet(userId, item.id, {
+    await applyPhotoChangeSet(userId, collectionId, item.id, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],

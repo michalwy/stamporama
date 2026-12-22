@@ -288,7 +288,7 @@ describe("the purchase operations (#1390)", () => {
       assert.equal(purchase.lots.find((l) => l.lotId === albumLotId)?.spend.paid.shipping, "3.08");
 
       // A second one to remove, so the one above is still there for the screen check below.
-      const spare = await createPurchaseExpense(userId, purchaseId, { label: "Tongs", price: 3 });
+      const spare = await createPurchaseExpense(userId, collectionId, purchaseId, { label: "Tongs", price: 3 });
       const removed = await ok<{ removed: number; purchaseSpend: AgentSpend }>(
         token,
         "DELETE",
@@ -346,11 +346,11 @@ describe("the purchase operations (#1390)", () => {
       assert.equal(cleared.note, undefined);
       const blank = await ok<AgentPurchase>(token, "PATCH", `/purchases/${purchaseId}`, { note: "Kept." });
       assert.equal(blank.note, "Kept.");
-      assert.equal((await getPurchaseDetail(userId, purchaseId))?.note, "Kept.", "where the screen reads it");
+      assert.equal((await getPurchaseDetail(userId, collectionId, purchaseId))?.note, "Kept.", "where the screen reads it");
     });
 
     it("leaves every change where the purchase screen reads it", async () => {
-      const detail = await getPurchaseDetail(userId, purchaseId);
+      const detail = await getPurchaseDetail(userId, collectionId, purchaseId);
       assert.ok(detail);
       assert.equal(detail.contactId, bronekId);
       assert.equal(detail.platformId, null);
@@ -559,7 +559,7 @@ describe("the purchase operations (#1390)", () => {
       const list = await ok<ListResponse<AgentPurchaseRow>>(token, "GET", "/purchases?limit=100");
       assert.ok(!list.items.some((row) => row.purchaseId === opening.id));
       await assert.rejects(
-        createPurchaseExpense(userId, opening.id, { label: "x", price: 1 }),
+        createPurchaseExpense(userId, collectionId, opening.id, { label: "x", price: 1 }),
         /opening balance/
       );
     });

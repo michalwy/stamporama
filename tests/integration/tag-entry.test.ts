@@ -73,9 +73,9 @@ describe("typing tags into an edit dialog (#1192)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    await setPurchaseStatus(userId, purchase.id, "arrived");
-    const lotId = await createLot(userId, purchase.id, 10);
-    itemId = (await intakeStamps(userId, { lotId }, { stampId, conditionId }))[0].itemId;
+    await setPurchaseStatus(userId, collectionId, purchase.id, "arrived");
+    const lotId = await createLot(userId, collectionId, purchase.id, 10);
+    itemId = (await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId }))[0].itemId;
 
     await createTag(userId, collectionId, { name: "Birds", color: "red" });
     birdsId = (await listTags(userId, collectionId)).find((t) => t.name === "Birds")!.id;

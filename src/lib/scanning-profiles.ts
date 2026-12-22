@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { DEFAULT_SCAN_DPI, MAX_SCAN_DPI, MIN_SCAN_DPI } from "./scan-measure";
 import {
   calibrateProfile,
@@ -65,7 +66,7 @@ export function toScanningSetup(row: {
 
 /** A collection's profiles, for a caller that has already established whose collection it is. */
 export async function getScanningSetup(collectionId: string): Promise<ScanningSetup> {
-  const row = await prisma.collection.findUniqueOrThrow({
+  const row = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: SCANNING_SETUP_SELECT,
   });
@@ -93,7 +94,7 @@ export async function listScanningProfiles(
   collectionId: string
 ): Promise<ScanningProfileListRow[]> {
   const collection = await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.scanningProfile.findMany({
+  const rows = await collectionDb(collectionId).scanningProfile.findMany({
     where: { collectionId },
     orderBy: [{ createdAt: "asc" }, { name: "asc" }],
     select: {
@@ -143,7 +144,7 @@ export async function createScanningProfile(
   const name = parseName(input.name);
   const nominalDpi = checkNominalDpi(input.nominalDpi);
   try {
-    const row = await prisma.scanningProfile.create({
+    const row = await collectionDb(collectionId).scanningProfile.create({
       data: { collectionId, name, nominalDpi },
       select: SCANNING_PROFILE_SELECT,
     });
@@ -162,10 +163,11 @@ export async function createScanningProfile(
  */
 export async function updateScanningProfile(
   ownerId: string,
+  collectionId: string,
   profileId: string,
   input: { name?: string; nominalDpi?: number }
 ): Promise<ScanningProfileView> {
-  const profile = await assertProfileOwner(ownerId, profileId);
+  const profile = await assertProfileOwner(ownerId, collectionId, profileId);
   const data: Prisma.ScanningProfileUpdateInput = {};
   if (input.name !== undefined) data.name = parseName(input.name);
   if (input.nominalDpi !== undefined && input.nominalDpi !== profile.nominalDpi) {
@@ -174,7 +176,7 @@ export async function updateScanningProfile(
     data.calibratedDpiY = null;
   }
   try {
-    const row = await prisma.scanningProfile.update({
+    const row = await collectionDb(collectionId).scanningProfile.update({
       where: { id: profileId },
       data,
       select: SCANNING_PROFILE_SELECT,
@@ -196,17 +198,18 @@ export async function updateScanningProfile(
  */
 export async function calibrateScanningProfile(
   ownerId: string,
+  collectionId: string,
   profileId: string,
   stretches: CalibrationStretches | null
 ): Promise<ScanningProfileView> {
-  const profile = await assertProfileOwner(ownerId, profileId);
+  const profile = await assertProfileOwner(ownerId, collectionId, profileId);
   let calibration: { x: number; y: number } | null = null;
   if (stretches) {
     const result = calibrateProfile(profile.nominalDpi, stretches.across, stretches.along);
     if (!result.ok) throw new ScanningProfileError(result.reason);
     calibration = result.calibration;
   }
-  const row = await prisma.scanningProfile.update({
+  const row = await collectionDb(collectionId).scanningProfile.update({
     where: { id: profileId },
     data: {
       calibratedDpiX: calibration?.x ?? null,
@@ -217,10 +220,14 @@ export async function calibrateScanningProfile(
   return toScanningProfileView(row);
 }
 
-export async function setDefaultScanningProfile(ownerId: string, profileId: string): Promise<void> {
-  const profile = await assertProfileOwner(ownerId, profileId);
-  await prisma.collection.update({
-    where: { id: profile.collectionId },
+export async function setDefaultScanningProfile(
+  ownerId: string,
+  collectionId: string,
+  profileId: string
+): Promise<void> {
+  await assertProfileOwner(ownerId, collectionId, profileId);
+  await collectionDb(collectionId).collection.update({
+    where: { id: collectionId },
     data: { defaultScanningProfileId: profileId },
   });
 }
@@ -230,10 +237,14 @@ export async function setDefaultScanningProfile(ownerId: string, profileId: stri
  * was measured with are refused, with what uses them — the references would otherwise either go
  * dangling or quietly change what an old measurement says it was taken with.
  */
-export async function deleteScanningProfile(ownerId: string, profileId: string): Promise<void> {
-  const profile = await assertProfileOwner(ownerId, profileId);
-  const collection = await prisma.collection.findUniqueOrThrow({
-    where: { id: profile.collectionId },
+export async function deleteScanningProfile(
+  ownerId: string,
+  collectionId: string,
+  profileId: string
+): Promise<void> {
+  await assertProfileOwner(ownerId, collectionId, profileId);
+  const collection = await collectionDb(collectionId).collection.findUniqueOrThrow({
+    where: { id: collectionId },
     select: { defaultScanningProfileId: true },
   });
   if (collection.defaultScanningProfileId === profileId) {
@@ -242,9 +253,9 @@ export async function deleteScanningProfile(ownerId: string, profileId: string):
     );
   }
   const [scans, sizes, photos] = await Promise.all([
-    prisma.scanSheet.count({ where: { scanningProfileId: profileId } }),
-    prisma.stamp.count({ where: { sizeScanningProfileId: profileId } }),
-    prisma.photo.count({ where: { scanningProfileId: profileId } }),
+    collectionDb(collectionId).scanSheet.count({ where: { scanningProfileId: profileId } }),
+    collectionDb(collectionId).stamp.count({ where: { sizeScanningProfileId: profileId } }),
+    collectionDb(collectionId).photo.count({ where: { scanningProfileId: profileId } }),
   ]);
   const uses = [
     scans > 0 ? `${scans} ${scans === 1 ? "scan was" : "scans were"} taken with it` : null,
@@ -256,7 +267,7 @@ export async function deleteScanningProfile(ownerId: string, profileId: string):
   if (uses.length > 0) {
     throw new ScanningProfileError(`This profile is in use: ${uses.join(", and ")}.`);
   }
-  await prisma.scanningProfile.delete({ where: { id: profileId } });
+  await collectionDb(collectionId).scanningProfile.delete({ where: { id: profileId } });
 }
 
 /**
@@ -264,7 +275,7 @@ export async function deleteScanningProfile(ownerId: string, profileId: string):
  * collection's default when none was — so the collector who owns one scanner is asked nothing new.
  */
 export async function resolveScanProfileId(
-  client: DbTransaction | typeof prisma,
+  client: DbTransaction,
   collectionId: string,
   chosen: string | null | undefined
 ): Promise<string | null> {
@@ -287,7 +298,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<{ defaultScanningProfileId: string | null }> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, defaultScanningProfileId: true },
   });
@@ -299,11 +310,12 @@ async function assertCollectionOwner(
 
 async function assertProfileOwner(
   ownerId: string,
+  collectionId: string,
   profileId: string
-): Promise<{ collectionId: string; name: string; nominalDpi: number }> {
-  const profile = await prisma.scanningProfile.findUnique({
-    where: { id: profileId },
-    select: { collectionId: true, name: true, nominalDpi: true, collection: { select: { ownerId: true } } },
+): Promise<{ name: string; nominalDpi: number }> {
+  const profile = await collectionDb(collectionId).scanningProfile.findUnique({
+    where: { id: profileId, collectionId },
+    select: { name: true, nominalDpi: true, collection: { select: { ownerId: true } } },
   });
   if (!profile || profile.collection.ownerId !== ownerId) {
     throw new ScanningProfileError("Scanning profile not found.");

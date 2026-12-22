@@ -14,6 +14,6 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { itemId } = await params;
-  return NextResponse.json(await listItemPhotoCovers(session.user.id, itemId));
+  const { collectionId, itemId } = await params;
+  return NextResponse.json(await listItemPhotoCovers(session.user.id, collectionId, itemId));
 }

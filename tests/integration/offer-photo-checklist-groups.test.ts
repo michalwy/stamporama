@@ -159,7 +159,7 @@ describe("offer photos grouped by checklist (#1673)", () => {
         bytes: await scan(10 + index * 20),
         mime: "image/png",
       });
-      await applyPhotoChangeSet(userId, item.id, {
+      await applyPhotoChangeSet(userId, collectionId, item.id, {
         add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
         update: [],
         remove: [],

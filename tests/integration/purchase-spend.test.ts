@@ -108,7 +108,7 @@ describe("purchase spend (what an order cost, in both currencies)", () => {
   });
 
   it("adds the order's lines and its shipping into one total", async () => {
-    const detail = (await getPurchaseDetail(userId, converted))!;
+    const detail = (await getPurchaseDetail(userId, collectionId, converted))!;
     assert.equal(detail.spend.scope, "order");
     // The expense counts towards the price: it is a line of the order and it absorbs its share of
     // the shipping (ADR-0009 §1), so leaving it out would make a total that is not what was paid.
@@ -124,7 +124,7 @@ describe("purchase spend (what an order cost, in both currencies)", () => {
   });
 
   it("states the same total in the base currency, with a breakdown that reconciles", async () => {
-    const detail = (await getPurchaseDetail(userId, converted))!;
+    const detail = (await getPurchaseDetail(userId, collectionId, converted))!;
     assert.equal(detail.spend.base?.currency, "EUR");
     assert.equal(detail.spend.base?.total, "33.24");
     // Compared in cents, the unit the figures are actually stored and printed in — adding two
@@ -137,7 +137,7 @@ describe("purchase spend (what an order cost, in both currencies)", () => {
   });
 
   it("gives each lot its price plus its own share of the shipping", async () => {
-    const detail = (await getPurchaseDetail(userId, converted))!;
+    const detail = (await getPurchaseDetail(userId, collectionId, converted))!;
     const [first, second] = detail.lots;
     assert.equal(first.spend.scope, "lot");
     assert.equal(first.spend.tx.price, "100.00");
@@ -166,7 +166,7 @@ describe("purchase spend (what an order cost, in both currencies)", () => {
   });
 
   it("has no base figures for a foreign order with no rate, at either scope", async () => {
-    const detail = (await getPurchaseDetail(userId, unconvertible))!;
+    const detail = (await getPurchaseDetail(userId, collectionId, unconvertible))!;
     assert.equal(detail.spend.base, null);
     assert.equal(detail.spend.baseCurrency, "EUR");
     // The transaction side is still complete and exact: what is missing is the conversion, not a
@@ -181,7 +181,7 @@ describe("purchase spend (what an order cost, in both currencies)", () => {
   });
 
   it("mirrors the transaction figures when the order is already in the base currency", async () => {
-    const detail = (await getPurchaseDetail(userId, native))!;
+    const detail = (await getPurchaseDetail(userId, collectionId, native))!;
     // The stored rate is null here too, so this and the case above differ only by the currency
     // codes — which is exactly the distinction the read has to get right.
     assert.deepEqual(detail.spend.base, {

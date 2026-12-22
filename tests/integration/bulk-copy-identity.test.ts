@@ -28,8 +28,8 @@ describe("bulk condition / certificate / format (#723)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    await setPurchaseStatus(userId, purchase.id, "arrived");
-    return createLot(userId, purchase.id, 10);
+    await setPurchaseStatus(userId, collectionId, purchase.id, "arrived");
+    return createLot(userId, collectionId, purchase.id, 10);
   }
 
   /** `count` copies, all in the `Used` grade with no certificate and no format. */
@@ -37,7 +37,7 @@ describe("bulk condition / certificate / format (#723)", () => {
     const lotId = await arrivedLot();
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
-      const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId: usedId });
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId: usedId });
       ids.push(copy.itemId);
     }
     return ids;
@@ -127,7 +127,7 @@ describe("bulk condition / certificate / format (#723)", () => {
     const ids = await addCopies(3);
     const before = await readCopies(ids);
 
-    const result = await bulkUpdateLotItems(userId, ids, {
+    const result = await bulkUpdateLotItems(userId, collectionId, ids, {
       conditionId: mintId,
       certificateStatusId: expertisedId,
       formatId: blockOfFourId,
@@ -149,13 +149,13 @@ describe("bulk condition / certificate / format (#723)", () => {
 
   it("leaves every axis the change does not name exactly as it was", async () => {
     const ids = await addCopies(2);
-    await bulkUpdateLotItems(userId, ids, {
+    await bulkUpdateLotItems(userId, collectionId, ids, {
       certificateStatusId: expertisedId,
       formatId: blockOfFourId,
     });
 
     // Only the grade this time — an absent axis is "leave it alone", never a blanking.
-    await bulkUpdateLotItems(userId, ids, { conditionId: mintId });
+    await bulkUpdateLotItems(userId, collectionId, ids, { conditionId: mintId });
 
     for (const copy of await readCopies(ids)) {
       assert.equal(copy.conditionId, mintId);
@@ -166,14 +166,14 @@ describe("bulk condition / certificate / format (#723)", () => {
 
   it("writes the null value on the two axes that have one", async () => {
     const ids = await addCopies(2);
-    await bulkUpdateLotItems(userId, ids, {
+    await bulkUpdateLotItems(userId, collectionId, ids, {
       certificateStatusId: expertisedId,
       formatId: blockOfFourId,
     });
 
     // Present-but-null is *no certificate* / *single*, which is a value here (ADR-0006 §2;
     // ADR-0020) and has to be distinguishable from the absent field above.
-    await bulkUpdateLotItems(userId, ids, { certificateStatusId: null, formatId: null });
+    await bulkUpdateLotItems(userId, collectionId, ids, { certificateStatusId: null, formatId: null });
 
     for (const copy of await readCopies(ids)) {
       assert.equal(copy.certificateStatusId, null);
@@ -185,7 +185,7 @@ describe("bulk condition / certificate / format (#723)", () => {
   it("refuses a dictionary row from another collection", async () => {
     const ids = await addCopies(1);
     await assert.rejects(
-      () => bulkUpdateLotItems(userId, ids, { conditionId: foreignConditionId }),
+      () => bulkUpdateLotItems(userId, collectionId, ids, { conditionId: foreignConditionId }),
       /Condition not found in this collection/
     );
     assert.equal((await readCopies(ids))[0].conditionId, usedId);

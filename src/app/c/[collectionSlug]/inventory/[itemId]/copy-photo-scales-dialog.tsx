@@ -60,7 +60,7 @@ export function CopyPhotoScalesDialog({
   function save() {
     setError(undefined);
     startTransition(async () => {
-      const result = await setCopyPhotoScalesAction(itemId, changes);
+      const result = await setCopyPhotoScalesAction(collectionId, itemId, changes);
       if (result.status === "error") {
         setError(result.message);
         return;

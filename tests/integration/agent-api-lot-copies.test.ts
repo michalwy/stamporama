@@ -306,7 +306,7 @@ describe("filling a purchase lot through the agent API (#2551)", () => {
     const [copy] = (await ok<AgentPurchase>(token, "GET", `/purchases/${purchaseId}`)).lots.find(
       (candidate) => candidate.lotId === lotId
     )!.copyList!;
-    assert.equal(await confirmCopyApiReviews(userId, { itemIds: [copy.copyId] }), 1);
+    assert.equal(await confirmCopyApiReviews(userId, collectionId, { itemIds: [copy.copyId] }), 1);
     const after = await ok<AgentPurchase>(token, "GET", `/purchases/${purchaseId}`);
     const listed = after.lots.find((candidate) => candidate.lotId === lotId)!.copyList!;
     assert.equal(listed.find((row) => row.copyId === copy.copyId)?.toReview, undefined);
@@ -364,7 +364,7 @@ describe("filling a purchase lot through the agent API (#2551)", () => {
   it("adds nothing to an order that has arrived, nor to a trade's incoming half", async () => {
     const arrived = await ok<AgentPurchase>(token, "POST", "/purchases", { seller: "Philkam", purchased_at: "2026-11-10" });
     const lot = await ok<{ lot: { lotId: string } }>(token, "POST", `/purchases/${arrived.purchaseId}/lots`, { price: "4.00" });
-    await markPurchaseArrived(userId, arrived.purchaseId);
+    await markPurchaseArrived(userId, collectionId, arrived.purchaseId);
     const { error } = await refused(token, "POST", `/purchase-lots/${lot.lot.lotId}/copies`, {
       stamp: "Mi 1234",
       condition: "MNH",

@@ -29,11 +29,11 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { lotId } = await params;
+  const { collectionId, lotId } = await params;
   const sp = request.nextUrl.searchParams;
   const cursor = sp.get("cursor");
   try {
-    const page = await listAttachableCopies(session.user.id, lotId, readQuery(sp), {
+    const page = await listAttachableCopies(session.user.id, collectionId, lotId, readQuery(sp), {
       offset: cursor && /^\d+$/.test(cursor) ? parseInt(cursor, 10) : 0,
     });
     return NextResponse.json(page);
@@ -54,7 +54,7 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { lotId } = await params;
+  const { collectionId, lotId } = await params;
   const body = (await request.json().catch(() => null)) as { ids?: unknown } | null;
   const ids = Array.isArray(body?.ids)
     ? body.ids.filter((id): id is string => typeof id === "string" && id !== "")
@@ -62,6 +62,7 @@ export async function POST(
   try {
     const matching = await countAttachableAmong(
       session.user.id,
+      collectionId,
       lotId,
       readQuery(request.nextUrl.searchParams),
       ids

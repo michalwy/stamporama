@@ -140,6 +140,7 @@ describe("moveCopiesToDocument (#2123)", () => {
 
     const result = await moveCopiesToDocument(
       userId,
+      collectionId,
       { purchaseId: source.purchaseId },
       { lotId: target.lots[0] }
     );
@@ -179,6 +180,7 @@ describe("moveCopiesToDocument (#2123)", () => {
 
     const result = await moveCopiesToDocument(
       userId,
+      collectionId,
       { lotId: source.lots[1] },
       { purchaseId: opening, title: "Moved in", price: null }
     );
@@ -194,7 +196,7 @@ describe("moveCopiesToDocument (#2123)", () => {
 
     // Closing the target lot weighs the moved copy into its split: this fixture's stamp has no
     // catalogue price, so the close names exactly that copy as the one it cannot weigh.
-    const closed = await closeLot(userId, result.lotId);
+    const closed = await closeLot(userId, collectionId, result.lotId);
     assert.equal(closed.ok, false);
     if (!closed.ok) {
       assert.equal(closed.reason, "missing-price");
@@ -212,6 +214,7 @@ describe("moveCopiesToDocument (#2123)", () => {
     await assert.rejects(
       moveCopiesToDocument(
         userId,
+        collectionId,
         { purchaseId: source.purchaseId },
         { purchaseId: target.purchaseId, title: null, price: 5 }
       ),
@@ -229,7 +232,7 @@ describe("moveCopiesToDocument (#2123)", () => {
     });
     const copy = await addCopy(source.lots[0]);
     const target = await purchaseWithLots(["T"]);
-    const result = await moveCopiesToDocument(userId, { purchaseId: source.purchaseId }, { lotId: target.lots[0] });
+    const result = await moveCopiesToDocument(userId, collectionId, { purchaseId: source.purchaseId }, { lotId: target.lots[0] });
     assert.equal(result.moved, 1);
     assert.equal(await lotOf(copy), target.lots[0]);
   });
@@ -240,16 +243,17 @@ describe("moveCopiesToDocument (#2123)", () => {
     const closedTarget = await purchaseWithLots(["Shut"], "closed");
 
     await assert.rejects(
-      moveCopiesToDocument(userId, { purchaseId: source.purchaseId }, { lotId: closedTarget.lots[0] }),
+      moveCopiesToDocument(userId, collectionId, { purchaseId: source.purchaseId }, { lotId: closedTarget.lots[0] }),
       /closed\. Reopen it/
     );
     await assert.rejects(
-      moveCopiesToDocument(userId, { lotId: source.lots[0] }, { lotId: source.lots[1] }),
+      moveCopiesToDocument(userId, collectionId, { lotId: source.lots[0] }, { lotId: source.lots[1] }),
       /Move to lot/
     );
     await assert.rejects(
       moveCopiesToDocument(
         userId,
+        collectionId,
         { purchaseId: source.purchaseId },
         { purchaseId: source.purchaseId, title: null, price: 1 }
       ),
@@ -258,17 +262,18 @@ describe("moveCopiesToDocument (#2123)", () => {
     await assert.rejects(
       moveCopiesToDocument(
         userId,
+        collectionId,
         { purchaseId: source.purchaseId },
         { purchaseId: closedTarget.purchaseId, title: null, price: null }
       ),
       /price is required/
     );
     await assert.rejects(
-      moveCopiesToDocument(userId, { lotId: source.lots[1] }, { lotId: closedTarget.lots[0] }),
+      moveCopiesToDocument(userId, collectionId, { lotId: source.lots[1] }, { lotId: closedTarget.lots[0] }),
       /no copies to move/
     );
     await assert.rejects(
-      moveCopiesToDocument(strangerId, { purchaseId: source.purchaseId }, { lotId: closedTarget.lots[0] }),
+      moveCopiesToDocument(strangerId, collectionId, { purchaseId: source.purchaseId }, { lotId: closedTarget.lots[0] }),
       /access denied/
     );
   });
@@ -276,13 +281,13 @@ describe("moveCopiesToDocument (#2123)", () => {
   it("lists every other document with its lots as targets", async () => {
     const source = await purchaseWithLots(["Mine"]);
     const opening = await openingBalance();
-    const targets = await listCopiesMoveTargets(userId, source.purchaseId);
+    const targets = await listCopiesMoveTargets(userId, collectionId, source.purchaseId);
     assert.ok(!targets.some((t) => t.id === source.purchaseId), "never the source itself");
     const ob = targets.find((t) => t.id === opening);
     assert.ok(ob);
     assert.equal(ob.kind, "opening_balance");
     assert.equal(ob.name, "Klaser Polska");
     assert.match(ob.ref, /^Opening balance #\d+$/);
-    await assert.rejects(listCopiesMoveTargets(strangerId, source.purchaseId), /access denied/);
+    await assert.rejects(listCopiesMoveTargets(strangerId, collectionId, source.purchaseId), /access denied/);
   });
 });

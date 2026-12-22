@@ -64,7 +64,7 @@ describe("photo files of stamps and copies deleted with a stamp or an issue (#33
     const stampId = (
       await prisma.stamp.create({ data: { collectionId, name: `Stamp ${red}`, parentId } })
     ).id;
-    await applyStampPhotoChangeSet(userId, stampId, {
+    await applyStampPhotoChangeSet(userId, collectionId, stampId, {
       add: [{ uploadId: await upload(), role: "main", title: null, sortOrder: 0 }],
       update: [],
       remove: [],
@@ -80,7 +80,7 @@ describe("photo files of stamps and copies deleted with a stamp or an issue (#33
         select: { id: true },
       })
     ).id;
-    await applyPhotoChangeSet(userId, itemId, {
+    await applyPhotoChangeSet(userId, collectionId, itemId, {
       add: [{ uploadId: await upload(), role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],

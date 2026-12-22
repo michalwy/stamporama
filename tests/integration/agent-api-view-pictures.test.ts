@@ -168,7 +168,7 @@ describe("get_view_pictures and the view-only list (#3237)", () => {
   }
 
   async function stampPhoto(stampId: string, bytes: Buffer): Promise<void> {
-    await applyStampPhotoChangeSet(userId, stampId, {
+    await applyStampPhotoChangeSet(userId, collectionId, stampId, {
       add: [{ uploadId: await staged(bytes), role: "main", title: null, sortOrder: 0 }],
       update: [],
       remove: [],
@@ -218,7 +218,7 @@ describe("get_view_pictures and the view-only list (#3237)", () => {
     const held = await stamp("Held");
     copyBothSides = (await createItem(userId, collectionId, { stampId: held, conditionId, forSale: true })).id;
     copyBare = (await createItem(userId, collectionId, { stampId: held, conditionId, forSale: true })).id;
-    await applyPhotoChangeSet(userId, copyBothSides, {
+    await applyPhotoChangeSet(userId, collectionId, copyBothSides, {
       add: [
         { uploadId: await staged(await flat(400, 300, { r: 30, g: 40, b: 200 })), role: "back", title: null, sortOrder: 0 },
         { uploadId: await staged(await flat(400, 300, { r: 210, g: 40, b: 30 })), role: "front", title: null, sortOrder: 1 },

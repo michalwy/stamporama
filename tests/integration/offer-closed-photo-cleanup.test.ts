@@ -152,7 +152,7 @@ describe("closed-offer photo cleanup (#512)", () => {
       bytes: await scan(30),
       mime: "image/png",
     });
-    await applyPhotoChangeSet(userId, itemId, {
+    await applyPhotoChangeSet(userId, collectionId, itemId, {
       add: [{ uploadId: scanUpload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],
@@ -358,7 +358,7 @@ describe("closed-offer photo cleanup (#512)", () => {
       });
       const item = await createItem(userId, collectionId, { stampId: stamp.id, conditionId, forSale: true });
       const upload = await stageUpload(userId, collectionId, { bytes: await scan(red), mime: "image/png" });
-      await applyPhotoChangeSet(userId, item.id, {
+      await applyPhotoChangeSet(userId, collectionId, item.id, {
         add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
         update: [],
         remove: [],

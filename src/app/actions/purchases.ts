@@ -181,6 +181,7 @@ export async function createPurchaseAction(
 }
 
 export async function updatePurchaseAction(
+  collectionId: string,
   purchaseId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
@@ -188,7 +189,7 @@ export async function updatePurchaseAction(
   const { data, error } = parseFields(formData);
   if (error) return { status: "error", message: error };
   try {
-    await updatePurchase(session.user.id, purchaseId, data);
+    await updatePurchase(session.user.id, collectionId, purchaseId, data);
     return { status: "success" };
   } catch (e) {
     return {
@@ -202,6 +203,7 @@ export async function updatePurchaseAction(
  * `preparing` / `in_transit` transitions; marking arrived has copy side-effects and goes
  * through `markPurchaseArrivedAction`. */
 export async function setPurchaseStatusAction(
+  collectionId: string,
   purchaseId: string,
   status: PurchaseStatus
 ): Promise<PurchaseActionState> {
@@ -213,7 +215,7 @@ export async function setPurchaseStatusAction(
     return { status: "error", message: "Use “Mark completed” to mark a purchase completed." };
   }
   try {
-    await setPurchaseStatus(session.user.id, purchaseId, status);
+    await setPurchaseStatus(session.user.id, collectionId, purchaseId, status);
     return { status: "success" };
   } catch (e) {
     return {
@@ -224,11 +226,12 @@ export async function setPurchaseStatusAction(
 }
 
 export async function deletePurchaseAction(
+  collectionId: string,
   purchaseId: string
 ): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await deletePurchase(session.user.id, purchaseId);
+    await deletePurchase(session.user.id, collectionId, purchaseId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -241,6 +244,7 @@ export async function deletePurchaseAction(
 // --- Lot lifecycle + intake (ADR-0009 §3/§5, #121) -------------------------
 
 export async function createLotAction(
+  collectionId: string,
   purchaseId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
@@ -250,6 +254,7 @@ export async function createLotAction(
   try {
     const lotId = await createLot(
       session.user.id,
+      collectionId,
       purchaseId,
       price,
       optionalStr(formData, "title")
@@ -267,6 +272,7 @@ export async function createLotAction(
  * #121). Expects the combined form: title/price plus the intake selection (stampId or
  * checklistId) and condition/certificate/location. */
 export async function createLotWithStampsAction(
+  collectionId: string,
   purchaseId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
@@ -282,7 +288,7 @@ export async function createLotWithStampsAction(
   }
   try {
     // Same as above: a lot's copies start out ordered, so the review waits for delivery.
-    const { lotId } = await createLotWithStamps(session.user.id, purchaseId, {
+    const { lotId } = await createLotWithStamps(session.user.id, collectionId, purchaseId, {
       price,
       title: optionalStr(formData, "title"),
       stampId,
@@ -305,6 +311,7 @@ export async function createLotWithStampsAction(
 }
 
 export async function updateLotAction(
+  collectionId: string,
   lotId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
@@ -312,7 +319,7 @@ export async function updateLotAction(
   const price = parseLotPrice(formData);
   if (price === undefined) return { status: "error", message: "Enter a valid amount." };
   try {
-    await updateLot(session.user.id, lotId, { price, title: optionalStr(formData, "title") });
+    await updateLot(session.user.id, collectionId, lotId, { price, title: optionalStr(formData, "title") });
     return { status: "success" };
   } catch (e) {
     return {
@@ -322,10 +329,13 @@ export async function updateLotAction(
   }
 }
 
-export async function deleteLotAction(lotId: string): Promise<PurchaseActionState> {
+export async function deleteLotAction(
+  collectionId: string,
+  lotId: string
+): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await deleteLot(session.user.id, lotId);
+    await deleteLot(session.user.id, collectionId, lotId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -346,6 +356,7 @@ function parseExpense(formData: FormData): PurchaseExpenseInput | string {
 }
 
 export async function createPurchaseExpenseAction(
+  collectionId: string,
   purchaseId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
@@ -353,7 +364,7 @@ export async function createPurchaseExpenseAction(
   const input = parseExpense(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    const id = await createPurchaseExpense(session.user.id, purchaseId, input);
+    const id = await createPurchaseExpense(session.user.id, collectionId, purchaseId, input);
     return { status: "success", id };
   } catch (e) {
     return {
@@ -364,6 +375,7 @@ export async function createPurchaseExpenseAction(
 }
 
 export async function updatePurchaseExpenseAction(
+  collectionId: string,
   expenseId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
@@ -371,7 +383,7 @@ export async function updatePurchaseExpenseAction(
   const input = parseExpense(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    await updatePurchaseExpense(session.user.id, expenseId, input);
+    await updatePurchaseExpense(session.user.id, collectionId, expenseId, input);
     return { status: "success" };
   } catch (e) {
     return {
@@ -381,10 +393,13 @@ export async function updatePurchaseExpenseAction(
   }
 }
 
-export async function deletePurchaseExpenseAction(expenseId: string): Promise<PurchaseActionState> {
+export async function deletePurchaseExpenseAction(
+  collectionId: string,
+  expenseId: string
+): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await deletePurchaseExpense(session.user.id, expenseId);
+    await deletePurchaseExpense(session.user.id, collectionId, expenseId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -399,11 +414,12 @@ export async function deletePurchaseExpenseAction(expenseId: string): Promise<Pu
  * every marked copy of a lot. The only door that takes the marker off.
  */
 export async function confirmCopyApiReviewsAction(
+  collectionId: string,
   scope: { itemIds: string[] } | { lotId: string }
 ): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await confirmCopyApiReviews(session.user.id, scope);
+    await confirmCopyApiReviews(session.user.id, collectionId, scope);
     return { status: "success" };
   } catch (e) {
     return {
@@ -413,10 +429,13 @@ export async function confirmCopyApiReviewsAction(
   }
 }
 
-export async function removeLotItemAction(itemId: string): Promise<PurchaseActionState> {
+export async function removeLotItemAction(
+  collectionId: string,
+  itemId: string
+): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await removeLotItem(session.user.id, itemId);
+    await removeLotItem(session.user.id, collectionId, itemId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -435,6 +454,7 @@ export type RemoveCopiesActionState =
 /** Delete the ticked copies of a purchase (#3010) — an id list in `itemIds`, or the selection bar's
  *  scope (`scoped=true`) in the fields `readLotBulkScope` reads. */
 export async function removeLotItemsAction(
+  collectionId: string,
   purchaseId: string,
   formData: FormData
 ): Promise<RemoveCopiesActionState> {
@@ -448,7 +468,7 @@ export async function removeLotItemsAction(
       ? { scope: readLotBulkScope((name) => formData.get(name)?.toString() ?? null) }
       : { itemIds };
   try {
-    const result = await removeLotItems(session.user.id, purchaseId, copies);
+    const result = await removeLotItems(session.user.id, collectionId, purchaseId, copies);
     return {
       status: "success",
       removed: result.removed,
@@ -473,13 +493,14 @@ export type AttachCopiesActionState =
  * order was recorded, or one filed under the wrong purchase. `allowRelink` is set only once the
  * collector has confirmed the warning naming the purchase being left. */
 export async function attachCopiesToLotAction(
+  collectionId: string,
   lotId: string,
   itemIds: string[],
   allowRelink: boolean
 ): Promise<AttachCopiesActionState> {
   const session = await getSession();
   try {
-    const result = await attachItemsToLot(session.user.id, lotId, itemIds, { allowRelink });
+    const result = await attachItemsToLot(session.user.id, collectionId, lotId, itemIds, { allowRelink });
     return {
       status: "success",
       attached: result.attached,
@@ -507,6 +528,7 @@ export type MoveCopiesActionState =
 /** Move copies to another lot of the same purchase (#1918): the copy ids as `itemIds`, or the
  * selection bar's scope in the fields `readLotBulkScope` reads. */
 export async function moveCopiesToLotAction(
+  collectionId: string,
   lotId: string,
   formData: FormData
 ): Promise<MoveCopiesActionState> {
@@ -520,7 +542,7 @@ export async function moveCopiesToLotAction(
       ? { scope: readLotBulkScope((name) => formData.get(name)?.toString() ?? null) }
       : { itemIds };
   try {
-    const result = await moveItemsToLot(session.user.id, lotId, copies);
+    const result = await moveItemsToLot(session.user.id, collectionId, lotId, copies);
     return {
       status: "success",
       moved: result.moved,
@@ -545,6 +567,7 @@ export type MoveCopiesToDocumentActionState =
  * another document (#2123): an existing open lot as `targetLotId`, or a new one on
  * `targetPurchaseId`, titled and priced from `title` and `price` as *Add lot* is. */
 export async function moveCopiesToDocumentAction(
+  collectionId: string,
   formData: FormData
 ): Promise<MoveCopiesToDocumentActionState> {
   const session = await getSession();
@@ -569,7 +592,7 @@ export async function moveCopiesToDocumentAction(
     return { status: "error", message: "Choose where to move the copies." };
   }
   try {
-    const result = await moveCopiesToDocument(session.user.id, source, destination);
+    const result = await moveCopiesToDocument(session.user.id, collectionId, source, destination);
     return {
       status: "success",
       moved: result.moved,
@@ -590,6 +613,7 @@ export async function moveCopiesToDocumentAction(
  * shared condition and optional certificate. Every created copy is `ordered` and not yet in
  * the collection; cost-basis stays pending until the lot closes. */
 export async function intakeStampsAction(
+  collectionId: string,
   lotId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
@@ -602,7 +626,7 @@ export async function intakeStampsAction(
     return { status: "error", message: "Select a stamp or a checklist to add." };
   }
   try {
-    await intakeStamps(session.user.id, { lotId }, {
+    await intakeStamps(session.user.id, collectionId, { lotId }, {
       stampId,
       checklistId,
       conditionId,
@@ -622,10 +646,13 @@ export async function intakeStampsAction(
   }
 }
 
-export async function closeLotAction(lotId: string): Promise<CloseLotActionState> {
+export async function closeLotAction(
+  collectionId: string,
+  lotId: string
+): Promise<CloseLotActionState> {
   const session = await getSession();
   try {
-    const result = await closeLot(session.user.id, lotId);
+    const result = await closeLot(session.user.id, collectionId, lotId);
     if (result.ok) return { status: "success" };
     // A trade lot's block is about somebody else's order, so the domain names it (#644) — there is
     // nothing this layer could add that would not be a second wording of the same refusal.
@@ -645,10 +672,13 @@ export async function closeLotAction(lotId: string): Promise<CloseLotActionState
   }
 }
 
-export async function reopenLotAction(lotId: string): Promise<PurchaseActionState> {
+export async function reopenLotAction(
+  collectionId: string,
+  lotId: string
+): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await reopenLot(session.user.id, lotId);
+    await reopenLot(session.user.id, collectionId, lotId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -661,12 +691,13 @@ export async function reopenLotAction(lotId: string): Promise<PurchaseActionStat
 /** Mark a purchase arrived: status → arrived, its `ordered` copies → `to_sort`, and (when a
  * location is chosen) file every order copy into it (#121). */
 export async function markPurchaseArrivedAction(
+  collectionId: string,
   purchaseId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await markPurchaseArrived(session.user.id, purchaseId, {
+    await markPurchaseArrived(session.user.id, collectionId, purchaseId, {
       locationId: optionalStr(formData, "locationId"),
     });
     return { status: "success" };
@@ -681,10 +712,13 @@ export async function markPurchaseArrivedAction(
 /** Mark an arrived purchase, or an opening balance, completed — its sorting is done (#1449,
  * #1461). Whatever is still left was stated on the screen before this was sent; it is never a
  * refusal. */
-export async function markPurchaseCompletedAction(purchaseId: string): Promise<PurchaseActionState> {
+export async function markPurchaseCompletedAction(
+  collectionId: string,
+  purchaseId: string
+): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await markPurchaseCompleted(session.user.id, purchaseId);
+    await markPurchaseCompleted(session.user.id, collectionId, purchaseId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -729,10 +763,13 @@ export async function startPhonePurchaseAction(
 }
 
 /** *Done at the desk* (#2006): take the *started on the phone — to complete* mark off a purchase. */
-export async function markPurchaseDoneAtDeskAction(purchaseId: string): Promise<PurchaseActionState> {
+export async function markPurchaseDoneAtDeskAction(
+  collectionId: string,
+  purchaseId: string
+): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await markPurchaseDoneAtDesk(session.user.id, purchaseId);
+    await markPurchaseDoneAtDesk(session.user.id, collectionId, purchaseId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -744,12 +781,13 @@ export async function markPurchaseDoneAtDeskAction(purchaseId: string): Promise<
 
 /** Write, rewrite or clear an intake document's note (#2378); a blank one clears it. */
 export async function setPurchaseNoteAction(
+  collectionId: string,
   purchaseId: string,
   note: string
 ): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await setPurchaseNote(session.user.id, purchaseId, note);
+    await setPurchaseNote(session.user.id, collectionId, purchaseId, note);
     return { status: "success" };
   } catch (e) {
     return {
@@ -761,12 +799,13 @@ export async function setPurchaseNoteAction(
 
 /** Add photos to a purchase (#2011): staged uploads, from the phone's camera or the desk's picker. */
 export async function addPurchasePhotosAction(
+  collectionId: string,
   purchaseId: string,
   uploadIds: string[]
 ): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await addPurchasePhotos(session.user.id, purchaseId, uploadIds);
+    await addPurchasePhotos(session.user.id, collectionId, purchaseId, uploadIds);
     return { status: "success" };
   } catch (e) {
     return {
@@ -778,12 +817,13 @@ export async function addPurchasePhotosAction(
 
 /** Remove one of a purchase's photos (#2011). */
 export async function removePurchasePhotoAction(
+  collectionId: string,
   purchaseId: string,
   photoId: string
 ): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await removePurchasePhoto(session.user.id, purchaseId, photoId);
+    await removePurchasePhoto(session.user.id, collectionId, purchaseId, photoId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -795,11 +835,12 @@ export async function removePurchasePhotoAction(
 
 /** Move a completed purchase back to arrived, or an opening balance back in progress (#1449, #1461). */
 export async function reopenCompletedPurchaseAction(
+  collectionId: string,
   purchaseId: string
 ): Promise<PurchaseActionState> {
   const session = await getSession();
   try {
-    await reopenCompletedPurchase(session.user.id, purchaseId);
+    await reopenCompletedPurchase(session.user.id, collectionId, purchaseId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -882,6 +923,7 @@ function idList(formData: FormData, name: string): string[] {
 }
 
 export async function bulkUpdateLotItemsAction(
+  collectionId: string,
   formData: FormData
 ): Promise<PurchaseActionState> {
   const session = await getSession();
@@ -898,6 +940,7 @@ export async function bulkUpdateLotItemsAction(
     const purchaseId = str(formData, "purchaseId");
     const { lotIds } = await bulkUpdateLotItems(
       session.user.id,
+      collectionId,
       itemIds,
       parseBulkChanges(formData),
       purchaseId ? { source: "purchase", sourceId: purchaseId } : { source: "bulk_edit" }
@@ -914,6 +957,7 @@ export async function bulkUpdateLotItemsAction(
 /** One copy's edit from its own row on the intake screen (#2262): the same change fields as
  * {@link bulkUpdateLotItemsAction}, answered with the row's fields as they now stand. */
 export async function updateLotCopyAction(
+  collectionId: string,
   itemId: string,
   formData: FormData
 ): Promise<
@@ -924,6 +968,7 @@ export async function updateLotCopyAction(
   try {
     const { lotIds, copy } = await updateLotCopy(
       session.user.id,
+      collectionId,
       itemId,
       parseBulkChanges(formData)
     );
@@ -970,6 +1015,7 @@ export async function bulkUpdateLotItemsScopedAction(
 /** Which lots of this order a write on its screen touched (#1409), so the screen re-reads those
  *  and leaves the rest alone — see `resolveTouchedLots`. */
 export async function resolveTouchedLotsAction(
+  collectionId: string,
   purchaseId: string,
   touched: IntakeWriteTouched
 ): Promise<{ status: "success"; lotIds: string[] } | { status: "error"; message: string }> {
@@ -977,7 +1023,7 @@ export async function resolveTouchedLotsAction(
   try {
     return {
       status: "success",
-      lotIds: await resolveTouchedLots(session.user.id, purchaseId, touched),
+      lotIds: await resolveTouchedLots(session.user.id, collectionId, purchaseId, touched),
     };
   } catch (e) {
     return {

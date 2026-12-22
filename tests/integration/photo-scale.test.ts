@@ -69,7 +69,7 @@ describe("a copy photo's scale (#2061)", () => {
 
   async function addFront(itemId: string, px: number, scale?: PhotoScaleInput): Promise<string> {
     const upload = await stageUpload(userId, collectionId, { bytes: await stamp(px), mime: "image/png" });
-    await applyPhotoChangeSet(userId, itemId, {
+    await applyPhotoChangeSet(userId, collectionId, itemId, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0, ...(scale ? { scale } : {}) }],
       update: [],
       remove: [],
@@ -152,7 +152,7 @@ describe("a copy photo's scale (#2061)", () => {
     const upload = await stageUpload(userId, collectionId, { bytes: await stamp(100), mime: "image/png" });
     for (const scale of [{ kind: "profile", profileId: otherProfileId }, { kind: "typed", dpi: 1 }]) {
       await assert.rejects(
-        applyPhotoChangeSet(userId, itemIds[1], {
+        applyPhotoChangeSet(userId, collectionId, itemIds[1], {
           add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0, scale }],
           update: [],
           remove: [],
@@ -164,19 +164,19 @@ describe("a copy photo's scale (#2061)", () => {
 
   it("reads and sets a copy's photo scales one at a time, its own photos only", async () => {
     const photoId = await addFront(itemIds[1], 600, { kind: "typed", dpi: 600 });
-    const read = await readCopyPhotoScales(userId, itemIds[1]);
+    const read = await readCopyPhotoScales(userId, collectionId, itemIds[1]);
     assert.deepEqual(
       read.photos.map((p) => [p.photoId, p.scale, p.reckonable]),
       [[photoId, { kind: "typed", dpi: 600 }, true]]
     );
     assert.equal(read.scanning.profiles.length, 2);
 
-    await setCopyPhotoScales(userId, itemIds[1], [{ photoId, scale: { kind: "profile", profileId: coarse } }]);
+    await setCopyPhotoScales(userId, collectionId, itemIds[1], [{ photoId, scale: { kind: "profile", profileId: coarse } }]);
     assert.equal((await prisma.photo.findUniqueOrThrow({ where: { id: photoId } })).scanningProfileId, coarse);
 
-    const theirs = (await readCopyPhotoScales(userId, itemIds[0])).photos[0].photoId;
+    const theirs = (await readCopyPhotoScales(userId, collectionId, itemIds[0])).photos[0].photoId;
     await assert.rejects(
-      setCopyPhotoScales(userId, itemIds[1], [{ photoId: theirs, scale: { kind: "none" } }]),
+      setCopyPhotoScales(userId, collectionId, itemIds[1], [{ photoId: theirs, scale: { kind: "none" } }]),
       PhotoScaleError
     );
   });
@@ -199,8 +199,8 @@ describe("a copy photo's scale (#2061)", () => {
   });
 
   it("takes a photo never given a scale at the collection's default, read when it is drawn", async () => {
-    await setCopyPhotoScales(userId, itemIds[2], [{ photoId: thirdPhotoId, scale: { kind: "default" } }]);
-    const read = await readCopyPhotoScales(userId, itemIds[2]);
+    await setCopyPhotoScales(userId, collectionId, itemIds[2], [{ photoId: thirdPhotoId, scale: { kind: "default" } }]);
+    const read = await readCopyPhotoScales(userId, collectionId, itemIds[2]);
     assert.deepEqual(read.photos[0].scale, { kind: "default" });
 
     // At the default's 1200 dpi the 300 px photo is a quarter-inch stamp: 150 px at the coarsest 600.
@@ -277,9 +277,9 @@ describe("a copy photo's scale (#2061)", () => {
   it("gives the ticked copies' photos never given a scale one in bulk, and leaves the rest alone", async () => {
     assert.equal(await countUnscaledCopyPhotos(userId, collectionId, itemIds), 1);
     // A photo marked No scale is a choice the bulk write does not reach.
-    await setCopyPhotoScales(userId, itemIds[2], [{ photoId: thirdPhotoId, scale: { kind: "none" } }]);
+    await setCopyPhotoScales(userId, collectionId, itemIds[2], [{ photoId: thirdPhotoId, scale: { kind: "none" } }]);
     assert.equal(await countUnscaledCopyPhotos(userId, collectionId, itemIds), 0);
-    await setCopyPhotoScales(userId, itemIds[2], [{ photoId: thirdPhotoId, scale: { kind: "default" } }]);
+    await setCopyPhotoScales(userId, collectionId, itemIds[2], [{ photoId: thirdPhotoId, scale: { kind: "default" } }]);
 
     for (const scale of [{ kind: "none" }, { kind: "default" }]) {
       await assert.rejects(giveUnscaledCopyPhotosScale(userId, collectionId, itemIds, scale), PhotoScaleError);
@@ -305,7 +305,7 @@ describe("a copy photo's scale (#2061)", () => {
   });
 
   it("refuses to delete a profile a photo was scanned with", async () => {
-    await assert.rejects(deleteScanningProfile(userId, coarse), (err: unknown) => {
+    await assert.rejects(deleteScanningProfile(userId, collectionId, coarse), (err: unknown) => {
       assert.ok(err instanceof ScanningProfileError);
       assert.match(err.message, /1 photo was scanned with it/);
       return true;
@@ -324,17 +324,17 @@ describe("a copy photo's scale (#2061)", () => {
 
     const withProfile = await uploadSheet(
       userId,
-      { purchaseId: purchase.id },
+      { collectionId, purchaseId: purchase.id },
       { source: card, mime: "image/png", side: "front", scanningProfileId: coarse }
     );
-    await commitCut(userId, withProfile.id, box);
+    await commitCut(userId, collectionId, withProfile.id, box);
     const tilePhoto = await prisma.photo.findFirstOrThrow({ where: { scanSheetId: withProfile.id } });
     assert.equal(tilePhoto.scanningProfileId, coarse);
 
     // A card from before profiles says nothing; its tiles take the collection's default.
-    const bare = await uploadSheet(userId, { purchaseId: purchase.id }, { source: card, mime: "image/png", side: "front" });
+    const bare = await uploadSheet(userId, { collectionId, purchaseId: purchase.id }, { source: card, mime: "image/png", side: "front" });
     await prisma.scanSheet.update({ where: { id: bare.id }, data: { scanningProfileId: null } });
-    await commitCut(userId, bare.id, box);
+    await commitCut(userId, collectionId, bare.id, box);
     const bareTile = await prisma.photo.findFirstOrThrow({ where: { scanSheetId: bare.id } });
     assert.equal(bareTile.scanningProfileId, fine);
   });

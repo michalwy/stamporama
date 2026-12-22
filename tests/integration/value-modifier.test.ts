@@ -188,15 +188,15 @@ describe("a copy's value modifier (#2357)", () => {
   });
 
   it("is set and cleared in bulk, leaving copies it was not asked about alone", async () => {
-    await bulkUpdateLotItems(userId, [plainId], {
+    await bulkUpdateLotItems(userId, collectionId, [plainId], {
       valueModifier: { percent: 100, amount: null, note: "rare usage" },
     });
     assert.equal((await getItemListItem(userId, collectionId, plainId)).value.amount, "20.00");
-    await bulkUpdateLotItems(userId, [plainId, modifiedId], { forSale: true });
+    await bulkUpdateLotItems(userId, collectionId, [plainId, modifiedId], { forSale: true });
     assert.equal((await getItemListItem(userId, collectionId, plainId)).valueModifier?.note, "rare usage");
     assert.equal((await getItemListItem(userId, collectionId, modifiedId)).valueModifier?.percent, 200);
 
-    await bulkUpdateLotItems(userId, [plainId], { valueModifier: null });
+    await bulkUpdateLotItems(userId, collectionId, [plainId], { valueModifier: null });
     const cleared = await getItemListItem(userId, collectionId, plainId);
     assert.equal(cleared.valueModifier, null);
     assert.equal(cleared.value.amount, "10.00");

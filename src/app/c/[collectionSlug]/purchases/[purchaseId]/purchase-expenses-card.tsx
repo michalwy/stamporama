@@ -28,6 +28,7 @@ import type { PurchaseExpenseData } from "@/lib/purchases";
 type ActionResult = { status: string; message?: string; id?: string };
 
 interface PurchaseExpensesCardProps {
+  collectionId: string;
   purchaseId: string;
   currency: string;
   expenses: readonly PurchaseExpenseData[];
@@ -47,6 +48,7 @@ type Dialog =
   | { kind: "delete"; expense: PurchaseExpenseData };
 
 export function PurchaseExpensesCard({
+  collectionId,
   purchaseId,
   currency,
   expenses,
@@ -151,7 +153,7 @@ export function PurchaseExpensesCard({
             run(
               async () => {
                 const { createPurchaseExpenseAction } = await import("@/app/actions/purchases");
-                return createPurchaseExpenseAction(purchaseId, fd);
+                return createPurchaseExpenseAction(collectionId, purchaseId, fd);
               },
               () => onAddingChange(false)
             )
@@ -171,7 +173,7 @@ export function PurchaseExpensesCard({
             run(
               async () => {
                 const { updatePurchaseExpenseAction } = await import("@/app/actions/purchases");
-                return updatePurchaseExpenseAction(dialog.expense.id, fd);
+                return updatePurchaseExpenseAction(collectionId, dialog.expense.id, fd);
               },
               () => setDialog({ kind: "none" })
             )
@@ -193,7 +195,7 @@ export function PurchaseExpensesCard({
             run(
               async () => {
                 const { deletePurchaseExpenseAction } = await import("@/app/actions/purchases");
-                return deletePurchaseExpenseAction(dialog.expense.id);
+                return deletePurchaseExpenseAction(collectionId, dialog.expense.id);
               },
               () => setDialog({ kind: "none" })
             )

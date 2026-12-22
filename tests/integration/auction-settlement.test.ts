@@ -191,7 +191,7 @@ describe("auction settlement (#28)", () => {
       lots: [{ lotId: wonId, price: 112 }],
     });
 
-    const purchase = await getPurchaseDetail(userId, purchaseId);
+    const purchase = await getPurchaseDetail(userId, collectionId, purchaseId);
     assert.ok(purchase);
     assert.equal(purchase.contactName, "Philkam");
     assert.equal(purchase.platformName, "Allegro");
@@ -271,7 +271,7 @@ describe("auction settlement (#28)", () => {
       shippingCost: null,
       lots: [{ lotId, price: 13 }],
     });
-    const purchase = await getPurchaseDetail(userId, purchaseId);
+    const purchase = await getPurchaseDetail(userId, collectionId, purchaseId);
     // The same derived label the watchlist shows, stored — from here on the line is a purchase's.
     assert.equal(purchase!.lots[0].title, "Alpha");
   });
@@ -289,7 +289,7 @@ describe("auction settlement (#28)", () => {
       shippingCost: null,
       lots: [{ lotId, price: 13 }],
     });
-    const purchase = await getPurchaseDetail(userId, purchaseId);
+    const purchase = await getPurchaseDetail(userId, collectionId, purchaseId);
     assert.equal(purchase!.lots[0].title, "Lot 1");
   });
 

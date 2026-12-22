@@ -182,13 +182,13 @@ function CostCell({ cell }: { cell: StampPurchaseCost }) {
 /** Fetched at the dialog's level like the market values, because the certificate columns are unioned
  * across every grid in the window and that union cannot be taken before the figures are in. Nothing
  * is stored: a purchase lot closing freezes its copies' cost bases, and the next read shows them. */
-export function useStampPurchaseCosts(stampId: string) {
+export function useStampPurchaseCosts(collectionId: string, stampId: string) {
   return useQuery<StampPurchaseCosts>({
     queryKey: ["stampPurchaseCosts", stampId],
     staleTime: 30_000,
     queryFn: async () => {
       const { getStampPurchaseCostsAction } = await import("@/app/actions/stamps");
-      return getStampPurchaseCostsAction(stampId);
+      return getStampPurchaseCostsAction(collectionId, stampId);
     },
   });
 }

@@ -155,7 +155,7 @@ describe("checklist completeness rolls variant children up (#661)", () => {
     const purchaseId = (
       await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-01-01" })
     ).id;
-    lotId = await createLot(userId, purchaseId, 10);
+    lotId = await createLot(userId, collectionId, purchaseId, 10);
 
     // The bug as reported: both copies of `226` are filed under variants of it, two levels down.
     await createItem(userId, collectionId, {

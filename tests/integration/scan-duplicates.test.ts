@@ -109,7 +109,7 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
 
   /** Send a scan's parts and finalize it, as the client does. */
   async function send(purchaseId: string, bytes: Buffer, side: "front" | "back" = "front", batchNo?: number) {
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side,
       batchNo,
@@ -119,12 +119,13 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
       const start = i * opened.chunkBytes;
       await receiveScanChunk(
         userId,
+        collectionId,
         opened.id,
         i,
         bytes.subarray(start, Math.min(start + opened.chunkBytes, bytes.byteLength))
       );
     }
-    await finalizeScanUpload(userId, opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
     await claim(opened.id);
     return opened.id;
   }
@@ -145,9 +146,9 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
   /** What the worker does with a claimed scan: prepare it, recording a failure as it would. */
   async function prepareNext(uploadId: string): Promise<UploadedSheet> {
     try {
-      return await prepareScanUpload(uploadId);
+      return await prepareScanUpload({ id: uploadId, collectionId });
     } catch (err) {
-      if (!(err instanceof DuplicateScanError)) await failScanUpload(uploadId, err);
+      if (!(err instanceof DuplicateScanError)) await failScanUpload({ id: uploadId, collectionId }, err);
       throw err;
     }
   }
@@ -169,7 +170,7 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId: second } }), 0, "no card yet");
 
     // The card on the order names where the first went; the bell says it too.
-    const scans = await listScans(userId, { purchaseId: second });
+    const scans = await listScans(userId, { collectionId, purchaseId: second });
     const shown = scans.uploads.find((u) => u.id === again);
     assert.equal(shown?.status, "duplicate");
     assert.equal(shown?.duplicateOf?.purchaseId, first);
@@ -183,7 +184,7 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
     );
 
     // Upload anyway: prepared from the parts kept, and not compared again.
-    const queued = await uploadDuplicateAnyway(userId, again);
+    const queued = await uploadDuplicateAnyway(userId, collectionId, again);
     assert.equal(queued.status, "queued");
     await claim(again);
     const sheet = await prepareNext(again);
@@ -194,7 +195,7 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId: second } }), 1);
 
     // Only a held scan is uploaded anyway.
-    await assert.rejects(() => uploadDuplicateAnyway(userId, again));
+    await assert.rejects(() => uploadDuplicateAnyway(userId, collectionId, again));
   });
 
   it("holds a repeat on the same order too, and lets it be discarded", async () => {
@@ -204,10 +205,10 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
     const again = await send(order, bytes);
     await assert.rejects(() => prepareNext(again), DuplicateScanError);
 
-    const shown = (await listScans(userId, { purchaseId: order })).uploads.find((u) => u.id === again);
+    const shown = (await listScans(userId, { collectionId, purchaseId: order })).uploads.find((u) => u.id === again);
     assert.equal(shown?.duplicateOf?.sameOrder, true);
 
-    await abortScanUpload(userId, again);
+    await abortScanUpload(userId, collectionId, again);
     assert.equal(await prisma.scanUpload.count({ where: { id: again } }), 0);
   });
 
@@ -261,15 +262,15 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
 
   it("names near-identical tiles of one card, both ways, and hashes a turned front again", async () => {
     const order = await newOrder();
-    const sheet = await uploadSheet(userId, { purchaseId: order }, {
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId: order }, {
       source: await cardWithTwins(),
       mime: "image/png",
       side: "front",
     });
-    await commitCut(userId, sheet.id, BOXES);
+    await commitCut(userId, collectionId, sheet.id, BOXES);
 
     const tilesOf = async () =>
-      (await listScans(userId, { purchaseId: order })).batches[0].tiles.sort((a, b) => a.position - b.position);
+      (await listScans(userId, { collectionId, purchaseId: order })).batches[0].tiles.sort((a, b) => a.position - b.position);
     let tiles = await tilesOf();
     assert.deepEqual(tiles[0].looksLike, [2]);
     assert.deepEqual(tiles[2].looksLike, [0]);
@@ -277,12 +278,12 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
 
     // A turned front is a different picture: hashed again, and no longer a twin of the upright one.
     const before = (await prisma.scanTile.findUniqueOrThrow({ where: { id: tiles[2].id } })).frontDhash;
-    await turnTileSide(userId, tiles[2].id, "front", 180);
+    await turnTileSide(userId, collectionId, tiles[2].id, "front", 180);
     const after = (await prisma.scanTile.findUniqueOrThrow({ where: { id: tiles[2].id } })).frontDhash;
     assert.notEqual(after, before);
     tiles = await tilesOf();
     assert.deepEqual(tiles[0].looksLike, []);
-    await turnTileSide(userId, tiles[2].id, "front", 0);
+    await turnTileSide(userId, collectionId, tiles[2].id, "front", 0);
     tiles = await tilesOf();
     assert.deepEqual(tiles[0].looksLike, [2]);
 
@@ -296,12 +297,12 @@ describe("duplicate scans and lookalike tiles (#3273)", () => {
 
   it("backfills the hashes of scans and tiles from before the change", async () => {
     const order = await newOrder();
-    const sheet = await uploadSheet(userId, { purchaseId: order }, {
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId: order }, {
       source: await cardWithTwins(),
       mime: "image/png",
       side: "front",
     });
-    await commitCut(userId, sheet.id, BOXES);
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     const sheetHash = (await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheet.id } })).dhash;
     const tileHashes = await prisma.scanTile.findMany({
       where: { frontSheetId: sheet.id },

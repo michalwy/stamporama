@@ -94,7 +94,7 @@ describe("Make photos over a group's lots (#2323)", () => {
         .png()
         .toBuffer();
       const upload = await stageUpload(userId, collectionId, { bytes, mime: "image/png" });
-      await applyPhotoChangeSet(userId, item.id, {
+      await applyPhotoChangeSet(userId, collectionId, item.id, {
         add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
         update: [],
         remove: [],

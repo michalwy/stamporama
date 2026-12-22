@@ -153,15 +153,15 @@ describe("AI suggestions on the card strip and the hit rate (#3182)", () => {
 
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-12-01" });
     purchaseId = purchase.id;
-    await createLot(userId, purchaseId, 100);
+    await createLot(userId, collectionId, purchaseId, 100);
 
     stubKeyCheck();
     await saveAiApiKey(userId, collectionId, KEY);
     globalThis.fetch = realFetch;
     // Read on demand, so the cut below queues nothing and each test sets the reads it needs.
     await updateAiSuggestionSettings(userId, collectionId, { runWhen: "on_demand" });
-    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
-    await commitCut(userId, sheet.id, BOXES);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     tileIds = (
       await prisma.scanTile.findMany({ where: { frontSheetId: sheet.id }, orderBy: { position: "asc" }, select: { id: true } })
     ).map((t) => t.id);
@@ -180,14 +180,14 @@ describe("AI suggestions on the card strip and the hit rate (#3182)", () => {
   });
 
   it("tells the card screen which model reads, for the menu's estimate", async () => {
-    const scans = await listScans(userId, { purchaseId });
+    const scans = await listScans(userId, { collectionId, purchaseId });
     assert.equal(scans.ai?.model, "claude-haiku-5-5");
   });
 
   it("sends only the card's tiles still without a shortlist, behind a tile asked for", async () => {
     await read(tileIds[0], "done", [other]);
     await read(tileIds[2], "failed");
-    await parkTiles(userId, [tileIds[3]]);
+    await parkTiles(userId, collectionId, [tileIds[3]]);
 
     const sent = await requestWaitingSuggestions(userId, tileIds);
     assert.equal(sent, 2, "the never-read tile and the failed one");
@@ -222,7 +222,7 @@ describe("AI suggestions on the card strip and the hit rate (#3182)", () => {
     const last = await ledger(tileIds[0]);
     await read(tileIds[0], "done", [other, umbrella]);
     // The umbrella was suggested second; the collector picked one of its variants.
-    await identifyTileAsNewCopy(userId, tileIds[0], { stampId: variantA, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, tileIds[0], { stampId: variantA, conditionId });
     assert.equal(await outcomeOf(last.id), "listed");
     assert.equal(await outcomeOf(earlier.id), null);
   });
@@ -233,19 +233,19 @@ describe("AI suggestions on the card strip and the hit rate (#3182)", () => {
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });
-    await reidentifyTileCopy(userId, tileIds[0], { stampId: other, conditionId });
+    await reidentifyTileCopy(userId, collectionId, tileIds[0], { stampId: other, conditionId });
     assert.equal(await outcomeOf(last.id), "first");
   });
 
   it("scores a read that found nothing as a miss, and leaves a tile still in line unscored", async () => {
     // Tile 1 is still in line from the card's press: nothing to compare yet.
     const inLine = await ledger(tileIds[1]);
-    await identifyTileAsNewCopy(userId, tileIds[1], { stampId: other, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, tileIds[1], { stampId: other, conditionId });
     assert.equal(await outcomeOf(inLine.id), null);
 
     const nothing = await ledger(tileIds[2]);
     await read(tileIds[2], "nothing");
-    await identifyTileAsNewCopy(userId, tileIds[2], { stampId: umbrella, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, tileIds[2], { stampId: umbrella, conditionId });
     assert.equal(await outcomeOf(nothing.id), "missed");
   });
 

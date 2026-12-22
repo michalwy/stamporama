@@ -95,13 +95,13 @@ describe("retained-scan retention (#578)", () => {
       currency: "EUR",
       purchasedAt: "2026-02-01",
     });
-    await createLot(userId, purchase.id, 100);
-    const sheet = await uploadSheet(userId, { purchaseId: purchase.id }, {
+    await createLot(userId, collectionId, purchase.id, 100);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId: purchase.id }, {
       source: await card(),
       mime: "image/png",
       side: "front",
     });
-    await commitCut(userId, sheet.id, BOXES);
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     const tiles = await prisma.scanTile.findMany({
       where: { purchaseId: purchase.id },
       orderBy: { position: "asc" },
@@ -189,7 +189,7 @@ describe("retained-scan retention (#578)", () => {
   it("does nothing at all while nobody has asked for it — the sweep ships off", async () => {
     const { purchaseId, sheetId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, null);
-    for (const id of tileIds) await discardTile(userId, id);
+    for (const id of tileIds) await discardTile(userId, collectionId, id);
     await finishedDaysAgo(purchaseId, 400);
 
     const freed = await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
@@ -202,7 +202,7 @@ describe("retained-scan retention (#578)", () => {
     await setCollectionScanSheetTtl(userId, collectionId, "0");
     // One tile settled, one still waiting: the batch is not finished with, so it is never stamped
     // and there is no clock to run down.
-    await discardTile(userId, tileIds[0]);
+    await discardTile(userId, collectionId, tileIds[0]);
     assert.equal(
       (await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheetId } })).batchDoneAt,
       null
@@ -216,8 +216,8 @@ describe("retained-scan retention (#578)", () => {
   it("keeps a finished batch inside the period and sweeps it after", async () => {
     const { purchaseId, sheetId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, "30");
-    await identifyTileAsNewCopy(userId, tileIds[0], { stampId, conditionId });
-    await discardTile(userId, tileIds[1]);
+    await identifyTileAsNewCopy(userId, collectionId, tileIds[0], { stampId, conditionId });
+    await discardTile(userId, collectionId, tileIds[1]);
 
     await finishedDaysAgo(purchaseId, 5);
     assert.equal((await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId })).sheets, 0);
@@ -233,14 +233,14 @@ describe("retained-scan retention (#578)", () => {
   it("keeps the row, and the batch still lists what the card held", async () => {
     const { purchaseId, sheetId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, "0");
-    for (const id of tileIds) await discardTile(userId, id);
+    for (const id of tileIds) await discardTile(userId, collectionId, id);
     await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
 
     const sheet = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheetId } });
     assert.ok(sheet.purgedAt, "the row survives the purge, saying it was purged");
     assert.equal(sheet.sizeBytes, 0, "and stops counting bytes it no longer holds");
 
-    const { batches } = await listScans(userId, { purchaseId });
+    const { batches } = await listScans(userId, { collectionId, purchaseId });
     assert.equal(batches[0].tiles.length, 2, "the record of what the card held is untouched");
     assert.equal(batches[0].front?.purged, true);
   });
@@ -251,11 +251,11 @@ describe("retained-scan retention (#578)", () => {
     // the sweep.
     const { purchaseId, sheetId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, "0");
-    for (const id of tileIds) await discardTile(userId, id);
+    for (const id of tileIds) await discardTile(userId, collectionId, id);
     await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
 
     await assert.rejects(
-      () => recutBatch(userId, { purchaseId }, 1),
+      () => recutBatch(userId, { collectionId, purchaseId }, 1),
       (err: unknown) =>
         err instanceof ScanValidationError && /scan has been deleted/i.test(err.message)
     );
@@ -265,19 +265,19 @@ describe("retained-scan retention (#578)", () => {
     // Everything else that would have read the bytes says the same thing rather than throwing a
     // storage error, and detection swallows it into "no boxes" exactly as it does any other failure.
     await assert.rejects(
-      () => commitCut(userId, sheetId, BOXES),
+      () => commitCut(userId, collectionId, sheetId, BOXES),
       (err: unknown) => err instanceof ScanValidationError
     );
-    await assert.rejects(() => proposeCut(userId, sheetId));
+    await assert.rejects(() => proposeCut(userId, collectionId, sheetId));
   });
 
   it("still lets the batch be deleted — what is left is a record, not a scan", async () => {
     const { purchaseId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, "0");
-    for (const id of tileIds) await discardTile(userId, id);
+    for (const id of tileIds) await discardTile(userId, collectionId, id);
     await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
 
-    await deleteBatch(userId, { purchaseId }, 1);
+    await deleteBatch(userId, { collectionId, purchaseId }, 1);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), 0);
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 0);
   });
@@ -285,15 +285,15 @@ describe("retained-scan retention (#578)", () => {
   it("stops counting down when a discard is put back", async () => {
     const { purchaseId, sheetId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, "0");
-    for (const id of tileIds) await discardTile(userId, id);
-    await returnTilesToQueue(userId, [tileIds[0]]);
+    for (const id of tileIds) await discardTile(userId, collectionId, id);
+    await returnTilesToQueue(userId, collectionId, [tileIds[0]]);
 
     const freed = await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
     assert.equal(freed.sheets, 0, "the batch is being worked again; the clock was cleared");
     assert.equal(await originalExists(sheetId), true);
 
     // And a re-cut is available again, since nothing was swept.
-    await recutBatch(userId, { purchaseId }, 1);
+    await recutBatch(userId, { collectionId, purchaseId }, 1);
   });
 
   it("never sweeps a batch with a tile parked on it (#597)", async () => {
@@ -303,8 +303,8 @@ describe("retained-scan retention (#578)", () => {
     // TTL of zero and with every other tile settled.
     const { purchaseId, sheetId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, "0");
-    await discardTile(userId, tileIds[0]);
-    await parkTile(userId, tileIds[1], "watermark?");
+    await discardTile(userId, collectionId, tileIds[0]);
+    await parkTile(userId, collectionId, tileIds[1], "watermark?");
 
     const untouched = await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
     assert.equal(untouched.sheets, 0, "one piece is still to be identified, so nothing is finished");
@@ -313,7 +313,7 @@ describe("retained-scan retention (#578)", () => {
     assert.equal(sheet.batchDoneAt, null);
 
     // Settle it, and the batch finishes normally — the guarantee is about *while* it is parked.
-    await discardTile(userId, tileIds[1]);
+    await discardTile(userId, collectionId, tileIds[1]);
     const swept = await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
     assert.equal(swept.sheets, 1);
   });
@@ -321,7 +321,7 @@ describe("retained-scan retention (#578)", () => {
   it("drops the collection's storage total by what it freed", async () => {
     const { purchaseId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, "0");
-    for (const id of tileIds) await discardTile(userId, id);
+    for (const id of tileIds) await discardTile(userId, collectionId, id);
 
     const before = await getCollectionPhotoStorageBytes(userId, collectionId);
     const freed = await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId });
@@ -333,7 +333,7 @@ describe("retained-scan retention (#578)", () => {
   it("is idempotent — a second pass finds nothing left to sweep", async () => {
     const { purchaseId, tileIds } = await orderWithTiles();
     await setCollectionScanSheetTtl(userId, collectionId, "0");
-    for (const id of tileIds) await discardTile(userId, id);
+    for (const id of tileIds) await discardTile(userId, collectionId, id);
 
     assert.equal((await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId })).sheets, 1);
     assert.equal((await purgeFinishedScanSheets(aMomentFromNow(), { purchaseId })).sheets, 0);

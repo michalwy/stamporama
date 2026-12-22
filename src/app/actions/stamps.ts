@@ -507,7 +507,7 @@ export async function updateStampWithCatalogAction(
       umbrellaPrices: umbrellaPricesPolicyFrom(formData.get(UMBRELLA_PRICES_FIELD)),
     });
     if (photoChangeSet) {
-      await applyStampPhotoChangeSet(session.user.id, stampId, photoChangeSet);
+      await applyStampPhotoChangeSet(session.user.id, collectionId, stampId, photoChangeSet);
     }
     // The whole set of tags, when the dialog submitted one (#1192). The dialog submits nothing until
     // the stamp's stored tags have loaded, so a quick save cannot take them off.
@@ -536,10 +536,11 @@ export async function getStampTranslationsAction(
 /** Load a stamp's committed photos for the edit dialog's photo tab (#137). Metadata only — the
  * collection-scoped serving route addresses variant bytes by photo id. */
 export async function listStampPhotosAction(
+  collectionId: string,
   stampId: string
 ): Promise<EditablePhotoSummary[]> {
   const session = await getSession();
-  const photos = await listStampPhotos(session.user.id, stampId);
+  const photos = await listStampPhotos(session.user.id, collectionId, stampId);
   return photos.map((p) => ({
     id: p.id,
     role: p.role,
@@ -552,13 +553,14 @@ export async function listStampPhotosAction(
 /** Promote a copy photo to its stamp (#137): create an independent duplicated `Photo` on the
  * stamp the copy is identified to. The copy keeps its own photo unchanged. */
 export async function promoteCopyPhotoAction(
+  collectionId: string,
   photoId: string,
   role: PhotoRole,
   title: string | null
 ): Promise<StampActionState> {
   const session = await getSession();
   try {
-    await promoteCopyPhotoToStamp(session.user.id, photoId, { role, title });
+    await promoteCopyPhotoToStamp(session.user.id, collectionId, photoId, { role, title });
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to promote photo. Please try again." };
@@ -714,10 +716,11 @@ export async function getStampEstimatedValueAction(
  * fact about this collection rather than about the stamp. Read on demand like the two beside it:
  * a lot closing freezes a cost basis, and the next read shows it. */
 export async function getStampPurchaseCostsAction(
+  collectionId: string,
   stampId: string
 ): Promise<StampPurchaseCosts> {
   const session = await getSession();
-  return getStampPurchaseCosts(session.user.id, stampId);
+  return getStampPurchaseCosts(session.user.id, collectionId, stampId);
 }
 
 /** What a selection on the Issues list's stamp tree reaches (#808): which ticked stamps still exist,

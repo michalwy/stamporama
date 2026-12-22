@@ -104,19 +104,19 @@ describe("an open lot's copy shows its estimated cost (#1696)", () => {
       })
     ).id;
     const intake = async (lotId: string, stampId: string) =>
-      (await intakeStamps(userId, { lotId }, { stampId, conditionId }))[0].itemId;
+      (await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId }))[0].itemId;
 
-    openLotId = await createLot(userId, purchaseId, 9, null);
+    openLotId = await createLot(userId, collectionId, purchaseId, 9, null);
     cheapId = await intake(openLotId, cheapStampId);
     dearId = await intake(openLotId, dearStampId);
     unpricedId = await intake(openLotId, unpricedStampId);
     lostId = await intake(openLotId, cheapStampId);
     await prisma.item.update({ where: { id: lostId }, data: { deliveryState: "not_delivered" } });
 
-    const closedLotId = await createLot(userId, purchaseId, 3, null);
+    const closedLotId = await createLot(userId, collectionId, purchaseId, 3, null);
     closedCheapId = await intake(closedLotId, cheapStampId);
     await intake(closedLotId, dearStampId);
-    assert.equal((await closeLot(userId, closedLotId)).ok, true);
+    assert.equal((await closeLot(userId, collectionId, closedLotId)).ok, true);
   });
 
   after(async () => {
@@ -132,7 +132,7 @@ describe("an open lot's copy shows its estimated cost (#1696)", () => {
   it("is the figure the purchase order shows for the same copy", async () => {
     // The purchase order's own reading: the lot's pool off the detail, its denominator off the
     // summary, and each copy's weight off its row.
-    const detail = await getPurchaseDetail(userId, purchaseId);
+    const detail = await getPurchaseDetail(userId, collectionId, purchaseId);
     const lot = detail!.lots.find((l) => l.id === openLotId)!;
     assert.equal(lot.poolBase, "12.00");
     const summary = await getLotIntakeSummary(userId, collectionId, openLotId);
@@ -175,7 +175,7 @@ describe("an open lot's copy shows its estimated cost (#1696)", () => {
   });
 
   it("sits beside What I paid's pending count, never in its average", async () => {
-    const costs = await getStampPurchaseCosts(userId, cheapStampId);
+    const costs = await getStampPurchaseCosts(userId, collectionId, cheapStampId);
     assert.equal(costs.cells.length, 1);
     const [cell] = costs.cells;
     // The frozen 1.33 alone is the average; the open lot's 4.00 is the pending estimate. The copy
@@ -208,14 +208,14 @@ describe("an open lot's copy shows its estimated cost (#1696)", () => {
   });
 
   it("is counted into what the order and the lot have returned (#1881)", async () => {
-    const order = await getPurchaseReturn(userId, purchaseId);
+    const order = await getPurchaseReturn(userId, collectionId, purchaseId);
     assert.equal(order.spent.totalCostBasis, "4.00");
     assert.deepEqual(order.spent.estimated, { count: 2, amount: "12.00" });
     // Nothing has sold: the whole of the frozen and estimated cost is the net return so far.
     assert.equal(order.netReturn, "-16.00");
     assert.equal(order.netReturnPercent, -100);
 
-    const lot = await getLotReturn(userId, openLotId);
+    const lot = await getLotReturn(userId, collectionId, openLotId);
     assert.deepEqual(lot.spent.estimated, { count: 2, amount: "12.00" });
     assert.equal(lot.netReturn, "-12.00");
   });

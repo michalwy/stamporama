@@ -24,6 +24,7 @@ import {
 type ActionResult = { status: string; message?: string };
 
 interface PurchasePhoneCardProps {
+  collectionId: string;
   purchaseId: string;
   collectionSlug: string;
   toCompleteSince: string | null;
@@ -34,6 +35,7 @@ interface PurchasePhoneCardProps {
 }
 
 export function PurchasePhoneCard({
+  collectionId,
   purchaseId,
   collectionSlug,
   toCompleteSince,
@@ -76,7 +78,7 @@ export function PurchasePhoneCard({
               onClick={() =>
                 run(async () => {
                   const { markPurchaseDoneAtDeskAction } = await import("@/app/actions/purchases");
-                  return markPurchaseDoneAtDeskAction(purchaseId);
+                  return markPurchaseDoneAtDeskAction(collectionId, purchaseId);
                 })
               }
               style={{

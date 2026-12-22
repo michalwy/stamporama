@@ -103,7 +103,7 @@ describe("moveItemsToLot (#1918)", () => {
     const { id } = await addCopy(lotA);
     const before = await prisma.item.findUniqueOrThrow({ where: { id } });
 
-    const result = await moveItemsToLot(userId, lotB, { itemIds: [id] });
+    const result = await moveItemsToLot(userId, collectionId, lotB, { itemIds: [id] });
     assert.equal(result.moved, 1);
     assert.deepEqual(result.refused, []);
     assert.deepEqual(new Set(result.lotIds), new Set([lotA, lotB]));
@@ -123,7 +123,7 @@ describe("moveItemsToLot (#1918)", () => {
     const good = await addCopy(lotA);
     const stuck = await addCopy(closedLot);
 
-    const result = await moveItemsToLot(userId, lotB, { itemIds: [good.id, stuck.id] });
+    const result = await moveItemsToLot(userId, collectionId, lotB, { itemIds: [good.id, stuck.id] });
     assert.equal(result.moved, 1);
     assert.equal(result.refused.length, 1);
     assert.equal(result.refused[0].itemId, stuck.id);
@@ -142,7 +142,7 @@ describe("moveItemsToLot (#1918)", () => {
     const foreign = await addCopy(otherPurchaseLot);
     const loose = await addCopy(null);
 
-    const result = await moveItemsToLot(userId, lotB, { itemIds: [foreign.id, loose.id] });
+    const result = await moveItemsToLot(userId, collectionId, lotB, { itemIds: [foreign.id, loose.id] });
     assert.equal(result.moved, 0);
     assert.deepEqual(result.lotIds, []);
     assert.equal(result.refused.length, 2);
@@ -156,14 +156,14 @@ describe("moveItemsToLot (#1918)", () => {
 
   it("is a no-op for a copy already on the target", async () => {
     const { id } = await addCopy(lotB);
-    const result = await moveItemsToLot(userId, lotB, { itemIds: [id] });
+    const result = await moveItemsToLot(userId, collectionId, lotB, { itemIds: [id] });
     assert.deepEqual(result, { moved: 0, refused: [], lotIds: [] });
   });
 
   it("refuses a closed target outright", async () => {
     const { id } = await addCopy(lotA);
     await assert.rejects(
-      () => moveItemsToLot(userId, closedLot, { itemIds: [id] }),
+      () => moveItemsToLot(userId, collectionId, closedLot, { itemIds: [id] }),
       /This lot is closed\. Reopen it/
     );
     assert.equal((await prisma.item.findUniqueOrThrow({ where: { id } })).lotId, lotA);
@@ -181,7 +181,7 @@ describe("moveItemsToLot (#1918)", () => {
     const b = await addCopy(source);
     const foreign = await addCopy(otherPurchaseLot);
 
-    const result = await moveItemsToLot(userId, lotB, {
+    const result = await moveItemsToLot(userId, collectionId, lotB, {
       scope: {
         purchaseId,
         onlyOpenLots: true,
@@ -204,7 +204,7 @@ describe("moveItemsToLot (#1918)", () => {
   it("refuses another owner's lot", async () => {
     const { id } = await addCopy(lotA);
     await assert.rejects(
-      () => moveItemsToLot("someone-else", lotB, { itemIds: [id] }),
+      () => moveItemsToLot("someone-else", collectionId, lotB, { itemIds: [id] }),
       /Lot not found or access denied/
     );
   });

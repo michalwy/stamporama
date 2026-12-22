@@ -136,13 +136,13 @@ describe("packing supplies on a sale", () => {
     ).id;
     envelopeId = await createPackingSupply(userId, collectionId, "C6 envelope");
 
-    batchA = await createPurchaseSupplyLine(userId, await purchase({ purchasedAt: "2026-01-01" }), {
+    batchA = await createPurchaseSupplyLine(userId, collectionId, await purchase({ purchasedAt: "2026-01-01" }), {
       supplyId: envelopeId,
       quantity: 3,
       price: 0.6,
     });
     purchaseB = await purchase({ purchasedAt: "2026-02-01", shippingCost: "1.00" });
-    batchB = await createPurchaseSupplyLine(userId, purchaseB, {
+    batchB = await createPurchaseSupplyLine(userId, collectionId, purchaseB, {
       supplyId: envelopeId,
       quantity: 2,
       price: 1,
@@ -225,6 +225,7 @@ describe("packing supplies on a sale", () => {
     // Five for 2.50: 0.50 each.
     const batchC = await createPurchaseSupplyLine(
       userId,
+      collectionId,
       await purchase({ purchasedAt: "2026-04-01" }),
       { supplyId: envelopeId, quantity: 5, price: 2.5 }
     );
@@ -257,7 +258,7 @@ describe("packing supplies on a sale", () => {
   });
 
   it("re-covers what a deleted batch held for a sale from the supply's other batches", async () => {
-    await deletePurchaseSupplyLine(userId, batchA);
+    await deletePurchaseSupplyLine(userId, collectionId, batchA);
     const detail = (await getSaleDetail(userId, saleOne))!;
     // The two units now come from February, at 1.00 each.
     assert.equal(detail.supplies.lines[0].costBase, "2.00");
@@ -266,7 +267,7 @@ describe("packing supplies on a sale", () => {
   });
 
   it("gives back a lowered batch's units and covers them from the next one", async () => {
-    await updatePurchaseSupplyLine(userId, batchB, { supplyId: envelopeId, quantity: 1, price: 1 });
+    await updatePurchaseSupplyLine(userId, collectionId, batchB, { supplyId: envelopeId, quantity: 1, price: 1 });
     const detail = (await getSaleDetail(userId, saleOne))!;
     // February now holds one envelope costing 2.00 (1.00 + all the shipping); April gives the other.
     assert.equal(detail.supplies.lines[0].costBase, "2.50");
@@ -274,7 +275,7 @@ describe("packing supplies on a sale", () => {
   });
 
   it("re-covers what a deleted purchase held for a sale", async () => {
-    await deletePurchase(userId, purchaseB);
+    await deletePurchase(userId, collectionId, purchaseB);
     const detail = (await getSaleDetail(userId, saleOne))!;
     assert.equal(detail.supplies.lines[0].costBase, "1.00");
   });
@@ -283,6 +284,7 @@ describe("packing supplies on a sale", () => {
     const unrated = await createPackingSupply(userId, collectionId, "Transport card");
     await createPurchaseSupplyLine(
       userId,
+      collectionId,
       await purchase({ purchasedAt: "2026-01-15", currency: "PLN" }),
       { supplyId: unrated, quantity: 10, price: 5 }
     );
@@ -322,7 +324,7 @@ describe("packing supplies on a sale", () => {
     assert.equal(await envelopeOnHand(), 3);
     // A supply a sale used cannot be deleted, even one never bought.
     const short = await shortLine(saleOne, tape, 1);
-    await assert.rejects(deletePackingSupply(userId, tape), PackingSupplyInUseError);
+    await assert.rejects(deletePackingSupply(userId, collectionId, tape), PackingSupplyInUseError);
     await deleteSaleSupplyLine(userId, short);
   });
 

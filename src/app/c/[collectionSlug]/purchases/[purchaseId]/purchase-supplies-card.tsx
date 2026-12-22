@@ -31,6 +31,7 @@ import type { PackingSupplyData } from "@/lib/packing-supplies";
 type ActionResult = { status: string; message?: string; id?: string };
 
 interface PurchaseSuppliesCardProps {
+  collectionId: string;
   purchaseId: string;
   currency: string;
   openingBalance: boolean;
@@ -53,6 +54,7 @@ type Dialog =
   | { kind: "delete"; line: PurchaseSupplyLineData };
 
 export function PurchaseSuppliesCard({
+  collectionId,
   purchaseId,
   currency,
   openingBalance,
@@ -175,7 +177,7 @@ export function PurchaseSuppliesCard({
             run(
               async () => {
                 const { createPurchaseSupplyLineAction } = await import("@/app/actions/packing-supplies");
-                return createPurchaseSupplyLineAction(purchaseId, fd);
+                return createPurchaseSupplyLineAction(collectionId, purchaseId, fd);
               },
               () => onAddingChange(false)
             )
@@ -197,7 +199,7 @@ export function PurchaseSuppliesCard({
             run(
               async () => {
                 const { updatePurchaseSupplyLineAction } = await import("@/app/actions/packing-supplies");
-                return updatePurchaseSupplyLineAction(dialog.line.id, fd);
+                return updatePurchaseSupplyLineAction(collectionId, dialog.line.id, fd);
               },
               () => setDialog({ kind: "none" })
             )
@@ -219,7 +221,7 @@ export function PurchaseSuppliesCard({
             run(
               async () => {
                 const { deletePurchaseSupplyLineAction } = await import("@/app/actions/packing-supplies");
-                return deletePurchaseSupplyLineAction(dialog.line.id);
+                return deletePurchaseSupplyLineAction(collectionId, dialog.line.id);
               },
               () => setDialog({ kind: "none" })
             )

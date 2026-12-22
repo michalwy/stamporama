@@ -2049,7 +2049,7 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
 
     // A purchase (#3391): one answer for its copies' stamps, and each copy's *now → with this copy*.
     const purchase = await createPurchase(userId, collectionId, { currency: "PLN", purchasedAt: "2026-12-18" });
-    const intakeLot = await createLot(userId, purchase.id, 10);
+    const intakeLot = await createLot(userId, collectionId, purchase.id, 10);
     const intakeCopy = async (stampId: string, conditionId: string, inCollection: boolean) => {
       const id = (
         await createItem(userId, collectionId, { stampId, conditionId, inCollection, deliveryState: "to_sort" })

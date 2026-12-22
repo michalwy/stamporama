@@ -162,14 +162,14 @@ describe("listAttachableCopies — filtered, ordered and paged where it reads (#
   });
 
   const everything = async (query: AttachableCopiesQuery) =>
-    (await listAttachableCopies(userId, lotId, query, { pageSize: 100_000 })).items;
+    (await listAttachableCopies(userId, collectionId, lotId, query, { pageSize: 100_000 })).items;
 
   /** Every page in turn, as the dialog scrolls through them. */
   async function scrolled(query: AttachableCopiesQuery) {
     const rows: AttachableCopy[] = [];
     let offset = 0;
     for (;;) {
-      const page = await listAttachableCopies(userId, lotId, query, { offset });
+      const page = await listAttachableCopies(userId, collectionId, lotId, query, { offset });
       rows.push(...page.items);
       if (page.nextCursor === null) return { rows, total: page.total };
       assert.equal(page.items.length, 50, "a page is full until the last");
@@ -178,7 +178,7 @@ describe("listAttachableCopies — filtered, ordered and paged where it reads (#
   }
 
   it("loads a page at a time, and the pages together are the whole list in order", async () => {
-    const first = await listAttachableCopies(userId, lotId, {});
+    const first = await listAttachableCopies(userId, collectionId, lotId, {});
     assert.equal(first.items.length, 50);
     assert.equal(first.nextCursor, "50");
     assert.equal(first.total, COUNT);
@@ -256,16 +256,16 @@ describe("listAttachableCopies — filtered, ordered and paged where it reads (#
     );
 
     const text = "stamp 1";
-    const page = await listAttachableCopies(userId, lotId, { search: text });
+    const page = await listAttachableCopies(userId, collectionId, lotId, { search: text });
     const matching = all.filter((c) => copyMatchesSearch(c, text, () => []));
     assert.equal(page.total, matching.length);
     const facetTotal = page.yearFacets.reduce((sum, f) => sum + f.count, 0);
     assert.equal(facetTotal, matching.length, "the facet counts what the search holds");
 
-    const in1951 = await listAttachableCopies(userId, lotId, { search: text, year: "1951" });
+    const in1951 = await listAttachableCopies(userId, collectionId, lotId, { search: text, year: "1951" });
     assert.equal(in1951.total, matching.filter((c) => c.issuedYear === 1951).length);
     assert.deepEqual(in1951.yearFacets, page.yearFacets, "choosing a year leaves the others counted");
-    const noYear = await listAttachableCopies(userId, lotId, { year: "none" });
+    const noYear = await listAttachableCopies(userId, collectionId, lotId, { year: "none" });
     assert.equal(noYear.total, all.filter((c) => c.issuedYear === null).length);
   });
 
@@ -294,12 +294,12 @@ describe("listAttachableCopies — filtered, ordered and paged where it reads (#
     // The page's total and the hidden-ticks count follow it as they follow the other filters.
     const inBox = all.filter((c) => c.locationId === box);
     assert.equal(
-      (await listAttachableCopies(userId, lotId, { locationId: box, locationExact: true })).total,
+      (await listAttachableCopies(userId, collectionId, lotId, { locationId: box, locationExact: true })).total,
       inBox.length
     );
     const ticked = [all.find((c) => c.locationId === box)!, all.find((c) => c.locationId === null)!];
     assert.equal(
-      await countAttachableAmong(userId, lotId, { locationId: box }, ticked.map((c) => c.id)),
+      await countAttachableAmong(userId, collectionId, lotId, { locationId: box }, ticked.map((c) => c.id)),
       1
     );
   });
@@ -318,18 +318,18 @@ describe("listAttachableCopies — filtered, ordered and paged where it reads (#
     const used = all.filter((c) => c.conditionId === usedId).slice(0, 3);
     const mint = all.filter((c) => c.conditionId === mintId).slice(0, 2);
     const ticked = [...used, ...mint].map((c) => c.id);
-    assert.equal(await countAttachableAmong(userId, lotId, { conditionIds: [usedId] }, ticked), 3);
-    assert.equal(await countAttachableAmong(userId, lotId, {}, ticked), 5);
+    assert.equal(await countAttachableAmong(userId, collectionId, lotId, { conditionIds: [usedId] }, ticked), 3);
+    assert.equal(await countAttachableAmong(userId, collectionId, lotId, {}, ticked), 5);
     // A disposition hides ticks as every other filter does (#2180).
     const forSale = all.filter((c) => ticked.includes(c.id) && c.forSale).length;
     assert.equal(
-      await countAttachableAmong(userId, lotId, { dispositions: ["forSale"] }, ticked),
+      await countAttachableAmong(userId, collectionId, lotId, { dispositions: ["forSale"] }, ticked),
       forSale
     );
     assert.equal(
-      await countAttachableAmong(userId, lotId, { search: `#${used[0].itemNo}` }, ticked),
+      await countAttachableAmong(userId, collectionId, lotId, { search: `#${used[0].itemNo}` }, ticked),
       1
     );
-    assert.equal(await countAttachableAmong(userId, lotId, {}, []), 0);
+    assert.equal(await countAttachableAmong(userId, collectionId, lotId, {}, []), 0);
   });
 });

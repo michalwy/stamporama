@@ -112,7 +112,7 @@ describe("turning a photo as it is added (#1006)", () => {
       bytes: await markedScan(),
       mime: "image/png",
     });
-    await applyPhotoChangeSet(userId, itemId, {
+    await applyPhotoChangeSet(userId, collectionId, itemId, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0, turn: 90 }],
       update: [],
       remove: [],
@@ -143,7 +143,7 @@ describe("turning a photo as it is added (#1006)", () => {
       bytes: await markedScan(),
       mime: "image/png",
     });
-    await applyPhotoChangeSet(userId, itemId, {
+    await applyPhotoChangeSet(userId, collectionId, itemId, {
       add: [{ uploadId: upload.id, role: "back", title: null, sortOrder: 1 }],
       update: [],
       remove: [],
@@ -158,7 +158,7 @@ describe("turning a photo as it is added (#1006)", () => {
       bytes: await markedScan(),
       mime: "image/png",
     });
-    await applyPhotoChangeSet(userId, itemId, {
+    await applyPhotoChangeSet(userId, collectionId, itemId, {
       add: [{ uploadId: upload.id, role: null, title: "odd", sortOrder: 2, turn: 45 }],
       update: [],
       remove: [],

@@ -196,7 +196,7 @@ describe("offer photo attachments (#313)", () => {
           bytes: await scan(120, 160, red),
           mime: "image/png",
         });
-        await applyPhotoChangeSet(userId, item.id, {
+        await applyPhotoChangeSet(userId, collectionId, item.id, {
           add: [{ uploadId: upload.id, role, title: null, sortOrder: 0 }],
           update: [],
           remove: [],
@@ -739,7 +739,7 @@ describe("one photo per copy (#434)", () => {
           bytes: await scan(120, 160, 20 + index * 40),
           mime: "image/png",
         });
-        await applyPhotoChangeSet(userId, item.id, {
+        await applyPhotoChangeSet(userId, collectionId, item.id, {
           add: [{ uploadId: upload.id, role, title: null, sortOrder: 0 }],
           update: [],
           remove: [],

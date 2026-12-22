@@ -63,14 +63,14 @@ import {
   stampPhotoTileIdOf,
   tileReidentificationFromForm,
 } from "@/lib/tile-identify-form";
-import type { ScanOwnerRef } from "@/lib/scan-sheets";
+import type { ScanOwner } from "@/lib/scan-sheets";
 import type { ArrivingCopy } from "@/lib/arriving-copy";
 
 // Scan sheet ingest actions (#566, ADR-0033). JSON-shaped, like everything else under
 // `src/app/actions/`; the one binary boundary — uploading the scan itself — is a route handler
 // (ADR-0011's rule, unchanged).
 //
-// The batch-level verbs take a `ScanOwnerRef` naming the intake document the card belongs to. The
+// The batch-level verbs take a `ScanOwner` naming the intake document the card belongs to. The
 // tile-level ones take tile ids: a tile carries its own owner, and the server reads it rather than
 // believing a caller.
 
@@ -94,12 +94,13 @@ export type CommitCutActionState =
 /** Turn the reviewed boxes into tiles. Nothing exists until this call, which is what makes the
  * whole review free to be wrong. */
 export async function commitCutAction(
+  collectionId: string,
   sheetId: string,
   boxes: CutBox[]
 ): Promise<CommitCutActionState> {
   const session = await getSession();
   try {
-    return { status: "success", report: await commitCut(session.user.id, sheetId, boxes) };
+    return { status: "success", report: await commitCut(session.user.id, collectionId, sheetId, boxes) };
   } catch (e) {
     return {
       status: "error",
@@ -126,7 +127,7 @@ export async function commitCutAction(
  * does not reopen on the previous boxes, because those boxes are exactly what is being thrown away.
  */
 export async function setBatchKindAction(
-  owner: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number,
   kind: SheetKind
 ): Promise<ScanActionState> {
@@ -153,7 +154,7 @@ export type BackTurnoverActionState =
   | { status: "error"; message: string };
 
 export async function setBackTurnoverAction(
-  owner: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number,
   turnover: string
 ): Promise<BackTurnoverActionState> {
@@ -172,10 +173,13 @@ export async function setBackTurnoverAction(
   }
 }
 
-export async function proposeCutAction(sheetId: string): Promise<{ boxes: Box[] }> {
+export async function proposeCutAction(
+  collectionId: string,
+  sheetId: string
+): Promise<{ boxes: Box[] }> {
   const session = await getSession();
   try {
-    return { boxes: await proposeCut(session.user.id, sheetId) };
+    return { boxes: await proposeCut(session.user.id, collectionId, sheetId) };
   } catch {
     return { boxes: [] };
   }
@@ -196,12 +200,13 @@ export type PickBoxActionState =
   | { status: "error"; message: string };
 
 export async function pickBoxAction(
+  collectionId: string,
   sheetId: string,
   point: { x: number; y: number }
 ): Promise<PickBoxActionState> {
   const session = await getSession();
   try {
-    const box = await pickBox(session.user.id, sheetId, point);
+    const box = await pickBox(session.user.id, collectionId, sheetId, point);
     return box
       ? { status: "success", box }
       : {
@@ -226,12 +231,13 @@ export type PairTilesActionState =
 
 /** Drop a back-only tile's image onto a front tile — the sparse-case pairing, done by dragging. */
 export async function pairTilesAction(
+  collectionId: string,
   backTileId: string,
   frontTileId: string
 ): Promise<PairTilesActionState> {
   const session = await getSession();
   try {
-    const marks = await pairTilesManually(session.user.id, backTileId, frontTileId);
+    const marks = await pairTilesManually(session.user.id, collectionId, backTileId, frontTileId);
     return { status: "success", marks };
   } catch (e) {
     return {
@@ -248,10 +254,13 @@ export async function pairTilesAction(
  * The way out of a mis-pairing that used to cost the whole batch: nothing else about the card
  * moves, and every tile already identified beside it stays exactly as it is.
  */
-export async function unpairTileBackAction(tileId: string): Promise<ScanActionState> {
+export async function unpairTileBackAction(
+  collectionId: string,
+  tileId: string
+): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await unpairTileBack(session.user.id, tileId);
+    await unpairTileBack(session.user.id, collectionId, tileId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -267,13 +276,14 @@ export async function unpairTileBackAction(tileId: string): Promise<ScanActionSt
  * editor. With `onlyUnmarked`, every tile handed over is given only the halves it has none of (#1556).
  */
 export async function markTilesAction(
+  collectionId: string,
   tileIds: string[],
   patch: MarkPatch,
   options: { onlyUnmarked?: boolean } = {}
 ): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await setTileMarks(session.user.id, tileIds, patch, {
+    await setTileMarks(session.user.id, collectionId, tileIds, patch, {
       onlyUnmarked: options.onlyUnmarked === true,
     });
     return { status: "success" };
@@ -290,12 +300,13 @@ export async function markTilesAction(
  * saw, or keep the mark for the traits named (*Mark is right*).
  */
 export async function resolveTileMarkFlagAction(
+  collectionId: string,
   tileId: string,
   answer: { changeTo: string; red: boolean } | { keep: string[]; red: boolean }
 ): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await resolveTileMarkFlag(session.user.id, tileId, answer);
+    await resolveTileMarkFlag(session.user.id, collectionId, tileId, answer);
     return { status: "success" };
   } catch (e) {
     return {
@@ -308,7 +319,7 @@ export async function resolveTileMarkFlagAction(
 /** Throw away a batch's tiles, keeping its scans, so the cut can be drawn again. The tiles that
  * became copies stay, their boxes locked (#2055) — see `recutBatch`. */
 export async function recutBatchAction(
-  owner: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number
 ): Promise<ScanActionState> {
   const session = await getSession();
@@ -329,7 +340,7 @@ export async function recutBatchAction(
  * this followed by the ordinary back upload.
  */
 export async function removeBackScanAction(
-  owner: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number
 ): Promise<ScanActionState> {
   const session = await getSession();
@@ -377,6 +388,7 @@ export type TilesOutcomeActionState =
  * own images. One tile is a list of one, so there is a single door rather than two that could drift.
  */
 export async function identifyTilesAction(
+  collectionId: string,
   tileIds: string[],
   formData: FormData
 ): Promise<TilesOutcomeActionState> {
@@ -405,7 +417,7 @@ export async function identifyTilesAction(
   );
   if (!modifier.ok) return { status: "error", message: modifier.message };
   try {
-    const copies = await identifyTilesAsNewCopies(session.user.id, tileIds, {
+    const copies = await identifyTilesAsNewCopies(session.user.id, collectionId, tileIds, {
       // Which lot the created copies belong to (#586). Absent is a complete answer on a purchase
       // with one lot, which is the stockbook case and must keep asking nothing.
       lotId: str("lotId"),
@@ -468,11 +480,12 @@ function valuationMethodOf(formData: FormData): ValuationMethod | null | undefin
  * success shape is `identifyTilesAction`'s own, `outcomes` and not `copies` for the same reason.
  */
 export async function identifyTilesAsChecklistStampsAction(
+  collectionId: string,
   input: IssueRunIdentification
 ): Promise<TilesOutcomeActionState> {
   const session = await getSession();
   try {
-    const outcomes = await identifyTilesAsChecklistStamps(session.user.id, {
+    const outcomes = await identifyTilesAsChecklistStamps(session.user.id, collectionId, {
       ...input,
       // Each tile's faults (#1558), read as the copy dialog's field is read — a JSON argument is no
       // more trusted than a form field.
@@ -501,12 +514,13 @@ export async function identifyTilesAsChecklistStampsAction(
 /** Give a tile's images to a copy already on the order — the auction path, where settlement has
  * already created identified copies that need photographs rather than identification. */
 export async function assignTileAction(
+  collectionId: string,
   tileId: string,
   itemId: string
 ): Promise<TileOutcomeActionState> {
   const session = await getSession();
   try {
-    const outcome = await assignTileToCopy(session.user.id, tileId, itemId);
+    const outcome = await assignTileToCopy(session.user.id, collectionId, tileId, itemId);
     return { status: "success", ...outcome };
   } catch (e) {
     return {
@@ -528,6 +542,7 @@ export async function assignTileAction(
  * is — nor a `photoChangeSet`, the tile's crops already being this copy's front and back.
  */
 export async function reidentifyTileAction(
+  collectionId: string,
   tileId: string,
   formData: FormData
 ): Promise<ScanActionState> {
@@ -536,7 +551,7 @@ export async function reidentifyTileAction(
   const correction = tileReidentificationFromForm(formData);
   if (!correction) return { status: "error", message: "Select the stamp this piece actually is." };
   try {
-    await reidentifyTileCopy(session.user.id, tileId, correction);
+    await reidentifyTileCopy(session.user.id, collectionId, tileId, correction);
     return { status: "success" };
   } catch (e) {
     return {
@@ -555,12 +570,13 @@ export async function reidentifyTileAction(
  * and one tile is a list of one so there is a single door rather than two that could drift.
  */
 export async function discardTilesAction(
+  collectionId: string,
   tileIds: string[],
   note: string
 ): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await discardTiles(session.user.id, tileIds, note);
+    await discardTiles(session.user.id, collectionId, tileIds, note);
     return { status: "success" };
   } catch (e) {
     return {
@@ -583,12 +599,13 @@ export async function discardTilesAction(
  * moves into this button. The note is written or changed afterwards through `noteTileAction`.
  */
 export async function parkTilesAction(
+  collectionId: string,
   tileIds: string[],
   note: string
 ): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await parkTiles(session.user.id, tileIds, note);
+    await parkTiles(session.user.id, collectionId, tileIds, note);
     return { status: "success" };
   } catch (e) {
     return {
@@ -606,13 +623,14 @@ export async function parkTilesAction(
 /** Stand one side of a tile the right way up (#1006). The side is cut again, turned; the tile's
  * box on the card does not move, which is what keeps every measurement on it true. */
 export async function turnTileSideAction(
+  collectionId: string,
   tileId: string,
   side: "front" | "back",
   turn: number
 ): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await turnTileSide(session.user.id, tileId, side, turn);
+    await turnTileSide(session.user.id, collectionId, tileId, side, turn);
     return { status: "success" };
   } catch (e) {
     return {
@@ -625,12 +643,13 @@ export async function turnTileSideAction(
 /** Write or clear a discarded or parked tile's note. Neither outcome stops to ask for one — this is
  * where the tile that deserves a sentence gets it: what the parcel held, or what to check. */
 export async function noteTileAction(
+  collectionId: string,
   tileId: string,
   note: string
 ): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await noteTile(session.user.id, tileId, note);
+    await noteTile(session.user.id, collectionId, tileId, note);
     return { status: "success" };
   } catch (e) {
     return {
@@ -649,12 +668,13 @@ export async function noteTileAction(
  * two struck off when the lamp settles them.
  */
 export async function addTileCandidateAction(
+  collectionId: string,
   tileIds: string[],
   stampId: string
 ): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await addTileCandidate(session.user.id, tileIds, stampId);
+    await addTileCandidate(session.user.id, collectionId, tileIds, stampId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -667,12 +687,13 @@ export async function addTileCandidateAction(
 /** Take a possibility off a tile's shortlist — ruling one out is the ordinary progress of the work
  * parking exists for, so it costs exactly what adding it did. */
 export async function removeTileCandidateAction(
+  collectionId: string,
   tileIds: string[],
   stampId: string
 ): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await removeTileCandidate(session.user.id, tileIds, stampId);
+    await removeTileCandidate(session.user.id, collectionId, tileIds, stampId);
     return { status: "success" };
   } catch (e) {
     return {
@@ -736,10 +757,13 @@ export async function bumpTileSuggestionAction(tileId: string): Promise<void> {
 
 /** Put a discarded or parked tile back in the queue — a mis-clicked discard undone, or a parked
  * piece whose answer is now known. */
-export async function returnTilesToQueueAction(tileIds: string[]): Promise<ScanActionState> {
+export async function returnTilesToQueueAction(
+  collectionId: string,
+  tileIds: string[]
+): Promise<ScanActionState> {
   const session = await getSession();
   try {
-    await returnTilesToQueue(session.user.id, tileIds);
+    await returnTilesToQueue(session.user.id, collectionId, tileIds);
     return { status: "success" };
   } catch (e) {
     return {
@@ -757,7 +781,7 @@ export async function returnTilesToQueueAction(tileIds: string[]): Promise<ScanA
 /** Delete batches outright — their tiles and their retained scans, keeping any copies made from
  * them (#1218). One batch or several, all or nothing: see `deleteBatches`. */
 export async function deleteBatchesAction(
-  owner: ScanOwnerRef,
+  owner: ScanOwner,
   batchNos: number[]
 ): Promise<ScanActionState> {
   const session = await getSession();
@@ -785,7 +809,7 @@ export async function deleteBatchesAction(
  * worked for a week and the strip of thumbnails is the only thing telling one from another.
  */
 export async function setBatchLabelAction(
-  owner: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number,
   label: string
 ): Promise<ScanActionState> {
@@ -821,7 +845,7 @@ export async function setCommitDetectedCutsAction(
 
 /** Say a card's detected cut is fine as it stands (#2164) — the *Cut not reviewed* mark goes. */
 export async function markCutReviewedAction(
-  owner: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number
 ): Promise<ScanActionState> {
   const session = await getSession();

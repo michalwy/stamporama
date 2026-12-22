@@ -20,6 +20,7 @@ import { normalizePurchaseNote } from "@/lib/purchase-note";
 type ActionResult = { status: string; message?: string };
 
 interface PurchaseNoteCardProps {
+  collectionId: string;
   purchaseId: string;
   note: string | null;
   /** Whether the editor is open — the header's `⋮ → Add note` opens it, and this card closes it. */
@@ -59,6 +60,7 @@ const TEXTAREA: React.CSSProperties = {
 };
 
 export function PurchaseNoteCard({
+  collectionId,
   purchaseId,
   note,
   editing,
@@ -77,7 +79,7 @@ export function PurchaseNoteCard({
     run(
       async () => {
         const { setPurchaseNoteAction } = await import("@/app/actions/purchases");
-        return setPurchaseNoteAction(purchaseId, next ?? "");
+        return setPurchaseNoteAction(collectionId, purchaseId, next ?? "");
       },
       (result) => {
         if (result.status !== "success") return;

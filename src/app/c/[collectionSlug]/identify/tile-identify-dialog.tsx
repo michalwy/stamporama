@@ -589,7 +589,7 @@ export function TileIdentifyDialog({
     <DialogSecondaryButton
       // A discard changes the tiles and nothing else — their images stay where they are. One tile
       // acts on the press; a run asks once, for the reason `discarding` states.
-      onClick={() => (count === 1 ? run(() => discardTilesAction(ids, ""), false) : setDiscarding(true))}
+      onClick={() => (count === 1 ? run(() => discardTilesAction(collectionId, ids, ""), false) : setDiscarding(true))}
       disabled={pending}
     >
       <Icon name="delete" size="sm" />{" "}
@@ -607,7 +607,7 @@ export function TileIdentifyDialog({
         what the parcel held — but putting them back is one press each.
       </span>
       <DialogSecondaryButton
-        onClick={() => run(() => discardTilesAction(ids, ""), false)}
+        onClick={() => run(() => discardTilesAction(collectionId, ids, ""), false)}
         disabled={pending}
       >
         <Icon name="delete" size="sm" /> {pending ? "Working…" : `Discard ${count} pieces`}
@@ -648,7 +648,7 @@ export function TileIdentifyDialog({
   // two shades pose *one* question, and *dark or light blue?* is as true of the thirtieth as of the
   // first. It is written to every tile rather than held anywhere shared because it is read months
   // later off whichever square the collector opens.
-  const commitPark = () => run(() => parkTilesAction(ids, parkNote), false);
+  const commitPark = () => run(() => parkTilesAction(collectionId, ids, parkNote), false);
 
   /** The parent the shortlist has turned out to be variants of, if it has (#607). Read here as well
    * as inside the shortlist because **this is the moment the issue asked for**: a collector reaching
@@ -727,7 +727,7 @@ export function TileIdentifyDialog({
    * which is why it says what it says rather than *Un-park*. */
   const putBack = (
     <DialogSecondaryButton
-      onClick={() => run(() => returnTilesToQueueAction(ids), false)}
+      onClick={() => run(() => returnTilesToQueueAction(collectionId, ids), false)}
       disabled={pending}
     >
       <Icon name="restore" size="sm" />{" "}
@@ -758,7 +758,7 @@ export function TileIdentifyDialog({
         // `keepOpen`: the collector is not done with this tile — the back came off so that the
         // right one can go on, and the piece is still to be identified. The strip behind refreshes
         // and the picture here loses its back side, both from the same re-read.
-        onClick={() => run(() => unpairTileBackAction(tile.id), false, true)}
+        onClick={() => run(() => unpairTileBackAction(collectionId, tile.id), false, true)}
         disabled={pending}
       >
         <Icon name="unlink" size="sm" /> Unpair back
@@ -822,7 +822,7 @@ export function TileIdentifyDialog({
             tile?.state === "consumed"
               ? undefined
               : (tileId, side, turn) =>
-                  run(() => turnTileSideAction(tileId, side, turn), false, true)
+                  run(() => turnTileSideAction(collectionId, tileId, side, turn), false, true)
           }
           turning={pending}
         />
@@ -863,7 +863,7 @@ export function TileIdentifyDialog({
             <ParkedNote
               note={tile.note}
               disabled={pending}
-              onSave={(n) => run(() => noteTileAction(tile.id, n), false, true)}
+              onSave={(n) => run(() => noteTileAction(collectionId, tile.id, n), false, true)}
             />
           )}
           {/* A run's notes are **read here and edited on the piece**. Each parked tile carries its
@@ -905,7 +905,7 @@ export function TileIdentifyDialog({
               disabled={pending}
               onAdd={() => setAddingCandidate(true)}
               onRemove={(stampId) =>
-                run(() => removeTileCandidateAction(ids, stampId), false, true)
+                run(() => removeTileCandidateAction(collectionId, ids, stampId), false, true)
               }
               aiState={aiState}
               tilesKey={ids.join(",")}
@@ -947,7 +947,7 @@ export function TileIdentifyDialog({
               tile={tile}
               maps={vendorMaps}
               disabled={pending}
-              onSaveNote={(n) => run(() => noteTileAction(tile.id, n), false)}
+              onSaveNote={(n) => run(() => noteTileAction(collectionId, tile.id, n), false)}
             />
           ) : mode === null ? (
             // The first tile of a card, waiting on the one lot-wide query. Deliberately not opening
@@ -965,7 +965,7 @@ export function TileIdentifyDialog({
               hasMore={copies.hasNextPage ?? false}
               loadingMore={copies.isFetchingNextPage}
               onLoadMore={() => void copies.fetchNextPage()}
-              onPick={(itemId) => tile && run(() => assignTileAction(tile.id, itemId), true)}
+              onPick={(itemId) => tile && run(() => assignTileAction(collectionId, tile.id, itemId), true)}
             />
           ) : (
             <IdentifyIntro canIdentify={canIdentify} count={count} />
@@ -1151,7 +1151,7 @@ export function TileIdentifyDialog({
         // Written to **every** ticked tile: a shortlist built through a selection is a statement
         // about the run, which is the saving — five pieces narrowed to the same pair is one trip to
         // the colour key rather than five.
-        onPick={(picked) => run(() => addTileCandidateAction(ids, picked.stampId), false, true)}
+        onPick={(picked) => run(() => addTileCandidateAction(collectionId, ids, picked.stampId), false, true)}
         onCompare={
           hasPictures
             ? (stamp) => setComparing({ subjects: [stamp], initialStampId: stamp.stampId })

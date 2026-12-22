@@ -38,7 +38,7 @@ describe("a photo's source (#1001)", () => {
   }
 
   async function sources() {
-    return (await listStampPhotos(userId, stampId)).map((p) => [p.title, p.sourceUrl]);
+    return (await listStampPhotos(userId, collectionId, stampId)).map((p) => [p.title, p.sourceUrl]);
   }
 
   before(async () => {
@@ -80,7 +80,7 @@ describe("a photo's source (#1001)", () => {
 
   it("is stored with a new photo, trimmed, and a blank one is none", async () => {
     const [a, b] = [await stage(), await stage()];
-    await applyStampPhotoChangeSet(userId, stampId, {
+    await applyStampPhotoChangeSet(userId, collectionId, stampId, {
       add: [
         { uploadId: a.id, role: "main", title: null, sortOrder: 0, sourceUrl: "  https://colnect.com/en/stamps/stamp/1  " },
         { uploadId: b.id, role: null, title: "Book", sortOrder: 1, sourceUrl: "   " },
@@ -95,9 +95,9 @@ describe("a photo's source (#1001)", () => {
   });
 
   it("is changed, left alone and cleared by an update", async () => {
-    const [main, book] = await listStampPhotos(userId, stampId);
+    const [main, book] = await listStampPhotos(userId, collectionId, stampId);
 
-    await applyStampPhotoChangeSet(userId, stampId, {
+    await applyStampPhotoChangeSet(userId, collectionId, stampId, {
       add: [],
       update: [{ photoId: book.id, sourceUrl: "Michel Spezial 2020, p. 114" }],
       remove: [],
@@ -108,7 +108,7 @@ describe("a photo's source (#1001)", () => {
     ]);
 
     // An update that does not name the source — every save from a copy's editor — keeps it.
-    await applyStampPhotoChangeSet(userId, stampId, {
+    await applyStampPhotoChangeSet(userId, collectionId, stampId, {
       add: [],
       update: [{ photoId: book.id, title: "Handbook", sortOrder: 1 }],
       remove: [],
@@ -118,7 +118,7 @@ describe("a photo's source (#1001)", () => {
       ["Handbook", "Michel Spezial 2020, p. 114"],
     ]);
 
-    await applyStampPhotoChangeSet(userId, stampId, {
+    await applyStampPhotoChangeSet(userId, collectionId, stampId, {
       add: [],
       update: [{ photoId: main.id, sourceUrl: "" }],
       remove: [],
@@ -130,12 +130,12 @@ describe("a photo's source (#1001)", () => {
   });
 
   it("is refused over the cap, and the refusal writes nothing", async () => {
-    const [, book] = await listStampPhotos(userId, stampId);
+    const [, book] = await listStampPhotos(userId, collectionId, stampId);
     const upload = await stage();
     const tooLong = "x".repeat(PHOTO_SOURCE_MAX_LENGTH + 1);
 
     await assert.rejects(
-      applyStampPhotoChangeSet(userId, stampId, {
+      applyStampPhotoChangeSet(userId, collectionId, stampId, {
         add: [{ uploadId: upload.id, role: null, title: null, sortOrder: 2 }],
         update: [{ photoId: book.id, sourceUrl: tooLong }],
         remove: [],
@@ -150,11 +150,11 @@ describe("a photo's source (#1001)", () => {
     assert.ok(await prisma.photoUpload.findUnique({ where: { id: upload.id } }));
 
     const atCap = "x".repeat(PHOTO_SOURCE_MAX_LENGTH);
-    await applyStampPhotoChangeSet(userId, stampId, {
+    await applyStampPhotoChangeSet(userId, collectionId, stampId, {
       add: [],
       update: [{ photoId: book.id, sourceUrl: atCap }],
       remove: [],
     });
-    assert.equal((await listStampPhotos(userId, stampId))[1].sourceUrl, atCap);
+    assert.equal((await listStampPhotos(userId, collectionId, stampId))[1].sourceUrl, atCap);
   });
 });

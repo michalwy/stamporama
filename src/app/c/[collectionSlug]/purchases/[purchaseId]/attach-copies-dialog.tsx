@@ -416,7 +416,7 @@ export function AttachCopiesDialog({
   function submit() {
     setError(undefined);
     startTransition(async () => {
-      const result = await attachCopiesToLotAction(lotId, selectedIds, needsConfirm && confirmRelink);
+      const result = await attachCopiesToLotAction(collectionId, lotId, selectedIds, needsConfirm && confirmRelink);
       if (result.status === "error") {
         setError(result.message);
         return;
