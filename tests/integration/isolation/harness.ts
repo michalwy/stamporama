@@ -24,7 +24,7 @@ import nextHeaders from "next/headers";
 import { createIsolationDatabase, type IsolationDatabase } from "./database";
 import type { Ask, CallNotes } from "./lists/types";
 import { mentions, wordsOf } from "./words";
-import { fillWorld, secretOf, sha256, writeWorldFiles, type World } from "./world";
+import { addPeople, fillWorld, secretOf, sha256, worldOf, writeWorldFiles, type World } from "./world";
 
 const SECRET = "isolation-suite-secret-isolation-suite";
 
@@ -107,9 +107,8 @@ export interface Isolation {
   close(): Promise<void>;
 }
 
-const world = (mark: string): World => ({ mark, userId: `${mark}-user`, id: (row) => `${mark}-${row}` });
-const theirs = world("vqzx");
-const own = world("wkjy");
+const theirs = worldOf("vqzx");
+const own = worldOf("wkjy");
 
 function askOf(pick: (row: string) => World, seen?: Set<string>, sent?: Set<string>): Ask {
   const note = (row: string, value: string) => {
@@ -141,13 +140,9 @@ export async function openIsolation(name: string): Promise<Isolation> {
   console.warn = () => {};
 
   const database = await createIsolationDatabase(name);
-  await database.client.query(`insert into "oauth_client" (id, name, "redirectUris") values ('isolation-client', 'Isolation client', '{https://example.com/callback}')`);
+  await addPeople(database.client, [theirs.userId, own.userId, "stranger-user"]);
   const account = async (userId: string): Promise<Account> => {
     const token = `${userId}-session`;
-    await database.client.query(
-      `insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") values ($1, $1, $2, true, now(), now())`,
-      [userId, `${userId}@example.com`]
-    );
     await database.client.query(
       `insert into "session" (id, token, "userId", "expiresAt", "createdAt", "updatedAt") values ($1, $1, $2, now() + interval '300 days', now(), now())`,
       [token, userId]

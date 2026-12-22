@@ -11,7 +11,7 @@ import { searchTextFilter } from "../search-fields";
 import { nameSearchClauses } from "../search-fold";
 import { catalogVendorWhere } from "../catalog-search-scope";
 import { COUNTING_CHECKLIST_MEMBER } from "../issue-format-series";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import type { AreaFacet } from "../area-facets";
 import { orderTagSummaries, TAG_SUMMARY_SELECT, type TagSummary } from "../tags";
 import { tagFilterWhere } from "../tag-filter";
@@ -538,7 +538,7 @@ async function buildIssueListItems(
   }));
   const [latestYearByName, vendors, factorFor] = await Promise.all([
     getLatestEditionYearByName(collectionId),
-    prisma.catalogVendor.findMany({
+    collectionDb(collectionId).catalogVendor.findMany({
       where: { collectionId },
       select: { id: true, abbreviation: true },
     }),
@@ -744,7 +744,7 @@ export async function listIssueYearFacets(
   await assertCollectionOwner(ownerId, collectionId);
   const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
   const [groups, scopes] = await Promise.all([
-    prisma.issue.groupBy({
+    collectionDb(collectionId).issue.groupBy({
       by: ["year"],
       where,
       _count: { _all: true },
@@ -757,7 +757,7 @@ export async function listIssueYearFacets(
       ? null
       : new Map(
           (
-            await prisma.issue.groupBy({
+            await collectionDb(collectionId).issue.groupBy({
               by: ["year"],
               where: { AND: [where, issueInGoalScopeWhere(scopes)] },
               _count: { _all: true },
@@ -801,7 +801,7 @@ export async function listIssueAreaFacets(
 ): Promise<AreaFacet[]> {
   await assertCollectionOwner(ownerId, collectionId);
   const where = buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts));
-  const groups = await prisma.issue.groupBy({
+  const groups = await collectionDb(collectionId).issue.groupBy({
     by: ["collectionAreaId"],
     where,
     _count: { _all: true },
@@ -845,7 +845,7 @@ export async function listIssuesPaginated(
           ]
         : [{ year: dir }, tieBreak, { name: "asc" as const }, { id: "asc" as const }];
 
-  const issues = await prisma.issue.findMany({
+  const issues = await collectionDb(collectionId).issue.findMany({
     where,
     orderBy,
     select: ISSUE_LIST_SELECT,
@@ -875,7 +875,7 @@ export async function countIssues(
   opts: Omit<IssueListFilterOpts, "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId" | "displayFormatId">
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.issue.count({ where: buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts)) });
+  return collectionDb(collectionId).issue.count({ where: buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts)) });
 }
 
 /** The ids of every issue {@link listIssuesPaginated} would list over all its pages, for the same
@@ -887,7 +887,7 @@ export async function listIssueIds(
   opts: Omit<IssueListFilterOpts, "offset" | "pageSize" | "sortBy" | "sortDir" | "displayConditionId" | "displayFormatId">
 ): Promise<string[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.issue.findMany({
+  const rows = await collectionDb(collectionId).issue.findMany({
     where: buildIssueListWhere(collectionId, await withGoalStamps(collectionId, opts)),
     select: { id: true },
   });
@@ -916,7 +916,7 @@ export async function getIssueListItem(
     buildEffectivePrimaryCatalogMap(collectionId),
     getCollectionBaseCurrency(collectionId),
     resolveDisplayConditionId(collectionId, opts?.displayConditionId),
-    prisma.issue.findFirst({ where: { id: issueId, collectionId }, select: ISSUE_LIST_SELECT }),
+    collectionDb(collectionId).issue.findFirst({ where: { id: issueId, collectionId }, select: ISSUE_LIST_SELECT }),
   ]);
   if (!issue) return null;
   const [item] = await buildIssueListItems(
@@ -950,14 +950,14 @@ export async function listIssueMembers(
   if (issueCollection !== collectionId) throw new Error("Issue not found.");
   await assertCollectionOwner(ownerId, collectionId);
   const [members, issueChecklists] = await Promise.all([
-    prisma.issueMember.findMany({
+    collectionDb(collectionId).issueMember.findMany({
       where: { issueId },
       select: MEMBER_SELECT,
       // The manual order (#549), the tiebreak matching `orderIssueMembers` so the two readers of
       // this select can never disagree about a group whose members share a seeded value.
       orderBy: [{ sortOrder: "asc" }, { stampId: "asc" }],
     }),
-    prisma.checklist.findMany({
+    collectionDb(collectionId).checklist.findMany({
       where: { collectionId, issueId, ...shownChecklistWhere(includeSpecialised) },
       select: { id: true },
     }),
@@ -1094,7 +1094,7 @@ export async function getChecklistPriceDetails(
   checklistId: string
 ): Promise<ChecklistPriceDetails> {
   await assertCollectionOwner(ownerId, collectionId);
-  const checklist = await prisma.checklist.findFirst({
+  const checklist = await collectionDb(collectionId).checklist.findFirst({
     where: { id: checklistId, collectionId },
     select: { name: true },
   });
@@ -1102,7 +1102,7 @@ export async function getChecklistPriceDetails(
 
   const [members, conditions, certificateStatuses, baseCurrency, latestYearByName] =
     await Promise.all([
-      prisma.checklistStamp.findMany({
+      collectionDb(collectionId).checklistStamp.findMany({
         where: { checklistId, ...COUNTING_CHECKLIST_MEMBER },
         select: {
           stamp: {

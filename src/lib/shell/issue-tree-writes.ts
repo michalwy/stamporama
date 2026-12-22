@@ -4,7 +4,7 @@
 // the composition layer, above both modules; the catalogue core knows nothing of copies.
 
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { refreshCandidateCopiesTx } from "../item-candidates";
 import { syncChecklistsToIssueOrder } from "../checklists";
 import { settleUmbrellaPrices, wouldActAsVariant } from "../umbrella-prices";
@@ -51,7 +51,7 @@ export async function reparentStampNode(
 
   if (parentStampId === stampId) throw new Error("A stamp cannot be its own parent.");
 
-  const members = await prisma.issueMember.findMany({
+  const members = await collectionDb(collectionId).issueMember.findMany({
     where: { issueId },
     select: {
       stampId: true,
@@ -82,14 +82,14 @@ export async function reparentStampNode(
       known !== undefined
         ? known.parentId
         : ((
-            await prisma.stamp.findFirst({
+            await collectionDb(collectionId).stamp.findFirst({
               where: { id: ancestorId, collectionId },
               select: { parentId: true },
             })
           )?.parentId ?? null);
   }
 
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     // A child carries a subtype and a top-level stamp does not (ADR-0010 §2a, the rule
     // `addStampToIssue` writes by). So a stamp arriving at a parent with none takes the collection
     // default, and one keeping the subtype it already has keeps it: that subtype is the collector's

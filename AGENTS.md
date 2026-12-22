@@ -122,7 +122,7 @@ changed: read it only when changing one of them.
 | --- | --- |
 | Stack, routing, RSC boundaries, module rules — and the index of the `platform-*` files | [`platform.md`](docs/agents/platform.md) |
 | Sessions, the proxy, sign-in redirects | [`platform-auth.md`](docs/agents/platform-auth.md) |
-| Prisma, PostgreSQL, migrations, triggers, `prisma migrate diff` | [`platform-prisma.md`](docs/agents/platform-prisma.md) |
+| Prisma, PostgreSQL, migrations, triggers, row-level security, `prisma migrate diff` | [`platform-prisma.md`](docs/agents/platform-prisma.md) |
 | pnpm, corepack, TypeScript, ESLint, the dev server | [`platform-toolchain.md`](docs/agents/platform-toolchain.md) |
 | Worktree slots and ports, `docker` on the PATH | [`platform-slots-and-docker.md`](docs/agents/platform-slots-and-docker.md) |
 | Connection pool, integration-suite isolation, suite timing, `Static checks` | [`platform-test-performance.md`](docs/agents/platform-test-performance.md) |
@@ -176,6 +176,9 @@ there before working against one.
 
 - `collectionId` scopes all collection data; authorization is **server-side**, never in the client.
   Collection URLs are `/c/[collectionSlug]/...`, the slug resolving to an internal `collectionId`.
+- **A new table brings its row-level policy, or its reason for having none, in the same migration**, and
+  code says which collection it acts for (`collectionDb`) (#3462). → `platform-prisma.md` § *Acting for
+  one collection*
 - Keep domain logic out of UI components. Respect the module boundaries under `src/`: every
   `src/lib` file belongs to one module on one layer, as `src/lib/modules.ts` says (ADR-0092).
 - Prisma schema changes are product decisions. Migration SQL is written **by hand**.

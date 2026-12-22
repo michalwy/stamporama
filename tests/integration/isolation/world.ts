@@ -13,6 +13,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Client } from "pg";
 import sharp from "sharp";
+import { INSTALLATION_TABLES } from "../../fixtures/table-isolation";
 
 type Cell = string | number | boolean | null | Date | Buffer | readonly string[] | { readonly json: unknown };
 type Row = Record<string, Cell>;
@@ -24,6 +25,8 @@ export interface World {
   /** The id of a row by its name. */
   id(name: string): string;
 }
+
+export const worldOf = (mark: string): World => ({ mark, userId: `${mark}-user`, id: (row) => `${mark}-${row}` });
 
 export const sha256 = (raw: string): string => createHash("sha256").update(raw).digest("hex");
 
@@ -46,24 +49,6 @@ const SECRET_KIND: Readonly<Record<string, string>> = {
 };
 
 const day = (iso: string) => new Date(`${iso}T12:00:00Z`);
-
-/** Every table that is the installation's own, or a person's, and so not part of a filled collection. */
-const NOT_A_COLLECTIONS = new Set([
-  "_prisma_migrations",
-  "user",
-  "session",
-  "account",
-  "verification",
-  "spent_grant",
-  "instance_settings",
-  "delcampe_category",
-  "rate_limit_window",
-  "rate_limit",
-  "storage_cache_entry",
-  "background_job_run",
-  "event_loop_sample",
-  "oauth_client",
-]);
 
 export function rowsOf(world: World): Record<string, Row> {
   const { mark, id } = world;
@@ -802,12 +787,23 @@ function filler(world: World, column: Column, rowName: string): Cell {
 const SHOWN = /^(name|title|description|notes?|summary|label|text|searchName|privateNote|titleName|abbreviation)$/;
 
 /** Fill a collection: the rows above, and one for every other table that belongs to a collection. */
+/** The people the worlds belong to, and the application they have connected: the installation's rows. */
+export async function addPeople(client: Client, userIds: readonly string[]): Promise<void> {
+  await client.query(`insert into "oauth_client" (id, name, "redirectUris") values ('isolation-client', 'Isolation client', '{https://example.com/callback}')`);
+  for (const userId of userIds) {
+    await client.query(
+      `insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") values ($1, $1, $2, true, now(), now())`,
+      [userId, `${userId}@example.com`]
+    );
+  }
+}
+
 export async function fillWorld(client: Client, world: World): Promise<void> {
   const tables = await readTables(client);
   const rows = rowsOf(world);
   const named = new Set(Object.keys(rows).map((name) => name.split(".")[0]));
   for (const table of tables.keys()) {
-    if (!named.has(table) && !NOT_A_COLLECTIONS.has(table)) rows[table] = {};
+    if (!named.has(table) && !(table in INSTALLATION_TABLES)) rows[table] = {};
   }
   await client.query("begin");
   // The rows point at each other both ways round; they are complete when the last one is in, and

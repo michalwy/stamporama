@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { quickJumpLabel, type QuickJumpTarget } from "./quick-jump";
 
 // The server half of the quick-jump box (#431): turning `{ entity, no }` into the address of the
@@ -38,7 +38,7 @@ export async function resolveQuickJump(
   // The slug is read here rather than taken from the caller: the address this returns is one the
   // browser is about to follow, and the only slug that can be right is the one belonging to the
   // collection just authorized.
-  const collection = await prisma.collection.findUnique({
+  const collection = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, slug: true },
   });
@@ -47,10 +47,11 @@ export async function resolveQuickJump(
   const collectionSlug = collection.slug;
   const base = `/c/${collectionSlug}`;
   const { no } = target;
+  const db = collectionDb(collectionId);
 
   switch (target.entity) {
     case "item": {
-      const item = await prisma.item.findUnique({
+      const item = await db.item.findUnique({
         where: { collectionId_itemNo: { collectionId, itemNo: no } },
         select: { id: true },
       });
@@ -60,7 +61,7 @@ export async function resolveQuickJump(
     }
 
     case "offer": {
-      const offer = await prisma.offer.findUnique({
+      const offer = await db.offer.findUnique({
         where: { collectionId_offerNo: { collectionId, offerNo: no } },
         select: { id: true },
       });
@@ -69,7 +70,7 @@ export async function resolveQuickJump(
     }
 
     case "purchase": {
-      const purchase = await prisma.purchase.findUnique({
+      const purchase = await db.purchase.findUnique({
         where: { collectionId_purchaseNo: { collectionId, purchaseNo: no } },
         select: { id: true },
       });
@@ -78,7 +79,7 @@ export async function resolveQuickJump(
     }
 
     case "sale": {
-      const sale = await prisma.sale.findUnique({
+      const sale = await db.sale.findUnique({
         where: { collectionId_saleNo: { collectionId, saleNo: no } },
         select: { id: true },
       });
@@ -87,7 +88,7 @@ export async function resolveQuickJump(
     }
 
     case "issue": {
-      const issue = await prisma.issue.findUnique({
+      const issue = await db.issue.findUnique({
         where: { collectionId_issueNo: { collectionId, issueNo: no } },
         select: { id: true },
       });
@@ -96,7 +97,7 @@ export async function resolveQuickJump(
     }
 
     case "trade": {
-      const trade = await prisma.trade.findUnique({
+      const trade = await db.trade.findUnique({
         where: { collectionId_tradeNo: { collectionId, tradeNo: no } },
         select: { id: true },
       });
@@ -105,7 +106,7 @@ export async function resolveQuickJump(
     }
 
     case "stamp": {
-      const stamp = await prisma.stamp.findUnique({
+      const stamp = await db.stamp.findUnique({
         where: { collectionId_stampNo: { collectionId, stampNo: no } },
         select: { id: true },
       });
@@ -117,7 +118,7 @@ export async function resolveQuickJump(
       // A lot carries no `collectionId` — it reaches its collection through its sale — so the scope
       // is the join, and `findFirst` rather than `findUnique` for the same reason (the number is
       // unique per collection by allocation, not by an index that could span the two tables).
-      const lot = await prisma.auctionLot.findFirst({
+      const lot = await db.auctionLot.findFirst({
         where: { auctionLotNo: no, auctionSale: { collectionId } },
         select: { id: true, auctionSaleId: true },
       });

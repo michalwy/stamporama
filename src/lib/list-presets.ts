@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import {
   checkPresetName,
   cleanListView,
@@ -41,7 +42,7 @@ export interface ListPresetData {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -50,16 +51,14 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-/** The preset's collection, when the caller owns it. */
-async function ownedPreset(ownerId: string, presetId: string) {
-  const preset = await prisma.listPreset.findUnique({
-    where: { id: presetId },
-    select: { id: true, collectionId: true, list: true, collection: { select: { ownerId: true } } },
+/** Refuses a preset that is not one of the caller's own collection. */
+async function assertPreset(ownerId: string, collectionId: string, presetId: string): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const preset = await collectionDb(collectionId).listPreset.findFirst({
+    where: { id: presetId, collectionId },
+    select: { id: true },
   });
-  if (!preset || preset.collection.ownerId !== ownerId) {
-    throw new Error("Preset not found or access denied.");
-  }
-  return preset;
+  if (!preset) throw new Error("Preset not found or access denied.");
 }
 
 /** An issue or a stamp can be nameless; the note then says only what kind of record went. */
@@ -67,6 +66,7 @@ type Named = { id: string; name: string | null };
 
 /** The records of one kind among `ids` that still count — by id, with their names. */
 async function lookUp(
+  tx: DbTransaction,
   collectionId: string,
   kind: ListViewRefKind,
   ids: string[]
@@ -75,47 +75,47 @@ async function lookUp(
   const select = { id: true, name: true } as const;
   switch (kind) {
     case "area":
-      return prisma.collectionArea.findMany({ where, select });
+      return tx.collectionArea.findMany({ where, select });
     case "tag":
-      return prisma.tag.findMany({ where, select });
+      return tx.tag.findMany({ where, select });
     case "platform":
-      return prisma.platform.findMany({ where, select });
+      return tx.platform.findMany({ where, select });
     case "offerPlatform":
       // A switched-off platform leaves the pickers (#1955), and the filters asking about offers on a
       // platform ignore it — so a preset naming one would narrow by nothing the list honours.
-      return prisma.platform.findMany({ where: { ...where, enabled: true }, select });
+      return tx.platform.findMany({ where: { ...where, enabled: true }, select });
     case "condition":
-      return prisma.stampCondition.findMany({ where, select });
+      return tx.stampCondition.findMany({ where, select });
     case "format":
-      return prisma.stampFormat.findMany({ where, select });
+      return tx.stampFormat.findMany({ where, select });
     case "subtype":
-      return prisma.stampSubtype.findMany({ where, select });
+      return tx.stampSubtype.findMany({ where, select });
     case "issueFormat":
-      return prisma.stampIssueFormat.findMany({ where, select });
+      return tx.stampIssueFormat.findMany({ where, select });
     case "color":
-      return prisma.stampColor.findMany({ where, select });
+      return tx.stampColor.findMany({ where, select });
     case "watermark":
-      return prisma.stampWatermark.findMany({ where, select });
+      return tx.stampWatermark.findMany({ where, select });
     case "paper":
-      return prisma.stampPaper.findMany({ where, select });
+      return tx.stampPaper.findMany({ where, select });
     case "printing":
-      return prisma.stampPrinting.findMany({ where, select });
+      return tx.stampPrinting.findMany({ where, select });
     case "certificateStatus":
-      return prisma.certificateStatus.findMany({ where, select });
+      return tx.certificateStatus.findMany({ where, select });
     case "fault":
-      return prisma.fault.findMany({ where, select });
+      return tx.fault.findMany({ where, select });
     case "location":
-      return prisma.location.findMany({ where, select });
+      return tx.location.findMany({ where, select });
     case "contact":
-      return prisma.contact.findMany({ where, select });
+      return tx.contact.findMany({ where, select });
     case "issue":
-      return prisma.issue.findMany({ where, select });
+      return tx.issue.findMany({ where, select });
     case "stamp":
-      return prisma.stamp.findMany({ where, select });
+      return tx.stamp.findMany({ where, select });
     case "facebookGroup":
-      return prisma.facebookGroup.findMany({ where: { ...where, archivedAt: null }, select });
+      return tx.facebookGroup.findMany({ where: { ...where, archivedAt: null }, select });
     case "supply":
-      return prisma.packingSupply.findMany({ where, select });
+      return tx.packingSupply.findMany({ where, select });
   }
 }
 
@@ -124,12 +124,13 @@ async function lookUpAll(
   wanted: Map<ListViewRefKind, Set<string>>
 ): Promise<Map<ListViewRefKind, Map<string, string | null>>> {
   const found = new Map<ListViewRefKind, Map<string, string | null>>();
-  await Promise.all(
-    [...wanted].map(async ([kind, ids]) => {
-      const rows = await lookUp(collectionId, kind, [...ids]);
+  if (wanted.size === 0) return found;
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const [kind, ids] of wanted) {
+      const rows = await lookUp(tx, collectionId, kind, [...ids]);
       found.set(kind, new Map(rows.map((r) => [r.id, r.name])));
-    })
-  );
+    }
+  });
   return found;
 }
 
@@ -164,7 +165,7 @@ export async function listListPresets(
   list: ListKey
 ): Promise<ListPresetData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.listPreset.findMany({
+  const rows = await collectionDb(collectionId).listPreset.findMany({
     where: { collectionId, list },
     select: { id: true, name: true, view: true, refs: true, labels: true },
   });
@@ -210,7 +211,7 @@ export async function createListPreset(
   const refs = parseRefs(data.refs);
   const labels = await labelsFor(collectionId, view, refs);
   try {
-    return await prisma.listPreset.create({
+    return await collectionDb(collectionId).listPreset.create({
       data: {
         collectionId,
         list,
@@ -230,14 +231,15 @@ export async function createListPreset(
 /** Overwrites a preset's view with the one on screen (*Update*). */
 export async function updateListPresetView(
   ownerId: string,
+  collectionId: string,
   presetId: string,
   data: { view: unknown; refs: unknown }
 ): Promise<void> {
-  const preset = await ownedPreset(ownerId, presetId);
+  await assertPreset(ownerId, collectionId, presetId);
   const view = parseListView(data.view);
   const refs = parseRefs(data.refs);
-  const labels = await labelsFor(preset.collectionId, view, refs);
-  await prisma.listPreset.update({
+  const labels = await labelsFor(collectionId, view, refs);
+  await collectionDb(collectionId).listPreset.update({
     where: { id: presetId },
     data: { view: view as unknown as Prisma.InputJsonValue, refs, labels },
   });
@@ -245,20 +247,25 @@ export async function updateListPresetView(
 
 export async function renameListPreset(
   ownerId: string,
+  collectionId: string,
   presetId: string,
   rawName: string
 ): Promise<void> {
-  await ownedPreset(ownerId, presetId);
+  await assertPreset(ownerId, collectionId, presetId);
   const name = nameOrThrow(rawName);
   try {
-    await prisma.listPreset.update({ where: { id: presetId }, data: { name } });
+    await collectionDb(collectionId).listPreset.update({ where: { id: presetId }, data: { name } });
   } catch (err) {
     if (isUniqueViolation(err)) throw new ListPresetNameTakenError();
     throw err;
   }
 }
 
-export async function deleteListPreset(ownerId: string, presetId: string): Promise<void> {
-  await ownedPreset(ownerId, presetId);
-  await prisma.listPreset.delete({ where: { id: presetId } });
+export async function deleteListPreset(
+  ownerId: string,
+  collectionId: string,
+  presetId: string
+): Promise<void> {
+  await assertPreset(ownerId, collectionId, presetId);
+  await collectionDb(collectionId).listPreset.delete({ where: { id: presetId } });
 }

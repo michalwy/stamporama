@@ -79,9 +79,9 @@ begin
 end $$;
 `;
 
-/** Create the database, point `DATABASE_URL` at it, and journal every table. Call it before anything
- *  that opens the app's own client is imported. */
-export async function createIsolationDatabase(name: string): Promise<IsolationDatabase> {
+/** Create the database, point `DATABASE_URL` at it, and journal every table unless told not to. Call
+ *  it before anything that opens the app's own client is imported. */
+export async function createIsolationDatabase(name: string, { journal = true } = {}): Promise<IsolationDatabase> {
   const base = process.env.DATABASE_URL;
   if (!base) throw new Error("DATABASE_URL is not set: run this through `pnpm test:integration`.");
   const database = `isolation_${name}_${process.pid}_${Date.now()}`;
@@ -101,7 +101,7 @@ export async function createIsolationDatabase(name: string): Promise<IsolationDa
   for (const migration of migrations) {
     await client.query(readFileSync(path.join(MIGRATIONS, migration, "migration.sql"), "utf8"));
   }
-  await client.query(JOURNAL_SQL);
+  if (journal) await client.query(JOURNAL_SQL);
 
   return {
     client,

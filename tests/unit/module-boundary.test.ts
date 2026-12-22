@@ -40,6 +40,8 @@ import {
 // *Module boundaries*.
 
 const DB_CLIENT = "src/lib/db.ts";
+/** The client that says whom it acts for (#3462): a query on it belongs in `src/lib` just the same. */
+const DB_HANDLES = "src/lib/db-handles.ts";
 const PRISMA_PACKAGE = /^(@prisma\/client|\.prisma\/client)(\/|$)/;
 
 const graph: ImportGraph = readImportGraph();
@@ -159,7 +161,8 @@ describe("the module boundaries of src", () => {
           libPath(file) === null &&
           targets.some(
             (target) =>
-              (target.kind === "file" && target.file === DB_CLIENT) ||
+              (target.kind === "file" &&
+                [DB_CLIENT, DB_HANDLES].includes(target.file)) ||
               (target.kind === "package" && target.name.startsWith("@prisma/")),
           ),
       )

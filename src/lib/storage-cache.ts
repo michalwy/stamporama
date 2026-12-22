@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { personDb } from "./db-handles";
 import {
   clearStorageCacheForCollection,
   collectionStorageCacheBytes,
@@ -27,7 +27,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });

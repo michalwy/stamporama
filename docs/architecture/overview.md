@@ -238,6 +238,8 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 
 **Client singleton:** `src/lib/db.ts` — exports `prisma`, a `PrismaClient` instance initialized with the `PrismaPg` adapter and **extended** with one `query` extension over `$allModels` that removes the whitespace around every string a write carries (#1357, ADR-0055). The client is kept on `globalThis`, in production too (#3459): Next.js compiles the module separately for pages, server actions and the instrumentation, and each copy would otherwise open a pool of its own. So a process has one pool, of `STAMPORAMA_DATABASE_POOL_SIZE` connections. Because the client is extended, `PrismaClient` and `Prisma.TransactionClient` no longer name its type: the file also exports **`Db`** and **`DbTransaction`**, which is what a helper taking a client or a transaction declares.
 
+**Acting for one collection** (#3462, ADR-0095): `src/lib/db-handles.ts` — `collectionDb(collectionId)`, and the read-only ways through `personDb`, `credentialDb` and `instanceTaskDb`. Each runs its queries in a transaction that first tells the database whom it acts for, which is what the tables' row-level security compares. The tables get their policies module by module, and the app connects as the owner of the tables, whom they do not bind, until the last module has been moved. `docs/agents/platform-prisma.md`, *Acting for one collection*.
+
 ## Module map
 
 `src/lib` is mostly one flat folder; its modules and their layers are written down in

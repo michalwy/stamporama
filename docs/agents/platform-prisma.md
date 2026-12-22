@@ -1,6 +1,6 @@
 # Platform: Prisma, the database and migrations
 
-The extended client, the generated client, PostgreSQL, hand-written migrations, triggers, and checking a migration against the schema. Split out of [`platform.md`](platform.md) (#2700).
+The extended client, the generated client, PostgreSQL, hand-written migrations, triggers, checking a migration against the schema, and how the database keeps one collection's rows from another. Split out of [`platform.md`](platform.md) (#2700).
 
 - **`prisma` is an *extended* client, and `PrismaClient` no longer names its type** (#1357, ADR-0055). `db.ts` puts one `query` extension over `$allModels`: every write's payload has the whitespace around its strings removed on the way in (`prisma-text-trim.ts`, pure). The field the collector types into applies the same rule on blur (`shared/text-input.tsx`), but the field cannot answer for a form submitted before it was blurred, for a CSV import, for a Colnect list or for the agent API — so the guarantee lives where every write passes. It walks the **write payload only** — never a `where`, a `select`, an `orderBy` or a `cursor`, which are the caller's question — and inside it descends through **Prisma's own write operators and nothing else**: an object whose keys are *all* operators is an instruction and is walked, anything else is a `Json` column's value and is left alone. That test is what keeps `AlbumPrintedPage.snapshot` untouched, and it has to stay untouched because `album-divergence.ts` compares a stored sheet against a freshly computed one and a trimmed string inside it would report the card as diverged forever. `tests/unit/prisma-text-trim.test.ts` reads the schema (all of `prisma/`, through `tests/fixtures/prisma-schema.ts`) and fails if the four `Json` columns, the six `String[]` id columns, or the absence of a column named like a Prisma operator ever changes. **The type consequence is the one to know before you write a helper**: an extended client is not assignable to `PrismaClient` or to `Prisma.TransactionClient`, so `db.ts` exports **`Db`** and **`DbTransaction`** and every helper taking a client or a transaction takes those. The compiler finds each one, which is how the 37 call sites were converted; reach for the Prisma-shipped names and you will get a wall of `user.findUnique` incompatibility rather than a plain message.
 - **The schema is a folder, one file per module** (#3305, ADR-0092). `prisma.config.ts` sets `schema: "prisma"`, so Prisma reads every `.prisma` file under `prisma/`: `prisma/schema.prisma` keeps the generator and the datasource and nothing else, and the models live in `prisma/models/<module>.prisma`, named after the modules of `src/lib/modules.ts`. **A new table goes in the file of the module that mainly writes it, an enum beside its main user**; relations across files need nothing special. `migrations/` stays beside `schema.prisma`, where Prisma expects it. Anything that names the schema names the folder — `--to-schema prisma`, never `prisma/schema.prisma`, which alone is a schema with no models and diffs as *drop every table*. A test that reads the schema as text reads it through `tests/fixtures/prisma-schema.ts`; `tests/unit/prisma-schema-layout.test.ts` holds the folder's shape.
@@ -90,3 +90,96 @@ still read and write this correctly once it has run?*
 
 There is no automatic check: this is a rule for the author, and the line in the pull request is what
 shows it was applied. Migrations written before #3446 do not all follow it and are not corrected.
+
+## Acting for one collection
+
+The database itself keeps one collection's rows from another (#3462,
+[ADR-0095](../decisions/0095-collection-isolation-in-the-database.md)): the tables that hold a
+collection's data get row-level security, one module after another. A transaction says whom it acts for,
+and one that has not said so reads no guarded row and writes none. **The app still connects as the owner
+of the tables, whom no policy binds**, until every module has been moved (#3475). So a mistake here
+breaks nothing today and shows in the tests that connect as a restricted role.
+
+| Code asks for (`src/lib/db-handles.ts`) | It reaches | Policy |
+| --- | --- | --- |
+| `collectionDb(collectionId)` | one collection's rows, to read and to write | `collection_scope` |
+| `personDb(userId)` | the rows of a person's own collections, and nothing inside them; reading | `person_scope` |
+| `credentialDb(hash)` | the row whose stored hash it is; reading. No table has it yet | `credential` |
+| `instanceTaskDb(task)` | rows across collections for `background_work` or `administration`; reading | the task's name |
+| `prisma` | the installation's own tables. In a module that has not been moved, still everything | none |
+
+- **The caller names the collection, always.** Never take it from an ambient context: Prisma joins the
+  `findUnique` calls of one moment into one statement, whoever made them. A handle does not ask whether
+  the collection is the caller's either; that check stays where it is.
+- **An id alone does not say whose a record is.** Under a policy there is no row to look the collection
+  up in, so a function that takes a record's id takes the collection's id with it, from the caller
+  (`updateListPresetView`), and a queue passes a message about with its collection (`QueuedMail`).
+- **The filter on `collectionId` stays in the query.** The policy is the net under it, and the planner
+  estimates well with it.
+- **One operation on a handle is a transaction of its own**: four round trips where `prisma` made one.
+  Reads that belong together go into one `handle.$transaction(async (tx) => …)`, one after another. A
+  list of queries is refused there, since each would run in a transaction of its own before it.
+- **Inside a handle's transaction use `tx` and nothing else.** Another handle, or `prisma`, waits for a
+  second connection while the first is held; when every connection of the pool is held that way, nobody
+  goes on. So a helper called in there takes the transaction, and one that is called alone as well takes
+  `db: DbTransaction = collectionDb(collectionId)` (`enqueueMail`).
+- **A handle's transaction may take ten minutes** where Prisma's own ends after five seconds, because
+  what was a plain query before must not start to fail when it is slow. Give `timeout` where a tighter
+  limit is meant.
+- **A new collection gets its id first** (`randomUUID()`) and is created acting for it
+  (`createCollection`).
+- **Work found across collections is done for one.** `instanceTaskDb("background_work")` says which
+  message is next; claiming, sending and marking it goes through `collectionDb` (`mail/messages.ts`).
+
+**A migration that adds a table brings its protection**, in the same file:
+
+- the policy, written as below, and a row for each of the two collections in
+  `tests/integration/isolation/world.ts` (most tables fill themselves); **or**
+- for a table that belongs to the installation and to no collection, its place and its reason in
+  `INSTALLATION_TABLES` (`tests/fixtures/table-isolation.ts`).
+
+It never goes on `WAITING_TABLES`, which is what was there before the first policies and only gets
+shorter. A table where one kind of statement is closed on purpose says why in
+`COMMANDS_WITHOUT_A_POLICY`.
+
+```sql
+ALTER TABLE "sidebar_pin" ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "collection_scope" ON "sidebar_pin"
+    USING ("collectionId" = current_setting('stamporama.collection_id', true))
+    WITH CHECK ("collectionId" = current_setting('stamporama.collection_id', true));
+
+-- A table without the column belongs through its parent:
+--  USING (EXISTS (SELECT 1 FROM "issue" p WHERE p."id" = "issueId"
+--                 AND p."collectionId" = current_setting('stamporama.collection_id', true)))
+```
+
+- `ENABLE`, never `FORCE`, which would bind the owner and with it every migration and the app of today.
+- `current_setting(…, true)`: without the `true` a session that has said nothing gets an error, not
+  nothing.
+- A way through is a policy of its own, `FOR SELECT`, called what the table above calls it.
+- No policy, and no other statement of a migration, names a role: an installation chooses the names.
+- A view needs `security_invoker`, and no function is `SECURITY DEFINER`: both would read as the owner.
+- `prisma migrate diff` sees none of this. The tests below do.
+
+**How a module is moved** (its issue; one at a time, since each brings a migration):
+
+1. The migration gives each of the module's tables its policy, and they leave `WAITING_TABLES`.
+2. The module's code goes from `prisma` to the handles, statements written by hand included, and the
+   module leaves `WAITING_MODULES`. A file that hands the client on whole for the installation's own
+   tables is named, with the reason, in `WHOLE_CLIENT_IN_MOVED_MODULES`.
+3. The module's code is run as the restricted role, triggers and hand-written statements included, in
+   the way of `tests/integration/database-handles.test.ts`. What it asks of a module that still waits
+   answers nothing there, so that part is tried when the other module has been moved.
+4. The largest lists are measured before and after, and the numbers go into the pull request.
+
+**What holds it:**
+
+- `tests/integration/table-isolation.test.ts` asks the database for every table there is. One with
+  neither a policy nor a place on a list fails, and so does one whose policy covers only some
+  statements. Then a restricted role tries every table that has a policy, acting for one collection, a
+  person, a task and nobody. **Read a failure there as a hole in the policy, not in the test**: the
+  sentence says who reached what.
+- `tests/integration/database-handles.test.ts` runs the handles and the moved code on a database whose
+  owner is no superuser and to which nobody else may connect.
+- `tests/unit/table-isolation-lists.test.ts` holds the lists against the source and the migrations.

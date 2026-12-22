@@ -1,6 +1,6 @@
 import "server-only";
 import { lotCostInputs } from "./cost-basis";
-import { prisma } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import { countItems } from "./holdings/copy-list";
 import { getHoldingsValuation, getHoldingsValuationOutsideAreas } from "./holdings/value-summaries";
 import { listIssueGroupCompleteness } from "./holdings/copy-list-groups";
@@ -48,7 +48,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<{ baseCurrency: string }> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, baseCurrency: true },
   });
@@ -136,7 +136,7 @@ export async function getOverviewValue(
     realizedProfit(collectionId, baseCurrency),
     purchaseRecoup(collectionId, baseCurrency),
     // A cancelled sale counts nowhere (#2500).
-    prisma.sale.count({ where: { collectionId, status: { not: SALE_CANCELLED } } }),
+    collectionDb(collectionId).sale.count({ where: { collectionId, status: { not: SALE_CANCELLED } } }),
   ]);
 
   return {
@@ -173,7 +173,7 @@ async function purchaseRecoup(
   // that money really was spent — and never-delivered copies left out, carrying no cost basis.
   // Purchases only: an opening balance spent nothing, so it has no cost to have returned (#1324),
   // and its opening value must not sit in the tile's *spent* total.
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: {
       collectionId,
       lotId: { not: null },
@@ -237,7 +237,7 @@ export async function getOverviewValueHistory(
 ): Promise<ValueHistory> {
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
   const [allAreas, chosenIds] = await Promise.all([
-    prisma.collectionArea.findMany({
+    collectionDb(collectionId).collectionArea.findMany({
       where: { collectionId },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, parentId: true, name: true },
@@ -248,7 +248,7 @@ export async function getOverviewValueHistory(
   const nameOf = new Map(allAreas.map((area) => [area.id, area.name]));
 
   const [rows, other] = await Promise.all([
-    prisma.collectionValueSnapshot.findMany({
+    collectionDb(collectionId).collectionValueSnapshot.findMany({
       where: { collectionId },
       orderBy: { day: "asc" },
       select: {
@@ -326,7 +326,7 @@ export async function getOverviewProgress(
 ): Promise<OverviewProgress> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const issues = await prisma.issue.findMany({
+  const issues = await collectionDb(collectionId).issue.findMany({
     where: { collectionId, checklists: { some: shownChecklistWhere(includeSpecialised) } },
     select: { id: true },
   });
@@ -342,7 +342,7 @@ export async function getOverviewProgress(
     ),
     growthSeries(collectionId),
     getGoalBoard(ownerId, collectionId),
-    prisma.collectingGoal.findMany({
+    collectionDb(collectionId).collectingGoal.findMany({
       where: { collectionId },
       select: { id: true, name: true, paused: true },
     }),
@@ -388,19 +388,19 @@ async function growthSeries(collectionId: string): Promise<GrowthMonth[]> {
   const windowStart = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (GROWTH_MONTHS - 1), 1)
   );
-  const [copies, issues] = await Promise.all([
-    prisma.$queryRaw<{ month: string; count: number }[]>`
+  const { copies, issues } = await collectionDb(collectionId).$transaction(async (tx) => ({
+    copies: await tx.$queryRaw<{ month: string; count: number }[]>`
       SELECT to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month,
              COUNT(*)::int AS count
       FROM "item"
       WHERE "collectionId" = ${collectionId} AND "createdAt" >= ${windowStart}
       GROUP BY 1`,
-    prisma.$queryRaw<{ month: string; count: number }[]>`
+    issues: await tx.$queryRaw<{ month: string; count: number }[]>`
       SELECT to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month,
              COUNT(*)::int AS count
       FROM "issue"
       WHERE "collectionId" = ${collectionId} AND "createdAt" >= ${windowStart}
       GROUP BY 1`,
-  ]);
+  }));
   return buildGrowthSeries(copies, issues, GROWTH_MONTHS, now);
 }

@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, personDb } from "./db-handles";
 import {
   isCollectionPath,
   isSidebarPinKind,
@@ -20,7 +21,7 @@ import {
 export class SidebarPinInvalidError extends Error {}
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await personDb(ownerId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -31,6 +32,7 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
 
 /** The ids among `ids` of records of `kind` that are in the collection. */
 async function existingIds(
+  tx: DbTransaction,
   collectionId: string,
   kind: SidebarPinRecordKind,
   ids: string[]
@@ -41,25 +43,25 @@ async function existingIds(
   let rows: { id: string }[];
   switch (kind) {
     case "purchase":
-      rows = await prisma.purchase.findMany({ where, select });
+      rows = await tx.purchase.findMany({ where, select });
       break;
     case "offer":
-      rows = await prisma.offer.findMany({ where, select });
+      rows = await tx.offer.findMany({ where, select });
       break;
     case "post":
-      rows = await prisma.facebookPost.findMany({ where, select });
+      rows = await tx.facebookPost.findMany({ where, select });
       break;
     case "sale":
-      rows = await prisma.sale.findMany({ where, select });
+      rows = await tx.sale.findMany({ where, select });
       break;
     case "issue":
-      rows = await prisma.issue.findMany({ where, select });
+      rows = await tx.issue.findMany({ where, select });
       break;
     case "contact":
-      rows = await prisma.contact.findMany({ where, select });
+      rows = await tx.contact.findMany({ where, select });
       break;
     case "goal":
-      rows = await prisma.collectingGoal.findMany({ where, select });
+      rows = await tx.collectingGoal.findMany({ where, select });
       break;
   }
   return new Set(rows.map((r) => r.id));
@@ -71,24 +73,22 @@ export async function listSidebarPins(
   collectionId: string
 ): Promise<SidebarPinData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.sidebarPin.findMany({
-    where: { collectionId },
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    select: { id: true, kind: true, target: true, href: true, label: true },
-  });
-
-  const idsByKind = new Map<SidebarPinRecordKind, string[]>();
-  for (const row of rows) {
-    if (row.kind === "screen" || !isSidebarPinKind(row.kind)) continue;
-    const kind = row.kind as SidebarPinRecordKind;
-    idsByKind.set(kind, [...(idsByKind.get(kind) ?? []), row.target]);
-  }
   const alive = new Map<SidebarPinRecordKind, Set<string>>();
-  await Promise.all(
-    [...idsByKind].map(async ([kind, ids]) => {
-      alive.set(kind, await existingIds(collectionId, kind, ids));
-    })
-  );
+  const rows = await collectionDb(collectionId).$transaction(async (tx) => {
+    const rows = await tx.sidebarPin.findMany({
+      where: { collectionId },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      select: { id: true, kind: true, target: true, href: true, label: true },
+    });
+    const idsByKind = new Map<SidebarPinRecordKind, string[]>();
+    for (const row of rows) {
+      if (row.kind === "screen" || !isSidebarPinKind(row.kind)) continue;
+      const kind = row.kind as SidebarPinRecordKind;
+      idsByKind.set(kind, [...(idsByKind.get(kind) ?? []), row.target]);
+    }
+    for (const [kind, ids] of idsByKind) alive.set(kind, await existingIds(tx, collectionId, kind, ids));
+    return rows;
+  });
 
   const pins: SidebarPinData[] = [];
   for (const row of rows) {
@@ -108,7 +108,7 @@ export interface SidebarPinInput {
 }
 
 /** The pin checked and normalised, or an error saying what is wrong with it. */
-async function checkedPin(collectionId: string, input: SidebarPinInput) {
+async function checkedPin(tx: DbTransaction, collectionId: string, input: SidebarPinInput) {
   const { kind, target, href } = input;
   if (!isSidebarPinKind(kind)) throw new SidebarPinInvalidError("This cannot be pinned.");
   if (!isCollectionPath(href)) throw new SidebarPinInvalidError("Not an address in this collection.");
@@ -118,7 +118,7 @@ async function checkedPin(collectionId: string, input: SidebarPinInput) {
   }
   const label = input.label?.trim() ?? "";
   if (!label) throw new SidebarPinInvalidError("A pinned record needs a name.");
-  const found = await existingIds(collectionId, kind, [target]);
+  const found = await existingIds(tx, collectionId, kind, [target]);
   if (!found.has(target)) throw new SidebarPinInvalidError("That record is not in this collection.");
   return { kind: kind as SidebarPinKind, target, href, label };
 }
@@ -133,8 +133,8 @@ export async function pinToSidebar(
   input: SidebarPinInput
 ): Promise<{ id: string }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const pin = await checkedPin(collectionId, input);
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const pin = await checkedPin(tx, collectionId, input);
     const existing = await tx.sidebarPin.findUnique({
       where: { collectionId_kind_target: { collectionId, kind: pin.kind, target: pin.target } },
       select: { id: true },
@@ -164,10 +164,12 @@ export async function refreshSidebarPin(
   input: SidebarPinInput
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const pin = await checkedPin(collectionId, input);
-  await prisma.sidebarPin.updateMany({
-    where: { collectionId, kind: pin.kind, target: pin.target },
-    data: { href: pin.href, label: pin.label },
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const pin = await checkedPin(tx, collectionId, input);
+    await tx.sidebarPin.updateMany({
+      where: { collectionId, kind: pin.kind, target: pin.target },
+      data: { href: pin.href, label: pin.label },
+    });
   });
 }
 
@@ -178,7 +180,7 @@ export async function unpinFromSidebar(
   target: string
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.sidebarPin.deleteMany({ where: { collectionId, kind, target } });
+  await collectionDb(collectionId).sidebarPin.deleteMany({ where: { collectionId, kind, target } });
 }
 
 /**
@@ -191,16 +193,17 @@ export async function reorderSidebarPins(
   orderedIds: string[]
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.sidebarPin.findMany({
-    where: { collectionId },
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    select: { id: true },
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const rows = await tx.sidebarPin.findMany({
+      where: { collectionId },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      select: { id: true },
+    });
+    const known = new Set(rows.map((r) => r.id));
+    const named = orderedIds.filter((id, i) => known.has(id) && orderedIds.indexOf(id) === i);
+    const rest = rows.map((r) => r.id).filter((id) => !named.includes(id));
+    for (const [position, id] of [...named, ...rest].entries()) {
+      await tx.sidebarPin.update({ where: { id }, data: { position } });
+    }
   });
-  const known = new Set(rows.map((r) => r.id));
-  const named = orderedIds.filter((id, i) => known.has(id) && orderedIds.indexOf(id) === i);
-  const rest = rows.map((r) => r.id).filter((id) => !named.includes(id));
-  const order = [...named, ...rest];
-  await prisma.$transaction(
-    order.map((id, position) => prisma.sidebarPin.update({ where: { id }, data: { position } }))
-  );
 }

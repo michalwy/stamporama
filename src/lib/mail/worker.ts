@@ -1,8 +1,15 @@
 import "server-only";
-import { prisma } from "../db";
+import { instanceTaskDb } from "../db-handles";
 import { queueWorker } from "../platform/jobs";
 import type { MailProvider } from "./provider";
-import { activeMailProvider, attemptMail, claimNextDueMail, enqueueMail, requeueStalledMail } from "./messages";
+import {
+  activeMailProvider,
+  attemptMail,
+  claimNextDueMail,
+  enqueueMail,
+  requeueStalledMail,
+  type QueuedMail,
+} from "./messages";
 
 /**
  * In-process worker sending queued mail (#1372; ADR-0018, ADR-0060).
@@ -14,7 +21,7 @@ import { activeMailProvider, attemptMail, claimNextDueMail, enqueueMail, requeue
  * with no provider the pass does nothing and queued rows wait — `enqueueMail` writes none there in the first place.
  */
 
-export const mailWorker = queueWorker<{ id: string; provider: MailProvider }>({
+export const mailWorker = queueWorker<{ mail: QueuedMail; provider: MailProvider }>({
   id: "mail-worker",
   tag: "mail",
   pollEveryMs: 15_000,
@@ -22,24 +29,24 @@ export const mailWorker = queueWorker<{ id: string; provider: MailProvider }>({
     const requeued = await requeueStalledMail();
     if (requeued > 0) console.log(`[mail] requeued ${requeued} message(s) left mid-send by a restart`);
   },
-  giveBack: async ({ id }) => void (await requeueStalledMail({ id })),
+  giveBack: async ({ mail }) => void (await requeueStalledMail({ id: mail.id })),
   // Nothing is claimed on an instance with no provider: queued rows wait.
   async claim() {
     const provider = activeMailProvider();
     if (!provider) return null;
-    const id = await claimNextDueMail();
-    return id ? { id, provider } : null;
+    const mail = await claimNextDueMail();
+    return mail ? { mail, provider } : null;
   },
   // An attempt that did not send counts as a failed run in the job's timing (#3315).
-  async run({ id, provider }) {
-    const outcome = await attemptMail(id, provider);
+  async run({ mail, provider }) {
+    const outcome = await attemptMail(mail, provider);
     if (outcome === "failed") {
-      console.error(`[mail] message ${id} could not be delivered; giving up`);
+      console.error(`[mail] message ${mail.id} could not be delivered; giving up`);
       return { failed: "Not delivered; the retries ran out." };
     }
     if (outcome === "retry") return { failed: "Not delivered; will try again." };
   },
-  queueDepth: () => prisma.mailMessage.count({ where: { status: "queued" } }),
+  queueDepth: () => instanceTaskDb("background_work").mailMessage.count({ where: { status: "queued" } }),
 });
 
 /** Nudge the worker after queuing, so a message goes now rather than on the next poll. */

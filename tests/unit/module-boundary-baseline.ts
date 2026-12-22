@@ -9,10 +9,10 @@
 // Pure on purpose: no imports.
 
 /**
- * Files outside `src/lib` that import the database client (`src/lib/db.ts`, or a `@prisma/*`
- * package at runtime). Everywhere else the database is reached through `src/lib`. A type-only
- * import does not count, and neither does a value import of the generated `Prisma` namespace for
- * its error classes: that loads no client of its own.
+ * Files outside `src/lib` that import the database client (`src/lib/db.ts`, the handles on it in
+ * `src/lib/db-handles.ts`, or a `@prisma/*` package at runtime). Everywhere else the database is
+ * reached through `src/lib`. A type-only import does not count, and neither does a value import of
+ * the generated `Prisma` namespace for its error classes: that loads no client of its own.
  */
 export const DATABASE_CLIENT_OUTSIDE_LIB: readonly string[] = [
   "src/app/actions/ai-suggestions.ts",
