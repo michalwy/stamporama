@@ -15,7 +15,9 @@ import type {
   Storage,
   StorageAccess,
   StorageInput,
+  StorageKnown,
   StorageObject,
+  StorageStat,
   StorageUsage,
 } from "./types";
 
@@ -96,10 +98,11 @@ export class CachingStorage implements Storage {
     key: string,
     input: StorageInput,
     mime: string,
-    access: StorageAccess
+    access: StorageAccess,
+    known?: StorageKnown
   ): Promise<void> {
     if (access !== "work" || !cacheEnabled()) {
-      await this.inner.put(key, input, mime, access);
+      await this.inner.put(key, input, mime, access, known);
       return;
     }
 
@@ -127,7 +130,7 @@ export class CachingStorage implements Storage {
     const partial = await this.directory().begin();
     try {
       await pipeline(input, createWriteStream(partial.path));
-      await this.inner.put(key, createReadStream(partial.path), mime, access);
+      await this.inner.put(key, createReadStream(partial.path), mime, access, known);
     } catch (err) {
       // The remote write is the one that mattered; a local copy of an object that is not there
       // would be a lie the next reader believes.
@@ -136,6 +139,11 @@ export class CachingStorage implements Storage {
       throw err;
     }
     await partial.keep(this.backend, key);
+  }
+
+  /** The backend's own answer: what is held here is only a copy of it. */
+  async stat(key: string): Promise<StorageStat> {
+    return this.inner.stat(key);
   }
 
   async get(

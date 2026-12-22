@@ -46,7 +46,7 @@ services:
       # Google Cloud Storage backend (#138, optional): mount your service-account key read-only
       # and set GOOGLE_APPLICATION_CREDENTIALS + STAMPORAMA_GCS_* in .env. The stamporama-data
       # volume above can be dropped once every stored file has been moved and checked
-      # (pnpm photos:migrate:gcs, then the same with --verify; see README.md).
+      # (pnpm files:move, then the same with --verify; see README.md).
       # - /secrets/gcs-key.json:/secrets/gcs-key.json:ro
       # S3-compatible storage (#3580) needs no mount, only STAMPORAMA_S3_* in .env.
     restart: unless-stopped

@@ -318,6 +318,26 @@ change. Its settings are the general ones (`STAMPORAMA_S3_*`): an address, a reg
 A direct upload from the browser (#3579) adds methods of its own to the interface, for this binding and
 the filesystem's.
 
+### 12. Files move between any two backends, compared by MD5 (#3581)
+
+Decided with the owner, 2026-12-22: going back to where the files came from is as important as going
+there. `pnpm files:move --from … --to …` does what decision 7's command did for one direction, which
+stays under its old name.
+
+- **A copy is compared with its original by MD5, not by size alone.** The interface has `stat`: a file's
+  size, and its MD5 where the backend knows it. Google's store does, an S3-compatible one does for an
+  object that came in one request, a disk does not. Whatever is not known, or disagrees, is settled by
+  reading the bytes.
+- **`put` may be told what is in a stream.** The S3 binding then sends a large one in a single request
+  with its length and `Content-MD5`, and the store knows the MD5 afterwards. In parts it would not, and
+  every later comparison would read the file back.
+- **What is there already is not sent again.** So `--copy-only` can do the bulk of the work beforehand,
+  pointing no row anywhere, and the move itself sends only what is new. The copies of a row that the app
+  deletes between the two runs stay at the target, named by nothing.
+- **The source is only read** unless `--delete-source` is given, so a key that may only read is enough.
+- **It is run by one person at a time.** Two runs in the same direction do each other no harm in a
+  bucket; onto a disk, both may write one file at once.
+
 ## Consequences
 
 - Self-hosted deployments must mount a writable volume at `STAMPORAMA_DATA_DIR`

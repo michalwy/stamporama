@@ -11,7 +11,8 @@ const BUCKET = "stamps";
  * is missing or wrong. It does not check signatures.
  */
 export class S3Bucket {
-  readonly objects = new Map<string, { bytes: Buffer; type: string }>();
+  /** `tag` is what the store says of an object that came in parts: not the MD5 of its bytes. */
+  readonly objects = new Map<string, { bytes: Buffer; type: string; tag?: string }>();
   /** Uploads in parts that were begun and neither completed nor aborted. */
   readonly uploads = new Map<string, { key: string; type: string; parts: Map<number, Buffer> }>();
   /** Every request, as `METHOD name`. */
@@ -115,7 +116,8 @@ export class S3Bucket {
         const parts = named.map(({ number }) => upload.parts.get(number));
         if (parts.some((part, at) => !part || etag(part) !== named[at].etag)) return error(400, "InvalidPart");
         if (parts.slice(0, -1).some((part) => part!.length < 5 * 1024 * 1024)) return error(400, "EntityTooSmall");
-        this.objects.set(key, { bytes: Buffer.concat(parts as Buffer[]), type: upload.type });
+        const tag = `"${etag(Buffer.concat(parts as Buffer[])).slice(1, 33)}-${parts.length}"`;
+        this.objects.set(key, { bytes: Buffer.concat(parts as Buffer[]), type: upload.type, tag });
         this.uploads.delete(uploadId);
         return xml(200, `<CompleteMultipartUploadResult><Key>${key}</Key></CompleteMultipartUploadResult>`);
       }
@@ -141,10 +143,14 @@ export class S3Bucket {
       this.objects.delete(key);
       return void response.writeHead(204).end();
     }
-    if (method === "GET") {
+    if (method === "GET" || method === "HEAD") {
       const object = this.objects.get(key);
       if (!object) return error(404, "NoSuchKey");
-      response.writeHead(200, { "Content-Type": object.type, "Content-Length": object.bytes.length });
+      response.writeHead(200, {
+        "Content-Type": object.type,
+        "Content-Length": object.bytes.length,
+        ETag: object.tag ?? etag(object.bytes),
+      });
       return void response.end(object.bytes);
     }
     return error(501, "NotImplemented");

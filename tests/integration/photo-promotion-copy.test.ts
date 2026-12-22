@@ -50,6 +50,12 @@ class CountingStorage implements Storage {
     this.objects.set(key, Buffer.isBuffer(input) ? input : await collect(input));
   }
 
+  async stat(key: string): Promise<{ sizeBytes: number; md5: null }> {
+    const held = this.objects.get(key);
+    if (!held) throw new Error(`No such object: ${key}`);
+    return { sizeBytes: held.byteLength, md5: null };
+  }
+
   async get(key: string, mime: string): Promise<StorageObject> {
     this.gets += 1;
     const held = this.objects.get(key);

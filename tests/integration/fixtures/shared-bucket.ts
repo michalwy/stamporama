@@ -3,7 +3,14 @@ import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/p
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { withCache } from "../../../src/lib/storage/cache";
-import type { ResolveResult, Storage, StorageInput, StorageObject, StorageUsage } from "../../../src/lib/storage/types";
+import type {
+  ResolveResult,
+  Storage,
+  StorageInput,
+  StorageObject,
+  StorageStat,
+  StorageUsage,
+} from "../../../src/lib/storage/types";
 
 /**
  * A stand-in for the remote backend that several processes reach (#3455): a directory that is no
@@ -40,6 +47,10 @@ export class SharedBucket implements Storage {
     await mkdir(path.dirname(this.at(key)), { recursive: true });
     if (Buffer.isBuffer(input)) await writeFile(this.at(key), input);
     else await pipeline(input, createWriteStream(this.at(key)));
+  }
+
+  async stat(key: string): Promise<StorageStat> {
+    return { sizeBytes: (await stat(this.at(key))).size, md5: null };
   }
 
   async get(key: string, mime: string): Promise<StorageObject> {

@@ -12,6 +12,7 @@ export type {
   StorageAccess,
   StorageBackend,
   StorageObject,
+  StorageStat,
   StorageUsage,
   ResolveResult,
 } from "./types";

@@ -34,6 +34,18 @@ export interface StorageObject {
   mime: string;
 }
 
+/** A stored file's size, and the MD5 of its bytes in hex where the backend knows it (#3581). */
+export interface StorageStat {
+  sizeBytes: number;
+  md5: string | null;
+}
+
+/** The same of bytes about to be written, by a caller that has read them before. */
+export interface StorageKnown {
+  sizeBytes: number;
+  md5: string;
+}
+
 /** Result of {@link Storage.resolveUrl}. `stream` means the app must stream the bytes itself
  * (filesystem); `redirect` means send the client to a pre-authorized URL (the GCS binding's
  * short-lived signed URL) so bytes bypass the app. */
@@ -71,13 +83,18 @@ export interface StorageUsage {
  * value persisted in `storageBackend`, and a cache is not somewhere bytes live. */
 export interface Storage {
   readonly backend: StorageBackend;
-  /** Write bytes at `key`, creating any intermediate structure. Overwrites if present. */
+  /** Write bytes at `key`, creating any intermediate structure. Overwrites if present. A caller that
+   * knows what the bytes are says so in `known`, and a backend that would otherwise forget the MD5 of a
+   * large stream keeps it (#3581). */
   put(
     key: string,
     input: StorageInput,
     mime: string,
-    access: StorageAccess
+    access: StorageAccess,
+    known?: StorageKnown
   ): Promise<void>;
+  /** What is at `key`, without opening it. Throws if absent, as {@link get} does. */
+  stat(key: string): Promise<StorageStat>;
   /** Open the bytes at `key` for reading. Throws if absent. */
   get(key: string, mime: string, access: StorageAccess): Promise<StorageObject>;
   /** Delete the bytes at `key`. Best-effort: absent keys are a no-op, not an error. */

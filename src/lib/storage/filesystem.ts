@@ -6,6 +6,7 @@ import type {
   Storage,
   StorageInput,
   StorageObject,
+  StorageStat,
   StorageUsage,
   ResolveResult,
 } from "./types";
@@ -67,6 +68,10 @@ export class FilesystemStorage implements Storage {
       const { pipeline } = await import("node:stream/promises");
       await pipeline(input, createWriteStream(filePath));
     }
+  }
+
+  async stat(key: string): Promise<StorageStat> {
+    return { sizeBytes: (await stat(keyToPath(key))).size, md5: null };
   }
 
   async get(key: string, mime: string): Promise<StorageObject> {

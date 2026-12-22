@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -72,10 +73,11 @@ export class Bucket {
       response.writeHead(status, { "Content-Type": "application/json" });
       response.end(value && JSON.stringify(value));
     };
-    // With a checksum, by which the client sees whether all of it arrived.
+    // With checksums, by which the client sees whether all of it arrived.
     const about = (name: string) => {
       const { bytes } = this.objects.get(name)!;
-      return { bucket: BUCKET, name, size: String(bytes.length), crc32c: checksum(bytes) };
+      const md5Hash = createHash("md5").update(bytes).digest("base64");
+      return { bucket: BUCKET, name, size: String(bytes.length), crc32c: checksum(bytes), md5Hash };
     };
 
     if (url.pathname === "/token") {

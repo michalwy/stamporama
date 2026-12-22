@@ -1,5 +1,6 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { text } from "node:stream/consumers";
 import { GcsStorage } from "../../src/lib/storage/gcs";
 import { Bucket } from "../fixtures/outside/bucket";
@@ -29,6 +30,9 @@ describe("cloud storage", () => {
     assert.deepEqual([...bucket.objects.keys()].sort(), ["c/moved/full.webp", "c/photo/full.webp"]);
     const read = await storage.get("c/moved/full.webp", "image/webp");
     assert.deepEqual([read.sizeBytes, await text(read.stream)], [9, "a picture"]);
+    const md5 = createHash("md5").update("a picture").digest("hex");
+    assert.deepEqual(await storage.stat("c/moved/full.webp"), { sizeBytes: 9, md5 });
+    await assert.rejects(storage.stat("c/copy/full.webp"), { code: 404 });
   });
 
   it("measures what a collection stores, and deletes no other's", async () => {

@@ -1,24 +1,45 @@
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { STORED_KINDS } from "../../scripts/stored-files/kinds";
-import { checkStoredFiles, moveStoredFiles, type MoveOptions } from "../../scripts/stored-files/mover";
+import type { Direction } from "../../scripts/stored-files/args";
+import {
+  checkStoredFiles,
+  moveStoredFiles,
+  type KindChecked,
+  type KindMoved,
+  type MoveOptions,
+} from "../../scripts/stored-files/mover";
 import { prisma } from "./owner-db";
 import { FilesystemStorage } from "../../src/lib/storage/filesystem";
-import type { ResolveResult, Storage, StorageInput, StorageObject } from "../../src/lib/storage/types";
+import type {
+  ResolveResult,
+  Storage,
+  StorageBackend,
+  StorageInput,
+  StorageObject,
+  StorageStat,
+} from "../../src/lib/storage/types";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-stored-files-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
+const md5 = (bytes: Buffer) => createHash("md5").update(bytes).digest("hex");
+
 /** The bucket's double. An absent object is refused the way the client library refuses it. */
 class Bucket implements Storage {
-  readonly backend = "gcs" as const;
+  constructor(readonly backend: StorageBackend = "gcs") {}
+
   readonly objects = new Map<string, { bytes: Buffer; mime: string }>();
   puts = 0;
+  deletes = 0;
+  /** What it says an object's MD5 is. */
+  tag: (bytes: Buffer) => string | null = md5;
   /** Called before each write; may throw. */
   beforePut: (key: string) => Promise<void> | void = () => {};
   /** What a write keeps of what it was given. */
@@ -32,12 +53,18 @@ class Bucket implements Storage {
     this.puts += 1;
     this.objects.set(key, { bytes: this.keep(Buffer.concat(chunks)), mime });
   }
+  async stat(key: string): Promise<StorageStat> {
+    const held = this.objects.get(key);
+    if (!held) throw Object.assign(new Error(`No such object: ${key}`), { code: 404 });
+    return { sizeBytes: held.bytes.byteLength, md5: this.tag(held.bytes) };
+  }
   async get(key: string, mime: string): Promise<StorageObject> {
     const held = this.objects.get(key);
     if (!held) throw Object.assign(new Error(`No such object: ${key}`), { code: 404 });
     return { stream: Readable.from(held.bytes), sizeBytes: held.bytes.byteLength, mime };
   }
   async delete(key: string): Promise<void> {
+    this.deletes += 1;
     this.objects.delete(key);
   }
   async move(): Promise<void> {
@@ -354,7 +381,7 @@ describe("moving every kind of stored file to the bucket (#3457)", () => {
       const puts = bucket.puts;
       const kinds = await checkStoredFiles(options());
       assert.ok(kinds.every((kind) => kind.rows === 1 && kind.problems.length === 0));
-      assert.equal(kinds.reduce((sum, kind) => sum + kind.onDisk, 0), where === "gcs" ? 0 : seeded.length);
+      assert.equal(kinds.reduce((sum, kind) => sum + (kind.rowsOn.filesystem ?? 0), 0), where === "gcs" ? 0 : seeded.length);
       assert.equal(bucket.puts, puts);
       for (const row of seeded) assert.equal(await backendOf(row), where);
       await assertNothingLost();
@@ -363,10 +390,156 @@ describe("moving every kind of stored file to the bucket (#3457)", () => {
 
   it("does not call a file missing when the bucket could not be asked", async () => {
     await moveStoredFiles(options());
-    bucket.get = async () => {
+    bucket.stat = async () => {
       throw Object.assign(new Error("denied"), { code: 403 });
     };
     assert.ok((await problemsIn()).every((problem) => problem.what === "unchecked"));
     assert.ok((await problemsIn()).length > 0);
+  });
+
+  describe("between two remote backends (#3581)", () => {
+    const there: Direction = { from: "gcs", to: "s3" };
+    const back: Direction = { from: "s3", to: "gcs" };
+    let other: Bucket;
+
+    beforeEach(async () => {
+      await moveStoredFiles(options());
+      other = new Bucket("s3");
+      bucket.puts = 0;
+      bucket.deletes = 0;
+    });
+
+    const remote = (direction: Direction, extra: MoveOptions = {}): MoveOptions =>
+      options({ direction, storageFor: (backend) => ({ gcs: bucket, s3: other })[backend] ?? disk, ...extra });
+    const sum = (kinds: KindMoved[], what: "filesSent" | "filesThere" | "copied" | "failed") =>
+      kinds.reduce((total, kind) => total + kind[what], 0);
+    const files = () => seeded.flatMap((row) => row.files);
+    const allOn = async (backend: string) => {
+      for (const row of seeded) assert.equal(await backendOf(row), backend, row.model);
+    };
+    const check = async (compare: Direction) => checkStoredFiles({ ...remote(compare), compare });
+    const found = (kinds: KindChecked[]) => kinds.flatMap((kind) => kind.problems).map((p) => [p.what, p.key, p.backend]);
+
+    it("moves each kind there and back, and sends nothing that is still where it goes", async () => {
+      const kinds = await moveStoredFiles(remote(there));
+      for (const kind of kinds) assert.deepEqual([kind.moved, kind.failed, kind.left], [1, 0, 0], kind.model);
+      assert.equal(sum(kinds, "filesSent"), files().length);
+      await allOn("s3");
+      for (const file of files()) {
+        assert.ok(other.objects.get(file.key)!.bytes.equals(file.bytes), file.key);
+        assert.equal(other.objects.get(file.key)!.mime, file.mime);
+      }
+      const again = await moveStoredFiles(remote(back));
+      assert.deepEqual([total(again), sum(again, "filesSent"), sum(again, "filesThere")], [seeded.length, 0, files().length]);
+      await allOn("gcs");
+      await assertNothingLost();
+    });
+
+    it("needs no right to write or delete at the source", async () => {
+      bucket.beforePut = () => {
+        throw new Error("denied");
+      };
+      bucket.delete = async () => {
+        throw new Error("denied");
+      };
+      assert.equal(sum(await moveStoredFiles(remote(there)), "failed"), 0);
+      await allOn("s3");
+    });
+
+    it("copies beforehand without touching a row, and the move then sends only what is new", async () => {
+      const copied = await moveStoredFiles(remote(there, { copyOnly: true }));
+      assert.deepEqual([sum(copied, "copied"), total(copied), sum(copied, "failed")], [seeded.length, 0, 0]);
+      await allOn("gcs");
+      const at = `${collectionId}/${round}/new`;
+      for (const name of ["full", "thumb"]) await bucket.put(`${at}/${name}.jpg`, Buffer.from(name), "image/jpeg");
+      const { id } = await prisma.photo.create({
+        data: { storageBackend: "gcs", purchaseId, storageKey: at, mime: "image/jpeg", sizeBytes: 4, width: 1, height: 1 },
+      });
+      const only = { ...remote(there).only, Photo: [seeded.find((row) => row.model === "Photo")!.id, id] };
+      const moved = await moveStoredFiles(remote(there, { only }));
+      assert.deepEqual([total(moved), sum(moved, "filesSent"), sum(moved, "filesThere")], [seeded.length + 1, 2, files().length]);
+      await allOn("s3");
+    });
+
+    it("drops the copies of a row deleted while they were made, though no row is to be moved", async () => {
+      const photo = seeded.find((row) => row.model === "Photo")!;
+      other.beforePut = async (key) => {
+        if (key === photo.files[1]!.key) await prisma.photo.delete({ where: { id: photo.id } });
+      };
+      const kinds = await moveStoredFiles(remote(there, { copyOnly: true }));
+      assert.equal(kinds.find((kind) => kind.model === "Photo")!.changed, 1);
+      for (const file of photo.files) assert.equal(other.objects.has(file.key), false, file.key);
+    });
+
+    it("refuses a file damaged on the way, though it is as long as it was", async () => {
+      other.keep = (bytes) => Buffer.concat([Buffer.from([bytes[0]! ^ 1]), bytes.subarray(1)]);
+      for (const tag of [md5, () => null]) {
+        other.tag = tag;
+        const kinds = await moveStoredFiles(remote(there, { deleteSource: true }));
+        assert.deepEqual([total(kinds), sum(kinds, "failed")], [0, seeded.length]);
+        await allOn("gcs");
+        await assertNothingLost();
+      }
+      assert.equal(bucket.deletes, 0);
+      other.keep = (bytes) => bytes;
+      assert.equal(sum(await moveStoredFiles(remote(there)), "filesSent"), files().length, "each is sent again");
+    });
+
+    it("sends a file once more when a single copy goes wrong", async () => {
+      const spoilt = new Set<string>();
+      other.beforePut = (key) => {
+        if (spoilt.size < files().length && !spoilt.has(key)) {
+          spoilt.add(key);
+          throw new Error("connection lost");
+        }
+      };
+      assert.equal(sum(await moveStoredFiles(remote(there)), "failed"), 0);
+      await allOn("s3");
+    });
+
+    it("reads the bytes where a store does not say their MD5, or says something else", async () => {
+      for (const tag of [() => null, () => "0".repeat(32)]) {
+        bucket.tag = tag;
+        other.tag = tag;
+        assert.equal(sum(await moveStoredFiles(remote(there)), "failed"), 0);
+        await allOn("s3");
+        assert.deepEqual(found(await check(there)), []);
+        assert.equal(sum(await moveStoredFiles(remote(back)), "filesSent"), 0);
+        await allOn("gcs");
+      }
+    });
+
+    it("resumes after an interruption in the middle of a row", async () => {
+      let left = 3;
+      other.beforePut = () => {
+        if (left-- <= 0) throw new Error("connection lost");
+      };
+      assert.ok(sum(await moveStoredFiles(remote(there, { deleteSource: true })), "failed") > 0);
+      other.beforePut = () => {};
+      other.puts = 0;
+      await moveStoredFiles(remote(there, { deleteSource: true }));
+      assert.equal(other.puts, files().length - 3, "what had arrived is not sent again");
+      await allOn("s3");
+      for (const file of files()) assert.ok(other.objects.get(file.key)!.bytes.equals(file.bytes), file.key);
+    });
+
+    it("compares the content of the copies, before the rows are moved and after", async () => {
+      const [first, second] = files();
+      assert.equal(found(await check(there)).length, files().length, "nothing is copied yet");
+      await moveStoredFiles(remote(there, { copyOnly: true }));
+      for (const moved of [false, true]) {
+        if (moved) await moveStoredFiles(remote(there));
+        const whole = await check(there);
+        assert.deepEqual(found(whole), []);
+        assert.equal(whole.reduce((n, kind) => n + kind.compared, 0), files().length);
+        const kept = other.objects.get(first!.key)!;
+        other.objects.set(first!.key, { ...kept, bytes: Buffer.alloc(kept.bytes.byteLength, 99) });
+        assert.deepEqual(found(await check(there)), [["content", first!.key, "s3"]]);
+        other.objects.set(first!.key, kept);
+      }
+      bucket.objects.delete(second!.key);
+      const later = await check(there);
+      assert.deepEqual([found(later), later.reduce((n, kind) => n + kind.noOriginal, 0)], [[], 1]);
+    });
   });
 });

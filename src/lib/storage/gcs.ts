@@ -5,6 +5,7 @@ import type {
   Storage,
   StorageInput,
   StorageObject,
+  StorageStat,
   StorageUsage,
   ResolveResult,
 } from "./types";
@@ -86,6 +87,15 @@ export class GcsStorage implements Storage {
       input,
       file.createWriteStream({ contentType: mime, resumable: false })
     );
+  }
+
+  async stat(key: string): Promise<StorageStat> {
+    const [{ size, md5Hash }] = await this.file(key).getMetadata();
+    return {
+      sizeBytes: Number(size ?? 0),
+      // An object composed of others has none.
+      md5: md5Hash ? Buffer.from(md5Hash, "base64").toString("hex") : null,
+    };
   }
 
   async get(key: string, mime: string): Promise<StorageObject> {
