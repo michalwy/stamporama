@@ -160,6 +160,15 @@ describe("the handles", () => {
     assert.equal(await db.prisma.collection.count(), 0);
   });
 
+  it("do not have PostgreSQL compile their queries, and leave that to the server for the rest", async () => {
+    const jit = `select current_setting('jit') as now, reset_val as "ofTheServer" from pg_settings where name = 'jit'`;
+    type Jit = { now: string; ofTheServer: string }[];
+    assert.equal((await handles.collectionDb(mine).$queryRawUnsafe<Jit>(jit))[0].now, "off");
+    await handles.collectionDb(mine).$transaction(async (tx) => assert.equal((await tx.$queryRawUnsafe<Jit>(jit))[0].now, "off"));
+    const [{ now, ofTheServer }] = await db.prisma.$queryRawUnsafe<Jit>(jit);
+    assert.equal(now, ofTheServer);
+  });
+
   it("read one person's own collections, and write nothing", async () => {
     const person = handles.personDb(own.userId);
     assert.deepEqual(await person.collection.findMany({ select: { id: true } }), [{ id: mine }]);

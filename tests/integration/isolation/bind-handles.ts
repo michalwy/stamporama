@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import type { Client as PgClient } from "pg";
 import { BOUND, ROLE_VARIABLE } from "./restricted-run";
 
-const FIRST_STATEMENT = "SELECT set_config($1, $2, true)";
+const FIRST_STATEMENT = "SELECT set_config($1, $2, true), set_config('jit', 'off', true)";
 
 const role = process.env[ROLE_VARIABLE];
 if (!role) throw new Error(`${ROLE_VARIABLE} is not set: this file is loaded by restricted-run.ts.`);
@@ -25,7 +25,7 @@ Client.prototype.query = function (this: PgClient, first: unknown, ...rest: unkn
   const statement = first as { text?: string; values?: unknown[] };
   if (statement?.text !== FIRST_STATEMENT) return query.call(this, first, ...rest);
   bound += 1;
-  const text = `SELECT set_config($1, $2, true), set_config('role', '${role}', true)`;
+  const text = `${FIRST_STATEMENT}, set_config('role', '${role}', true)`;
   return query.call(this, { ...statement, text }, ...rest);
 } as PgClient["query"];
 

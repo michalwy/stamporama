@@ -7,19 +7,21 @@ import { createRestrictedRole, type RestrictedRole } from "./isolation/restricte
 import { rolledBack } from "./isolation/policies";
 
 // Eleven child tables have the collection of their parent in a column of their own (ADR-0095, decision 1),
-// because the policy that looks it up through the parent makes a long list slow: eight since
+// because a policy that looks it up through the parent makes a long list slow: eight since
 // `20261222091000_collection_of_stamp_and_issue_rows` (#3464) and three of a copy's since
-// `20261222111000_collection_of_copy_rows` (#3466). A later release's policies compare that column and
-// nothing else, so from its migration on it has to be right in every row: those that were there, those
-// the previous release writes without knowing of it, and those written as the role the policies bind.
+// `20261222111000_collection_of_copy_rows` (#3466). Since the migration of #3521 (`POLICIES`) their
+// policies compare that column and nothing else, so it has to be right in every row: those that were
+// there, those the previous release writes without knowing of it, and those written as the role the
+// policies bind. A row with an empty one would be lost from sight.
 //
 // `prisma migrate deploy` runs a migration on a fresh database, where there is nothing to fill. So the
 // test makes a database of its own as it was before the first of them, with two collections in it, and
-// then runs the migrations' own bytes. The suite's database is never touched.
+// then runs the migrations' own bytes. Before the last of them it empties the column of one collection's
+// rows, which nothing in the app can do. The suite's database is never touched.
 
 const MIGRATIONS = path.join(process.cwd(), "prisma", "migrations");
 const FIRST = "20261222091000_collection_of_stamp_and_issue_rows";
-const LAST = "20261222111000_collection_of_copy_rows";
+const POLICIES = "20261222125000_child_rows_kept_by_their_own_collection";
 const migrationSql = (name: string) => readFileSync(path.join(MIGRATIONS, name, "migration.sql"), "utf8");
 
 type Parent = "stamp" | "issue" | "item";
@@ -63,12 +65,15 @@ const collection = (c: string) => `
   insert into item_platform_exclusion (id, "itemId", "platformId") values ('${c}-kept-off', '${c}-item', '${c}-platform');
   insert into item_variant_history (id, "itemId", "fromStampId", "toStampId") values ('${c}-refined', '${c}-item', '${c}-stamp2', '${c}-stamp');`;
 
-describe("the collection of a child row (#3464, #3466)", () => {
+describe("the collection of a child row (#3464, #3466, #3521)", () => {
   const name = `child_rows_${process.pid}_${Date.now()}`;
   let server: Client;
   let client: Client;
   let role: RestrictedRole;
   let asBefore: Record<string, unknown[]>;
+  let onceFilled: Awaited<ReturnType<typeof collections>>;
+  /** How many rows of each table had an empty column when the policies turned to it. */
+  const emptied: Record<string, number> = {};
 
   /** Every row as JSON without the new column, so that a changed value of any other column shows. */
   const rows = async () => {
@@ -81,6 +86,21 @@ describe("the collection of a child row (#3464, #3466)", () => {
   const collectionsOf = async (table: string, where = "true") =>
     (await client.query(`select "collectionId" as c from "${table}" where ${where} order by 1`)).rows.map((r) => r.c as string | null);
 
+  /** Each row's own collection next to its parent's. */
+  const collections = async () => {
+    const all: Record<string, { own: string | null; parents: string }[]> = {};
+    for (const [table, parent] of TABLES) {
+      all[table] = (await client.query(`select c."collectionId" as own, p."collectionId" as parents from "${table}" c join "${parent}" p on p.id = c."${parent}Id"`)).rows;
+    }
+    return all;
+  };
+  const assertEachItsParents = (found: Awaited<ReturnType<typeof collections>>) => {
+    for (const [table] of TABLES) {
+      assert.ok(found[table].length >= 2, `${table} has a row in each collection`);
+      for (const row of found[table]) assert.equal(row.own, row.parents, table);
+    }
+  };
+
   before(async () => {
     server = new Client({ connectionString: process.env.DATABASE_URL! });
     await server.connect();
@@ -89,11 +109,18 @@ describe("the collection of a child row (#3464, #3466)", () => {
     url.pathname = `/${name}`;
     client = new Client({ connectionString: url.toString() });
     await client.connect();
-    const upToLast = readdirSync(MIGRATIONS).filter((dir) => /^\d{14}_/.test(dir) && dir <= LAST).sort();
-    for (const migration of upToLast.filter((dir) => dir < FIRST)) await client.query(migrationSql(migration));
+    const migrations = readdirSync(MIGRATIONS).filter((dir) => /^\d{14}_/.test(dir)).sort();
+    for (const migration of migrations.filter((dir) => dir < FIRST)) await client.query(migrationSql(migration));
     for (const c of ["own", "other"]) await client.query(collection(c));
     asBefore = await rows();
-    for (const migration of upToLast.filter((dir) => dir >= FIRST)) await client.query(migrationSql(migration));
+    for (const migration of migrations.filter((dir) => dir >= FIRST && dir < POLICIES)) await client.query(migrationSql(migration));
+    onceFilled = await collections();
+    await client.query("set session_replication_role = replica");
+    for (const [table] of TABLES) {
+      emptied[table] = (await client.query(`update "${table}" set "collectionId" = null where "collectionId" = 'own'`)).rowCount ?? 0;
+    }
+    await client.query("reset session_replication_role");
+    await client.query(migrationSql(POLICIES));
     role = await createRestrictedRole(client, url.toString());
   });
   after(async () => {
@@ -105,12 +132,40 @@ describe("the collection of a child row (#3464, #3466)", () => {
 
   it("writes the parent's collection into every row there is, and changes nothing else", async () => {
     assert.deepEqual(await rows(), asBefore);
-    for (const [table, parent] of TABLES) {
-      const { rows: found } = await client.query(
-        `select c."collectionId" as own, p."collectionId" as parents from "${table}" c join "${parent}" p on p.id = c."${parent}Id"`
-      );
-      assert.ok(found.length >= 2, `${table} has a row in each collection`);
-      for (const row of found) assert.equal(row.own, row.parents, table);
+    assertEachItsParents(onceFilled);
+  });
+
+  it("fills what is empty before a policy relies on it, and lets no row be empty from then on", async () => {
+    for (const [table] of TABLES) assert.ok(emptied[table] > 0, `${table} had an empty row`);
+    assertEachItsParents(await collections());
+    const { rows: nullable } = await client.query(
+      `select table_name from information_schema.columns where column_name = 'collectionId' and is_nullable = 'YES' and table_name = any($1)`,
+      [TABLES.map(([table]) => table)]
+    );
+    assert.deepEqual(nullable, []);
+  });
+
+  it("loses no row from sight: each collection reads all of its own, by the row alone", async () => {
+    const all = await collections();
+    await rolledBack(client, async () => {
+      for (const c of ["own", "other"]) {
+        await client.query("select set_config('stamporama.collection_id', $1, true)", [c]);
+        await client.query(`set local role ${role.name}`);
+        for (const [table] of TABLES) {
+          const { rows: seen } = await client.query(`select "collectionId" as c, count(*)::int as n from "${table}" group by 1`);
+          assert.deepEqual(seen, [{ c, n: all[table].filter((row) => row.parents === c).length }], table);
+        }
+        await client.query("reset role");
+      }
+    });
+    const { rows: policies } = await client.query(
+      `select tablename, qual, with_check from pg_policies where policyname = 'collection_scope' and tablename = any($1)`,
+      [TABLES.map(([table]) => table)]
+    );
+    assert.equal(policies.length, TABLES.length);
+    for (const { tablename, qual, with_check } of policies) {
+      assert.equal(qual, `("collectionId" = current_setting('stamporama.collection_id'::text, true))`, tablename);
+      assert.equal(with_check, qual, tablename);
     }
   });
 

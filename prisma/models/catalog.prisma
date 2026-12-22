@@ -666,8 +666,9 @@ model StampCollectionArea {
   collectionAreaId String
   isPrimary        Boolean @default(false)
   // The collection of the stamp (#3464), written by a trigger on every insert: no code sets it, and
-  // the row's policy turns to it in a later release. See docs/agents/platform-prisma.md.
-  collectionId String?
+  // `dbgenerated` only tells Prisma to leave it out, as it does for `Stamp.stampNo`. The row's policy
+  // compares it (#3521). See docs/agents/platform-prisma.md.
+  collectionId String @default(dbgenerated())
 
   stamp          Stamp          @relation(fields: [stampId], references: [id], onDelete: Cascade)
   collectionArea CollectionArea @relation(fields: [collectionAreaId], references: [id], onDelete: Cascade)
@@ -860,7 +861,7 @@ model StampTranslation {
   // The name folded for search (#3274) — see `Stamp.searchName`; written by a trigger.
   searchName String?
   // The collection of the stamp (#3464) — see `StampCollectionArea.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   stamp Stamp @relation(fields: [stampId], references: [id], onDelete: Cascade)
 
@@ -873,7 +874,7 @@ model StampCatalogNumber {
   catalogVendorId String
   number          String
   // The collection of the stamp (#3464) — see `StampCollectionArea.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   stamp         Stamp         @relation(fields: [stampId], references: [id], onDelete: Cascade)
   catalogVendor CatalogVendor @relation(fields: [catalogVendorId], references: [id], onDelete: Cascade)
@@ -904,7 +905,7 @@ model StampCatalogPrice {
   mark                String?
   currency            String
   // The collection of the stamp (#3464) — see `StampCollectionArea.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   stamp             Stamp              @relation(fields: [stampId], references: [id], onDelete: Cascade)
   catalogEdition    CatalogEdition     @relation(fields: [catalogEditionId], references: [id], onDelete: Cascade)
@@ -941,7 +942,7 @@ model StampUnsettledPrice {
   mark                String?
   currency            String
   // The collection of the stamp (#3464) — see `StampCollectionArea.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   stamp             Stamp              @relation(fields: [stampId], references: [id], onDelete: Cascade)
   catalogEdition    CatalogEdition     @relation(fields: [catalogEditionId], references: [id], onDelete: Cascade)
@@ -1072,7 +1073,7 @@ model IssueTranslation {
   // The name folded for search (#3274) — see `Stamp.searchName`; written by a trigger.
   searchName String?
   // The collection of the issue (#3464) — see `StampCollectionArea.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
 
@@ -1086,7 +1087,7 @@ model IssueCatalogNumber {
   firstNumber     String
   lastNumber      String?
   // The collection of the issue (#3464) — see `StampCollectionArea.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   issue         Issue         @relation(fields: [issueId], references: [id], onDelete: Cascade)
   catalogVendor CatalogVendor @relation(fields: [catalogVendorId], references: [id], onDelete: Cascade)
@@ -1106,7 +1107,7 @@ model IssueMember {
   // group it joins. Backfilled by `stamp.createdAt`, which is the order added.
   sortOrder Int @default(0)
   // The collection of the issue (#3464) — see `StampCollectionArea.collectionId`; written by a trigger.
-  collectionId String?
+  collectionId String @default(dbgenerated())
 
   issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
   stamp Stamp @relation("IssueMemberStamp", fields: [stampId], references: [id], onDelete: Cascade)
