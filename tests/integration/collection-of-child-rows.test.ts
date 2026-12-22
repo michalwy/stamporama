@@ -6,14 +6,15 @@ import { Client } from "pg";
 import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
 import { rolledBack } from "./isolation/policies";
 
-// Fifteen child tables have the collection of their parent in a column of their own (ADR-0095). Eleven,
+// Eighteen child tables have the collection of their parent in a column of their own (ADR-0095). Eleven,
 // because a policy that looks it up through the parent makes a long list slow (decision 1): eight since
 // `20261222091000_collection_of_stamp_and_issue_rows` (#3464) and three of a copy's since
 // `20261222111000_collection_of_copy_rows` (#3466). Since the migration of #3521 (`POLICIES`) their
 // policies compare that column and nothing else, and a row with an empty one would be lost from sight.
 // Four of an offer's since `20261222131000_collection_of_offer_rows` (#3468): two because the row is found
 // before anybody knows which collection to act for, and says it (decisions 3 and 5), and the sets and
-// their copies for the lists again. So the column has to be right in every row: those that were there,
+// their copies for the lists again. Three of a sale's since `20261222141000_collection_of_sale_rows`
+// (#3469): its link for the first reason, its lines and their copies for the second. So the column has to be right in every row: those that were there,
 // those the previous release writes without knowing of it, and those written as the role the policies bind.
 //
 // `prisma migrate deploy` runs a migration on a fresh database, where there is nothing to fill. So the
@@ -24,11 +25,11 @@ import { rolledBack } from "./isolation/policies";
 const MIGRATIONS = path.join(process.cwd(), "prisma", "migrations");
 const FIRST = "20261222091000_collection_of_stamp_and_issue_rows";
 const POLICIES = "20261222125000_child_rows_kept_by_their_own_collection";
-const LAST = "20261222131000_collection_of_offer_rows";
+const LAST = "20261222141000_collection_of_sale_rows";
 const migrationSql = (name: string) => readFileSync(path.join(MIGRATIONS, name, "migration.sql"), "utf8");
 
-type Parent = "stamp" | "issue" | "item" | "offer" | "offer_set";
-const keyOf = (parent: Parent) => `"${parent === "offer_set" ? "offerSet" : parent}Id"`;
+type Parent = "stamp" | "issue" | "item" | "offer" | "offer_set" | "sale" | "sale_line";
+const keyOf = (parent: Parent) => `"${{ offer_set: "offerSet", sale_line: "saleLine" }[parent as string] ?? parent}Id"`;
 /** Each table, its parent, and a new row under `parent` for collection `c`, as the previous release writes it. */
 const TABLES: readonly (readonly [table: string, parent: Parent, insert: (parent: string, c: string) => string])[] = [
   ["stamp_translation", "stamp", (p) => `("stampId", language, name) values ('${p}', 'fr', 'Nouveau')`],
@@ -46,10 +47,14 @@ const TABLES: readonly (readonly [table: string, parent: Parent, insert: (parent
   ["offer_specification_share_token", "offer", (p) => `(id, "offerId", "tokenHash", "contentsHash") values ('new', '${p}', 'new', 'new')`],
   ["offer_set", "offer", (p) => `(id, "offerId") values ('new', '${p}')`],
   ["offer_set_item", "offer_set", (p, c) => `("offerSetId", "itemId") values ('${p}', '${c}-item2')`],
+  ["sale_share_token", "sale", (p) => `(id, "saleId", "tokenHash") values ('new', '${p}', 'new')`],
+  ["sale_line", "sale", (p) => `(id, "saleId", price) values ('new', '${p}', 5)`],
+  ["sale_line_item", "sale_line", (p, c) => `("saleLineId", "itemId") values ('${p}', '${c}-item2')`],
 ];
 
-/** The tables whose policies compare the column; an offer's four go through the offer. */
-const BY_THE_COLUMN = TABLES.filter(([, parent]) => parent !== "offer" && parent !== "offer_set");
+/** The tables whose policies compare the column; an offer's four and a sale's three go through the parent. */
+const THROUGH_THE_PARENT: readonly Parent[] = ["offer", "offer_set", "sale", "sale_line"];
+const BY_THE_COLUMN = TABLES.filter(([, parent]) => !THROUGH_THE_PARENT.includes(parent));
 
 /** A collection with a row in each of the tables, written with the columns there were before. */
 const collection = (c: string) => `
@@ -79,9 +84,13 @@ const collection = (c: string) => `
   insert into offer_photo_generation (id, "offerId") values ('${c}-run', '${c}-offer');
   insert into offer_specification_share_token (id, "offerId", "tokenHash", "contentsHash") values ('${c}-link', '${c}-offer', '${c}-hash', 'contents');
   insert into offer_set (id, "offerId") values ('${c}-offer_set', '${c}-offer'), ('${c}-offer_set2', '${c}-offer2');
-  insert into offer_set_item ("offerSetId", "itemId") values ('${c}-offer_set', '${c}-item');`;
+  insert into offer_set_item ("offerSetId", "itemId") values ('${c}-offer_set', '${c}-item');
+  insert into sale (id, "collectionId", "saleNo", "platformId", "soldAt", currency) values ('${c}-sale', '${c}', 1, '${c}-platform', now(), 'EUR'), ('${c}-sale2', '${c}', 2, '${c}-platform', now(), 'EUR');
+  insert into sale_share_token (id, "saleId", "tokenHash") values ('${c}-buyers', '${c}-sale', '${c}-buyers');
+  insert into sale_line (id, "saleId", price) values ('${c}-sale_line', '${c}-sale', 5), ('${c}-sale_line2', '${c}-sale2', 5);
+  insert into sale_line_item ("saleLineId", "itemId") values ('${c}-sale_line', '${c}-item');`;
 
-describe("the collection of a child row (#3464, #3466, #3468, #3521)", () => {
+describe("the collection of a child row (#3464, #3466, #3468, #3469, #3521)", () => {
   const name = `child_rows_${process.pid}_${Date.now()}`;
   let server: Client;
   let client: Client;

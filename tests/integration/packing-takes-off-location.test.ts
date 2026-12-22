@@ -116,6 +116,7 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
     });
     await addSaleLines(
       userId,
+      collectionId,
       saleId,
       sets.map((s) => ({ offerId, offerSetId: s.setId, price: "5.00", itemIds: [s.itemId] }))
     );
@@ -126,7 +127,7 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
     const { saleId, itemIds } = await saleOf(["1", "2"]);
     const [packed, waiting] = itemIds;
 
-    await setSaleLineItemPacked(userId, packed, true);
+    await setSaleLineItemPacked(userId, collectionId, packed, true);
     assert.deepEqual(await placeOf(packed), { locationId: null, locationRef: null });
     // Sold but not yet packed, it is still on the shelf — and still counted there.
     assert.deepEqual(await placeOf(waiting), { locationId: bookId, locationRef: "2" });
@@ -137,16 +138,16 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
       ["sale_packing", saleId, bookId, "1", null]
     );
 
-    await setSaleLineItemPacked(userId, packed, false);
+    await setSaleLineItemPacked(userId, collectionId, packed, false);
     assert.deepEqual(await placeOf(packed), { locationId: null, locationRef: null });
     assert.equal((await lastMove(packed)).id, move.id, "unpacking is not a move");
   });
 
   it("keeps saying on the sale's packing list where a packed copy was pulled from", async () => {
     const { saleId, itemIds } = await saleOf(["3", "4"]);
-    await setSaleLineItemPacked(userId, itemIds[0], true);
+    await setSaleLineItemPacked(userId, collectionId, itemIds[0], true);
 
-    const copies = await listSaleCopies(userId, saleId);
+    const copies = await listSaleCopies(userId, collectionId, saleId);
     const byId = new Map(copies.map((c) => [c.id, c]));
     assert.deepEqual(
       [byId.get(itemIds[0])!.locationId, byId.get(itemIds[0])!.locationRef, byId.get(itemIds[0])!.packed],
@@ -155,14 +156,14 @@ describe("packing or writing off takes a copy off its location (#2278)", () => {
     assert.deepEqual([byId.get(itemIds[1])!.locationId, byId.get(itemIds[1])!.locationRef], [bookId, "4"]);
 
     // Unpacked, it is unfiled, and says so: the sheet names a place only for a copy that went.
-    await setSaleLineItemPacked(userId, itemIds[0], false);
-    const again = (await listSaleCopies(userId, saleId)).find((c) => c.id === itemIds[0])!;
+    await setSaleLineItemPacked(userId, collectionId, itemIds[0], false);
+    const again = (await listSaleCopies(userId, collectionId, saleId)).find((c) => c.id === itemIds[0])!;
     assert.equal(again.locationId, null);
   });
 
   it("takes every copy off at once when the whole sale is marked packed", async () => {
     const { saleId, itemIds } = await saleOf(["5", "6"]);
-    await markSaleCopiesPacked(userId, saleId);
+    await markSaleCopiesPacked(userId, collectionId, saleId);
     for (const id of itemIds) {
       assert.deepEqual(await placeOf(id), { locationId: null, locationRef: null });
       const move = await lastMove(id);

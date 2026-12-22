@@ -192,20 +192,20 @@ export function ProposalPanel({
   }
 
   function send() {
-    run(async () => (await import("@/app/actions/proposals")).moveProposalAction(proposalId, "send"), `Proposal #${screen!.proposalNo} marked sent`);
+    run(async () => (await import("@/app/actions/proposals")).moveProposalAction(collectionId, proposalId, "send"), `Proposal #${screen!.proposalNo} marked sent`);
   }
 
   function reopen() {
-    run(async () => (await import("@/app/actions/proposals")).moveProposalAction(proposalId, "reopen"), `Proposal #${screen!.proposalNo} reopened`);
+    run(async () => (await import("@/app/actions/proposals")).moveProposalAction(collectionId, proposalId, "reopen"), `Proposal #${screen!.proposalNo} reopened`);
   }
 
   function decline() {
-    run(async () => (await import("@/app/actions/proposals")).moveProposalAction(proposalId, "decline"), `Proposal #${screen!.proposalNo} declined`);
+    run(async () => (await import("@/app/actions/proposals")).moveProposalAction(collectionId, proposalId, "decline"), `Proposal #${screen!.proposalNo} declined`);
   }
 
   function removeLot(lot: ProposalLot) {
     run(
-      async () => (await import("@/app/actions/proposals")).removeProposalLotAction(proposalId, lot.offerId),
+      async () => (await import("@/app/actions/proposals")).removeProposalLotAction(collectionId, proposalId, lot.offerId),
       `Offer #${lot.offerNo} taken out of the proposal`
     );
   }
@@ -217,7 +217,7 @@ export function ProposalPanel({
     if (itemIds.length > 1) rememberPacking(chosen);
     setError(undefined);
     startTransition(async () => {
-      const result = await (await import("@/app/actions/proposals")).makeProposalLotsAction(proposalId, itemIds, chosen);
+      const result = await (await import("@/app/actions/proposals")).makeProposalLotsAction(collectionId, proposalId, itemIds, chosen);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -524,7 +524,7 @@ export function ProposalPanel({
           }}
           onSubmit={(offerIds) =>
             run(
-              async () => (await import("@/app/actions/proposals")).addProposalLotsAction(proposalId, offerIds),
+              async () => (await import("@/app/actions/proposals")).addProposalLotsAction(collectionId, proposalId, offerIds),
               `${offerIds.length} ${offerIds.length === 1 ? "offer" : "offers"} added to the proposal`
             )
           }
@@ -571,7 +571,7 @@ export function ProposalPanel({
           onSubmit={(input) => {
             setError(undefined);
             startTransition(async () => {
-              const result = await (await import("@/app/actions/proposals")).convertProposalToSaleAction(proposalId, input);
+              const result = await (await import("@/app/actions/proposals")).convertProposalToSaleAction(collectionId, proposalId, input);
               if (result.status === "error") {
                 setError(result.message);
                 return;
@@ -600,6 +600,7 @@ export function ProposalPanel({
       {tools.dialogs}
       {dialog === "delete" && (
         <DeleteProposalDialog
+          collectionId={collectionId}
           proposalId={proposalId}
           onClose={() => setDialog(null)}
           onDeleted={(deleted) => {

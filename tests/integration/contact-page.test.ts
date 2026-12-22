@@ -276,14 +276,14 @@ describe("contact page (#1708)", () => {
   });
 
   it("shows a role-less supplier's purchases, and no sales section it has neither role nor data for", async () => {
-    const page = await getContactPage(userId, sellerId, "all", TODAY);
+    const page = await getContactPage(userId, collectionId, sellerId, "all", TODAY);
     assert.ok(page);
     assert.ok(page.purchases);
     assert.equal(page.sales, null);
   });
 
   it("shows a section for the role alone, before anything is recorded", async () => {
-    const page = await getContactPage(userId, newBuyerId, "all", TODAY);
+    const page = await getContactPage(userId, collectionId, newBuyerId, "all", TODAY);
     assert.ok(page?.sales);
     assert.equal(page.sales.count, 0);
     assert.equal(page.sales.lastSoldAt, null);
@@ -291,7 +291,7 @@ describe("contact page (#1708)", () => {
   });
 
   it("narrows every purchase figure to the period", async () => {
-    const page = await getContactPage(userId, sellerId, "year", TODAY);
+    const page = await getContactPage(userId, collectionId, sellerId, "year", TODAY);
     const p = page!.purchases!;
     assert.equal(p.count, 2);
     // The order totals, shipping included (#852): 12 + 5.
@@ -310,14 +310,14 @@ describe("contact page (#1708)", () => {
   });
 
   it("reads the share of catalogue over the lots that have a figure (#1395)", async () => {
-    const p = (await getContactPage(userId, sellerId, "year", TODAY))!.purchases!;
+    const p = (await getContactPage(userId, collectionId, sellerId, "year", TODAY))!.purchases!;
     assert.equal(p.costToCatalog?.kind, "settled");
     assert.equal(p.costToCatalog?.cost, 12);
     assert.equal(p.costToCatalog?.value, 4);
   });
 
   it("states no base-currency total over a purchase with no rate, and says why", async () => {
-    const p = (await getContactPage(userId, sellerId, "all", TODAY))!.purchases!;
+    const p = (await getContactPage(userId, collectionId, sellerId, "all", TODAY))!.purchases!;
     assert.equal(p.count, 3);
     assert.equal(p.spent.base, null);
     assert.equal(p.spent.unconvertedCount, 1);
@@ -325,7 +325,7 @@ describe("contact page (#1708)", () => {
   });
 
   it("counts the buyer's sales over the period: what they paid, in the base currency", async () => {
-    const s = (await getContactPage(userId, buyerId, "12m", TODAY))!.sales!;
+    const s = (await getContactPage(userId, collectionId, buyerId, "12m", TODAY))!.sales!;
     assert.equal(s.count, 2);
     // 5 EUR, and 10 GBP at 1.2.
     assert.deepEqual(s.revenue, { baseCurrency: "EUR", base: "17.00", unconvertedCount: 0, tx: null });
@@ -335,17 +335,17 @@ describe("contact page (#1708)", () => {
   });
 
   it("counts every sale to the buyer over all time", async () => {
-    const s = (await getContactPage(userId, buyerId, "all", TODAY))!.sales!;
+    const s = (await getContactPage(userId, collectionId, buyerId, "all", TODAY))!.sales!;
     assert.equal(s.count, 3);
     assert.equal(s.revenue.base, "24.00");
   });
 
   it("shows no auctions section for a seller with no auction sale", async () => {
-    assert.equal((await getContactPage(userId, sellerId, "all", TODAY))!.auctions, null);
+    assert.equal((await getContactPage(userId, collectionId, sellerId, "all", TODAY))!.auctions, null);
   });
 
   it("shows the auctions section for an auction house before anything is tracked", async () => {
-    const a = (await getContactPage(userId, newHouseId, "all", TODAY))!.auctions!;
+    const a = (await getContactPage(userId, collectionId, newHouseId, "all", TODAY))!.auctions!;
     assert.equal(a.saleCount, 0);
     assert.equal(a.winRate, null);
     assert.equal(a.openCount, 0);
@@ -353,7 +353,7 @@ describe("contact page (#1708)", () => {
   });
 
   it("counts the house's sales and lots over all time, and what the won ones cost all-in", async () => {
-    const a = (await getContactPage(userId, houseId, "all", TODAY))!.auctions!;
+    const a = (await getContactPage(userId, collectionId, houseId, "all", TODAY))!.auctions!;
     assert.equal(a.saleCount, 2);
     assert.equal(a.lotCount, 7);
     assert.equal(a.wonCount, 2);
@@ -367,7 +367,7 @@ describe("contact page (#1708)", () => {
   });
 
   it("narrows the sales and their lots to the period they were tracked in", async () => {
-    const a = (await getContactPage(userId, houseId, "year", TODAY))!.auctions!;
+    const a = (await getContactPage(userId, collectionId, houseId, "year", TODAY))!.auctions!;
     assert.equal(a.saleCount, 1);
     assert.equal(a.lotCount, 5);
     assert.equal(a.wonCount, 1);
@@ -381,7 +381,7 @@ describe("contact page (#1708)", () => {
   });
 
   it("reads open lots, exposure and review as the lots list does, the house's alone", async () => {
-    const a = (await getContactPage(userId, houseId, "year", TODAY))!.auctions!;
+    const a = (await getContactPage(userId, collectionId, houseId, "year", TODAY))!.auctions!;
     assert.equal(a.openCount, 1);
     // 13 all-in on the open lot, plus the sale's 5 shipping once.
     assert.equal(a.exposure.committedTotal, "18.00");
@@ -390,6 +390,6 @@ describe("contact page (#1708)", () => {
   });
 
   it("is nothing for another collector", async () => {
-    assert.equal(await getContactPage(`not-${userId}`, sellerId, "all", TODAY), null);
+    assert.equal(await getContactPage(`not-${userId}`, collectionId, sellerId, "all", TODAY), null);
   });
 });

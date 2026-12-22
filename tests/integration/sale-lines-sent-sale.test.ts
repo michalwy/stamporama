@@ -89,20 +89,20 @@ describe("adding sold sets to a sent sale (#1950)", () => {
 
     for (const saleId of [sent, delivered]) {
       await assert.rejects(
-        () => addSaleLines(userId, saleId, line(0)),
+        () => addSaleLines(userId, collectionId, saleId, line(0)),
         (e: unknown) => e instanceof SaleActionBlockedError && e.reason === "sale-sent"
       );
     }
     assert.equal(await prisma.saleLine.count({ where: { saleId: { in: [sent, delivered] } } }), 0);
 
-    await addSaleLines(userId, sent, line(0), { toSentSale: true });
+    await addSaleLines(userId, collectionId, sent, line(0), { toSentSale: true });
     assert.equal(await prisma.saleLine.count({ where: { saleId: sent } }), 1);
   });
 
   it("adds to an open sale without being asked", async () => {
     const packed = await newSale(new Date("2026-10-03"));
     await prisma.sale.update({ where: { id: packed }, data: { status: "packed" } });
-    await addSaleLines(userId, packed, line(1));
+    await addSaleLines(userId, collectionId, packed, line(1));
     assert.equal(await prisma.saleLine.count({ where: { saleId: packed } }), 1);
   });
 

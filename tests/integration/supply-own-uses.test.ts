@@ -195,7 +195,7 @@ describe("packing supplies used without a sale", () => {
         },
       })
     ).id;
-    saleLine = await createSaleSupplyLine(userId, saleId, { supplyId: envelopeId, quantity: 3 });
+    saleLine = await createSaleSupplyLine(userId, collectionId, saleId, { supplyId: envelopeId, quantity: 3 });
     assert.deepEqual(await onHand(), { [batchA]: 0, [batchB]: 0 });
     const history = (await envelope()).history;
     assert.deepEqual(

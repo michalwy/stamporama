@@ -201,7 +201,7 @@ describe("the sales views (#3240)", () => {
     );
 
     // Sent, it is shown read-only, and both changes are refused with the app's reason.
-    await moveProposal(userId, created.id, "send");
+    await moveProposal(userId, collectionId, created.id, "send");
     view = await ok<ProposalView>(token, "GET", `${p}/view`);
     assert.equal(view.status, "sent");
     assert.equal(view.editable, false);
@@ -257,7 +257,7 @@ describe("the sales views (#3240)", () => {
       const itemIds = (await prisma.offerSetItem.findMany({ where: { offerSetId: setIds[0] }, select: { itemId: true } })).map(
         (row) => row.itemId
       );
-      await addSaleLines(userId, saleId, [
+      await addSaleLines(userId, collectionId, saleId, [
         { offerId, offerSetId: setIds[0], price: "5.00", itemIds, setChoicePending: options.pending === true },
       ]);
       await prisma.sale.update({
@@ -286,7 +286,7 @@ describe("the sales views (#3240)", () => {
       await sale("sentElsewhere", allegroId, "2026-12-08", { status: "sent" });
       await sale("received", colnectId, "2026-12-09", { status: "received", transactionUrl: "https://example.test/t/3", currency: "EUR" });
       deadline = new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString();
-      await createSaleShareToken(userId, sales.choosing!, { expiresAt: new Date(deadline) });
+      await createSaleShareToken(userId, collectionId, sales.choosing!, { expiresAt: new Date(deadline) });
     });
 
     it("lists the open sales oldest first, each with the step get_sale's follow-up gives", async () => {

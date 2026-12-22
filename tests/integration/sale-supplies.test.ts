@@ -159,15 +159,15 @@ describe("packing supplies on a sale", () => {
   });
 
   it("leaves a sale with no supply lines at its postage alone", async () => {
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     assert.deepEqual(detail.supplies.lines, []);
     assert.equal(detail.myShippingBase, "5.00");
     assert.equal(detail.netProceeds, "-5.00");
   });
 
   it("takes a line's units oldest batch first and adds their cost to the postage", async () => {
-    lineOne = await createSaleSupplyLine(userId, saleOne, { supplyId: envelopeId, quantity: 4 });
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    lineOne = await createSaleSupplyLine(userId, collectionId, saleOne, { supplyId: envelopeId, quantity: 4 });
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     // 3 × 0.20 from January + 1 × 1.00 from February.
     assert.deepEqual(
       detail.supplies.lines.map((l) => [l.supplyName, l.quantity, l.costBase, l.shortUnits]),
@@ -185,7 +185,7 @@ describe("packing supplies on a sale", () => {
   });
 
   it("refuses a line asking for more than is on hand, and records nothing", async () => {
-    await assert.rejects(createSaleSupplyLine(userId, saleTwo, { supplyId: envelopeId, quantity: 3 }), {
+    await assert.rejects(createSaleSupplyLine(userId, collectionId, saleTwo, { supplyId: envelopeId, quantity: 3 }), {
       name: "SaleSupplyShortError",
       message: "Only 1 “C6 envelope” on hand.",
     });
@@ -195,7 +195,7 @@ describe("packing supplies on a sale", () => {
 
   it("keeps a line that came in short, uncosted, and marks the total incomplete", async () => {
     lineTwo = await shortLine(saleTwo, envelopeId, 3);
-    const detail = (await getSaleDetail(userId, saleTwo))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleTwo))!;
     assert.deepEqual(
       detail.supplies.lines.map((l) => [l.quantity, l.costBase, l.shortUnits]),
       [[3, "1.00", 2]]
@@ -209,12 +209,12 @@ describe("packing supplies on a sale", () => {
   });
 
   it("lets a short line keep its quantity, but not raise it", async () => {
-    await updateSaleSupplyLine(userId, lineTwo, { supplyId: envelopeId, quantity: 3 });
+    await updateSaleSupplyLine(userId, collectionId, lineTwo, { supplyId: envelopeId, quantity: 3 });
     await assert.rejects(
-      updateSaleSupplyLine(userId, lineTwo, { supplyId: envelopeId, quantity: 4 }),
+      updateSaleSupplyLine(userId, collectionId, lineTwo, { supplyId: envelopeId, quantity: 4 }),
       SaleSupplyShortError
     );
-    const detail = (await getSaleDetail(userId, saleTwo))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleTwo))!;
     assert.deepEqual(
       detail.supplies.lines.map((l) => [l.quantity, l.shortUnits]),
       [[3, 2]]
@@ -229,7 +229,7 @@ describe("packing supplies on a sale", () => {
       await purchase({ purchasedAt: "2026-04-01" }),
       { supplyId: envelopeId, quantity: 5, price: 2.5 }
     );
-    const detail = (await getSaleDetail(userId, saleTwo))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleTwo))!;
     assert.deepEqual(
       detail.supplies.lines.map((l) => [l.costBase, l.shortUnits]),
       [["2.00", 0]]
@@ -240,8 +240,8 @@ describe("packing supplies on a sale", () => {
   });
 
   it("gives back a lowered line's last-taken units, to the batches they came from", async () => {
-    await updateSaleSupplyLine(userId, lineOne, { supplyId: envelopeId, quantity: 2 });
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    await updateSaleSupplyLine(userId, collectionId, lineOne, { supplyId: envelopeId, quantity: 2 });
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     // It keeps two of January's, at 0.20 each; February's unit and one of January's go back.
     assert.equal(detail.supplies.lines[0].costBase, "0.40");
     assert.equal(detail.myShippingBase, "5.40");
@@ -251,7 +251,7 @@ describe("packing supplies on a sale", () => {
   });
 
   it("returns a deleted sale's supplies to stock", async () => {
-    await deleteSale(userId, saleTwo);
+    await deleteSale(userId, collectionId, saleTwo);
     const stock = await onHand();
     assert.equal(stock[batchB], 2);
     assert.equal(Object.values(stock).reduce((s, q) => s + q, 0), 1 + 2 + 5);
@@ -259,7 +259,7 @@ describe("packing supplies on a sale", () => {
 
   it("re-covers what a deleted batch held for a sale from the supply's other batches", async () => {
     await deletePurchaseSupplyLine(userId, collectionId, batchA);
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     // The two units now come from February, at 1.00 each.
     assert.equal(detail.supplies.lines[0].costBase, "2.00");
     assert.equal(detail.supplies.lines[0].shortUnits, 0);
@@ -268,7 +268,7 @@ describe("packing supplies on a sale", () => {
 
   it("gives back a lowered batch's units and covers them from the next one", async () => {
     await updatePurchaseSupplyLine(userId, collectionId, batchB, { supplyId: envelopeId, quantity: 1, price: 1 });
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     // February now holds one envelope costing 2.00 (1.00 + all the shipping); April gives the other.
     assert.equal(detail.supplies.lines[0].costBase, "2.50");
     assert.equal(detail.supplies.lines[0].shortUnits, 0);
@@ -276,7 +276,7 @@ describe("packing supplies on a sale", () => {
 
   it("re-covers what a deleted purchase held for a sale", async () => {
     await deletePurchase(userId, collectionId, purchaseB);
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     assert.equal(detail.supplies.lines[0].costBase, "1.00");
   });
 
@@ -288,35 +288,35 @@ describe("packing supplies on a sale", () => {
       await purchase({ purchasedAt: "2026-01-15", currency: "PLN" }),
       { supplyId: unrated, quantity: 10, price: 5 }
     );
-    const line = await createSaleSupplyLine(userId, saleOne, { supplyId: unrated, quantity: 2 });
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    const line = await createSaleSupplyLine(userId, collectionId, saleOne, { supplyId: unrated, quantity: 2 });
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     const card = detail.supplies.lines.find((l) => l.id === line)!;
     assert.deepEqual([card.costBase, card.unratedUnits, card.shortUnits], ["0.00", 2, 0]);
     assert.equal(detail.supplies.incomplete, true);
-    await deleteSaleSupplyLine(userId, line);
+    await deleteSaleSupplyLine(userId, collectionId, line);
   });
 
   it("raises a line only by what is on hand, counting the units it already took", async () => {
     // The line holds two of April's five; three are left.
     assert.equal(await envelopeOnHand(), 3);
-    await assert.rejects(updateSaleSupplyLine(userId, lineOne, { supplyId: envelopeId, quantity: 6 }), {
+    await assert.rejects(updateSaleSupplyLine(userId, collectionId, lineOne, { supplyId: envelopeId, quantity: 6 }), {
       name: "SaleSupplyShortError",
       message: "Only 5 “C6 envelope” on hand.",
     });
     assert.equal((await prisma.saleSupplyLine.findUniqueOrThrow({ where: { id: lineOne } })).quantity, 2);
-    await updateSaleSupplyLine(userId, lineOne, { supplyId: envelopeId, quantity: 5 });
+    await updateSaleSupplyLine(userId, collectionId, lineOne, { supplyId: envelopeId, quantity: 5 });
     assert.equal(await envelopeOnHand(), 0);
-    await updateSaleSupplyLine(userId, lineOne, { supplyId: envelopeId, quantity: 2 });
+    await updateSaleSupplyLine(userId, collectionId, lineOne, { supplyId: envelopeId, quantity: 2 });
     assert.equal(await envelopeOnHand(), 3);
   });
 
   it("moves a line to another supply only up to what that one has on hand", async () => {
     const tape = await createPackingSupply(userId, collectionId, "Tape");
-    await assert.rejects(updateSaleSupplyLine(userId, lineOne, { supplyId: tape, quantity: 1 }), {
+    await assert.rejects(updateSaleSupplyLine(userId, collectionId, lineOne, { supplyId: tape, quantity: 1 }), {
       name: "SaleSupplyShortError",
       message: "No “Tape” on hand — record the purchase that brought them in first.",
     });
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     assert.deepEqual(
       detail.supplies.lines.map((l) => [l.supplyName, l.quantity, l.shortUnits]),
       [["C6 envelope", 2, 0]]
@@ -325,39 +325,39 @@ describe("packing supplies on a sale", () => {
     // A supply a sale used cannot be deleted, even one never bought.
     const short = await shortLine(saleOne, tape, 1);
     await assert.rejects(deletePackingSupply(userId, collectionId, tape), PackingSupplyInUseError);
-    await deleteSaleSupplyLine(userId, short);
+    await deleteSaleSupplyLine(userId, collectionId, short);
   });
 
   it("moves a line to another supply, giving the first one's units back", async () => {
     const card = (await getSuppliesStock(userId, collectionId)).supplies.find((s) => s.name === "Transport card")!;
     await assert.rejects(
-      updateSaleSupplyLine(userId, lineOne, { supplyId: card.id, quantity: card.onHand + 1 }),
+      updateSaleSupplyLine(userId, collectionId, lineOne, { supplyId: card.id, quantity: card.onHand + 1 }),
       SaleSupplyShortError
     );
-    await updateSaleSupplyLine(userId, lineOne, { supplyId: card.id, quantity: 1 });
+    await updateSaleSupplyLine(userId, collectionId, lineOne, { supplyId: card.id, quantity: 1 });
     assert.equal(await envelopeOnHand(), 5);
-    await updateSaleSupplyLine(userId, lineOne, { supplyId: envelopeId, quantity: 2 });
+    await updateSaleSupplyLine(userId, collectionId, lineOne, { supplyId: envelopeId, quantity: 2 });
     assert.equal(await envelopeOnHand(), 3);
   });
 
   it("guards every write", async () => {
-    await assert.rejects(createSaleSupplyLine(otherUserId, saleOne, { supplyId: envelopeId, quantity: 1 }));
-    await assert.rejects(createSaleSupplyLine(userId, saleOne, { supplyId: envelopeId, quantity: 0 }));
-    await assert.rejects(createSaleSupplyLine(userId, saleOne, { supplyId: envelopeId, quantity: 1.5 }));
+    await assert.rejects(createSaleSupplyLine(otherUserId, collectionId, saleOne, { supplyId: envelopeId, quantity: 1 }));
+    await assert.rejects(createSaleSupplyLine(userId, collectionId, saleOne, { supplyId: envelopeId, quantity: 0 }));
+    await assert.rejects(createSaleSupplyLine(userId, collectionId, saleOne, { supplyId: envelopeId, quantity: 1.5 }));
     const foreign = await prisma.packingSupply.create({
       data: { collectionId: otherCollectionId, name: "Foreign" },
     });
-    await assert.rejects(createSaleSupplyLine(userId, saleOne, { supplyId: foreign.id, quantity: 1 }));
-    await assert.rejects(updateSaleSupplyLine(otherUserId, lineOne, { supplyId: envelopeId, quantity: 1 }));
-    await assert.rejects(deleteSaleSupplyLine(otherUserId, lineOne));
+    await assert.rejects(createSaleSupplyLine(userId, collectionId, saleOne, { supplyId: foreign.id, quantity: 1 }));
+    await assert.rejects(updateSaleSupplyLine(otherUserId, collectionId, lineOne, { supplyId: envelopeId, quantity: 1 }));
+    await assert.rejects(deleteSaleSupplyLine(otherUserId, collectionId, lineOne));
   });
 
   it("returns a removed line's units to stock", async () => {
     const before = (await getSuppliesStock(userId, collectionId)).supplies.find((s) => s.id === envelopeId)!;
-    await deleteSaleSupplyLine(userId, lineOne);
+    await deleteSaleSupplyLine(userId, collectionId, lineOne);
     const after = (await getSuppliesStock(userId, collectionId)).supplies.find((s) => s.id === envelopeId)!;
     assert.equal(after.onHand, before.onHand + 2);
-    const detail = (await getSaleDetail(userId, saleOne))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleOne))!;
     assert.equal(detail.myShippingBase, "5.00");
   });
 });

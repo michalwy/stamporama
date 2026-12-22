@@ -345,7 +345,7 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
   useEffect(() => {
     if (!platformId) return;
     let cancelled = false;
-    getShippingOptionsAction(platformId)
+    getShippingOptionsAction(collectionId, platformId)
       .then((rows) => {
         if (!cancelled) setShippingOptionCount(rows.length);
       })
@@ -353,7 +353,7 @@ export function PlatformFields({ collectionId, platform }: PlatformFieldsProps) 
     return () => {
       cancelled = true;
     };
-  }, [platformId]);
+  }, [collectionId, platformId]);
 
   const templateLabel = (t: CollageTemplateData) =>
     `${t.name} (${

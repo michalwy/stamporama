@@ -128,6 +128,7 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
     });
     await addSaleLines(
       userId,
+      collectionId,
       saleId,
       offerIds.flatMap((offerId) => {
         const offer = sellable.find((o) => o.offerId === offerId);
@@ -238,7 +239,7 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
       commission: null,
     });
     await assert.rejects(
-      () => addSaleLines(userId, saleId, [{ offerId: lone, offerSetId: set.id, itemIds: [item.id], price: "5.00" }]),
+      () => addSaleLines(userId, collectionId, saleId, [{ offerId: lone, offerSetId: set.id, itemIds: [item.id], price: "5.00" }]),
       /is still being prepared, so it cannot be sold/
     );
   });
@@ -248,7 +249,7 @@ describe("selling a lot of a Facebook post before it goes up (#2560)", () => {
     const saleId = await sell([lots[0]]);
     const link = "https://www.facebook.com/groups/123456/posts/43";
     await publishOfferOrPost(userId, lots[1], link);
-    await deleteSale(userId, saleId);
+    await deleteSale(userId, collectionId, saleId);
     const rows = await lotRows(postId);
     assert.deepEqual(
       rows.map((r) => [r.facebookLotNo, r.state]),

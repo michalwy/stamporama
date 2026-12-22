@@ -269,7 +269,7 @@ export async function readContact(context: OperationContext, params: ParsedParam
 
 async function readContactById(context: OperationContext, contactId: string): Promise<AgentContact> {
   const [contact, remembered, history, header] = await Promise.all([
-    getContactListItem(context.ownerId, contactId),
+    getContactListItem(context.ownerId, context.collectionId, contactId),
     prisma.contact.findUnique({
       where: { id: contactId },
       select: { defaultAuctionPlatform: { select: { name: true } } },
@@ -385,7 +385,7 @@ async function noteContactWrite(
   contactId: string,
   before: ContactLogFacts | null
 ): Promise<void> {
-  const after = await getContactListItem(context.ownerId, contactId);
+  const after = await getContactListItem(context.ownerId, context.collectionId, contactId);
   if (!after) return;
   const note = contactChangeNote(contactChanges(before, logFacts(after)), before === null);
   if (!note) return;
@@ -497,7 +497,7 @@ function profileLink(value: string, parameter: string): string {
 
 export async function editContact(context: OperationContext, params: ParsedParams): Promise<AgentContact> {
   const contactId = await resolveContact(context, requiredString(params, "contact"));
-  const current = await getContactListItem(context.ownerId, contactId);
+  const current = await getContactListItem(context.ownerId, context.collectionId, contactId);
   if (!current || current.collectionId !== context.collectionId) {
     throw notFound(`No contact with id "${contactId}" is in this token's collection. Use \`find_contacts\` to find the right one.`);
   }
@@ -547,7 +547,7 @@ export async function editContact(context: OperationContext, params: ParsedParam
     other: flags.other,
     ...(profiles !== undefined ? { facebookProfileUrls: profiles } : {}),
   };
-  await refusingContactGuards(() => updateContact(context.ownerId, contactId, input));
+  await refusingContactGuards(() => updateContact(context.ownerId, context.collectionId, contactId, input));
   await noteContactWrite(context, contactId, logFacts(current));
   return readContactById(context, contactId);
 }
@@ -658,7 +658,7 @@ async function resolveMergePair(context: OperationContext, params: ParsedParams)
     throw invalidRequest(`"contact" and "other" name the same contact (${remainingId}). A contact cannot be merged with itself.`);
   }
   try {
-    const pair = await getContactMergePair(context.ownerId, remainingId, otherId);
+    const pair = await getContactMergePair(context.ownerId, context.collectionId, remainingId, otherId);
     return { remaining: pair.contact, other: pair.other };
   } catch (error) {
     if (error instanceof ContactMergeError) throw invalidRequest(`${error.message} Nothing was merged.`);
@@ -722,13 +722,13 @@ export async function mergeContactsFromParams(
   const { remaining, other } = await resolveMergePair(context, params);
   const moves = contactMergeMoves(other);
   try {
-    await mergeContacts(context.ownerId, { remainingContactId: remaining.id, otherContactId: other.id });
+    await mergeContacts(context.ownerId, context.collectionId, { remainingContactId: remaining.id, otherContactId: other.id });
   } catch (error) {
     if (error instanceof ContactMergeError) throw invalidRequest(`${error.message} Nothing was merged.`);
     throw error;
   }
   // The note is the second transaction, as every contact write's is (#2611).
-  const after = await getContactListItem(context.ownerId, remaining.id);
+  const after = await getContactListItem(context.ownerId, context.collectionId, remaining.id);
   if (after) {
     const note = contactMergeNote(contactRef(other), moves, contactChanges(logFacts(remaining), logFacts(after)));
     await writeAssistantEntries(context, remaining.id, [
@@ -785,14 +785,14 @@ export async function deleteContactFromParams(
   params: ParsedParams
 ): Promise<{ deleted: { id: string; name: string; fullName: string | null; facebookProfiles: string[] } }> {
   const contactId = await resolveContact(context, requiredString(params, "contact"));
-  const contact = await getContactListItem(context.ownerId, contactId);
+  const contact = await getContactListItem(context.ownerId, context.collectionId, contactId);
   if (!contact || contact.collectionId !== context.collectionId) {
     throw notFound(`No contact with id "${contactId}" is in this token's collection. Use \`find_contacts\` to find the right one.`);
   }
   const parts = contactHoldingsParts(await loadContactHoldings(context.collectionId, contactId));
   if (parts.length > 0) throw invalidRequest(contactNotEmptyMessage(contact.name, parts));
   try {
-    await deleteEmptyContact(context.ownerId, contactId);
+    await deleteEmptyContact(context.ownerId, context.collectionId, contactId);
   } catch (error) {
     // A record filed between the check above and the write: refused there, inside the transaction.
     if (error instanceof ContactNotEmptyError) {

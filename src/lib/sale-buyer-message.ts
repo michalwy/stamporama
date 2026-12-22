@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { groupPosts } from "./platform-module-registry";
 import { FACEBOOK_PLATFORM_MODULE } from "./platform-modules";
 import { copiesAsLabelSet, makeOfferLabeller, STAMP_LABEL_SELECT } from "./offer-labels";
@@ -75,8 +75,15 @@ const MESSAGE_SALE_SELECT = {
  * of the sale's screen, so it is always the sale as it stands: a shipping option chosen a moment ago is
  * in the total.
  */
-export async function readSaleBuyerMessage(ownerId: string, saleId: string): Promise<SaleBuyerMessage | null> {
-  const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: MESSAGE_SALE_SELECT });
+export async function readSaleBuyerMessage(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<SaleBuyerMessage | null> {
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
+    select: MESSAGE_SALE_SELECT,
+  });
   if (!sale || sale.collection.ownerId !== ownerId) return null;
 
   const { template, source } =
@@ -88,7 +95,7 @@ export async function readSaleBuyerMessage(ownerId: string, saleId: string): Pro
       : { template: sale.platform.buyerMessageTemplate ?? "", source: sale.platform.name };
   if (template.trim() === "") return null;
 
-  const labeller = await makeOfferLabeller(sale.collectionId);
+  const labeller = await makeOfferLabeller(collectionId);
   const gross = sale.lines.reduce((sum, l) => sum + Number(l.price), 0);
   // The handling the buyer pays, as the sale's own breakdown reads it (#205): entered, or derived from
   // the total they paid. Neither recorded is none.
@@ -96,8 +103,8 @@ export async function readSaleBuyerMessage(ownerId: string, saleId: string): Pro
     sale.buyerHandling == null && sale.buyerPaidTotal == null
       ? null
       : resolveBuyerHandling(sale, gross, sale.collection.baseCurrency).handling.toFixed(2);
-  const options = await prisma.shippingOption.findMany({
-    where: { platformId: sale.platform.id },
+  const options = await collectionDb(collectionId).shippingOption.findMany({
+    where: { platformId: sale.platform.id, collectionId },
     orderBy: { name: "asc" },
     select: { name: true, price: true, currency: true },
   });

@@ -210,6 +210,7 @@ function parseSaleLine(formData: FormData): SaleSupplyLineInput | string {
 }
 
 export async function createSaleSupplyLineAction(
+  collectionId: string,
   saleId: string,
   formData: FormData
 ): Promise<PackingSupplyActionState> {
@@ -217,7 +218,7 @@ export async function createSaleSupplyLineAction(
   const input = parseSaleLine(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    const id = await createSaleSupplyLine(session.user.id, saleId, input);
+    const id = await createSaleSupplyLine(session.user.id, collectionId, saleId, input);
     return { status: "success", id };
   } catch (e) {
     return failure(e, "Failed to add the packing supplies. Please try again.");
@@ -225,6 +226,7 @@ export async function createSaleSupplyLineAction(
 }
 
 export async function updateSaleSupplyLineAction(
+  collectionId: string,
   lineId: string,
   formData: FormData
 ): Promise<PackingSupplyActionState> {
@@ -232,7 +234,7 @@ export async function updateSaleSupplyLineAction(
   const input = parseSaleLine(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    await updateSaleSupplyLine(session.user.id, lineId, input);
+    await updateSaleSupplyLine(session.user.id, collectionId, lineId, input);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to update the packing supplies. Please try again.");
@@ -240,11 +242,12 @@ export async function updateSaleSupplyLineAction(
 }
 
 export async function deleteSaleSupplyLineAction(
+  collectionId: string,
   lineId: string
 ): Promise<PackingSupplyActionState> {
   const session = await getSession();
   try {
-    await deleteSaleSupplyLine(session.user.id, lineId);
+    await deleteSaleSupplyLine(session.user.id, collectionId, lineId);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to remove the packing supplies. Please try again.");

@@ -39,6 +39,7 @@ import {
 type ActionResult = { status: string; message?: string; id?: string };
 
 interface SaleSuppliesCardProps {
+  collectionId: string;
   saleId: string;
   supplies: SaleSuppliesData;
   /** The postage in the base currency, or null when none is recorded or it has no rate. */
@@ -61,6 +62,7 @@ type Dialog =
   | { kind: "delete"; line: SaleSupplyLineData };
 
 export function SaleSuppliesCard({
+  collectionId,
   saleId,
   supplies,
   postageBase,
@@ -227,7 +229,7 @@ export function SaleSuppliesCard({
             run(
               async () => {
                 const { createSaleSupplyLineAction } = await import("@/app/actions/packing-supplies");
-                return createSaleSupplyLineAction(saleId, fd);
+                return createSaleSupplyLineAction(collectionId, saleId, fd);
               },
               () => setDialog({ kind: "none" })
             )
@@ -249,7 +251,7 @@ export function SaleSuppliesCard({
             run(
               async () => {
                 const { updateSaleSupplyLineAction } = await import("@/app/actions/packing-supplies");
-                return updateSaleSupplyLineAction(dialog.line.id, fd);
+                return updateSaleSupplyLineAction(collectionId, dialog.line.id, fd);
               },
               () => setDialog({ kind: "none" })
             )
@@ -271,7 +273,7 @@ export function SaleSuppliesCard({
             run(
               async () => {
                 const { deleteSaleSupplyLineAction } = await import("@/app/actions/packing-supplies");
-                return deleteSaleSupplyLineAction(dialog.line.id);
+                return deleteSaleSupplyLineAction(collectionId, dialog.line.id);
               },
               () => setDialog({ kind: "none" })
             )

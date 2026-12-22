@@ -167,6 +167,7 @@ describe("Selling a Facebook offer (#1777)", () => {
     });
     await addSaleLines(
       userId,
+      collectionId,
       saleId,
       offer.sets.map((s) => ({
         offerId,

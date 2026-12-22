@@ -127,7 +127,7 @@ function ProposalLanguageSelect({
 
   function choose(next: string) {
     startTransition(async () => {
-      const result = await setProposalLanguageAction(proposalId, next);
+      const result = await setProposalLanguageAction(collectionId, proposalId, next);
       if (result.status === "error") {
         toast({ message: result.message, tone: "error" });
         return;

@@ -497,7 +497,7 @@ describe("Colnect transaction import (#698)", () => {
     const [before] = await findSalesForColnectOrders(userId, collectionId, ["hflVE15"]);
     assert.equal(before.buyerUserIdWanted, true);
     // *Write on Colnect* (#2919) goes through the transaction page while the id is not known.
-    const unknown = await getSaleDetail(userId, before.saleId);
+    const unknown = await getSaleDetail(userId, collectionId, before.saleId);
     assert.deepEqual(unknown?.colnectMessage, {
       orderUrl: "https://colnect.com/en/transaction/show/id/hflVE15",
       composeUrl: null,
@@ -513,7 +513,7 @@ describe("Colnect transaction import (#698)", () => {
     });
     assert.equal(contact.colnectUserId, "4242");
     // …and straight to Colnect's compose form once it is.
-    const known = await getSaleDetail(userId, before.saleId);
+    const known = await getSaleDetail(userId, collectionId, before.saleId);
     assert.equal(
       known?.colnectMessage?.composeUrl,
       `https://colnect.com/en/forums/ucp.php?i=pm&mode=compose&ask=${encodeURIComponent(

@@ -126,7 +126,7 @@ describe("choosing which set left on a sale line (#697)", () => {
   it("a hand-recorded line is not pending — the collector chose the set on the way in", async () => {
     const { offerId, setIds } = await quantityOffer(2);
     const saleId = await sale();
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       {
         offerId,
         offerSetId: setIds[0],
@@ -141,7 +141,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const { offerId, setIds } = await quantityOffer(3);
     const saleId = await sale();
     const first = (await setItemIds(setIds[0])).map((r) => r.itemId);
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       // What an automatic pick writes (#698): the line names a set so every read keeps working, and
       // says that nobody has chosen it.
       { offerId, offerSetId: setIds[0], price: "4.25", itemIds: first, setChoicePending: true },
@@ -149,9 +149,9 @@ describe("choosing which set left on a sale line (#697)", () => {
     const before = await lineOf(saleId);
     assert.equal(before.setChoicePending, true);
     // A copy of the picked set is already in the parcel, which is the mark a swap must not carry.
-    await setSaleLineItemPacked(userId, first[0], true);
+    await setSaleLineItemPacked(userId, collectionId, first[0], true);
 
-    await swapSaleLineSet(userId, before.id, setIds[2]);
+    await swapSaleLineSet(userId, collectionId, before.id, setIds[2]);
 
     const after = await lineOf(saleId);
     assert.equal(after.offerSetId, setIds[2]);
@@ -168,13 +168,13 @@ describe("choosing which set left on a sale line (#697)", () => {
     const { offerId, setIds } = await quantityOffer(2);
     const saleId = await sale();
     const items = (await setItemIds(setIds[0])).map((r) => r.itemId);
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId, offerSetId: setIds[0], price: "5.00", itemIds: items, setChoicePending: true },
     ]);
     const line = await lineOf(saleId);
-    await setSaleLineItemPacked(userId, items[0], true);
+    await setSaleLineItemPacked(userId, collectionId, items[0], true);
 
-    await swapSaleLineSet(userId, line.id, setIds[0]);
+    await swapSaleLineSet(userId, collectionId, line.id, setIds[0]);
 
     const after = await lineOf(saleId);
     assert.equal(after.setChoicePending, false);
@@ -186,7 +186,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const { offerId, setIds } = await quantityOffer(2);
     const saleOne = await sale();
     const saleTwo = await sale();
-    await addSaleLines(userId, saleOne, [
+    await addSaleLines(userId, collectionId, saleOne, [
       {
         offerId,
         offerSetId: setIds[0],
@@ -194,7 +194,7 @@ describe("choosing which set left on a sale line (#697)", () => {
         itemIds: (await setItemIds(setIds[0])).map((r) => r.itemId),
       },
     ]);
-    await addSaleLines(userId, saleTwo, [
+    await addSaleLines(userId, collectionId, saleTwo, [
       {
         offerId,
         offerSetId: setIds[1],
@@ -205,7 +205,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const line = await lineOf(saleTwo);
 
     await assert.rejects(
-      () => swapSaleLineSet(userId, line.id, setIds[0]),
+      () => swapSaleLineSet(userId, collectionId, line.id, setIds[0]),
       (e: unknown) => e instanceof SaleActionBlockedError && e.reason === "already-sold"
     );
     assert.equal((await lineOf(saleTwo)).offerSetId, setIds[1]);
@@ -215,7 +215,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const a = await quantityOffer(1);
     const b = await quantityOffer(1);
     const saleId = await sale();
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       {
         offerId: a.offerId,
         offerSetId: a.setIds[0],
@@ -226,7 +226,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const line = await lineOf(saleId);
 
     await assert.rejects(
-      () => swapSaleLineSet(userId, line.id, b.setIds[0]),
+      () => swapSaleLineSet(userId, collectionId, line.id, b.setIds[0]),
       (e: unknown) => e instanceof SaleActionBlockedError && e.reason === "bad-set"
     );
   });
@@ -235,7 +235,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const { offerId, setIds } = await quantityOffer(3);
     const saleOne = await sale();
     const saleTwo = await sale();
-    await addSaleLines(userId, saleOne, [
+    await addSaleLines(userId, collectionId, saleOne, [
       {
         offerId,
         offerSetId: setIds[0],
@@ -243,7 +243,7 @@ describe("choosing which set left on a sale line (#697)", () => {
         itemIds: (await setItemIds(setIds[0])).map((r) => r.itemId),
       },
     ]);
-    await addSaleLines(userId, saleTwo, [
+    await addSaleLines(userId, collectionId, saleTwo, [
       {
         offerId,
         offerSetId: setIds[1],
@@ -254,7 +254,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     ]);
     const line = await lineOf(saleTwo);
 
-    const choice = await listSaleLineSetOptions(userId, line.id);
+    const choice = await listSaleLineSetOptions(userId, collectionId, line.id);
     assert.ok(choice);
     assert.equal(choice.currentSetId, setIds[1]);
     assert.equal(choice.setChoicePending, true);
@@ -278,7 +278,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     // this line is standing on, and that set is the answer.
     const { offerId, setIds } = await quantityOffer(1);
     const saleId = await sale();
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       {
         offerId,
         offerSetId: setIds[0],
@@ -286,7 +286,7 @@ describe("choosing which set left on a sale line (#697)", () => {
         itemIds: (await setItemIds(setIds[0])).map((r) => r.itemId),
       },
     ]);
-    const choice = await listSaleLineSetOptions(userId, (await lineOf(saleId)).id);
+    const choice = await listSaleLineSetOptions(userId, collectionId, (await lineOf(saleId)).id);
     assert.deepEqual(choice!.sets.map((s) => s.offerSetId), [setIds[0]]);
     assert.equal(choice!.copies.length, 1);
   });
@@ -296,7 +296,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const decided = await quantityOffer(1);
     const pendingSale = await sale();
     const settledSale = await sale();
-    await addSaleLines(userId, pendingSale, [
+    await addSaleLines(userId, collectionId, pendingSale, [
       {
         offerId: undecided.offerId,
         offerSetId: undecided.setIds[0],
@@ -305,7 +305,7 @@ describe("choosing which set left on a sale line (#697)", () => {
         setChoicePending: true,
       },
     ]);
-    await addSaleLines(userId, settledSale, [
+    await addSaleLines(userId, collectionId, settledSale, [
       {
         offerId: decided.offerId,
         offerSetId: decided.setIds[0],
@@ -324,7 +324,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     assert.ok(all.includes(pendingSale) && all.includes(settledSale));
 
     // Settling the line takes the sale off the filtered list, which is what makes it a worklist.
-    await swapSaleLineSet(userId, (await lineOf(pendingSale)).id, undecided.setIds[1]);
+    await swapSaleLineSet(userId, collectionId, (await lineOf(pendingSale)).id, undecided.setIds[1]);
     const after = (await listSalesPaginated(userId, collectionId, { setChoicePending: true })).items;
     assert.ok(!after.map((s) => s.id).includes(pendingSale));
   });
@@ -332,7 +332,7 @@ describe("choosing which set left on a sale line (#697)", () => {
   it("shows as pending on the sale detail and on the sales list, from the same column", async () => {
     const { offerId, setIds } = await quantityOffer(2);
     const saleId = await sale();
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       {
         offerId,
         offerSetId: setIds[0],
@@ -342,7 +342,7 @@ describe("choosing which set left on a sale line (#697)", () => {
       },
     ]);
 
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.deepEqual(detail!.lines.map((l) => l.setChoicePending), [true]);
     const listed = (await listSalesPaginated(userId, collectionId, {})).items.find(
       (s) => s.id === saleId
@@ -350,9 +350,9 @@ describe("choosing which set left on a sale line (#697)", () => {
     assert.equal(listed?.pendingSetChoiceCount, 1);
 
     // …and stops saying so on both the moment a person settles it.
-    await swapSaleLineSet(userId, detail!.lines[0].id, setIds[1]);
+    await swapSaleLineSet(userId, collectionId, detail!.lines[0].id, setIds[1]);
     assert.deepEqual(
-      (await getSaleDetail(userId, saleId))!.lines.map((l) => l.setChoicePending),
+      (await getSaleDetail(userId, collectionId, saleId))!.lines.map((l) => l.setChoicePending),
       [false]
     );
     const after = (await listSalesPaginated(userId, collectionId, {})).items.find(
@@ -367,7 +367,7 @@ describe("choosing which set left on a sale line (#697)", () => {
   it("names the offer by its stored title, and by its contents while it has none", async () => {
     const { offerId, setIds } = await quantityOffer(2);
     const saleId = await sale();
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       {
         offerId,
         offerSetId: setIds[0],
@@ -378,18 +378,18 @@ describe("choosing which set left on a sale line (#697)", () => {
     const lineId = (await lineOf(saleId)).id;
 
     // Untitled: the derived label, which for these single-copy sets names the stamp.
-    const derived = (await listSaleLineSetOptions(userId, lineId))!.offerLabel;
+    const derived = (await listSaleLineSetOptions(userId, collectionId, lineId))!.offerLabel;
     assert.equal(derived, "2× (Stamp S)");
 
     await patchOffer(userId, collectionId, offerId, { name: "Poland definitives — dealer lot" });
     assert.equal(
-      (await listSaleLineSetOptions(userId, lineId))!.offerLabel,
+      (await listSaleLineSetOptions(userId, collectionId, lineId))!.offerLabel,
       "Poland definitives — dealer lot"
     );
 
     // Blank clears the title back to null (`OfferPatch.name`), and the label falls back again.
     await patchOffer(userId, collectionId, offerId, { name: null });
-    assert.equal((await listSaleLineSetOptions(userId, lineId))!.offerLabel, derived);
+    assert.equal((await listSaleLineSetOptions(userId, collectionId, lineId))!.offerLabel, derived);
   });
 
   // A sale line is named by the offer it sold through (#2189), its title read live, and says which
@@ -406,8 +406,8 @@ describe("choosing which set left on a sale line (#697)", () => {
     });
 
     const partial = await sale();
-    await addSaleLines(userId, partial, [await line(setIds[1])]);
-    const [one] = (await getSaleDetail(userId, partial))!.lines;
+    await addSaleLines(userId, collectionId, partial, [await line(setIds[1])]);
+    const [one] = (await getSaleDetail(userId, collectionId, partial))!.lines;
     assert.equal(one.name.offerNo, offerNo);
     assert.equal(one.name.title, "🇵🇱 Polska: Zestaw — set 2 of 3");
     // The packing list prints the same line without which set it is (#2593).
@@ -416,7 +416,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     // Retitled since: the sale follows.
     await patchOffer(userId, collectionId, offerId, { name: "🇵🇱 Polska: Zestaw kasowany" });
     assert.equal(
-      (await getSaleDetail(userId, partial))!.lines[0].name.title,
+      (await getSaleDetail(userId, collectionId, partial))!.lines[0].name.title,
       "🇵🇱 Polska: Zestaw kasowany — set 2 of 3"
     );
 
@@ -424,9 +424,10 @@ describe("choosing which set left on a sale line (#697)", () => {
     // every set leaves together, which needs no saying.
     const whole = await quantityOffer(2);
     const all = await sale();
-    await addSaleLines(userId, all, [await line(setIds[0]), await line(setIds[2])]);
+    await addSaleLines(userId, collectionId, all, [await line(setIds[0]), await line(setIds[2])]);
     await addSaleLines(
       userId,
+      collectionId,
       all,
       await Promise.all(
         whole.setIds.map(async (setId) => ({
@@ -437,7 +438,7 @@ describe("choosing which set left on a sale line (#697)", () => {
         }))
       )
     );
-    const titles = (await getSaleDetail(userId, all))!.lines.map((l) => l.name.title);
+    const titles = (await getSaleDetail(userId, collectionId, all))!.lines.map((l) => l.name.title);
     assert.ok(titles.includes("🇵🇱 Polska: Zestaw kasowany — set 1 of 3"));
     assert.ok(titles.includes("🇵🇱 Polska: Zestaw kasowany — set 3 of 3"));
     assert.equal(titles.filter((t) => !t.includes(" — set ")).length, 2);
@@ -449,15 +450,15 @@ describe("choosing which set left on a sale line (#697)", () => {
     const { offerId, setIds } = await quantityOffer(2);
     const saleId = await sale();
     const items = (await setItemIds(setIds[0])).map((r) => r.itemId);
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId, offerSetId: setIds[0], price: "4.25", itemIds: items, setChoicePending: true },
     ]);
     const line = await lineOf(saleId);
-    await swapSaleLineSet(userId, line.id, setIds[1], { byBuyer: true });
+    await swapSaleLineSet(userId, collectionId, line.id, setIds[1], { byBuyer: true });
     const picked = (await setItemIds(setIds[1])).map((r) => r.itemId);
-    await setSaleLineItemPacked(userId, picked[0], true);
+    await setSaleLineItemPacked(userId, collectionId, picked[0], true);
 
-    assert.equal(await resetSaleLineSetChoices(userId, [line.id]), 1);
+    assert.equal(await resetSaleLineSetChoices(userId, collectionId, [line.id]), 1);
 
     const after = await prisma.saleLine.findUniqueOrThrow({
       where: { id: line.id },
@@ -480,7 +481,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const a = await quantityOffer(2);
     const b = await quantityOffer(2);
     const saleId = await sale();
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       {
         offerId: a.offerId,
         offerSetId: a.setIds[0],
@@ -495,9 +496,9 @@ describe("choosing which set left on a sale line (#697)", () => {
       },
     ]);
     const lines = await prisma.saleLine.findMany({ where: { saleId }, select: { id: true } });
-    await swapSaleLineSet(userId, lines[0].id, a.setIds[1]);
+    await swapSaleLineSet(userId, collectionId, lines[0].id, a.setIds[1]);
 
-    assert.equal(await resetSaleLineSetChoices(userId, lines.map((l) => l.id)), 2);
+    assert.equal(await resetSaleLineSetChoices(userId, collectionId, lines.map((l) => l.id)), 2);
     const after = await prisma.saleLine.findMany({ where: { saleId }, select: { setChoicePending: true } });
     assert.deepEqual(after.map((l) => l.setChoicePending), [true, true]);
   });
@@ -505,7 +506,7 @@ describe("choosing which set left on a sale line (#697)", () => {
   it("refuses a line of another collector's sale, and writes nothing", async () => {
     const { offerId, setIds } = await quantityOffer(2);
     const saleId = await sale();
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       {
         offerId,
         offerSetId: setIds[0],
@@ -514,7 +515,7 @@ describe("choosing which set left on a sale line (#697)", () => {
       },
     ]);
     const line = await lineOf(saleId);
-    await assert.rejects(resetSaleLineSetChoices("someone-else", [line.id]), /access denied/);
+    await assert.rejects(resetSaleLineSetChoices("someone-else", collectionId, [line.id]), /access denied/);
     assert.equal((await lineOf(saleId)).setChoicePending, false);
   });
 
@@ -526,7 +527,7 @@ describe("choosing which set left on a sale line (#697)", () => {
       select: { id: true },
     });
     await assert.rejects(
-      resetSaleLineSetChoices(userId, [line.id]),
+      resetSaleLineSetChoices(userId, collectionId, [line.id]),
       (e: unknown) => e instanceof SaleActionBlockedError && e.reason === "no-offer"
     );
   });
@@ -535,7 +536,7 @@ describe("choosing which set left on a sale line (#697)", () => {
     const offers = [await quantityOffer(2), await quantityOffer(2), await quantityOffer(2)];
     const saleId = await sale();
     for (const o of offers) {
-      await addSaleLines(userId, saleId, [
+      await addSaleLines(userId, collectionId, saleId, [
         {
           offerId: o.offerId,
           offerSetId: o.setIds[0],
@@ -548,16 +549,16 @@ describe("choosing which set left on a sale line (#697)", () => {
     const added = (
       await prisma.saleLine.findMany({ where: { saleId }, orderBy: { id: "asc" }, select: { id: true } })
     ).map((l) => l.id);
-    const order = async () => (await getSaleDetail(userId, saleId))!.lines.map((l) => l.id);
+    const order = async () => (await getSaleDetail(userId, collectionId, saleId))!.lines.map((l) => l.id);
     assert.deepEqual(await order(), added);
 
-    await swapSaleLineSet(userId, added[0], offers[0].setIds[1]);
+    await swapSaleLineSet(userId, collectionId, added[0], offers[0].setIds[1]);
     assert.deepEqual(await order(), added, "choosing another set leaves the lot in place");
-    await swapSaleLineSet(userId, added[1], offers[1].setIds[0]);
+    await swapSaleLineSet(userId, collectionId, added[1], offers[1].setIds[0]);
     assert.deepEqual(await order(), added, "confirming the set leaves the lot in place");
-    await swapSaleLineSet(userId, added[1], offers[1].setIds[1], { byBuyer: true });
+    await swapSaleLineSet(userId, collectionId, added[1], offers[1].setIds[1], { byBuyer: true });
     assert.deepEqual(await order(), added, "the buyer's pick leaves the lot in place");
-    await resetSaleLineSetChoices(userId, [added[0]]);
+    await resetSaleLineSetChoices(userId, collectionId, [added[0]]);
     assert.deepEqual(await order(), added, "resetting the choice leaves the lot in place");
   });
 });

@@ -125,6 +125,7 @@ describe("withdrawing a whole Facebook post (#2590)", () => {
     });
     await addSaleLines(
       userId,
+      collectionId,
       saleId,
       offerIds.flatMap((offerId) => {
         const offer = sellable.find((o) => o.offerId === offerId);

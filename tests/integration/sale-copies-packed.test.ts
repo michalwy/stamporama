@@ -118,7 +118,7 @@ describe("marking every copy on a sale packed (#973)", () => {
     for (const setId of setIds) {
       const items = (await setItemIds(setId)).map((r) => r.itemId);
       itemIds.push(...items);
-      await addSaleLines(userId, saleId, [
+      await addSaleLines(userId, collectionId, saleId, [
         { offerId, offerSetId: setId, price: "5.00", itemIds: items },
       ]);
     }
@@ -128,12 +128,12 @@ describe("marking every copy on a sale packed (#973)", () => {
   it("counts the unmarked copies, which is the number the question is asked with", async () => {
     const { saleId, itemIds } = await saleWithCopies(3);
 
-    let detail = (await getSaleDetail(userId, saleId))!;
+    let detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.unpackedItemCount, 3);
     assert.equal(detail.allItemsPacked, false);
 
-    await setSaleLineItemPacked(userId, itemIds[0], true);
-    detail = (await getSaleDetail(userId, saleId))!;
+    await setSaleLineItemPacked(userId, collectionId, itemIds[0], true);
+    detail = (await getSaleDetail(userId, collectionId, saleId))!;
     // A count rather than a flag, because *one of three* and *three of three* are the same flag and
     // very different decisions.
     assert.equal(detail.unpackedItemCount, 2);
@@ -143,12 +143,12 @@ describe("marking every copy on a sale packed (#973)", () => {
   it("marks every copy packed in one call, and says how many it changed", async () => {
     const { saleId, itemIds } = await saleWithCopies(3);
     // One already in the parcel: the write must reach the other two and leave this one alone.
-    await setSaleLineItemPacked(userId, itemIds[0], true);
+    await setSaleLineItemPacked(userId, collectionId, itemIds[0], true);
 
-    const changed = await markSaleCopiesPacked(userId, saleId);
+    const changed = await markSaleCopiesPacked(userId, collectionId, saleId);
     assert.equal(changed, 2);
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.unpackedItemCount, 0);
     assert.equal(detail.allItemsPacked, true);
     // The sale's own status is untouched — the caller moves it, in a call it can abandon.
@@ -157,32 +157,32 @@ describe("marking every copy on a sale packed (#973)", () => {
 
   it("changes nothing when every copy is already packed", async () => {
     const { saleId } = await saleWithCopies(2);
-    await markSaleCopiesPacked(userId, saleId);
+    await markSaleCopiesPacked(userId, collectionId, saleId);
 
-    assert.equal(await markSaleCopiesPacked(userId, saleId), 0);
-    assert.equal((await getSaleDetail(userId, saleId))!.unpackedItemCount, 0);
+    assert.equal(await markSaleCopiesPacked(userId, collectionId, saleId), 0);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.unpackedItemCount, 0);
   });
 
   it("leaves another sale's copies alone", async () => {
     const mine = await saleWithCopies(2);
     const theirs = await saleWithCopies(2);
 
-    await markSaleCopiesPacked(userId, mine.saleId);
+    await markSaleCopiesPacked(userId, collectionId, mine.saleId);
 
-    assert.equal((await getSaleDetail(userId, theirs.saleId))!.unpackedItemCount, 2);
+    assert.equal((await getSaleDetail(userId, collectionId, theirs.saleId))!.unpackedItemCount, 2);
   });
 
   it("refuses a sale that is not the caller's", async () => {
     const { saleId } = await saleWithCopies(1);
 
-    await assert.rejects(() => markSaleCopiesPacked(otherUserId, saleId), /not found or access denied/i);
-    assert.equal((await getSaleDetail(userId, saleId))!.unpackedItemCount, 1);
+    await assert.rejects(() => markSaleCopiesPacked(otherUserId, collectionId, saleId), /not found or access denied/i);
+    assert.equal((await getSaleDetail(userId, collectionId, saleId))!.unpackedItemCount, 1);
   });
 
   it("reports a sale with no copies as nothing to pack, not as all packed", async () => {
     const saleId = await sale();
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     // Zero unpacked *and* `allItemsPacked` false: an empty sale is neither, which is why the count
     // cannot simply be read off the flag.
     assert.equal(detail.unpackedItemCount, 0);
@@ -193,12 +193,12 @@ describe("marking every copy on a sale packed (#973)", () => {
   describe("a copy found missing (#3162)", () => {
     it("marks a copy missing, clears its packed mark, and counts it apart", async () => {
       const { saleId, itemIds } = await saleWithCopies(3);
-      await setSaleLineItemPacked(userId, itemIds[0], true);
-      await setSaleLineItemPacked(userId, itemIds[1], true);
+      await setSaleLineItemPacked(userId, collectionId, itemIds[0], true);
+      await setSaleLineItemPacked(userId, collectionId, itemIds[1], true);
 
-      await setSaleLineItemMissing(userId, itemIds[1], true);
+      await setSaleLineItemMissing(userId, collectionId, itemIds[1], true);
 
-      const detail = (await getSaleDetail(userId, saleId))!;
+      const detail = (await getSaleDetail(userId, collectionId, saleId))!;
       assert.equal(detail.missingItemCount, 1);
       // Neither packed nor to pack: only the third copy is left to pack.
       assert.equal(detail.unpackedItemCount, 1);
@@ -207,7 +207,7 @@ describe("marking every copy on a sale packed (#973)", () => {
       assert.equal(row.packed, false);
       assert.ok(row.missingAt instanceof Date);
 
-      const copies = await listSaleCopies(userId, saleId);
+      const copies = await listSaleCopies(userId, collectionId, saleId);
       assert.deepEqual(
         copies.map((c) => [c.id, c.packed, c.missing]).sort(),
         [
@@ -220,19 +220,19 @@ describe("marking every copy on a sale packed (#973)", () => {
 
     it("reads all packed once every copy that can go in the parcel is packed", async () => {
       const { saleId, itemIds } = await saleWithCopies(2);
-      await setSaleLineItemMissing(userId, itemIds[0], true);
-      await setSaleLineItemPacked(userId, itemIds[1], true);
+      await setSaleLineItemMissing(userId, collectionId, itemIds[0], true);
+      await setSaleLineItemPacked(userId, collectionId, itemIds[1], true);
 
-      const detail = (await getSaleDetail(userId, saleId))!;
+      const detail = (await getSaleDetail(userId, collectionId, saleId))!;
       assert.equal(detail.unpackedItemCount, 0);
       assert.equal(detail.allItemsPacked, true);
     });
 
     it("is left alone by Mark all packed", async () => {
       const { saleId, itemIds } = await saleWithCopies(3);
-      await setSaleLineItemMissing(userId, itemIds[2], true);
+      await setSaleLineItemMissing(userId, collectionId, itemIds[2], true);
 
-      assert.equal(await markSaleCopiesPacked(userId, saleId), 2);
+      assert.equal(await markSaleCopiesPacked(userId, collectionId, saleId), 2);
 
       const row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[2] } });
       assert.equal(row.packed, false);
@@ -241,30 +241,30 @@ describe("marking every copy on a sale packed (#973)", () => {
 
     it("is cleared by Found and by packing the copy, and keeps the first time it was marked", async () => {
       const { saleId, itemIds } = await saleWithCopies(2);
-      await setSaleLineItemMissing(userId, itemIds[0], true);
+      await setSaleLineItemMissing(userId, collectionId, itemIds[0], true);
       const first = (await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[0] } })).missingAt;
-      await setSaleLineItemMissing(userId, itemIds[0], true);
+      await setSaleLineItemMissing(userId, collectionId, itemIds[0], true);
       const again = (await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[0] } })).missingAt;
       assert.deepEqual(again, first);
 
-      await setSaleLineItemMissing(userId, itemIds[0], false);
+      await setSaleLineItemMissing(userId, collectionId, itemIds[0], false);
       let row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[0] } });
       assert.equal(row.missingAt, null);
       assert.equal(row.packed, false);
 
-      await setSaleLineItemMissing(userId, itemIds[1], true);
-      await setSaleLineItemPacked(userId, itemIds[1], true);
+      await setSaleLineItemMissing(userId, collectionId, itemIds[1], true);
+      await setSaleLineItemPacked(userId, collectionId, itemIds[1], true);
       row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[1] } });
       assert.equal(row.missingAt, null);
       assert.equal(row.packed, true);
-      assert.equal((await getSaleDetail(userId, saleId))!.missingItemCount, 0);
+      assert.equal((await getSaleDetail(userId, collectionId, saleId))!.missingItemCount, 0);
     });
 
     it("changes nothing else on the sale", async () => {
       const { saleId, itemIds } = await saleWithCopies(2);
-      const before = (await getSaleDetail(userId, saleId))!;
-      await setSaleLineItemMissing(userId, itemIds[0], true);
-      const after = (await getSaleDetail(userId, saleId))!;
+      const before = (await getSaleDetail(userId, collectionId, saleId))!;
+      await setSaleLineItemMissing(userId, collectionId, itemIds[0], true);
+      const after = (await getSaleDetail(userId, collectionId, saleId))!;
       assert.equal(after.status, before.status);
       assert.deepEqual(
         after.lines.map((l) => [l.id, l.price, l.copyCount]),
@@ -274,7 +274,7 @@ describe("marking every copy on a sale packed (#973)", () => {
 
     it("refuses a copy on a sale that is not the caller's", async () => {
       const { itemIds } = await saleWithCopies(1);
-      await assert.rejects(() => setSaleLineItemMissing(otherUserId, itemIds[0], true), /not found or access denied/i);
+      await assert.rejects(() => setSaleLineItemMissing(otherUserId, collectionId, itemIds[0], true), /not found or access denied/i);
       const row = await prisma.saleLineItem.findUniqueOrThrow({ where: { itemId: itemIds[0] } });
       assert.equal(row.missingAt, null);
     });

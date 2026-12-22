@@ -197,7 +197,7 @@ export function ContactsListPanel({ collectionId, collectionSlug }: ContactsList
                 } else if (result.status === "error") setActionError(result.message);
               } else if (dialog.kind === "edit") {
                 const { updateContactAction } = await import("@/app/actions/contacts");
-                const result = await updateContactAction(dialog.contact.id, fd);
+                const result = await updateContactAction(collectionId, dialog.contact.id, fd);
                 if (result.status === "success") {
                   handleSuccess();
                   toast({ message: `${(fd.get("name") as string) || "Contact"} saved` });
@@ -223,7 +223,7 @@ export function ContactsListPanel({ collectionId, collectionSlug }: ContactsList
             startTransition(async () => {
               const { deleteContactAction } = await import("@/app/actions/contacts");
               const name = dialog.contact.name;
-              const result = await deleteContactAction(dialog.contact.id);
+              const result = await deleteContactAction(collectionId, dialog.contact.id);
               if (result.status === "success") {
                 handleSuccess();
                 toast({ message: `${name} deleted` });

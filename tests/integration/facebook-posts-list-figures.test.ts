@@ -83,7 +83,7 @@ describe("the list of Facebook posts — dates and figures (#2502)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [{ offerId: lot.offerId, offerSetId: lot.setId, price, itemIds: [lot.itemId] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId: lot.offerId, offerSetId: lot.setId, price, itemIds: [lot.itemId] }]);
     return saleId;
   }
 
@@ -169,7 +169,7 @@ describe("the list of Facebook posts — dates and figures (#2502)", () => {
 
     await sellLot(lots[0], "7.00");
     const cancelled = await sellLot(lots[1], "9.00");
-    await cancelSale(userId, cancelled, { reason: "Not paid", offerOutcomes: {} });
+    await cancelSale(userId, collectionId, cancelled, { reason: "Not paid", offerOutcomes: {} });
 
     const item = await row(post.postId);
     assert.equal(item.stage, "up");

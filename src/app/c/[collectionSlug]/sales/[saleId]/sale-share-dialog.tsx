@@ -317,7 +317,7 @@ export function SaleShareDialog({
     const mint = !share || confirmRegenerate;
     startTransition(async () => {
       if (mint) {
-        const result = await createSaleShareLinkAction(saleId, expiresAt, language);
+        const result = await createSaleShareLinkAction(collectionId, saleId, expiresAt, language);
         if (result.status === "success") {
           setMinted(`${window.location.origin}/s/${result.token}`);
           setMintedExpiry(expiresAt || null);
@@ -327,7 +327,7 @@ export function SaleShareDialog({
         } else setError(result.message);
         return;
       }
-      const result = await setSaleShareOptionsAction(saleId, expiresAt, language);
+      const result = await setSaleShareOptionsAction(collectionId, saleId, expiresAt, language);
       if (result.status === "success") {
         onChanged();
         onClose();
@@ -369,7 +369,7 @@ export function SaleShareDialog({
     setError(undefined);
     const next = !choiceLocked;
     startTransition(async () => {
-      const result = await setSaleShareChoiceLockedAction(saleId, next);
+      const result = await setSaleShareChoiceLockedAction(collectionId, saleId, next);
       if (result.status === "success") {
         setLockedOverride(next);
         onChanged();
@@ -380,7 +380,7 @@ export function SaleShareDialog({
   function revoke() {
     setError(undefined);
     startTransition(async () => {
-      const result = await revokeSaleShareLinkAction(saleId);
+      const result = await revokeSaleShareLinkAction(collectionId, saleId);
       if (result.status === "success") {
         onChanged();
         onClose();

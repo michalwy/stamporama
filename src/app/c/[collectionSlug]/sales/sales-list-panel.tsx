@@ -189,7 +189,7 @@ export function SalesListPanel({ collectionId, collectionSlug, baseCurrency, tod
   function confirmReview(sale: SaleListItem) {
     startTransition(async () => {
       const { confirmSaleReviewAction } = await import("@/app/actions/sales");
-      const result = await confirmSaleReviewAction(sale.id);
+      const result = await confirmSaleReviewAction(collectionId, sale.id);
       if (result.status === "success") {
         invalidateAll(collectionId);
         toast({ message: `Sale s${sale.saleNo} confirmed` });
@@ -424,7 +424,7 @@ export function SalesListPanel({ collectionId, collectionSlug, baseCurrency, tod
           onConfirm={() => {
             startTransition(async () => {
               const { deleteSaleAction } = await import("@/app/actions/sales");
-              const result = await deleteSaleAction(dialog.sale.id);
+              const result = await deleteSaleAction(collectionId, dialog.sale.id);
               if (result.status === "success") {
                 setDialog({ kind: "none" });
                 invalidateAll(collectionId);

@@ -195,7 +195,7 @@ describe("free extras through the agent API (#2532)", () => {
     assert.equal(proposal.value, "1.40");
 
     // The dialog's own proposal over the dialog's own read, within the same budget: the same copies.
-    const read = await listFreeExtraCandidates(userId, saleId);
+    const read = await listFreeExtraCandidates(userId, collectionId, saleId);
     const asCandidate = (row: (typeof read.candidates)[number]) => ({
       itemId: row.item.id,
       itemNo: row.item.itemNo,
@@ -253,7 +253,7 @@ describe("free extras through the agent API (#2532)", () => {
     assert.deepEqual(sale.toReview?.actions, [`added free extras ${byNumber.join(", ")}`]);
 
     // Where the sale screen reads it.
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     const line = detail?.lines.find((l) => l.freeExtra);
     assert.equal(line?.copyCount, 2);
 

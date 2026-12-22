@@ -219,7 +219,7 @@ export function SaleAttachmentsCard({
             run(
               async () => {
                 const { removeSaleAttachmentAction } = await import("@/app/actions/sales");
-                return removeSaleAttachmentAction(file.id);
+                return removeSaleAttachmentAction(collectionId, file.id);
               },
               () => {
                 setRemoving(null);

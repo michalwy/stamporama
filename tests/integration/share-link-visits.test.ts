@@ -254,14 +254,14 @@ describe("a share link's visit history (#2557)", () => {
       {
         kind: "proposal",
         subjectId: proposalId,
-        mint: () => createProposalShareToken(userId, proposalId),
-        revoke: () => revokeProposalShareToken(userId, proposalId),
+        mint: () => createProposalShareToken(userId, collectionId, proposalId),
+        revoke: () => revokeProposalShareToken(userId, collectionId, proposalId),
       },
       {
         kind: "sale",
         subjectId: saleId,
-        mint: () => createSaleShareToken(userId, saleId, { expiresAt: null }),
-        revoke: () => revokeSaleShareToken(userId, saleId),
+        mint: () => createSaleShareToken(userId, collectionId, saleId, { expiresAt: null }),
+        revoke: () => revokeSaleShareToken(userId, collectionId, saleId),
       },
       {
         kind: "trade",
@@ -304,9 +304,9 @@ describe("a share link's visit history (#2557)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    const { token } = await createSaleShareToken(userId, saleId, { expiresAt: null });
+    const { token } = await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
     await recordShareLinkVisit("sale", token, buyer("192.0.2.3", PHONE));
-    await cancelSale(userId, saleId, { reason: "Not paid", offerOutcomes: {} });
+    await cancelSale(userId, collectionId, saleId, { reason: "Not paid", offerOutcomes: {} });
     const read = await history("sale", saleId);
     assert.deepEqual(
       read.links.map((l) => l.status),
@@ -352,5 +352,30 @@ describe("a share link's visit history (#2557)", () => {
       ["current"]
     );
     assert.equal(await prisma.shareLink.count({ where: { subjectId: postId } }), 1);
+  });
+
+  it("sweeps every collection, one after another (#3469)", async () => {
+    const now = new Date();
+    const old = new Date(now.getTime() - 91 * 24 * 60 * 60 * 1000);
+    const links: string[] = [];
+    for (const collection of [collectionId, otherCollectionId]) {
+      const { id } = await prisma.shareLink.create({
+        data: {
+          collectionId: collection,
+          kind: "sale",
+          subjectId: `gone-${collection}`,
+          tokenHash: `swept-${collection}`,
+          createdAt: old,
+          endedAt: old,
+          endReason: "withdrawn",
+          visits: { create: { at: old } },
+        },
+      });
+      links.push(id);
+    }
+    const swept = await sweepShareLinkVisits(now);
+    assert.ok(swept.visits >= 2 && swept.links >= 2);
+    assert.equal(await prisma.shareLinkVisit.count({ where: { shareLinkId: { in: links } } }), 0);
+    assert.equal(await prisma.shareLink.count({ where: { id: { in: links } } }), 0);
   });
 });

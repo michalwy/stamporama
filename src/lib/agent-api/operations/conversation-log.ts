@@ -172,11 +172,11 @@ export async function writeAssistantEntries(
   contactId: string,
   inputs: readonly ConversationEntryInput[]
 ): Promise<string[]> {
-  return refusingDomainGuards(() => createConversationEntries(context.ownerId, contactId, inputs, "assistant"));
+  return refusingDomainGuards(() => createConversationEntries(context.ownerId, context.collectionId, contactId, inputs, "assistant"));
 }
 
 async function loadEntry(context: OperationContext, entryId: string): Promise<AgentConversationEntry> {
-  const entry = await getConversationEntry(context.ownerId, entryId, context.collectionId);
+  const entry = await getConversationEntry(context.ownerId, context.collectionId, entryId);
   if (!entry) {
     throw notFound(
       `No conversation entry with id "${entryId}" is in this token's collection. Use \`list_conversation_entries\` to find the right id.`
@@ -194,7 +194,7 @@ async function attachFilesTo(
   for (const file of files) {
     const at = { index: file.index, ...(file.entry !== undefined ? { entry: file.entry } : {}) };
     try {
-      const [attachment] = await addConversationAttachments(context.ownerId, file.entryId, [
+      const [attachment] = await addConversationAttachments(context.ownerId, context.collectionId, file.entryId, [
         { name: file.spec.name, bytes: file.spec.bytes },
       ]);
       answers.push({ ...at, status: "attached", attachment: agentConversationAttachment(attachment, context.collectionId) });
@@ -521,7 +521,7 @@ export async function correctConversationEntry(
     url: patch.url !== undefined ? patch.url : current.link,
   });
   if (!text.ok) throw invalidRequest(text.message);
-  await refusingDomainGuards(() => updateConversationEntry(context.ownerId, entryId, patch));
+  await refusingDomainGuards(() => updateConversationEntry(context.ownerId, context.collectionId, entryId, patch));
   return loadEntry(context, entryId);
 }
 
@@ -560,7 +560,7 @@ export async function moveConversationEntry(
   const entryId = requiredString(params, "entryId");
   const current = await loadEntry(context, entryId);
   const sale = requiredSale(await resolveSaleFor(context, parseSaleRef(requiredString(params, "sale")), current.buyer.id));
-  await refusingDomainGuards(() => updateConversationEntry(context.ownerId, entryId, { saleId: sale?.id ?? null }));
+  await refusingDomainGuards(() => updateConversationEntry(context.ownerId, context.collectionId, entryId, { saleId: sale?.id ?? null }));
   return loadEntry(context, entryId);
 }
 
@@ -591,7 +591,7 @@ export async function removeConversationEntry(
 ): Promise<{ deleted: string }> {
   const entryId = requiredString(params, "entryId");
   await loadEntry(context, entryId);
-  await refusingDomainGuards(() => deleteConversationEntry(context.ownerId, entryId));
+  await refusingDomainGuards(() => deleteConversationEntry(context.ownerId, context.collectionId, entryId));
   return { deleted: entryId };
 }
 
@@ -666,7 +666,7 @@ export async function removeConversationFile(
     );
   }
   try {
-    await removeConversationAttachment(context.ownerId, attachmentId);
+    await removeConversationAttachment(context.ownerId, context.collectionId, attachmentId);
   } catch (error) {
     if (error instanceof ConversationAttachmentError) throw invalidRequest(error.message);
     throw error;

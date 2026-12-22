@@ -203,6 +203,15 @@ describe("the handles", () => {
     const link = handles.credentialDb(hash);
     const read = { select: { collectionId: true, offerId: true } } as const;
     assert.deepEqual(await link.offerSpecificationShareToken.findMany(read), [{ collectionId: mine, offerId: own.id("offer.preparing") }]);
+    // A buyer's links of a sale and a proposal, and the record of a link, which a replaced one leaves (#3469).
+    const sale = handles.credentialDb(sha256(secretOf(own, "sale")));
+    assert.deepEqual(await sale.saleShareToken.findMany({ select: { collectionId: true, saleId: true } }), [{ collectionId: mine, saleId: own.id("sale") }]);
+    assert.equal(await sale.proposalShareToken.count(), 0);
+    const proposal = handles.credentialDb(sha256(secretOf(own, "proposal")));
+    assert.deepEqual(await proposal.proposalShareToken.findMany({ select: { collectionId: true, proposalId: true } }), [{ collectionId: mine, proposalId: own.id("proposal") }]);
+    assert.equal(await proposal.saleShareToken.count(), 0);
+    const recorded = await value(`select "tokenHash" from share_link where "collectionId" = '${mine}' limit 1`);
+    assert.deepEqual(await handles.credentialDb(recorded as string).shareLink.findMany({ select: { collectionId: true } }), [{ collectionId: mine }]);
     const theirHash = sha256(secretOf(other, "specification"));
     assert.equal(await link.offerSpecificationShareToken.findUnique({ where: { tokenHash: theirHash }, ...read }), null);
     assert.equal(await handles.credentialDb("a hash").offerSpecificationShareToken.count(), 0);

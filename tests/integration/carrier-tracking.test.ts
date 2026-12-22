@@ -95,7 +95,7 @@ describe("carriers + sale tracking", () => {
   });
 
   it("links a platform's shipping option to a service of the carrier's", async () => {
-    await createCarrierService(userId, carrierId, { name: "List polecony", cost: "12.00", currency: "PLN" });
+    await createCarrierService(userId, collectionId, carrierId, { name: "List polecony", cost: "12.00", currency: "PLN" });
     serviceId = (await getCarriers(userId, collectionId)).find((c) => c.id === carrierId)!.services[0].id;
     await createShippingOption(userId, collectionId, platformId, {
       name: "Registered letter",
@@ -103,7 +103,7 @@ describe("carriers + sale tracking", () => {
       currency: "PLN",
       serviceId,
     });
-    const option = (await getShippingOptions(userId, platformId))[0];
+    const option = (await getShippingOptions(userId, collectionId, platformId))[0];
     optionId = option.id;
     assert.equal(option.service?.id, serviceId);
     assert.equal(option.service?.carrierId, carrierId);
@@ -116,11 +116,11 @@ describe("carriers + sale tracking", () => {
     });
     await createCarrier(userId, otherCollection.id, { name: "Elsewhere", trackingUrlTemplate: null });
     const [elsewhere] = await getCarriers(userId, otherCollection.id);
-    await createCarrierService(userId, elsewhere.id, { name: "Letter", cost: "5.00", currency: "EUR" });
+    await createCarrierService(userId, otherCollection.id, elsewhere.id, { name: "Letter", cost: "5.00", currency: "EUR" });
     const [farService] = (await getCarriers(userId, otherCollection.id))[0].services;
     await assert.rejects(
       () =>
-        updateShippingOption(userId, optionId, {
+        updateShippingOption(userId, collectionId, optionId, {
           name: "Registered letter",
           price: "14.00",
           currency: "PLN",
@@ -132,8 +132,8 @@ describe("carriers + sale tracking", () => {
 
   it("falls back to the carrier of the option's service when the sale says nothing", async () => {
     const saleId = await newSale(optionId);
-    await updateSaleShipment(userId, saleId, { carrierId: null, trackingCode: "PL123456789" });
-    const detail = await getSaleDetail(userId, saleId);
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: null, trackingCode: "PL123456789" });
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.trackingCode, "PL123456789");
     assert.equal(detail?.carrierId, carrierId);
     assert.equal(detail?.carrierName, "Poczta Polska");
@@ -147,8 +147,8 @@ describe("carriers + sale tracking", () => {
     });
     const dpd = (await getCarriers(userId, collectionId)).find((c) => c.name === "DPD")!;
     const saleId = await newSale(optionId);
-    await updateSaleShipment(userId, saleId, { carrierId: dpd.id, trackingCode: "DPD9" });
-    const detail = await getSaleDetail(userId, saleId);
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: dpd.id, trackingCode: "DPD9" });
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.carrierId, dpd.id);
     assert.equal(detail?.carrierName, "DPD");
     assert.equal(detail?.trackingUrl, "https://tracktrace.dpd.com.pl/findParcel?p1=DPD9");
@@ -162,15 +162,15 @@ describe("carriers + sale tracking", () => {
     const [far] = await getCarriers(userId, otherCollection.id);
     const saleId = await newSale(optionId);
     await assert.rejects(
-      () => updateSaleShipment(userId, saleId, { carrierId: far.id, trackingCode: "X1" }),
+      () => updateSaleShipment(userId, collectionId, saleId, { carrierId: far.id, trackingCode: "X1" }),
       /not found in this collection/i
     );
   });
 
   it("keeps the number without a link when nothing names a carrier", async () => {
     const saleId = await newSale(null);
-    await updateSaleShipment(userId, saleId, { carrierId: null, trackingCode: "PL999" });
-    const detail = await getSaleDetail(userId, saleId);
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: null, trackingCode: "PL999" });
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.trackingCode, "PL999");
     assert.equal(detail?.carrierId, null);
     assert.equal(detail?.carrierName, null);
@@ -179,42 +179,42 @@ describe("carriers + sale tracking", () => {
 
   it("follows the carrier to its new address rather than freezing it on the sale", async () => {
     const saleId = await newSale(optionId);
-    await updateSaleShipment(userId, saleId, { carrierId, trackingCode: "PL42" });
-    await updateCarrier(userId, carrierId, {
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId, trackingCode: "PL42" });
+    await updateCarrier(userId, collectionId, carrierId, {
       name: "Poczta Polska",
       trackingUrlTemplate: "https://tracking.example/{code}/status",
     });
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.trackingUrl, "https://tracking.example/PL42/status");
   });
 
   it("clears the number when it is blanked", async () => {
     const saleId = await newSale(optionId);
-    await updateSaleShipment(userId, saleId, { carrierId: null, trackingCode: "PL7" });
-    await updateSaleShipment(userId, saleId, { carrierId: null, trackingCode: null });
-    const detail = await getSaleDetail(userId, saleId);
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: null, trackingCode: "PL7" });
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: null, trackingCode: null });
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail?.trackingCode, null);
     assert.equal(detail?.trackingUrl, null);
   });
 
   it("refuses to delete a carrier that still has services", async () => {
     await assert.rejects(
-      () => deleteCarrier(userId, carrierId),
+      () => deleteCarrier(userId, collectionId, carrierId),
       (e: unknown) => e instanceof CarrierInUseError && e.serviceCount === 1
     );
   });
 
   it("refuses to delete a carrier a sale still names, once it has no services", async () => {
-    await updateShippingOption(userId, optionId, {
+    await updateShippingOption(userId, collectionId, optionId, {
       name: "Registered letter",
       price: "14.00",
       currency: "PLN",
       serviceId: null,
     });
-    await deleteCarrierService(userId, serviceId);
+    await deleteCarrierService(userId, collectionId, serviceId);
     // The sales recorded above still carry it as the carrier that took their parcel.
     await assert.rejects(
-      () => deleteCarrier(userId, carrierId),
+      () => deleteCarrier(userId, collectionId, carrierId),
       (e: unknown) => e instanceof CarrierInUseError && e.serviceCount === 0 && e.saleCount > 0
     );
   });

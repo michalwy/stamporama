@@ -119,7 +119,7 @@ describe("Make photos over a group's lots (#2323)", () => {
 
   async function proposal(lots: string[]): Promise<{ group: LotGroup; proposalId: string }> {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
-    await addProposalLots(userId, proposalId, lots);
+    await addProposalLots(userId, collectionId, proposalId, lots);
     return { group: { kind: "proposal", id: proposalId }, proposalId };
   }
 
@@ -139,7 +139,7 @@ describe("Make photos over a group's lots (#2323)", () => {
     assert.equal(await status(active), "ready", "an Active lot gets its photos with no setting changed");
 
     const fresh = await lot("active");
-    await addProposalLots(userId, group.id, [fresh]);
+    await addProposalLots(userId, collectionId, group.id, [fresh]);
     const second = await makeLotGroupPhotos(userId, collectionId, group, "missing");
     assert.deepEqual(second, { queued: [fresh], skipped: [] }, "only the lot that has none");
     assert.deepEqual(
@@ -179,7 +179,7 @@ describe("Make photos over a group's lots (#2323)", () => {
   it("is refused once the proposal is sent, and for a stranger's proposal", async () => {
     const { group, proposalId } = await proposal([await lot("ready")]);
     await assert.rejects(makeLotGroupPhotos("someone-else", collectionId, group, "missing"), /Proposal not found/);
-    await moveProposal(userId, proposalId, "send");
+    await moveProposal(userId, collectionId, proposalId, "send");
     await assert.rejects(makeLotGroupPhotos(userId, collectionId, group, "missing"), /has been sent/);
     await assert.rejects(makeLotGroupPhotos(userId, collectionId, group, "all"), /has been sent/);
   });

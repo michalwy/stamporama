@@ -135,7 +135,7 @@ describe("dashboard: offers to handle (#1811)", () => {
       commission: null,
     });
     const sellerSet = await prisma.offerSet.findFirstOrThrow({ where: { offerId: ids.seller } });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: ids.seller, offerSetId: sellerSet.id, price: "5.00", itemIds: [shared] },
     ]);
     ids.sale = saleId;
@@ -263,7 +263,7 @@ describe("dashboard: offers to handle (#1811)", () => {
 
     // The sale flow: sold when the sale is recorded, active again when it is deleted.
     await prisma.offer.update({ where: { id: ids.seller }, data: { stateChangedAt: daysAgo(3) } });
-    await deleteSale(userId, ids.sale);
+    await deleteSale(userId, collectionId, ids.sale);
     const reverted = await prisma.offer.findUniqueOrThrow({ where: { id: ids.seller } });
     assert.equal(reverted.state, "active");
     assert.ok(reverted.stateChangedAt.getTime() > daysAgo(1).getTime(), "deleting the sale stamps it");

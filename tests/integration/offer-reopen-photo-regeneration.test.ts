@@ -163,17 +163,17 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [{ offerId, offerSetId: setId, price: "10.00", itemIds: [item.id] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId, offerSetId: setId, price: "10.00", itemIds: [item.id] }]);
     const line = await prisma.saleLine.findFirstOrThrow({ where: { saleId }, select: { id: true } });
 
     if (purge) {
       // A sold offer is swept only once its sale is Delivered (#2457); the sale is then put back to
       // Ordered, so taking it apart below is the correction it would be on an order not yet sent.
-      await setSaleStatus(userId, saleId, "received");
+      await setSaleStatus(userId, collectionId, saleId, "received");
       const freed = await purgeClosedOfferPhotos(new Date(Date.now() + 8 * DAY_MS), { offerId });
       assert.equal(freed.offers, 1, "the sold offer's images were cleaned up");
       assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "purged");
-      await setSaleStatus(userId, saleId, "ordered");
+      await setSaleStatus(userId, collectionId, saleId, "ordered");
     }
     return { offerId, itemId: item.id, saleId, lineId: line.id };
   }
@@ -181,7 +181,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
   it("deleting the sale queues the images again, and the run makes them", async () => {
     const { offerId, saleId } = await soldOffer();
 
-    const queued = await deleteSale(userId, saleId);
+    const queued = await deleteSale(userId, collectionId, saleId);
     assert.equal(queued, 1, "the caller is told there is a run to nudge the worker for");
     const offer = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { state: true } });
     assert.equal(offer.state, "active");
@@ -196,7 +196,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
   it("taking the set out of the sale does the same, and the offer is no longer closed", async () => {
     const { offerId, lineId } = await soldOffer();
 
-    assert.equal(await removeSaleLine(userId, lineId), 1);
+    assert.equal(await removeSaleLine(userId, collectionId, lineId), 1);
     const offer = await prisma.offer.findUniqueOrThrow({
       where: { id: offerId },
       select: { state: true, closedAt: true },
@@ -212,7 +212,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
   it("leaves an offer whose images were never cleaned up alone", async () => {
     const { offerId, saleId } = await soldOffer(false);
 
-    assert.equal(await deleteSale(userId, saleId), 0);
+    assert.equal(await deleteSale(userId, collectionId, saleId), 0);
     const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "ready", "nothing queued: the images are still there");
     assert.equal(state.images.length, 1);
@@ -223,7 +223,7 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
     // The copy's scan has gone since, so there is nothing to render from.
     await prisma.photo.deleteMany({ where: { itemId } });
 
-    assert.equal(await deleteSale(userId, saleId), 0);
+    assert.equal(await deleteSale(userId, collectionId, saleId), 0);
     const state = await getOfferPhotoPlanState(userId, collectionId, offerId);
     assert.equal(state.status, "failed", "no longer reads as cleaned up");
     assert.match(state.error ?? "", /no scans/);

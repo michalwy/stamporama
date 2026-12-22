@@ -36,10 +36,12 @@ interface PackingListPageProps {
 }
 
 export async function generateMetadata({ params }: PackingListPageProps): Promise<Metadata> {
-  const { saleId } = await params;
+  const { collectionSlug, saleId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const sale = await getSaleDetail(session.user.id, saleId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const sale = await getSaleDetail(session.user.id, collection.id, saleId);
   if (!sale) return {};
   return { title: `Packing list ${formatEntityNo(sale.saleNo)} — ${sale.platformName}` };
 }
@@ -75,14 +77,14 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const sale = await getSaleDetail(session.user.id, saleId);
-  if (!sale || sale.collectionId !== collection.id) notFound();
+  const sale = await getSaleDetail(session.user.id, collection.id, saleId);
+  if (!sale) notFound();
 
   const [areas, issuePrefixes, locations, saleCopies, issueFormats, formats] = await Promise.all([
     getCollectionAreas(session.user.id, collection.id),
     loadIssuePrefixMap(collection.id),
     getLocations(session.user.id, collection.id),
-    listSaleCopies(session.user.id, saleId),
+    listSaleCopies(session.user.id, collection.id, saleId),
     getStampIssueFormats(session.user.id, collection.id),
     getStampFormats(session.user.id, collection.id),
   ]);

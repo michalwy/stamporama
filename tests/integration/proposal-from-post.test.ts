@@ -133,9 +133,9 @@ describe("a Facebook post made into a proposal (#2602)", () => {
   it("makes a post of 12 lots into a proposal of the same 12 lots and numbers, the two linked", async () => {
     const { postId, postNo, lots } = await post(12);
     const contactId = await contact();
-    const { proposalId, proposalNo } = await createProposalFromPost(userId, postId, contactId);
+    const { proposalId, proposalNo } = await createProposalFromPost(userId, collectionId, postId, contactId);
 
-    const screen = await getProposalScreen(userId, proposalId);
+    const screen = await getProposalScreen(userId, collectionId, proposalId);
     assert.ok(screen);
     assert.equal(screen.status, "preparing");
     assert.deepEqual(
@@ -154,9 +154,9 @@ describe("a Facebook post made into a proposal (#2602)", () => {
     assert.ok((await rows(lots)).every((r) => r.facebookPostId === postId));
 
     // A post has one open proposal at a time, and it takes no other offers than the post's.
-    await assert.rejects(() => createProposalFromPost(userId, postId, contactId), /still open on this post/);
-    await assert.rejects(() => addProposalLots(userId, proposalId, [lots[0]!]), /lots are the post's/);
-    await assert.rejects(() => removeProposalLot(userId, proposalId, lots[0]!), /lots are the post's/);
+    await assert.rejects(() => createProposalFromPost(userId, collectionId, postId, contactId), /still open on this post/);
+    await assert.rejects(() => addProposalLots(userId, collectionId, proposalId, [lots[0]!]), /lots are the post's/);
+    await assert.rejects(() => removeProposalLot(userId, collectionId, proposalId, lots[0]!), /lots are the post's/);
     assert.ok(!(await listPreparingProposals(userId, collectionId)).some((p) => p.proposalId === proposalId));
     // Nor is the post deleted from under it.
     await assert.rejects(() => deleteFacebookPost(userId, postId), /still open/);
@@ -165,14 +165,14 @@ describe("a Facebook post made into a proposal (#2602)", () => {
   it("sells the lots the buyer took in the post, leaving the rest to go up with it", async () => {
     const { postId, lots } = await post(12);
     const contactId = await contact();
-    const { proposalId } = await createProposalFromPost(userId, postId, contactId);
-    await moveProposal(userId, proposalId, "send");
+    const { proposalId } = await createProposalFromPost(userId, collectionId, postId, contactId);
+    await moveProposal(userId, collectionId, proposalId, "send");
 
-    const options = await getProposalSaleOptions(userId, proposalId);
+    const options = await getProposalSaleOptions(userId, collectionId, proposalId);
     assert.equal(options.platformName, "Facebook");
     assert.deepEqual(options.post?.groupName, "Znaczki — aukcje");
 
-    const result = await convertProposalToSale(userId, proposalId, {
+    const result = await convertProposalToSale(userId, collectionId, proposalId, {
       lots: [
         { offerId: lots[2]!, price: "4.00" },
         { offerId: lots[7]!, price: "5.00" },
@@ -190,7 +190,7 @@ describe("a Facebook post made into a proposal (#2602)", () => {
       "lots 3 and 8 are sold, the other 10 are untouched"
     );
     assert.ok(after.every((r) => r.facebookPostId === postId), "every lot is still in the post");
-    assert.equal((await getProposalScreen(userId, proposalId))?.status, "sold");
+    assert.equal((await getProposalScreen(userId, collectionId, proposalId))?.status, "sold");
 
     // Published, the sold lots stay as they are and the rest go up.
     await publishOfferOrPost(userId, lots[0]!, "https://www.facebook.com/groups/123456/posts/1");
@@ -202,15 +202,15 @@ describe("a Facebook post made into a proposal (#2602)", () => {
 
   it("publishes the post with its proposal open, and leaves the proposal open", async () => {
     const { postId, lots } = await post(3);
-    const { proposalId } = await createProposalFromPost(userId, postId, await contact());
+    const { proposalId } = await createProposalFromPost(userId, collectionId, postId, await contact());
     await publishOfferOrPost(userId, lots[0]!, "https://www.facebook.com/groups/123456/posts/2");
-    assert.equal((await getProposalScreen(userId, proposalId))?.status, "preparing");
+    assert.equal((await getProposalScreen(userId, collectionId, proposalId))?.status, "preparing");
     assert.deepEqual(
       (await rows(lots)).map((r) => [r.state, r.proposalId]),
       lots.map(() => ["active", proposalId])
     );
     // The buyer can still be sold what is unsold.
-    const result = await convertProposalToSale(userId, proposalId, {
+    const result = await convertProposalToSale(userId, collectionId, proposalId, {
       lots: [{ offerId: lots[1]!, price: "3.00" }],
       target: { newSale: true },
     });
@@ -223,13 +223,13 @@ describe("a Facebook post made into a proposal (#2602)", () => {
 
   it("declines without touching any lot of the post, and the next proposal takes them", async () => {
     const { postId, lots } = await post(4);
-    const { proposalId } = await createProposalFromPost(userId, postId, await contact());
-    await moveProposal(userId, proposalId, "decline");
+    const { proposalId } = await createProposalFromPost(userId, collectionId, postId, await contact());
+    await moveProposal(userId, collectionId, proposalId, "decline");
     assert.deepEqual(
       (await rows(lots)).map((r) => [r.state, r.facebookPostId]),
       lots.map(() => ["ready", postId])
     );
-    const next = await createProposalFromPost(userId, postId, await contact());
+    const next = await createProposalFromPost(userId, collectionId, postId, await contact());
     assert.deepEqual(
       (await rows(lots)).map((r) => [r.proposalId, r.proposalLotNo]),
       lots.map((_, i) => [next.proposalId, i + 1])
@@ -240,8 +240,8 @@ describe("a Facebook post made into a proposal (#2602)", () => {
     const { postId, postNo, lots } = await post(8);
     const contactId = await contact();
     const contactName = (await prisma.contact.findUniqueOrThrow({ where: { id: contactId } })).name;
-    const { proposalId, proposalNo } = await createProposalFromPost(userId, postId, contactId);
-    await moveProposal(userId, proposalId, "send");
+    const { proposalId, proposalNo } = await createProposalFromPost(userId, collectionId, postId, contactId);
+    await moveProposal(userId, collectionId, proposalId, "send");
     // Sent, it still keeps the post from being deleted, with today's sentence.
     await assert.rejects(
       () => deleteFacebookPost(userId, postId),
@@ -249,7 +249,7 @@ describe("a Facebook post made into a proposal (#2602)", () => {
     );
     assert.equal(await prisma.proposal.count({ where: { id: proposalId } }), 1);
 
-    await moveProposal(userId, proposalId, "decline");
+    await moveProposal(userId, collectionId, proposalId, "decline");
     const deletion = await readFacebookPostDeletion(userId, postId);
     assert.deepEqual(deletion.declinedProposals, [{ proposalNo, contactName }]);
     assert.deepEqual(await deleteFacebookPost(userId, postId), { postNo, offerCount: 8 });
@@ -260,14 +260,14 @@ describe("a Facebook post made into a proposal (#2602)", () => {
 
   it("deletes every declined proposal a post has had, leaving a lot taken out of the post alone (#2643)", async () => {
     const { postId, lots } = await post(3);
-    const first = await createProposalFromPost(userId, postId, await contact());
-    await moveProposal(userId, first.proposalId, "decline");
+    const first = await createProposalFromPost(userId, collectionId, postId, await contact());
+    await moveProposal(userId, collectionId, first.proposalId, "decline");
     // Taken out of the post after the decline — into a post of its own — lot 3 keeps naming the
     // declined proposal.
     await removeFacebookLot(userId, lots[2]!);
     assert.equal((await rows([lots[2]!]))[0]!.proposalId, first.proposalId);
-    const second = await createProposalFromPost(userId, postId, await contact());
-    await moveProposal(userId, second.proposalId, "decline");
+    const second = await createProposalFromPost(userId, collectionId, postId, await contact());
+    await moveProposal(userId, collectionId, second.proposalId, "decline");
 
     const deletion = await readFacebookPostDeletion(userId, postId);
     assert.deepEqual(
@@ -291,7 +291,7 @@ describe("a Facebook post made into a proposal (#2602)", () => {
 
   it("follows the post's lots while it is being prepared", async () => {
     const { postId, lots } = await post(3);
-    const { proposalId } = await createProposalFromPost(userId, postId, await contact());
+    const { proposalId } = await createProposalFromPost(userId, collectionId, postId, await contact());
 
     // A lot added to the post joins the proposal with the same number.
     const added = await lotOffer();
@@ -338,8 +338,8 @@ describe("a Facebook post made into a proposal (#2602)", () => {
 
   it("fixes the post's lots while the proposal is sent, until it is reopened", async () => {
     const { postId, lots } = await post(3);
-    const { proposalId } = await createProposalFromPost(userId, postId, await contact());
-    await moveProposal(userId, proposalId, "send");
+    const { proposalId } = await createProposalFromPost(userId, collectionId, postId, await contact());
+    await moveProposal(userId, collectionId, proposalId, "send");
 
     const extra = await lotOffer();
     await assert.rejects(() => addFacebookLots(userId, postId, [extra]), /has been sent/);
@@ -354,7 +354,7 @@ describe("a Facebook post made into a proposal (#2602)", () => {
       ]
     );
 
-    await moveProposal(userId, proposalId, "reopen");
+    await moveProposal(userId, collectionId, proposalId, "reopen");
     await addFacebookLots(userId, postId, [extra]);
     assert.equal((await rows([extra]))[0]!.proposalId, proposalId);
   });
@@ -363,6 +363,6 @@ describe("a Facebook post made into a proposal (#2602)", () => {
     const { postId, lots } = await post(2);
     await publishOfferOrPost(userId, lots[0]!, "https://www.facebook.com/groups/123456/posts/3");
     const contactId = await contact();
-    await assert.rejects(() => createProposalFromPost(userId, postId, contactId), /is up/);
+    await assert.rejects(() => createProposalFromPost(userId, collectionId, postId, contactId), /is up/);
   });
 });

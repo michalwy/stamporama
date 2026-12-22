@@ -107,7 +107,7 @@ describe("selling several offers into one sale (#2050)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, plan.lines);
+    await addSaleLines(userId, collectionId, saleId, plan.lines);
 
     const lines = await prisma.saleLine.findMany({ where: { saleId }, select: { offerId: true, price: true } });
     assert.deepEqual(
@@ -124,7 +124,7 @@ describe("selling several offers into one sale (#2050)", () => {
       "the offer on another platform is not sold"
     );
 
-    const headline = await readSaleHeadline(userId, saleId);
+    const headline = await readSaleHeadline(userId, collectionId, saleId);
     const sale = await prisma.sale.findUniqueOrThrow({
       where: { id: saleId },
       select: { saleNo: true, platform: { select: { name: true } } },

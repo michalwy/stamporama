@@ -36,7 +36,7 @@ async function resolve(params: PageProps["params"]) {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const page = await resolve(params);
   if (!page || page.signedOut) return {};
-  const document = await readProposalDocument(page.userId, page.proposalId, page.collectionId);
+  const document = await readProposalDocument(page.userId, page.collectionId, page.proposalId);
   if (!document) return {};
   return { title: `${proposalDocumentLabels(document.language).offer} #${document.proposalNo}` };
 }
@@ -54,7 +54,7 @@ export default async function ProposalDocumentPage({ params }: PageProps) {
   if (page?.signedOut) redirect(await signInPath());
   if (!page) notFound();
   const { userId, proposalId, collectionSlug, collectionId } = page;
-  const document = await readProposalDocument(userId, proposalId, collectionId);
+  const document = await readProposalDocument(userId, collectionId, proposalId);
   if (!document) notFound();
   const labels = proposalDocumentLabels(document.language);
 

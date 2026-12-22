@@ -37,5 +37,5 @@ export async function makePhonePostProposal(
   const contactId = await resolvePurchaseContact(collectionId, { id: contact.contactId, name: contact.contactName });
   if (!contactId) throw new Error("Pick the contact the proposal is for.");
   // The desk's own write, which asks the same refusal again inside its transaction.
-  return createProposalFromPost(ownerId, postId, contactId);
+  return createProposalFromPost(ownerId, collectionId, postId, contactId);
 }

@@ -258,13 +258,13 @@ export async function setTradeShareLanguage(ownerId: string, tradeId: string, la
   if (!code || !choices.includes(code)) {
     throw new Error("That language is not one this collection uses. Add it to a platform or an album first.");
   }
-  return (await setContactLanguage(ownerId, head.partnerId, code)) ?? code;
+  return (await setContactLanguage(ownerId, collectionId, head.partnerId, code)) ?? code;
 }
 
 export async function revokeTradeShareToken(ownerId: string, tradeId: string): Promise<void> {
-  await assertTradeOwner(ownerId, tradeId);
+  const { collectionId } = await assertTradeOwner(ownerId, tradeId);
   await prisma.$transaction(async (tx) => {
-    await recordShareLinkWithdrawn(tx, { kind: "trade", subjectId: tradeId });
+    await recordShareLinkWithdrawn(tx, { collectionId, kind: "trade", subjectId: tradeId });
     await tx.tradeShareToken.deleteMany({ where: { tradeId } });
   });
 }

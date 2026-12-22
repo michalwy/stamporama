@@ -134,7 +134,7 @@ describe("Proposals (#2287)", () => {
     const second = await createProposal(userId, collectionId, buyerId);
     assert.equal(second.proposalNo, first.proposalNo + 1);
     assert.equal(await findProposalId(userId, collectionId, first.proposalNo), first.proposalId);
-    const screen = await getProposalScreen(userId, first.proposalId);
+    const screen = await getProposalScreen(userId, collectionId, first.proposalId);
     assert.equal(screen?.status, "preparing");
     assert.deepEqual(screen?.contact, { id: buyerId, name: "Jan Kowalski" });
     assert.deepEqual(screen?.lots, []);
@@ -146,19 +146,19 @@ describe("Proposals (#2287)", () => {
     await assert.rejects(createProposal(userId, collectionId, stranger), /not in this collection/);
     await assert.rejects(createProposal(otherUserId, collectionId, buyerId), /Collection not found/);
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
-    await assert.rejects(addProposalLots(otherUserId, proposalId, [await offer(directId)]), /Collection not found/);
+    await assert.rejects(addProposalLots(otherUserId, collectionId, proposalId, [await offer(directId)]), /Collection not found/);
   });
 
   it("takes open Direct offers in no proposal as its lots, and prices and totals them", async () => {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
     const a = await offer(directId, "12.50");
     const b = await offer(directId);
-    const candidates = (await listProposalLotCandidates(userId, proposalId)).map((c) => c.offerId);
+    const candidates = (await listProposalLotCandidates(userId, collectionId, proposalId)).map((c) => c.offerId);
     assert.ok(candidates.includes(a) && candidates.includes(b));
-    await addProposalLots(userId, proposalId, [a, b]);
-    assert.equal((await listProposalLotCandidates(userId, proposalId)).some((c) => c.offerId === a), false);
+    await addProposalLots(userId, collectionId, proposalId, [a, b]);
+    assert.equal((await listProposalLotCandidates(userId, collectionId, proposalId)).some((c) => c.offerId === a), false);
 
-    const screen = (await getProposalScreen(userId, proposalId))!;
+    const screen = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.deepEqual(
       screen.lots.map((l) => [l.offerId, l.price]),
       [
@@ -180,41 +180,41 @@ describe("Proposals (#2287)", () => {
     const { proposalId: other } = await createProposal(userId, collectionId, otherBuyerId);
     const fine = await offer(directId);
     const onColnect = await offer(colnectId);
-    await assert.rejects(addProposalLots(userId, proposalId, [fine, onColnect]), /not on the Direct platform/);
+    await assert.rejects(addProposalLots(userId, collectionId, proposalId, [fine, onColnect]), /not on the Direct platform/);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: fine } })).proposalId, null);
 
     const withdrawn = await offer(directId);
     await setOfferState(userId, collectionId, withdrawn, "withdrawn");
-    await assert.rejects(addProposalLots(userId, proposalId, [withdrawn]), /withdrawn/);
+    await assert.rejects(addProposalLots(userId, collectionId, proposalId, [withdrawn]), /withdrawn/);
 
     const taken = await offer(directId);
-    await addProposalLots(userId, other, [taken]);
-    await assert.rejects(addProposalLots(userId, proposalId, [taken]), /another proposal/);
+    await addProposalLots(userId, collectionId, other, [taken]);
+    await assert.rejects(addProposalLots(userId, collectionId, proposalId, [taken]), /another proposal/);
   });
 
   it("takes a lot out, leaving an ordinary Direct offer", async () => {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
     const lot = await offer(directId);
-    await addProposalLots(userId, proposalId, [lot]);
-    await removeProposalLot(userId, proposalId, lot);
+    await addProposalLots(userId, collectionId, proposalId, [lot]);
+    await removeProposalLot(userId, collectionId, proposalId, lot);
     const row = await prisma.offer.findUniqueOrThrow({ where: { id: lot }, select: { proposalId: true, state: true } });
     assert.deepEqual(row, { proposalId: null, state: "preparing" });
-    await assert.rejects(removeProposalLot(userId, proposalId, lot), /not a lot of this proposal/);
+    await assert.rejects(removeProposalLot(userId, collectionId, proposalId, lot), /not a lot of this proposal/);
   });
 
   it("is marked sent once it has a lot, and is then fixed (#2307)", async () => {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
-    await assert.rejects(moveProposal(userId, proposalId, "send"), /at least one lot/);
+    await assert.rejects(moveProposal(userId, collectionId, proposalId, "send"), /at least one lot/);
     const lot = await offer(directId, "5.00");
-    await addProposalLots(userId, proposalId, [lot]);
-    await moveProposal(userId, proposalId, "send");
-    const screen = (await getProposalScreen(userId, proposalId))!;
+    await addProposalLots(userId, collectionId, proposalId, [lot]);
+    await moveProposal(userId, collectionId, proposalId, "send");
+    const screen = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.equal(screen.status, "sent");
     assert.ok(screen.sentOn);
-    await assert.rejects(moveProposal(userId, proposalId, "send"), /already been sent/);
+    await assert.rejects(moveProposal(userId, collectionId, proposalId, "send"), /already been sent/);
     // Fixed as the buyer saw it (#2307): no Prepare rows to price with, and no more lots.
     assert.deepEqual(await getProposalLotsPrepare(userId, collectionId, proposalId), {});
-    await assert.rejects(addProposalLots(userId, proposalId, [await offer(directId)]), /has been sent/);
+    await assert.rejects(addProposalLots(userId, collectionId, proposalId, [await offer(directId)]), /has been sent/);
   });
 
   it("declined, withdraws its open lots, keeps the closed ones, and changes no more", async () => {
@@ -222,22 +222,22 @@ describe("Proposals (#2287)", () => {
     const open = await offer(directId, "3.00");
     const ready = await offer(directId, "4.00");
     const already = await offer(directId);
-    await addProposalLots(userId, proposalId, [open, ready, already]);
+    await addProposalLots(userId, collectionId, proposalId, [open, ready, already]);
     await setOfferState(userId, collectionId, ready, "ready");
     await setOfferState(userId, collectionId, already, "withdrawn");
-    await moveProposal(userId, proposalId, "decline");
+    await moveProposal(userId, collectionId, proposalId, "decline");
 
     const states = await prisma.offer.findMany({ where: { proposalId }, select: { id: true, state: true } });
     assert.deepEqual(states.map((s) => s.state).sort(), ["withdrawn", "withdrawn", "withdrawn"]);
-    const screen = (await getProposalScreen(userId, proposalId))!;
+    const screen = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.equal(screen.status, "declined");
     assert.ok(screen.closedOn);
     // Withdrawn lots count for nothing.
     assert.equal(screen.total, "0.00");
     assert.deepEqual(await getProposalLotsPrepare(userId, collectionId, proposalId), {});
-    await assert.rejects(moveProposal(userId, proposalId, "send"), /declined/);
-    await assert.rejects(addProposalLots(userId, proposalId, [await offer(directId)]), /declined/);
-    await assert.rejects(removeProposalLot(userId, proposalId, open), /declined/);
+    await assert.rejects(moveProposal(userId, collectionId, proposalId, "send"), /declined/);
+    await assert.rejects(addProposalLots(userId, collectionId, proposalId, [await offer(directId)]), /declined/);
+    await assert.rejects(removeProposalLot(userId, collectionId, proposalId, open), /declined/);
   });
 
   it("lists every proposal newest first, narrowed by status, and the ones being prepared for the generator", async () => {
@@ -296,8 +296,8 @@ describe("Proposals (#2287)", () => {
       /Only offers on the Direct platform/
     );
 
-    await addProposalLots(userId, proposalId, [await offer(directId)]);
-    await moveProposal(userId, proposalId, "decline");
+    await addProposalLots(userId, collectionId, proposalId, [await offer(directId)]);
+    await moveProposal(userId, collectionId, proposalId, "decline");
     const item = await copy();
     const directInput: GeneratorInput = { ...colnectInput, platformId: directId, itemIds: [item] };
     const preview = await previewOfferGeneration(userId, collectionId, directInput);
@@ -312,20 +312,20 @@ describe("Proposals (#2287)", () => {
   });
 
   it("is listed on its contact's page, moves with a merged contact, and goes with a deleted one", async () => {
-    const page = await getContactPage(userId, otherBuyerId, "all", "2026-11-01");
+    const page = await getContactPage(userId, collectionId, otherBuyerId, "all", "2026-11-01");
     assert.ok(page?.proposals && page.proposals.length > 0);
     assert.ok(page.proposals.every((p) => p.contact.id === otherBuyerId));
 
     const twin = (await prisma.contact.create({ data: { collectionId, name: "Anna N." } })).id;
     const { proposalId } = await createProposal(userId, collectionId, twin);
-    await mergeContacts(userId, { remainingContactId: otherBuyerId, otherContactId: twin });
+    await mergeContacts(userId, collectionId, { remainingContactId: otherBuyerId, otherContactId: twin });
     assert.equal((await prisma.proposal.findUniqueOrThrow({ where: { id: proposalId } })).contactId, otherBuyerId);
 
     const leaving = (await prisma.contact.create({ data: { collectionId, name: "Leaving" } })).id;
     const gone = await createProposal(userId, collectionId, leaving);
     const lot = await offer(directId);
-    await addProposalLots(userId, gone.proposalId, [lot]);
-    await deleteContact(userId, leaving);
+    await addProposalLots(userId, collectionId, gone.proposalId, [lot]);
+    await deleteContact(userId, collectionId, leaving);
     assert.equal(await prisma.proposal.findUnique({ where: { id: gone.proposalId } }), null);
     // The offer made for them stays, out of the proposal.
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: lot } })).proposalId, null);

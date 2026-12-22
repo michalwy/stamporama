@@ -137,7 +137,7 @@ describe("action items notification centre (#367)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: offerSold, offerSetId: soldSet, price: "7.00", itemIds: [selling] },
     ]);
 
@@ -234,7 +234,7 @@ describe("action items notification centre (#367)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: seller.id, offerSetId: seller.setId, price: "11.00", itemIds: [both] },
     ]);
 

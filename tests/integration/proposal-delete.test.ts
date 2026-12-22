@@ -71,7 +71,7 @@ describe("Deleting a proposal (#2641)", () => {
     const lots = [];
     for (let i = 0; i < count; i++) lots.push(await directLot());
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, await contact());
-    await addProposalLots(userId, proposalId, lots.map((l) => l.offerId));
+    await addProposalLots(userId, collectionId, proposalId, lots.map((l) => l.offerId));
     return { proposalId, proposalNo, lots };
   }
 
@@ -144,14 +144,14 @@ describe("Deleting a proposal (#2641)", () => {
 
   it("deletes a Preparing proposal of 5 lots with its 5 offers, the copies free to go into a new offer", async () => {
     const { proposalId, proposalNo, lots } = await proposalOf(5);
-    const deletion = await readProposalDeletion(userId, proposalId);
+    const deletion = await readProposalDeletion(userId, collectionId, proposalId);
     assert.equal(deletion.status, "preparing");
     assert.equal(deletion.lotCount, 5);
     assert.equal(deletion.soldLotCount, 0);
     assert.equal(deletion.post, null);
     assert.equal(deletion.hasLink, false);
 
-    assert.deepEqual(await deleteProposal(userId, proposalId), { proposalNo, deletedLots: 5, soldLotsKept: 0, postLotsKept: 0 });
+    assert.deepEqual(await deleteProposal(userId, collectionId, proposalId), { proposalNo, deletedLots: 5, soldLotsKept: 0, postLotsKept: 0 });
     assert.equal(await prisma.proposal.count({ where: { id: proposalId } }), 0);
     assert.equal(await prisma.offer.count({ where: { id: { in: lots.map((l) => l.offerId) } } }), 0);
     assert.equal(await prisma.item.count({ where: { id: { in: lots.map((l) => l.itemId) } } }), 5);
@@ -167,13 +167,13 @@ describe("Deleting a proposal (#2641)", () => {
 
   it("deletes a Sent proposal, its live link then saying the offer is no longer available, and never gives its number again", async () => {
     const { proposalId, proposalNo } = await proposalOf(2);
-    await moveProposal(userId, proposalId, "send");
-    const { token } = await createProposalShareToken(userId, proposalId);
-    const deletion = await readProposalDeletion(userId, proposalId);
+    await moveProposal(userId, collectionId, proposalId, "send");
+    const { token } = await createProposalShareToken(userId, collectionId, proposalId);
+    const deletion = await readProposalDeletion(userId, collectionId, proposalId);
     assert.equal(deletion.status, "sent");
     assert.equal(deletion.hasLink, true);
 
-    await deleteProposal(userId, proposalId);
+    await deleteProposal(userId, collectionId, proposalId);
     const access = await verifyProposalShareToken(token);
     assert.ok(access);
     assert.equal(access.proposalId, null);
@@ -186,20 +186,20 @@ describe("Deleting a proposal (#2641)", () => {
   it("refuses a Sold proposal", async () => {
     const { proposalId } = await proposalOf(1);
     await prisma.proposal.update({ where: { id: proposalId }, data: { status: "sold", closedAt: new Date() } });
-    assert.equal((await readProposalDeletion(userId, proposalId)).status, "sold");
-    await assert.rejects(deleteProposal(userId, proposalId), /sold proposal cannot be deleted/);
+    assert.equal((await readProposalDeletion(userId, collectionId, proposalId)).status, "sold");
+    await assert.rejects(deleteProposal(userId, collectionId, proposalId), /sold proposal cannot be deleted/);
     assert.equal(await prisma.proposal.count({ where: { id: proposalId } }), 1);
   });
 
   it("keeps a sold lot with its sale, no longer naming the proposal, and deletes the rest", async () => {
     const { proposalId, lots } = await proposalOf(3);
     await sellLot(lots[1].offerId);
-    await moveProposal(userId, proposalId, "decline");
-    const deletion = await readProposalDeletion(userId, proposalId);
+    await moveProposal(userId, collectionId, proposalId, "decline");
+    const deletion = await readProposalDeletion(userId, collectionId, proposalId);
     assert.equal(deletion.lotCount, 2);
     assert.equal(deletion.soldLotCount, 1);
 
-    assert.deepEqual(await deleteProposal(userId, proposalId), { proposalNo: deletion.proposalNo, deletedLots: 2, soldLotsKept: 1, postLotsKept: 0 });
+    assert.deepEqual(await deleteProposal(userId, collectionId, proposalId), { proposalNo: deletion.proposalNo, deletedLots: 2, soldLotsKept: 1, postLotsKept: 0 });
     const kept = await prisma.offer.findUniqueOrThrow({
       where: { id: lots[1].offerId },
       select: { state: true, proposalId: true, proposalLotNo: true, proposalPickedAt: true },
@@ -211,19 +211,19 @@ describe("Deleting a proposal (#2641)", () => {
   it("leaves a post's lots untouched in the post, and the post can have a new proposal made from it", async () => {
     const lots = [await facebookLot(), await facebookLot(), await facebookLot()];
     const { postId } = await createFacebookPost(userId, collectionId, lots, "Test post");
-    const { proposalId } = await createProposalFromPost(userId, postId, await contact());
+    const { proposalId } = await createProposalFromPost(userId, collectionId, postId, await contact());
     await prisma.offer.update({ where: { id: lots[0] }, data: { proposalPickedAt: new Date() } });
-    await moveProposal(userId, proposalId, "send");
+    await moveProposal(userId, collectionId, proposalId, "send");
     const before = await prisma.offer.findMany({
       where: { id: { in: lots } },
       orderBy: { facebookLotNo: "asc" },
       select: { id: true, state: true, facebookPostId: true, facebookLotNo: true, price: true },
     });
-    const deletion = await readProposalDeletion(userId, proposalId);
+    const deletion = await readProposalDeletion(userId, collectionId, proposalId);
     assert.equal(deletion.lotCount, 0);
     assert.equal(deletion.post?.lotCount, 3);
 
-    assert.deepEqual(await deleteProposal(userId, proposalId), { proposalNo: deletion.proposalNo, deletedLots: 0, soldLotsKept: 0, postLotsKept: 3 });
+    assert.deepEqual(await deleteProposal(userId, collectionId, proposalId), { proposalNo: deletion.proposalNo, deletedLots: 0, soldLotsKept: 0, postLotsKept: 3 });
     const after = await prisma.offer.findMany({
       where: { id: { in: lots } },
       orderBy: { facebookLotNo: "asc" },
@@ -235,14 +235,14 @@ describe("Deleting a proposal (#2641)", () => {
     );
     assert.ok(after.every((l) => l.proposalId === null && l.proposalLotNo === null && l.proposalPickedAt === null));
 
-    const remade = await createProposalFromPost(userId, postId, await contact());
-    assert.equal((await getProposalScreen(userId, remade.proposalId))?.lots.length, 3);
+    const remade = await createProposalFromPost(userId, collectionId, postId, await contact());
+    assert.equal((await getProposalScreen(userId, collectionId, remade.proposalId))?.lots.length, 3);
   });
 
   it("refuses another collector's proposal", async () => {
     const { proposalId } = await proposalOf(1);
-    await assert.rejects(readProposalDeletion(otherUserId, proposalId));
-    await assert.rejects(deleteProposal(otherUserId, proposalId));
+    await assert.rejects(readProposalDeletion(otherUserId, collectionId, proposalId));
+    await assert.rejects(deleteProposal(otherUserId, collectionId, proposalId));
     assert.equal(await prisma.proposal.count({ where: { id: proposalId } }), 1);
   });
 });

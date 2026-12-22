@@ -59,7 +59,7 @@ describe("a prepared offer holding a copy sold elsewhere (#1876)", () => {
     const otherSet = await addOfferSet(userId, collectionId, other, [itemId]);
     await setOfferState(userId, collectionId, other, "ready");
     await setOfferState(userId, collectionId, other, "active");
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: other, offerSetId: otherSet, price: "10.00", itemIds: [itemId] },
     ]);
   }

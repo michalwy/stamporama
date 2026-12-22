@@ -815,7 +815,7 @@ describe("offer photo generation (#311)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId, offerSetId: setIds[0], price: "9.00", itemIds: [soldItem.itemId] },
     ]);
 
@@ -912,7 +912,7 @@ describe("offer photo generation (#311)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId, offerSetId: setIds[0], price: "9.00", itemIds: [soldItem.itemId] },
     ]);
 

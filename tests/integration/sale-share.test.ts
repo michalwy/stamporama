@@ -128,7 +128,7 @@ describe("the buyer's copy choice link (#699)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       // What an automatic pick writes (#697/#698): the line names a set so every read keeps working,
       // and says that nobody has chosen it.
       {
@@ -159,7 +159,7 @@ describe("the buyer's copy choice link (#699)", () => {
     });
 
   async function access(saleId: string) {
-    const { token } = await createSaleShareToken(userId, saleId, { expiresAt: null });
+    const { token } = await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
     const verified = await verifySaleShareToken(token);
     assert.equal(verified.ok, true);
     return { token, access: verified.ok ? verified.access : null! };
@@ -168,7 +168,7 @@ describe("the buyer's copy choice link (#699)", () => {
   describe("the link itself", () => {
     it("resolves to exactly the sale it was minted for, and records the visit", async () => {
       const { saleId } = await saleWithPendingLine();
-      const { token } = await createSaleShareToken(userId, saleId, { expiresAt: null });
+      const { token } = await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
 
       const verified = await verifySaleShareToken(token);
       assert.equal(verified.ok, true);
@@ -177,7 +177,7 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(verified.access.ownerId, userId);
       assert.equal(verified.access.collectionId, collectionId);
 
-      const link = await readSaleShareLink(userId, saleId);
+      const link = await readSaleShareLink(userId, collectionId, saleId);
       assert.ok(link?.lastUsedAt, "opening the page is the one receipt the seller gets");
     });
 
@@ -187,7 +187,7 @@ describe("the buyer's copy choice link (#699)", () => {
         ok: false,
         reason: "unknown",
       });
-      const { token } = await createSaleShareToken(userId, saleId, { expiresAt: null });
+      const { token } = await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
       // A trade's share link authorises a different thing and is told apart before anything is
       // hashed.
       assert.deepEqual(await verifySaleShareToken(token.replace("stmps_", "stmpx_")), {
@@ -198,55 +198,55 @@ describe("the buyer's copy choice link (#699)", () => {
 
     it("keeps the language the seller chose, and the buyer's page can read it back (#2759)", async () => {
       const { saleId } = await saleWithPendingLine();
-      const { token } = await createSaleShareToken(userId, saleId, { expiresAt: null, language: "PL-pl" });
-      assert.equal((await readSaleShareLink(userId, saleId))?.language, "pl");
+      const { token } = await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null, language: "PL-pl" });
+      assert.equal((await readSaleShareLink(userId, collectionId, saleId))?.language, "pl");
       const verified = await verifySaleShareToken(token);
       assert.equal(verified.ok && verified.access.language, "pl");
 
       // Saved with the expiry and leaving the address alone; left out, it stays.
-      await setSaleShareOptions(userId, saleId, { expiresAt: null, language: "es" });
-      assert.equal((await readSaleShareLink(userId, saleId))?.language, "es");
-      await setSaleShareOptions(userId, saleId, { expiresAt: null });
-      assert.equal((await readSaleShareLink(userId, saleId))?.language, "es");
+      await setSaleShareOptions(userId, collectionId, saleId, { expiresAt: null, language: "es" });
+      assert.equal((await readSaleShareLink(userId, collectionId, saleId))?.language, "es");
+      await setSaleShareOptions(userId, collectionId, saleId, { expiresAt: null });
+      assert.equal((await readSaleShareLink(userId, collectionId, saleId))?.language, "es");
       assert.equal((await verifySaleShareToken(token)).ok, true);
 
       // A link made without one reads as none, which opens in English.
-      await createSaleShareToken(userId, saleId, { expiresAt: null });
-      assert.equal((await readSaleShareLink(userId, saleId))?.language, null);
+      await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
+      assert.equal((await readSaleShareLink(userId, collectionId, saleId))?.language, null);
     });
 
     it("has one address at a time, and withdrawing means the old one stops working", async () => {
       const { saleId } = await saleWithPendingLine();
-      const first = await createSaleShareToken(userId, saleId, { expiresAt: null });
-      const second = await createSaleShareToken(userId, saleId, { expiresAt: null });
+      const first = await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
+      const second = await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
       assert.deepEqual(await verifySaleShareToken(first.token), { ok: false, reason: "unknown" });
       assert.equal((await verifySaleShareToken(second.token)).ok, true);
 
-      await revokeSaleShareToken(userId, saleId);
+      await revokeSaleShareToken(userId, collectionId, saleId);
       assert.deepEqual(await verifySaleShareToken(second.token), { ok: false, reason: "unknown" });
-      assert.equal(await readSaleShareLink(userId, saleId), null);
+      assert.equal(await readSaleShareLink(userId, collectionId, saleId), null);
     });
 
     it("is not another user's to mint or read", async () => {
       const { saleId } = await saleWithPendingLine();
-      await assert.rejects(() => createSaleShareToken("someone-else", saleId, { expiresAt: null }));
-      await assert.rejects(() => readSaleShareLink("someone-else", saleId));
+      await assert.rejects(() => createSaleShareToken("someone-else", collectionId, saleId, { expiresAt: null }));
+      await assert.rejects(() => readSaleShareLink("someone-else", collectionId, saleId));
     });
 
     it("reaches the sale screen, so the header can say a question is out there", async () => {
       const { saleId } = await saleWithPendingLine();
-      assert.equal((await getSaleDetail(userId, saleId))?.share, null);
-      await createSaleShareToken(userId, saleId, { expiresAt: null });
-      const detail = await getSaleDetail(userId, saleId);
+      assert.equal((await getSaleDetail(userId, collectionId, saleId))?.share, null);
+      await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
+      const detail = await getSaleDetail(userId, collectionId, saleId);
       assert.ok(detail?.share, "the link is a fact about the sale, not a second fetch");
     });
 
     it("hands the dialog the platform's default expiry in hours, or none (#2893)", async () => {
       const { saleId } = await saleWithPendingLine();
-      assert.equal((await getSaleDetail(userId, saleId))?.shareExpiryHoursDefault, null);
+      assert.equal((await getSaleDetail(userId, collectionId, saleId))?.shareExpiryHoursDefault, null);
       await prisma.platform.update({ where: { id: platformId }, data: { buyerLinkExpiryHours: 48 } });
       try {
-        assert.equal((await getSaleDetail(userId, saleId))?.shareExpiryHoursDefault, 48);
+        assert.equal((await getSaleDetail(userId, collectionId, saleId))?.shareExpiryHoursDefault, 48);
       } finally {
         await prisma.platform.update({ where: { id: platformId }, data: { buyerLinkExpiryHours: null } });
       }
@@ -255,8 +255,8 @@ describe("the buyer's copy choice link (#699)", () => {
     it("stores the exact instant the seller picked, time included (#2893)", async () => {
       const { saleId } = await saleWithPendingLine();
       const expiresAt = new Date("2099-12-10T17:30:00.000Z");
-      await createSaleShareToken(userId, saleId, { expiresAt });
-      assert.equal((await getSaleDetail(userId, saleId))?.share?.expiresAt, expiresAt.toISOString());
+      await createSaleShareToken(userId, collectionId, saleId, { expiresAt });
+      assert.equal((await getSaleDetail(userId, collectionId, saleId))?.share?.expiresAt, expiresAt.toISOString());
     });
   });
 
@@ -356,7 +356,7 @@ describe("the buyer's copy choice link (#699)", () => {
 
     it("never shows the collector's private note (#2379)", async () => {
       const { saleId } = await saleWithPendingLine();
-      await updateSaleNote(userId, saleId, "Buyer haggled hard — PRIVATE-NOTE-2379");
+      await updateSaleNote(userId, collectionId, saleId, "Buyer haggled hard — PRIVATE-NOTE-2379");
       const { access: a } = await access(saleId);
       const view = await readSaleShareView(a);
       assert.ok(view);
@@ -366,7 +366,7 @@ describe("the buyer's copy choice link (#699)", () => {
     it("says nothing is outstanding once the seller has settled the line themselves", async () => {
       const { saleId, lineId, setIds } = await saleWithPendingLine();
       const { access: a } = await access(saleId);
-      await swapSaleLineSet(userId, lineId, setIds[1]);
+      await swapSaleLineSet(userId, collectionId, lineId, setIds[1]);
       const view = await readSaleShareView(a);
       assert.deepEqual(view?.lines, [], "a line the seller settled leaves the page");
     });
@@ -375,7 +375,7 @@ describe("the buyer's copy choice link (#699)", () => {
       const { saleId, lineId: first } = await saleWithPendingLine();
       for (let i = 0; i < 2; i++) {
         const { offerId, setIds } = await quantityOffer(2);
-        await addSaleLines(userId, saleId, [
+        await addSaleLines(userId, collectionId, saleId, [
           { offerId, offerSetId: setIds[0], price: "4.25", itemIds: await setItemIds(setIds[0]), setChoicePending: true },
         ]);
       }
@@ -384,7 +384,7 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(before.length, 3);
       assert.equal(before[0], first);
       const [, setB] = (await readSaleShareView(a))!.lines[0].options.map((o) => o.offerSetId);
-      await swapSaleLineSet(userId, first, setB, { byBuyer: true });
+      await swapSaleLineSet(userId, collectionId, first, setB, { byBuyer: true });
       assert.deepEqual((await readSaleShareView(a))!.lines.map((l) => l.lineId), before);
     });
   });
@@ -428,7 +428,7 @@ describe("the buyer's copy choice link (#699)", () => {
 
       // The parcel is the seller's to pack, and once they have overridden the pick the line is no
       // longer the buyer's answer — so the mark goes and the line leaves the buyer's page.
-      await swapSaleLineSet(userId, lineId, setIds[0]);
+      await swapSaleLineSet(userId, collectionId, lineId, setIds[0]);
       const line = await lineOf(lineId);
       assert.equal(line.offerSetId, setIds[0]);
       assert.equal(line.setChosenByBuyerAt, null);
@@ -456,7 +456,7 @@ describe("the buyer's copy choice link (#699)", () => {
     it("closes when the parcel is packed", async () => {
       const { saleId, lineId, setIds } = await saleWithPendingLine();
       const { access: open } = await access(saleId);
-      await setSaleStatus(userId, saleId, "packed");
+      await setSaleStatus(userId, collectionId, saleId, "packed");
 
       // The page still opens — the buyer is entitled to see what was chosen — and says why it no
       // longer asks.
@@ -479,7 +479,7 @@ describe("the buyer's copy choice link (#699)", () => {
       const { token, access: before } = await access(saleId);
       await saveBuyerSetChoice(before, lineId, setIds[2]);
 
-      const link = await setSaleShareChoiceLocked(userId, saleId, true);
+      const link = await setSaleShareChoiceLocked(userId, collectionId, saleId, true);
       assert.ok(link.choiceLockedAt, "the dialog reads the lock back");
 
       // The same address still resolves — nothing expired, nothing was withdrawn.
@@ -504,18 +504,18 @@ describe("the buyer's copy choice link (#699)", () => {
 
     it("unlocks again, and survives a new address", async () => {
       const { saleId, lineId, setIds } = await saleWithPendingLine();
-      await createSaleShareToken(userId, saleId, { expiresAt: null });
-      const first = await setSaleShareChoiceLocked(userId, saleId, true);
+      await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
+      const first = await setSaleShareChoiceLocked(userId, collectionId, saleId, true);
       // Locking twice keeps the time it was first locked.
-      const again = await setSaleShareChoiceLocked(userId, saleId, true);
+      const again = await setSaleShareChoiceLocked(userId, collectionId, saleId, true);
       assert.equal(again.choiceLockedAt, first.choiceLockedAt);
 
       // A new address is not a way to reopen a choice the seller closed.
       const { access: regenerated } = await access(saleId);
       assert.equal(regenerated.choiceLocked, true);
-      assert.equal((await getSaleDetail(userId, saleId))?.share?.choiceLockedAt, first.choiceLockedAt);
+      assert.equal((await getSaleDetail(userId, collectionId, saleId))?.share?.choiceLockedAt, first.choiceLockedAt);
 
-      const unlocked = await setSaleShareChoiceLocked(userId, saleId, false);
+      const unlocked = await setSaleShareChoiceLocked(userId, collectionId, saleId, false);
       assert.equal(unlocked.choiceLockedAt, null);
       const { access: open } = await access(saleId);
       assert.equal(open.choiceLocked, false);
@@ -525,16 +525,16 @@ describe("the buyer's copy choice link (#699)", () => {
 
     it("is the seller's alone, and needs a link to lock", async () => {
       const { saleId } = await saleWithPendingLine();
-      await assert.rejects(() => setSaleShareChoiceLocked(userId, saleId, true), /no buyer link/);
-      await createSaleShareToken(userId, saleId, { expiresAt: null });
-      await assert.rejects(() => setSaleShareChoiceLocked("someone-else", saleId, true));
+      await assert.rejects(() => setSaleShareChoiceLocked(userId, collectionId, saleId, true), /no buyer link/);
+      await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
+      await assert.rejects(() => setSaleShareChoiceLocked("someone-else", collectionId, saleId, true));
     });
 
     it("leaves the packed notice in charge once the parcel is packed", async () => {
       const { saleId } = await saleWithPendingLine();
-      await createSaleShareToken(userId, saleId, { expiresAt: null });
-      await setSaleShareChoiceLocked(userId, saleId, true);
-      await setSaleStatus(userId, saleId, "packed");
+      await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null });
+      await setSaleShareChoiceLocked(userId, collectionId, saleId, true);
+      await setSaleStatus(userId, collectionId, saleId, "packed");
       const { access: a } = await access(saleId);
       const view = await readSaleShareView(a);
       assert.equal(view?.open, false);
@@ -546,7 +546,7 @@ describe("the buyer's copy choice link (#699)", () => {
     it("hands the page the closing time while the choice is open", async () => {
       const { saleId } = await saleWithPendingLine();
       const closesAt = new Date(Date.now() + 3 * 86_400_000);
-      const { token } = await createSaleShareToken(userId, saleId, { expiresAt: closesAt });
+      const { token } = await createSaleShareToken(userId, collectionId, saleId, { expiresAt: closesAt });
       const verified = await verifySaleShareToken(token);
       assert.equal(verified.ok, true);
       const a = verified.ok ? verified.access : null!;
@@ -556,7 +556,7 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(view?.closesAt, closesAt.toISOString());
 
       // No expiry, no countdown.
-      await setSaleShareOptions(userId, saleId, { expiresAt: null });
+      await setSaleShareOptions(userId, collectionId, saleId, { expiresAt: null });
       const { access: none } = await access(saleId);
       assert.equal((await readSaleShareView(none))?.closesAt, null);
     });
@@ -566,7 +566,7 @@ describe("the buyer's copy choice link (#699)", () => {
       const { token, access: before } = await access(saleId);
       await saveBuyerSetChoice(before, lineId, setIds[2]);
 
-      await setSaleShareOptions(userId, saleId, { expiresAt: new Date("2020-01-01") });
+      await setSaleShareOptions(userId, collectionId, saleId, { expiresAt: new Date("2020-01-01") });
 
       // Not a refusal: the same address still resolves and the page still opens.
       const verified = await verifySaleShareToken(token);
@@ -591,7 +591,7 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal((await lineOf(lineId)).offerSetId, setIds[2]);
 
       // Moving the date forward opens the same address again.
-      await setSaleShareOptions(userId, saleId, { expiresAt: new Date(Date.now() + 86_400_000) });
+      await setSaleShareOptions(userId, collectionId, saleId, { expiresAt: new Date(Date.now() + 86_400_000) });
       const again = await verifySaleShareToken(token);
       assert.equal(again.ok && again.access.expired, false);
       await saveBuyerSetChoice(again.ok ? again.access : null!, lineId, setIds[1]);
@@ -630,10 +630,10 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal((await lineOf(lineId)).offerSetId, setIds[2]);
 
       // The seller sees it, and when.
-      const share = (await getSaleDetail(userId, saleId))?.share;
+      const share = (await getSaleDetail(userId, collectionId, saleId))?.share;
       assert.equal(share?.choiceConfirmedAt, confirmedAt);
       assert.equal(share?.choiceLockedAt, confirmedAt);
-      assert.equal((await readSaleShareLink(userId, saleId))?.choiceConfirmedAt, confirmedAt);
+      assert.equal((await readSaleShareLink(userId, collectionId, saleId))?.choiceConfirmedAt, confirmedAt);
     });
 
     it("is listed for the seller until the parcel is packed", async () => {
@@ -644,7 +644,7 @@ describe("the buyer's copy choice link (#699)", () => {
       assert.equal(await listed(), false);
       await confirmBuyerChoice(a);
       assert.equal(await listed(), true);
-      await setSaleStatus(userId, saleId, "packed");
+      await setSaleStatus(userId, collectionId, saleId, "packed");
       assert.equal(await listed(), false, "packed: nothing left to wait for");
       await assert.rejects(() => salesWithConfirmedBuyerChoice("someone-else", collectionId, 10));
     });
@@ -654,7 +654,7 @@ describe("the buyer's copy choice link (#699)", () => {
       const { access: a } = await access(saleId);
       await confirmBuyerChoice(a);
 
-      const reopened = await setSaleShareChoiceLocked(userId, saleId, false);
+      const reopened = await setSaleShareChoiceLocked(userId, collectionId, saleId, false);
       assert.equal(reopened.choiceLockedAt, null);
       assert.equal(reopened.choiceConfirmedAt, null, "Open clears the buyer's confirmation too");
 
@@ -670,15 +670,15 @@ describe("the buyer's copy choice link (#699)", () => {
     it("is refused once the choice is closed by the seller, the expiry or the parcel", async () => {
       const locked = await saleWithPendingLine();
       const { access: lockedAccess } = await access(locked.saleId);
-      await setSaleShareChoiceLocked(userId, locked.saleId, true);
+      await setSaleShareChoiceLocked(userId, collectionId, locked.saleId, true);
       const { access: afterLock } = await access(locked.saleId);
       await assert.rejects(() => confirmBuyerChoice(afterLock), /locked/);
       // A page read before the lock landed is refused too: the write only takes a clear lock.
       await assert.rejects(() => confirmBuyerChoice(lockedAccess), /locked/);
-      assert.equal((await readSaleShareLink(userId, locked.saleId))?.choiceConfirmedAt, null);
+      assert.equal((await readSaleShareLink(userId, collectionId, locked.saleId))?.choiceConfirmedAt, null);
 
       const expired = await saleWithPendingLine();
-      const { token } = await createSaleShareToken(userId, expired.saleId, {
+      const { token } = await createSaleShareToken(userId, collectionId, expired.saleId, {
         expiresAt: new Date("2020-01-01"),
       });
       const verified = await verifySaleShareToken(token);
@@ -688,7 +688,7 @@ describe("the buyer's copy choice link (#699)", () => {
       );
 
       const packed = await saleWithPendingLine();
-      await setSaleStatus(userId, packed.saleId, "packed");
+      await setSaleStatus(userId, collectionId, packed.saleId, "packed");
       const { access: packedAccess } = await access(packed.saleId);
       await assert.rejects(() => confirmBuyerChoice(packedAccess), /packed/);
     });
@@ -724,7 +724,7 @@ describe("the buyer's copy choice link (#699)", () => {
         buyerPaidTotal: null,
         commission: null,
       });
-      await addSaleLines(userId, saleId, [
+      await addSaleLines(userId, collectionId, saleId, [
         { offerId, offerSetId: setIds[0], price: "8.50", itemIds: runs[0], setChoicePending: true },
       ]);
       return { saleId, setIds, runs };
@@ -779,7 +779,7 @@ describe("the buyer's copy choice link (#699)", () => {
       const { saleId, lineId } = await saleWithPendingLine();
       // A line the seller settled, and a free extra.
       const { offerId, setIds } = await quantityOffer(2);
-      await addSaleLines(userId, saleId, [
+      await addSaleLines(userId, collectionId, saleId, [
         { offerId, offerSetId: setIds[0], price: "6.75", itemIds: await setItemIds(setIds[0]) },
       ]);
       const extra = await copy();
@@ -819,7 +819,7 @@ describe("the buyer's copy choice link (#699)", () => {
       const { saleId, lineId } = await saleWithPendingLine();
       const { offerId, setIds } = await quantityOffer(2);
       const settled = await setItemIds(setIds[0]);
-      await addSaleLines(userId, saleId, [{ offerId, offerSetId: setIds[0], price: "6.75", itemIds: settled }]);
+      await addSaleLines(userId, collectionId, saleId, [{ offerId, offerSetId: setIds[0], price: "6.75", itemIds: settled }]);
       const { access: a } = await access(saleId);
 
       let view = (await readSaleShareView(a))!;
@@ -827,8 +827,8 @@ describe("the buyer's copy choice link (#699)", () => {
 
       // One copy of the settled line, and the copy on the line still being chosen.
       const [pendingCopy] = (await lineOf(lineId)).items.map((i) => i.itemId);
-      await setSaleLineItemMissing(userId, settled[0], true);
-      await setSaleLineItemMissing(userId, pendingCopy, true);
+      await setSaleLineItemMissing(userId, collectionId, settled[0], true);
+      await setSaleLineItemMissing(userId, collectionId, pendingCopy, true);
       const itemNo = async (id: string) =>
         `#${(await prisma.item.findUniqueOrThrow({ where: { id }, select: { itemNo: true } })).itemNo}`;
 
@@ -847,7 +847,7 @@ describe("the buyer's copy choice link (#699)", () => {
         view.lines[0].options.map((o) => o.offerSetId === current)
       );
 
-      await setSaleLineItemMissing(userId, settled[0], false);
+      await setSaleLineItemMissing(userId, collectionId, settled[0], false);
       view = (await readSaleShareView(a))!;
       assert.deepEqual(view.missing.map((p) => p.label), [await itemNo(pendingCopy)]);
       assert.deepEqual(view.otherLines[0].pieces.map((p) => p.missing), [false]);

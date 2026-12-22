@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { assertCarrierServiceInCollection } from "./carriers";
 
 // Per-platform shipping options (#468, #1909, ADR-0069) — what a platform offers its buyers, at the
@@ -38,7 +38,7 @@ export interface ShippingOptionServiceData {
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -47,21 +47,24 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
   }
 }
 
-/** Resolve the collection an option belongs to, checking it is the caller's. */
-async function assertOptionOwner(ownerId: string, optionId: string): Promise<{ collectionId: string }> {
-  const option = await prisma.shippingOption.findUnique({
-    where: { id: optionId },
-    select: { collectionId: true },
+/** The option is one of the collection's, and the collection is the caller's — or this throws. */
+async function assertOptionOwner(
+  ownerId: string,
+  collectionId: string,
+  optionId: string
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const option = await collectionDb(collectionId).shippingOption.findUnique({
+    where: { id: optionId, collectionId },
+    select: { id: true },
   });
   if (!option) throw new Error("Shipping option not found.");
-  await assertCollectionOwner(ownerId, option.collectionId);
-  return { collectionId: option.collectionId };
 }
 
 /** Check the platform exists in the collection — the same guard the sale/offer writers apply
  * before routing anything to a platform. */
 async function assertPlatform(collectionId: string, platformId: string): Promise<void> {
-  const platform = await prisma.platform.findFirst({
+  const platform = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { id: true },
   });
@@ -85,16 +88,17 @@ const SERVICE_SELECT = {
 
 export async function getShippingOptions(
   ownerId: string,
+  collectionId: string,
   platformId: string
 ): Promise<ShippingOptionData[]> {
-  const platform = await prisma.platform.findUnique({
-    where: { id: platformId },
-    select: { collectionId: true },
+  await assertCollectionOwner(ownerId, collectionId);
+  const platform = await collectionDb(collectionId).platform.findUnique({
+    where: { id: platformId, collectionId },
+    select: { id: true },
   });
   if (!platform) throw new Error("Platform not found.");
-  await assertCollectionOwner(ownerId, platform.collectionId);
-  const rows = await prisma.shippingOption.findMany({
-    where: { platformId },
+  const rows = await collectionDb(collectionId).shippingOption.findMany({
+    where: { platformId, collectionId },
     orderBy: { name: "asc" },
     select: {
       id: true,
@@ -151,7 +155,7 @@ export async function createShippingOption(
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
   await assertPlatform(collectionId, platformId);
-  await prisma.shippingOption.create({
+  await collectionDb(collectionId).shippingOption.create({
     data: {
       collectionId,
       platformId,
@@ -165,12 +169,13 @@ export async function createShippingOption(
 
 export async function updateShippingOption(
   ownerId: string,
+  collectionId: string,
   optionId: string,
   input: ShippingOptionInput
 ): Promise<void> {
-  const { collectionId } = await assertOptionOwner(ownerId, optionId);
-  await prisma.shippingOption.update({
-    where: { id: optionId },
+  await assertOptionOwner(ownerId, collectionId, optionId);
+  await collectionDb(collectionId).shippingOption.update({
+    where: { id: optionId, collectionId },
     data: {
       serviceId: await resolveService(collectionId, input.serviceId),
       name: input.name,
@@ -183,8 +188,11 @@ export async function updateShippingOption(
 /** How many sales still point at this option. The FK is `Restrict`, so this only turns the database
  * error into a sentence naming the count — and a rename remains the way to correct an option whose
  * sales you want to keep. */
-export async function countSalesUsingShippingOption(optionId: string): Promise<number> {
-  return prisma.sale.count({ where: { shippingOptionId: optionId } });
+export async function countSalesUsingShippingOption(
+  collectionId: string,
+  optionId: string
+): Promise<number> {
+  return collectionDb(collectionId).sale.count({ where: { shippingOptionId: optionId } });
 }
 
 export class ShippingOptionInUseError extends Error {
@@ -194,11 +202,15 @@ export class ShippingOptionInUseError extends Error {
   }
 }
 
-export async function deleteShippingOption(ownerId: string, optionId: string): Promise<void> {
-  await assertOptionOwner(ownerId, optionId);
-  const saleCount = await countSalesUsingShippingOption(optionId);
+export async function deleteShippingOption(
+  ownerId: string,
+  collectionId: string,
+  optionId: string
+): Promise<void> {
+  await assertOptionOwner(ownerId, collectionId, optionId);
+  const saleCount = await countSalesUsingShippingOption(collectionId, optionId);
   if (saleCount > 0) throw new ShippingOptionInUseError(saleCount);
-  await prisma.shippingOption.delete({ where: { id: optionId } });
+  await collectionDb(collectionId).shippingOption.delete({ where: { id: optionId, collectionId } });
 }
 
 /** An option a sale claims its buyer chose, as the sale writer needs it: its name to snapshot and the
@@ -215,11 +227,12 @@ export interface ResolvedShippingOption {
 /** Resolve an option a sale claims its buyer chose (#468): it must exist and belong to the sale's own
  * platform, since the list is the platform's. */
 export async function resolveShippingOptionForPlatform(
+  collectionId: string,
   platformId: string,
   optionId: string
 ): Promise<ResolvedShippingOption> {
-  const option = await prisma.shippingOption.findFirst({
-    where: { id: optionId, platformId },
+  const option = await collectionDb(collectionId).shippingOption.findFirst({
+    where: { id: optionId, collectionId, platformId },
     select: { id: true, name: true, serviceId: true, service: { select: { cost: true, currency: true } } },
   });
   if (!option) throw new Error("Shipping option not found on this sale's platform.");

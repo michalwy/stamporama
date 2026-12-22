@@ -62,7 +62,7 @@ export function MoveSaleSetsDialog({
     queryKey: [...saleKeys.all(collectionId), "move-targets", saleId] as const,
     queryFn: async () => {
       const { getSaleMoveTargetsAction } = await import("@/app/actions/sales");
-      const result = await getSaleMoveTargetsAction(saleId);
+      const result = await getSaleMoveTargetsAction(collectionId, saleId);
       if (result.status === "error") throw new Error(result.message);
       return result.candidates;
     },

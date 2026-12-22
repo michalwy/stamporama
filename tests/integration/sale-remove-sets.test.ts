@@ -48,7 +48,7 @@ describe("removing ticked sold sets from a sale (#2315)", () => {
   /** A set on no offer, priced, on `saleId`; answers its line id and copy. */
   async function looseSet(saleId: string, price: string): Promise<{ lineId: string; itemId: string }> {
     const itemId = await newCopy();
-    await addSaleCopySet(userId, saleId, { itemIds: [itemId], price });
+    await addSaleCopySet(userId, collectionId, saleId, { itemIds: [itemId], price });
     const line = await prisma.saleLine.findFirstOrThrow({ where: { saleId, items: { some: { itemId } } } });
     return { lineId: line.id, itemId };
   }
@@ -69,6 +69,7 @@ describe("removing ticked sold sets from a sale (#2315)", () => {
     const sets = await prisma.offerSet.findMany({ where: { offerId }, include: { items: true } });
     await addSaleLines(
       userId,
+      collectionId,
       saleId,
       sets.map((set) => ({ offerId, offerSetId: set.id, price: "25.00", itemIds: set.items.map((i) => i.itemId) }))
     );
@@ -115,16 +116,16 @@ describe("removing ticked sold sets from a sale (#2315)", () => {
     const staying = await looseSet(saleId, "20.00");
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offer.offerId } })).state, "sold");
 
-    const result = await removeSaleLines(userId, saleId, [...offer.lineIds, loose.lineId]);
+    const result = await removeSaleLines(userId, collectionId, saleId, [...offer.lineIds, loose.lineId]);
     assert.equal(result.removed, 3);
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.deepEqual(
       detail.lines.map((l) => l.id),
       [staying.lineId]
     );
     // Copies sellable again; the offer, no longer fully sold, back to active.
-    const sold = await soldItemIds([...offer.itemIds, loose.itemId, staying.itemId]);
+    const sold = await soldItemIds(collectionId, [...offer.itemIds, loose.itemId, staying.itemId]);
     assert.deepEqual([...sold], [staying.itemId]);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offer.offerId } })).state, "active");
   });
@@ -135,10 +136,10 @@ describe("removing ticked sold sets from a sale (#2315)", () => {
     const gone = await looseSet(saleId, "12.00");
     const other = await newSale();
     await looseSet(other, "5.00");
-    await moveSaleLines(userId, { sourceSaleId: saleId, lineIds: [gone.lineId], target: { saleId: other } });
+    await moveSaleLines(userId, collectionId, { sourceSaleId: saleId, lineIds: [gone.lineId], target: { saleId: other } });
 
     await assert.rejects(
-      () => removeSaleLines(userId, saleId, [kept.lineId, gone.lineId]),
+      () => removeSaleLines(userId, collectionId, saleId, [kept.lineId, gone.lineId]),
       (e: unknown) =>
         e instanceof SaleLinesGoneError && e.reason === "cannot-remove" && e.lineIds.join() === gone.lineId
     );
@@ -152,7 +153,7 @@ describe("removing ticked sold sets from a sale (#2315)", () => {
   it("refuses a sale of another collector", async () => {
     const saleId = await newSale();
     const set = await looseSet(saleId, "10.00");
-    await assert.rejects(() => removeSaleLines(otherUserId, saleId, [set.lineId]), /not found/);
+    await assert.rejects(() => removeSaleLines(otherUserId, collectionId, saleId, [set.lineId]), /not found/);
     assert.equal(await prisma.saleLine.count({ where: { saleId } }), 1);
   });
 });

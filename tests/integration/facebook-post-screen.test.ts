@@ -169,7 +169,7 @@ describe("a multi-lot Facebook post's screen (#1842)", () => {
       commission: null,
     });
     const set = await prisma.offerSet.findFirstOrThrow({ where: { offerId: one.offerId }, select: { id: true } });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: one.offerId, offerSetId: set.id, price: "12.00", itemIds: [one.itemId] },
     ]);
     const { saleNo } = await prisma.sale.findUniqueOrThrow({ where: { id: saleId }, select: { saleNo: true } });

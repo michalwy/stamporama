@@ -313,7 +313,7 @@ const SALE_ID_PARAMETER: ParameterSpec = {
  *  `convert_proposal_to_sale` (#2303). */
 export async function readSaleById(context: OperationContext, saleId: string): Promise<AgentSale> {
   const [detail, header] = await Promise.all([
-    getSaleDetail(context.ownerId, saleId),
+    getSaleDetail(context.ownerId, context.collectionId, saleId),
     loadCollectionHeader(context),
   ]);
   if (!detail || detail.collectionId !== context.collectionId) {
@@ -935,7 +935,7 @@ export async function findFreeExtras(
     throw invalidRequest("This sale is cancelled and cannot be changed.");
   }
   const source = await refusingDomainGuards(() =>
-    listFreeExtraCandidates(context.ownerId, saleId, includeSpecialisedParam(params))
+    listFreeExtraCandidates(context.ownerId, context.collectionId, saleId, includeSpecialisedParam(params))
   );
   return freeExtraProposal(saleId, source, {
     count: optionalInteger(params, "count"),

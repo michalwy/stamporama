@@ -12,7 +12,8 @@ import { lotCostInputs } from "../cost-basis";
 import { loadCostEstimates } from "../cost-estimates";
 import type { CostEstimate } from "../purchase-allocation";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb } from "../db-handles";
 import { packedFromPlaces, takeOffLocationTx } from "../location-moves";
 import { getOrFetchRate } from "../exchange-rates";
 import { type OfferState, isOfferState, OPEN_OFFER_STATES } from "../offer-rules";
@@ -205,7 +206,7 @@ export async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<{ baseCurrency: string }> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, baseCurrency: true },
   });
@@ -219,7 +220,7 @@ async function assertPlatform(
   collectionId: string,
   platformId: string
 ): Promise<{ platformCurrency: string | null }> {
-  const contact = await prisma.platform.findFirst({
+  const contact = await collectionDb(collectionId).platform.findFirst({
     where: { id: platformId, collectionId },
     select: { platformCurrency: true },
   });
@@ -236,6 +237,7 @@ async function assertPlatform(
  * returned. Throws `no-currency` when unset and no fallback is given.
  */
 async function resolvePlatformCurrency(
+  collectionId: string,
   platformId: string,
   existing: string | null,
   fallback: string | null
@@ -248,8 +250,8 @@ async function resolvePlatformCurrency(
       "Set this platform's currency before recording a sale on it."
     );
   }
-  await prisma.platform.update({
-    where: { id: platformId },
+  await collectionDb(collectionId).platform.update({
+    where: { id: platformId, collectionId },
     data: { platformCurrency: first },
   });
   return first;
@@ -259,7 +261,7 @@ async function resolvePlatformCurrency(
  * null buyer (unknown/anonymous) is allowed. */
 async function assertBuyer(collectionId: string, buyerId: string | null): Promise<void> {
   if (!buyerId) return;
-  const contact = await prisma.contact.findFirst({
+  const contact = await collectionDb(collectionId).contact.findFirst({
     where: { id: buyerId, collectionId, buyer: true },
     select: { id: true },
   });
@@ -273,9 +275,9 @@ async function assertBuyer(collectionId: string, buyerId: string | null): Promis
  *  Exported since #700, for the listing kit: "which of these copies have gone" is one question, and
  *  the kit asks it to say how many of a listing are left to buy. A second spelling of it is how the
  *  sale picker and the form the collector types into come to disagree about the same offer. */
-export async function soldItemIds(itemIds: string[]): Promise<Set<string>> {
+export async function soldItemIds(collectionId: string, itemIds: string[]): Promise<Set<string>> {
   if (itemIds.length === 0) return new Set();
-  const rows = await prisma.saleLineItem.findMany({
+  const rows = await collectionDb(collectionId).saleLineItem.findMany({
     where: { itemId: { in: itemIds } },
     select: { itemId: true },
   });
@@ -401,7 +403,7 @@ async function resolveSaleShipping(
   let optionName: string | null = null;
   let optionServiceId: string | null = null;
   if (input.optionId) {
-    const option = await resolveShippingOptionForPlatform(platformId, input.optionId);
+    const option = await resolveShippingOptionForPlatform(collectionId, platformId, input.optionId);
     optionId = option.id;
     optionName = option.name;
     optionServiceId = option.serviceId;
@@ -521,20 +523,22 @@ async function isOfferFullySold(tx: DbTransaction, offerId: string): Promise<boo
 }
 
 interface SaleRef {
-  collectionId: string;
   platformId: string;
   currency: string;
   baseCurrency: string;
   status: string;
 }
 
-/** Verify a sale exists and is owned by `ownerId`; returns the fields the line/shared mutations
- * need (collection, platform, currency, base currency). */
-async function assertSaleOwner(ownerId: string, saleId: string): Promise<SaleRef> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+/** Verify a sale is in the collection and owned by `ownerId`; returns the fields the line/shared mutations
+ * need (platform, currency, base currency). */
+async function assertSaleOwner(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<SaleRef> {
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
     select: {
-      collectionId: true,
       platformId: true,
       currency: true,
       status: true,
@@ -545,7 +549,6 @@ async function assertSaleOwner(ownerId: string, saleId: string): Promise<SaleRef
     throw new Error("Sale not found or access denied.");
   }
   return {
-    collectionId: sale.collectionId,
     platformId: sale.platformId,
     currency: sale.currency,
     baseCurrency: sale.collection.baseCurrency,
@@ -569,7 +572,7 @@ export async function createSale(
   // In a transaction for the number's sake (#432), as `createPurchase` is: the counter bump and the
   // row it belongs to stand or fall together — and so do the usual packing supplies of the carrier
   // service it is sent as (#1899, #1909, #1923), filled in as the sale's supply lines.
-  return prisma.$transaction((tx) => insertSaleHeader(tx, collectionId, prepared));
+  return collectionDb(collectionId).$transaction((tx) => insertSaleHeader(tx, collectionId, prepared));
 }
 
 /** A sale header checked and resolved, ready to insert: what {@link insertSaleHeader} writes. */
@@ -605,7 +608,7 @@ async function prepareSaleHeader(
   // that offer's currency, and the platform's lock is neither read nor written, exactly as the offer
   // itself was created.
   const currency =
-    opts.offerCurrency ?? (await resolvePlatformCurrency(input.platformId, platformCurrency, input.currency));
+    opts.offerCurrency ?? (await resolvePlatformCurrency(collectionId, input.platformId, platformCurrency, input.currency));
 
   const fxRateToBase = await freezeFxRate(collectionId, currency, baseCurrency);
   const buyerPaid = await resolveBuyerPaidColumns(
@@ -669,21 +672,25 @@ async function insertSaleHeader(
  * axis. A no-op when the status is unchanged. */
 export async function setSaleStatus(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   status: SaleStatus
 ): Promise<void> {
-  await assertSaleOwner(ownerId, saleId);
+  await assertSaleOwner(ownerId, collectionId, saleId);
   if (!isSaleStatus(status)) {
     throw new Error("Unknown sale status.");
   }
-  const current = await prisma.sale.findUnique({ where: { id: saleId }, select: { status: true } });
+  const current = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
+    select: { status: true },
+  });
   // Cancelled is never left (#2500): if the buyer pays after all, that is a new sale.
   if (current) refuseCancelledSale(current.status);
   if (current?.status === status) return;
-  await prisma.$transaction([
-    prisma.sale.update({ where: { id: saleId }, data: { status } }),
-    prisma.saleStatusEvent.create({ data: { saleId, status } }),
-  ]);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.sale.update({ where: { id: saleId, collectionId }, data: { status } });
+    await tx.saleStatusEvent.create({ data: { saleId, status } });
+  });
 }
 
 /** Toggle whether a single physical copy has been packed (#192). Keyed by `itemId` alone — the
@@ -695,11 +702,12 @@ export async function setSaleStatus(
  * anew, and its history says where it was. */
 export async function setSaleLineItemPacked(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   packed: boolean
 ): Promise<void> {
-  const row = await prisma.saleLineItem.findUnique({
-    where: { itemId },
+  const row = await collectionDb(collectionId).saleLineItem.findUnique({
+    where: { itemId, item: { collectionId } },
     select: {
       saleLine: {
         select: { saleId: true, sale: { select: { collection: { select: { ownerId: true } } } } },
@@ -709,7 +717,7 @@ export async function setSaleLineItemPacked(
   if (!row || row.saleLine.sale.collection.ownerId !== ownerId) {
     throw new Error("Sold copy not found or access denied.");
   }
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     // Packing a copy is finding it (#3162): the missing mark goes with it.
     await tx.saleLineItem.update({
       where: { itemId },
@@ -733,11 +741,12 @@ export async function setSaleLineItemPacked(
  */
 export async function setSaleLineItemMissing(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   missing: boolean
 ): Promise<void> {
-  const row = await prisma.saleLineItem.findUnique({
-    where: { itemId },
+  const row = await collectionDb(collectionId).saleLineItem.findUnique({
+    where: { itemId, item: { collectionId } },
     select: {
       missingAt: true,
       saleLine: { select: { sale: { select: { collection: { select: { ownerId: true } } } } } },
@@ -746,7 +755,7 @@ export async function setSaleLineItemMissing(
   if (!row || row.saleLine.sale.collection.ownerId !== ownerId) {
     throw new Error("Sold copy not found or access denied.");
   }
-  await prisma.saleLineItem.update({
+  await collectionDb(collectionId).saleLineItem.update({
     where: { itemId },
     data: missing ? { missingAt: row.missingAt ?? new Date(), packed: false } : { missingAt: null },
   });
@@ -768,15 +777,19 @@ export async function setSaleLineItemMissing(
  * one statement, and the client never learns the item ids to loop over. The copies come off their
  * locations with it (#2278), as a copy packed on its own does.
  */
-export async function markSaleCopiesPacked(ownerId: string, saleId: string): Promise<number> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+export async function markSaleCopiesPacked(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<number> {
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
     select: { collection: { select: { ownerId: true } } },
   });
   if (!sale || sale.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     // A copy found missing (#3162) is left as it is: nobody can put it in the parcel, and it is not
     // what "they did all go in, the marks were never made" is about.
     const result = await tx.saleLineItem.updateMany({
@@ -801,15 +814,16 @@ export async function markSaleCopiesPacked(ownerId: string, saleId: string): Pro
  * fields passes `shipping: null` and the sale keeps what it had. */
 export async function updateSaleHeader(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   input: SaleHeaderInput
 ): Promise<void> {
-  const ref = await assertSaleOwner(ownerId, saleId);
+  const ref = await assertSaleOwner(ownerId, collectionId, saleId);
   refuseCancelledSale(ref.status);
-  await assertPlatform(ref.collectionId, input.platformId);
-  await assertBuyer(ref.collectionId, input.buyerId);
+  await assertPlatform(collectionId, input.platformId);
+  await assertBuyer(collectionId, input.buyerId);
   if (input.platformId !== ref.platformId) {
-    const lineCount = await prisma.saleLine.count({ where: { saleId } });
+    const lineCount = await collectionDb(collectionId).saleLine.count({ where: { saleId } });
     if (lineCount > 0) {
       throw new SaleActionBlockedError(
         "bad-offer",
@@ -817,9 +831,9 @@ export async function updateSaleHeader(
       );
     }
   }
-  const fxRateToBase = await freezeFxRate(ref.collectionId, ref.currency, ref.baseCurrency);
+  const fxRateToBase = await freezeFxRate(collectionId, ref.currency, ref.baseCurrency);
   const buyerPaid = await resolveBuyerPaidColumns(
-    ref.collectionId,
+    collectionId,
     ref.currency,
     ref.baseCurrency,
     input.buyerPaidTotal,
@@ -828,13 +842,13 @@ export async function updateSaleHeader(
   // Resolved against the platform the sale is *moving to*, so an option can never outlive the
   // platform whose list it came from.
   const shipping = input.shipping
-    ? await resolveSaleShipping(ref.collectionId, input.platformId, ref.baseCurrency, input.shipping)
+    ? await resolveSaleShipping(collectionId, input.platformId, ref.baseCurrency, input.shipping)
     : null;
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const before = await readSentAs(tx, saleId);
     const sentAsServiceId = shipping ? storedSentAs(shipping.sentAs, before.sentAsServiceId) : null;
     await tx.sale.update({
-      where: { id: saleId },
+      where: { id: saleId, collectionId },
       data: {
         platformId: input.platformId,
         buyerId: input.buyerId,
@@ -877,16 +891,17 @@ export type SaleAmountField = "buyerHandling" | "buyerPaidTotal" | "commission";
  * writing one clears the other. */
 export async function updateSaleAmount(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   field: SaleAmountField,
   value: string | null
 ): Promise<void> {
-  if (field === "buyerPaidTotal") return updateSaleBuyerPaidTotal(ownerId, saleId, value, null);
-  refuseCancelledSale((await assertSaleOwner(ownerId, saleId)).status);
+  if (field === "buyerPaidTotal") return updateSaleBuyerPaidTotal(ownerId, collectionId, saleId, value, null);
+  refuseCancelledSale((await assertSaleOwner(ownerId, collectionId, saleId)).status);
   const data: Prisma.SaleUpdateInput = { [field]: value };
   // Handling is the other anchor (#205): writing it clears the total, and the total's currency.
   if (field === "buyerHandling") Object.assign(data, { buyerPaidTotal: null, ...NO_BUYER_PAID_CURRENCY });
-  await prisma.sale.update({ where: { id: saleId }, data });
+  await collectionDb(collectionId).sale.update({ where: { id: saleId, collectionId }, data });
 }
 
 /** The total-paid currency columns of a sale (#2888), written together with the total. */
@@ -923,15 +938,16 @@ async function resolveBuyerPaidColumns(
  */
 export async function updateSaleBuyerPaidTotal(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   total: string | null,
   currency: string | null
 ): Promise<void> {
-  const ref = await assertSaleOwner(ownerId, saleId);
+  const ref = await assertSaleOwner(ownerId, collectionId, saleId);
   refuseCancelledSale(ref.status);
-  const columns = await resolveBuyerPaidColumns(ref.collectionId, ref.currency, ref.baseCurrency, total, currency);
-  await prisma.sale.update({
-    where: { id: saleId },
+  const columns = await resolveBuyerPaidColumns(collectionId, ref.currency, ref.baseCurrency, total, currency);
+  await collectionDb(collectionId).sale.update({
+    where: { id: saleId, collectionId },
     data: { buyerPaidTotal: total, buyerHandling: null, ...columns },
   });
 }
@@ -941,18 +957,24 @@ export async function updateSaleBuyerPaidTotal(
  * back to *after* the sale completed (the offer link's rule, #213). Null when cleared. */
 export async function updateSaleTransactionUrl(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   url: string | null
 ): Promise<void> {
-  await assertSaleOwner(ownerId, saleId);
-  await prisma.sale.update({ where: { id: saleId }, data: { transactionUrl: url } });
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  await collectionDb(collectionId).sale.update({ where: { id: saleId, collectionId }, data: { transactionUrl: url } });
 }
 
 /** Set (or, with null or blank, clear) the collector's note on a sale (#2379), from the sale's own
  * screen. Editable in any fulfillment status, like the transaction link: a note is record-keeping. */
-export async function updateSaleNote(ownerId: string, saleId: string, note: string | null): Promise<void> {
-  await assertSaleOwner(ownerId, saleId);
-  await prisma.sale.update({ where: { id: saleId }, data: { note: normalizeSaleNote(note) } });
+export async function updateSaleNote(
+  ownerId: string,
+  collectionId: string,
+  saleId: string,
+  note: string | null
+): Promise<void> {
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  await collectionDb(collectionId).sale.update({ where: { id: saleId, collectionId }, data: { note: normalizeSaleNote(note) } });
 }
 
 /**
@@ -966,15 +988,15 @@ export async function setSaleNoteThroughApi(
   note: string | null
 ): Promise<void> {
   const stored = normalizeSaleNote(note);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const sale = await tx.sale.findUnique({
-      where: { id: saleId },
-      select: { collectionId: true, collection: { select: { ownerId: true } } },
+      where: { id: saleId, collectionId },
+      select: { collection: { select: { ownerId: true } } },
     });
-    if (!sale || sale.collectionId !== collectionId || sale.collection.ownerId !== ownerId) {
+    if (!sale || sale.collection.ownerId !== ownerId) {
       throw new Error("Sale not found or access denied.");
     }
-    await tx.sale.update({ where: { id: saleId }, data: { note: stored } });
+    await tx.sale.update({ where: { id: saleId, collectionId }, data: { note: stored } });
     await markSaleWrittenByApi(tx, saleId, { kind: "changed", actions: [saleNoteAction(stored)] });
   });
 }
@@ -999,13 +1021,14 @@ export interface SaleShipmentInput {
  * carrier's template. */
 export async function updateSaleShipment(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   input: SaleShipmentInput
 ): Promise<void> {
-  const ref = await assertSaleOwner(ownerId, saleId);
-  if (input.carrierId) await assertCarrierInCollection(ref.collectionId, input.carrierId);
-  await prisma.sale.update({
-    where: { id: saleId },
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  if (input.carrierId) await assertCarrierInCollection(collectionId, input.carrierId);
+  await collectionDb(collectionId).sale.update({
+    where: { id: saleId, collectionId },
     data: { carrierId: input.carrierId, trackingCode: input.trackingCode },
   });
 }
@@ -1016,16 +1039,17 @@ export async function updateSaleShipment(
  * the sale's own platform; a blank amount clears the cost, its currency and the frozen rate. */
 export async function updateSaleShipping(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   input: SaleShippingInput
 ): Promise<void> {
-  const ref = await assertSaleOwner(ownerId, saleId);
+  const ref = await assertSaleOwner(ownerId, collectionId, saleId);
   refuseCancelledSale(ref.status);
-  const shipping = await resolveSaleShipping(ref.collectionId, ref.platformId, ref.baseCurrency, input);
-  await prisma.$transaction(async (tx) => {
+  const shipping = await resolveSaleShipping(collectionId, ref.platformId, ref.baseCurrency, input);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const before = await readSentAs(tx, saleId);
     const sentAsServiceId = storedSentAs(shipping.sentAs, before.sentAsServiceId);
-    await tx.sale.update({ where: { id: saleId }, data: { ...shipping.columns, sentAsServiceId } });
+    await tx.sale.update({ where: { id: saleId, collectionId }, data: { ...shipping.columns, sentAsServiceId } });
     // A service the parcel now goes by fills in its usual supplies, swapping the old one's (#1899),
     // whether an option or *Sent as* (#1923) changed it.
     await followSentAs(tx, saleId, before, sentAsServiceId ?? shipping.sentAs.optionServiceId);
@@ -1107,15 +1131,16 @@ export function resolveBuyerHandling(
  */
 export async function addSaleLines(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   drafts: SaleLineDraft[],
   opts: { toSentSale?: boolean } = {}
 ): Promise<void> {
-  const ref = await assertSaleOwner(ownerId, saleId);
+  const ref = await assertSaleOwner(ownerId, collectionId, saleId);
   assertSaleTakesLines(ref, drafts, opts);
-  const offerIds = await checkSaleLineDrafts(ref, drafts);
+  const offerIds = await checkSaleLineDrafts(collectionId, ref, drafts);
   await refusingDoubleSale(() =>
-    prisma.$transaction((tx) => writeSaleLines(tx, ref.collectionId, saleId, drafts, offerIds))
+    collectionDb(collectionId).$transaction((tx) => writeSaleLines(tx, collectionId, saleId, drafts, offerIds))
   );
 }
 
@@ -1123,11 +1148,12 @@ export async function addSaleLines(
  *  leaves behind once it no longer opens the sale (#2049, #2345). */
 export async function readSaleHeadline(
   ownerId: string,
+  collectionId: string,
   saleId: string
 ): Promise<{ saleNo: number; buyerName: string | null; platformName: string }> {
-  await assertSaleOwner(ownerId, saleId);
-  const sale = await prisma.sale.findUniqueOrThrow({
-    where: { id: saleId },
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  const sale = await collectionDb(collectionId).sale.findUniqueOrThrow({
+    where: { id: saleId, collectionId },
     select: { saleNo: true, buyer: { select: { name: true } }, platform: { select: { name: true } } },
   });
   return { saleNo: sale.saleNo, buyerName: sale.buyer?.name ?? null, platformName: sale.platform.name };
@@ -1168,13 +1194,14 @@ function assertSaleTakesLines(
  * sale's currency, sold from any open state, since a proposal's lots are never put up anywhere.
  */
 async function checkSaleLineDrafts(
-  ref: Pick<SaleRef, "collectionId" | "platformId" | "currency">,
+  collectionId: string,
+  ref: Pick<SaleRef, "platformId" | "currency">,
   drafts: readonly SaleLineDraft[],
   opts: { proposalLots?: boolean } = {}
 ): Promise<string[]> {
   const offerIds = [...new Set(drafts.map((d) => d.offerId))];
-  const offers = await prisma.offer.findMany({
-    where: { id: { in: offerIds }, collectionId: ref.collectionId },
+  const offers = await collectionDb(collectionId).offer.findMany({
+    where: { id: { in: offerIds }, collectionId },
     select: {
       id: true,
       platformId: true,
@@ -1233,7 +1260,7 @@ async function checkSaleLineDrafts(
     }
 
     // Whole-set integrity: the draft's copies must be exactly the set's full current copy set.
-    const actual = await prisma.offerSetItem.findMany({
+    const actual = await collectionDb(collectionId).offerSetItem.findMany({
       where: { offerSetId: line.offerSetId },
       select: { itemId: true },
     });
@@ -1251,7 +1278,7 @@ async function checkSaleLineDrafts(
     }
 
     // None of the copies may have already left on a prior sale line.
-    const already = await soldItemIds(line.itemIds);
+    const already = await soldItemIds(collectionId, line.itemIds);
     if (already.size > 0) {
       throw new SaleActionBlockedError("already-sold", "One or more of these copies has already been sold.");
     }
@@ -1306,11 +1333,11 @@ async function writeSaleLines(
   // that asks the collector to close it there. Only a listing that was up (`LISTED_OFFER_STATES`),
   // and never one on Direct, which is offered to a person and listed nowhere. Every other flip
   // writes null, so a stamp left from an earlier sale taken back cannot outlive it.
-  const sale = await tx.sale.findUniqueOrThrow({ where: { id: saleId }, select: { platformId: true } });
+  const sale = await tx.sale.findUniqueOrThrow({ where: { id: saleId, collectionId }, select: { platformId: true } });
   for (const offerId of offerIds) {
     if (await isOfferFullySold(tx, offerId)) {
       const offer = await tx.offer.findUniqueOrThrow({
-        where: { id: offerId },
+        where: { id: offerId, collectionId },
         select: { platformId: true, state: true, platform: { select: { platformModule: true } } },
       });
       const listingLeftUp =
@@ -1359,12 +1386,11 @@ export async function recordSaleLinesThroughApi(
   actions: readonly string[]
 ): Promise<{ saleId: string; created: boolean }> {
   if ("saleId" in target) {
-    const ref = await assertSaleOwner(ownerId, target.saleId);
-    if (ref.collectionId !== collectionId) throw new Error("Sale not found or access denied.");
+    const ref = await assertSaleOwner(ownerId, collectionId, target.saleId);
     assertSaleTakesLines(ref, drafts, {});
-    const offerIds = await checkSaleLineDrafts(ref, drafts);
+    const offerIds = await checkSaleLineDrafts(collectionId, ref, drafts);
     await refusingDoubleSale(() =>
-      prisma.$transaction(async (tx) => {
+      collectionDb(collectionId).$transaction(async (tx) => {
         await writeSaleLines(tx, collectionId, target.saleId, drafts, offerIds);
         await markSaleWrittenByApi(tx, target.saleId, { kind: "changed", actions });
       })
@@ -1411,9 +1437,9 @@ async function insertSaleWithLines(
   const prepared = await prepareSaleHeader(ownerId, collectionId, header, opts);
   const ref = { collectionId, platformId: header.platformId, currency: prepared.currency };
   assertSaleTakesLines({ status: "ordered" }, drafts, {});
-  const offerIds = await checkSaleLineDrafts(ref, drafts, { proposalLots: opts.proposalLots });
+  const offerIds = await checkSaleLineDrafts(collectionId, ref, drafts, { proposalLots: opts.proposalLots });
   return refusingDoubleSale(() =>
-    prisma.$transaction(async (tx) => {
+    collectionDb(collectionId).$transaction(async (tx) => {
       const id = await insertSaleHeader(tx, collectionId, prepared);
       await writeSaleLines(tx, collectionId, id, drafts, offerIds);
       if (alsoInTransaction) await alsoInTransaction(tx, id);
@@ -1440,12 +1466,11 @@ export async function recordProposalSaleLines(
   alsoInTransaction: (tx: DbTransaction, saleId: string) => Promise<unknown>
 ): Promise<{ saleId: string; created: boolean }> {
   if ("saleId" in target) {
-    const ref = await assertSaleOwner(ownerId, target.saleId);
-    if (ref.collectionId !== collectionId) throw new Error("Sale not found or access denied.");
+    const ref = await assertSaleOwner(ownerId, collectionId, target.saleId);
     assertSaleTakesLines(ref, drafts, {});
-    const offerIds = await checkSaleLineDrafts(ref, drafts, { proposalLots: true });
+    const offerIds = await checkSaleLineDrafts(collectionId, ref, drafts, { proposalLots: true });
     await refusingDoubleSale(() =>
-      prisma.$transaction(async (tx) => {
+      collectionDb(collectionId).$transaction(async (tx) => {
         await writeSaleLines(tx, collectionId, target.saleId, drafts, offerIds);
         await alsoInTransaction(tx, target.saleId);
       })
@@ -1501,13 +1526,16 @@ export interface SaleCopySetDraft {
  */
 export async function addSaleCopySet(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   draft: SaleCopySetDraft,
   opts: { toSentSale?: boolean } = {}
 ): Promise<string> {
-  const ref = await assertSaleOwner(ownerId, saleId);
-  const itemIds = await checkSaleCopySet(ref, draft, opts);
-  return refusingDoubleSale(() => writeSaleCopySet(prisma, saleId, itemIds, draft.price));
+  const ref = await assertSaleOwner(ownerId, collectionId, saleId);
+  const itemIds = await checkSaleCopySet(collectionId, ref, draft, opts);
+  return refusingDoubleSale(() =>
+    collectionDb(collectionId).$transaction((tx) => writeSaleCopySet(tx, saleId, itemIds, draft.price))
+  );
 }
 
 /**
@@ -1530,11 +1558,10 @@ export async function addSaleCopySetThroughApi(
   actions: readonly string[]
 ): Promise<{ saleId: string; created: boolean }> {
   if ("saleId" in target) {
-    const ref = await assertSaleOwner(ownerId, target.saleId);
-    if (ref.collectionId !== collectionId) throw new Error("Sale not found or access denied.");
-    const itemIds = await checkSaleCopySet(ref, draft, opts);
+    const ref = await assertSaleOwner(ownerId, collectionId, target.saleId);
+    const itemIds = await checkSaleCopySet(collectionId, ref, draft, opts);
     await refusingDoubleSale(() =>
-      prisma.$transaction(async (tx) => {
+      collectionDb(collectionId).$transaction(async (tx) => {
         await writeSaleCopySet(tx, target.saleId, itemIds, draft.price);
         await markSaleWrittenByApi(tx, target.saleId, { kind: "changed", actions });
       })
@@ -1543,9 +1570,9 @@ export async function addSaleCopySetThroughApi(
   }
 
   const prepared = await prepareSaleHeader(ownerId, collectionId, target.header, {});
-  const itemIds = await checkSaleCopySet({ collectionId, status: "ordered" }, draft, {});
+  const itemIds = await checkSaleCopySet(collectionId, { status: "ordered" }, draft, {});
   const saleId = await refusingDoubleSale(() =>
-    prisma.$transaction(async (tx) => {
+    collectionDb(collectionId).$transaction(async (tx) => {
       const id = await insertSaleHeader(tx, collectionId, prepared);
       await writeSaleCopySet(tx, id, itemIds, draft.price);
       await markSaleWrittenByApi(tx, id, { kind: "created", actions });
@@ -1559,7 +1586,8 @@ export async function addSaleCopySetThroughApi(
  *  will be: a sale that takes no more, an empty pick, a sent sale not meant, and a copy that is not
  *  the collection's or not in stock. Returns the copies, each once. */
 async function checkSaleCopySet(
-  ref: Pick<SaleRef, "collectionId" | "status">,
+  collectionId: string,
+  ref: Pick<SaleRef, "status">,
   draft: SaleCopySetDraft,
   opts: { toSentSale?: boolean }
 ): Promise<string[]> {
@@ -1574,8 +1602,8 @@ async function checkSaleCopySet(
       "This sale has already been sent. Add to an open sale or start a new one."
     );
   }
-  const inStock = await prisma.item.count({
-    where: { id: { in: itemIds }, collectionId: ref.collectionId, ...IN_STOCK_COPY_WHERE },
+  const inStock = await collectionDb(collectionId).item.count({
+    where: { id: { in: itemIds }, collectionId, ...IN_STOCK_COPY_WHERE },
   });
   if (inStock !== itemIds.length) {
     throw new SaleActionBlockedError(
@@ -1588,7 +1616,7 @@ async function checkSaleCopySet(
 
 /** The set's one line, on no offer — inside the caller's transaction, or alone. */
 async function writeSaleCopySet(
-  db: DbTransaction | typeof prisma,
+  db: DbTransaction,
   saleId: string,
   itemIds: readonly string[],
   price: string
@@ -1644,7 +1672,7 @@ export async function loadFreeExtraPool(
   pool: FreeExtraPoolCopy[];
   checklists: LotChecklist[];
 }> {
-  const found = await prisma.item.findMany({
+  const found = await collectionDb(collectionId).item.findMany({
     where: { collectionId, ...FREE_EXTRA_CANDIDATE_WHERE },
     select: {
       id: true,
@@ -1702,13 +1730,14 @@ export async function loadFreeExtraPool(
  */
 export async function addSaleFreeExtras(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   itemIdsRaw: readonly string[],
   opts: { toSentSale?: boolean; includeSpecialised?: boolean } = {}
 ): Promise<string> {
-  const ref = await assertSaleOwner(ownerId, saleId);
-  const itemIds = await checkSaleFreeExtras(ref, itemIdsRaw, opts);
-  return refusingDoubleSale(() => prisma.$transaction((tx) => writeSaleFreeExtras(tx, saleId, itemIds)));
+  const ref = await assertSaleOwner(ownerId, collectionId, saleId);
+  const itemIds = await checkSaleFreeExtras(collectionId, ref, itemIdsRaw, opts);
+  return refusingDoubleSale(() => collectionDb(collectionId).$transaction((tx) => writeSaleFreeExtras(tx, saleId, itemIds)));
 }
 
 /**
@@ -1727,11 +1756,10 @@ export async function addSaleFreeExtrasThroughApi(
   opts: { toSentSale?: boolean; includeSpecialised?: boolean },
   actions: readonly string[]
 ): Promise<string> {
-  const ref = await assertSaleOwner(ownerId, saleId);
-  if (ref.collectionId !== collectionId) throw new Error("Sale not found or access denied.");
-  const itemIds = await checkSaleFreeExtras(ref, itemIdsRaw, opts);
+  const ref = await assertSaleOwner(ownerId, collectionId, saleId);
+  const itemIds = await checkSaleFreeExtras(collectionId, ref, itemIdsRaw, opts);
   return refusingDoubleSale(() =>
-    prisma.$transaction(async (tx) => {
+    collectionDb(collectionId).$transaction(async (tx) => {
       const lineId = await writeSaleFreeExtras(tx, saleId, itemIds);
       await markSaleWrittenByApi(tx, saleId, { kind: "changed", actions });
       return lineId;
@@ -1743,7 +1771,8 @@ export async function addSaleFreeExtrasThroughApi(
  *  not meant, a copy the sale could no longer propose, and copies that would break a complete set.
  *  Returns the copies, each once. */
 async function checkSaleFreeExtras(
-  ref: Pick<SaleRef, "collectionId" | "status">,
+  collectionId: string,
+  ref: Pick<SaleRef, "status">,
   itemIdsRaw: readonly string[],
   opts: { toSentSale?: boolean; includeSpecialised?: boolean }
 ): Promise<string[]> {
@@ -1758,8 +1787,8 @@ async function checkSaleFreeExtras(
       "This sale has already been sent. Add to an open sale or start a new one."
     );
   }
-  const available = await prisma.item.count({
-    where: { id: { in: itemIds }, collectionId: ref.collectionId, ...FREE_EXTRA_CANDIDATE_WHERE },
+  const available = await collectionDb(collectionId).item.count({
+    where: { id: { in: itemIds }, collectionId, ...FREE_EXTRA_CANDIDATE_WHERE },
   });
   if (available !== itemIds.length) {
     throw new SaleActionBlockedError(
@@ -1768,7 +1797,7 @@ async function checkSaleFreeExtras(
     );
   }
   // A free extra never breaks a complete set (#2422): whole sets, and copies above them, only.
-  const { pool, checklists } = await loadFreeExtraPool(ref.collectionId, opts.includeSpecialised ?? false);
+  const { pool, checklists } = await loadFreeExtraPool(collectionId, opts.includeSpecialised ?? false);
   if (freeExtrasBreakASet(pool, itemIds, checklists)) {
     throw new SaleActionBlockedError(
       "breaks-set",
@@ -1832,11 +1861,12 @@ async function foldFreeExtraLines(tx: DbTransaction, saleId: string): Promise<vo
  */
 export async function removeSaleLineCopy(
   ownerId: string,
+  collectionId: string,
   itemId: string
 ): Promise<{ lineRemoved: boolean }> {
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const row = await tx.saleLineItem.findUnique({
-      where: { itemId },
+      where: { itemId, item: { collectionId } },
       select: {
         saleLine: {
           select: {
@@ -1873,11 +1903,12 @@ export async function removeSaleLineCopy(
  * math stays consistent. */
 export async function updateSaleLinePrice(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   price: string
 ): Promise<void> {
-  const line = await prisma.saleLine.findUnique({
-    where: { id: lineId },
+  const line = await collectionDb(collectionId).saleLine.findUnique({
+    where: { id: lineId, sale: { collectionId } },
     select: { freeExtra: true, sale: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
@@ -1890,7 +1921,7 @@ export async function updateSaleLinePrice(
       "A free extra has no price. Remove it and add the copy as a sold set instead."
     );
   }
-  await prisma.saleLine.update({ where: { id: lineId }, data: { price } });
+  await collectionDb(collectionId).saleLine.update({ where: { id: lineId }, data: { price } });
 }
 
 /**
@@ -1923,13 +1954,14 @@ export async function updateSaleLinePrice(
  */
 export async function swapSaleLineSet(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   offerSetId: string,
   options: { byBuyer?: boolean } = {}
 ): Promise<void> {
   const setChosenByBuyerAt = options.byBuyer ? new Date() : null;
-  const line = await prisma.saleLine.findUnique({
-    where: { id: lineId },
+  const line = await collectionDb(collectionId).saleLine.findUnique({
+    where: { id: lineId, sale: { collectionId } },
     select: {
       offerId: true,
       offerSetId: true,
@@ -1949,14 +1981,14 @@ export async function swapSaleLineSet(
   // Confirming the set the line already names: nothing about the copies changes, so nothing about
   // their packing does either.
   if (offerSetId === line.offerSetId) {
-    await prisma.saleLine.update({
+    await collectionDb(collectionId).saleLine.update({
       where: { id: lineId },
       data: { setChoicePending: false, setChosenByBuyerAt },
     });
     return;
   }
 
-  const target = await prisma.offerSet.findUnique({
+  const target = await collectionDb(collectionId).offerSet.findUnique({
     where: { id: offerSetId },
     select: { offerId: true, items: { select: { itemId: true } } },
   });
@@ -1970,7 +2002,7 @@ export async function swapSaleLineSet(
     throw new SaleActionBlockedError("bad-set", "That set holds no copies.");
   }
   const itemIds = target.items.map((r) => r.itemId);
-  const already = await soldItemIds(itemIds);
+  const already = await soldItemIds(collectionId, itemIds);
   if (already.size > 0) {
     throw new SaleActionBlockedError(
       "already-sold",
@@ -1979,7 +2011,7 @@ export async function swapSaleLineSet(
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       // The old copies go, and their `packed` marks go with them: a different copy has not been
       // packed.
       await tx.saleLineItem.deleteMany({ where: { saleLineId: lineId } });
@@ -2020,11 +2052,15 @@ export async function swapSaleLineSet(
  * (#2408) have no other set to be. All or nothing, and the ownership check covers every line before
  * anything is written. Returns how many lines were reset.
  */
-export async function resetSaleLineSetChoices(ownerId: string, lineIds: string[]): Promise<number> {
+export async function resetSaleLineSetChoices(
+  ownerId: string,
+  collectionId: string,
+  lineIds: string[]
+): Promise<number> {
   const ids = [...new Set(lineIds)];
   if (ids.length === 0) return 0;
-  const lines = await prisma.saleLine.findMany({
-    where: { id: { in: ids } },
+  const lines = await collectionDb(collectionId).saleLine.findMany({
+    where: { id: { in: ids }, sale: { collectionId } },
     select: {
       id: true,
       offerId: true,
@@ -2041,7 +2077,7 @@ export async function resetSaleLineSetChoices(ownerId: string, lineIds: string[]
       "Only a set sold through an offer has a choice to reset — copies on no offer have no other set to be."
     );
   }
-  const result = await prisma.saleLine.updateMany({
+  const result = await collectionDb(collectionId).saleLine.updateMany({
     where: { id: { in: ids } },
     data: { setChoicePending: true, setChosenByBuyerAt: null },
   });
@@ -2052,23 +2088,27 @@ export async function resetSaleLineSetChoices(ownerId: string, lineIds: string[]
  * is derived), and if the line's offer had been flipped to `sold` but is no longer fully sold, the
  * offer reverts to `active` — with its generated images queued again if the sweep had cleaned them
  * up (#2317). Returns how many such runs were queued, so the caller can nudge the worker. */
-export async function removeSaleLine(ownerId: string, lineId: string): Promise<number> {
-  const line = await prisma.saleLine.findUnique({
-    where: { id: lineId },
+export async function removeSaleLine(
+  ownerId: string,
+  collectionId: string,
+  lineId: string
+): Promise<number> {
+  const line = await collectionDb(collectionId).saleLine.findUnique({
+    where: { id: lineId, sale: { collectionId } },
     select: {
       offerId: true,
-      sale: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
+      sale: { select: { collection: { select: { ownerId: true } } } },
     },
   });
   if (!line || line.sale.collection.ownerId !== ownerId) {
     throw new Error("Sale line not found or access denied.");
   }
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.saleLine.delete({ where: { id: lineId } });
-    if (line.offerId) await releaseOfferAfterRemoval(tx, line.sale.collectionId, line.offerId);
+    if (line.offerId) await releaseOfferAfterRemoval(tx, collectionId, line.offerId);
   });
-  return line.offerId ? regenerateCleanedUpOfferPhotos(ownerId, line.sale.collectionId, [line.offerId]) : 0;
+  return line.offerId ? regenerateCleanedUpOfferPhotos(ownerId, collectionId, [line.offerId]) : 0;
 }
 
 /**
@@ -2082,15 +2122,16 @@ export async function removeSaleLine(ownerId: string, lineId: string): Promise<n
  */
 export async function removeSaleLines(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   lineIds: readonly string[]
 ): Promise<{ removed: number; photoRuns: number }> {
   const ids = [...new Set(lineIds)];
-  const { collectionId, offerIds } = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "sale" WHERE "id" = ${saleId} FOR UPDATE`;
+  const offerIds = await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "sale" WHERE "id" = ${saleId} AND "collectionId" = ${collectionId} FOR UPDATE`;
     const sale = await tx.sale.findUnique({
-      where: { id: saleId },
-      select: { collectionId: true, collection: { select: { ownerId: true } } },
+      where: { id: saleId, collectionId },
+      select: { collection: { select: { ownerId: true } } },
     });
     if (!sale || sale.collection.ownerId !== ownerId) {
       throw new Error("Sale not found or access denied.");
@@ -2106,8 +2147,8 @@ export async function removeSaleLines(
     await tx.saleLine.deleteMany({ where: { id: { in: ids } } });
     // Once per offer, after every set is gone: two sets of one offer settle it the same way.
     const offerIds = new Set(lines.flatMap((l) => (l.offerId ? [l.offerId] : [])));
-    for (const offerId of offerIds) await releaseOfferAfterRemoval(tx, sale.collectionId, offerId);
-    return { collectionId: sale.collectionId, offerIds: [...offerIds] };
+    for (const offerId of offerIds) await releaseOfferAfterRemoval(tx, collectionId, offerId);
+    return [...offerIds];
   });
   return { removed: ids.length, photoRuns: await regenerateCleanedUpOfferPhotos(ownerId, collectionId, offerIds) };
 }
@@ -2117,7 +2158,7 @@ export async function removeSaleLines(
  * have cleaned up are queued again by the caller once this commits (#2317). */
 async function releaseOfferAfterRemoval(tx: DbTransaction, collectionId: string, offerId: string): Promise<void> {
   const offer = await tx.offer.findUnique({
-    where: { id: offerId },
+    where: { id: offerId, collectionId },
     select: { state: true },
   });
   if (offer && offer.state === "sold" && !(await isOfferFullySold(tx, offerId))) {
@@ -2642,13 +2683,19 @@ export function parcelInForce(sale: {
 
 /** Full sale read model for the detail view (ADR-0013). Runs the pure allocation engine
  * (`distributeSaleShared`, #163) to resolve each line's net proceeds. */
-export async function getSaleDetail(ownerId: string, saleId: string): Promise<SaleDetail | null> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+export async function getSaleDetail(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<SaleDetail | null> {
+  const db = collectionDb(collectionId);
+  // The lines beside the sale rather than in it: a handle reads the relations of one select one after
+  // another, and a sale's lines bring most of them.
+  const readSale = db.sale.findUnique({
+    where: { id: saleId, collectionId },
     select: {
       id: true,
       saleNo: true,
-      collectionId: true,
       platformId: true,
       buyerId: true,
       externalRef: true,
@@ -2724,58 +2771,61 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
           choiceConfirmedAt: true,
         },
       },
-      // In the order the lots were added to the sale (#2924). Without an order PostgreSQL hands the
-      // rows back as they lie on disk, and every write to a line — choosing its set, confirming it,
-      // resetting the choice — leaves a new row version that usually lies last, so the lot jumped to
-      // the end of the list. A cuid is time-ordered, so `id` is the order they were added in.
-      lines: {
-        orderBy: { id: "asc" },
+    },
+  });
+  // In the order the lots were added to the sale (#2924). Without an order PostgreSQL hands the
+  // rows back as they lie on disk, and every write to a line — choosing its set, confirming it,
+  // resetting the choice — leaves a new row version that usually lies last, so the lot jumped to
+  // the end of the list. A cuid is time-ordered, so `id` is the order they were added in.
+  const readLines = db.saleLine.findMany({
+    where: { saleId, sale: { collectionId } },
+    orderBy: { id: "asc" },
+    select: {
+      id: true,
+      offerSetId: true,
+      offerId: true,
+      offer: {
         select: {
-          id: true,
-          offerSetId: true,
-          offerId: true,
-          offer: {
+          offerNo: true,
+          state: true,
+          platformId: true,
+          platform: { select: { name: true } },
+          // The title as it reads now (#2189), and the sets it is derived from when there is
+          // none — which also say which of them a line is.
+          name: true,
+          sets: {
+            orderBy: OFFER_SETS_ORDER_BY,
             select: {
-              offerNo: true,
-              state: true,
-              platformId: true,
-              platform: { select: { name: true } },
-              // The title as it reads now (#2189), and the sets it is derived from when there is
-              // none — which also say which of them a line is.
-              name: true,
-              sets: {
-                orderBy: OFFER_SETS_ORDER_BY,
-                select: {
-                  id: true,
-                  title: true,
-                  items: { select: { itemId: true, sortOrder: true, item: { select: STAMP_LABEL_SELECT } } },
-                },
-              },
-            },
-          },
-          price: true,
-          freeExtra: true,
-          setChoicePending: true,
-          setChosenByBuyerAt: true,
-          offerSet: {
-            select: {
+              id: true,
               title: true,
               items: { select: { itemId: true, sortOrder: true, item: { select: STAMP_LABEL_SELECT } } },
             },
           },
-          items: {
-            select: {
-              packed: true,
-              missingAt: true,
-              itemId: true,
-              item: { select: { ...STAMP_LABEL_SELECT, ...SALE_PROFIT_COPY_SELECT.item.select } },
-            },
-          },
+        },
+      },
+      price: true,
+      freeExtra: true,
+      setChoicePending: true,
+      setChosenByBuyerAt: true,
+      offerSet: {
+        select: {
+          title: true,
+          items: { select: { itemId: true, sortOrder: true, item: { select: STAMP_LABEL_SELECT } } },
+        },
+      },
+      items: {
+        select: {
+          packed: true,
+          missingAt: true,
+          itemId: true,
+          item: { select: { ...STAMP_LABEL_SELECT, ...SALE_PROFIT_COPY_SELECT.item.select } },
         },
       },
     },
   });
-  if (!sale || sale.collection.ownerId !== ownerId) return null;
+  const [head, saleLines, labeller] = await Promise.all([readSale, readLines, makeOfferLabeller(collectionId)]);
+  if (!head || head.collection.ownerId !== ownerId) return null;
+  const sale = { ...head, lines: saleLines };
 
   const baseCurrency = sale.collection.baseCurrency;
   const resolved = resolveSaleNets(sale, baseCurrency);
@@ -2788,7 +2838,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
     sale.shippingFxRateToBase == null;
 
   const [profit] = await profitOfSales(
-    sale.collectionId,
+    collectionId,
     [
       {
         rateMissing: resolved.rateMissing,
@@ -2800,7 +2850,6 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
   const { units, ...profitFigures } = profit;
   const unitById = new Map(units.map((u) => [u.lineId, u]));
 
-  const labeller = await makeOfferLabeller(sale.collectionId);
   const copyLabelById = new Map(
     sale.lines.flatMap((l) => l.items.map((li) => [li.itemId, labeller.copy(li.item.stamp)] as const))
   );
@@ -2883,7 +2932,7 @@ export async function getSaleDetail(ownerId: string, saleId: string): Promise<Sa
   return {
     id: sale.id,
     saleNo: sale.saleNo,
-    collectionId: sale.collectionId,
+    collectionId,
     platformId: sale.platformId,
     platformName: sale.platform.name,
     buyerId: sale.buyerId,
@@ -3049,10 +3098,14 @@ export async function markSaleWrittenByApi(
  * A **cancelled** sale is confirmed too (#2516) — its read-only screen offers *Confirm* while the
  * marker stands, as the agent's cancel leaves it — and nothing else on it changes.
  */
-export async function confirmSaleReview(ownerId: string, saleId: string): Promise<boolean> {
-  await assertSaleOwner(ownerId, saleId);
-  const { count } = await prisma.sale.updateMany({
-    where: { id: saleId, apiReviewAt: { not: null } },
+export async function confirmSaleReview(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<boolean> {
+  await assertSaleOwner(ownerId, collectionId, saleId);
+  const { count } = await collectionDb(collectionId).sale.updateMany({
+    where: { id: saleId, collectionId, apiReviewAt: { not: null } },
     data: CONFIRMED_SALE_API_REVIEW,
   });
   return count > 0;
@@ -3066,11 +3119,14 @@ export async function confirmSaleReview(ownerId: string, saleId: string): Promis
  * cleaned up have them queued again (#2317). Its own files (#2198) go with it: the cascade drops
  * their rows, and their bytes are deleted once the delete went through. Returns how many image runs
  * were queued, so the caller can nudge the worker. */
-export async function deleteSale(ownerId: string, saleId: string): Promise<number> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+export async function deleteSale(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<number> {
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
     select: {
-      collectionId: true,
       collection: { select: { ownerId: true } },
       lines: { select: { offerId: true } },
       supplyLines: { select: { supplyId: true } },
@@ -3080,10 +3136,10 @@ export async function deleteSale(ownerId: string, saleId: string): Promise<numbe
     throw new Error("Sale not found or access denied.");
   }
   const offerIds = [...new Set(sale.lines.map((l) => l.offerId).filter((id): id is string => !!id))];
-  const attachments = await saleAttachmentRefs({ saleId });
+  const attachments = await saleAttachmentRefs(collectionId, { saleId });
 
-  await prisma.$transaction(async (tx) => {
-    await tx.sale.delete({ where: { id: saleId } });
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.sale.delete({ where: { id: saleId, collectionId } });
     // The packing supplies it used go back to stock — to the batches they came from — and cover
     // any other sale still short of them (#1898).
     await settleSupplies(
@@ -3095,11 +3151,11 @@ export async function deleteSale(ownerId: string, saleId: string): Promise<numbe
       // As in `removeSaleLine`: every set the sale held is sellable again, so a listing still up is
       // out of step with it (#700/#542). After the reopen above, so an offer this call just took
       // back out of `sold` is stamped as well.
-      await markListingContentChanged(sale.collectionId, offerIds, tx);
+      await markListingContentChanged(collectionId, offerIds, tx);
     }
   });
   await deleteConversationAttachmentBytes(attachments);
-  return regenerateCleanedUpOfferPhotos(ownerId, sale.collectionId, offerIds);
+  return regenerateCleanedUpOfferPhotos(ownerId, collectionId, offerIds);
 }
 
 // ── Cancel (#2500) ──────────────────────────────────────────────────────────
@@ -3146,11 +3202,12 @@ export interface CancelSaleResult {
  */
 export async function cancelSale(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   input: CancelSaleInput
 ): Promise<CancelSaleResult> {
-  return cancelSaleIn(ownerId, null, saleId, input, (tx) =>
-    tx.sale.update({ where: { id: saleId }, data: CONFIRMED_SALE_API_REVIEW })
+  return cancelSaleIn(ownerId, collectionId, saleId, input, (tx) =>
+    tx.sale.update({ where: { id: saleId, collectionId }, data: CONFIRMED_SALE_API_REVIEW })
   );
 }
 
@@ -3172,7 +3229,7 @@ export async function cancelSaleThroughApi(
 
 async function cancelSaleIn(
   ownerId: string,
-  collectionId: string | null,
+  collectionId: string,
   saleId: string,
   input: CancelSaleInput,
   alsoInTransaction?: (
@@ -3180,27 +3237,23 @@ async function cancelSaleIn(
     outcomes: { active: number; withdrawn: number }
   ) => Promise<unknown>
 ): Promise<CancelSaleResult> {
-  const head = await prisma.sale.findUnique({
-    where: { id: saleId },
-    select: { status: true, collectionId: true, collection: { select: { ownerId: true } } },
+  const head = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
+    select: { status: true, collection: { select: { ownerId: true } } },
   });
-  if (
-    !head ||
-    head.collection.ownerId !== ownerId ||
-    (collectionId !== null && head.collectionId !== collectionId)
-  ) {
+  if (!head || head.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
   assertSaleCancellable(head.status);
   // The lines as the sale's screen names them — the words the record keeps.
-  const detail = await getSaleDetail(ownerId, saleId);
+  const detail = await getSaleDetail(ownerId, collectionId, saleId);
   if (!detail) throw new Error("Sale not found or access denied.");
   const reason = normalizeCancelReason(input.reason);
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "sale" WHERE "id" = ${saleId} FOR UPDATE`;
     const sale = await tx.sale.findUniqueOrThrow({
-      where: { id: saleId },
+      where: { id: saleId, collectionId },
       select: {
         status: true,
         lines: { select: { id: true, offerId: true } },
@@ -3218,7 +3271,7 @@ async function cancelSaleIn(
     }
     const offerIds = [...new Set(sale.lines.map((l) => l.offerId).filter((id): id is string => !!id))];
     const closed = await tx.offer.findMany({
-      where: { id: { in: offerIds }, state: "sold" },
+      where: { id: { in: offerIds }, collectionId, state: "sold" },
       select: { id: true },
     });
     const outcomes = resolveCancelOutcomes(
@@ -3252,11 +3305,11 @@ async function cancelSaleIn(
       sale.supplyLines.map((l) => l.supplyId)
     );
     // The buyer's link goes with the order; its visits stay, under a link marked withdrawn (#2557).
-    await recordShareLinkWithdrawn(tx, { kind: "sale", subjectId: saleId });
+    await recordShareLinkWithdrawn(tx, { collectionId, kind: "sale", subjectId: saleId });
     await tx.saleShareToken.deleteMany({ where: { saleId } });
     const now = new Date();
     await tx.sale.update({
-      where: { id: saleId },
+      where: { id: saleId, collectionId },
       data: { status: SALE_CANCELLED, cancelReason: reason, cancelledAt: now },
     });
     await tx.saleStatusEvent.create({ data: { saleId, status: SALE_CANCELLED, changedAt: now } });
@@ -3267,13 +3320,13 @@ async function cancelSaleIn(
     // Every set the sale held is sellable again, so a listing still up is out of step with it
     // (#700/#542) — the offers back to active and those the sale had not closed. A withdrawn offer is
     // not listed, so the mark passes it by.
-    await markListingContentChanged(head.collectionId, offerIds, tx);
+    await markListingContentChanged(collectionId, offerIds, tx);
     if (alsoInTransaction) {
       await alsoInTransaction(tx, { active: activeOfferIds.length, withdrawn: withdrawnOfferIds.length });
     }
     return { activeOfferIds, withdrawnOfferIds };
   });
-  const photoRuns = await regenerateCleanedUpOfferPhotos(ownerId, head.collectionId, result.activeOfferIds);
+  const photoRuns = await regenerateCleanedUpOfferPhotos(ownerId, collectionId, result.activeOfferIds);
   return { ...result, photoRuns };
 }
 
@@ -3318,7 +3371,6 @@ export interface SaleMergeCandidate extends SaleMergeSide {
 const SALE_MERGE_SELECT = {
   id: true,
   saleNo: true,
-  collectionId: true,
   platformId: true,
   currency: true,
   status: true,
@@ -3381,16 +3433,17 @@ function toSaleMergeCandidate(row: SaleMergeRow): SaleMergeCandidate {
  */
 export async function listSaleMergeCandidates(
   ownerId: string,
+  collectionId: string,
   saleId: string
 ): Promise<{ sale: SaleMergeCandidate; candidates: SaleMergeCandidate[] }> {
-  const row = await prisma.sale.findUnique({ where: { id: saleId }, select: SALE_MERGE_SELECT });
+  const row = await collectionDb(collectionId).sale.findUnique({ where: { id: saleId, collectionId }, select: SALE_MERGE_SELECT });
   if (!row || row.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
   const sale = toSaleMergeCandidate(row);
-  const rows = await prisma.sale.findMany({
+  const rows = await collectionDb(collectionId).sale.findMany({
     where: {
-      collectionId: row.collectionId,
+      collectionId,
       platformId: row.platformId,
       currency: row.currency,
       id: { not: row.id },
@@ -3423,16 +3476,16 @@ export interface SaleMergeCandidateLine {
  */
 export async function listSaleMergeCandidateLines(
   ownerId: string,
+  collectionId: string,
   saleId: string
 ): Promise<SaleMergeCandidateLine[]> {
   const SET_SELECT = {
     title: true,
     items: { select: { itemId: true, sortOrder: true, item: { select: STAMP_LABEL_SELECT } } },
   } as const;
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
     select: {
-      collectionId: true,
       collection: { select: { ownerId: true } },
       lines: {
         orderBy: { id: "asc" },
@@ -3458,7 +3511,7 @@ export async function listSaleMergeCandidateLines(
   if (!sale || sale.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
-  const labeller = await makeOfferLabeller(sale.collectionId);
+  const labeller = await makeOfferLabeller(collectionId);
   const soldHereByOffer = new Map<string, number>();
   for (const l of sale.lines) {
     if (l.offerId) soldHereByOffer.set(l.offerId, (soldHereByOffer.get(l.offerId) ?? 0) + 1);
@@ -3515,26 +3568,29 @@ export interface SaleMergeInput {
  *
  * Both sales are locked first and read again, so what is checked is what is merged.
  */
-export async function mergeSales(ownerId: string, input: SaleMergeInput): Promise<string> {
+export async function mergeSales(
+  ownerId: string,
+  collectionId: string,
+  input: SaleMergeInput
+): Promise<string> {
   const { remainingSaleId, otherSaleId, choices } = input;
   if (remainingSaleId === otherSaleId) {
     throw new SaleActionBlockedError("cannot-merge", "A sale cannot be merged with itself.");
   }
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     // In one order, so two merges of overlapping sales queue rather than deadlock.
     for (const id of [remainingSaleId, otherSaleId].sort()) {
-      await tx.$queryRaw`SELECT "id" FROM "sale" WHERE "id" = ${id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "sale" WHERE "id" = ${id} AND "collectionId" = ${collectionId} FOR UPDATE`;
     }
     const [remainingRow, otherRow] = await Promise.all(
       [remainingSaleId, otherSaleId].map((id) =>
-        tx.sale.findUnique({ where: { id }, select: SALE_MERGE_SELECT })
+        tx.sale.findUnique({ where: { id, collectionId }, select: SALE_MERGE_SELECT })
       )
     );
     if (
       !remainingRow ||
       !otherRow ||
-      remainingRow.collection.ownerId !== ownerId ||
-      otherRow.collectionId !== remainingRow.collectionId
+      remainingRow.collection.ownerId !== ownerId
     ) {
       throw new Error("Sale not found or access denied.");
     }
@@ -3568,7 +3624,7 @@ export async function mergeSales(ownerId: string, input: SaleMergeInput): Promis
       });
     }
     await tx.sale.update({
-      where: { id: remainingSaleId },
+      where: { id: remainingSaleId, collectionId },
       data: {
         ...mergedSaleAmounts(remaining, other, choices),
         ...mergedSaleApiReview(remainingRow, otherRow),
@@ -3576,7 +3632,7 @@ export async function mergeSales(ownerId: string, input: SaleMergeInput): Promis
         note: mergedSaleNote(remainingRow.note, otherRow.note),
       },
     });
-    await tx.sale.delete({ where: { id: otherSaleId } });
+    await tx.sale.delete({ where: { id: otherSaleId, collectionId } });
     // Both sales' free extras are one line on the remaining sale (#2420).
     await foldFreeExtraLines(tx, remainingSaleId);
     // The moved lines now read the remaining sale's date (#1898).
@@ -3604,7 +3660,6 @@ export interface SaleMoveCandidate {
 const SALE_MOVE_SELECT = {
   id: true,
   saleNo: true,
-  collectionId: true,
   platformId: true,
   currency: true,
   buyerId: true,
@@ -3634,15 +3689,19 @@ function toSaleMoveSide(row: SaleMoveRow): SaleMoveSide {
  * platform, in the same currency, not yet sent — latest first. Empty for a sale with no buyer, whose
  * sets go only to a new sale.
  */
-export async function listSaleMoveTargets(ownerId: string, saleId: string): Promise<SaleMoveCandidate[]> {
-  const row = await prisma.sale.findUnique({ where: { id: saleId }, select: SALE_MOVE_SELECT });
+export async function listSaleMoveTargets(
+  ownerId: string,
+  collectionId: string,
+  saleId: string
+): Promise<SaleMoveCandidate[]> {
+  const row = await collectionDb(collectionId).sale.findUnique({ where: { id: saleId, collectionId }, select: SALE_MOVE_SELECT });
   if (!row || row.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
   if (row.buyerId === null) return [];
-  const rows = await prisma.sale.findMany({
+  const rows = await collectionDb(collectionId).sale.findMany({
     where: {
-      collectionId: row.collectionId,
+      collectionId,
       buyerId: row.buyerId,
       platformId: row.platformId,
       currency: row.currency,
@@ -3703,8 +3762,12 @@ export interface SaleMoveResult {
  * for a target that is not another open sale of the same buyer (`sale-move-rules.ts`). Both sales are
  * locked first and read again, so what is checked is what is moved.
  */
-export async function moveSaleLines(ownerId: string, input: SaleMoveInput): Promise<SaleMoveResult> {
-  return prisma.$transaction((tx) => moveSaleLinesIn(tx, ownerId, input));
+export async function moveSaleLines(
+  ownerId: string,
+  collectionId: string,
+  input: SaleMoveInput
+): Promise<SaleMoveResult> {
+  return collectionDb(collectionId).$transaction((tx) => moveSaleLinesIn(tx, ownerId, collectionId, input));
 }
 
 /**
@@ -3717,10 +3780,8 @@ export async function moveSaleLinesThroughApi(
   collectionId: string,
   input: SaleMoveInput
 ): Promise<SaleMoveResult> {
-  return prisma.$transaction(async (tx) => {
-    const source = await tx.sale.findUnique({ where: { id: input.sourceSaleId }, select: { collectionId: true } });
-    if (!source || source.collectionId !== collectionId) throw new Error("Sale not found or access denied.");
-    const moved = await moveSaleLinesIn(tx, ownerId, input);
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const moved = await moveSaleLinesIn(tx, ownerId, collectionId, input);
     await markSaleWrittenByApi(tx, moved.sourceSaleId, {
       kind: "changed",
       actions: [saleSetsMovedAction(moved.offerNos, { to: moved.targetSaleNo })],
@@ -3736,6 +3797,7 @@ export async function moveSaleLinesThroughApi(
 async function moveSaleLinesIn(
   tx: DbTransaction,
   ownerId: string,
+  collectionId: string,
   input: SaleMoveInput
 ): Promise<SaleMoveResult> {
   const { sourceSaleId, target } = input;
@@ -3746,9 +3808,9 @@ async function moveSaleLinesIn(
   }
   // In one order, so two moves between the same two sales queue rather than deadlock.
   for (const id of [sourceSaleId, ...(targetSaleId ? [targetSaleId] : [])].sort()) {
-    await tx.$queryRaw`SELECT "id" FROM "sale" WHERE "id" = ${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "sale" WHERE "id" = ${id} AND "collectionId" = ${collectionId} FOR UPDATE`;
   }
-  const sourceRow = await tx.sale.findUnique({ where: { id: sourceSaleId }, select: SALE_MOVE_SELECT });
+  const sourceRow = await tx.sale.findUnique({ where: { id: sourceSaleId, collectionId }, select: SALE_MOVE_SELECT });
   if (!sourceRow || sourceRow.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
@@ -3768,8 +3830,8 @@ async function moveSaleLinesIn(
 
   let to: { id: string; saleNo: number };
   if (targetSaleId) {
-    const targetRow = await tx.sale.findUnique({ where: { id: targetSaleId }, select: SALE_MOVE_SELECT });
-    if (!targetRow || targetRow.collectionId !== sourceRow.collectionId) {
+    const targetRow = await tx.sale.findUnique({ where: { id: targetSaleId, collectionId }, select: SALE_MOVE_SELECT });
+    if (!targetRow) {
       throw new Error("Sale not found or access denied.");
     }
     const targetRefusal = saleMoveTargetRefusal(source, toSaleMoveSide(targetRow));
@@ -3780,8 +3842,8 @@ async function moveSaleLinesIn(
     // nothing of the parcel's: no amounts, no shipping option, no packing supplies.
     to = await tx.sale.create({
       data: {
-        collectionId: sourceRow.collectionId,
-        saleNo: await allocateEntityNumber(tx, sourceRow.collectionId, "sale"),
+        collectionId,
+        saleNo: await allocateEntityNumber(tx, collectionId, "sale"),
         platformId: sourceRow.platformId,
         buyerId: sourceRow.buyerId,
         externalRef: sourceRow.externalRef,
@@ -3811,9 +3873,10 @@ async function moveSaleLinesIn(
 
 /** Distinct issue ids across every copy sold on a sale, for the detail screen's issue-group
  * headers (loaded once, cheaply). */
-export async function getSaleIssueIds(saleId: string): Promise<string[]> {
-  const rows = await prisma.issueMember.findMany({
+export async function getSaleIssueIds(collectionId: string, saleId: string): Promise<string[]> {
+  const rows = await collectionDb(collectionId).issueMember.findMany({
     where: {
+      issue: { collectionId },
       stamp: { items: { some: { saleLineItems: { some: { saleLine: { saleId } } } } } },
     },
     select: { issueId: true },
@@ -3846,7 +3909,7 @@ export interface SaleCopyItem extends ItemListItem {
  * number behind each copy's line into a set of enriched copies, preserving the enriched order. */
 async function withPacked(collectionId: string, items: ItemListItem[]): Promise<SaleCopyItem[]> {
   if (items.length === 0) return [];
-  const rows = await prisma.saleLineItem.findMany({
+  const rows = await collectionDb(collectionId).saleLineItem.findMany({
     where: { itemId: { in: items.map((i) => i.id) } },
     select: {
       itemId: true,
@@ -3885,12 +3948,13 @@ async function withPacked(collectionId: string, items: ItemListItem[]): Promise<
  * front. */
 export async function listSaleLineCopies(
   ownerId: string,
+  collectionId: string,
   lineId: string
 ): Promise<SaleCopyItem[]> {
-  const line = await prisma.saleLine.findUnique({
-    where: { id: lineId },
+  const line = await collectionDb(collectionId).saleLine.findUnique({
+    where: { id: lineId, sale: { collectionId } },
     select: {
-      sale: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
+      sale: { select: { collection: { select: { ownerId: true } } } },
       items: { select: { itemId: true } },
     },
   });
@@ -3899,23 +3963,23 @@ export async function listSaleLineCopies(
   }
   const ids = line.items.map((i) => i.itemId);
   if (ids.length === 0) return [];
-  const { items } = await listItemsPaginated(ownerId, line.sale.collectionId, {
+  const { items } = await listItemsPaginated(ownerId, collectionId, {
     ids,
     pageSize: ids.length,
   });
-  return withPacked(line.sale.collectionId, items);
+  return withPacked(collectionId, items);
 }
 
 /** Every physical copy across a whole sale, enriched (with packed flag) for the packing view's
  * flat / by-issue stream. A sale is one buyer's order, so its copy count is inherently bounded. */
 export async function listSaleCopies(
   ownerId: string,
+  collectionId: string,
   saleId: string
 ): Promise<SaleCopyItem[]> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
     select: {
-      collectionId: true,
       collection: { select: { ownerId: true } },
       lines: { select: { items: { select: { itemId: true } } } },
     },
@@ -3925,11 +3989,11 @@ export async function listSaleCopies(
   }
   const ids = sale.lines.flatMap((l) => l.items.map((i) => i.itemId));
   if (ids.length === 0) return [];
-  const { items } = await listItemsPaginated(ownerId, sale.collectionId, {
+  const { items } = await listItemsPaginated(ownerId, collectionId, {
     ids,
     pageSize: ids.length,
   });
-  return withPacked(sale.collectionId, items);
+  return withPacked(collectionId, items);
 }
 
 /**
@@ -3940,10 +4004,11 @@ export async function listSaleCopies(
  */
 export async function saleCopySetOrder(
   ownerId: string,
+  collectionId: string,
   saleId: string
 ): Promise<Map<string, { sortOrder: number | null; catalogSortKey: string | null }>> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
     select: {
       collection: { select: { ownerId: true } },
       lines: {
@@ -3961,7 +4026,7 @@ export async function saleCopySetOrder(
   const positions =
     setIds.length === 0
       ? []
-      : await prisma.offerSetItem.findMany({
+      : await collectionDb(collectionId).offerSetItem.findMany({
           where: { offerSetId: { in: setIds } },
           select: { offerSetId: true, itemId: true, sortOrder: true },
         });

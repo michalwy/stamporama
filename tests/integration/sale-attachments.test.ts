@@ -136,7 +136,7 @@ describe("a sale's own files (#2198)", () => {
     it("keeps a picture with its thumbnail and a PDF as it came, oldest first", async () => {
       const saleId = await newSale();
       const jpeg = await picture(200);
-      const [photo, receipt] = await addSaleAttachments(userId, saleId, [
+      const [photo, receipt] = await addSaleAttachments(userId, collectionId, saleId, [
         { name: "parcel.jpg", bytes: jpeg },
         { name: "/sdcard/receipt", bytes: PDF },
       ]);
@@ -165,7 +165,7 @@ describe("a sale's own files (#2198)", () => {
     it("refuses a file that is neither a picture nor a PDF, all or none", async () => {
       const saleId = await newSale();
       await assert.rejects(
-        addSaleAttachments(userId, saleId, [
+        addSaleAttachments(userId, collectionId, saleId, [
           { name: "ok.pdf", bytes: PDF },
           { name: "notes.pdf", bytes: Buffer.from("plain text") },
         ]),
@@ -176,17 +176,17 @@ describe("a sale's own files (#2198)", () => {
 
     it("deletes the bytes when a file is removed and when the sale is deleted", async () => {
       const saleId = await newSale();
-      const [removed, kept] = await addSaleAttachments(userId, saleId, [
+      const [removed, kept] = await addSaleAttachments(userId, collectionId, saleId, [
         { name: "a.jpg", bytes: await picture(10) },
         { name: "b.pdf", bytes: PDF },
       ]);
       const removedRow = await prisma.saleAttachment.findUniqueOrThrow({ where: { id: removed.id } });
-      assert.deepEqual(await removeSaleAttachment(userId, removed.id), { saleId });
+      assert.deepEqual(await removeSaleAttachment(userId, collectionId, removed.id), { saleId });
       assert.equal(await exists(removedRow.storageBackend, removedRow.storageKey, removedRow.contentType), false);
       assert.equal(await exists(removedRow.storageBackend, removedRow.thumbKey!, "image/webp"), false);
 
       const keptRow = await prisma.saleAttachment.findUniqueOrThrow({ where: { id: kept.id } });
-      await deleteSale(userId, saleId);
+      await deleteSale(userId, collectionId, saleId);
       assert.equal(await prisma.saleAttachment.count({ where: { saleId } }), 0);
       assert.equal(await exists(keptRow.storageBackend, keptRow.storageKey, keptRow.contentType), false);
     });
@@ -194,9 +194,9 @@ describe("a sale's own files (#2198)", () => {
     it("moves the files of a merged sale to the one that remains", async () => {
       const remaining = await newSale();
       const other = await newSale();
-      await addSaleAttachments(userId, remaining, [{ name: "mine.pdf", bytes: PDF }]);
-      const [moved] = await addSaleAttachments(userId, other, [{ name: "theirs.pdf", bytes: PDF }]);
-      await mergeSales(userId, {
+      await addSaleAttachments(userId, collectionId, remaining, [{ name: "mine.pdf", bytes: PDF }]);
+      const [moved] = await addSaleAttachments(userId, collectionId, other, [{ name: "theirs.pdf", bytes: PDF }]);
+      await mergeSales(userId, collectionId, {
         remainingSaleId: remaining,
         otherSaleId: other,
         choices: { buyer: "remaining", commission: "remaining", postage: "remaining" },
@@ -209,9 +209,9 @@ describe("a sale's own files (#2198)", () => {
 
     it("refuses another owner's sale and file", async () => {
       const saleId = await newSale();
-      const [file] = await addSaleAttachments(userId, saleId, [{ name: "a.pdf", bytes: PDF }]);
-      await assert.rejects(addSaleAttachments("someone-else", saleId, [{ name: "b.pdf", bytes: PDF }]), SaleAttachmentError);
-      await assert.rejects(removeSaleAttachment("someone-else", file.id), SaleAttachmentError);
+      const [file] = await addSaleAttachments(userId, collectionId, saleId, [{ name: "a.pdf", bytes: PDF }]);
+      await assert.rejects(addSaleAttachments("someone-else", collectionId, saleId, [{ name: "b.pdf", bytes: PDF }]), SaleAttachmentError);
+      await assert.rejects(removeSaleAttachment("someone-else", collectionId, file.id), SaleAttachmentError);
       assert.equal(await listSaleAttachments("someone-else", collectionId, saleId), null);
     });
   });
@@ -274,7 +274,7 @@ describe("a sale's own files (#2198)", () => {
       });
       const otherToken = (await createAssistantToken(userId, otherCollection.id, { label: "other", scope: "read", kind: "agent" })).token;
       const saleId = await newSale();
-      const [file] = await addSaleAttachments(userId, saleId, [{ name: "a.pdf", bytes: PDF }]);
+      const [file] = await addSaleAttachments(userId, collectionId, saleId, [{ name: "a.pdf", bytes: PDF }]);
       const url = `/api/collections/${collectionId}/sale-attachments/${file.id}`;
       assert.equal((await fetchFile(otherToken, url)).status, 401);
       assert.equal((await fetchFile(token, url)).status, 200);

@@ -109,7 +109,7 @@ describe("a proposal's new lots (#2299)", () => {
   it("makes an offer of each copy picked, Direct lots in order, priced at their estimate", async () => {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
     const [a, b] = [await copy(), await copy("20.00")];
-    const result = await makeProposalLots(userId, proposalId, [a, b], "each");
+    const result = await makeProposalLots(userId, collectionId, proposalId, [a, b], "each");
     assert.deepEqual(result, { lots: 2, unpriced: 0 });
 
     const made = await lots(proposalId);
@@ -129,9 +129,9 @@ describe("a proposal's new lots (#2299)", () => {
 
   it("makes one offer of one set holding every copy picked, as the next lot", async () => {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
-    await makeProposalLots(userId, proposalId, [await copy()], "each");
+    await makeProposalLots(userId, collectionId, proposalId, [await copy()], "each");
     const [a, b, c] = [await copy(), await copy(), await copy()];
-    assert.deepEqual(await makeProposalLots(userId, proposalId, [a, b, c], "together"), { lots: 1, unpriced: 0 });
+    assert.deepEqual(await makeProposalLots(userId, collectionId, proposalId, [a, b, c], "together"), { lots: 1, unpriced: 0 });
 
     const made = await lots(proposalId);
     assert.equal(made.length, 2);
@@ -140,13 +140,13 @@ describe("a proposal's new lots (#2299)", () => {
       made[1]!.sets.map((s) => s.items.map((i) => i.itemId).sort()),
       [[a, b, c].sort()]
     );
-    const screen = await getProposalScreen(userId, proposalId);
+    const screen = await getProposalScreen(userId, collectionId, proposalId);
     assert.deepEqual(screen?.lots.map((lot) => lot.lotNo), [1, 2]);
   });
 
   it("leaves a lot with nothing to estimate unpriced, and says so", async () => {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
-    const result = await makeProposalLots(userId, proposalId, [await copy(null), await copy()], "each");
+    const result = await makeProposalLots(userId, collectionId, proposalId, [await copy(null), await copy()], "each");
     assert.deepEqual(result, { lots: 2, unpriced: 1 });
     assert.deepEqual(
       (await lots(proposalId)).map((lot) => Number(lot.price) > 0),
@@ -174,7 +174,7 @@ describe("a proposal's new lots (#2299)", () => {
     assert.ok(listed.has(onColnect), "a copy listed elsewhere can still be a lot");
     assert.ok(!listed.has(onDirect));
 
-    await assert.rejects(makeProposalLots(userId, proposalId, [free, onDirect], "each"), /has sold or gone onto another Direct offer/);
+    await assert.rejects(makeProposalLots(userId, collectionId, proposalId, [free, onDirect], "each"), /has sold or gone onto another Direct offer/);
     assert.equal((await lots(proposalId)).length, 0);
     assert.equal(await prisma.offerSetItem.count({ where: { itemId: free } }), 0);
   });
@@ -182,10 +182,10 @@ describe("a proposal's new lots (#2299)", () => {
   it("makes no lot on a closed proposal, of no copy, or for another owner", async () => {
     const { proposalId } = await createProposal(userId, collectionId, buyerId);
     const a = await copy();
-    await assert.rejects(makeProposalLots(userId, proposalId, [], "each"), /Pick at least one copy/);
-    await assert.rejects(makeProposalLots("someone-else", proposalId, [a], "each"));
-    await moveProposal(userId, proposalId, "decline");
-    await assert.rejects(makeProposalLots(userId, proposalId, [a], "each"), /declined/);
+    await assert.rejects(makeProposalLots(userId, collectionId, proposalId, [], "each"), /Pick at least one copy/);
+    await assert.rejects(makeProposalLots("someone-else", collectionId, proposalId, [a], "each"));
+    await moveProposal(userId, collectionId, proposalId, "decline");
+    await assert.rejects(makeProposalLots(userId, collectionId, proposalId, [a], "each"), /declined/);
     assert.equal(await prisma.offerSetItem.count({ where: { itemId: a } }), 0);
   });
 });

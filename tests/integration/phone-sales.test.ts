@@ -65,7 +65,7 @@ describe("the phone's sales to do (#2007)", () => {
     const carriers = await getCarriers(userId, collectionId);
     postId = carriers.find((c) => c.name === "Poczta Polska")!.id;
     courierId = carriers.find((c) => c.name === "InPost")!.id;
-    await createCarrierService(userId, postId, { name: "Registered letter", cost: "9.50", currency: "PLN" });
+    await createCarrierService(userId, collectionId, postId, { name: "Registered letter", cost: "9.50", currency: "PLN" });
     const letterServiceId = (await getCarriers(userId, collectionId))
       .flatMap((c) => c.services)
       .find((s) => s.name === "Registered letter")!.id;
@@ -75,7 +75,7 @@ describe("the phone's sales to do (#2007)", () => {
       currency: "PLN",
       serviceId: letterServiceId,
     });
-    letterOptionId = (await getShippingOptions(userId, platformId)).find((o) => o.name === "Letter")!.id;
+    letterOptionId = (await getShippingOptions(userId, collectionId, platformId)).find((o) => o.name === "Letter")!.id;
   });
 
   after(async () => {
@@ -114,7 +114,7 @@ describe("the phone's sales to do (#2007)", () => {
     });
     for (const setId of setIds) {
       const items = await prisma.offerSetItem.findMany({ where: { offerSetId: setId }, select: { itemId: true } });
-      await addSaleLines(userId, saleId, [
+      await addSaleLines(userId, collectionId, saleId, [
         { offerId, offerSetId: setId, price: "5.00", itemIds: items.map((r) => r.itemId) },
       ]);
     }
@@ -127,7 +127,7 @@ describe("the phone's sales to do (#2007)", () => {
   it("reads the parcel and the unpacked copies as the sale screen does", async () => {
     const saleId = await saleWithCopies(2);
     const row = (await toDo(saleId))!;
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
 
     assert.equal(row.status, "ordered");
     // The default carrier is the Letter option's service's — the sale recorded none.
@@ -138,27 +138,27 @@ describe("the phone's sales to do (#2007)", () => {
     assert.equal(row.unpackedItemCount, 2);
     assert.equal(row.unpackedItemCount, detail.unpackedItemCount);
 
-    await markSaleCopiesPacked(userId, saleId);
+    await markSaleCopiesPacked(userId, collectionId, saleId);
     assert.equal((await toDo(saleId))!.unpackedItemCount, 0);
   });
 
   it("moves a sale paid, packed and sent through the desk's writes, with the desk's history", async () => {
     const saleId = await saleWithCopies(1);
-    await setSaleStatus(userId, saleId, "paid");
+    await setSaleStatus(userId, collectionId, saleId, "paid");
     let groups = phoneSaleGroups(await listSalesAwaitingFulfilment(userId, collectionId));
     assert.ok(groups.find((g) => g.status === "paid")!.sales.some((s) => s.id === saleId));
 
-    await markSaleCopiesPacked(userId, saleId);
-    await setSaleStatus(userId, saleId, "packed");
+    await markSaleCopiesPacked(userId, collectionId, saleId);
+    await setSaleStatus(userId, collectionId, saleId, "packed");
     groups = phoneSaleGroups(await listSalesAwaitingFulfilment(userId, collectionId));
     assert.ok(groups.find((g) => g.status === "packed")!.sales.some((s) => s.id === saleId));
 
     // *Mark sent* with the parcel gone by another carrier than the default, as the desk saves it.
-    await updateSaleShipment(userId, saleId, { carrierId: courierId, trackingCode: "PL123" });
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: courierId, trackingCode: "PL123" });
     const before = (await toDo(saleId))!;
     assert.equal(before.carrierId, courierId);
     assert.equal(before.trackingCode, "PL123");
-    await setSaleStatus(userId, saleId, "sent");
+    await setSaleStatus(userId, collectionId, saleId, "sent");
 
     // Sent is done: gone from the phone's list, as from the Dashboard's.
     assert.equal(await toDo(saleId), undefined);

@@ -1,6 +1,6 @@
 import "server-only";
 import { VisitorError } from "./visitor-error";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { listSaleLineSetOptions } from "./sales/sale-line-pickers";
 import { swapSaleLineSet } from "./sales/sale-core";
 import {
@@ -201,8 +201,9 @@ export async function readSaleShareView(
   access: SaleShareAccess,
   language: string = "en"
 ): Promise<SaleShareView | null> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: access.saleId },
+  const { collectionId } = access;
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: access.saleId, collectionId },
     select: {
       soldAt: true,
       externalRef: true,
@@ -220,7 +221,7 @@ export async function readSaleShareView(
   if (!sale) return null;
   // Every line of the order (#3120), for the ones with nothing to choose. Their copies in the set's
   // own order where the line names one, else catalogue order (`sortSetItems`).
-  const allLines = await prisma.saleLine.findMany({
+  const allLines = await collectionDb(collectionId).saleLine.findMany({
     where: { saleId: access.saleId },
     orderBy: { id: "asc" },
     select: {
@@ -266,7 +267,7 @@ export async function readSaleShareView(
   // Either way the lines stay on the page with the buyer's picks marked; only the radios stop
   // answering.
   const open = isSaleChoiceOpen(access.status, access.choiceLocked, access.expired);
-  const labeller = await makeOfferLabeller(access.collectionId);
+  const labeller = await makeOfferLabeller(collectionId);
 
   const lines: SaleShareLineView[] = [];
   // Each line's stamps as read, named once every line is in: the translations are one read for the
@@ -278,13 +279,13 @@ export async function readSaleShareView(
   for (const line of sale.lines) {
     // The seller's own candidate list, read through the seller's own function — the token acts as
     // the owner for this one sale, exactly as the trade link does for one trade.
-    const choice = await listSaleLineSetOptions(access.ownerId, line.id, { withCopies: false });
+    const choice = await listSaleLineSetOptions(access.ownerId, collectionId, line.id, { withCopies: false });
     // A line whose offer is gone has nothing to choose among (`listSaleLineSetOptions` says so by
     // returning null). Left off the page rather than drawn as an empty question.
     if (!choice || choice.sets.length === 0) continue;
 
     const current = choice.sets.find((set) => set.offerSetId === choice.currentSetId);
-    const stampRows = await readSetStamps(current?.itemIds ?? []);
+    const stampRows = await readSetStamps(collectionId, current?.itemIds ?? []);
     for (const set of choice.sets) itemsBySet.set(set.offerSetId, set.itemIds);
 
     stampsByLine.set(line.id, stampRows);
@@ -323,7 +324,7 @@ export async function readSaleShareView(
       }))
     ).map((row) => row.itemId);
     itemsByOtherLine.set(line.id, itemIds);
-    stampsByLine.set(line.id, await readSetStamps(itemIds));
+    stampsByLine.set(line.id, await readSetStamps(collectionId, itemIds));
     otherLines.push({
       lineId: line.id,
       stamps: [],
@@ -369,10 +370,10 @@ export async function readSaleShareView(
 
   // Every scan on the page in one query, never one per option; the copies' numbers likewise.
   const allItemIds = new Set([...itemsBySet.values(), ...itemsByOtherLine.values(), missingOrder].flat());
-  const photos = await photoIdsFor(allItemIds);
-  const facts = await pieceFactsFor(allItemIds);
+  const photos = await photoIdsFor(collectionId, allItemIds);
+  const facts = await pieceFactsFor(collectionId, allItemIds);
   const itemNos = new Map([...facts].map(([itemId, fact]) => [itemId, fact.itemNo]));
-  const viewer = await viewerSidesFor(allItemIds, access.collectionId);
+  const viewer = await viewerSidesFor(collectionId, allItemIds);
   const pieceOf = (itemId: string): SaleSharePieceView[] => {
     const fact = facts.get(itemId);
     if (!fact) return [];
@@ -463,10 +464,10 @@ type SetStampRow = StampLabelRow & {
   condition: { id: string; name: string; abbreviation: string; color: string | null } | null;
 };
 
-async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
+async function readSetStamps(collectionId: string, itemIds: string[]): Promise<SetStampRow[]> {
   if (itemIds.length === 0) return [];
-  const rows = await prisma.item.findMany({
-    where: { id: { in: itemIds } },
+  const rows = await collectionDb(collectionId).item.findMany({
+    where: { id: { in: itemIds }, collectionId },
     select: {
       id: true,
       condition: { select: { id: true, name: true, abbreviation: true, color: true } },
@@ -491,10 +492,10 @@ async function readSetStamps(itemIds: string[]): Promise<SetStampRow[]> {
 
 /** What the page says under each copy (#3120): its own number (#2772), its stamp's main catalogue
  *  number and whether it is an unknown variant. One query for the whole page. */
-async function pieceFactsFor(itemIds: Set<string>) {
+async function pieceFactsFor(collectionId: string, itemIds: Set<string>) {
   if (itemIds.size === 0) return new Map<string, never>();
-  const rows = await prisma.item.findMany({
-    where: { id: { in: [...itemIds] } },
+  const rows = await collectionDb(collectionId).item.findMany({
+    where: { id: { in: [...itemIds] }, collectionId },
     select: {
       id: true,
       itemNo: true,
@@ -514,10 +515,13 @@ async function pieceFactsFor(itemIds: Set<string>) {
 /** The scans of a set of copies, in the app's own order — front, back, then the extras. One query
  *  for the whole page. `trade-proposals.ts`'s own reader, kept here rather than shared because the
  *  two pages are the only callers and neither is the other's abstraction. */
-async function photoIdsFor(itemIds: Set<string>): Promise<Map<string, string[]>> {
+async function photoIdsFor(
+  collectionId: string,
+  itemIds: Set<string>
+): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (itemIds.size === 0) return out;
-  const rows = await prisma.photo.findMany({
+  const rows = await collectionDb(collectionId).photo.findMany({
     where: { itemId: { in: [...itemIds] } },
     select: { id: true, itemId: true, role: true, title: true, sortOrder: true },
   });
@@ -560,14 +564,14 @@ async function photoIdsFor(itemIds: Set<string>): Promise<Map<string, string[]>>
  * the viewer has one kind of thing to open on.
  */
 async function viewerSidesFor(
-  itemIds: Set<string>,
-  collectionId: string
+  collectionId: string,
+  itemIds: Set<string>
 ): Promise<{ sides: Map<string, SaleShareSideView[]>; scanning: ScanningSetup }> {
   const sides = new Map<string, SaleShareSideView[]>();
   const scanning: ScanningSetup = { profiles: [], defaultProfileId: null };
   if (itemIds.size === 0) return { sides, scanning };
   const [rows, setup] = await Promise.all([
-    prisma.photo.findMany({
+    collectionDb(collectionId).photo.findMany({
       where: { itemId: { in: [...itemIds] }, role: { in: ["front", "back"] } },
       select: {
         id: true,
@@ -642,6 +646,7 @@ export async function saveBuyerSetChoice(
   lineId: string,
   offerSetId: string
 ): Promise<{ offerSetId: string }> {
+  const { collectionId } = access;
   if (!isSaleChoiceOpen(access.status, access.choiceLocked, access.expired)) {
     throw new VisitorError(
       describeSaleChoiceClosed(
@@ -656,7 +661,7 @@ export async function saveBuyerSetChoice(
 
   // The one place a reader-supplied id reaches a query, and it is bounded by the token's own sale
   // before it reaches a write.
-  const line = await prisma.saleLine.findFirst({
+  const line = await collectionDb(collectionId).saleLine.findFirst({
     where: {
       id: lineId,
       saleId: access.saleId,
@@ -668,7 +673,7 @@ export async function saveBuyerSetChoice(
     throw new VisitorError("That copy is not one this order is asking about any more.");
   }
 
-  await swapSaleLineSet(access.ownerId, lineId, offerSetId, { byBuyer: true });
+  await swapSaleLineSet(access.ownerId, collectionId, lineId, offerSetId, { byBuyer: true });
   return { offerSetId };
 }
 
@@ -688,6 +693,7 @@ export async function saveBuyerSetChoice(
  * seller to settle: the confirm step tells the buyer so before they confirm.
  */
 export async function confirmBuyerChoice(access: SaleShareAccess): Promise<{ confirmedAt: string }> {
+  const { collectionId } = access;
   if (!isSaleChoiceOpen(access.status, access.choiceLocked, access.expired)) {
     throw new VisitorError(
       describeSaleChoiceClosed(
@@ -700,7 +706,7 @@ export async function confirmBuyerChoice(access: SaleShareAccess): Promise<{ con
     );
   }
   const now = new Date();
-  const written = await prisma.saleShareToken.updateMany({
+  const written = await collectionDb(collectionId).saleShareToken.updateMany({
     where: { saleId: access.saleId, choiceLockedAt: null },
     data: { choiceLockedAt: now, choiceConfirmedAt: now },
   });
@@ -729,9 +735,10 @@ export async function canServeSaleSharePhoto(
   access: SaleShareAccess,
   photoId: string
 ): Promise<boolean> {
+  const { collectionId } = access;
   // A copy already on this order — any line of it, the ones with nothing to choose included (#3120).
   if (await isOrderCopyPhoto(access, photoId)) return true;
-  const lines = await prisma.saleLine.findMany({
+  const lines = await collectionDb(collectionId).saleLine.findMany({
     where: {
       saleId: access.saleId,
       offerId: { not: null },
@@ -741,11 +748,11 @@ export async function canServeSaleSharePhoto(
   });
   if (lines.length === 0) return false;
 
-  const photo = await prisma.photo.findFirst({
+  const photo = await collectionDb(collectionId).photo.findFirst({
     where: {
       id: photoId,
       item: {
-        collectionId: access.collectionId,
+        collectionId,
         offerSetMemberships: {
           some: {
             offerSet: { offerId: { in: lines.flatMap((l) => (l.offerId ? [l.offerId] : [])) } },
@@ -767,11 +774,12 @@ export async function canServeSaleSharePhoto(
 /** Whether a scan is of a copy **on this order** (#3120): the rest of the order the buyer may show
  *  holds copies that are theirs already, whatever line they are on. */
 async function isOrderCopyPhoto(access: SaleShareAccess, photoId: string): Promise<boolean> {
-  const photo = await prisma.photo.findFirst({
+  const { collectionId } = access;
+  const photo = await collectionDb(collectionId).photo.findFirst({
     where: {
       id: photoId,
       item: {
-        collectionId: access.collectionId,
+        collectionId,
         saleLineItems: { some: { saleLine: { saleId: access.saleId } } },
       },
     },

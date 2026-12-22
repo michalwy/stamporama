@@ -303,7 +303,7 @@ describe("offer listing kit (#405)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       {
         offerId,
         offerSetId: sets[0].id,

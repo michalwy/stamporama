@@ -186,7 +186,7 @@ export async function updateSaleHeaderAction(
   const header = await resolveSaleHeader(collectionId, raw);
   if (!header.ok) return { status: "error", message: header.message };
   try {
-    await updateSaleHeader(session.user.id, saleId, {
+    await updateSaleHeader(session.user.id, collectionId, saleId, {
       platformId: header.platformId,
       buyerId: header.buyerId,
       externalRef: header.externalRef,
@@ -208,12 +208,13 @@ export async function updateSaleHeaderAction(
 /** Set (or clear) the sale's link to the transaction on the marketplace (#292), in place from the
  * detail screen. Blank clears it. Allowed in any fulfillment status, like the offer link (#213). */
 export async function updateSaleTransactionUrlAction(
+  collectionId: string,
   saleId: string,
   raw: string
 ): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await updateSaleTransactionUrl(session.user.id, saleId, normalizeUrl(raw));
+    await updateSaleTransactionUrl(session.user.id, collectionId, saleId, normalizeUrl(raw));
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to save the transaction link.");
@@ -222,10 +223,14 @@ export async function updateSaleTransactionUrlAction(
 
 /** Set (or clear) the sale's note (#2379), in place from the detail screen. Blank clears it. Allowed
  * in any fulfillment status. */
-export async function updateSaleNoteAction(saleId: string, raw: string): Promise<SaleActionState> {
+export async function updateSaleNoteAction(
+  collectionId: string,
+  saleId: string,
+  raw: string
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await updateSaleNote(session.user.id, saleId, raw);
+    await updateSaleNote(session.user.id, collectionId, saleId, raw);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to save the note.");
@@ -253,13 +258,14 @@ export async function setOrderSummaryLanguageAction(
  * answer of my own" and falls back to the shipping option's default on read; a blank number clears
  * it. Nothing else is done to the text — every carrier numbers its consignments its own way. */
 export async function updateSaleShipmentAction(
+  collectionId: string,
   saleId: string,
   carrierId: string,
   rawTrackingCode: string
 ): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await updateSaleShipment(session.user.id, saleId, {
+    await updateSaleShipment(session.user.id, collectionId, saleId, {
       carrierId: carrierId.trim() || null,
       trackingCode: normalizeTrackingCode(rawTrackingCode),
     });
@@ -278,6 +284,7 @@ const AMOUNT_LABEL: Record<SaleAmountField, string> = {
 /** Set one single-currency shared amount (buyer handling / total / commission) in place from the
  * detail screen. Blank normalises to null (not recorded). */
 export async function updateSaleAmountAction(
+  collectionId: string,
   saleId: string,
   field: SaleAmountField,
   raw: string
@@ -286,7 +293,7 @@ export async function updateSaleAmountAction(
   const parsed = parseAmount(raw, AMOUNT_LABEL[field] ?? "Amount");
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateSaleAmount(session.user.id, saleId, field, parsed.value);
+    await updateSaleAmount(session.user.id, collectionId, saleId, field, parsed.value);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to save the amount.");
@@ -297,6 +304,7 @@ export async function updateSaleAmountAction(
  * from the detail screen or the *Mark as paid* prompt. A currency other than the sale's has its rate
  * to base frozen server-side; blank clears the total. */
 export async function updateSaleBuyerPaidTotalAction(
+  collectionId: string,
   saleId: string,
   raw: string,
   currency: string
@@ -305,7 +313,7 @@ export async function updateSaleBuyerPaidTotalAction(
   const parsed = parseAmount(raw, AMOUNT_LABEL.buyerPaidTotal);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateSaleBuyerPaidTotal(session.user.id, saleId, parsed.value, currency.trim() || null);
+    await updateSaleBuyerPaidTotal(session.user.id, collectionId, saleId, parsed.value, currency.trim() || null);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to save the total paid.");
@@ -316,6 +324,7 @@ export async function updateSaleBuyerPaidTotalAction(
  * detail screen. The rate to base is frozen server-side; a blank amount clears the cost and leaves
  * the method standing. */
 export async function updateSaleShippingAction(
+  collectionId: string,
   saleId: string,
   raw: SaleShippingRaw
 ): Promise<SaleActionState> {
@@ -323,7 +332,7 @@ export async function updateSaleShippingAction(
   const shipping = resolveSaleShipping(raw);
   if (!shipping.ok) return { status: "error", message: shipping.message };
   try {
-    await updateSaleShipping(session.user.id, saleId, shipping.value!);
+    await updateSaleShipping(session.user.id, collectionId, saleId, shipping.value!);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to save the shipping cost.");
@@ -345,6 +354,7 @@ export type AddSaleLinesActionState =
   | { status: "error"; message: string };
 
 export async function addSaleLinesAction(
+  collectionId: string,
   saleId: string,
   raw: SaleLineRaw[],
   opts: { toSentSale?: boolean } = {}
@@ -368,8 +378,8 @@ export async function addSaleLinesAction(
     });
   }
   try {
-    await addSaleLines(session.user.id, saleId, lines, { toSentSale: opts.toSentSale === true });
-    return { status: "success", ...(await readSaleHeadline(session.user.id, saleId)) };
+    await addSaleLines(session.user.id, collectionId, saleId, lines, { toSentSale: opts.toSentSale === true });
+    return { status: "success", ...(await readSaleHeadline(session.user.id, collectionId, saleId)) };
   } catch (e) {
     return fail(e, "Failed to add the sold sets.");
   }
@@ -379,6 +389,7 @@ export async function addSaleLinesAction(
  * or ticked on Copies and sold into an open sale or a new one. No offer is made for them. The sale is
  * named back, since Copies stays on its list and says where the copies went in a toast (#2345). */
 export async function addSaleCopySetAction(
+  collectionId: string,
   saleId: string,
   raw: { itemIds: string[]; price: string },
   opts: { toSentSale?: boolean } = {}
@@ -392,11 +403,12 @@ export async function addSaleCopySetAction(
   try {
     await addSaleCopySet(
       session.user.id,
+      collectionId,
       saleId,
       { itemIds: raw.itemIds, price: priced.value },
       { toSentSale: opts.toSentSale === true }
     );
-    return { status: "success", ...(await readSaleHeadline(session.user.id, saleId)) };
+    return { status: "success", ...(await readSaleHeadline(session.user.id, collectionId, saleId)) };
   } catch (e) {
     return fail(e, "Failed to add the copies to the sale.");
   }
@@ -405,21 +417,22 @@ export async function addSaleCopySetAction(
 /** Add the ticked copies to a sale as free extras (#2408): onto its one *Free extras* line (#2420),
  *  on no offer, at price 0. */
 export async function addSaleFreeExtrasAction(
+  collectionId: string,
   saleId: string,
   itemIds: string[],
-  opts: { toSentSale?: boolean; collectionId?: string } = {}
+  opts: { toSentSale?: boolean } = {}
 ): Promise<AddSaleLinesActionState> {
   const session = await getSession();
   if (itemIds.length === 0) {
     return { status: "error", message: "Tick at least one copy to give away." };
   }
   try {
-    await addSaleFreeExtras(session.user.id, saleId, itemIds, {
+    await addSaleFreeExtras(session.user.id, collectionId, saleId, itemIds, {
       toSentSale: opts.toSentSale === true,
       // The series the write keeps whole are the ones the dialog was shown (#2422): the same switch.
-      includeSpecialised: opts.collectionId ? await readIncludeSpecialised(opts.collectionId) : false,
+      includeSpecialised: await readIncludeSpecialised(collectionId),
     });
-    return { status: "success", ...(await readSaleHeadline(session.user.id, saleId)) };
+    return { status: "success", ...(await readSaleHeadline(session.user.id, collectionId, saleId)) };
   } catch (e) {
     return fail(e, "Failed to add the free extras to the sale.");
   }
@@ -428,6 +441,7 @@ export async function addSaleFreeExtrasAction(
 /** Override a sold unit's line sale price in place (#258). Independent of the offer's asking price —
  * only this sale record changes. Blank / invalid is rejected (a sold set always has a price). */
 export async function updateSaleLinePriceAction(
+  collectionId: string,
   lineId: string,
   rawPrice: string
 ): Promise<SaleActionState> {
@@ -435,7 +449,7 @@ export async function updateSaleLinePriceAction(
   const priced = parsePrice(rawPrice);
   if (!priced.ok) return { status: "error", message: priced.message };
   try {
-    await updateSaleLinePrice(session.user.id, lineId, priced.value);
+    await updateSaleLinePrice(session.user.id, collectionId, lineId, priced.value);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the sale price.");
@@ -446,12 +460,13 @@ export async function updateSaleLinePriceAction(
  * chosen set is the one the line already names, confirm it. The price and the line itself stand;
  * only the copies (and their `packed` marks) move. */
 export async function swapSaleLineSetAction(
+  collectionId: string,
   lineId: string,
   offerSetId: string
 ): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await swapSaleLineSet(session.user.id, lineId, offerSetId);
+    await swapSaleLineSet(session.user.id, collectionId, lineId, offerSetId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to change which set left on this line.");
@@ -460,21 +475,27 @@ export async function swapSaleLineSetAction(
 
 /** Put these lines back to **Set not chosen** (#2776) — the undo of a choice made by mistake, the
  * buyer's or the seller's. Nothing moves; the next choice does. */
-export async function resetSaleLineSetChoicesAction(lineIds: string[]): Promise<SaleActionState> {
+export async function resetSaleLineSetChoicesAction(
+  collectionId: string,
+  lineIds: string[]
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await resetSaleLineSetChoices(session.user.id, lineIds);
+    await resetSaleLineSetChoices(session.user.id, collectionId, lineIds);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to reset the set choice.");
   }
 }
 
-export async function removeSaleLineAction(lineId: string): Promise<SaleActionState> {
+export async function removeSaleLineAction(
+  collectionId: string,
+  lineId: string
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
     // An offer back on sale may have had its cleaned-up images queued again (#2317).
-    if ((await removeSaleLine(session.user.id, lineId)) > 0) kickOfferPhotoWorker();
+    if ((await removeSaleLine(session.user.id, collectionId, lineId)) > 0) kickOfferPhotoWorker();
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to remove the sold unit.");
@@ -482,10 +503,13 @@ export async function removeSaleLineAction(lineId: string): Promise<SaleActionSt
 }
 
 /** Take one copy off its sale line (#2420) — a line on no offer only; the last copy takes the line. */
-export async function removeSaleLineCopyAction(itemId: string): Promise<SaleActionState> {
+export async function removeSaleLineCopyAction(
+  collectionId: string,
+  itemId: string
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await removeSaleLineCopy(session.user.id, itemId);
+    await removeSaleLineCopy(session.user.id, collectionId, itemId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to take the copy off the sale.");
@@ -495,6 +519,7 @@ export async function removeSaleLineCopyAction(itemId: string): Promise<SaleActi
 /** Remove the ticked sold sets from a sale in one action (#2315). A refusal because some are no
  *  longer on the sale carries their ids, so the dialog can name them. */
 export async function removeSaleLinesAction(
+  collectionId: string,
   saleId: string,
   lineIds: string[]
 ): Promise<
@@ -503,7 +528,7 @@ export async function removeSaleLinesAction(
 > {
   const session = await getSession();
   try {
-    const { removed, photoRuns } = await removeSaleLines(session.user.id, saleId, lineIds);
+    const { removed, photoRuns } = await removeSaleLines(session.user.id, collectionId, saleId, lineIds);
     // An offer back on sale may have had its cleaned-up images queued again (#2317), as for one set.
     if (photoRuns > 0) kickOfferPhotoWorker();
     return { status: "success", removed };
@@ -518,6 +543,7 @@ export async function removeSaleLinesAction(
 /** Set a sale's fulfillment status inline from the detail view (#191). Appends a timestamped
  * transition event server-side. No side effects on copies or offers. */
 export async function setSaleStatusAction(
+  collectionId: string,
   saleId: string,
   status: string
 ): Promise<SaleActionState> {
@@ -526,7 +552,7 @@ export async function setSaleStatusAction(
     return { status: "error", message: "Unknown sale status." };
   }
   try {
-    await setSaleStatus(session.user.id, saleId, status as SaleStatus);
+    await setSaleStatus(session.user.id, collectionId, saleId, status as SaleStatus);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the sale status.");
@@ -539,11 +565,12 @@ export async function setSaleStatusAction(
  * does not do it on the way. `confirmed` is false when there was no marker left to clear.
  */
 export async function confirmSaleReviewAction(
+  collectionId: string,
   saleId: string
 ): Promise<{ status: "success"; confirmed: boolean } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    const confirmed = await confirmSaleReview(session.user.id, saleId);
+    const confirmed = await confirmSaleReview(session.user.id, collectionId, saleId);
     return { status: "success", confirmed };
   } catch (e) {
     return fail(e, "Failed to confirm the review.");
@@ -552,12 +579,13 @@ export async function confirmSaleReviewAction(
 
 /** Mark a single sold copy packed/unpacked (#192), independent of the sale's overall status. */
 export async function setSaleLineItemPackedAction(
+  collectionId: string,
   itemId: string,
   packed: boolean
 ): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await setSaleLineItemPacked(session.user.id, itemId, packed);
+    await setSaleLineItemPacked(session.user.id, collectionId, itemId, packed);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the packed status.");
@@ -567,12 +595,13 @@ export async function setSaleLineItemPackedAction(
 /** Mark a single sold copy missing, or found again (#3162): a reversible mark that changes nothing
  * else on the sale. */
 export async function setSaleLineItemMissingAction(
+  collectionId: string,
   itemId: string,
   missing: boolean
 ): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await setSaleLineItemMissing(session.user.id, itemId, missing);
+    await setSaleLineItemMissing(session.user.id, collectionId, itemId, missing);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to update the missing mark.");
@@ -582,21 +611,27 @@ export async function setSaleLineItemMissingAction(
 /** Mark every copy on a sale as packed (#973) — the answer given when a sale is moved to `packed`
  * or past it with copies still unmarked. One write for the whole parcel, and it changes copy flags
  * only: the caller moves the status itself, in a separate call it can abandon. */
-export async function markSaleCopiesPackedAction(saleId: string): Promise<SaleActionState> {
+export async function markSaleCopiesPackedAction(
+  collectionId: string,
+  saleId: string
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await markSaleCopiesPacked(session.user.id, saleId);
+    await markSaleCopiesPacked(session.user.id, collectionId, saleId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to mark the copies as packed.");
   }
 }
 
-export async function deleteSaleAction(saleId: string): Promise<SaleActionState> {
+export async function deleteSaleAction(
+  collectionId: string,
+  saleId: string
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
     // An offer back on sale may have had its cleaned-up images queued again (#2317).
-    if ((await deleteSale(session.user.id, saleId)) > 0) kickOfferPhotoWorker();
+    if ((await deleteSale(session.user.id, collectionId, saleId)) > 0) kickOfferPhotoWorker();
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to delete the sale.");
@@ -609,6 +644,7 @@ export async function deleteSaleAction(saleId: string): Promise<SaleActionState>
  * says. An outcome that is neither is dropped, and its offer goes back to active.
  */
 export async function cancelSaleAction(
+  collectionId: string,
   saleId: string,
   reason: string,
   offerOutcomes: Record<string, string>
@@ -619,7 +655,7 @@ export async function cancelSaleAction(
     if (isCancelOfferOutcome(outcome)) outcomes[offerId] = outcome;
   }
   try {
-    const result = await cancelSale(session.user.id, saleId, { reason, offerOutcomes: outcomes });
+    const result = await cancelSale(session.user.id, collectionId, saleId, { reason, offerOutcomes: outcomes });
     // An offer back on sale may have had its cleaned-up images queued again (#2317).
     if (result.photoRuns > 0) kickOfferPhotoWorker();
     return { status: "success" };
@@ -643,10 +679,13 @@ export async function countBuyerCancelledSalesAction(
 }
 
 /** Remove one of a sale's own files and delete it (#2198). Adding them is the upload route's. */
-export async function removeSaleAttachmentAction(attachmentId: string): Promise<SaleActionState> {
+export async function removeSaleAttachmentAction(
+  collectionId: string,
+  attachmentId: string
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await removeSaleAttachment(session.user.id, attachmentId);
+    await removeSaleAttachment(session.user.id, collectionId, attachmentId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to remove the file.");
@@ -657,6 +696,7 @@ export async function removeSaleAttachmentAction(attachmentId: string): Promise<
 
 /** This sale and the ones it can be merged with, for the merge dialog. */
 export async function getSaleMergeCandidatesAction(
+  collectionId: string,
   saleId: string
 ): Promise<
   | { status: "success"; sale: SaleMergeCandidate; candidates: SaleMergeCandidate[] }
@@ -664,7 +704,7 @@ export async function getSaleMergeCandidatesAction(
 > {
   const session = await getSession();
   try {
-    const { sale, candidates } = await listSaleMergeCandidates(session.user.id, saleId);
+    const { sale, candidates } = await listSaleMergeCandidates(session.user.id, collectionId, saleId);
     return { status: "success", sale, candidates };
   } catch (e) {
     return fail(e, "Failed to load the sales to merge with.");
@@ -673,11 +713,12 @@ export async function getSaleMergeCandidatesAction(
 
 /** The sold sets of one sale the merge dialog offers, for its expanded row (#2565). */
 export async function getSaleMergeCandidateLinesAction(
+  collectionId: string,
   saleId: string
 ): Promise<{ status: "success"; lines: SaleMergeCandidateLine[] } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", lines: await listSaleMergeCandidateLines(session.user.id, saleId) };
+    return { status: "success", lines: await listSaleMergeCandidateLines(session.user.id, collectionId, saleId) };
   } catch (e) {
     return fail(e, "Failed to load the sale's sold sets.");
   }
@@ -685,6 +726,7 @@ export async function getSaleMergeCandidateLinesAction(
 
 /** Merge `otherSaleId` into `remainingSaleId`; the remaining sale's id comes back, to go to. */
 export async function mergeSalesAction(
+  collectionId: string,
   remainingSaleId: string,
   otherSaleId: string,
   choices: SaleMergeChoices
@@ -694,7 +736,7 @@ export async function mergeSalesAction(
     return { status: "error", message: "Choose which amount the merged sale takes." };
   }
   try {
-    const id = await mergeSales(session.user.id, { remainingSaleId, otherSaleId, choices });
+    const id = await mergeSales(session.user.id, collectionId, { remainingSaleId, otherSaleId, choices });
     return { status: "success", id };
   } catch (e) {
     return fail(e, "Failed to merge the sales.");
@@ -705,11 +747,12 @@ export async function mergeSalesAction(
 
 /** The buyer's other open sales this sale's sets can move to, for the dialog. */
 export async function getSaleMoveTargetsAction(
+  collectionId: string,
   saleId: string
 ): Promise<{ status: "success"; candidates: SaleMoveCandidate[] } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", candidates: await listSaleMoveTargets(session.user.id, saleId) };
+    return { status: "success", candidates: await listSaleMoveTargets(session.user.id, collectionId, saleId) };
   } catch (e) {
     return fail(e, "Failed to load the sales to move to.");
   }
@@ -718,6 +761,7 @@ export async function getSaleMoveTargetsAction(
 /** Move the ticked sets of `saleId` to `targetSaleId`, or to a new sale when it is null. The sale
  *  they went to comes back, for the toast's link. */
 export async function moveSaleLinesAction(
+  collectionId: string,
   saleId: string,
   lineIds: string[],
   targetSaleId: string | null
@@ -727,7 +771,7 @@ export async function moveSaleLinesAction(
 > {
   const session = await getSession();
   try {
-    const result = await moveSaleLines(session.user.id, {
+    const result = await moveSaleLines(session.user.id, collectionId, {
       sourceSaleId: saleId,
       lineIds,
       target: targetSaleId ? { saleId: targetSaleId } : { newSale: true },
@@ -758,6 +802,7 @@ export type SaleShareLinkActionState =
 /** Generate the sale's buyer link, replacing any it had. Regeneration is the same act, because a
  *  sale has one link and asking for a new one is asking for the old one to stop working. */
 export async function createSaleShareLinkAction(
+  collectionId: string,
   saleId: string,
   rawExpiresAt: string,
   language: string | null
@@ -767,7 +812,7 @@ export async function createSaleShareLinkAction(
   const expiry = parseSaleShareExpiry(rawExpiresAt);
   if (!expiry.ok) return { status: "error", message: expiry.message };
   try {
-    const { token } = await createSaleShareToken(session.user.id, saleId, {
+    const { token } = await createSaleShareToken(session.user.id, collectionId, saleId, {
       expiresAt: expiry.value,
       language,
     });
@@ -780,6 +825,7 @@ export async function createSaleShareLinkAction(
 /** Change when the link runs out without changing the address — extending a link the buyer is
  *  halfway through answering must not break it. */
 export async function setSaleShareOptionsAction(
+  collectionId: string,
   saleId: string,
   rawExpiresAt: string,
   language: string | null
@@ -788,7 +834,7 @@ export async function setSaleShareOptionsAction(
   const expiry = parseSaleShareExpiry(rawExpiresAt);
   if (!expiry.ok) return { status: "error", message: expiry.message };
   try {
-    await setSaleShareOptions(session.user.id, saleId, {
+    await setSaleShareOptions(session.user.id, collectionId, saleId, {
       expiresAt: expiry.value,
       language,
     });
@@ -801,22 +847,26 @@ export async function setSaleShareOptionsAction(
 /** Lock or unlock the buyer's choice (#2802). The link keeps working either way: locked, the buyer
  *  still sees what they picked and cannot change it. */
 export async function setSaleShareChoiceLockedAction(
+  collectionId: string,
   saleId: string,
   locked: boolean
 ): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await setSaleShareChoiceLocked(session.user.id, saleId, locked);
+    await setSaleShareChoiceLocked(session.user.id, collectionId, saleId, locked);
     return { status: "success" };
   } catch (e) {
     return fail(e, locked ? "Failed to lock the choice. Please try again." : "Failed to unlock the choice. Please try again.");
   }
 }
 
-export async function revokeSaleShareLinkAction(saleId: string): Promise<SaleActionState> {
+export async function revokeSaleShareLinkAction(
+  collectionId: string,
+  saleId: string
+): Promise<SaleActionState> {
   const session = await getSession();
   try {
-    await revokeSaleShareToken(session.user.id, saleId);
+    await revokeSaleShareToken(session.user.id, collectionId, saleId);
     return { status: "success" };
   } catch (e) {
     return fail(e, "Failed to withdraw the link. Please try again.");

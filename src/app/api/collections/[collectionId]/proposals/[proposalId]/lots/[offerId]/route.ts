@@ -20,7 +20,7 @@ export async function GET(
   try {
     const lot = await getProposalLot(session.user.id, collectionId, proposalId, offerId);
     if (!lot) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    const [photos] = await readProposalPhotos(session.user.id, proposalId, collectionId, [offerId]);
+    const [photos] = await readProposalPhotos(session.user.id, collectionId, proposalId, [offerId]);
     return NextResponse.json({ ...lot, photos: photos ?? null });
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

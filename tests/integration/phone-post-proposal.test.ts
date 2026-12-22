@@ -136,8 +136,8 @@ describe("making a proposal of a post from the phone (#2632)", () => {
     assert.ok(phone.message, "an open proposal has its message to share");
 
     // Shared from the phone: the link is made, and a share that went through marks it Sent (#2625).
-    await createProposalShareToken(userId, proposalId);
-    await moveProposal(userId, proposalId, "send");
+    await createProposalShareToken(userId, collectionId, proposalId);
+    await moveProposal(userId, collectionId, proposalId, "send");
 
     // The desk's post screen shows the same proposal linked to the post, and the phone links it instead.
     const desk = await getFacebookPostScreen(userId, postId);

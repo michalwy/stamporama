@@ -52,12 +52,13 @@ export async function createProposalAction(
 
 /** *Make a proposal…* on a post not yet up (#2602): a proposal for one buyer sharing the post's lots. */
 export async function createProposalFromPostAction(
+  collectionId: string,
   postId: string,
   contactId: string
 ): Promise<{ status: "success"; proposalId: string; proposalNo: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await createProposalFromPost(session.user.id, postId, contactId)) };
+    return { status: "success", ...(await createProposalFromPost(session.user.id, collectionId, postId, contactId)) };
   } catch (err) {
     return failure(err, "Failed to make the proposal.");
   }
@@ -78,10 +79,14 @@ export async function makePhonePostProposalAction(
   }
 }
 
-export async function addProposalLotsAction(proposalId: string, offerIds: string[]): Promise<ProposalActionState> {
+export async function addProposalLotsAction(
+  collectionId: string,
+  proposalId: string,
+  offerIds: string[]
+): Promise<ProposalActionState> {
   const session = await getSession();
   try {
-    await addProposalLots(session.user.id, proposalId, offerIds);
+    await addProposalLots(session.user.id, collectionId, proposalId, offerIds);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to add the offers.");
@@ -90,6 +95,7 @@ export async function addProposalLotsAction(proposalId: string, offerIds: string
 
 /** *New lots…* (#2299): the copies picked become new Direct offers that are the proposal's lots. */
 export async function makeProposalLotsAction(
+  collectionId: string,
   proposalId: string,
   itemIds: string[],
   packing: string
@@ -98,16 +104,20 @@ export async function makeProposalLotsAction(
   const parsed = parseProposalLotPacking(packing);
   if (!parsed) return { status: "error", message: "Choose an offer each or one offer for all." };
   try {
-    return { status: "success", ...(await makeProposalLots(session.user.id, proposalId, itemIds, parsed)) };
+    return { status: "success", ...(await makeProposalLots(session.user.id, collectionId, proposalId, itemIds, parsed)) };
   } catch (err) {
     return failure(err, "Failed to make the lots.");
   }
 }
 
-export async function removeProposalLotAction(proposalId: string, offerId: string): Promise<ProposalActionState> {
+export async function removeProposalLotAction(
+  collectionId: string,
+  proposalId: string,
+  offerId: string
+): Promise<ProposalActionState> {
   const session = await getSession();
   try {
-    await removeProposalLot(session.user.id, proposalId, offerId);
+    await removeProposalLot(session.user.id, collectionId, proposalId, offerId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to take the lot out.");
@@ -120,10 +130,14 @@ const MOVE_FAILED: Record<ProposalMove, string> = {
   decline: "Failed to decline the proposal.",
 };
 
-export async function moveProposalAction(proposalId: string, move: ProposalMove): Promise<ProposalActionState> {
+export async function moveProposalAction(
+  collectionId: string,
+  proposalId: string,
+  move: ProposalMove
+): Promise<ProposalActionState> {
   const session = await getSession();
   try {
-    await moveProposal(session.user.id, proposalId, move);
+    await moveProposal(session.user.id, collectionId, proposalId, move);
     return { status: "success" };
   } catch (err) {
     return failure(err, MOVE_FAILED[move]);
@@ -132,11 +146,12 @@ export async function moveProposalAction(proposalId: string, move: ProposalMove)
 
 /** What *Delete proposal…* shows before it deletes (#2641). */
 export async function readProposalDeletionAction(
+  collectionId: string,
   proposalId: string
 ): Promise<{ status: "success"; deletion: ProposalDeletion } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", deletion: await readProposalDeletion(session.user.id, proposalId) };
+    return { status: "success", deletion: await readProposalDeletion(session.user.id, collectionId, proposalId) };
   } catch (err) {
     return failure(err, "Could not read the proposal.");
   }
@@ -144,11 +159,12 @@ export async function readProposalDeletionAction(
 
 /** *Delete proposal…* (#2641): the proposal and its lots, except a sold lot or a post's. */
 export async function deleteProposalAction(
+  collectionId: string,
   proposalId: string
 ): Promise<{ status: "success"; proposalNo: number; deletedLots: number } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await deleteProposal(session.user.id, proposalId)) };
+    return { status: "success", ...(await deleteProposal(session.user.id, collectionId, proposalId)) };
   } catch (err) {
     return failure(err, "Failed to delete the proposal.");
   }
@@ -156,12 +172,13 @@ export async function deleteProposalAction(
 
 /** *Convert to sale…* (#2289): the ticked lots sold, the rest withdrawn, the proposal Sold. */
 export async function convertProposalToSaleAction(
+  collectionId: string,
   proposalId: string,
   input: ProposalSaleInput
 ): Promise<({ status: "success" } & ProposalSaleResult) | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    return { status: "success", ...(await convertProposalToSale(session.user.id, proposalId, input)) };
+    return { status: "success", ...(await convertProposalToSale(session.user.id, collectionId, proposalId, input)) };
   } catch (err) {
     return failure(err, "Failed to turn the proposal into a sale.");
   }
@@ -189,11 +206,12 @@ export async function swapProposalLotCopiesAction(
  *  asking for a new one is asking for the old one to stop working. Making it leaves the proposal as it
  *  is: only *Mark sent* marks it Sent (#2329). */
 export async function createProposalShareLinkAction(
+  collectionId: string,
   proposalId: string
 ): Promise<{ status: "success"; token: string } | { status: "error"; message: string }> {
   const session = await getSession();
   try {
-    const { token } = await createProposalShareToken(session.user.id, proposalId);
+    const { token } = await createProposalShareToken(session.user.id, collectionId, proposalId);
     return { status: "success", token };
   } catch (err) {
     return failure(err, "Failed to create the link. Please try again.");
@@ -201,10 +219,13 @@ export async function createProposalShareLinkAction(
 }
 
 /** Withdraw the link: from then on its address shows nothing of the proposal. */
-export async function revokeProposalShareLinkAction(proposalId: string): Promise<ProposalActionState> {
+export async function revokeProposalShareLinkAction(
+  collectionId: string,
+  proposalId: string
+): Promise<ProposalActionState> {
   const session = await getSession();
   try {
-    await revokeProposalShareToken(session.user.id, proposalId);
+    await revokeProposalShareToken(session.user.id, collectionId, proposalId);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to withdraw the link. Please try again.");
@@ -213,10 +234,14 @@ export async function revokeProposalShareLinkAction(proposalId: string): Promise
 
 /** Put the proposal — message, document and live link — in another language (#2603). Saved on the
  *  contact, so their next proposal opens in it. */
-export async function setProposalLanguageAction(proposalId: string, language: string): Promise<ProposalActionState> {
+export async function setProposalLanguageAction(
+  collectionId: string,
+  proposalId: string,
+  language: string
+): Promise<ProposalActionState> {
   const session = await getSession();
   try {
-    await setProposalLanguage(session.user.id, proposalId, language);
+    await setProposalLanguage(session.user.id, collectionId, proposalId, language);
     return { status: "success" };
   } catch (err) {
     return failure(err, "Failed to change the language. Please try again.");

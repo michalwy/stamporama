@@ -176,7 +176,7 @@ export async function setCopyValuationFromParams(
       `"valuation_method" must be one of ${VALUATION_METHODS.join(", ")}, or "${FOLLOW_AREA}" to follow the copy's area. Nothing was changed.`
     );
   }
-  await setPieceValuation(context.ownerId, copyId, {
+  await setPieceValuation(context.ownerId, context.collectionId, copyId, {
     franking: franking ?? undefined,
     method: method === null ? undefined : isValuationMethod(method) ? method : null,
   });

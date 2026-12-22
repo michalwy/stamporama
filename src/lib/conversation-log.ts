@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   checkConversationText,
@@ -106,7 +107,10 @@ const ENTRY_ORDER: Prisma.ConversationEntryOrderByWithRelationInput[] = [
 ];
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
+  const collection = await collectionDb(collectionId).collection.findUnique({
+    where: { id: collectionId },
+    select: { ownerId: true },
+  });
   if (!collection || collection.ownerId !== ownerId) throw new Error("Collection not found or access denied.");
 }
 
@@ -158,34 +162,37 @@ export async function listConversationEntries(
   await assertCollectionOwner(ownerId, collectionId);
   const where = entryWhere(collectionId, filters);
   const [rows, total] = await Promise.all([
-    prisma.conversationEntry.findMany({
+    collectionDb(collectionId).conversationEntry.findMany({
       where,
       orderBy: ENTRY_ORDER,
       skip: window.offset,
       take: window.limit,
       select: ENTRY_SELECT,
     }),
-    prisma.conversationEntry.count({ where }),
+    collectionDb(collectionId).conversationEntry.count({ where }),
   ]);
   return { items: rows.map(toEntryData), total };
 }
 
-/** One entry, or null when it is not in a collection the caller owns — or not in `collectionId`. */
+/** One entry, or null when it is not in `collectionId`, or that is not the caller's. */
 export async function getConversationEntry(
   ownerId: string,
-  entryId: string,
-  collectionId?: string
+  collectionId: string,
+  entryId: string
 ): Promise<ConversationEntryData | null> {
-  const row = await prisma.conversationEntry.findFirst({
-    where: { id: entryId, collection: { ownerId }, ...(collectionId ? { collectionId } : {}) },
+  const row = await collectionDb(collectionId).conversationEntry.findFirst({
+    where: { id: entryId, collectionId, collection: { ownerId } },
     select: ENTRY_SELECT,
   });
   return row ? toEntryData(row) : null;
 }
 
 /** How many entries a contact's log holds — what moves when it is merged away. */
-export async function countContactConversationEntries(contactId: string): Promise<number> {
-  return prisma.conversationEntry.count({ where: { contactId } });
+export async function countContactConversationEntries(
+  collectionId: string,
+  contactId: string
+): Promise<number> {
+  return collectionDb(collectionId).conversationEntry.count({ where: { contactId, collectionId } });
 }
 
 // ── Writing ──────────────────────────────────────────────────────────────────────────────────────
@@ -204,21 +211,29 @@ export interface ConversationEntryInput {
 
 /** The contact, checked to be in the caller's collection. */
 async function assertContact(
-  db: DbTransaction | typeof prisma,
+  db: DbTransaction,
   ownerId: string,
+  collectionId: string,
   contactId: string
-): Promise<{ collectionId: string }> {
+): Promise<void> {
   const contact = await db.contact.findFirst({
-    where: { id: contactId, collection: { ownerId } },
-    select: { collectionId: true },
+    where: { id: contactId, collectionId, collection: { ownerId } },
+    select: { id: true },
   });
   if (!contact) throw new ConversationEntryError("That contact is not in this collection.");
-  return contact;
 }
 
 /** A sale is named on an entry only when it is a sale of the entry's contact. */
-async function assertSaleOfContact(db: DbTransaction, contactId: string, saleId: string): Promise<void> {
-  const sale = await db.sale.findUnique({ where: { id: saleId }, select: { buyerId: true, saleNo: true } });
+async function assertSaleOfContact(
+  db: DbTransaction,
+  collectionId: string,
+  contactId: string,
+  saleId: string
+): Promise<void> {
+  const sale = await db.sale.findUnique({
+    where: { id: saleId, collectionId },
+    select: { buyerId: true, saleNo: true },
+  });
   if (!sale) throw new ConversationEntryError("That sale is not in this collection any more.");
   if (sale.buyerId !== contactId) {
     throw new ConversationEntryError(
@@ -243,16 +258,17 @@ function checkedText(input: { summary: string; quote: string | null; url: string
  */
 export async function createConversationEntries(
   ownerId: string,
+  collectionId: string,
   contactId: string,
   inputs: readonly ConversationEntryInput[],
   author: ConversationAuthor
 ): Promise<string[]> {
   if (inputs.length === 0) return [];
   const texts = inputs.map(checkedText);
-  return prisma.$transaction(async (tx) => {
-    const { collectionId } = await assertContact(tx, ownerId, contactId);
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    await assertContact(tx, ownerId, collectionId, contactId);
     for (const saleId of new Set(inputs.flatMap((input) => (input.saleId ? [input.saleId] : [])))) {
-      await assertSaleOfContact(tx, contactId, saleId);
+      await assertSaleOfContact(tx, collectionId, contactId, saleId);
     }
     const ids: string[] = [];
     for (const [index, input] of inputs.entries()) {
@@ -281,16 +297,17 @@ export type ConversationEntryPatch = Partial<ConversationEntryInput>;
 
 export async function updateConversationEntry(
   ownerId: string,
+  collectionId: string,
   entryId: string,
   patch: ConversationEntryPatch
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const entry = await tx.conversationEntry.findFirst({
-      where: { id: entryId, collection: { ownerId } },
+      where: { id: entryId, collectionId, collection: { ownerId } },
       select: { contactId: true, summary: true, quote: true, url: true },
     });
     if (!entry) throw new ConversationEntryError("That conversation entry is not in this collection any more.");
-    if (patch.saleId) await assertSaleOfContact(tx, entry.contactId, patch.saleId);
+    if (patch.saleId) await assertSaleOfContact(tx, collectionId, entry.contactId, patch.saleId);
     const touchesText = patch.summary !== undefined || patch.quote !== undefined || patch.url !== undefined;
     const text = touchesText
       ? checkedText({
@@ -300,7 +317,7 @@ export async function updateConversationEntry(
         })
       : {};
     await tx.conversationEntry.update({
-      where: { id: entryId },
+      where: { id: entryId, collectionId },
       data: {
         ...(patch.occurredAt !== undefined ? { occurredAt: patch.occurredAt } : {}),
         ...(patch.channel !== undefined ? { channel: patch.channel } : {}),
@@ -313,9 +330,15 @@ export async function updateConversationEntry(
 }
 
 /** Delete an entry and its attachments' files (#2150) — the cascade drops their rows, never the bytes. */
-export async function deleteConversationEntry(ownerId: string, entryId: string): Promise<void> {
-  const refs = await conversationAttachmentRefs({ entryId, collection: { ownerId } });
-  const { count } = await prisma.conversationEntry.deleteMany({ where: { id: entryId, collection: { ownerId } } });
+export async function deleteConversationEntry(
+  ownerId: string,
+  collectionId: string,
+  entryId: string
+): Promise<void> {
+  const refs = await conversationAttachmentRefs(collectionId, { entryId, collection: { ownerId } });
+  const { count } = await collectionDb(collectionId).conversationEntry.deleteMany({
+    where: { id: entryId, collectionId, collection: { ownerId } },
+  });
   if (count === 0) throw new ConversationEntryError("That conversation entry is not in this collection any more.");
   await deleteConversationAttachmentBytes(refs);
 }
@@ -365,7 +388,7 @@ export async function readConversationLog(
   contactId: string,
   saleId: string | null
 ): Promise<ConversationLogView | null> {
-  const contact = await prisma.contact.findFirst({
+  const contact = await collectionDb(collectionId).contact.findFirst({
     where: { id: contactId, collectionId, collection: { ownerId } },
     select: {
       name: true,

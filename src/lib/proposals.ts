@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { markContactBuyerTx } from "./contacts/contact-writes";
 import { allocateEntityNumber } from "./platform/entity-numbers";
 import { OPEN_OFFER_STATES, type OfferListingType, type OfferState } from "./offer-rules";
@@ -74,7 +75,7 @@ import {
 // here restates them. The rules are `proposal-rules.ts`.
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<{ baseCurrency: string }> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { baseCurrency: true },
   });
@@ -84,16 +85,16 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
 
 async function assertProposalOwner(
   ownerId: string,
+  collectionId: string,
   proposalId: string
-): Promise<{ collectionId: string; status: ProposalStatus; everSent: boolean; postId: string | null }> {
-  const proposal = await prisma.proposal.findUnique({
-    where: { id: proposalId },
-    select: { collectionId: true, status: true, sentAt: true, facebookPostId: true },
+): Promise<{ status: ProposalStatus; everSent: boolean; postId: string | null }> {
+  const proposal = await collectionDb(collectionId).proposal.findUnique({
+    where: { id: proposalId, collectionId },
+    select: { status: true, sentAt: true, facebookPostId: true },
   });
   if (!proposal) throw new Error("Proposal not found.");
-  await assertCollectionOwner(ownerId, proposal.collectionId);
+  await assertCollectionOwner(ownerId, collectionId);
   return {
-    collectionId: proposal.collectionId,
     status: proposalStatusOf(proposal.status),
     // Reopening keeps the time it was last sent (#2307), so a proposal being prepared again knows the
     // buyer has seen it.
@@ -110,8 +111,8 @@ function postLotsRefusal(postNo: number | null): string {
   return `This proposal was made from ${post} — its lots are the post's, so add or take them out on the post.`;
 }
 
-async function postNoOf(postId: string): Promise<number | null> {
-  const post = await prisma.facebookPost.findUnique({ where: { id: postId }, select: { postNo: true } });
+async function postNoOf(collectionId: string, postId: string): Promise<number | null> {
+  const post = await collectionDb(collectionId).facebookPost.findUnique({ where: { id: postId, collectionId }, select: { postNo: true } });
   return post?.postNo ?? null;
 }
 
@@ -121,7 +122,7 @@ async function postNoOf(postId: string): Promise<number | null> {
  */
 export async function getDirectPlatform(collectionId: string): Promise<{ id: string; name: string; enabled: boolean }> {
   const find = () =>
-    prisma.platform.findFirst({
+    collectionDb(collectionId).platform.findFirst({
       where: { collectionId, platformModule: DIRECT_PLATFORM_MODULE },
       select: { id: true, name: true, enabled: true },
     });
@@ -140,11 +141,11 @@ export async function createProposal(
   contactId: string
 ): Promise<{ proposalId: string; proposalNo: number }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const contact = await prisma.contact.findFirst({ where: { id: contactId, collectionId }, select: { id: true } });
+  const contact = await collectionDb(collectionId).contact.findFirst({ where: { id: contactId, collectionId }, select: { id: true } });
   if (!contact) throw new Error("That contact is not in this collection.");
   // Made now, so the proposal's screen can offer the platform its lots go on from the start.
   await getDirectPlatform(collectionId);
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const proposalNo = await allocateEntityNumber(tx, collectionId, "proposal");
     const created = await tx.proposal.create({
       data: { collectionId, contactId, proposalNo },
@@ -162,28 +163,28 @@ export async function createProposal(
  */
 export async function createProposalFromPost(
   ownerId: string,
+  collectionId: string,
   postId: string,
   contactId: string
 ): Promise<{ proposalId: string; proposalNo: number }> {
-  const post = await prisma.facebookPost.findUnique({
-    where: { id: postId },
+  const post = await collectionDb(collectionId).facebookPost.findUnique({
+    where: { id: postId, collectionId },
     select: {
-      collectionId: true,
       postNo: true,
       lots: { select: { state: true, facebookPostSnapshot: true } },
     },
   });
   if (!post) throw new Error("Post not found.");
-  await assertCollectionOwner(ownerId, post.collectionId);
-  const contact = await prisma.contact.findFirst({
-    where: { id: contactId, collectionId: post.collectionId },
+  await assertCollectionOwner(ownerId, collectionId);
+  const contact = await collectionDb(collectionId).contact.findFirst({
+    where: { id: contactId, collectionId },
     select: { id: true },
   });
   if (!contact) throw new Error("That contact is not in this collection.");
   // Made now, as for any proposal: the message the buyer is sent is Direct's template.
-  await getDirectPlatform(post.collectionId);
+  await getDirectPlatform(collectionId);
   const posts = await groupPosts();
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     // Asked inside the write, so a proposal made from the post meanwhile still refuses.
     const refusal = postProposalRefusal({
       postNo: post.postNo,
@@ -192,9 +193,9 @@ export async function createProposalFromPost(
       openProposal: await posts.readOpenProposal(tx, postId),
     });
     if (refusal) throw new OfferActionBlockedError("not-eligible", refusal);
-    const proposalNo = await allocateEntityNumber(tx, post.collectionId, "proposal");
+    const proposalNo = await allocateEntityNumber(tx, collectionId, "proposal");
     const created = await tx.proposal.create({
-      data: { collectionId: post.collectionId, contactId, proposalNo, facebookPostId: postId },
+      data: { collectionId, contactId, proposalNo, facebookPostId: postId },
       select: { id: true },
     });
     await posts.syncProposalLots(tx, postId);
@@ -205,7 +206,7 @@ export async function createProposalFromPost(
 /** The proposal numbered `proposalNo` in the collection, or null. */
 export async function findProposalId(ownerId: string, collectionId: string, proposalNo: number): Promise<string | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const row = await prisma.proposal.findUnique({
+  const row = await collectionDb(collectionId).proposal.findUnique({
     where: { collectionId_proposalNo: { collectionId, proposalNo } },
     select: { id: true },
   });
@@ -309,7 +310,7 @@ function toListItem(
 /** The currency a proposal with no lots yet states its total in: the Direct platform's, else the
  *  collection's. */
 async function directCurrency(collectionId: string, baseCurrency: string): Promise<string> {
-  const direct = await prisma.platform.findFirst({
+  const direct = await collectionDb(collectionId).platform.findFirst({
     where: { collectionId, platformModule: DIRECT_PLATFORM_MODULE },
     select: { platformCurrency: true },
   });
@@ -336,7 +337,7 @@ export async function listProposalsPaginated(
   const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
   const pageSize = filters.pageSize ?? 50;
   const offset = filters.offset ?? 0;
-  const rows = await prisma.proposal.findMany({
+  const rows = await collectionDb(collectionId).proposal.findMany({
     where: proposalListWhere(collectionId, filters),
     orderBy: { proposalNo: "desc" },
     take: pageSize + 1,
@@ -359,17 +360,17 @@ export async function countProposals(
   filters: ProposalListFilters = {}
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.proposal.count({ where: proposalListWhere(collectionId, filters) });
+  return collectionDb(collectionId).proposal.count({ where: proposalListWhere(collectionId, filters) });
 }
 
 /** A contact's proposals, newest first — every one, as the contact's page lists them. The caller has
  *  asserted the contact's ownership. */
 export async function listContactProposals(collectionId: string, contactId: string): Promise<ProposalListItem[]> {
-  const { baseCurrency } = await prisma.collection.findUniqueOrThrow({
+  const { baseCurrency } = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
-  const rows = await prisma.proposal.findMany({
+  const rows = await collectionDb(collectionId).proposal.findMany({
     where: { collectionId, contactId },
     orderBy: { proposalNo: "desc" },
     select: LIST_SELECT,
@@ -391,7 +392,7 @@ export interface ProposalTakingLots {
  *  and the offer generator offer to put new offers into. */
 export async function listPreparingProposals(ownerId: string, collectionId: string): Promise<ProposalTakingLots[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.proposal.findMany({
+  const rows = await collectionDb(collectionId).proposal.findMany({
     // A proposal made from a post (#2602) takes the post's lots only, so new offers are never put in it.
     where: { collectionId, status: "preparing", facebookPostId: null },
     orderBy: { proposalNo: "desc" },
@@ -513,13 +514,16 @@ async function readScreenLots(
   });
 }
 
-export async function getProposalScreen(ownerId: string, proposalId: string): Promise<ProposalScreen | null> {
-  const row = await prisma.proposal.findUnique({
-    where: { id: proposalId },
+export async function getProposalScreen(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string
+): Promise<ProposalScreen | null> {
+  const row = await collectionDb(collectionId).proposal.findUnique({
+    where: { id: proposalId, collectionId },
     select: {
       id: true,
       proposalNo: true,
-      collectionId: true,
       status: true,
       createdAt: true,
       sentAt: true,
@@ -537,24 +541,24 @@ export async function getProposalScreen(ownerId: string, proposalId: string): Pr
     },
   });
   if (!row) return null;
-  const { baseCurrency } = await assertCollectionOwner(ownerId, row.collectionId);
-  const platform = await getDirectPlatform(row.collectionId);
+  const { baseCurrency } = await assertCollectionOwner(ownerId, collectionId);
+  const platform = await getDirectPlatform(collectionId);
   const status = proposalStatusOf(row.status);
   const editable = proposalTakesLots(status);
   const { total, unpriced } = proposalTotal(totalLots(row.lots));
-  const currency = row.lots[0]?.currency ?? (await directCurrency(row.collectionId, baseCurrency));
+  const currency = row.lots[0]?.currency ?? (await directCurrency(collectionId, baseCurrency));
   const ids = row.lots.map((lot) => lot.id);
   const [lots, sales, lotTexts, lotTitles] = await Promise.all([
-    readScreenLots(row.collectionId, row.lots, editable),
-    readLotSales(row.collectionId, ids),
-    editable ? offersTextStatus(ownerId, row.collectionId, ids).then((m) => Object.fromEntries(m)) : null,
+    readScreenLots(collectionId, row.lots, editable),
+    readLotSales(collectionId, ids),
+    editable ? offersTextStatus(ownerId, collectionId, ids).then((m) => Object.fromEntries(m)) : null,
     // A post's lots fall back to its group's platform's title template, not Direct's (#2602).
-    editable ? readLotGroupTitles(row.collectionId, row.facebookPost?.group.platformId ?? platform.id, ids) : null,
+    editable ? readLotGroupTitles(collectionId, row.facebookPost?.group.platformId ?? platform.id, ids) : null,
   ]);
   return {
     proposalId: row.id,
     proposalNo: row.proposalNo,
-    collectionId: row.collectionId,
+    collectionId,
     status,
     contact: row.contact,
     createdOn: row.createdAt.toISOString().slice(0, 10),
@@ -616,7 +620,7 @@ export async function getProposalLot(
   offerId: string
 ): Promise<ProposalLotUpdate | null> {
   await assertCollectionOwner(ownerId, collectionId);
-  const proposal = await prisma.proposal.findFirst({
+  const proposal = await collectionDb(collectionId).proposal.findFirst({
     where: { id: proposalId, collectionId },
     select: {
       status: true,
@@ -652,7 +656,7 @@ export async function getProposalLotsPrepare(
   proposalId: string,
   only?: readonly string[]
 ): Promise<Record<string, PrepareOffer>> {
-  const proposal = await prisma.proposal.findFirst({
+  const proposal = await collectionDb(collectionId).proposal.findFirst({
     where: { id: proposalId, collectionId },
     select: { status: true, lots: { select: { id: true }, orderBy: [{ proposalLotNo: "asc" }, { offerNo: "asc" }] } },
   });
@@ -682,12 +686,16 @@ export interface ProposalLotCandidate {
   contents: OfferPickerContents;
 }
 
-export async function listProposalLotCandidates(ownerId: string, proposalId: string): Promise<ProposalLotCandidate[]> {
-  const { collectionId, postId } = await assertProposalOwner(ownerId, proposalId);
+export async function listProposalLotCandidates(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string
+): Promise<ProposalLotCandidate[]> {
+  const { postId } = await assertProposalOwner(ownerId, collectionId, proposalId);
   // A proposal made from a post takes the post's lots only (#2602).
   if (postId) return [];
   const direct = await getDirectPlatform(collectionId);
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: { collectionId, platformId: direct.id, proposalId: null, state: { in: [...OPEN_OFFER_STATES] } },
     orderBy: { offerNo: "desc" },
     select: { id: true, offerNo: true, name: true, ...LOT_FIGURES_SELECT },
@@ -784,21 +792,31 @@ async function renumberProposalLots(tx: DbTransaction, proposalId: string): Prom
 }
 
 /** *Add offers…* on the proposal's screen: existing Direct offers become its lots. */
-export async function addProposalLots(ownerId: string, proposalId: string, offerIds: readonly string[]): Promise<void> {
-  const { collectionId } = await assertProposalOwner(ownerId, proposalId);
+export async function addProposalLots(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string,
+  offerIds: readonly string[]
+): Promise<void> {
+  await assertProposalOwner(ownerId, collectionId, proposalId);
   if (offerIds.length === 0) throw new OfferActionBlockedError("empty", "Pick at least one offer to add.");
-  await prisma.$transaction((tx) => writeProposalLots(tx, collectionId, proposalId, offerIds));
+  await collectionDb(collectionId).$transaction((tx) => writeProposalLots(tx, collectionId, proposalId, offerIds));
 }
 
 /** Take a lot out of a proposal being prepared: the offer stays, an ordinary Direct offer. The lots
  *  after it move up a number until the buyer has been sent them (#2288); a proposal reopened after it
  *  was sent (#2307) keeps the numbers. */
-export async function removeProposalLot(ownerId: string, proposalId: string, offerId: string): Promise<void> {
-  const { collectionId, status, everSent, postId } = await assertProposalOwner(ownerId, proposalId);
+export async function removeProposalLot(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string,
+  offerId: string
+): Promise<void> {
+  const { status, everSent, postId } = await assertProposalOwner(ownerId, collectionId, proposalId);
   const closed = proposalLotsRefusal(status);
   if (closed) throw new OfferActionBlockedError("not-eligible", closed);
-  if (postId) throw new OfferActionBlockedError("not-eligible", postLotsRefusal(await postNoOf(postId)));
-  await prisma.$transaction(async (tx) => {
+  if (postId) throw new OfferActionBlockedError("not-eligible", postLotsRefusal(await postNoOf(collectionId, postId)));
+  await collectionDb(collectionId).$transaction(async (tx) => {
     // A lot taken out loses its pick (#2601).
     const count = await takeOfferOutOfProposalTx(tx, { offerId, collectionId, proposalId });
     if (count === 0) throw new OfferActionBlockedError("not-eligible", "That offer is not a lot of this proposal.");
@@ -823,11 +841,12 @@ export interface ProposalNewLotsResult {
  */
 export async function makeProposalLots(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
   itemIds: readonly string[],
   packing: ProposalLotPacking
 ): Promise<ProposalNewLotsResult> {
-  const { collectionId, status } = await assertProposalOwner(ownerId, proposalId);
+  const { status } = await assertProposalOwner(ownerId, collectionId, proposalId);
   const closed = proposalLotsRefusal(status);
   if (closed) throw new OfferActionBlockedError("not-eligible", closed);
   const newOffers = proposalNewLotSets(itemIds, packing);
@@ -844,7 +863,7 @@ export async function makeProposalLots(
     ));
   } catch (e) {
     if (e instanceof GenerationChangedError && e.drift.kind === "copy") {
-      const item = await prisma.item.findFirst({ where: { id: e.drift.itemId, collectionId }, select: { itemNo: true } });
+      const item = await collectionDb(collectionId).item.findFirst({ where: { id: e.drift.itemId, collectionId }, select: { itemNo: true } });
       const copy = item ? `Copy ${formatItemNo(item.itemNo)}` : "A copy";
       throw new OfferActionBlockedError(
         "not-eligible",
@@ -885,7 +904,7 @@ export async function createProposalLot(
     inTransaction: async (tx, id) => {
       await writeProposalLots(tx, collectionId, proposalId, [id]);
       const row = await tx.offer.findUniqueOrThrow({
-        where: { id },
+        where: { id, collectionId },
         select: { proposalLotNo: true, proposal: { select: { proposalNo: true } } },
       });
       joined.proposalNo = row.proposal!.proposalNo;
@@ -904,9 +923,14 @@ export async function createProposalLot(
  * transition, so a withdrawal is exactly what it is anywhere else — and then closes the proposal; a lot
  * that cannot be withdrawn refuses the decline with the proposal still open.
  */
-export async function moveProposal(ownerId: string, proposalId: string, move: ProposalMove): Promise<void> {
-  const { collectionId, status, postId } = await assertProposalOwner(ownerId, proposalId);
-  const lots = await prisma.offer.findMany({
+export async function moveProposal(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string,
+  move: ProposalMove
+): Promise<void> {
+  const { status, postId } = await assertProposalOwner(ownerId, collectionId, proposalId);
+  const lots = await collectionDb(collectionId).offer.findMany({
     where: { proposalId },
     orderBy: [{ proposalLotNo: "asc" }, { offerNo: "asc" }],
     select: { id: true, state: true },
@@ -922,8 +946,8 @@ export async function moveProposal(ownerId: string, proposalId: string, move: Pr
     }
   }
   const now = new Date();
-  await prisma.proposal.update({
-    where: { id: proposalId },
+  await collectionDb(collectionId).proposal.update({
+    where: { id: proposalId, collectionId },
     data: {
       status: proposalStatusAfter(move),
       ...(move === "send" ? { sentAt: now } : move === "decline" ? { closedAt: now } : {}),
@@ -936,7 +960,7 @@ export async function moveProposal(ownerId: string, proposalId: string, move: Pr
 /** A proposal's lots split as deleting it treats them: the ones that go with it, and the ones that stay
  *  — a lot with a sold set (its sale keeps it), and every lot of a proposal made from a post (the
  *  post's). */
-async function readDeletionLots(db: DbTransaction | typeof prisma, proposalId: string, postId: string | null) {
+async function readDeletionLots(db: DbTransaction, proposalId: string, postId: string | null) {
   const lots = await db.offer.findMany({ where: { proposalId }, select: { id: true } });
   const ids = lots.map((l) => l.id);
   const sold = await db.saleLine.findMany({
@@ -953,10 +977,14 @@ async function readDeletionLots(db: DbTransaction | typeof prisma, proposalId: s
 }
 
 /** What *Delete proposal…* shows before the collector confirms (#2641). */
-export async function readProposalDeletion(ownerId: string, proposalId: string): Promise<ProposalDeletion> {
-  const { postId } = await assertProposalOwner(ownerId, proposalId);
-  const proposal = await prisma.proposal.findUniqueOrThrow({
-    where: { id: proposalId },
+export async function readProposalDeletion(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string
+): Promise<ProposalDeletion> {
+  const { postId } = await assertProposalOwner(ownerId, collectionId, proposalId);
+  const proposal = await collectionDb(collectionId).proposal.findUniqueOrThrow({
+    where: { id: proposalId, collectionId },
     select: {
       proposalNo: true,
       status: true,
@@ -965,7 +993,9 @@ export async function readProposalDeletion(ownerId: string, proposalId: string):
       shareToken: { select: { id: true } },
     },
   });
-  const { deleted, soldKept, postKept } = await readDeletionLots(prisma, proposalId, postId);
+  const { deleted, soldKept, postKept } = await collectionDb(collectionId).$transaction((tx) =>
+    readDeletionLots(tx, proposalId, postId)
+  );
   return {
     proposalNo: proposal.proposalNo,
     contactName: proposal.contact.name,
@@ -989,13 +1019,14 @@ export async function readProposalDeletion(ownerId: string, proposalId: string):
  */
 export async function deleteProposal(
   ownerId: string,
+  collectionId: string,
   proposalId: string
 ): Promise<{ proposalNo: number; deletedLots: number; soldLotsKept: number; postLotsKept: number }> {
-  await assertProposalOwner(ownerId, proposalId);
-  const done = await prisma.$transaction(async (tx) => {
+  await assertProposalOwner(ownerId, collectionId, proposalId);
+  const done = await collectionDb(collectionId).$transaction(async (tx) => {
     // Asked again here, inside the write, so a sale made since the dialog opened still refuses.
     const proposal = await tx.proposal.findUniqueOrThrow({
-      where: { id: proposalId },
+      where: { id: proposalId, collectionId },
       select: { proposalNo: true, status: true, facebookPostId: true },
     });
     const refusal = proposalDeleteRefusal(proposalStatusOf(proposal.status));
@@ -1009,7 +1040,7 @@ export async function deleteProposal(
       select: { storageBackend: true, storageKey: true, mime: true },
     });
     await deleteProposalLotsTx(tx, deleted);
-    await tx.proposal.delete({ where: { id: proposalId } });
+    await tx.proposal.delete({ where: { id: proposalId, collectionId } });
     return {
       proposalNo: proposal.proposalNo,
       deletedLots: deleted.length,
@@ -1096,8 +1127,8 @@ async function newSalePlatform(
   postId: string | null
 ): Promise<{ id: string; name: string; post: { postNo: number; groupName: string } | null }> {
   if (postId) {
-    const post = await prisma.facebookPost.findUnique({
-      where: { id: postId },
+    const post = await collectionDb(collectionId).facebookPost.findUnique({
+      where: { id: postId, collectionId },
       select: { postNo: true, group: { select: { name: true, platform: { select: { id: true, name: true } } } } },
     });
     if (post) {
@@ -1109,13 +1140,16 @@ async function newSalePlatform(
 }
 
 /** The sets of `offerIds` whose copies have not left yet, by offer — what each lot can still sell. */
-async function setsToSell(offerIds: readonly string[]): Promise<Map<string, { offerSetId: string; itemIds: string[] }[]>> {
-  const sets = await prisma.offerSet.findMany({
+async function setsToSell(
+  collectionId: string,
+  offerIds: readonly string[]
+): Promise<Map<string, { offerSetId: string; itemIds: string[] }[]>> {
+  const sets = await collectionDb(collectionId).offerSet.findMany({
     where: { offerId: { in: [...offerIds] } },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: { id: true, offerId: true, items: { select: { itemId: true } } },
   });
-  const sold = await soldItemIds([...new Set(sets.flatMap((set) => set.items.map((i) => i.itemId)))]);
+  const sold = await soldItemIds(collectionId, [...new Set(sets.flatMap((set) => set.items.map((i) => i.itemId)))]);
   const byOffer = new Map<string, { offerSetId: string; itemIds: string[] }[]>();
   for (const set of sets) {
     // A set is whole or nothing: one copy gone retires it, as on every sale.
@@ -1128,10 +1162,14 @@ async function setsToSell(offerIds: readonly string[]): Promise<Map<string, { of
 }
 
 /** What *Convert to sale…* offers: the lots still open, and the contact's sales still open. */
-export async function getProposalSaleOptions(ownerId: string, proposalId: string): Promise<ProposalSaleOptions> {
-  const { collectionId, postId } = await assertProposalOwner(ownerId, proposalId);
-  const proposal = await prisma.proposal.findUniqueOrThrow({
-    where: { id: proposalId },
+export async function getProposalSaleOptions(
+  ownerId: string,
+  collectionId: string,
+  proposalId: string
+): Promise<ProposalSaleOptions> {
+  const { postId } = await assertProposalOwner(ownerId, collectionId, proposalId);
+  const proposal = await collectionDb(collectionId).proposal.findUniqueOrThrow({
+    where: { id: proposalId, collectionId },
     select: {
       contactId: true,
       lots: {
@@ -1155,13 +1193,13 @@ export async function getProposalSaleOptions(ownerId: string, proposalId: string
   // What each row shows of its lot (#2336): its stamps and photo, and the open lots' price tables —
   // the Catalogue and Cost the agreed price is read against.
   const [sets, contents, prepared] = await Promise.all([
-    setsToSell(ids),
+    setsToSell(collectionId, ids),
     readOfferPickerContents(collectionId, ids),
     readPrepareOffers(ownerId, collectionId, openIds, OPEN_OFFER_STATES),
   ]);
   const prepareById = new Map(prepared.map((row) => [row.id, row]));
   const figures = totalLots(proposal.lots);
-  const sales = await prisma.sale.findMany({
+  const sales = await collectionDb(collectionId).sale.findMany({
     where: { collectionId, buyerId: proposal.contactId, status: { in: [...UNSENT_SALE_STATUSES] } },
     orderBy: [{ soldAt: "desc" }, { saleNo: "desc" }],
     select: {
@@ -1252,10 +1290,11 @@ function todayUtcDate(): Date {
  */
 export async function convertProposalToSale(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
   input: ProposalSaleInput
 ): Promise<ProposalSaleResult> {
-  return sellProposalLots(ownerId, proposalId, input, null);
+  return sellProposalLots(ownerId, collectionId, proposalId, input, null);
 }
 
 /**
@@ -1265,10 +1304,11 @@ export async function convertProposalToSale(
  */
 export async function convertProposalToSaleThroughApi(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
   input: ProposalSaleInput
 ): Promise<ProposalSaleResult> {
-  return sellProposalLots(ownerId, proposalId, input, (tx, saleId, created, actions) =>
+  return sellProposalLots(ownerId, collectionId, proposalId, input, (tx, saleId, created, actions) =>
     markSaleWrittenByApi(tx, saleId, { kind: created ? "created" : "changed", actions })
   );
 }
@@ -1279,21 +1319,22 @@ type ProposalSaleMark = (tx: DbTransaction, saleId: string, created: boolean, ac
 
 async function sellProposalLots(
   ownerId: string,
+  collectionId: string,
   proposalId: string,
   input: ProposalSaleInput,
   mark: ProposalSaleMark | null
 ): Promise<ProposalSaleResult> {
-  const { collectionId, status, postId } = await assertProposalOwner(ownerId, proposalId);
+  const { status, postId } = await assertProposalOwner(ownerId, collectionId, proposalId);
   const ticked = new Map(input.lots.map((lot) => [lot.offerId, lot.price]));
   const refusal = proposalConversionRefusal(status, ticked.size);
   if (refusal) throw new OfferActionBlockedError("bad-transition", refusal);
 
-  const proposal = await prisma.proposal.findUniqueOrThrow({
-    where: { id: proposalId },
+  const proposal = await collectionDb(collectionId).proposal.findUniqueOrThrow({
+    where: { id: proposalId, collectionId },
     select: { contactId: true, lots: { select: { id: true, offerNo: true, state: true, currency: true } } },
   });
   const lotById = new Map(proposal.lots.map((lot) => [lot.id, lot]));
-  const sets = await setsToSell([...ticked.keys()]);
+  const sets = await setsToSell(collectionId, [...ticked.keys()]);
   const drafts: SaleLineDraft[] = [];
   const currencies: string[] = [];
   const actions: string[] = [];
@@ -1318,7 +1359,7 @@ async function sellProposalLots(
   if (!currency.ok) throw new OfferActionBlockedError("not-eligible", currency.message);
 
   if ("saleId" in input.target) {
-    const sale = await prisma.sale.findFirst({
+    const sale = await collectionDb(collectionId).sale.findFirst({
       where: { id: input.target.saleId, collectionId },
       select: { saleNo: true, buyerId: true, status: true, currency: true },
     });
@@ -1331,7 +1372,7 @@ async function sellProposalLots(
     if (targetRefusal) throw new OfferActionBlockedError("not-eligible", targetRefusal);
   } else {
     // Whoever a proposal is sold to is a buyer from now on, as a Facebook buyer becomes one.
-    await markContactBuyerTx(prisma, proposal.contactId);
+    await collectionDb(collectionId).$transaction((tx) => markContactBuyerTx(tx, collectionId, proposal.contactId));
   }
 
   const salePlatform = await newSalePlatform(collectionId, postId);
@@ -1361,7 +1402,7 @@ async function sellProposalLots(
     async (tx, saleId) => {
       // Closed only while still open: a proposal sold or declined meanwhile rolls the sale back.
       const { count } = await tx.proposal.updateMany({
-        where: { id: proposalId, status: { in: ["preparing", "sent"] } },
+        where: { id: proposalId, collectionId, status: { in: ["preparing", "sent"] } },
         data: { status: "sold", closedAt: new Date(), saleId },
       });
       if (count === 0) {
@@ -1371,6 +1412,6 @@ async function sellProposalLots(
       if (mark) await mark(tx, saleId, !("saleId" in input.target), actions);
     }
   );
-  const { saleNo } = await prisma.sale.findUniqueOrThrow({ where: { id: saleId }, select: { saleNo: true } });
+  const { saleNo } = await collectionDb(collectionId).sale.findUniqueOrThrow({ where: { id: saleId, collectionId }, select: { saleNo: true } });
   return { saleId, saleNo, created };
 }

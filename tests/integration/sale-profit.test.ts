@@ -184,7 +184,7 @@ describe("sale profit and loss (#168)", () => {
     const b = await copy(unpriced, costing("10.00"));
     const saleId = await sell([a, b], "60.00", { commission: "10.00", shippingCost: "5.00" });
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.netProceeds, "45.00");
     assert.deepEqual(detail.profit, {
       copyCount: 2,
@@ -201,7 +201,7 @@ describe("sale profit and loss (#168)", () => {
     assert.equal(detail.lines[0].profit.cost, "20.00");
 
     // An unpriced copy on the unit cannot be split out, but the unit's own figure never needed it.
-    const record = (await getItemSaleRecord(userId, a))!;
+    const record = (await getItemSaleRecord(userId, collectionId, a))!;
     assert.equal(record.profit.shareGap, "unsplittable");
     assert.equal(record.profit.profit, null);
   });
@@ -213,7 +213,7 @@ describe("sale profit and loss (#168)", () => {
     const waiting = await copy(dear, pendingCost());
     const saleId = await sell([known, waiting], "100.00");
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.profit.copyCount, 2);
     assert.equal(detail.profit.countedCount, 1);
     assert.equal(detail.profit.leftOut.costPending, 1);
@@ -222,13 +222,13 @@ describe("sale profit and loss (#168)", () => {
     assert.equal(detail.lines[0].profit.profit, null);
     assert.equal(detail.lines[0].profit.leftOut.costPending, 1);
 
-    const mine = (await getItemSaleRecord(userId, known))!;
+    const mine = (await getItemSaleRecord(userId, collectionId, known))!;
     assert.equal(mine.baseCurrency, "EUR");
     assert.equal(mine.profit.share, "25.00");
     assert.deepEqual(mine.profit.cost, { state: "known", amount: "10.00" });
     assert.equal(mine.profit.profit, "15.00");
 
-    const theirs = (await getItemSaleRecord(userId, waiting))!;
+    const theirs = (await getItemSaleRecord(userId, collectionId, waiting))!;
     assert.equal(theirs.profit.share, "75.00");
     assert.deepEqual(theirs.profit.cost, { state: "pending" });
     assert.equal(theirs.profit.profit, null);
@@ -238,13 +238,13 @@ describe("sale profit and loss (#168)", () => {
     const e = await copy(cheap, costing("5.00"));
     const saleId = await sell([e], "20.00", { currency: "USD" });
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.profit.profit, null);
     assert.equal(detail.profit.proceeds, null);
     assert.equal(detail.profit.leftOut.noRate, 1);
     assert.equal(detail.lines[0].profit.leftOut.noRate, 1);
 
-    const record = (await getItemSaleRecord(userId, e))!;
+    const record = (await getItemSaleRecord(userId, collectionId, e))!;
     assert.equal(record.profit.shareGap, "no-rate");
     assert.equal(record.profit.share, null);
   });
@@ -256,7 +256,7 @@ describe("sale profit and loss (#168)", () => {
     const g = await copy(unpriced, noCost);
     const saleId = await sell([f, g], "50.00");
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.profit.profit, "40.00");
     assert.equal(detail.profit.cost, "10.00");
     assert.equal(detail.profit.countedCount, 2);
@@ -275,7 +275,7 @@ describe("sale profit and loss (#168)", () => {
     let profit = 0;
     const leftOut = { costPending: 0, noCost: 0, noOpeningValue: 0, noRate: 0, unsplittable: 0 };
     for (const saleId of saleIds) {
-      const { profit: p, copiesWithoutCost } = (await getSaleDetail(userId, saleId))!;
+      const { profit: p, copiesWithoutCost } = (await getSaleDetail(userId, collectionId, saleId))!;
       if (copiesWithoutCost.length > 0) {
         // The sale screen counts a copy with no cost at none (#1875); the realized figure leaves
         // it out — here, the fourth case's unit: its uncosted copy, and its known one unsplittable.
@@ -308,10 +308,10 @@ describe("sale profit and loss (#168)", () => {
 
   it("says nothing of a copy still held, and refuses someone else's", async () => {
     const held = await copy(cheap, costing("1.00"));
-    assert.equal(await getItemSaleRecord(userId, held), null);
+    assert.equal(await getItemSaleRecord(userId, collectionId, held), null);
     const sold = await copy(cheap, costing("1.00"));
     await sell([sold], "2.00");
-    await assert.rejects(getItemSaleRecord(strangerId, sold));
+    await assert.rejects(getItemSaleRecord(strangerId, collectionId, sold));
   });
 
   it("counts a copy on an open lot at its estimate, marked, and at its frozen cost once closed (#1814)", async () => {
@@ -322,7 +322,7 @@ describe("sale profit and loss (#168)", () => {
     const { realized: before } = await getOverviewValue(userId, collectionId);
     const saleId = await sell([known, waiting], "150.00");
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.profit.countedCount, 2);
     assert.equal(detail.profit.estimatedCount, 1);
     assert.equal(detail.profit.leftOut.costPending, 0);
@@ -339,7 +339,7 @@ describe("sale profit and loss (#168)", () => {
     // The lot closes and freezes its own figure: the line states it, no longer an estimate.
     await prisma.item.update({ where: { id: waiting }, data: { costBasis: "80.00" } });
     await prisma.purchaseLot.update({ where: { id: openLot }, data: { status: "closed" } });
-    const settled = (await getSaleDetail(userId, saleId))!;
+    const settled = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(settled.profit.estimatedCount, 0);
     assert.equal(settled.profit.cost, "90.00");
     assert.equal(settled.profit.profit, "60.00");
@@ -354,7 +354,7 @@ describe("sale profit and loss (#168)", () => {
     const c = await copy(cheap, costing("6.60"));
     const saleId = await sell([a, b, c], "45.00");
 
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(detail.lines[0].profit.profit, "28.40");
     assert.equal(detail.lines[0].profit.cost, "16.60");
     assert.deepEqual(detail.lines[0].copiesWithoutCost.map((r) => r.itemId), [b]);
@@ -363,7 +363,7 @@ describe("sale profit and loss (#168)", () => {
     assert.equal(detail.profit.countedCount, 3);
 
     await prisma.item.update({ where: { id: b }, data: { costBasis: "3.40" } });
-    const settled = (await getSaleDetail(userId, saleId))!;
+    const settled = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.deepEqual(settled.lines[0].copiesWithoutCost, []);
     assert.deepEqual(settled.copiesWithoutCost, []);
     assert.equal(settled.lines[0].profit.profit, "25.00");
@@ -373,7 +373,7 @@ describe("sale profit and loss (#168)", () => {
   it("costs a copy sold with no purchase once it is attached to a lot and the lot closes, leaving the sale alone (#2120)", async () => {
     const sold = await copy(cheap, noCost);
     const saleId = await sell([sold], "30.00");
-    const before = (await getSaleDetail(userId, saleId))!;
+    const before = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.deepEqual(before.copiesWithoutCost.map((r) => r.itemId), [sold]);
     const saleBefore = await prisma.sale.findUniqueOrThrow({
       where: { id: saleId },
@@ -406,7 +406,7 @@ describe("sale profit and loss (#168)", () => {
 
     const item = await prisma.item.findUniqueOrThrow({ where: { id: sold } });
     assert.equal(item.costBasis?.toFixed(2), "12.00");
-    const after = (await getSaleDetail(userId, saleId))!;
+    const after = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.deepEqual(after.copiesWithoutCost, []);
     assert.equal(after.profit.cost, "12.00");
     assert.equal(after.profit.profit, "18.00");

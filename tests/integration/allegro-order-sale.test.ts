@@ -176,7 +176,7 @@ describe("recording an Allegro order as a sale (#463)", () => {
     assert.equal(result.created, true);
     assert.equal(result.linesError, null);
 
-    const sale = await getSaleDetail(userId, result.saleId);
+    const sale = await getSaleDetail(userId, collectionId, result.saleId);
     assert.ok(sale);
     assert.equal(sale.lines.length, 2);
     // The order's id, not the header's — the key the worklist drops the order on.
@@ -200,7 +200,7 @@ describe("recording an Allegro order as a sale (#463)", () => {
     const result = await recordAllegroOrderSale(userId, collectionId, "ORDER-UNPAID", header(), [
       { offerId: a.offerId, offerSetId: a.setId, price: "10.00", itemIds: a.itemIds },
     ]);
-    const sale = await getSaleDetail(userId, result.saleId);
+    const sale = await getSaleDetail(userId, collectionId, result.saleId);
     assert.equal(sale?.status, "ordered");
   });
 
@@ -266,7 +266,7 @@ describe("recording an Allegro order as a sale (#463)", () => {
     const claims = await prisma.sale.count({ where: { collectionId, externalRef: "ORDER-REST" } });
     assert.equal(claims, 1, "one order is one sale, for ever");
 
-    const sale = await getSaleDetail(userId, first.saleId);
+    const sale = await getSaleDetail(userId, collectionId, first.saleId);
     assert.equal(sale?.lines.length, 2);
 
     // Both lines covered now, so the order has left the list.
@@ -289,7 +289,7 @@ describe("recording an Allegro order as a sale (#463)", () => {
     ]);
     await prisma.sale.update({ where: { id: first.saleId }, data: { status: "ordered" } });
     const lineB = await prisma.saleLine.findFirstOrThrow({ where: { saleId: first.saleId, offerId: b.offerId } });
-    const split = await moveSaleLines(userId, {
+    const split = await moveSaleLines(userId, collectionId, {
       sourceSaleId: first.saleId,
       lineIds: [lineB.id],
       target: { newSale: true },

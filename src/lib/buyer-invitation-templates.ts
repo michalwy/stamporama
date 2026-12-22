@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { normalizeLanguage } from "./languages";
 import {
   BUYER_INVITATION_MAX_LENGTH,
@@ -12,7 +12,7 @@ import {
 // `buyer-invitation-rules.ts`; this file only stores and reads.
 
 async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const found = await prisma.collection.findFirst({
+  const found = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -24,7 +24,7 @@ export async function readBuyerInvitationTemplates(
   ownerId: string,
   collectionId: string
 ): Promise<BuyerInvitationTemplates> {
-  const rows = await prisma.buyerInvitationTemplate.findMany({
+  const rows = await collectionDb(collectionId).buyerInvitationTemplate.findMany({
     where: { collectionId, collection: { ownerId } },
     select: { language: true, text: true },
   });
@@ -51,10 +51,10 @@ export async function setBuyerInvitationTemplate(
     throw new Error(`The message is too long: at most ${BUYER_INVITATION_MAX_LENGTH} characters.`);
   }
   if (trimmed === "") {
-    await prisma.buyerInvitationTemplate.deleteMany({ where: { collectionId, language: code } });
+    await collectionDb(collectionId).buyerInvitationTemplate.deleteMany({ where: { collectionId, language: code } });
     return;
   }
-  await prisma.buyerInvitationTemplate.upsert({
+  await collectionDb(collectionId).buyerInvitationTemplate.upsert({
     where: { collectionId_language: { collectionId, language: code } },
     create: { collectionId, language: code, text: trimmed },
     update: { text: trimmed },

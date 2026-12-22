@@ -5,7 +5,7 @@
 import "server-only";
 import { COPY_PICKER_BOUND, type CopyPickerServerSearch } from "../copy-picker-search";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { getOrFetchRate } from "../exchange-rates";
 import { type OfferState, isOfferState } from "../offer-rules";
 import {
@@ -147,7 +147,7 @@ export async function listSellableOffers(
 ): Promise<SellableOffer[]> {
   await assertCollectionOwner(ownerId, collectionId);
 
-  const rows = await prisma.offer.findMany({
+  const rows = await collectionDb(collectionId).offer.findMany({
     where: {
       collectionId,
       ...SELLABLE_OFFER_WHERE,
@@ -163,7 +163,7 @@ export async function listSellableOffers(
 
   // Batch the sold-copy lookup across every candidate copy in one query.
   const allItemIds = rows.flatMap((r) => r.sets.flatMap((s) => s.items.map((li) => li.itemId)));
-  const sold = await soldItemIds([...new Set(allItemIds)]);
+  const sold = await soldItemIds(collectionId, [...new Set(allItemIds)]);
 
   const labeller = await makeOfferLabeller(collectionId);
   const offers: SellableOffer[] = [];
@@ -208,7 +208,7 @@ export async function listSellableCopies(
   opts: { platformId?: string } = {}
 ): Promise<ItemListItem[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const offers = await prisma.offer.findMany({
+  const offers = await collectionDb(collectionId).offer.findMany({
     where: {
       collectionId,
       ...SELLABLE_OFFER_WHERE,
@@ -445,14 +445,14 @@ export interface FreeExtraContactTermsData extends FreeExtraTermsData {
  */
 export async function listFreeExtraCandidates(
   ownerId: string,
+  collectionId: string,
   saleId: string,
   includeSpecialised = false,
   filters: FreeExtraFilters = NO_FREE_EXTRA_FILTERS
 ): Promise<FreeExtraCandidates> {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+  const sale = await collectionDb(collectionId).sale.findUnique({
+    where: { id: saleId, collectionId },
     select: {
-      collectionId: true,
       currency: true,
       fxRateToBase: true,
       collection: { select: { ownerId: true, baseCurrency: true } },
@@ -479,7 +479,7 @@ export async function listFreeExtraCandidates(
   if (!sale || sale.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
-  const { collectionId, currency } = sale;
+  const { currency } = sale;
   const platformDefaults = await freeExtraPlatformDefaults(
     collectionId,
     currency,
@@ -516,7 +516,7 @@ export async function listFreeExtraCandidates(
   const matchingOtherAxes = freeExtraFiltersNarrow({ ...filters, year: null })
     ? new Set(
         (
-          await prisma.item.findMany({
+          await collectionDb(collectionId).item.findMany({
             where: {
               AND: [
                 { collectionId, ...FREE_EXTRA_CANDIDATE_WHERE },
@@ -592,7 +592,7 @@ export async function listFreeExtraCandidates(
       ? listItemsPaginated(ownerId, collectionId, { ids, pageSize: ids.length })
       : Promise.resolve({ items: [] as ItemListItem[] }),
     rankedSeries.length > 0
-      ? prisma.checklist.findMany({
+      ? collectionDb(collectionId).checklist.findMany({
           where: { id: { in: [...new Set(rankedSeries.map((s) => s.checklistId))] }, collectionId },
           select: { id: true, name: true, issue: { select: { name: true } } },
         })
@@ -687,19 +687,20 @@ export interface SaleLineSetChoice {
  */
 export async function listSaleLineSetOptions(
   ownerId: string,
+  collectionId: string,
   lineId: string,
   // The copy rows are the collector's own — copy numbers, shelves, cost basis — and the buyer's page
   // (#699) offers the same sets without them, so it says so here rather than fetching them to throw
   // away. The default is the collector's picker, which is what this read exists for.
   options: { withCopies?: boolean } = {}
 ): Promise<SaleLineSetChoice | null> {
-  const line = await prisma.saleLine.findUnique({
-    where: { id: lineId },
+  const line = await collectionDb(collectionId).saleLine.findUnique({
+    where: { id: lineId, sale: { collectionId } },
     select: {
       offerId: true,
       offerSetId: true,
       setChoicePending: true,
-      sale: { select: { collectionId: true, collection: { select: { ownerId: true } } } },
+      sale: { select: { collection: { select: { ownerId: true } } } },
       offer: {
         select: {
           id: true,
@@ -729,7 +730,7 @@ export async function listSaleLineSetOptions(
   const allItemIds = line.offer.sets.flatMap((s) => s.items.map((li) => li.itemId));
   // Every copy of this offer that has already left, and on which line — so this line's own copies
   // are not read as an obstacle to itself.
-  const taken = await prisma.saleLineItem.findMany({
+  const taken = await collectionDb(collectionId).saleLineItem.findMany({
     where: { itemId: { in: [...new Set(allItemIds)] } },
     select: { itemId: true, saleLineId: true },
   });
@@ -737,7 +738,7 @@ export async function listSaleLineSetOptions(
     taken.filter((r) => r.saleLineId !== lineId).map((r) => r.itemId)
   );
 
-  const labeller = await makeOfferLabeller(line.sale.collectionId);
+  const labeller = await makeOfferLabeller(collectionId);
   const sets: SaleSetOption[] = [];
   for (const set of line.offer.sets) {
     // A set is atomic, so one copy gone elsewhere retires the whole set — the sellable picker's rule.
@@ -755,7 +756,7 @@ export async function listSaleLineSetOptions(
   const copyIds = [...new Set(sets.flatMap((s) => s.itemIds))];
   const copies =
     options.withCopies !== false && copyIds.length
-      ? (await listItemsPaginated(ownerId, line.sale.collectionId, {
+      ? (await listItemsPaginated(ownerId, collectionId, {
           ids: copyIds,
           pageSize: copyIds.length,
         })).items

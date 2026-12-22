@@ -143,14 +143,14 @@ describe("a carrier service's usual packing supplies", () => {
 
   /** The service's list as the option linked to it reads it. */
   async function optionSupplies(optionId: string) {
-    const option = (await getShippingOptions(userId, platformId)).find((o) => o.id === optionId)!;
+    const option = (await getShippingOptions(userId, collectionId, platformId)).find((o) => o.id === optionId)!;
     return option.service?.supplies ?? [];
   }
 
   it("saves a service's list with it and reads it back by supply name", async () => {
     await createCarrier(userId, collectionId, { name: "Poczta Polska", trackingUrlTemplate: null });
     carrierId = (await getCarriers(userId, collectionId))[0].id;
-    await createCarrierService(userId, carrierId, {
+    await createCarrierService(userId, collectionId, carrierId, {
       name: "Registered letter",
       cost: "5.00",
       currency: "EUR",
@@ -159,7 +159,7 @@ describe("a carrier service's usual packing supplies", () => {
         { supplyId: cardId, quantity: 2 },
       ],
     });
-    await createCarrierService(userId, carrierId, {
+    await createCarrierService(userId, collectionId, carrierId, {
       name: "Parcel",
       cost: "9.00",
       currency: "EUR",
@@ -168,7 +168,7 @@ describe("a carrier service's usual packing supplies", () => {
         { supplyId: cardId, quantity: 2 },
       ],
     });
-    await createCarrierService(userId, carrierId, { name: "Hand delivery", cost: "0.00", currency: "EUR" });
+    await createCarrierService(userId, collectionId, carrierId, { name: "Hand delivery", cost: "0.00", currency: "EUR" });
     const services = (await getCarriers(userId, collectionId))[0].services;
     const serviceId = (name: string) => services.find((s) => s.name === name)!.id;
     letterServiceId = serviceId("Registered letter");
@@ -181,7 +181,7 @@ describe("a carrier service's usual packing supplies", () => {
         serviceId: serviceId(name),
       });
     }
-    const options = await getShippingOptions(userId, platformId);
+    const options = await getShippingOptions(userId, collectionId, platformId);
     letterId = options.find((o) => o.name === "Registered letter")!.id;
     parcelId = options.find((o) => o.name === "Parcel")!.id;
     bareId = options.find((o) => o.name === "Hand delivery")!.id;
@@ -203,12 +203,12 @@ describe("a carrier service's usual packing supplies", () => {
       [{ supplyId: cardId, quantity: 0 }],
     ]) {
       await assert.rejects(
-        updateCarrierService(userId, letterServiceId, { ...base, supplies }),
+        updateCarrierService(userId, collectionId, letterServiceId, { ...base, supplies }),
         CarrierServiceSuppliesError
       );
     }
     // An update that leaves the list out keeps it.
-    await updateCarrierService(userId, letterServiceId, base);
+    await updateCarrierService(userId, collectionId, letterServiceId, base);
     assert.equal((await optionSupplies(letterId)).length, 2);
   });
 
@@ -217,7 +217,7 @@ describe("a carrier service's usual packing supplies", () => {
     const saleId = await createSale(userId, collectionId, header(platformId, letterId));
     assert.deepEqual(shape(await linesOf(saleId)), ["card×2", "envelope×1"]);
     assert.equal(await onHand(cardId), before - 2);
-    const detail = await getSaleDetail(userId, saleId);
+    const detail = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(detail!.supplies.lines.length, 2);
   });
 
@@ -235,7 +235,7 @@ describe("a carrier service's usual packing supplies", () => {
       currency: "EUR",
       serviceId: null,
     });
-    const pickUpId = (await getShippingOptions(userId, platformId)).find((o) => o.name === "Pick-up")!.id;
+    const pickUpId = (await getShippingOptions(userId, collectionId, platformId)).find((o) => o.name === "Pick-up")!.id;
     const unlinked = await createSale(userId, collectionId, header(platformId, pickUpId));
     assert.deepEqual(await linesOf(unlinked), []);
   });
@@ -243,24 +243,24 @@ describe("a carrier service's usual packing supplies", () => {
   it("swaps untouched lines on a change of option, keeping the ones changed by hand", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, letterId));
     const card = (await linesOf(saleId)).find((l) => l.supply === "card")!;
-    await updateSaleSupplyLine(userId, card.id, { supplyId: cardId, quantity: 4 });
+    await updateSaleSupplyLine(userId, collectionId, card.id, { supplyId: cardId, quantity: 4 });
     const envelopesBefore = await onHand(envelopeId);
 
-    await updateSaleShipping(userId, saleId, { optionId: parcelId, optionName: null, cost: "9.00", currency: "EUR" });
+    await updateSaleShipping(userId, collectionId, saleId, { optionId: parcelId, optionName: null, cost: "9.00", currency: "EUR" });
     // The envelope was the letter's and goes back to stock; the four cards were the collector's and
     // stay, so the parcel's two are not added beside them.
     assert.deepEqual(shape(await linesOf(saleId)), ["bubble×1", "card×4"]);
     assert.equal(await onHand(envelopeId), envelopesBefore + 1);
 
     // Back to a service with no list: only the parcel's untouched bubble envelope goes.
-    await updateSaleShipping(userId, saleId, { optionId: bareId, optionName: null, cost: "0.00", currency: "EUR" });
+    await updateSaleShipping(userId, collectionId, saleId, { optionId: bareId, optionName: null, cost: "0.00", currency: "EUR" });
     assert.deepEqual(shape(await linesOf(saleId)), ["card×4"]);
   });
 
   it("keeps a line that is the same in both lists rather than giving it back and taking it again", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, letterId));
     const card = (await linesOf(saleId)).find((l) => l.supply === "card")!;
-    await updateSaleShipping(userId, saleId, { optionId: parcelId, optionName: null, cost: "9.00", currency: "EUR" });
+    await updateSaleShipping(userId, collectionId, saleId, { optionId: parcelId, optionName: null, cost: "9.00", currency: "EUR" });
     const after = await linesOf(saleId);
     assert.deepEqual(shape(after), ["bubble×1", "card×2"]);
     assert.ok(after.some((l) => l.id === card.id));
@@ -269,18 +269,18 @@ describe("a carrier service's usual packing supplies", () => {
   it("does not bring a removed default back when the same option is saved again", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, letterId));
     const envelope = (await linesOf(saleId)).find((l) => l.supply === "envelope")!;
-    await deleteSaleSupplyLine(userId, envelope.id);
-    await updateSaleShipping(userId, saleId, { optionId: letterId, optionName: null, cost: "6.00", currency: "EUR" });
+    await deleteSaleSupplyLine(userId, collectionId, envelope.id);
+    await updateSaleShipping(userId, collectionId, saleId, { optionId: letterId, optionName: null, cost: "6.00", currency: "EUR" });
     assert.deepEqual(shape(await linesOf(saleId)), ["card×2"]);
   });
 
   it("swaps the lines when the header's form changes the option, and keeps them on a change of platform alone", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, letterId));
-    await updateSaleHeader(userId, saleId, header(platformId, parcelId));
+    await updateSaleHeader(userId, collectionId, saleId, header(platformId, parcelId));
     assert.deepEqual(shape(await linesOf(saleId)), ["bubble×1", "card×2"]);
 
     // Moving to another platform without the shipping fields drops the option, not the parcel's supplies.
-    await updateSaleHeader(userId, saleId, header(otherPlatformId, null, false));
+    await updateSaleHeader(userId, collectionId, saleId, header(otherPlatformId, null, false));
     const sale = await prisma.sale.findUniqueOrThrow({ where: { id: saleId }, select: { shippingOptionId: true } });
     assert.equal(sale.shippingOptionId, null);
     assert.deepEqual(shape(await linesOf(saleId)), ["bubble×1", "card×2"]);
@@ -288,7 +288,7 @@ describe("a carrier service's usual packing supplies", () => {
 
   it("leaves sales already recorded alone when a service's list changes", async () => {
     const saleId = await createSale(userId, collectionId, header(platformId, letterId));
-    await updateCarrierService(userId, letterServiceId, {
+    await updateCarrierService(userId, collectionId, letterServiceId, {
       name: "Registered letter",
       cost: "5.00",
       currency: "EUR",
@@ -298,7 +298,7 @@ describe("a carrier service's usual packing supplies", () => {
   });
 
   it("reads the list through the option's link as it stands, so re-linking an option changes its defaults", async () => {
-    await updateShippingOption(userId, bareId, {
+    await updateShippingOption(userId, collectionId, bareId, {
       name: "Hand delivery",
       price: "6.00",
       currency: "EUR",
@@ -306,7 +306,7 @@ describe("a carrier service's usual packing supplies", () => {
     });
     const saleId = await createSale(userId, collectionId, header(platformId, bareId));
     assert.deepEqual(shape(await linesOf(saleId)), ["bubble×3"]);
-    await updateShippingOption(userId, bareId, {
+    await updateShippingOption(userId, collectionId, bareId, {
       name: "Hand delivery",
       price: "6.00",
       currency: "EUR",
@@ -316,7 +316,7 @@ describe("a carrier service's usual packing supplies", () => {
 
   it("drops a deleted supply from the lists it was on, and a service's list goes with the service", async () => {
     const tapeId = await createPackingSupply(userId, collectionId, "Tape");
-    await updateCarrierService(userId, bareServiceId, {
+    await updateCarrierService(userId, collectionId, bareServiceId, {
       name: "Hand delivery",
       cost: "0.00",
       currency: "EUR",
@@ -325,14 +325,14 @@ describe("a carrier service's usual packing supplies", () => {
     await deletePackingSupply(userId, collectionId, tapeId);
     assert.deepEqual(await optionSupplies(bareId), []);
 
-    await createCarrierService(userId, carrierId, {
+    await createCarrierService(userId, collectionId, carrierId, {
       name: "Throwaway",
       cost: "1.00",
       currency: "EUR",
       supplies: [{ supplyId: cardId, quantity: 1 }],
     });
     const throwaway = (await getCarriers(userId, collectionId))[0].services.find((s) => s.name === "Throwaway")!;
-    await deleteCarrierService(userId, throwaway.id);
+    await deleteCarrierService(userId, collectionId, throwaway.id);
     assert.equal(await prisma.carrierServiceSupply.count({ where: { serviceId: throwaway.id } }), 0);
   });
 });

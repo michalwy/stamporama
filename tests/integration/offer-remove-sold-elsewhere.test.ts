@@ -108,7 +108,7 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
     const otherB = await addOfferSet(userId, collectionId, other, [elsewhereB]);
     await goLive(offerId);
     await goLive(other);
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId, offerSetId: soldHere, price: "10.00", itemIds: [soldHereCopy] },
       { offerId: other, offerSetId: otherA, price: "10.00", itemIds: [elsewhereA] },
       { offerId: other, offerSetId: otherB, price: "10.00", itemIds: [elsewhereB] },
@@ -159,7 +159,7 @@ describe("removing an offer's sets sold elsewhere (#1805)", () => {
     const otherSet = await addOfferSet(userId, collectionId, other, [elsewhere]);
     await goLive(offerId);
     await goLive(other);
-    await addSaleLines(userId, saleId, [{ offerId: other, offerSetId: otherSet, price: "10.00", itemIds: [elsewhere] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId: other, offerSetId: otherSet, price: "10.00", itemIds: [elsewhere] }]);
 
     await assert.rejects(
       removeOfferSetsSoldElsewhere(userId, collectionId, offerId, [gone]),

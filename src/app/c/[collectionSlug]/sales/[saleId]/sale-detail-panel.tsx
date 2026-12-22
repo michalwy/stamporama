@@ -351,7 +351,7 @@ export function SaleDetailPanel({
       let result: { status: string; message?: string };
       try {
         const { setSaleStatusAction } = await import("@/app/actions/sales");
-        result = await setSaleStatusAction(saleId, next);
+        result = await setSaleStatusAction(collectionId, saleId, next);
       } catch {
         result = { status: "error", message: "Failed to update the sale status." };
       }
@@ -690,7 +690,7 @@ export function SaleDetailPanel({
             onSave={(v) =>
               run(async () => {
                 const { updateSaleTransactionUrlAction } = await import("@/app/actions/sales");
-                return updateSaleTransactionUrlAction(sale.id, v);
+                return updateSaleTransactionUrlAction(collectionId, sale.id, v);
               })
             }
           />
@@ -853,7 +853,7 @@ export function SaleDetailPanel({
                       run(
                         async () => {
                           const { confirmSaleReviewAction } = await import("@/app/actions/sales");
-                          return confirmSaleReviewAction(sale.id);
+                          return confirmSaleReviewAction(collectionId, sale.id);
                         },
                         () => toast({ message: `Sale s${sale.saleNo} confirmed` })
                       )
@@ -935,7 +935,7 @@ export function SaleDetailPanel({
                 onSave={(next, currency) =>
                   run(async () => {
                     const { updateSaleBuyerPaidTotalAction } = await import("@/app/actions/sales");
-                    return updateSaleBuyerPaidTotalAction(sale.id, next, currency);
+                    return updateSaleBuyerPaidTotalAction(collectionId, sale.id, next, currency);
                   })
                 }
               />
@@ -978,12 +978,13 @@ export function SaleDetailPanel({
               onSave={(next) =>
                 run(async () => {
                   const { updateSaleAmountAction } = await import("@/app/actions/sales");
-                  return updateSaleAmountAction(sale.id, "buyerHandling", next);
+                  return updateSaleAmountAction(collectionId, sale.id, "buyerHandling", next);
                 })
               }
             />
           )}
           <EditableShippingRow
+            collectionId={collectionId}
             // With supply lines the typed amount is the postage alone, and the supplies follow it
             // (#1898); a sale without them shows the row it always had.
             label={sale.supplies.lines.length > 0 ? "− Postage" : "− My shipping"}
@@ -1004,7 +1005,7 @@ export function SaleDetailPanel({
             onSave={(shipping) =>
               run(async () => {
                 const { updateSaleShippingAction } = await import("@/app/actions/sales");
-                return updateSaleShippingAction(sale.id, shipping);
+                return updateSaleShippingAction(collectionId, sale.id, shipping);
               })
             }
           />
@@ -1021,7 +1022,7 @@ export function SaleDetailPanel({
             onSave={(next) =>
               run(async () => {
                 const { updateSaleAmountAction } = await import("@/app/actions/sales");
-                return updateSaleAmountAction(sale.id, "commission", next);
+                return updateSaleAmountAction(collectionId, sale.id, "commission", next);
               })
             }
           />
@@ -1071,12 +1072,13 @@ export function SaleDetailPanel({
         run={run}
         save={async (note) => {
           const { updateSaleNoteAction } = await import("@/app/actions/sales");
-          return updateSaleNoteAction(sale.id, note);
+          return updateSaleNoteAction(collectionId, sale.id, note);
         }}
       />
 
       {/* The parcel's packing supplies (#1898): with the postage, what my shipping is. */}
       <SaleSuppliesCard
+        collectionId={collectionId}
         saleId={sale.id}
         supplies={sale.supplies}
         postageBase={sale.shippingRateMissing ? null : sale.shippingBase}
@@ -1202,7 +1204,7 @@ export function SaleDetailPanel({
           // one click on the chip it brings back.
           run(async () => {
             const { resetSaleLineSetChoicesAction } = await import("@/app/actions/sales");
-            return resetSaleLineSetChoicesAction(lineIds);
+            return resetSaleLineSetChoicesAction(collectionId, lineIds);
           })
         }
         onRemoveCopy={(itemId, label) => {
@@ -1212,7 +1214,7 @@ export function SaleDetailPanel({
         onEditPrice={(lineId, price) =>
           run(async () => {
             const { updateSaleLinePriceAction } = await import("@/app/actions/sales");
-            return updateSaleLinePriceAction(lineId, price);
+            return updateSaleLinePriceAction(collectionId, lineId, price);
           })
         }
       />
@@ -1235,7 +1237,7 @@ export function SaleDetailPanel({
             run(
               async () => {
                 const { cancelSaleAction } = await import("@/app/actions/sales");
-                return cancelSaleAction(sale.id, reason, outcomes);
+                return cancelSaleAction(collectionId, sale.id, reason, outcomes);
               },
               () => {
                 setDialog({ kind: "none" });
@@ -1317,7 +1319,7 @@ export function SaleDetailPanel({
               async () => {
                 const { addSaleLinesAction } = await import("@/app/actions/sales");
                 // The collector opened this very sale, so a sent one takes the sets too (#1950).
-                return addSaleLinesAction(sale.id, lines, { toSentSale: true });
+                return addSaleLinesAction(collectionId, sale.id, lines, { toSentSale: true });
               },
               () => setDialog({ kind: "none" })
             )
@@ -1345,7 +1347,7 @@ export function SaleDetailPanel({
               async () => {
                 const { addSaleCopySetAction } = await import("@/app/actions/sales");
                 // This very sale was opened, so a sent one takes the copies too — the sold sets' rule (#1950).
-                return addSaleCopySetAction(sale.id, set, { toSentSale: true });
+                return addSaleCopySetAction(collectionId, sale.id, set, { toSentSale: true });
               },
               () => setDialog({ kind: "none" })
             )
@@ -1373,7 +1375,7 @@ export function SaleDetailPanel({
               async () => {
                 const { addSaleFreeExtrasAction } = await import("@/app/actions/sales");
                 // This very sale was opened, so a sent one takes them too — the sold sets' rule (#1950).
-                return addSaleFreeExtrasAction(sale.id, itemIds, { toSentSale: true, collectionId });
+                return addSaleFreeExtrasAction(collectionId, sale.id, itemIds, { toSentSale: true });
               },
               () => setDialog({ kind: "none" })
             )
@@ -1410,7 +1412,7 @@ export function SaleDetailPanel({
             run(
               async () => {
                 const { markSaleCopiesPackedAction } = await import("@/app/actions/sales");
-                return markSaleCopiesPackedAction(sale.id);
+                return markSaleCopiesPackedAction(collectionId, sale.id);
               },
               () => {
                 setDialog({ kind: "none" });
@@ -1447,9 +1449,9 @@ export function SaleDetailPanel({
                 const { updateSaleBuyerPaidTotalAction, setSaleStatusAction } = await import(
                   "@/app/actions/sales"
                 );
-                const saved = await updateSaleBuyerPaidTotalAction(sale.id, totalPaid, paidCurrency);
+                const saved = await updateSaleBuyerPaidTotalAction(collectionId, sale.id, totalPaid, paidCurrency);
                 if (saved.status !== "success") return saved;
-                return setSaleStatusAction(sale.id, "paid");
+                return setSaleStatusAction(collectionId, sale.id, "paid");
               },
               () => setDialog({ kind: "none" })
             )
@@ -1486,7 +1488,7 @@ export function SaleDetailPanel({
           onSubmit={(carrierId, trackingCode) => {
             const saveShipment = async () => {
               const { updateSaleShipmentAction } = await import("@/app/actions/sales");
-              return updateSaleShipmentAction(sale.id, carrierId, trackingCode);
+              return updateSaleShipmentAction(collectionId, sale.id, carrierId, trackingCode);
             };
             const close = () => setDialog({ kind: "none" });
             // Correcting the parcel moves no status, so it has none to show ahead of the save.
@@ -1500,7 +1502,7 @@ export function SaleDetailPanel({
                 const saved = await saveShipment();
                 if (saved.status !== "success") return saved;
                 const { setSaleStatusAction } = await import("@/app/actions/sales");
-                return setSaleStatusAction(sale.id, "sent");
+                return setSaleStatusAction(collectionId, sale.id, "sent");
               },
               close
             );
@@ -1518,7 +1520,7 @@ export function SaleDetailPanel({
             setError(undefined);
             startTransition(async () => {
               const { mergeSalesAction } = await import("@/app/actions/sales");
-              const result = await mergeSalesAction(remainingSaleId, otherSaleId, choices);
+              const result = await mergeSalesAction(collectionId, remainingSaleId, otherSaleId, choices);
               if (result.status !== "success") {
                 setError(result.message);
                 return;
@@ -1548,7 +1550,7 @@ export function SaleDetailPanel({
             setError(undefined);
             startTransition(async () => {
               const { moveSaleLinesAction } = await import("@/app/actions/sales");
-              const result = await moveSaleLinesAction(sale.id, dialog.lineIds, targetSaleId);
+              const result = await moveSaleLinesAction(collectionId, sale.id, dialog.lineIds, targetSaleId);
               if (result.status !== "success") {
                 setError(result.message);
                 return;
@@ -1622,7 +1624,7 @@ export function SaleDetailPanel({
             run(
               async () => {
                 const { swapSaleLineSetAction } = await import("@/app/actions/sales");
-                return swapSaleLineSetAction(lineId, offerSetId);
+                return swapSaleLineSetAction(collectionId, lineId, offerSetId);
               },
               () => setDialog({ kind: "none" })
             );
@@ -1652,7 +1654,7 @@ export function SaleDetailPanel({
             setError(undefined);
             startTransition(async () => {
               const { removeSaleLinesAction } = await import("@/app/actions/sales");
-              const result = await removeSaleLinesAction(sale.id, lineIds);
+              const result = await removeSaleLinesAction(collectionId, sale.id, lineIds);
               if (result.status !== "success") {
                 setError(result.message);
                 if (result.goneLineIds) setDialog({ kind: "removeSets", lineIds, goneLineIds: result.goneLineIds });
@@ -1686,7 +1688,7 @@ export function SaleDetailPanel({
             run(
               async () => {
                 const { removeSaleLineCopyAction } = await import("@/app/actions/sales");
-                return removeSaleLineCopyAction(itemId);
+                return removeSaleLineCopyAction(collectionId, itemId);
               },
               () => setDialog({ kind: "none" })
             );
@@ -1713,7 +1715,7 @@ export function SaleDetailPanel({
             run(
               async () => {
                 const { removeSaleLineAction } = await import("@/app/actions/sales");
-                return removeSaleLineAction(lineId);
+                return removeSaleLineAction(collectionId, lineId);
               },
               () => setDialog({ kind: "none" })
             );
@@ -2199,6 +2201,7 @@ const SHIP_ICON_BTN: React.CSSProperties = {
  * Picking one of the platform's options re-fills the cost with what its carrier service normally
  * costs (#1909), exactly as the header form does — the figure is a default, not a reading. */
 function EditableShippingRow({
+  collectionId,
   label,
   platformId,
   optionId,
@@ -2216,6 +2219,7 @@ function EditableShippingRow({
   disabled,
   onSave,
 }: {
+  collectionId: string;
   label: string;
   platformId: string;
   optionId: string | null;
@@ -2255,7 +2259,7 @@ function EditableShippingRow({
   useEffect(() => {
     if (!editing) return;
     let cancelled = false;
-    getShippingOptionsAction(platformId)
+    getShippingOptionsAction(collectionId, platformId)
       .then((rows) => {
         if (!cancelled) setOptions(rows);
       })
@@ -2263,7 +2267,7 @@ function EditableShippingRow({
     return () => {
       cancelled = true;
     };
-  }, [editing, platformId]);
+  }, [editing, collectionId, platformId]);
 
   function open() {
     if (disabled) return;

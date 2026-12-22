@@ -123,7 +123,7 @@ export function CarriersPanel({
               title="New service"
               context={pane.carrier.name}
               isNew
-              onSave={(fd) => createCarrierServiceAction(pane.carrier.id, fd)}
+              onSave={(fd) => createCarrierServiceAction(collectionId, pane.carrier.id, fd)}
               onSaved={onSaved(true)}
               onCancelNew={sel.cancelAdding}
             >
@@ -139,7 +139,7 @@ export function CarriersPanel({
                   Add service
                 </AddChildButton>
               }
-              onSave={(fd) => updateCarrierAction(carrierNodeId(pane.node), fd)}
+              onSave={(fd) => updateCarrierAction(collectionId, carrierNodeId(pane.node), fd)}
               onSaved={onSaved(false)}
               remove={{
                 title: "Delete carrier",
@@ -149,7 +149,7 @@ export function CarriersPanel({
                     or one a sale names, can&apos;t be deleted.
                   </>
                 ),
-                run: () => deleteCarrierAction(carrierNodeId(pane.node)),
+                run: () => deleteCarrierAction(collectionId, carrierNodeId(pane.node)),
                 onDone: onDeleted,
               }}
             >
@@ -161,7 +161,7 @@ export function CarriersPanel({
               title={pane.node.service.name}
               context={pane.node.carrier.name}
               isNew={false}
-              onSave={(fd) => updateCarrierServiceAction(carrierNodeId(pane.node), fd)}
+              onSave={(fd) => updateCarrierServiceAction(collectionId, carrierNodeId(pane.node), fd)}
               onSaved={onSaved(false)}
               remove={{
                 title: "Delete service",
@@ -171,7 +171,7 @@ export function CarriersPanel({
                     shipping option is linked to can&apos;t be deleted — unlink it there first.
                   </>
                 ),
-                run: () => deleteCarrierServiceAction(carrierNodeId(pane.node)),
+                run: () => deleteCarrierServiceAction(collectionId, carrierNodeId(pane.node)),
                 onDone: onDeleted,
               }}
             >

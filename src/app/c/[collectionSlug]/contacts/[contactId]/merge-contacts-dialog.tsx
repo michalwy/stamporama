@@ -90,7 +90,7 @@ export function MergeContactsDialog({
     queryKey: [...contactKeys.all(collectionId), "merge-pair", contactId, otherId] as const,
     queryFn: async () => {
       const { getContactMergePairAction } = await import("@/app/actions/contacts");
-      const result = await getContactMergePairAction(contactId, otherId);
+      const result = await getContactMergePairAction(collectionId, contactId, otherId);
       if (result.status === "error") throw new Error(result.message);
       return result;
     },

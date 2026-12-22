@@ -127,15 +127,15 @@ describe("merging two sales (#2041)", () => {
     const euro = await newSale();
     await prisma.sale.update({ where: { id: euro }, data: { currency: "EUR" } });
 
-    const { sale, candidates } = await listSaleMergeCandidates(userId, here);
+    const { sale, candidates } = await listSaleMergeCandidates(userId, collectionId, here);
     assert.equal(sale.id, here);
     const ids = candidates.map((c) => c.id);
     assert.ok(ids.includes(open));
     for (const id of [here, elsewhere, sent, euro]) assert.ok(!ids.includes(id));
 
     // A sent sale is merged with nothing.
-    assert.deepEqual((await listSaleMergeCandidates(userId, sent)).candidates, []);
-    await assert.rejects(() => listSaleMergeCandidates(otherUserId, here));
+    assert.deepEqual((await listSaleMergeCandidates(userId, collectionId, sent)).candidates, []);
+    await assert.rejects(() => listSaleMergeCandidates(otherUserId, collectionId, here));
   });
 
   it("names each candidate's buyer and lists its sold sets for the expanded row (#2565)", async () => {
@@ -156,16 +156,16 @@ describe("merging two sales (#2041)", () => {
     await setOfferState(userId, collectionId, offerId, "ready");
     await setOfferState(userId, collectionId, offerId, "active");
     const offerSet = await prisma.offerSet.findFirstOrThrow({ where: { offerId } });
-    await addSaleLines(userId, there, [{ offerId, offerSetId: offerSet.id, price: "12.00", itemIds: [offered] }]);
-    await addSaleCopySet(userId, there, { itemIds: [await newCopy()], price: "3.50" });
+    await addSaleLines(userId, collectionId, there, [{ offerId, offerSetId: offerSet.id, price: "12.00", itemIds: [offered] }]);
+    await addSaleCopySet(userId, collectionId, there, { itemIds: [await newCopy()], price: "3.50" });
 
-    const { sale, candidates } = await listSaleMergeCandidates(userId, here);
+    const { sale, candidates } = await listSaleMergeCandidates(userId, collectionId, here);
     assert.equal(sale.buyerId, buyerId);
     const candidate = candidates.find((c) => c.id === there)!;
     assert.equal(candidate.buyerId, buyerId);
     assert.equal(candidate.buyerName, "Waldek Ch");
 
-    const lines = await listSaleMergeCandidateLines(userId, there);
+    const lines = await listSaleMergeCandidateLines(userId, collectionId, there);
     assert.equal(lines.length, 2);
     const offerNo = (await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).offerNo;
     const viaOffer = lines.find((l) => l.offerNo === offerNo)!;
@@ -173,7 +173,7 @@ describe("merging two sales (#2041)", () => {
     assert.ok(viaOffer.title.length > 0);
     const loose = lines.find((l) => l.offerNo === null)!;
     assert.equal(loose.price, "3.50");
-    await assert.rejects(() => listSaleMergeCandidateLines(otherUserId, there));
+    await assert.rejects(() => listSaleMergeCandidateLines(otherUserId, collectionId, there));
   });
 
   it("moves every sold set and packing supply, deletes the other sale, and takes the amounts chosen", async () => {
@@ -195,16 +195,16 @@ describe("merging two sales (#2041)", () => {
     await setOfferState(userId, collectionId, offerId, "ready");
     await setOfferState(userId, collectionId, offerId, "active");
     const offerSet = await prisma.offerSet.findFirstOrThrow({ where: { offerId } });
-    await addSaleLines(userId, other, [{ offerId, offerSetId: offerSet.id, price: "30.00", itemIds: [offered] }]);
+    await addSaleLines(userId, collectionId, other, [{ offerId, offerSetId: offerSet.id, price: "30.00", itemIds: [offered] }]);
     const loose = await newCopy();
-    await addSaleCopySet(userId, other, { itemIds: [loose], price: "4.00" });
-    await createSaleSupplyLine(userId, other, { supplyId, quantity: 2 });
+    await addSaleCopySet(userId, collectionId, other, { itemIds: [loose], price: "4.00" });
+    await createSaleSupplyLine(userId, collectionId, other, { supplyId, quantity: 2 });
     // And one on the remaining sale.
     const own = await newCopy();
-    await addSaleCopySet(userId, remaining, { itemIds: [own], price: "20.00" });
+    await addSaleCopySet(userId, collectionId, remaining, { itemIds: [own], price: "20.00" });
     const otherNo = (await prisma.sale.findUniqueOrThrow({ where: { id: other } })).saleNo;
 
-    const kept = await mergeSales(userId, {
+    const kept = await mergeSales(userId, collectionId, {
       remainingSaleId: remaining,
       otherSaleId: other,
       choices: choose({ buyer: "sum", commission: "other" }),
@@ -212,7 +212,7 @@ describe("merging two sales (#2041)", () => {
     assert.equal(kept, remaining);
 
     assert.equal(await prisma.sale.count({ where: { id: other } }), 0, "the other sale is gone");
-    const detail = (await getSaleDetail(userId, remaining))!;
+    const detail = (await getSaleDetail(userId, collectionId, remaining))!;
     assert.equal(detail.lines.length, 3, "every sold set moved");
     assert.equal(detail.grossProceeds, "54.00");
     assert.equal(detail.supplies.lines.length, 1, "the packing supply moved");
@@ -226,7 +226,7 @@ describe("merging two sales (#2041)", () => {
     assert.equal(detail.soldAt.toISOString().slice(0, 10), "2026-10-18");
 
     // Nothing is sold twice or put back: the copies are still sold, the offer still sold.
-    assert.deepEqual([...(await soldItemIds([offered, loose, own]))].sort(), [offered, loose, own].sort());
+    assert.deepEqual([...(await soldItemIds(collectionId, [offered, loose, own]))].sort(), [offered, loose, own].sort());
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).state, "sold");
 
     // Its number is never given again.
@@ -237,20 +237,20 @@ describe("merging two sales (#2041)", () => {
   it("keeps both notes, the other's below the remaining one's (#2379)", async () => {
     const remaining = await newSale();
     const other = await newSale();
-    await updateSaleNote(userId, remaining, "Two parcels.");
-    await updateSaleNote(userId, other, "Buyer pays the second postage.\nAsked for a receipt.");
-    await mergeSales(userId, { remainingSaleId: remaining, otherSaleId: other, choices: choose() });
+    await updateSaleNote(userId, collectionId, remaining, "Two parcels.");
+    await updateSaleNote(userId, collectionId, other, "Buyer pays the second postage.\nAsked for a receipt.");
+    await mergeSales(userId, collectionId, { remainingSaleId: remaining, otherSaleId: other, choices: choose() });
     assert.equal(
-      (await getSaleDetail(userId, remaining))!.note,
+      (await getSaleDetail(userId, collectionId, remaining))!.note,
       "Two parcels.\n\nBuyer pays the second postage.\nAsked for a receipt."
     );
 
     // The other's note alone becomes the remaining sale's.
     const bare = await newSale();
     const noted = await newSale();
-    await updateSaleNote(userId, noted, "Promised a stockcard.");
-    await mergeSales(userId, { remainingSaleId: bare, otherSaleId: noted, choices: choose() });
-    assert.equal((await getSaleDetail(userId, bare))!.note, "Promised a stockcard.");
+    await updateSaleNote(userId, collectionId, noted, "Promised a stockcard.");
+    await mergeSales(userId, collectionId, { remainingSaleId: bare, otherSaleId: noted, choices: choose() });
+    assert.equal((await getSaleDetail(userId, collectionId, bare))!.note, "Promised a stockcard.");
   });
 
   it("makes the merged sale to review when the other was the agent's and unconfirmed", async () => {
@@ -259,8 +259,8 @@ describe("merging two sales (#2041)", () => {
     await prisma.$transaction((tx) =>
       markSaleWrittenByApi(tx, other, { kind: "created", actions: ["added offer #9 at 12 PLN"] })
     );
-    await mergeSales(userId, { remainingSaleId: remaining, otherSaleId: other, choices: choose() });
-    const review = (await getSaleDetail(userId, remaining))!.apiReview;
+    await mergeSales(userId, collectionId, { remainingSaleId: remaining, otherSaleId: other, choices: choose() });
+    const review = (await getSaleDetail(userId, collectionId, remaining))!.apiReview;
     assert.ok(review, "the merged sale is to review");
     assert.equal(review.created, false);
     assert.ok(review.actions.includes("added offer #9 at 12 PLN"));
@@ -270,14 +270,14 @@ describe("merging two sales (#2041)", () => {
     const here = await newSale();
     const elsewhere = await newSale({ platformId: allegroId });
     await assert.rejects(
-      () => mergeSales(userId, { remainingSaleId: here, otherSaleId: elsewhere, choices: choose() }),
+      () => mergeSales(userId, collectionId, { remainingSaleId: here, otherSaleId: elsewhere, choices: choose() }),
       blocked
     );
 
     const sent = await newSale();
     await prisma.sale.update({ where: { id: sent }, data: { status: "sent" } });
     await assert.rejects(
-      () => mergeSales(userId, { remainingSaleId: sent, otherSaleId: here, choices: choose() }),
+      () => mergeSales(userId, collectionId, { remainingSaleId: sent, otherSaleId: here, choices: choose() }),
       blocked
     );
 
@@ -286,7 +286,7 @@ describe("merging two sales (#2041)", () => {
     await prisma.sale.update({ where: { id: euroPostage }, data: { shippingCost: "3.00", shippingCurrency: "EUR" } });
     await assert.rejects(
       () =>
-        mergeSales(userId, {
+        mergeSales(userId, collectionId, {
           remainingSaleId: here,
           otherSaleId: euroPostage,
           choices: choose({ postage: "sum" }),
@@ -295,7 +295,7 @@ describe("merging two sales (#2041)", () => {
     );
 
     await assert.rejects(
-      () => mergeSales(otherUserId, { remainingSaleId: here, otherSaleId: euroPostage, choices: choose() }),
+      () => mergeSales(otherUserId, collectionId, { remainingSaleId: here, otherSaleId: euroPostage, choices: choose() }),
       /not found/
     );
     // Every refusal left both sales where they were.

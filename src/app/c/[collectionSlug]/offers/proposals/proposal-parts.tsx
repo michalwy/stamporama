@@ -127,7 +127,7 @@ export function NewProposalDialog({
     startTransition(async () => {
       const { createProposalAction, createProposalFromPostAction } = await import("@/app/actions/proposals");
       const result = post
-        ? await createProposalFromPostAction(post.postId, contactId)
+        ? await createProposalFromPostAction(collectionId, post.postId, contactId)
         : await createProposalAction(collectionId, contactId);
       if (result.status === "error") {
         setError(result.message);

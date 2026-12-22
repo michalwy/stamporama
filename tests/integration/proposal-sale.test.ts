@@ -94,7 +94,7 @@ describe("A proposal becomes a sale (#2289)", () => {
     const { proposalId, proposalNo } = await createProposal(userId, collectionId, contactId);
     const lots: string[] = [];
     for (const price of prices) lots.push(await offer(directId, price));
-    await addProposalLots(userId, proposalId, lots);
+    await addProposalLots(userId, collectionId, proposalId, lots);
     return { contactId, proposalId, proposalNo, lots };
   }
 
@@ -118,7 +118,7 @@ describe("A proposal becomes a sale (#2289)", () => {
     const saleId = await createSale(userId, collectionId, header(platformId, contactId, currency));
     const offerId = await offer(platformId, "12.00", { state: "active", currency });
     const [sellable] = await listSellableOffers(userId, collectionId, { offerId });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId, offerSetId: sellable!.sets[0]!.offerSetId, price: "12.00", itemIds: sellable!.sets[0]!.itemIds },
     ]);
     return saleId;
@@ -175,9 +175,9 @@ describe("A proposal becomes a sale (#2289)", () => {
 
   it("sells the ticked lots into a new Direct sale for the contact, withdraws the rest and closes the proposal", async () => {
     const { contactId, proposalId, proposalNo, lots } = await proposalFor("Jan Kowalski", ["10.00", "20.00", "30.00"]);
-    await moveProposal(userId, proposalId, "send");
+    await moveProposal(userId, collectionId, proposalId, "send");
 
-    const result = await convertProposalToSale(userId, proposalId, {
+    const result = await convertProposalToSale(userId, collectionId, proposalId, {
       // The second lot haggled down from 20 to 15.
       lots: [
         { offerId: lots[0]!, price: "10.00" },
@@ -187,7 +187,7 @@ describe("A proposal becomes a sale (#2289)", () => {
     });
     assert.equal(result.created, true);
 
-    const sale = await getSaleDetail(userId, result.saleId);
+    const sale = await getSaleDetail(userId, collectionId, result.saleId);
     assert.equal(sale?.platformId, directId);
     assert.equal(sale?.buyerId, contactId);
     assert.equal(sale?.currency, "EUR");
@@ -200,7 +200,7 @@ describe("A proposal becomes a sale (#2289)", () => {
     const lot1 = await prisma.offer.findUniqueOrThrow({ where: { id: lots[1]! }, select: { price: true } });
     assert.equal(lot1.price.toFixed(2), "20.00");
 
-    const screen = await getProposalScreen(userId, proposalId);
+    const screen = await getProposalScreen(userId, collectionId, proposalId);
     assert.equal(screen?.status, "sold");
     assert.ok(screen?.closedOn);
     assert.deepEqual(screen?.sale, { saleId: result.saleId, saleNo: result.saleNo, platformName: "Direct" });
@@ -213,7 +213,7 @@ describe("A proposal becomes a sale (#2289)", () => {
     const { contactId, proposalId, proposalNo, lots } = await proposalFor("Anna Nowak", ["8.00", "9.00"]);
     const facebookSale = await saleWithOneLine(facebookId, contactId);
 
-    const options = await getProposalSaleOptions(userId, proposalId);
+    const options = await getProposalSaleOptions(userId, collectionId, proposalId);
     assert.deepEqual(
       options.sales.map((s) => [s.saleId, s.platformName, s.lineCount]),
       [[facebookSale, "Facebook", 1]]
@@ -226,13 +226,13 @@ describe("A proposal becomes a sale (#2289)", () => {
       ]
     );
 
-    const result = await convertProposalToSale(userId, proposalId, {
+    const result = await convertProposalToSale(userId, collectionId, proposalId, {
       lots: [{ offerId: lots[1]!, price: "9.00" }],
       target: { saleId: facebookSale },
     });
     assert.deepEqual(result, { saleId: facebookSale, saleNo: result.saleNo, created: false });
 
-    const sale = await getSaleDetail(userId, facebookSale);
+    const sale = await getSaleDetail(userId, collectionId, facebookSale);
     assert.equal(sale?.platformName, "Facebook");
     assert.equal(sale?.buyerHandling, "5.00");
     assert.equal(sale?.grossProceeds, "21.00");
@@ -240,11 +240,11 @@ describe("A proposal becomes a sale (#2289)", () => {
     assert.deepEqual(await offerStates(lots), ["withdrawn", "sold"]);
 
     // Packing, sending and delivery as before.
-    await setSaleStatus(userId, facebookSale, "paid");
-    assert.equal(await markSaleCopiesPacked(userId, facebookSale), 2);
-    await setSaleStatus(userId, facebookSale, "packed");
-    await setSaleStatus(userId, facebookSale, "sent");
-    await setSaleStatus(userId, facebookSale, "received");
+    await setSaleStatus(userId, collectionId, facebookSale, "paid");
+    assert.equal(await markSaleCopiesPacked(userId, collectionId, facebookSale), 2);
+    await setSaleStatus(userId, collectionId, facebookSale, "packed");
+    await setSaleStatus(userId, collectionId, facebookSale, "sent");
+    await setSaleStatus(userId, collectionId, facebookSale, "received");
     const delivered = await prisma.sale.findUniqueOrThrow({
       where: { id: facebookSale },
       select: { status: true, platformId: true },
@@ -256,15 +256,15 @@ describe("A proposal becomes a sale (#2289)", () => {
     const contactId = (await prisma.contact.create({ data: { collectionId, name: "Piotr Zieliński" } })).id;
     const { proposalId } = await createProposal(userId, collectionId, contactId);
     const lot = await offer(directId, "4.00", { copies: 3 });
-    await addProposalLots(userId, proposalId, [lot]);
-    const [listed] = (await getProposalSaleOptions(userId, proposalId)).lots;
+    await addProposalLots(userId, collectionId, proposalId, [lot]);
+    const [listed] = (await getProposalSaleOptions(userId, collectionId, proposalId)).lots;
     assert.equal(listed?.setsToSell, 3);
 
-    const { saleId } = await convertProposalToSale(userId, proposalId, {
+    const { saleId } = await convertProposalToSale(userId, collectionId, proposalId, {
       lots: [{ offerId: lot, price: "4.00" }],
       target: { newSale: true },
     });
-    const sale = await getSaleDetail(userId, saleId);
+    const sale = await getSaleDetail(userId, collectionId, saleId);
     assert.equal(sale?.grossProceeds, "12.00");
   });
 
@@ -273,10 +273,10 @@ describe("A proposal becomes a sale (#2289)", () => {
     const { proposalId } = await createProposal(userId, collectionId, contactId);
     const pair = await offer(directId, "3.00", { copies: 2 });
     const gone = await offer(directId, "2.00");
-    await addProposalLots(userId, proposalId, [pair, gone]);
+    await addProposalLots(userId, collectionId, proposalId, [pair, gone]);
     await setOfferState(userId, collectionId, gone, "withdrawn");
 
-    const { lots } = await getProposalSaleOptions(userId, proposalId);
+    const { lots } = await getProposalSaleOptions(userId, collectionId, proposalId);
     assert.deepEqual(
       lots.map((l) => [l.offerId, l.state, l.unsellable]),
       [
@@ -298,11 +298,11 @@ describe("A proposal becomes a sale (#2289)", () => {
     const { contactId, proposalId, lots } = await proposalFor("Ewa Wójcik", ["5.00"]);
     const usdSale = await saleWithOneLine(usdShopId, contactId, "USD");
     const sentSale = await saleWithOneLine(facebookId, contactId);
-    await setSaleStatus(userId, sentSale, "sent");
+    await setSaleStatus(userId, collectionId, sentSale, "sent");
     const stranger = (await prisma.contact.create({ data: { collectionId, name: "Someone", buyer: true } })).id;
     const strangersSale = await saleWithOneLine(facebookId, stranger);
 
-    const options = await getProposalSaleOptions(userId, proposalId);
+    const options = await getProposalSaleOptions(userId, collectionId, proposalId);
     assert.deepEqual(
       options.sales.map((s) => s.saleId),
       [usdSale],
@@ -311,19 +311,19 @@ describe("A proposal becomes a sale (#2289)", () => {
 
     const lotsInput = [{ offerId: lots[0]!, price: "5.00" }];
     await assert.rejects(
-      convertProposalToSale(userId, proposalId, { lots: lotsInput, target: { saleId: usdSale } }),
+      convertProposalToSale(userId, collectionId, proposalId, { lots: lotsInput, target: { saleId: usdSale } }),
       /is in USD, but the lots are in EUR/
     );
     await assert.rejects(
-      convertProposalToSale(userId, proposalId, { lots: lotsInput, target: { saleId: sentSale } }),
+      convertProposalToSale(userId, collectionId, proposalId, { lots: lotsInput, target: { saleId: sentSale } }),
       /has already been sent/
     );
     await assert.rejects(
-      convertProposalToSale(userId, proposalId, { lots: lotsInput, target: { saleId: strangersSale } }),
+      convertProposalToSale(userId, collectionId, proposalId, { lots: lotsInput, target: { saleId: strangersSale } }),
       /is not this contact's/
     );
     assert.deepEqual(await offerStates(lots), ["preparing"]);
-    assert.equal((await getProposalScreen(userId, proposalId))?.status, "preparing");
+    assert.equal((await getProposalScreen(userId, collectionId, proposalId))?.status, "preparing");
   });
 
   it("refuses ticking nothing, a lot of another proposal, a missing price and a closed proposal", async () => {
@@ -331,27 +331,27 @@ describe("A proposal becomes a sale (#2289)", () => {
     const theirs = await proposalFor("Maria Dąbrowska", ["7.00"]);
 
     await assert.rejects(
-      convertProposalToSale(userId, mine.proposalId, { lots: [], target: { newSale: true } }),
+      convertProposalToSale(userId, collectionId, mine.proposalId, { lots: [], target: { newSale: true } }),
       /decline the proposal instead/
     );
     await assert.rejects(
-      convertProposalToSale(userId, mine.proposalId, {
+      convertProposalToSale(userId, collectionId, mine.proposalId, {
         lots: [{ offerId: theirs.lots[0]!, price: "7.00" }],
         target: { newSale: true },
       }),
       /is not a lot of this proposal/
     );
     await assert.rejects(
-      convertProposalToSale(userId, mine.proposalId, {
+      convertProposalToSale(userId, collectionId, mine.proposalId, {
         lots: [{ offerId: mine.lots[0]!, price: "" }],
         target: { newSale: true },
       }),
       /Enter a sale price/
     );
 
-    await moveProposal(userId, mine.proposalId, "decline");
+    await moveProposal(userId, collectionId, mine.proposalId, "decline");
     await assert.rejects(
-      convertProposalToSale(userId, mine.proposalId, {
+      convertProposalToSale(userId, collectionId, mine.proposalId, {
         lots: [{ offerId: mine.lots[0]!, price: "6.00" }],
         target: { newSale: true },
       }),
@@ -386,36 +386,36 @@ describe("A proposal becomes a sale (#2289)", () => {
     const buyer = (await prisma.contact.create({ data: { collectionId, name: "Other buyer", buyer: true } })).id;
     const saleId = await createSale(userId, collectionId, header(facebookId, buyer));
     const [sellable] = await listSellableOffers(userId, collectionId, { offerId: elsewhere });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: elsewhere, offerSetId: sellable!.sets[0]!.offerSetId, price: "3.00", itemIds: [lotCopy.itemId] },
     ]);
 
     const before = await prisma.sale.count({ where: { collectionId } });
     await assert.rejects(
-      convertProposalToSale(userId, proposalId, {
+      convertProposalToSale(userId, collectionId, proposalId, {
         lots: [{ offerId: lots[0]!, price: "3.00" }],
         target: { newSale: true },
       }),
       /has nothing left to sell/
     );
     assert.equal(await prisma.sale.count({ where: { collectionId } }), before);
-    assert.equal((await getProposalScreen(userId, proposalId))?.status, "preparing");
+    assert.equal((await getProposalScreen(userId, collectionId, proposalId))?.status, "preparing");
   });
 
   it("keeps the link when the sale it went into is merged into another", async () => {
     const { contactId, proposalId, proposalNo, lots } = await proposalFor("Agnieszka Kamińska", ["2.00"]);
-    const { saleId } = await convertProposalToSale(userId, proposalId, {
+    const { saleId } = await convertProposalToSale(userId, collectionId, proposalId, {
       lots: [{ offerId: lots[0]!, price: "2.00" }],
       target: { newSale: true },
     });
     const remaining = await createSale(userId, collectionId, header(directId, contactId));
-    await mergeSales(userId, {
+    await mergeSales(userId, collectionId, {
       remainingSaleId: remaining,
       otherSaleId: saleId,
       choices: { buyer: "remaining", commission: "remaining", postage: "remaining" },
     });
-    assert.deepEqual((await getSaleDetail(userId, remaining))?.proposals, [{ proposalId, proposalNo }]);
-    assert.equal((await getProposalScreen(userId, proposalId))?.sale?.saleId, remaining);
+    assert.deepEqual((await getSaleDetail(userId, collectionId, remaining))?.proposals, [{ proposalId, proposalNo }]);
+    assert.equal((await getProposalScreen(userId, collectionId, proposalId))?.sale?.saleId, remaining);
   });
 
   // Since #2343 any offer may join a sale on another platform — and a Direct one, listed nowhere,
@@ -425,7 +425,7 @@ describe("A proposal becomes a sale (#2289)", () => {
     const facebookSale = await saleWithOneLine(facebookId, contactId);
     const plain = await offer(directId, "1.00", { state: "active" });
     const [sellable] = await listSellableOffers(userId, collectionId, { offerId: plain });
-    await addSaleLines(userId, facebookSale, [
+    await addSaleLines(userId, collectionId, facebookSale, [
       { offerId: plain, offerSetId: sellable!.sets[0]!.offerSetId, price: "1.00", itemIds: sellable!.sets[0]!.itemIds },
     ]);
     const after = await prisma.offer.findUniqueOrThrow({ where: { id: plain }, select: { state: true, listingToCloseAt: true } });

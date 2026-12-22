@@ -323,7 +323,7 @@ describe("closed-offer photo cleanup (#512)", () => {
       buyerPaidTotal: null,
       commission: null,
     });
-    await addSaleLines(userId, saleId, [
+    await addSaleLines(userId, collectionId, saleId, [
       { offerId: soldOfferId, offerSetId: soldSetId, price: "12.00", itemIds: [item.id] },
     ]);
 
@@ -334,7 +334,7 @@ describe("closed-offer photo cleanup (#512)", () => {
     assert.equal(sold.state, "sold");
     assert.ok(sold.closedAt, "the sale is what closed the listing");
 
-    await deleteSale(userId, saleId);
+    await deleteSale(userId, collectionId, saleId);
     const reopened = await prisma.offer.findUniqueOrThrow({
       where: { id: soldOfferId },
       select: { state: true, closedAt: true },
@@ -425,11 +425,11 @@ describe("closed-offer photo cleanup (#512)", () => {
 
       await prisma.offer.update({ where: { id: soldOfferId }, data: { state: "active" } });
       firstSaleId = await newSale();
-      await addSaleLines(userId, firstSaleId, [
+      await addSaleLines(userId, collectionId, firstSaleId, [
         { offerId: soldOfferId, offerSetId: first.setId, price: "5.00", itemIds: [first.itemId] },
       ]);
       secondSaleId = await newSale();
-      await addSaleLines(userId, secondSaleId, [
+      await addSaleLines(userId, collectionId, secondSaleId, [
         { offerId: soldOfferId, offerSetId: second.setId, price: "5.00", itemIds: [second.itemId] },
       ]);
       const sold = await prisma.offer.findUniqueOrThrow({ where: { id: soldOfferId }, select: { state: true } });
@@ -443,8 +443,8 @@ describe("closed-offer photo cleanup (#512)", () => {
     it("keeps the images however long ago it was sold while its sales are Ordered, Paid, Packed or Sent", async () => {
       const before = await generatedCount();
       for (const status of ["ordered", "paid", "packed", "sent"] as const) {
-        await setSaleStatus(userId, firstSaleId, status);
-        await setSaleStatus(userId, secondSaleId, status);
+        await setSaleStatus(userId, collectionId, firstSaleId, status);
+        await setSaleStatus(userId, collectionId, secondSaleId, status);
         const freed = await purgeClosedOfferPhotos(new Date(Date.now() + 365 * DAY_MS), { offerId: soldOfferId });
         assert.deepEqual(freed, { offers: 0, photos: 0, bytes: 0 }, `nothing goes while the sales are ${status}`);
       }
@@ -452,20 +452,20 @@ describe("closed-offer photo cleanup (#512)", () => {
     });
 
     it("keeps waiting while one of its sales is not Delivered yet", async () => {
-      await setSaleStatus(userId, firstSaleId, "received");
+      await setSaleStatus(userId, collectionId, firstSaleId, "received");
       const freed = await purgeClosedOfferPhotos(new Date(Date.now() + 365 * DAY_MS), { offerId: soldOfferId });
       assert.deepEqual(freed, { offers: 0, photos: 0, bytes: 0 });
     });
 
     it("stops the clock again when a Delivered sale is moved back", async () => {
-      await setSaleStatus(userId, secondSaleId, "received");
-      await setSaleStatus(userId, secondSaleId, "sent");
+      await setSaleStatus(userId, collectionId, secondSaleId, "received");
+      await setSaleStatus(userId, collectionId, secondSaleId, "sent");
       const freed = await purgeClosedOfferPhotos(new Date(Date.now() + 365 * DAY_MS), { offerId: soldOfferId });
       assert.deepEqual(freed, { offers: 0, photos: 0, bytes: 0 });
     });
 
     it("counts the period from the latest delivery, and deletes once it has passed", async () => {
-      await setSaleStatus(userId, secondSaleId, "received");
+      await setSaleStatus(userId, collectionId, secondSaleId, "received");
       const delivered = new Date(Date.now() + 20 * DAY_MS);
       await deliveredAt(firstSaleId, new Date(Date.now() + 2 * DAY_MS));
       await deliveredAt(secondSaleId, delivered);
@@ -484,8 +484,8 @@ describe("closed-offer photo cleanup (#512)", () => {
     it("keeps #512's rule for a sold offer with no sale behind it", async () => {
       // Its sales gone, the offer is open again; the images come back (#2317) and the offer is then
       // marked sold by hand, with nothing recorded about who bought it.
-      await deleteSale(userId, firstSaleId);
-      await deleteSale(userId, secondSaleId);
+      await deleteSale(userId, collectionId, firstSaleId);
+      await deleteSale(userId, collectionId, secondSaleId);
       const run = await claimNextOfferPhotoGeneration({ offerId: soldOfferId });
       if (run) await runOfferPhotoGeneration(collectionId, soldOfferId);
       else {

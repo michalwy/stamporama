@@ -1,6 +1,6 @@
 import "server-only";
 import { lotCostInputs } from "./cost-basis";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { listSaleProfitRows, type SaleProfitRow } from "./sales/sale-profit";
 import { NOT_TRADED_AWAY } from "./trade-exit";
 import {
@@ -22,7 +22,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<{ baseCurrency: string }> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, baseCurrency: true },
   });
@@ -39,7 +39,7 @@ async function assertCollectionOwner(
  */
 async function listWriteOffCopies(collectionId: string, range: DateRange): Promise<WriteOffCopy[]> {
   const bounds = dateRangeBounds(range);
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: {
       collectionId,
       disposedAt: { not: null, ...bounds },

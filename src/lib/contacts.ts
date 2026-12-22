@@ -1,6 +1,7 @@
 import "server-only";
 import type { Decimal } from "@prisma/client/runtime/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { isLanguageCode, languageChoices, normalizeLanguage } from "./languages";
 import { normalizeFacebookProfileUrl } from "./facebook-profile-rules";
@@ -24,7 +25,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -33,20 +34,19 @@ async function assertCollectionOwner(
   }
 }
 
-/** Resolve a contact to its collection and verify the caller owns it. Returns the
- * `collectionId` so callers can re-check the name-unique constraint scope. */
+/** The contact is one of the collection's, and the collection is the caller's — or this throws. */
 async function assertContactOwner(
   ownerId: string,
+  collectionId: string,
   contactId: string
-): Promise<{ collectionId: string }> {
-  const contact = await prisma.contact.findUnique({
-    where: { id: contactId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
+): Promise<void> {
+  const contact = await collectionDb(collectionId).contact.findUnique({
+    where: { id: contactId, collectionId },
+    select: { collection: { select: { ownerId: true } } },
   });
   if (!contact || contact.collection.ownerId !== ownerId) {
     throw new Error("Contact not found or access denied.");
   }
-  return { collectionId: contact.collectionId };
 }
 
 /** Raised when a create would collide with an existing contact name in the same
@@ -364,7 +364,7 @@ export async function listContacts(
   collectionId: string
 ): Promise<ContactListItem[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.contact.findMany({
+  const rows = await collectionDb(collectionId).contact.findMany({
     where: { collectionId },
     select: {
       ...CONTACT_SELECT,
@@ -382,10 +382,11 @@ export async function listContacts(
  * the list's dialog, so it reads the same shape. Null when not found or not the caller's. */
 export async function getContactListItem(
   ownerId: string,
+  collectionId: string,
   contactId: string
 ): Promise<ContactListItem | null> {
-  const row = await prisma.contact.findUnique({
-    where: { id: contactId },
+  const row = await collectionDb(collectionId).contact.findUnique({
+    where: { id: contactId, collectionId },
     select: {
       ...CONTACT_SELECT,
       collection: { select: { ownerId: true } },
@@ -415,7 +416,7 @@ export async function searchContacts(
   role?: keyof ContactRoles
 ): Promise<ContactData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.contact.findMany({
+  const rows = await collectionDb(collectionId).contact.findMany({
     where: {
       collectionId,
       OR: [
@@ -450,7 +451,7 @@ export async function resolvePurchaseContact(
   input: { id?: string | null; name?: string | null; role?: keyof ContactRoles }
 ): Promise<string | null> {
   // The name rule of the one find-or-create path (#3309), outside any transaction.
-  const resolved = await findOrCreateContactTx(prisma, collectionId, input);
+  const resolved = await findOrCreateContactTx(collectionDb(collectionId), collectionId, input);
   return resolved?.contactId ?? null;
 }
 
@@ -470,7 +471,7 @@ export async function createContact(
   const language = languageData(data.language) ?? null;
   const freeExtras = freeExtrasTerms(data);
   try {
-    return toContactData(await prisma.$transaction(async (tx) => {
+    return toContactData(await collectionDb(collectionId).$transaction(async (tx) => {
       const { id } = await tx.contact.create({
         data: {
           collectionId,
@@ -492,7 +493,7 @@ export async function createContact(
         select: { id: true },
       });
       await writeFacebookProfiles(tx, collectionId, id, profileUrls);
-      return tx.contact.findUniqueOrThrow({ where: { id }, select: CONTACT_SELECT });
+      return tx.contact.findUniqueOrThrow({ where: { id, collectionId }, select: CONTACT_SELECT });
     }));
   } catch (err) {
     throw uniqueViolationError(err, name);
@@ -507,10 +508,11 @@ export type ContactUpdateInput = ContactCreateInput;
  * new name collides with another contact in the same collection. */
 export async function updateContact(
   ownerId: string,
+  collectionId: string,
   contactId: string,
   data: ContactUpdateInput
 ): Promise<ContactData> {
-  const { collectionId } = await assertContactOwner(ownerId, contactId);
+  await assertContactOwner(ownerId, collectionId, contactId);
   const name = data.name.trim();
   if (!name) throw new Error("Contact name is required.");
   const profileUrls = profileUrlsData(data.facebookProfileUrls);
@@ -518,9 +520,9 @@ export async function updateContact(
   const language = languageData(data.language);
   const freeExtras = freeExtrasTerms(data);
   try {
-    const updated = toContactData(await prisma.$transaction(async (tx) => {
+    const updated = toContactData(await collectionDb(collectionId).$transaction(async (tx) => {
       await tx.contact.update({
-        where: { id: contactId },
+        where: { id: contactId, collectionId },
         data: {
           name,
           ...sellerDefaults(data),
@@ -540,7 +542,7 @@ export async function updateContact(
         select: { id: true },
       });
       if (profileUrls) await writeFacebookProfiles(tx, collectionId, contactId, profileUrls);
-      return tx.contact.findUniqueOrThrow({ where: { id: contactId }, select: CONTACT_SELECT });
+      return tx.contact.findUniqueOrThrow({ where: { id: contactId, collectionId }, select: CONTACT_SELECT });
     }));
     // An auction house's market decides which of its results the learned ratios count (#2426).
     forgetRealizationRatios();
@@ -590,11 +592,11 @@ export async function getCollectionTranslationContext(
 ): Promise<CollectionTranslationContext> {
   await assertCollectionOwner(ownerId, collectionId);
   const [collection, platformRows, albumRows] = await Promise.all([
-    prisma.collection.findUniqueOrThrow({
+    collectionDb(collectionId).collection.findUniqueOrThrow({
       where: { id: collectionId },
       select: { defaultLanguage: true },
     }),
-    prisma.platform.findMany({
+    collectionDb(collectionId).platform.findMany({
       where: { collectionId, titleLanguage: { not: null } },
       select: { titleLanguage: true },
       distinct: ["titleLanguage"],
@@ -602,7 +604,7 @@ export async function getCollectionTranslationContext(
     // Albums are the second kind of use (#777, #767). `Album.language` is NOT NULL — an album is a
     // printed artefact and the language is a fact about it, not a pointer that could go missing —
     // so unlike `titleLanguage` there is no null to filter out and no null branch below.
-    prisma.album.findMany({
+    collectionDb(collectionId).album.findMany({
       where: { collectionId },
       select: { language: true },
       distinct: ["language"],
@@ -644,12 +646,13 @@ export async function getCollectionLanguageChoices(
  */
 export async function setContactLanguage(
   ownerId: string,
+  collectionId: string,
   contactId: string,
   language: string | null
 ): Promise<string | null> {
-  await assertContactOwner(ownerId, contactId);
+  await assertContactOwner(ownerId, collectionId, contactId);
   const code = languageData(language) ?? null;
-  await prisma.contact.update({ where: { id: contactId }, data: { language: code }, select: { id: true } });
+  await collectionDb(collectionId).contact.update({ where: { id: contactId, collectionId }, data: { language: code }, select: { id: true } });
   return code;
 }
 
@@ -660,15 +663,16 @@ export async function setContactLanguage(
  * first and deleted once the contact is gone. */
 export async function deleteContact(
   ownerId: string,
+  collectionId: string,
   contactId: string
 ): Promise<void> {
-  await assertContactOwner(ownerId, contactId);
-  const referenceCount = await prisma.purchase.count({
+  await assertContactOwner(ownerId, collectionId, contactId);
+  const referenceCount = await collectionDb(collectionId).purchase.count({
     where: { contactId },
   });
   if (referenceCount > 0) throw new ContactInUseError(referenceCount);
-  const attachments = await conversationAttachmentRefs({ entry: { contactId } });
-  await prisma.contact.delete({ where: { id: contactId } });
+  const attachments = await conversationAttachmentRefs(collectionId, { entry: { contactId } });
+  await collectionDb(collectionId).contact.delete({ where: { id: contactId, collectionId } });
   await deleteConversationAttachmentBytes(attachments);
 }
 
@@ -686,13 +690,17 @@ export class ContactNotEmptyError extends Error {
  * history is merged, never deleted, so no proposal or log entry goes with it as it does from the app.
  * The check and the delete are one transaction; the Facebook profiles go with the contact.
  */
-export async function deleteEmptyContact(ownerId: string, contactId: string): Promise<void> {
-  await assertContactOwner(ownerId, contactId);
-  await prisma.$transaction(async (tx) => {
-    const row = await tx.contact.findUnique({ where: { id: contactId }, select: MERGE_COUNT_SELECT });
+export async function deleteEmptyContact(
+  ownerId: string,
+  collectionId: string,
+  contactId: string
+): Promise<void> {
+  await assertContactOwner(ownerId, collectionId, contactId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    const row = await tx.contact.findUnique({ where: { id: contactId, collectionId }, select: MERGE_COUNT_SELECT });
     if (!row) return;
     if (Object.values(row._count).some((count) => count > 0)) throw new ContactNotEmptyError();
-    await tx.contact.delete({ where: { id: contactId } });
+    await tx.contact.delete({ where: { id: contactId, collectionId } });
   });
 }
 
@@ -743,12 +751,13 @@ export class ContactMergeError extends Error {
 /** The two contacts the merge dialog compares, with what each would bring along. */
 export async function getContactMergePair(
   ownerId: string,
+  collectionId: string,
   contactId: string,
   otherContactId: string
 ): Promise<{ contact: ContactMergeCandidate; other: ContactMergeCandidate }> {
-  const { collectionId } = await assertContactOwner(ownerId, contactId);
+  await assertContactOwner(ownerId, collectionId, contactId);
   if (contactId === otherContactId) throw new ContactMergeError("A contact cannot be merged with itself.");
-  const rows = await prisma.contact.findMany({
+  const rows = await collectionDb(collectionId).contact.findMany({
     where: { collectionId, id: { in: [contactId, otherContactId] } },
     select: { ...CONTACT_SELECT, ...MERGE_COUNT_SELECT },
   });
@@ -779,13 +788,14 @@ export async function getContactMergePair(
  */
 export async function mergeContacts(
   ownerId: string,
+  collectionId: string,
   input: { remainingContactId: string; otherContactId: string }
 ): Promise<void> {
   const { remainingContactId: remainingId, otherContactId: otherId } = input;
-  const { collectionId } = await assertContactOwner(ownerId, remainingId);
+  await assertContactOwner(ownerId, collectionId, remainingId);
   if (remainingId === otherId) throw new ContactMergeError("A contact cannot be merged with itself.");
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const rows = await tx.contact.findMany({
       where: { collectionId, id: { in: [remainingId, otherId] } },
       select: { ...CONTACT_SELECT, defaultAuctionPlatformId: true, colnectUserId: true },
@@ -816,7 +826,7 @@ export async function mergeContacts(
     });
 
     await tx.contact.update({
-      where: { id: remainingId },
+      where: { id: remainingId, collectionId },
       data: {
         notes: merged.notes,
         fullName: merged.fullName,
@@ -845,7 +855,7 @@ export async function mergeContacts(
     });
     // Nothing names the other any more; were something to have appeared since, the `Restrict` keys
     // refuse the delete and the whole merge with it.
-    await tx.contact.delete({ where: { id: otherId } });
+    await tx.contact.delete({ where: { id: otherId, collectionId } });
   });
 }
 

@@ -6,7 +6,7 @@ import "server-only";
 import { searchTextFilter } from "../search-fields";
 import { catalogVendorWhere } from "../catalog-search-scope";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { shipmentGoingBy } from "../sale-rules";
 import { buyerPaidCurrencyOf } from "../sale-buyer-paid";
 import { buildTrackingUrl } from "../tracking-rules";
@@ -340,7 +340,7 @@ export async function countSales(
   filters: SaleListFilters = {}
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.sale.count({ where: saleListWhere(collectionId, filters) });
+  return collectionDb(collectionId).sale.count({ where: saleListWhere(collectionId, filters) });
 }
 
 /**
@@ -362,7 +362,7 @@ export async function listSalesAwaitingFulfilment(
   collectionId: string
 ): Promise<SaleToDo[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.sale.findMany({
+  const rows = await collectionDb(collectionId).sale.findMany({
     where: saleListWhere(collectionId, { statuses: [...SALES_WAITING_STATUSES] }),
     select: {
       id: true,
@@ -436,7 +436,7 @@ export async function listSalesPaginated(
   const pageSize = filters.pageSize ?? 50;
   const offset = filters.offset ?? 0;
 
-  const rows = await prisma.sale.findMany({
+  const rows = await collectionDb(collectionId).sale.findMany({
     where: saleListWhere(collectionId, filters),
     orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }],
     take: pageSize + 1,
@@ -461,7 +461,7 @@ export async function listSalePlatforms(
   collectionId: string
 ): Promise<{ id: string; name: string; platformCurrency: string | null }[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.sale.findMany({
+  const rows = await collectionDb(collectionId).sale.findMany({
     where: { collectionId },
     select: { platform: { select: { id: true, name: true, platformCurrency: true } } },
     distinct: ["platformId"],
@@ -492,8 +492,8 @@ export async function salesToReview(
   await assertCollectionOwner(ownerId, collectionId);
   const where = saleListWhere(collectionId, { toReview: true });
   const [total, rows] = await Promise.all([
-    prisma.sale.count({ where }),
-    prisma.sale.findMany({
+    collectionDb(collectionId).sale.count({ where }),
+    collectionDb(collectionId).sale.findMany({
       where,
       orderBy: [{ apiReviewAt: "desc" }, { id: "asc" }],
       take: limit,
@@ -553,8 +553,8 @@ export async function salesWithConfirmedBuyerChoice(
     shareToken: { is: { choiceConfirmedAt: { not: null }, choiceLockedAt: { not: null } } },
   } satisfies Prisma.SaleWhereInput;
   const [total, rows] = await Promise.all([
-    prisma.sale.count({ where }),
-    prisma.sale.findMany({
+    collectionDb(collectionId).sale.count({ where }),
+    collectionDb(collectionId).sale.findMany({
       where,
       orderBy: [{ shareToken: { choiceConfirmedAt: "desc" } }, { id: "asc" }],
       take: limit,
@@ -592,5 +592,5 @@ export async function countBuyerCancelledSales(
   buyerId: string
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.sale.count({ where: { collectionId, buyerId, status: SALE_CANCELLED } });
+  return collectionDb(collectionId).sale.count({ where: { collectionId, buyerId, status: SALE_CANCELLED } });
 }

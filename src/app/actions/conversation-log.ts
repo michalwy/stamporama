@@ -58,6 +58,7 @@ function failure(e: unknown, fallback: string): ConversationActionState {
 }
 
 export async function createConversationEntryAction(
+  collectionId: string,
   contactId: string,
   formData: FormData
 ): Promise<ConversationActionState> {
@@ -65,7 +66,7 @@ export async function createConversationEntryAction(
   const input = parseEntry(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    await createConversationEntries(session.user.id, contactId, [input], "collector");
+    await createConversationEntries(session.user.id, collectionId, contactId, [input], "collector");
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to add the entry. Please try again.");
@@ -73,6 +74,7 @@ export async function createConversationEntryAction(
 }
 
 export async function updateConversationEntryAction(
+  collectionId: string,
   entryId: string,
   formData: FormData
 ): Promise<ConversationActionState> {
@@ -80,27 +82,33 @@ export async function updateConversationEntryAction(
   const input = parseEntry(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    await updateConversationEntry(session.user.id, entryId, input);
+    await updateConversationEntry(session.user.id, collectionId, entryId, input);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to save the entry. Please try again.");
   }
 }
 
-export async function deleteConversationEntryAction(entryId: string): Promise<ConversationActionState> {
+export async function deleteConversationEntryAction(
+  collectionId: string,
+  entryId: string
+): Promise<ConversationActionState> {
   const session = await getSession();
   try {
-    await deleteConversationEntry(session.user.id, entryId);
+    await deleteConversationEntry(session.user.id, collectionId, entryId);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to delete the entry. Please try again.");
   }
 }
 
-export async function removeConversationAttachmentAction(attachmentId: string): Promise<ConversationActionState> {
+export async function removeConversationAttachmentAction(
+  collectionId: string,
+  attachmentId: string
+): Promise<ConversationActionState> {
   const session = await getSession();
   try {
-    await removeConversationAttachment(session.user.id, attachmentId);
+    await removeConversationAttachment(session.user.id, collectionId, attachmentId);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to remove the file. Please try again.");

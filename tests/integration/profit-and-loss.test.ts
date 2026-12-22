@@ -161,7 +161,7 @@ describe("profit and loss screen (#1305)", () => {
       ["2026-03-01", "2026-02-10", "2026-01-20", "2026-01-05", "2025-12-20"]
     );
     for (const row of page.items) {
-      const detail = (await getSaleDetail(userId, row.id))!;
+      const detail = (await getSaleDetail(userId, collectionId, row.id))!;
       // The sale screen would count an open lot's copy at its estimate (#1814), and a copy with no
       // cost recorded at none (#1875); this stamp has no catalogue value and every copy here has a
       // lot, so there is neither to count and the two figures agree exactly.

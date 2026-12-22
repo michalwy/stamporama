@@ -64,9 +64,9 @@ describe("the Sales list's tracking link (#3001)", () => {
 
   it("carries the link the sale's own screen draws when the carrier has a tracking address", async () => {
     const saleId = await sale();
-    await updateSaleShipment(userId, saleId, { carrierId: trackedId, trackingCode: "RR 123/PL" });
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: trackedId, trackingCode: "RR 123/PL" });
     const r = await row(saleId);
-    const detail = (await getSaleDetail(userId, saleId))!;
+    const detail = (await getSaleDetail(userId, collectionId, saleId))!;
     assert.equal(r.trackingUrl, "https://track.example.com/?n=RR%20123%2FPL");
     assert.equal(r.trackingUrl, detail.trackingUrl);
     assert.equal(r.trackingCode, "RR 123/PL");
@@ -75,7 +75,7 @@ describe("the Sales list's tracking link (#3001)", () => {
 
   it("has no link without a tracking number", async () => {
     const saleId = await sale();
-    await updateSaleShipment(userId, saleId, { carrierId: trackedId, trackingCode: null });
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: trackedId, trackingCode: null });
     const r = await row(saleId);
     assert.equal(r.trackingUrl, null);
     assert.equal(r.trackingCode, null);
@@ -83,7 +83,7 @@ describe("the Sales list's tracking link (#3001)", () => {
 
   it("has no link when the carrier has no tracking address", async () => {
     const saleId = await sale();
-    await updateSaleShipment(userId, saleId, { carrierId: untrackedId, trackingCode: "PL999" });
+    await updateSaleShipment(userId, collectionId, saleId, { carrierId: untrackedId, trackingCode: "PL999" });
     const r = await row(saleId);
     assert.equal(r.trackingUrl, null);
     assert.equal(r.trackingCode, "PL999");

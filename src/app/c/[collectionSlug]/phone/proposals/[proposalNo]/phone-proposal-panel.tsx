@@ -203,7 +203,7 @@ function PhoneProposalHandover({
       return null;
     }
     const { createProposalShareLinkAction } = await import("@/app/actions/proposals");
-    const result = await createProposalShareLinkAction(proposal.proposalId);
+    const result = await createProposalShareLinkAction(collectionId, proposal.proposalId);
     if (result.status === "error") {
       setError(result.message);
       return null;
@@ -214,7 +214,7 @@ function PhoneProposalHandover({
 
   async function markSent(): Promise<string | null> {
     const { moveProposalAction } = await import("@/app/actions/proposals");
-    const result = await moveProposalAction(proposal.proposalId, "send");
+    const result = await moveProposalAction(collectionId, proposal.proposalId, "send");
     return result.status === "error" ? result.message : null;
   }
 
@@ -271,7 +271,7 @@ function PhoneProposalHandover({
     setError(undefined);
     startTransition(async () => {
       const { setProposalLanguageAction } = await import("@/app/actions/proposals");
-      const result = await setProposalLanguageAction(proposal.proposalId, code);
+      const result = await setProposalLanguageAction(collectionId, proposal.proposalId, code);
       if (result.status === "error") setError(result.message);
       else {
         toast({ message: `${languageLabel(code)} saved on ${proposal.contact.name} for their next proposal too` });

@@ -447,7 +447,7 @@ function ConversationPanel({
           onSubmit={(fd) =>
             run(async () => {
               const { createConversationEntryAction } = await import("@/app/actions/conversation-log");
-              return createConversationEntryAction(contactId, fd);
+              return createConversationEntryAction(collectionId, contactId, fd);
             }, "Entry added")
           }
         />
@@ -466,7 +466,7 @@ function ConversationPanel({
           onSubmit={(fd) =>
             run(async () => {
               const { updateConversationEntryAction } = await import("@/app/actions/conversation-log");
-              return updateConversationEntryAction(dialog.entry.id, fd);
+              return updateConversationEntryAction(collectionId, dialog.entry.id, fd);
             }, "Entry saved")
           }
         />
@@ -485,7 +485,7 @@ function ConversationPanel({
           onConfirm={() =>
             run(async () => {
               const { deleteConversationEntryAction } = await import("@/app/actions/conversation-log");
-              return deleteConversationEntryAction(dialog.entry.id);
+              return deleteConversationEntryAction(collectionId, dialog.entry.id);
             }, "Entry deleted")
           }
         />
@@ -504,7 +504,7 @@ function ConversationPanel({
           onConfirm={() =>
             run(async () => {
               const { removeConversationAttachmentAction } = await import("@/app/actions/conversation-log");
-              return removeConversationAttachmentAction(dialog.attachment.id);
+              return removeConversationAttachmentAction(collectionId, dialog.attachment.id);
             }, "File removed")
           }
         />

@@ -25,6 +25,7 @@ export async function GET(
     return NextResponse.json(
       await listFreeExtraCandidates(
         session.user.id,
+        collectionId,
         saleId,
         await readIncludeSpecialised(collectionId),
         readFreeExtraFilterQuery(request.nextUrl.searchParams)

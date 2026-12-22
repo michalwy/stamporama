@@ -292,7 +292,7 @@ export function ContactDetailPanel({ collectionId, collectionSlug, contactId }: 
           onSubmit={(fd) => {
             startTransition(async () => {
               const { updateContactAction } = await import("@/app/actions/contacts");
-              const result = await updateContactAction(contact.id, fd);
+              const result = await updateContactAction(collectionId, contact.id, fd);
               if (result.status === "success") {
                 setEditing(false);
                 setError(undefined);
@@ -324,7 +324,7 @@ export function ContactDetailPanel({ collectionId, collectionSlug, contactId }: 
             setError(undefined);
             startTransition(async () => {
               const { mergeContactsAction } = await import("@/app/actions/contacts");
-              const result = await mergeContactsAction(remainingContactId, otherContactId);
+              const result = await mergeContactsAction(collectionId, remainingContactId, otherContactId);
               if (result.status === "error") {
                 setError(result.message);
                 return;

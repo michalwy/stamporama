@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getActiveStorage, getStorage } from "./storage";
 import { MAX_UPLOAD_BYTES, THUMB_MAX_EDGE } from "./photos/process";
 import {
@@ -163,13 +163,14 @@ function attachmentPrefix(collectionId: string): string {
  */
 export async function addConversationAttachments(
   ownerId: string,
+  collectionId: string,
   entryId: string,
   inputs: readonly ConversationAttachmentInput[]
 ): Promise<ConversationAttachmentData[]> {
   if (inputs.length === 0) return [];
-  const entry = await prisma.conversationEntry.findFirst({
-    where: { id: entryId, collection: { ownerId } },
-    select: { collectionId: true, _count: { select: { attachments: true } } },
+  const entry = await collectionDb(collectionId).conversationEntry.findFirst({
+    where: { id: entryId, collectionId, collection: { ownerId } },
+    select: { _count: { select: { attachments: true } } },
   });
   if (!entry) throw new ConversationAttachmentError("That conversation entry is not in this collection any more.");
   if (entry._count.attachments + inputs.length > MAX_ATTACHMENTS_PER_ENTRY) {
@@ -183,7 +184,7 @@ export async function addConversationAttachments(
   try {
     const rows: Prisma.ConversationAttachmentUncheckedCreateInput[] = [];
     for (const file of prepared) {
-      const prefix = attachmentPrefix(entry.collectionId);
+      const prefix = attachmentPrefix(collectionId);
       const storageKey = `${prefix}/original.${attachmentExtension(file.contentType)}`;
       await storage.put(storageKey, file.bytes, file.contentType, "delivery");
       written.push(storageKey);
@@ -194,7 +195,7 @@ export async function addConversationAttachments(
         written.push(thumbKey);
       }
       rows.push({
-        collectionId: entry.collectionId,
+        collectionId,
         entryId,
         fileName: file.fileName,
         contentType: file.contentType,
@@ -206,9 +207,11 @@ export async function addConversationAttachments(
         heightPx: file.heightPx,
       });
     }
-    const created = await prisma.$transaction(
-      rows.map((data) => prisma.conversationAttachment.create({ data, select: ATTACHMENT_SELECT }))
-    );
+    const created = await collectionDb(collectionId).$transaction(async (tx) => {
+      const added = [];
+      for (const data of rows) added.push(await tx.conversationAttachment.create({ data, select: ATTACHMENT_SELECT }));
+      return added;
+    });
     return created.map(toAttachmentData);
   } catch (err) {
     await Promise.all(written.map((key) => storage.delete(key).catch(() => undefined)));
@@ -225,11 +228,15 @@ export interface ConversationAttachmentRef {
 
 const REF_SELECT = { storageBackend: true, storageKey: true, thumbKey: true } as const;
 
-/** The bytes of every attachment the rows matching `where` hold. */
+/** The bytes of every attachment the collection's rows matching `where` hold. */
 export async function conversationAttachmentRefs(
+  collectionId: string,
   where: Prisma.ConversationAttachmentWhereInput
 ): Promise<ConversationAttachmentRef[]> {
-  return prisma.conversationAttachment.findMany({ where, select: REF_SELECT });
+  return collectionDb(collectionId).conversationAttachment.findMany({
+    where: { AND: [{ collectionId }, where] },
+    select: REF_SELECT,
+  });
 }
 
 /** Delete the bytes {@link conversationAttachmentRefs} read, best-effort: a failure is logged and
@@ -251,13 +258,17 @@ export async function deleteConversationAttachmentBytes(refs: readonly Conversat
 }
 
 /** Remove one attachment and its file. Answers the entry it was on. */
-export async function removeConversationAttachment(ownerId: string, attachmentId: string): Promise<{ entryId: string }> {
-  const row = await prisma.conversationAttachment.findFirst({
-    where: { id: attachmentId, collection: { ownerId } },
+export async function removeConversationAttachment(
+  ownerId: string,
+  collectionId: string,
+  attachmentId: string
+): Promise<{ entryId: string }> {
+  const row = await collectionDb(collectionId).conversationAttachment.findFirst({
+    where: { id: attachmentId, collectionId, collection: { ownerId } },
     select: { entryId: true, ...REF_SELECT },
   });
   if (!row) throw new ConversationAttachmentError("That attachment is not in this collection any more.");
-  await prisma.conversationAttachment.delete({ where: { id: attachmentId } });
+  await collectionDb(collectionId).conversationAttachment.delete({ where: { id: attachmentId, collectionId } });
   await deleteConversationAttachmentBytes([row]);
   return { entryId: row.entryId };
 }
@@ -269,7 +280,7 @@ export async function getConversationAttachmentForServing(
   collectionId: string,
   attachmentId: string
 ): Promise<{ fileName: string; contentType: string; storageBackend: string; storageKey: string; thumbKey: string | null } | null> {
-  return prisma.conversationAttachment.findFirst({
+  return collectionDb(collectionId).conversationAttachment.findFirst({
     where: { id: attachmentId, collectionId, collection: { ownerId } },
     select: { fileName: true, contentType: true, ...REF_SELECT },
   });
@@ -281,7 +292,7 @@ export async function getConversationAttachment(
   collectionId: string,
   attachmentId: string
 ): Promise<(ConversationAttachmentData & { entryId: string }) | null> {
-  const row = await prisma.conversationAttachment.findFirst({
+  const row = await collectionDb(collectionId).conversationAttachment.findFirst({
     where: { id: attachmentId, collectionId, collection: { ownerId } },
     select: { ...ATTACHMENT_SELECT, entryId: true },
   });

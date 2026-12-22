@@ -109,7 +109,7 @@ describe("offer-owned composition + coordination", () => {
       transactionUrl: null,
       soldAt: new Date(), currency: "EUR", buyerHandling: null, buyerPaidTotal: null, commission: null,
     });
-    await addSaleLines(userId, saleId, [{ offerId: offerA, offerSetId: setA, price: "5.00", itemIds: [x] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId: offerA, offerSetId: setA, price: "5.00", itemIds: [x] }]);
 
     const soldOffer = await prisma.offer.findUnique({ where: { id: offerA }, select: { state: true } });
     assert.equal(soldOffer?.state, "sold", "an offer whose every set sold through it flips to sold");
@@ -131,7 +131,7 @@ describe("offer-owned composition + coordination", () => {
       soldAt: new Date(), currency: "EUR", buyerHandling: null, buyerPaidTotal: null, commission: null,
     });
     await assert.rejects(
-      () => addSaleLines(userId, saleId, [{ offerId: offerB, offerSetId: setB, price: "6.00", itemIds: [x] }]),
+      () => addSaleLines(userId, collectionId, saleId, [{ offerId: offerB, offerSetId: setB, price: "6.00", itemIds: [x] }]),
       (e: unknown) => e instanceof SaleActionBlockedError && e.reason === "already-sold"
     );
   });
@@ -142,7 +142,7 @@ describe("offer-owned composition + coordination", () => {
       transactionUrl: null,
       soldAt: new Date(), currency: "EUR", buyerHandling: null, buyerPaidTotal: null, commission: null,
     });
-    await addSaleLines(userId, saleId, [{ offerId: offerQD, offerSetId: setQDy, price: "5.00", itemIds: [y] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId: offerQD, offerSetId: setQDy, price: "5.00", itemIds: [y] }]);
 
     const qd = await prisma.offer.findUnique({ where: { id: offerQD }, select: { state: true } });
     assert.equal(qd?.state, "active", "the offer still has its z-set to sell");
@@ -179,7 +179,7 @@ describe("offer-owned composition + coordination", () => {
       transactionUrl: null,
       soldAt: new Date(), currency: "EUR", buyerHandling: null, buyerPaidTotal: null, commission: null,
     });
-    await addSaleLines(userId, saleId, [{ offerId: offerQD, offerSetId: setQDz, price: "5.00", itemIds: [z] }]);
+    await addSaleLines(userId, collectionId, saleId, [{ offerId: offerQD, offerSetId: setQDz, price: "5.00", itemIds: [z] }]);
     const qd = await prisma.offer.findUnique({
       where: { id: offerQD },
       select: { state: true, inActiveBidding: true },

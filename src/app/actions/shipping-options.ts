@@ -29,9 +29,12 @@ async function getSession() {
   return session;
 }
 
-export async function getShippingOptionsAction(platformId: string): Promise<ShippingOptionData[]> {
+export async function getShippingOptionsAction(
+  collectionId: string,
+  platformId: string
+): Promise<ShippingOptionData[]> {
   const session = await getSession();
-  return getShippingOptions(session.user.id, platformId);
+  return getShippingOptions(session.user.id, collectionId, platformId);
 }
 
 /** Shared field parsing. An option's buyer price is required — it is what the buyer message lists. */
@@ -79,6 +82,7 @@ export async function createShippingOptionAction(
 }
 
 export async function updateShippingOptionAction(
+  collectionId: string,
   optionId: string,
   formData: FormData
 ): Promise<ShippingOptionActionState> {
@@ -86,7 +90,7 @@ export async function updateShippingOptionAction(
   const parsed = parseFields(formData);
   if (!parsed.ok) return { status: "error", message: parsed.message };
   try {
-    await updateShippingOption(session.user.id, optionId, parsed);
+    await updateShippingOption(session.user.id, collectionId, optionId, parsed);
     return { status: "success" };
   } catch (e) {
     if (isDuplicateName(e)) return { status: "error", message: DUPLICATE_MESSAGE };
@@ -95,11 +99,12 @@ export async function updateShippingOptionAction(
 }
 
 export async function deleteShippingOptionAction(
+  collectionId: string,
   optionId: string
 ): Promise<ShippingOptionActionState> {
   const session = await getSession();
   try {
-    await deleteShippingOption(session.user.id, optionId);
+    await deleteShippingOption(session.user.id, collectionId, optionId);
     return { status: "success" };
   } catch (e) {
     if (e instanceof ShippingOptionInUseError) {

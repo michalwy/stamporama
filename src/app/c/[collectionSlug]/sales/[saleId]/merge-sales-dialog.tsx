@@ -136,7 +136,7 @@ export function MergeSalesDialog({
     queryKey: [...saleKeys.all(collectionId), "merge-candidates", saleId] as const,
     queryFn: async () => {
       const { getSaleMergeCandidatesAction } = await import("@/app/actions/sales");
-      const result = await getSaleMergeCandidatesAction(saleId);
+      const result = await getSaleMergeCandidatesAction(collectionId, saleId);
       if (result.status === "error") throw new Error(result.message);
       return result;
     },
@@ -260,6 +260,7 @@ export function MergeSalesDialog({
                       rows.length === 0 ? null : (
                         <CandidateGroup
                           key={heading}
+                          collectionId={collectionId}
                           heading={heading}
                           rows={rows}
                           currency={currency}
@@ -420,6 +421,7 @@ const CANDIDATE_COLUMNS = 8;
 
 /** One group of the candidates' table — *Same buyer* or *Other buyers* — under its heading row. */
 function CandidateGroup({
+  collectionId,
   heading,
   rows,
   currency,
@@ -429,6 +431,7 @@ function CandidateGroup({
   onToggle,
   disabled,
 }: {
+  collectionId: string;
   heading: string;
   rows: SaleMergeCandidate[];
   currency: string;
@@ -506,7 +509,7 @@ function CandidateGroup({
                   colSpan={CANDIDATE_COLUMNS - 1}
                   style={{ ...CELL, paddingTop: 0, background: picked ? "var(--color-accent-soft)" : undefined }}
                 >
-                  <CandidateLines saleId={c.id} currency={currency} />
+                  <CandidateLines collectionId={collectionId} saleId={c.id} currency={currency} />
                 </td>
               </tr>
             )}
@@ -518,12 +521,20 @@ function CandidateGroup({
 }
 
 /** An opened row's sold sets (#2565) — offer number, title and price — read when it is opened. */
-function CandidateLines({ saleId, currency }: { saleId: string; currency: string }) {
+function CandidateLines({
+  collectionId,
+  saleId,
+  currency,
+}: {
+  collectionId: string;
+  saleId: string;
+  currency: string;
+}) {
   const query = useQuery({
     queryKey: ["sale-merge-candidate-lines", saleId] as const,
     queryFn: async () => {
       const { getSaleMergeCandidateLinesAction } = await import("@/app/actions/sales");
-      const result = await getSaleMergeCandidateLinesAction(saleId);
+      const result = await getSaleMergeCandidateLinesAction(collectionId, saleId);
       if (result.status === "error") throw new Error(result.message);
       return result.lines;
     },

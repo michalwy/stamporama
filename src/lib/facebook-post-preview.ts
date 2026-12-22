@@ -316,9 +316,9 @@ export async function createFacebookPostPreviewToken(ownerId: string, postId: st
 /** Withdraw the link. The row is deleted rather than flagged: a revoked credential kept around is a
  *  credential someone can un-revoke. */
 export async function revokeFacebookPostPreviewToken(ownerId: string, postId: string): Promise<void> {
-  await assertPostOwner(ownerId, postId);
+  const { collectionId } = await assertPostOwner(ownerId, postId);
   await prisma.$transaction(async (tx) => {
-    await recordShareLinkWithdrawn(tx, { kind: "post_preview", subjectId: postId });
+    await recordShareLinkWithdrawn(tx, { collectionId, kind: "post_preview", subjectId: postId });
     await tx.facebookPostPreviewToken.deleteMany({ where: { postId } });
   });
 }

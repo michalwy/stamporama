@@ -22,7 +22,7 @@ export async function GET(
   const today = new Date().toISOString().slice(0, 10);
 
   try {
-    const page = await getContactPage(session.user.id, contactId, period, today);
+    const page = await getContactPage(session.user.id, collectionId, contactId, period, today);
     if (!page || page.contact.collectionId !== collectionId) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

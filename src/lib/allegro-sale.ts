@@ -291,7 +291,7 @@ export async function getAllegroOrderSalePrefill(
   const shipping =
     platform && live.order?.delivery
       ? matchShippingOption(
-          await getShippingOptions(ownerId, platform.id),
+          await getShippingOptions(ownerId, collectionId, platform.id),
           live.order.delivery.methodName
         )
       : null;
@@ -436,7 +436,7 @@ export async function recordAllegroOrderSale(
     // Adding to the sale that already claims this order. Its header is the collector's own record
     // and is left exactly as it stands — this is the remainder of an order, not a correction of a
     // sale. Named by its order number, so a sale already sent takes the remainder too (#1950).
-    await addSaleLines(ownerId, existing.id, lines, { toSentSale: true });
+    await addSaleLines(ownerId, collectionId, existing.id, lines, { toSentSale: true });
     return { saleId: existing.id, saleNo: existing.saleNo, created: false, linesError: null };
   }
 
@@ -458,7 +458,7 @@ export async function recordAllegroOrderSale(
 
   let linesError: string | null = null;
   try {
-    await addSaleLines(ownerId, saleId, lines);
+    await addSaleLines(ownerId, collectionId, saleId, lines);
   } catch (err) {
     // The header exists even though the sets did not go on — the same outcome the quick-sell flow
     // accepts (#225). Reported, so the collector lands on a real sale and finishes it there.
@@ -470,7 +470,7 @@ export async function recordAllegroOrderSale(
   // this call created: a sale the collector has already moved along is not walked back.
   if (order.paymentStatus === "paid") {
     try {
-      await setSaleStatus(ownerId, saleId, "paid");
+      await setSaleStatus(ownerId, collectionId, saleId, "paid");
     } catch {
       // A status that would not advance is not worth failing a recorded sale over; the sale is
       // there, at `ordered`, and the status is one click on its own screen.

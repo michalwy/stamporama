@@ -96,7 +96,7 @@ export async function attachSaleFiles(context: OperationContext, params: ParsedP
   // One at a time, so each file is answered on its own.
   for (const { index, spec } of toAdd) {
     try {
-      const [attachment] = await addSaleAttachments(context.ownerId, saleId, [{ name: spec.name, bytes: spec.bytes }]);
+      const [attachment] = await addSaleAttachments(context.ownerId, context.collectionId, saleId, [{ name: spec.name, bytes: spec.bytes }]);
       answers.push({ index, status: "attached", attachment: agentSaleAttachment(attachment, context.collectionId) });
     } catch (error) {
       if (!(error instanceof SaleAttachmentError)) throw error;

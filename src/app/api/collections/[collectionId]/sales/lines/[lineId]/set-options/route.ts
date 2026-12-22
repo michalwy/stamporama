@@ -15,8 +15,8 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { lineId } = await params;
-  const choice = await listSaleLineSetOptions(session.user.id, lineId);
+  const { collectionId, lineId } = await params;
+  const choice = await listSaleLineSetOptions(session.user.id, collectionId, lineId);
   if (!choice) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

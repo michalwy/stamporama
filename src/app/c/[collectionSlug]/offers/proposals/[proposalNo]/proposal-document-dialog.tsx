@@ -102,7 +102,7 @@ export function ProposalDocumentDialog({
   function mint() {
     setError(undefined);
     startTransition(async () => {
-      const result = await createProposalShareLinkAction(proposalId);
+      const result = await createProposalShareLinkAction(collectionId, proposalId);
       if (result.status === "success") {
         setMinted(`${window.location.origin}${proposalSharePath(result.token)}`);
         setConfirmRegenerate(false);
@@ -116,7 +116,7 @@ export function ProposalDocumentDialog({
   function revoke() {
     setError(undefined);
     startTransition(async () => {
-      const result = await revokeProposalShareLinkAction(proposalId);
+      const result = await revokeProposalShareLinkAction(collectionId, proposalId);
       if (result.status === "success") {
         await queryClient.invalidateQueries({ queryKey: linkKey });
         onChanged();

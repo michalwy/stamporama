@@ -242,14 +242,14 @@ export async function importDelcampeOrder(
   });
 
   try {
-    await addSaleLines(ownerId, saleId, plan.lines);
+    await addSaleLines(ownerId, collectionId, saleId, plan.lines);
   } catch (err) {
     // All lines or nothing, kept true even against a race: everything above said this order could be
     // recorded whole, so a failure here is a copy that sold in another tab between the check and the
     // write. The header this call created seconds ago carries no lines and stands for nothing, and
     // leaving it behind would be an empty sale nobody asked for holding this order's number — which
     // is also what would make the next attempt answer "already recorded".
-    await deleteSale(ownerId, saleId).catch(() => {});
+    await deleteSale(ownerId, collectionId, saleId).catch(() => {});
     throw new DelcampeOrderError(
       err instanceof Error ? err.message : "The sold sets could not be recorded."
     );

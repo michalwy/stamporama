@@ -106,7 +106,7 @@ export async function readOfferSpecification(
 
   const copies = offer.sets.flatMap((set) => set.items);
   const [sold, slots, toCopy, title] = await Promise.all([
-    soldItemIds(copies.map((li) => li.itemId)),
+    soldItemIds(collectionId, copies.map((li) => li.itemId)),
     // Read only for an offer that groups its photos by checklist, as the photo planner reads them.
     offer.photoGroupByChecklist
       ? loadChecklistSlots(

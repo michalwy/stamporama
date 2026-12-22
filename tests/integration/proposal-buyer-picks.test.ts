@@ -69,8 +69,8 @@ describe("the buyer's picks on a proposal's live page (#2601)", () => {
     const offerIds: string[] = [];
     for (const price of prices) offerIds.push(await lot(price));
     // One at a time, so each takes the next lot number in the order given.
-    for (const offerId of offerIds) await addProposalLots(userId, proposalId, [offerId]);
-    const { token } = await createProposalShareToken(userId, proposalId);
+    for (const offerId of offerIds) await addProposalLots(userId, collectionId, proposalId, [offerId]);
+    const { token } = await createProposalShareToken(userId, collectionId, proposalId);
     return { proposalId, offerIds, access: (await verifyProposalShareToken(token))! };
   }
 
@@ -115,7 +115,7 @@ describe("the buyer's picks on a proposal's live page (#2601)", () => {
     // Reloading the page keeps the ticks.
     assert.deepEqual(await buyerTicks(access), [2, 5, 7]);
 
-    const screen = (await getProposalScreen(userId, proposalId))!;
+    const screen = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.deepEqual(
       screen.lots.filter((l) => l.pick === "picked").map((l) => l.lotNo),
       [2, 5, 7]
@@ -125,7 +125,7 @@ describe("the buyer's picks on a proposal's live page (#2601)", () => {
     const { items } = await listProposalsPaginated(userId, collectionId);
     assert.equal(items.find((p) => p.proposalId === proposalId)!.pickedLotCount, 3);
 
-    const options = await getProposalSaleOptions(userId, proposalId);
+    const options = await getProposalSaleOptions(userId, collectionId, proposalId);
     assert.deepEqual(
       options.lots.filter((l) => l.picked).map((l) => l.offerId),
       [offerIds[1], offerIds[4], offerIds[6]]
@@ -143,20 +143,20 @@ describe("the buyer's picks on a proposal's live page (#2601)", () => {
     await saveProposalBuyerPick(access, 2, true, first);
     const later = new Date("2026-11-21T09:00:00Z");
     assert.deepEqual((await saveProposalBuyerPick(access, 1, false, later)).picked, [2]);
-    assert.deepEqual((await getProposalScreen(userId, proposalId))!.buyerPicks, { count: 1, changedAt: later.toISOString() });
+    assert.deepEqual((await getProposalScreen(userId, collectionId, proposalId))!.buyerPicks, { count: 1, changedAt: later.toISOString() });
 
     await saveProposalBuyerPick(access, 2, false, later);
-    assert.equal((await getProposalScreen(userId, proposalId))!.buyerPicks, null);
+    assert.equal((await getProposalScreen(userId, collectionId, proposalId))!.buyerPicks, null);
   });
 
   it("takes ticks while the proposal is Sent, keeps them when it is reopened, and refuses them once it is closed", async () => {
     const { proposalId, access } = await proposalWith("5.00", "6.00");
-    await moveProposal(userId, proposalId, "send");
+    await moveProposal(userId, collectionId, proposalId, "send");
     await saveProposalBuyerPick(access, 1, true);
-    await moveProposal(userId, proposalId, "reopen");
+    await moveProposal(userId, collectionId, proposalId, "reopen");
     assert.deepEqual(await buyerTicks(access), [1]);
 
-    await moveProposal(userId, proposalId, "decline");
+    await moveProposal(userId, collectionId, proposalId, "decline");
     await assert.rejects(saveProposalBuyerPick(access, 2, true), /closed/);
     await assert.rejects(saveProposalBuyerPick(access, 1, false), /closed/);
     assert.equal((await readSharedProposalDocument(access)).standing, "closed");
@@ -179,7 +179,7 @@ describe("the buyer's picks on a proposal's live page (#2601)", () => {
       ]
     );
 
-    const screen = (await getProposalScreen(userId, proposalId))!;
+    const screen = (await getProposalScreen(userId, collectionId, proposalId))!;
     assert.deepEqual(
       screen.lots.map((l) => l.pick),
       ["unavailable", null]
@@ -190,12 +190,12 @@ describe("the buyer's picks on a proposal's live page (#2601)", () => {
   it("takes the pick off a lot taken out of the proposal, so it follows the offer nowhere", async () => {
     const { proposalId, offerIds, access } = await proposalWith("5.00", "6.00");
     await saveProposalBuyerPick(access, 1, true);
-    await removeProposalLot(userId, proposalId, offerIds[0]);
+    await removeProposalLot(userId, collectionId, proposalId, offerIds[0]);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offerIds[0] } })).proposalPickedAt, null);
 
     // Back in, it is not ticked.
-    await addProposalLots(userId, proposalId, [offerIds[0]]);
-    assert.equal((await getProposalScreen(userId, proposalId))!.buyerPicks, null);
+    await addProposalLots(userId, collectionId, proposalId, [offerIds[0]]);
+    assert.equal((await getProposalScreen(userId, collectionId, proposalId))!.buyerPicks, null);
   });
 
   it("refuses a lot number the proposal does not have", async () => {

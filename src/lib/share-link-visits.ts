@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, credentialDb, instanceTaskDb } from "./db-handles";
 import {
   shareLinkStatus,
   shareLinkVisitCutoff,
@@ -54,10 +55,10 @@ export async function recordShareLinkMinted(
 /** The subject's link was withdrawn. Its visits stay, under a link marked withdrawn. */
 export async function recordShareLinkWithdrawn(
   tx: DbTransaction,
-  subject: { kind: ShareLinkKind; subjectId: string; now?: Date }
+  subject: { collectionId: string; kind: ShareLinkKind; subjectId: string; now?: Date }
 ): Promise<void> {
   await tx.shareLink.updateMany({
-    where: { kind: subject.kind, subjectId: subject.subjectId, endedAt: null },
+    where: { collectionId: subject.collectionId, kind: subject.kind, subjectId: subject.subjectId, endedAt: null },
     data: { endedAt: subject.now ?? new Date(), endReason: "withdrawn" },
   });
 }
@@ -87,19 +88,27 @@ export async function recordShareLinkVisit(
   now: Date = new Date()
 ): Promise<boolean> {
   try {
-    const link = await prisma.shareLink.findUnique({
-      where: { tokenHash: hashShareToken(rawToken) },
-      select: { id: true, kind: true, collection: { select: { ownerId: true } } },
+    const hash = hashShareToken(rawToken);
+    // The link's own row, a replaced or withdrawn one's too, says which collection the visit is in.
+    const link = await credentialDb(hash).shareLink.findUnique({
+      where: { tokenHash: hash },
+      select: { id: true, kind: true, collectionId: true },
     });
     if (!link || link.kind !== kind) return false;
-    await prisma.shareLinkVisit.create({
-      data: {
-        shareLinkId: link.id,
-        at: now,
-        ipAddress: visitor.ipAddress?.slice(0, IP_ADDRESS_MAX) || null,
-        userAgent: visitor.userAgent?.slice(0, USER_AGENT_MAX) || null,
-        own: visitor.userId !== null && visitor.userId === link.collection.ownerId,
-      },
+    await collectionDb(link.collectionId).$transaction(async (tx) => {
+      const { ownerId } = await tx.collection.findUniqueOrThrow({
+        where: { id: link.collectionId },
+        select: { ownerId: true },
+      });
+      await tx.shareLinkVisit.create({
+        data: {
+          shareLinkId: link.id,
+          at: now,
+          ipAddress: visitor.ipAddress?.slice(0, IP_ADDRESS_MAX) || null,
+          userAgent: visitor.userAgent?.slice(0, USER_AGENT_MAX) || null,
+          own: visitor.userId !== null && visitor.userId === ownerId,
+        },
+      });
     });
     return true;
   } catch (err) {
@@ -109,18 +118,22 @@ export async function recordShareLinkVisit(
 }
 
 /** The live rows' hashes for one subject — what tells a current link from one whose row went. */
-async function liveTokenHashes(kind: ShareLinkKind, subjectId: string): Promise<Set<string>> {
+async function liveTokenHashes(
+  collectionId: string,
+  kind: ShareLinkKind,
+  subjectId: string
+): Promise<Set<string>> {
   const select = { tokenHash: true } as const;
   const rows: { tokenHash: string }[] =
     kind === "post_preview"
-      ? await prisma.facebookPostPreviewToken.findMany({ where: { postId: subjectId }, select })
+      ? await collectionDb(collectionId).facebookPostPreviewToken.findMany({ where: { postId: subjectId }, select })
       : kind === "offer_specification"
-        ? await prisma.offerSpecificationShareToken.findMany({ where: { offerId: subjectId }, select })
+        ? await collectionDb(collectionId).offerSpecificationShareToken.findMany({ where: { offerId: subjectId }, select })
         : kind === "proposal"
-          ? await prisma.proposalShareToken.findMany({ where: { proposalId: subjectId }, select })
+          ? await collectionDb(collectionId).proposalShareToken.findMany({ where: { proposalId: subjectId }, select })
           : kind === "sale"
-            ? await prisma.saleShareToken.findMany({ where: { saleId: subjectId }, select })
-            : await prisma.tradeShareToken.findMany({ where: { tradeId: subjectId }, select });
+            ? await collectionDb(collectionId).saleShareToken.findMany({ where: { saleId: subjectId }, select })
+            : await collectionDb(collectionId).tradeShareToken.findMany({ where: { tradeId: subjectId }, select });
   return new Set(rows.map((row) => row.tokenHash));
 }
 
@@ -135,11 +148,11 @@ export async function readShareLinkHistory(
   kind: ShareLinkKind,
   subjectId: string
 ): Promise<ShareLinkHistory> {
-  const collection = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
+  const collection = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
   if (!collection) throw new Error("Collection not found or access denied.");
 
   const [rows, live] = await Promise.all([
-    prisma.shareLink.findMany({
+    collectionDb(collectionId).shareLink.findMany({
       where: { collectionId, kind, subjectId },
       orderBy: { createdAt: "desc" },
       select: {
@@ -154,7 +167,7 @@ export async function readShareLinkHistory(
         },
       },
     }),
-    liveTokenHashes(kind, subjectId),
+    liveTokenHashes(collectionId, kind, subjectId),
   ]);
 
   const links = rows
@@ -183,23 +196,41 @@ export async function readShareLinkHistory(
  * none left to show — one that ended over 90 days ago, or whose live row is gone with it (a subject
  * deleted) and was made over 90 days ago. A link ended more recently is kept even with no visits, so
  * an opening of the replaced address next week is still recorded under it.
+ *
+ * One collection at a time, each in a transaction of its own that acts for it.
  */
 export async function sweepShareLinkVisits(now: Date = new Date()): Promise<{ visits: number; links: number }> {
   const cutoff = shareLinkVisitCutoff(now);
-  const visits = await prisma.shareLinkVisit.deleteMany({ where: { at: { lt: cutoff } } });
-  const links = await prisma.$executeRaw`
-    DELETE FROM "share_link" l
-    WHERE NOT EXISTS (SELECT 1 FROM "share_link_visit" v WHERE v."shareLinkId" = l."id")
-      AND (
-        (l."endedAt" IS NOT NULL AND l."endedAt" < ${cutoff})
-        OR (
-          l."endedAt" IS NULL AND l."createdAt" < ${cutoff}
-          AND NOT EXISTS (SELECT 1 FROM "facebook_post_preview_token" t WHERE t."tokenHash" = l."tokenHash")
-          AND NOT EXISTS (SELECT 1 FROM "offer_specification_share_token" t WHERE t."tokenHash" = l."tokenHash")
-          AND NOT EXISTS (SELECT 1 FROM "proposal_share_token" t WHERE t."tokenHash" = l."tokenHash")
-          AND NOT EXISTS (SELECT 1 FROM "sale_share_token" t WHERE t."tokenHash" = l."tokenHash")
-          AND NOT EXISTS (SELECT 1 FROM "trade_share_token" t WHERE t."tokenHash" = l."tokenHash")
-        )
-      )`;
-  return { visits: visits.count, links };
+  const collections = await instanceTaskDb("background_work").collection.findMany({ select: { id: true } });
+  const swept = { visits: 0, links: 0 };
+  for (const { id } of collections) {
+    const { visits, links } = await sweepCollection(id, cutoff);
+    swept.visits += visits;
+    swept.links += links;
+  }
+  return swept;
+}
+
+async function sweepCollection(collectionId: string, cutoff: Date): Promise<{ visits: number; links: number }> {
+  return collectionDb(collectionId).$transaction(async (tx) => {
+    const visits = await tx.shareLinkVisit.deleteMany({
+      where: { at: { lt: cutoff }, shareLink: { collectionId } },
+    });
+    const links = await tx.$executeRaw`
+      DELETE FROM "share_link" l
+      WHERE l."collectionId" = ${collectionId}
+        AND NOT EXISTS (SELECT 1 FROM "share_link_visit" v WHERE v."shareLinkId" = l."id")
+        AND (
+          (l."endedAt" IS NOT NULL AND l."endedAt" < ${cutoff})
+          OR (
+            l."endedAt" IS NULL AND l."createdAt" < ${cutoff}
+            AND NOT EXISTS (SELECT 1 FROM "facebook_post_preview_token" t WHERE t."tokenHash" = l."tokenHash")
+            AND NOT EXISTS (SELECT 1 FROM "offer_specification_share_token" t WHERE t."tokenHash" = l."tokenHash")
+            AND NOT EXISTS (SELECT 1 FROM "proposal_share_token" t WHERE t."tokenHash" = l."tokenHash")
+            AND NOT EXISTS (SELECT 1 FROM "sale_share_token" t WHERE t."tokenHash" = l."tokenHash")
+            AND NOT EXISTS (SELECT 1 FROM "trade_share_token" t WHERE t."tokenHash" = l."tokenHash")
+          )
+        )`;
+    return { visits: visits.count, links };
+  });
 }

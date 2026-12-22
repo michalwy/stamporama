@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getItemStamps, type ItemStampSummary } from "./holdings/copies";
 import {
   COPY_VALUATION_SELECT,
@@ -55,8 +55,8 @@ export async function getCarrierValuation(
   modifier?: ValueModifier | null
 ): Promise<CarrierValuationRead> {
   const stamps = await getItemStamps(ownerId, collectionId, itemId);
-  const item = await prisma.item.findUniqueOrThrow({
-    where: { id: itemId },
+  const item = await collectionDb(collectionId).item.findUniqueOrThrow({
+    where: { id: itemId, collectionId },
     select: {
       id: true,
       stampId: true,
@@ -107,18 +107,19 @@ export async function getCarrierValuation(
  */
 export async function setPieceValuation(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   input: { franking?: Franking; method?: ValuationMethod | null }
 ): Promise<void> {
-  const item = await prisma.item.findUnique({
-    where: { id: itemId },
+  const item = await collectionDb(collectionId).item.findUnique({
+    where: { id: itemId, collectionId },
     select: { collection: { select: { ownerId: true } } },
   });
   if (!item || item.collection.ownerId !== ownerId) {
     throw new Error("Collection not found or access denied.");
   }
-  await prisma.item.update({
-    where: { id: itemId },
+  await collectionDb(collectionId).item.update({
+    where: { id: itemId, collectionId },
     data: {
       ...(input.franking !== undefined ? { franking: input.franking } : {}),
       ...(input.method !== undefined ? { valuationMethod: input.method } : {}),
@@ -163,7 +164,7 @@ export async function previewPieceValue(
   const [first] = input.stamps;
   if (!first) return null;
   const corrected = input.itemId
-    ? await prisma.item.findFirst({
+    ? await collectionDb(collectionId).item.findFirst({
         where: { id: input.itemId, collectionId },
         select: { id: true, stampCount: true, franking: true, valuationMethod: true },
       })

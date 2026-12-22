@@ -240,6 +240,7 @@ function ProposalRow({
       </div>
       {deleting && (
         <DeleteProposalDialog
+          collectionId={collectionId}
           proposalId={proposal.proposalId}
           onClose={() => setDeleting(false)}
           onDeleted={(deleted) => {

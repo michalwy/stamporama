@@ -71,7 +71,7 @@ export async function getPlatformFigures(
         saleLines: { select: { sale: { select: { soldAt: true } } } },
       },
     }),
-    readSales({ collectionId, platformId }, baseCurrency, undefined),
+    readSales(collectionId, { collectionId, platformId }, baseCurrency, undefined),
     // The purchases list's own rule for a purchase: a trade's incoming side is no purchase.
     collectionDb(collectionId).purchase.findMany({
       where: { collectionId, platformId, kind: "purchase", tradeId: null },
