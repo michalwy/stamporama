@@ -6,22 +6,25 @@ import { Client } from "pg";
 import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
 import { rolledBack } from "./isolation/policies";
 
-// `20261222091000_collection_of_stamp_and_issue_rows` (#3464; ADR-0095, decision 1) gives eight child
-// tables the collection of their parent in a column of their own, because the policy that looks it up
-// through the parent makes a long list slow. A later release's policies compare that column and nothing
-// else, so from this one on it has to be right in every row: those that were there, those the previous
-// release writes without knowing of it, and those written as the role the policies bind.
+// Eleven child tables have the collection of their parent in a column of their own (ADR-0095, decision 1),
+// because the policy that looks it up through the parent makes a long list slow: eight since
+// `20261222091000_collection_of_stamp_and_issue_rows` (#3464) and three of a copy's since
+// `20261222111000_collection_of_copy_rows` (#3466). A later release's policies compare that column and
+// nothing else, so from its migration on it has to be right in every row: those that were there, those
+// the previous release writes without knowing of it, and those written as the role the policies bind.
 //
 // `prisma migrate deploy` runs a migration on a fresh database, where there is nothing to fill. So the
-// test makes a database of its own as it was before this one, with two collections in it, and then runs
-// this migration's own bytes. The suite's database is never touched.
+// test makes a database of its own as it was before the first of them, with two collections in it, and
+// then runs the migrations' own bytes. The suite's database is never touched.
 
 const MIGRATIONS = path.join(process.cwd(), "prisma", "migrations");
-const THIS_MIGRATION = "20261222091000_collection_of_stamp_and_issue_rows";
+const FIRST = "20261222091000_collection_of_stamp_and_issue_rows";
+const LAST = "20261222111000_collection_of_copy_rows";
 const migrationSql = (name: string) => readFileSync(path.join(MIGRATIONS, name, "migration.sql"), "utf8");
 
+type Parent = "stamp" | "issue" | "item";
 /** Each table, its parent, and a new row under `parent` for collection `c`, as the previous release writes it. */
-const TABLES: readonly (readonly [table: string, parent: "stamp" | "issue", insert: (parent: string, c: string) => string])[] = [
+const TABLES: readonly (readonly [table: string, parent: Parent, insert: (parent: string, c: string) => string])[] = [
   ["stamp_translation", "stamp", (p) => `("stampId", language, name) values ('${p}', 'fr', 'Nouveau')`],
   ["stamp_collection_area", "stamp", (p, c) => `("stampId", "collectionAreaId") values ('${p}', '${c}-area2')`],
   ["stamp_catalog_number", "stamp", (p, c) => `("stampId", "catalogVendorId", number) values ('${p}', '${c}-vendor2', '77')`],
@@ -30,6 +33,9 @@ const TABLES: readonly (readonly [table: string, parent: "stamp" | "issue", inse
   ["issue_translation", "issue", (p) => `("issueId", language, name) values ('${p}', 'fr', 'Nouveau')`],
   ["issue_catalog_number", "issue", (p, c) => `("issueId", "catalogVendorId", "firstNumber") values ('${p}', '${c}-vendor2', '77')`],
   ["issue_member", "issue", (p, c) => `("issueId", "stampId") values ('${p}', '${c}-stamp2')`],
+  ["item_stamp", "item", (p, c) => `(id, "itemId", "stampId", "sortOrder") values ('new', '${p}', '${c}-stamp', 1)`],
+  ["item_platform_exclusion", "item", (p, c) => `(id, "itemId", "platformId") values ('new', '${p}', '${c}-platform')`],
+  ["item_variant_history", "item", (p, c) => `(id, "itemId", "fromStampId", "toStampId") values ('new', '${p}', '${c}-stamp2', '${c}-stamp')`],
 ];
 
 /** A collection with a row in each of the tables, written with the columns there were before. */
@@ -50,9 +56,14 @@ const collection = (c: string) => `
   insert into stamp_unsettled_price (id, "stampId", "catalogEditionId", "conditionId", price, currency) values ('${c}-unsettled', '${c}-stamp', '${c}-edition', '${c}-mint', 2, 'EUR');
   insert into issue_translation ("issueId", language, name) values ('${c}-issue', 'de', 'Vögel');
   insert into issue_catalog_number ("issueId", "catalogVendorId", "firstNumber", "lastNumber") values ('${c}-issue', '${c}-vendor', '12', '13');
-  insert into issue_member ("issueId", "stampId", "sortOrder") values ('${c}-issue', '${c}-stamp', 0);`;
+  insert into issue_member ("issueId", "stampId", "sortOrder") values ('${c}-issue', '${c}-stamp', 0);
+  insert into platform (id, "collectionId", name) values ('${c}-platform', '${c}', 'Allegro');
+  insert into item (id, "collectionId", "itemNo", "stampId", "conditionId") values ('${c}-item', '${c}', 1, '${c}-stamp', '${c}-mint'), ('${c}-item2', '${c}', 2, '${c}-stamp2', '${c}-mint');
+  insert into item_stamp (id, "itemId", "stampId", "sortOrder") values ('${c}-carried', '${c}-item', '${c}-stamp', 0), ('${c}-carried2', '${c}-item2', '${c}-stamp2', 0);
+  insert into item_platform_exclusion (id, "itemId", "platformId") values ('${c}-kept-off', '${c}-item', '${c}-platform');
+  insert into item_variant_history (id, "itemId", "fromStampId", "toStampId") values ('${c}-refined', '${c}-item', '${c}-stamp2', '${c}-stamp');`;
 
-describe(`${THIS_MIGRATION} (#3464)`, () => {
+describe("the collection of a child row (#3464, #3466)", () => {
   const name = `child_rows_${process.pid}_${Date.now()}`;
   let server: Client;
   let client: Client;
@@ -78,11 +89,11 @@ describe(`${THIS_MIGRATION} (#3464)`, () => {
     url.pathname = `/${name}`;
     client = new Client({ connectionString: url.toString() });
     await client.connect();
-    const earlier = readdirSync(MIGRATIONS).filter((dir) => /^\d{14}_/.test(dir) && dir < THIS_MIGRATION).sort();
-    for (const migration of earlier) await client.query(migrationSql(migration));
+    const upToLast = readdirSync(MIGRATIONS).filter((dir) => /^\d{14}_/.test(dir) && dir <= LAST).sort();
+    for (const migration of upToLast.filter((dir) => dir < FIRST)) await client.query(migrationSql(migration));
     for (const c of ["own", "other"]) await client.query(collection(c));
     asBefore = await rows();
-    await client.query(migrationSql(THIS_MIGRATION));
+    for (const migration of upToLast.filter((dir) => dir >= FIRST)) await client.query(migrationSql(migration));
     role = await createRestrictedRole(client, url.toString());
   });
   after(async () => {
