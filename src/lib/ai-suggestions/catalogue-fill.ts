@@ -5,8 +5,9 @@ import { prisma, type DbTransaction } from "../db";
 import { readPhotoForAgent, type StoredPhotoRef } from "../agent-pictures";
 import { normalizeRole, sortPhotos } from "../photo-order";
 import { loadStampLabels } from "../agent-api/operations/stamp-refs";
-import { kickQueue, queueWorker, type JobOutcome } from "../platform/jobs";
+import { kickQueue, type JobOutcome } from "../platform/jobs";
 import { latestValueWriter } from "../platform/latest-value-writer";
+import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { monthSpendMicroUsd, openAiAccess } from "./access";
 import { LOOKING_TEXT } from "./batch-send-rules";
 import { AI_BLOCKED_TEXT, structuredAnswerText } from "./structured-call";
@@ -49,6 +50,8 @@ const PROGRESS_EVERY_MS = 1_000;
 /** A run that could not be sent for this long is given up. */
 const GIVE_UP_AFTER_MS = 24 * 3600_000;
 const POLL_INTERVAL_MS = 5_000;
+/** What a run says that stopped every process that took it (`platform/shared-queue.ts`). */
+const RUN_STOPPED_THE_APP_TEXT = "Preparing the run stopped the app more than once, so it was given up.";
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
   const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
@@ -315,40 +318,31 @@ export interface ClaimedCatalogueRun {
 
 const stillOurs = ({ id, startedAt }: ClaimedCatalogueRun) => ({ id, status: "preparing", startedAt });
 
-/**
- * Take the run that has waited longest. One with a batch whose fate is not known yet waits for it: what
- * that batch carried may have to be sent first.
- */
-export async function claimNextCatalogueRun(collectionId?: string, now = new Date()): Promise<ClaimedCatalogueRun | null> {
-  for (;;) {
-    const next = await prisma.aiCatalogueFillRun.findFirst({
-      where: {
-        status: "preparing",
-        startedAt: null,
-        batches: { none: { status: "sending" } },
-        ...(collectionId ? { collectionId } : {}),
-      },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, collectionId: true },
-    });
-    if (!next) return null;
-    const won = await prisma.aiCatalogueFillRun.updateMany({
-      where: { id: next.id, status: "preparing", startedAt: null },
-      data: { startedAt: now },
-    });
-    if (won.count === 1) return { ...next, startedAt: now };
-  }
-}
+/** Runs that can go on. One with a batch whose fate is not known yet waits for it: what that batch
+ * carried may have to be sent first. */
+const waitingToBePrepared = {
+  status: "preparing",
+  startedAt: null,
+  batches: { none: { status: "sending" } },
+} satisfies Prisma.AiCatalogueFillRunWhereInput;
 
-/** Put back in line the runs a previous process left in the middle, or the one a stopping one gives up. */
-export async function requeueStalledCatalogueRuns(
-  only?: { collectionId: string } | Pick<ClaimedCatalogueRun, "id" | "startedAt">
-): Promise<number> {
-  const { count } = await prisma.aiCatalogueFillRun.updateMany({
-    where: { status: "preparing", startedAt: { not: null }, ...only },
-    data: { startedAt: null },
+/** Take the collection's run that has waited longest. */
+async function takeNext(
+  tx: DbTransaction,
+  collectionId: string,
+  { now }: Taking
+): Promise<ClaimedCatalogueRun | null> {
+  const next = await tx.aiCatalogueFillRun.findFirst({
+    where: { ...waitingToBePrepared, collectionId },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, collectionId: true },
   });
-  return count;
+  if (!next) return null;
+  const { count } = await tx.aiCatalogueFillRun.updateMany({
+    where: { id: next.id, status: "preparing", startedAt: null },
+    data: { startedAt: now },
+  });
+  return count === 1 ? { ...next, startedAt: now } : null;
 }
 
 /** End a run while it is still this process's: all sent, or stopped short and saying why. */
@@ -366,6 +360,7 @@ async function endRun(run: ClaimedCatalogueRun, error: string | null): Promise<J
  */
 export async function prepareCatalogueRun(
   claimed: ClaimedCatalogueRun,
+  held: () => boolean,
   /** Fewer in the tests, which have no hundreds of photos. */
   stampsPerBatch = STAMPS_PER_BATCH
 ): Promise<JobOutcome> {
@@ -376,7 +371,7 @@ export async function prepareCatalogueRun(
     onError: (err) => console.error("[ai-catalogue-fill] writing a run's progress failed", err),
   });
   try {
-    for (;;) {
+    while (held()) {
       const run = await prisma.aiCatalogueFillRun.findFirst({
         where: stillOurs(claimed),
         select: { model: true, total: true, stampIds: true, createdAt: true, collection: { select: { ownerId: true } } },
@@ -449,20 +444,49 @@ async function requestsFor(
   return requests;
 }
 
-/** The worker (ADR-0018): one run at a time, since a run is mostly pictures being read and scaled. */
-export const catalogueFillWorker = queueWorker<ClaimedCatalogueRun>({
+/** The runs, a queue every working process shares (ADR-0018; #3537): one at a time in each, since a run is
+ * mostly pictures being read and scaled, and one at a time in a collection. */
+export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
   id: AI_CATALOGUE_FILL_WORKER,
   tag: "ai-catalogue-fill",
   pollEveryMs: POLL_INTERVAL_MS,
-  async requeueStalled() {
-    const requeued = await requeueStalledCatalogueRuns();
-    if (requeued > 0) console.log(`[ai-catalogue-fill] requeued ${requeued} run(s) left in the middle by a restart`);
+  slots: { any: 1 },
+  lane: { any: 1 },
+  async waiting(only) {
+    const rows = await prisma.aiCatalogueFillRun.groupBy({
+      by: ["collectionId"],
+      where: { ...waitingToBePrepared, ...only },
+      _min: { createdAt: true },
+    });
+    return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.createdAt!, asked: false }));
   },
-  giveBack: async ({ id, startedAt }) => void (await requeueStalledCatalogueRuns({ id, startedAt })),
-  claim: () => claimNextCatalogueRun(),
-  async run(claimed) {
+  take: takeNext,
+  idOf: ({ id }) => id,
+  goesOn: async (run) => (await prisma.aiCatalogueFillRun.count({ where: stillOurs(run) })) > 0,
+  async running(only) {
+    const rows = await prisma.aiCatalogueFillRun.findMany({
+      where: { status: "preparing", startedAt: { not: null }, ...only },
+      select: { id: true, collectionId: true },
+    });
+    return rows.map(({ id, collectionId }) => ({ job: id, collectionId }));
+  },
+  async putBack(tx, id) {
+    const { count } = await tx.aiCatalogueFillRun.updateMany({
+      where: { id, status: "preparing", startedAt: { not: null } },
+      data: { startedAt: null },
+    });
+    return count > 0;
+  },
+  async giveUp(tx, id) {
+    const { count } = await tx.aiCatalogueFillRun.updateMany({
+      where: { id, status: "preparing", startedAt: { not: null } },
+      data: { status: "failed", error: RUN_STOPPED_THE_APP_TEXT, stampIds: [], finishedAt: new Date() },
+    });
+    return count > 0;
+  },
+  async run(claimed, held) {
     try {
-      return await prepareCatalogueRun(claimed);
+      return await prepareCatalogueRun(claimed, held);
     } catch (err) {
       console.error(`[ai-catalogue-fill] preparing run ${claimed.id} failed`, err);
       await endRun(claimed, "The run could not be prepared. Start it again.").catch(() => {});
@@ -470,7 +494,9 @@ export const catalogueFillWorker = queueWorker<ClaimedCatalogueRun>({
     }
   },
   queueDepth: () => prisma.aiCatalogueFillRun.count({ where: { status: "preparing", startedAt: null } }),
-});
+};
+
+export const catalogueFillWorker = sharedQueue(catalogueFillQueue);
 
 /** Stop the run: nothing more of it is sent, and what is out is cancelled at the provider. What the
  *  provider already answered still comes back as proposals. */

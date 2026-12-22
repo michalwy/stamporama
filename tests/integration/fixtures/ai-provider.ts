@@ -70,6 +70,11 @@ export class AiProvider {
   /** How many requests to take a batch, and for a single message, reached it. */
   batchRequests = 0;
   messageRequests = 0;
+  /** When it was asked how each batch is getting on, by the batch. */
+  readonly looks = new Map<string, number[]>();
+  /** How often a batch's results were asked for, and whether it leaves whoever asks without an answer. */
+  resultRequests = 0;
+  holdResults = false;
   /** What becomes of the n-th of each, counted from 1. */
   onBatch: (n: number) => Reply | Promise<Reply> = () => TAKEN;
   onMessage: (n: number) => Reply | Promise<Reply> = () => TAKEN;
@@ -155,7 +160,12 @@ export class AiProvider {
     const [, id, results] = /^\/v1\/messages\/batches\/(\w+)(\/results)?$/.exec(url.pathname) ?? [];
     const batch = this.batches.find((b) => b.id === id);
     if (!batch) return json({ type: "error", error: { type: "not_found_error", message: `No ${req.url}` } }, 404);
-    if (!results) return json(this.describe(batch));
+    if (!results) {
+      this.looks.set(id, [...(this.looks.get(id) ?? []), Date.now()]);
+      return json(this.describe(batch));
+    }
+    this.resultRequests += 1;
+    if (this.holdResults) return;
     res.writeHead(200, { "content-type": "application/binary" });
     res.end(
       batch.requests

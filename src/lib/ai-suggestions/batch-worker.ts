@@ -1,9 +1,20 @@
 import "server-only";
-import { queueWorker } from "../platform/jobs";
-import { TILE_BATCH_HANDLER, advanceBatchReads, countDueReads, finishRuns, holdReads, nextDueCollection } from "./batch-reads";
+import { sharedQueue, type SharedQueueSpec } from "../platform/shared-queue";
+import { whenDue } from "../platform/when-due";
+import {
+  TILE_BATCH_HANDLER,
+  advanceBatchReads,
+  countDueReads,
+  dueCollections,
+  finishRuns,
+  giveUpRound,
+  holdReads,
+  roundIsDue,
+} from "./batch-reads";
 import { BATCH_POLL_INTERVAL_MS, pollAiBatches, type AiBatchHandlers } from "./batches";
 import { CATALOGUE_BATCH_HANDLER } from "./catalogue-fill";
 import { AI_BATCH_WORKER } from "./queue";
+import { STOPPED_THE_APP_TEXT } from "./shortlist-rules";
 
 /**
  * The batch worker (#3452; ADR-0094 §8, ADR-0018): everything that goes through the provider's Batch
@@ -11,15 +22,13 @@ import { AI_BATCH_WORKER } from "./queue";
  *
  * Two things, for work nobody waits for:
  *
- * - **once a minute** it looks at the open batches (#3265): those whose sending was cut off are looked
- *   for at the provider, those that have ended are collected;
- * - its **queue** is the tile reads carried across rounds (#3271, `ai_batch_read`), a collection at a
- *   time: answered turns are taken and the next round is sent. A press wakes it, and so does a batch
- *   just collected, since the queue is drained after each look.
- *
- * Nothing says a read is being worked on, and nothing has to be put back after a process that went
- * away: until its round is recorded a read simply still waits, and from then on the batch's own row
- * says how far it got.
+ * - **once a minute**, for the installation and not for each process (#3537), it looks at the open
+ *   batches (#3265): those whose sending was cut off are looked for at the provider, those that have
+ *   ended are collected;
+ * - its **queue** is the tile reads carried across rounds (#3271, `ai_batch_read`), a collection's round
+ *   at a time: answered turns are taken and the next round is sent. Processes that work share it: the
+ *   rounds of different collections go on side by side, one collection has one. A press wakes it, and
+ *   so does a batch just collected, since the queue is drained after each look.
  */
 
 const POLL_INTERVAL_MS = 5_000;
@@ -31,34 +40,33 @@ export const AI_BATCH_HANDLERS: AiBatchHandlers = {
   suggest_batch: TILE_BATCH_HANDLER,
 };
 
-/** When this process last looked at the open batches, and whether it is still at it: a batch's results
- *  can take longer than a tick to collect. */
-const globalForBatches = globalThis as unknown as { aiBatchLook?: { at: number; looking: boolean } };
-
-async function lookAtBatches(): Promise<void> {
-  const look = (globalForBatches.aiBatchLook ??= { at: 0, looking: false });
-  if (look.looking || Date.now() - look.at < BATCH_POLL_INTERVAL_MS) return;
-  look.at = Date.now();
-  look.looking = true;
-  try {
-    await pollAiBatches(AI_BATCH_HANDLERS);
-    // One whose last read ended just before its process did.
-    await finishRuns();
-  } finally {
-    look.looking = false;
-  }
+/** The look at the open batches, of the installation or of one collection. */
+export async function lookAtBatches(collectionId?: string): Promise<void> {
+  await pollAiBatches(AI_BATCH_HANDLERS, collectionId);
+  // One whose last read ended just before its process did.
+  await finishRuns(collectionId);
 }
 
-export const aiBatchWorker = queueWorker<{ collectionId: string }>({
+/** A collection's round. It has one at a time, so the collection's id is the round's as well. */
+export const batchRoundQueue: SharedQueueSpec<{ collectionId: string }> = {
   id: AI_BATCH_WORKER,
   tag: "ai-batches",
   pollEveryMs: POLL_INTERVAL_MS,
-  requeueStalled: async () => {},
-  giveBack: async () => {},
-  claim: () => nextDueCollection(),
-  async run({ collectionId }) {
+  slots: { any: 1 },
+  lane: { any: 1 },
+  waiting: (only) => dueCollections(only),
+  take: async (tx, collectionId, { now }) => ((await roundIsDue(tx, collectionId, now)) ? { collectionId } : null),
+  idOf: ({ collectionId }) => collectionId,
+  // No row says that a round goes on: until it is recorded its reads simply still wait, and from then on
+  // the batch's own row says how far it got. So a round is over whenever its run is, and one that was cut
+  // off is there to be taken as long as a read still waits.
+  goesOn: async () => false,
+  running: async () => [],
+  putBack: (tx, collectionId) => roundIsDue(tx, collectionId),
+  giveUp: (tx, collectionId) => giveUpRound(tx, collectionId, STOPPED_THE_APP_TEXT),
+  async run({ collectionId }, held) {
     try {
-      await advanceBatchReads(collectionId);
+      await advanceBatchReads(collectionId, new Date(), held);
     } catch (err) {
       // Left alone for a while, or it would be claimed again at once and fail the same way.
       await holdReads({ collectionId });
@@ -66,5 +74,7 @@ export const aiBatchWorker = queueWorker<{ collectionId: string }>({
     }
   },
   queueDepth: () => countDueReads(),
-  onPoll: lookAtBatches,
-});
+  onPoll: async () => void (await whenDue("ai-batches", BATCH_POLL_INTERVAL_MS, () => lookAtBatches())),
+};
+
+export const aiBatchWorker = sharedQueue(batchRoundQueue);

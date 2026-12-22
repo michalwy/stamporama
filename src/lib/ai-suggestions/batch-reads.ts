@@ -3,6 +3,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "../db";
 import { kickQueue } from "../platform/jobs";
+import type { Narrowing } from "../platform/shared-queue";
+import type { Waiting } from "../platform/turns";
 import type { OperationContext } from "../agent-api/types";
 import { monthSpendMicroUsd, openAiAccess, recordAiUsage } from "./access";
 import { cancelAiBatch, submitAiBatch, type AiBatchHandler, type AiBatchPurpose } from "./batches";
@@ -52,9 +54,10 @@ import { applySuggestion } from "./apply-suggestion";
 // next round. Between rounds a read's conversation is kept with its pictures by reference.
 //
 // **The rounds are the batch worker's alone** (`batch-worker.ts`, #3452; ADR-0094 §8): a press writes
-// the reads and wakes it. The reads are its queue, a collection at a time. A round is sent once with
-// two processes at it all the same, since the batch and the reads it carries are written together
-// before it leaves, and only while every one of them still waits at the turn it was prepared for.
+// the reads and wakes it. The reads are its queue, a collection's round at a time (#3537). A round is
+// sent once with two processes at it all the same, since the batch and the reads it carries are written
+// together before it leaves, and only while every one of them still waits at the turn it was prepared
+// for.
 
 /** At most this many requests in one batch: a round with pictures stays well inside the API's size cap. */
 const REQUESTS_PER_BATCH = 100;
@@ -560,13 +563,32 @@ const due = (now: Date): Prisma.AiBatchReadWhereInput => ({
   OR: [{ notBefore: null }, { notBefore: { lte: now } }],
 });
 
-/** The collection whose reads have waited longest, or null: what the batch worker works next. */
-export async function nextDueCollection(now = new Date(), collectionId?: string): Promise<{ collectionId: string } | null> {
-  return prisma.aiBatchRead.findFirst({
-    where: { ...due(now), ...(collectionId ? { collectionId } : {}) },
-    orderBy: { createdAt: "asc" },
-    select: { collectionId: true },
+/** The collections with reads that need something done, and since when. */
+export async function dueCollections(only: Narrowing = {}, now = new Date()): Promise<Waiting[]> {
+  const rows = await prisma.aiBatchRead.groupBy({
+    by: ["collectionId"],
+    where: { ...due(now), ...only },
+    _min: { createdAt: true },
   });
+  return rows.map(({ collectionId, _min }) => ({ collectionId, since: _min.createdAt!, asked: false }));
+}
+
+/** Is there a round to do in this collection? */
+export async function roundIsDue(db: DbTransaction, collectionId: string, now = new Date()): Promise<boolean> {
+  return (await db.aiBatchRead.count({ where: { ...due(now), collectionId } })) > 0;
+}
+
+/**
+ * End what a collection's round would work on, saying why, because it stopped every process that did it.
+ * As when a batch is lost: the reads are answered with an error, and the next round only writes that
+ * down.
+ */
+export async function giveUpRound(tx: DbTransaction, collectionId: string, why: string): Promise<boolean> {
+  const { count } = await tx.aiBatchRead.updateMany({
+    where: { ...due(new Date()), collectionId },
+    data: { status: "answered", response: Prisma.DbNull, notBefore: null, error: why },
+  });
+  return count > 0;
 }
 
 /** How many reads wait for the batch worker. */
@@ -646,7 +668,7 @@ async function takeRound(tx: DbTransaction, batchId: string, prepared: readonly 
 }
 
 /** Send every waiting read's next request, a batch per purpose and model. */
-async function sendWaitingReads(collectionId: string, now: Date): Promise<void> {
+async function sendWaitingReads(collectionId: string, now: Date, held: () => boolean): Promise<void> {
   const waiting = await prisma.aiBatchRead.findMany({
     where: { ...due(now), status: "waiting", collectionId },
     orderBy: { createdAt: "asc" },
@@ -663,6 +685,8 @@ async function sendWaitingReads(collectionId: string, now: Date): Promise<void> 
     const { kind, model } = reads[0];
     const cache = new Map<string, { mimeType: string; data: string } | null>();
     for (let i = 0; i < reads.length; i += REQUESTS_PER_BATCH) {
+      // Another process has the round now, and goes on from what is written down.
+      if (!held()) return;
       const chunk = reads.slice(i, i + REQUESTS_PER_BATCH);
       // Asked before every batch: the switch, the key and the month's limit as they are now.
       const access = await openAiAccess(collectionId, "suggest");
@@ -737,8 +761,8 @@ export async function finishRuns(collectionId?: string): Promise<void> {
  * Take a collection's batched reads as far as they can go now: answered turns taken, the next round
  * sent, finished comparisons closed.
  */
-export async function advanceBatchReads(collectionId: string, now = new Date()): Promise<void> {
+export async function advanceBatchReads(collectionId: string, now = new Date(), held = () => true): Promise<void> {
   await takeAnsweredReads(collectionId);
-  await sendWaitingReads(collectionId, now);
+  await sendWaitingReads(collectionId, now, held);
   await finishRuns(collectionId);
 }

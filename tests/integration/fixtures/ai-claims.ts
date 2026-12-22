@@ -1,10 +1,14 @@
+import {
+  catalogueFillQueue,
+  prepareCatalogueRun as prepareRun,
+} from "../../../src/lib/ai-suggestions/catalogue-fill";
 import { conditionQueue, runConditionRead as readCondition } from "../../../src/lib/ai-suggestions/condition-check";
 import { photoReadQueue, runPhotoRead as readPhoto } from "../../../src/lib/ai-suggestions/photo-identify";
 import { runSuggestion as readTile, suggestionQueue } from "../../../src/lib/ai-suggestions/worker";
 import { prisma } from "../../../src/lib/db";
 import type { SharedQueueSpec } from "../../../src/lib/platform/shared-queue";
 
-// One AI read at a time, taken, run and put back by hand (#3536): what a queue of `shared-queue.ts` does
+// One job of the AI's at a time, taken, run and put back by hand (#3536): what a queue of `shared-queue.ts` does
 // with a job, without a process and without its claim. How several processes claim is
 // `shared-queue.test.ts`'s and `ai-reads-in-parallel.test.ts`'s.
 
@@ -36,3 +40,8 @@ export const runConditionRead = (row: Parameters<typeof readCondition>[0]) => re
 export const claimNextPhotoRead = (collectionId: string, now = new Date()) => take(photoReadQueue, collectionId, now);
 export const requeueStalledPhotoReads = (only: { collectionId: string }) => putBack(photoReadQueue, only);
 export const runPhotoRead = (claimed: Parameters<typeof readPhoto>[0]) => readPhoto(claimed, held);
+
+export const claimNextCatalogueRun = (collectionId: string, now = new Date()) => take(catalogueFillQueue, collectionId, now);
+export const requeueStalledCatalogueRuns = (only: { collectionId: string }) => putBack(catalogueFillQueue, only);
+export const prepareCatalogueRun = (run: Parameters<typeof prepareRun>[0], stampsPerBatch?: number) =>
+  prepareRun(run, held, stampsPerBatch);
