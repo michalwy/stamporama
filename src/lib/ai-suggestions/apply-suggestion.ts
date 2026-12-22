@@ -1,4 +1,5 @@
 import "server-only";
+import type { Prisma } from "../../generated/prisma/client";
 import { prisma } from "../db";
 import type { AiShortlistRow } from "./shortlist-rules";
 
@@ -6,13 +7,24 @@ import type { AiShortlistRow } from "./shortlist-rules";
 // batch (#3271, `batch-reads.ts`), so a batched answer lands exactly as a live one does.
 
 /** Put the read's answer on the tile: its AI rows replaced, the collector's own rows and the stamps
- *  they ruled out left alone. One transaction, re-checking the tile is still open. */
+ *  they ruled out left alone. One transaction, re-checking the tile is still open — and, with
+ *  `whileRow`, that the tile's row still answers it (#3450): an answer that comes after another
+ *  process took the read over is dropped, `superseded`. */
 export async function applySuggestion(
   tileId: string,
   input: { model: string; costMicroUsd: number; rows: AiShortlistRow[]; readout: string },
-  now = new Date()
-): Promise<"done" | "nothing" | "skipped"> {
+  now = new Date(),
+  whileRow?: Prisma.ScanTileSuggestionWhereInput
+): Promise<"done" | "nothing" | "skipped" | "superseded"> {
   return prisma.$transaction(async (tx) => {
+    if (whileRow) {
+      // An update, though it changes nothing: it holds the row until the answer is on the tile.
+      const { count } = await tx.scanTileSuggestion.updateMany({
+        where: { ...whileRow, tileId },
+        data: { blockedReason: null },
+      });
+      if (count === 0) return "superseded";
+    }
     const tile = await tx.scanTile.findUnique({ where: { id: tileId }, select: { state: true } });
     if (!tile || tile.state !== "unidentified") {
       await tx.scanTileSuggestion.updateMany({

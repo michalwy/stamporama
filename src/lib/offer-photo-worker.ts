@@ -22,7 +22,7 @@ import { prisma } from "./db";
  * `sharp`, so running several in parallel would only make the web requests sharing this process slower.
  *
  * Crash safety comes from the queue, not from the worker: a run left `running` by a restart is
- * requeued at boot, and a render is a full replacement, so repeating one is always safe.
+ * requeued when the background work is next gained (#3450), and a render is a full replacement, so repeating one is always safe.
  *
  * `kick` exists so pressing Generate feels immediate rather than waiting out the poll interval. It is
  * best-effort and unawaited — the poll is what guarantees the job runs.
@@ -58,7 +58,10 @@ export async function runOfferPhotoJob({ kind, offerId }: OfferPhotoJob): Promis
     return;
   }
   try {
-    await runOfferPhotoGeneration(offerId);
+    if ((await runOfferPhotoGeneration(offerId)) === "superseded") {
+      console.warn(`[offer-photos] another process took over the generation for offer ${offerId}; this one is dropped`);
+      return;
+    }
   } catch (err) {
     console.error(`[offer-photos] generation failed for offer ${offerId}`, err);
     await failOfferPhotoGeneration(offerId, err);

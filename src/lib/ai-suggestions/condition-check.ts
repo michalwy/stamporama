@@ -44,6 +44,9 @@ import { callStructured } from "./structured-call";
  *
  * Same switch, key and monthly limit as every AI use (`openAiAccess`); every call is on the ledger
  * under `condition`, with its tile.
+ *
+ * A process that stalled and comes back to a read another has taken over (#3450) sends no further
+ * request and writes nothing: the row's `startedAt` says whose read it is.
  */
 
 const POLL_INTERVAL_MS = 5_000;
@@ -59,6 +62,8 @@ interface ClaimedConditionRow {
   tileId: string;
   collectionId: string;
   attempts: number;
+  /** When this read was claimed: while the row says the same, the read is still this one's. */
+  startedAt: Date;
 }
 
 const globalForConditionWorker = globalThis as unknown as { aiConditionLastResumeAt?: number };
@@ -80,16 +85,27 @@ export async function claimNextConditionRead(now = new Date(), collectionId?: st
       where: { tileId: next.tileId, status: "queued" },
       data: { status: "running", startedAt: now, attempts: { increment: 1 } },
     });
-    if (won.count === 1) return { ...next, attempts: next.attempts + 1 };
+    if (won.count === 1) return { ...next, attempts: next.attempts + 1, startedAt: now };
   }
 }
 
+/** The claimed row while the read is still this one's. */
+const stillOurs = ({ tileId, startedAt }: ClaimedConditionRow) => ({ tileId, status: "running", startedAt });
+
+/** Whether the read was taken over: this process stalled, and another has queued the tile again. With
+ *  the database away nobody can tell, and the read carries on; what it writes is conditional anyway. */
+async function takenOver(row: ClaimedConditionRow): Promise<boolean> {
+  const ours = await prisma.scanTileConditionRead.count({ where: stillOurs(row) }).catch(() => 1);
+  if (ours === 0) console.warn(`[ai-condition] the read of tile ${row.tileId} was taken over; this one stops`);
+  return ours === 0;
+}
+
 async function finish(
-  tileId: string,
+  row: ClaimedConditionRow,
   data: { status: "done" | "failed" | "paused" | "skipped" | "queued"; blockedReason?: AiBlockedReason; error?: string; notBefore?: Date }
 ): Promise<void> {
   await prisma.scanTileConditionRead.updateMany({
-    where: { tileId },
+    where: stillOurs(row),
     data: {
       status: data.status,
       blockedReason: data.blockedReason ?? null,
@@ -155,12 +171,12 @@ async function readSides(input: {
 export async function runConditionRead(row: ClaimedConditionRow): Promise<void> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok) {
-    await finish(row.tileId, { status: "paused", blockedReason: access.reason });
+    await finish(row, { status: "paused", blockedReason: access.reason });
     return;
   }
   const settings = await conditionCheckSettings(row.collectionId);
   if (!settings) {
-    await finish(row.tileId, { status: "skipped" });
+    await finish(row, { status: "skipped" });
     return;
   }
   const tile = await prisma.scanTile.findUnique({
@@ -168,7 +184,7 @@ export async function runConditionRead(row: ClaimedConditionRow): Promise<void> 
     select: { ...CONDITION_TILE_SELECT, collection: { select: { ownerId: true } } },
   });
   if (!tile || (tile.state !== "unidentified" && tile.state !== "parked") || !tile.frontSheetId) {
-    await finish(row.tileId, { status: "skipped" });
+    await finish(row, { status: "skipped" });
     return;
   }
   const context = { ownerId: tile.collection.ownerId, collectionId: row.collectionId };
@@ -180,10 +196,11 @@ export async function runConditionRead(row: ClaimedConditionRow): Promise<void> 
     expectations ? conditionFlags({ expectations, reads, pictures, dismissed, askSecond: settings.askSecond }) : [];
 
   let spent = 0;
-  const update: Prisma.ScanTileConditionReadUpdateInput = {};
+  const update: Prisma.ScanTileConditionReadUpdateManyMutationInput = {};
 
   const firstSides = conditionWorkNeeded({ reads, pictures, sendBack: settings.sendBack, flags: [] }).first;
   if (firstSides.length > 0) {
+    if (await takenOver(row)) return;
     const result = await readSides({
       context,
       tileId: row.tileId,
@@ -204,6 +221,7 @@ export async function runConditionRead(row: ClaimedConditionRow): Promise<void> 
 
   const secondSides = conditionWorkNeeded({ reads, pictures, sendBack: settings.sendBack, flags: flagsNow() }).second;
   if (secondSides.length > 0) {
+    if (await takenOver(row)) return;
     const access2 = await openAiAccess(row.collectionId, "suggest");
     if (access2.ok) {
       const result = await readSides({
@@ -221,8 +239,8 @@ export async function runConditionRead(row: ClaimedConditionRow): Promise<void> 
         }
       } else if (result.failure === "unavailable" && row.attempts < MAX_ATTEMPTS) {
         // The first read is kept; the second opinion is asked again a little later.
-        await save(row.tileId, update, spent);
-        await finish(row.tileId, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
+        await save(row, update, spent);
+        await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
         return;
       } else {
         console.error(`[ai-condition] tile ${row.tileId}: the second read failed: ${result.message}`);
@@ -230,14 +248,14 @@ export async function runConditionRead(row: ClaimedConditionRow): Promise<void> 
     }
   }
 
-  await save(row.tileId, update, spent);
-  await finish(row.tileId, { status: "done" });
+  await save(row, update, spent);
+  await finish(row, { status: "done" });
 }
 
-async function save(tileId: string, update: Prisma.ScanTileConditionReadUpdateInput, spent: number): Promise<void> {
+async function save(row: ClaimedConditionRow, update: Prisma.ScanTileConditionReadUpdateManyMutationInput, spent: number): Promise<void> {
   if (Object.keys(update).length === 0 && spent === 0) return;
-  await prisma.scanTileConditionRead.update({
-    where: { tileId },
+  await prisma.scanTileConditionRead.updateMany({
+    where: stillOurs(row),
     data: { ...update, costMicroUsd: { increment: spent } },
   });
 }
@@ -247,19 +265,19 @@ async function failed(
   result: { reason: AiBlockedReason | "failed"; message: string; failure?: string }
 ): Promise<void> {
   if (result.reason !== "failed") {
-    await finish(row.tileId, { status: "paused", blockedReason: result.reason });
+    await finish(row, { status: "paused", blockedReason: result.reason });
     return;
   }
   if (result.failure === "refused" || result.failure === "billing") {
-    await finish(row.tileId, { status: "paused", blockedReason: result.failure });
+    await finish(row, { status: "paused", blockedReason: result.failure });
     return;
   }
   if (result.failure === "unavailable" && row.attempts < MAX_ATTEMPTS) {
-    await finish(row.tileId, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
+    await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
     return;
   }
   console.error(`[ai-condition] tile ${row.tileId}: ${result.message}`);
-  await finish(row.tileId, { status: "failed", error: result.message });
+  await finish(row, { status: "failed", error: result.message });
 }
 
 /** Queue again what waits on something that has since changed: the switch, a key, a new month. */
@@ -303,7 +321,7 @@ export const aiConditionWorker = queueWorker<ClaimedConditionRow>({
       await runConditionRead(claimed);
     } catch (err) {
       console.error(`[ai-condition] tile ${claimed.tileId} failed`, err);
-      await finish(claimed.tileId, { status: "failed", error: "The AI read failed." }).catch(() => {});
+      await finish(claimed, { status: "failed", error: "The AI read failed." }).catch(() => {});
       return { failed: err instanceof Error ? err.message : String(err) };
     }
   },

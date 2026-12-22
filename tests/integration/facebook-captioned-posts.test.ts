@@ -52,6 +52,7 @@ import {
   runOfferPhotoJob,
 } from "../../src/lib/offer-photo-worker";
 import { getStorage, variantKey } from "../../src/lib/storage";
+import { duringNextPut } from "./fixtures/during-next-put";
 
 // Bytes go through the filesystem backend, pointed at a throwaway directory (the photo tests' rule).
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-fb-captions-"));
@@ -587,6 +588,26 @@ describe("a captioned Facebook post (#1841)", () => {
     assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
     assert.equal(await runOfferPhotoJob(lot!), undefined);
     const drawn = await readyPhoto(postId, a);
+
+    // A process that stalled and comes back to a lot photo another has taken over drops its own (#3450),
+    // whether it was drawn or failed.
+    await prisma.facebookLotPhoto.update({ where: { offerId: a }, data: { status: "queued" } });
+    for (const failure of [null, new Error("the disk went away")]) {
+      assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
+      const met = duringNextPut(async () => {
+        assert.deepEqual(await requeueStalledOfferPhotoJobs(only), { offers: 0, lots: 1 });
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        assert.deepEqual(await claimNextOfferPhotoJob(only), lot);
+        if (failure) throw failure;
+      });
+      assert.equal(await runOfferPhotoJob(lot!), undefined);
+      assert.ok(met());
+      const row = await prisma.facebookLotPhoto.findUniqueOrThrow({ where: { offerId: a } });
+      assert.equal(row.status, "running", "the other process's drawing is untouched");
+      assert.equal(row.photoId, drawn.id);
+      await requeueStalledOfferPhotoJobs(only);
+    }
+    await prisma.facebookLotPhoto.update({ where: { offerId: a }, data: { status: "ready" } });
 
     // New images make the photo stale, so it is queued again behind them — and a run that cannot read
     // them is recorded as failed, said to the job's timing, and leaves the photo it had.

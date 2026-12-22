@@ -81,25 +81,34 @@ export async function claimNextDueMail(
  * One attempt at a claimed message. A failure puts it back in the queue for later, or — once the
  * schedule has run out — marks it `failed`, which is what the notification centre reports. Never
  * throws for a refused or unreachable provider; that is an ordinary outcome recorded on the row.
+ *
+ * **Safe when two processes attempt one message** (#3450): one that stalled long enough to lose the
+ * background work may come back in the middle of an attempt another process has since taken over. A
+ * message no longer `sending` is not sent (`superseded`); both attempts carry one idempotency key;
+ * that it was sent is always recorded, and a late failure is recorded only while the message is still
+ * being sent, so it never puts a message that went out back in the queue.
  */
 export async function attemptMail(
   id: string,
   provider: MailProvider,
   now: () => Date = () => new Date()
-): Promise<"sent" | "retry" | "failed"> {
+): Promise<"sent" | "retry" | "failed" | "superseded"> {
   const row = await prisma.mailMessage.findUniqueOrThrow({
     where: { id },
     select: {
+      status: true,
       subject: true,
       text: true,
       attempts: true,
       collection: { select: { owner: { select: { email: true } } } },
     },
   });
+  if (row.status !== "sending") return "superseded";
   const to = row.collection.owner.email;
 
+  let providerMessageId: string | null;
   try {
-    const { id: providerMessageId } = await provider.send({
+    ({ id: providerMessageId } = await provider.send({
       to,
       subject: row.subject,
       text: row.text,
@@ -107,28 +116,39 @@ export async function attemptMail(
       // a retry after the operator fixed the sender must be a new request. A restart mid-attempt
       // hands the attempt number back (`requeueStalledMail`), so it is repeated under the same name.
       idempotencyKey: `mail-${id}-${row.attempts}`,
-    });
-    await prisma.mailMessage.update({
-      where: { id },
-      data: { status: "sent", sentAt: now(), sentTo: to, providerMessageId },
-    });
-    return "sent";
+    }));
   } catch (err) {
     const lastError = mailErrorMessage(err);
     const at = now();
     const next = nextMailAttemptAt(row.attempts, at);
-    await prisma.mailMessage.update({
-      where: { id },
+    const { count } = await prisma.mailMessage.updateMany({
+      where: { id, status: "sending" },
       data: next
         ? { status: "queued", nextAttemptAt: next, lastError }
         : { status: "failed", failedAt: at, lastError },
     });
+    if (count === 0) return "superseded";
     return next ? "retry" : "failed";
   }
+
+  // It went out, whatever another process has made of the row meanwhile.
+  try {
+    await prisma.mailMessage.update({
+      where: { id },
+      data: { status: "sent", sentAt: now(), sentTo: to, providerMessageId, failedAt: null },
+    });
+  } catch (err) {
+    // Not a failed attempt: repeated under the same key, which the provider answers without a
+    // second message. While the database cannot be reached the row waits as it is, for the next requeue.
+    await requeueStalledMail({ id });
+    throw err;
+  }
+  return "sent";
 }
 
-/** Put back what a previous process left mid-send, giving the attempt back so it is repeated under
- * the same idempotency key. Run once at boot, and for one message a stopping process gives back (#3447). */
+/** Put back what another process left mid-send, giving the attempt back so it is repeated under the
+ * same idempotency key. Run each time this process gains the background work (#3450), and for one
+ * message a stopping process gives back (#3447). */
 export async function requeueStalledMail(only?: { collectionId: string } | { id: string }): Promise<number> {
   const result = await prisma.mailMessage.updateMany({
     where: { status: "sending", ...only },

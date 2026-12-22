@@ -558,6 +558,9 @@ export async function readTile(input: {
   hint?: string | null;
   /** Told what the read is doing as it goes (#3191) — the line the tile dialog shows. */
   onProgress?: (text: string) => void;
+  /** Asked before every request, each being paid for (#3450): false ends the read there, as an
+   *  `error`, with what it has cost so far. */
+  goOn?: () => Promise<boolean>;
 }): Promise<TileRead> {
   const { client, model } = input;
   const progress = (text: string | null) => {
@@ -572,6 +575,7 @@ export async function readTile(input: {
   const done = (result: TileReadResult): TileRead => ({ result, usage, costMicroUsd, turns });
 
   for (let turn = 1; turn <= MAX_AI_TURNS; turn++) {
+    if (input.goOn && !(await input.goOn())) return done({ kind: "error", error: new Error("The read was stopped.") });
     let response: Anthropic.Message;
     try {
       response = await client.messages.create(tileReadParams(model, setup));

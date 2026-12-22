@@ -30,8 +30,11 @@ import {
  * ordinary account allows. **And one more, kept for a tile the collector asked about** (#3191): a
  * press of *Suggest* never waits behind a card being read.
  *
- * Crash safety comes from the queue: a read left `running` by a restart is queued again at boot,
- * and applying a read replaces the tile's AI rows, so reading a tile twice never lists it twice.
+ * Crash safety comes from the queue: a read left `running` by a process that went away is queued
+ * again when the background work is next gained (#3450), and applying a read replaces the tile's AI
+ * rows, so reading a tile twice never lists it twice. A process that stalled and comes back to a read
+ * another has taken over sends no further request and writes nothing: the row's `startedAt` says
+ * whose read it is.
  */
 
 const POLL_INTERVAL_MS = 3_000;
@@ -60,6 +63,8 @@ interface ClaimedRow {
   collectionId: string;
   trigger: string;
   attempts: number;
+  /** When this read was claimed: while the row says the same, the read is still this one's. */
+  startedAt: Date;
   /** The collector's hint for this read (#3206), or null. */
   hint: string | null;
   /** The model of the tile's previous read, null when it was never read — how a press of *Suggest
@@ -93,17 +98,28 @@ export async function claimNextSuggestion(
       where: { tileId: next.tileId, status: "queued" },
       data: { status: "running", startedAt: now, attempts: { increment: 1 } },
     });
-    if (won.count === 1) return { ...next, attempts: next.attempts + 1 };
+    if (won.count === 1) return { ...next, attempts: next.attempts + 1, startedAt: now };
   }
 }
 
+/** The claimed row while the read is still this one's. */
+const stillOurs = ({ tileId, startedAt }: ClaimedRow) => ({ tileId, status: "running", startedAt });
+
+/** Whether the read was taken over: this process stalled, and another has queued the tile again. With
+ *  the database away nobody can tell, and the read carries on; what it writes is conditional anyway. */
+async function takenOver(row: ClaimedRow): Promise<boolean> {
+  const ours = await prisma.scanTileSuggestion.count({ where: stillOurs(row) }).catch(() => 1);
+  if (ours === 0) console.warn(`[ai-suggestions] the read of tile ${row.tileId} was taken over; this one stops`);
+  return ours === 0;
+}
+
 async function finish(
-  tileId: string,
+  row: ClaimedRow,
   data: { status: "failed" | "paused" | "skipped" | "queued"; blockedReason?: AiBlockedReason; error?: string; notBefore?: Date },
   read?: { model: string; costMicroUsd: number }
 ) {
   await prisma.scanTileSuggestion.updateMany({
-    where: { tileId },
+    where: stillOurs(row),
     data: {
       status: data.status,
       blockedReason: data.blockedReason ?? null,
@@ -114,6 +130,10 @@ async function finish(
     },
   });
 }
+
+/** Put the answer on the tile, while the read is still this one's. */
+const apply = (row: ClaimedRow, answer: Parameters<typeof applySuggestion>[1]) =>
+  applySuggestion(row.tileId, answer, new Date(), stillOurs(row));
 
 const NO_ANSWER_TEXT: Record<"turns" | "cost" | "refusal" | "cut_short", string> = {
   turns: "The model did not settle on an answer.",
@@ -133,7 +153,8 @@ export async function runSuggestion(row: ClaimedRow): Promise<void> {
 
 /**
  * One read of the tile, written to the ledger and the log. Null when the tile's own picture could
- * not be read (nothing was sent); a provider failure comes back inside the read.
+ * not be read (nothing was sent), `taken_over` when the read stopped being this process's on the way;
+ * a provider failure comes back inside the read.
  */
 async function readAndLog(
   row: ClaimedRow,
@@ -144,8 +165,9 @@ async function readAndLog(
     ruledOut: ReadonlySet<string>;
     purpose: "suggest" | "escalate";
   }
-): Promise<{ read: TileRead } | null> {
+): Promise<{ read: TileRead } | "taken_over" | null> {
   let read: TileRead;
+  let stopped = false;
   const started = Date.now();
   try {
     read = await readTile({
@@ -156,6 +178,7 @@ async function readAndLog(
       ruledOut: input.ruledOut,
       hint: row.hint,
       onProgress: (text) => setReadProgress(row.tileId, text),
+      goOn: async () => !(stopped = await takenOver(row)),
     });
   } catch (err) {
     console.error(`[ai-suggestions] reading tile ${row.tileId} failed`, err);
@@ -178,7 +201,7 @@ async function readAndLog(
       durationMs,
     });
   }
-  return { read };
+  return stopped ? "taken_over" : { read };
 }
 
 /**
@@ -190,12 +213,12 @@ async function escalateRead(
   row: ClaimedRow,
   context: { ownerId: string; collectionId: string },
   ruledOut: ReadonlySet<string>
-): Promise<TileRead | null> {
+): Promise<TileRead | "taken_over" | null> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok || !access.settings.escalateWhenUnsure) return null;
   setReadProgress(row.tileId, ESCALATION_PROGRESS_TEXT);
   const second = await readAndLog(row, { client: access.client, model: ESCALATION_MODEL, context, ruledOut, purpose: "escalate" });
-  if (!second) return null;
+  if (second === null || second === "taken_over") return second;
   if (second.read.result.kind === "error") await noteAiFailure(row.collectionId, second.read.result.error);
   return second.read;
 }
@@ -203,7 +226,7 @@ async function escalateRead(
 async function readAndRecord(row: ClaimedRow): Promise<void> {
   const access = await openAiAccess(row.collectionId, "suggest");
   if (!access.ok) {
-    await finish(row.tileId, { status: "paused", blockedReason: access.reason });
+    await finish(row, { status: "paused", blockedReason: access.reason });
     return;
   }
   const tile = await prisma.scanTile.findUnique({
@@ -213,7 +236,7 @@ async function readAndRecord(row: ClaimedRow): Promise<void> {
   // Only a tile still waiting is sent (#3181): one identified, discarded, set aside or re-cut since
   // it was queued is gone past.
   if (!tile || tile.state !== "unidentified" || !tile.frontSheetId) {
-    await finish(row.tileId, { status: "skipped" });
+    await finish(row, { status: "skipped" });
     return;
   }
   const ruledOut = new Set(
@@ -223,9 +246,10 @@ async function readAndRecord(row: ClaimedRow): Promise<void> {
   const context = { ownerId: tile.collection.ownerId, collectionId: row.collectionId };
   const first = await readAndLog(row, { client: access.client, model: access.model, context, ruledOut, purpose: "suggest" });
   if (!first) {
-    await finish(row.tileId, { status: "failed", error: "The tile's picture could not be read." });
+    await finish(row, { status: "failed", error: "The tile's picture could not be read." });
     return;
   }
+  if (first === "taken_over") return;
   const read = first.read;
   let spent = { model: access.model, costMicroUsd: read.costMicroUsd };
   const result = read.result;
@@ -243,36 +267,33 @@ async function readAndRecord(row: ClaimedRow): Promise<void> {
     });
     if (escalate) {
       const second = await escalateRead(row, context, ruledOut);
+      if (second === "taken_over") return;
       if (second) {
         const costMicroUsd = spent.costMicroUsd + second.costMicroUsd;
         if (second.result.kind === "answer") {
-          await applySuggestion(row.tileId, {
-            model: ESCALATION_MODEL,
-            costMicroUsd,
-            rows: second.result.rows,
-            readout: second.result.readout,
-          });
+          const { rows, readout } = second.result;
+          await apply(row, { model: ESCALATION_MODEL, costMicroUsd, rows, readout });
           return;
         }
         spent = { ...spent, costMicroUsd };
       }
     }
-    await applySuggestion(row.tileId, { ...spent, rows: result.rows, readout: result.readout });
+    await apply(row, { ...spent, rows: result.rows, readout: result.readout });
     return;
   }
   if (result.kind === "no_answer") {
     await noteAiKeyWorked(row.collectionId);
-    await finish(row.tileId, { status: "failed", error: NO_ANSWER_TEXT[result.why] }, spent);
+    await finish(row, { status: "failed", error: NO_ANSWER_TEXT[result.why] }, spent);
     return;
   }
   const failure = await noteAiFailure(row.collectionId, result.error);
   if (failure.kind === "refused" || failure.kind === "billing") {
-    await finish(row.tileId, { status: "paused", blockedReason: failure.kind }, spent);
+    await finish(row, { status: "paused", blockedReason: failure.kind }, spent);
   } else if (failure.kind === "unavailable" && row.attempts < MAX_ATTEMPTS) {
-    await finish(row.tileId, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) }, spent);
+    await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) }, spent);
   } else {
     console.error(`[ai-suggestions] tile ${row.tileId}: ${failure.message}`);
-    await finish(row.tileId, { status: "failed", error: failure.message }, spent);
+    await finish(row, { status: "failed", error: failure.message }, spent);
   }
 }
 
@@ -326,7 +347,7 @@ export const aiSuggestionWorker = queueWorker<ClaimedRow>({
       await runSuggestion(claimed);
     } catch (err) {
       console.error(`[ai-suggestions] tile ${claimed.tileId} failed`, err);
-      await finish(claimed.tileId, { status: "failed", error: "The AI read failed." }).catch(() => {});
+      await finish(claimed, { status: "failed", error: "The AI read failed." }).catch(() => {});
       return { failed: err instanceof Error ? err.message : String(err) };
     }
   },

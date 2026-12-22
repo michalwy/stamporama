@@ -18,7 +18,12 @@ import { commitCut, listScans, resolveTileMarkFlag, setTileMarks, uploadSheet } 
 import type { Box } from "../../src/lib/scan-boxes";
 import { getAiSuggestionStatus, saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { requestConditionChecks } from "../../src/lib/ai-suggestions/requests";
-import { aiConditionWorker, claimNextConditionRead, runConditionRead } from "../../src/lib/ai-suggestions/condition-check";
+import {
+  aiConditionWorker,
+  claimNextConditionRead,
+  requeueStalledConditionReads,
+  runConditionRead,
+} from "../../src/lib/ai-suggestions/condition-check";
 import { enqueueConditionReads } from "../../src/lib/ai-suggestions/queue";
 import { proposeConditionTraits } from "../../src/lib/ai-suggestions/condition-fill";
 import { getStampConditions, saveConditionExpectations } from "../../src/lib/conditions";
@@ -395,6 +400,50 @@ describe("The condition mark check (#3425)", () => {
     await prisma.scanTile.update({ where: { id: a }, data: { state: "discarded" } });
     await assert.rejects(resolveTileMarkFlag(userId, a, { keep: ["postmark"], red: false }), /dealt with/);
     await prisma.scanTile.update({ where: { id: a }, data: { state: "unidentified" } });
+  });
+
+  it("a process that stalled sends and writes nothing for a read another has taken over (#3450)", async () => {
+    const [a] = tileIds;
+    const before = (await readRow(a))!;
+    const usage = (await ledger(a)).length;
+    // A front read of another picture, so both processes have something to read.
+    const stale = { ...(before.front as Record<string, unknown>), picture: "another" };
+    await prisma.scanTileConditionRead.update({ where: { tileId: a }, data: { status: "queued", front: stale as object } });
+    const claim = async () => (await claimNextConditionRead(new Date(), collectionId))!;
+    const takeOver = async () => {
+      assert.equal(await requeueStalledConditionReads({ tileId: a }), 1);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return claim();
+    };
+
+    const stalled = await claim();
+    assert.equal(stalled.tileId, a);
+    const second = await takeOver();
+    stubProvider([]);
+    await runConditionRead(stalled);
+    assert.equal(sent.length, 0, "no request is paid for");
+
+    // Taken over while its request is with the provider: the answer is dropped, the cost is not.
+    stubProvider([answer({ front: front("present"), back: null })]);
+    const provider = globalThis.fetch;
+    let third: typeof second | undefined;
+    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+      third = await takeOver();
+      return provider(...args);
+    }) as typeof fetch;
+    await runConditionRead(second);
+    assert.equal(sent.length, 1);
+    const row = (await readRow(a))!;
+    assert.equal(row.status, "running");
+    assert.deepEqual(row.startedAt, third!.startedAt, "the read is still the third claim's");
+    assert.deepEqual(row.front, stale);
+    assert.equal((await ledger(a)).length, usage + 1);
+
+    await prisma.scanTileConditionRead.update({
+      where: { tileId: a },
+      data: { status: before.status, front: before.front as object, startedAt: before.startedAt },
+    });
+    await prisma.aiUsage.deleteMany({ where: { tileId: a, createdAt: { gt: second.startedAt } } });
   });
 
   // ── Check marks and the precision (#3427) ────────────────────────────────────────────────────
