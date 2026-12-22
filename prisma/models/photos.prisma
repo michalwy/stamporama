@@ -171,6 +171,9 @@ model PhotoUpload {
   sizeBytes      Int
   createdAt      DateTime @default(now())
 
+  /** A photo waiting to be read by the AI is staged here too (#3452), until the read ends. */
+  aiPhotoRead AiPhotoRead?
+
   @@index([createdAt])
   @@map("photo_upload")
 }

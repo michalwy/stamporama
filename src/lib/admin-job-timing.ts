@@ -14,6 +14,9 @@ import { mailWorker } from "./mail/worker";
 import { scanUploadWorker } from "./scan-upload-worker";
 import { aiSuggestionWorker } from "./ai-suggestions/worker";
 import { aiConditionWorker } from "./ai-suggestions/condition-check";
+import { aiBatchWorker } from "./ai-suggestions/batch-worker";
+import { catalogueFillWorker } from "./ai-suggestions/catalogue-fill";
+import { photoReadWorker } from "./ai-suggestions/photo-identify";
 
 // Background job timing for the instance's administrators (#3315): the administrator's panel
 // shows it, and the admin MCP tools (#3316) answer with the same figures. Every read asserts the
@@ -29,6 +32,9 @@ const QUEUE_WORKERS: readonly QueueWorker[] = [
   scanUploadWorker,
   aiSuggestionWorker,
   aiConditionWorker,
+  photoReadWorker,
+  catalogueFillWorker,
+  aiBatchWorker,
 ];
 
 export interface AdminJobTiming extends JobTimingFigures {

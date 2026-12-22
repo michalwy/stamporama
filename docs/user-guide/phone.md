@@ -93,7 +93,8 @@ held**, the **Goal** mark, the stamp's **catalogue value**, and any **offers** o
 nothing: the list is to look at.
 
 The read stays: a reload shows the same answer, and **Earlier** lists your last few photos to open
-again. Only the latest twenty are kept, each with a small copy of the photo.
+again. Only the latest twenty are kept, each with a small copy of the photo. The photo itself is kept
+on your server only until it has been read, so a read goes on even when the app restarts meanwhile.
 
 What is sent is what a tile read sends — the photo (scaled down), your catalogue's areas, the
 catalogue rows its searches find and at most ten catalogue photos — and your hint. **Never your

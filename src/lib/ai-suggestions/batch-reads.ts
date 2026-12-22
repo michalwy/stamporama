@@ -1,10 +1,12 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "../db";
+import { prisma, type DbTransaction } from "../db";
+import { kickQueue } from "../platform/jobs";
 import type { OperationContext } from "../agent-api/types";
 import { monthSpendMicroUsd, openAiAccess, recordAiUsage } from "./access";
 import { cancelAiBatch, submitAiBatch, type AiBatchHandler, type AiBatchPurpose } from "./batches";
+import { LOOKING_TEXT } from "./batch-send-rules";
 import {
   DEFAULT_COMPARE_TILES,
   MAX_COMPARE_TILES,
@@ -19,6 +21,7 @@ import {
   type PictureSource,
 } from "./batch-read-rules";
 import { AI_MODELS, DEFAULT_AI_MODEL, currentAiModelId, type AiTokenUsage } from "./models";
+import { AI_BATCH_WORKER } from "./queue";
 import {
   areaPaths,
   openTileRead,
@@ -47,9 +50,16 @@ import { applySuggestion } from "./apply-suggestion";
 // the round's answers are collected (`TILE_BATCH_HANDLER`, inside the batch's collection), then
 // `advanceBatchReads` takes each read a turn further — its tools answered in-process — and sends the
 // next round. Between rounds a read's conversation is kept with its pictures by reference.
+//
+// **The rounds are the batch worker's alone** (`batch-worker.ts`, #3452; ADR-0094 §8): a press writes
+// the reads and wakes it. The reads are its queue, a collection at a time. A round is sent once with
+// two processes at it all the same, since the batch and the reads it carries are written together
+// before it leaves, and only while every one of them still waits at the turn it was prepared for.
 
 /** At most this many requests in one batch: a round with pictures stays well inside the API's size cap. */
 const REQUESTS_PER_BATCH = 100;
+/** How long a collection's reads are left alone after a round could not go out. */
+const TRY_AGAIN_AFTER_MS = 60_000;
 
 /** What a read keeps between rounds. */
 interface KeptConversation {
@@ -118,7 +128,7 @@ export async function estimateCompareRun(
 
 export type StartBatchReadResult = { ok: true; tiles: number } | { ok: false; message: string };
 
-/** Start a comparison: its reads written, the first round sent in the background. Writes no tile. */
+/** Start a comparison: its reads written, for the batch worker to send. Writes no tile. */
 export async function startCompareRun(
   ownerId: string,
   collectionId: string,
@@ -150,7 +160,7 @@ export async function startCompareRun(
       },
     },
   });
-  kickBatchReads(collectionId);
+  kickQueue(AI_BATCH_WORKER);
   return { ok: true, tiles: tiles.length };
 }
 
@@ -330,7 +340,7 @@ export async function startNoHurrySuggestions(
       data: tiles.map((t) => ({ collectionId, kind: "suggest_batch", tileId: t.id, model: access.model })),
     });
   });
-  kickBatchReads(collectionId);
+  kickQueue(AI_BATCH_WORKER);
   return { ok: true, tiles: tiles.length };
 }
 
@@ -386,6 +396,19 @@ export const TILE_BATCH_HANDLER: AiBatchHandler = {
         },
       });
     };
+  },
+  async giveBack(tx, batch) {
+    await tx.aiBatchRead.updateMany({
+      where: { batchId: batch.id, status: "sent" },
+      data: { status: "waiting", batchId: null, notBefore: null, error: null },
+    });
+  },
+  // As a round that came back with an error for each: the next pass ends the reads with it.
+  async lose(tx, batch, why) {
+    await tx.aiBatchRead.updateMany({
+      where: { batchId: batch.id, status: "sent" },
+      data: { status: "answered", response: Prisma.DbNull, notBefore: null, error: why },
+    });
   },
 };
 
@@ -445,7 +468,8 @@ async function closeRead(read: ReadRow, result: TileReadResult | { kind: "failed
   const suggested = answer ? answer.rows.map((r) => r.stampId) : [];
   const outcome = read.kind === "compare" && answer ? await scoreAgainstIdentification(read.tileId, suggested) : null;
   const closed = await prisma.aiBatchRead.updateMany({
-    where: { id: read.id, status: { in: ["answered", "waiting"] } },
+    // At the turn it was read at: a process that stood still ends no read another took further.
+    where: { id: read.id, status: { in: ["answered", "waiting"] }, turn: read.turn },
     data: {
       status,
       response: Prisma.DbNull,
@@ -530,13 +554,47 @@ async function contextOf(collectionId: string): Promise<OperationContext | null>
   return collection ? { ownerId: collection.ownerId, collectionId } : null;
 }
 
+/** Reads that need something done now: a turn taken, or the next round sent. */
+const due = (now: Date): Prisma.AiBatchReadWhereInput => ({
+  status: { in: ["answered", "waiting"] },
+  OR: [{ notBefore: null }, { notBefore: { lte: now } }],
+});
+
+/** The collection whose reads have waited longest, or null: what the batch worker works next. */
+export async function nextDueCollection(now = new Date(), collectionId?: string): Promise<{ collectionId: string } | null> {
+  return prisma.aiBatchRead.findFirst({
+    where: { ...due(now), ...(collectionId ? { collectionId } : {}) },
+    orderBy: { createdAt: "asc" },
+    select: { collectionId: true },
+  });
+}
+
+/** How many reads wait for the batch worker. */
+export function countDueReads(now = new Date()): Promise<number> {
+  return prisma.aiBatchRead.count({ where: due(now) });
+}
+
+/** Leave a collection's reads alone for a while: their round could not go out, for the reason given. */
+export async function holdReads(where: { collectionId: string; ids?: string[] }, error?: string): Promise<void> {
+  await prisma.aiBatchRead.updateMany({
+    where: {
+      collectionId: where.collectionId,
+      status: { in: ["answered", "waiting"] },
+      ...(where.ids ? { id: { in: where.ids } } : {}),
+    },
+    data: { notBefore: new Date(Date.now() + TRY_AGAIN_AFTER_MS), ...(error ? { error } : {}) },
+  });
+}
+
 /** Take every answered read a turn further: its answer checked, or its tools answered for the next round. */
-async function takeAnsweredReads(collectionId?: string): Promise<void> {
+async function takeAnsweredReads(collectionId: string): Promise<void> {
   const answered = await prisma.aiBatchRead.findMany({
-    where: { status: "answered", ...(collectionId ? { collectionId } : {}) },
+    where: { status: "answered", collectionId },
     orderBy: { createdAt: "asc" },
   });
-  const contexts = new Map<string, OperationContext | null>();
+  if (answered.length === 0) return;
+  const context = await contextOf(collectionId);
+  if (!context) return;
   const cache = new Map<string, { mimeType: string; data: string } | null>();
   for (const read of answered) {
     try {
@@ -544,9 +602,6 @@ async function takeAnsweredReads(collectionId?: string): Promise<void> {
         await closeRead(read, { kind: "failed", error: read.error ?? "The provider answered with an error." });
         continue;
       }
-      if (!contexts.has(read.collectionId)) contexts.set(read.collectionId, await contextOf(read.collectionId));
-      const context = contexts.get(read.collectionId);
-      if (!context) continue;
       const setup = await reopen(context, read.conversation as unknown as KeptConversation, cache);
       const response = read.response as unknown as Anthropic.Message;
       const next = await takeTileTurn(setup, response, read.turn, read.model, read.costMicroUsd);
@@ -555,9 +610,10 @@ async function takeAnsweredReads(collectionId?: string): Promise<void> {
         continue;
       }
       await prisma.aiBatchRead.updateMany({
-        where: { id: read.id, status: "answered" },
+        where: { id: read.id, status: "answered", turn: read.turn },
         data: {
           status: "waiting",
+          notBefore: null,
           response: Prisma.DbNull,
           conversation: keep(setup) as unknown as Prisma.InputJsonValue,
         },
@@ -569,34 +625,53 @@ async function takeAnsweredReads(collectionId?: string): Promise<void> {
   }
 }
 
-/** Send every waiting read's next request, a batch per collection, purpose and model. */
-async function sendWaitingReads(collectionId?: string): Promise<void> {
+type PreparedRead = { read: ReadRow; params: Anthropic.MessageCreateParamsNonStreaming; kept: KeptConversation };
+
+/** Take the reads of a round out of the queue, into the batch that carries them: all of them, or none. */
+async function takeRound(tx: DbTransaction, batchId: string, prepared: readonly PreparedRead[]): Promise<boolean> {
+  for (const { read, kept } of prepared) {
+    const { count } = await tx.aiBatchRead.updateMany({
+      where: { id: read.id, status: "waiting", turn: read.turn },
+      data: {
+        status: "sent",
+        batchId,
+        error: null,
+        notBefore: null,
+        conversation: kept as unknown as Prisma.InputJsonValue,
+      },
+    });
+    if (count === 0) return false;
+  }
+  return true;
+}
+
+/** Send every waiting read's next request, a batch per purpose and model. */
+async function sendWaitingReads(collectionId: string, now: Date): Promise<void> {
   const waiting = await prisma.aiBatchRead.findMany({
-    where: { status: "waiting", ...(collectionId ? { collectionId } : {}) },
+    where: { ...due(now), status: "waiting", collectionId },
     orderBy: { createdAt: "asc" },
   });
+  if (waiting.length === 0) return;
+  const context = await contextOf(collectionId);
+  if (!context) return;
   const groups = new Map<string, ReadRow[]>();
   for (const read of waiting) {
-    const key = `${read.collectionId}|${read.kind}|${read.model}`;
+    const key = `${read.kind}|${read.model}`;
     groups.set(key, [...(groups.get(key) ?? []), read]);
   }
   for (const reads of groups.values()) {
-    const { collectionId: cid, kind, model } = reads[0];
-    const access = await openAiAccess(cid, "suggest");
-    if (!access.ok) {
-      // Switched off, no key, the month's limit reached: the reads wait, and say why.
-      await prisma.aiBatchRead.updateMany({
-        where: { id: { in: reads.map((r) => r.id) }, status: "waiting" },
-        data: { error: AI_BLOCKED_TEXT[access.reason] },
-      });
-      continue;
-    }
-    const context = await contextOf(cid);
-    if (!context) continue;
+    const { kind, model } = reads[0];
     const cache = new Map<string, { mimeType: string; data: string } | null>();
     for (let i = 0; i < reads.length; i += REQUESTS_PER_BATCH) {
       const chunk = reads.slice(i, i + REQUESTS_PER_BATCH);
-      const prepared: { read: ReadRow; params: Anthropic.MessageCreateParamsNonStreaming; kept: KeptConversation }[] = [];
+      // Asked before every batch: the switch, the key and the month's limit as they are now.
+      const access = await openAiAccess(collectionId, "suggest");
+      if (!access.ok) {
+        // Switched off, no key, the month's limit reached: the reads wait, and say why.
+        await holdReads({ collectionId, ids: reads.slice(i).map((r) => r.id) }, AI_BLOCKED_TEXT[access.reason]);
+        break;
+      }
+      const prepared: PreparedRead[] = [];
       for (const read of chunk) {
         try {
           let setup: TileReadSetup;
@@ -622,31 +697,28 @@ async function sendWaitingReads(collectionId?: string): Promise<void> {
         }
       }
       if (prepared.length === 0) continue;
-      let batchId: string;
-      try {
-        const batch = await submitAiBatch(access.client, {
-          collectionId: cid,
+      const sent = await submitAiBatch(
+        access.client,
+        TILE_BATCH_HANDLER,
+        {
+          collectionId,
           purpose: kind as AiBatchPurpose,
           model,
           requests: prepared.map((p) => ({ customId: p.read.id, params: p.params })),
-        });
-        batchId = batch.id;
-      } catch (err) {
-        console.error(`[ai-batch-reads] sending a round failed`, err);
-        return;
-      }
-      for (const p of prepared) {
-        await prisma.aiBatchRead.updateMany({
-          where: { id: p.read.id, status: "waiting" },
-          data: { status: "sent", batchId, error: null, conversation: p.kept as unknown as Prisma.InputJsonValue },
-        });
-      }
+        },
+        (tx, batchId) => takeRound(tx, batchId, prepared)
+      );
+      if (sent.outcome === "sent") continue;
+      // Whatever still waits is tried again later; a round nobody saw arrive is looked for first.
+      const why = sent.outcome === "refused" ? sent.failure.message : sent.outcome === "unclear" ? LOOKING_TEXT : undefined;
+      await holdReads({ collectionId, ids: reads.slice(i).map((r) => r.id) }, why);
+      break;
     }
   }
 }
 
 /** Mark a comparison done once every one of its reads has ended. */
-async function finishRuns(collectionId?: string): Promise<void> {
+export async function finishRuns(collectionId?: string): Promise<void> {
   const running = await prisma.aiCompareRun.findMany({
     where: { status: "running", ...(collectionId ? { collectionId } : {}) },
     select: { id: true, reads: { where: { status: { in: ["waiting", "sent", "answered"] } }, select: { id: true }, take: 1 } },
@@ -661,34 +733,12 @@ async function finishRuns(collectionId?: string): Promise<void> {
   }
 }
 
-const globalForBatchReads = globalThis as unknown as { aiBatchReadsAdvancing?: Promise<void>; aiBatchReadsAgain?: boolean };
-
 /**
- * Take every batched read as far as it can go now: answered turns taken, the next round sent,
- * finished comparisons closed. One pass at a time in the process; a call during a pass asks for one
- * more after it.
+ * Take a collection's batched reads as far as they can go now: answered turns taken, the next round
+ * sent, finished comparisons closed.
  */
-export async function advanceBatchReads(collectionId?: string): Promise<void> {
-  if (globalForBatchReads.aiBatchReadsAdvancing) {
-    globalForBatchReads.aiBatchReadsAgain = true;
-    return globalForBatchReads.aiBatchReadsAdvancing;
-  }
-  const pass = (async () => {
-    do {
-      globalForBatchReads.aiBatchReadsAgain = false;
-      await takeAnsweredReads(collectionId);
-      await sendWaitingReads(collectionId);
-      await finishRuns(collectionId);
-    } while (globalForBatchReads.aiBatchReadsAgain);
-  })();
-  globalForBatchReads.aiBatchReadsAdvancing = pass;
-  try {
-    await pass;
-  } finally {
-    globalForBatchReads.aiBatchReadsAdvancing = undefined;
-  }
-}
-
-function kickBatchReads(collectionId: string): void {
-  void advanceBatchReads(collectionId).catch((err) => console.error("[ai-batch-reads] sending the first round failed", err));
+export async function advanceBatchReads(collectionId: string, now = new Date()): Promise<void> {
+  await takeAnsweredReads(collectionId);
+  await sendWaitingReads(collectionId, now);
+  await finishRuns(collectionId);
 }

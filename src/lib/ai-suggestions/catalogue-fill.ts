@@ -1,10 +1,14 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "../db";
 import { readPhotoForAgent, type StoredPhotoRef } from "../agent-pictures";
 import { normalizeRole, sortPhotos } from "../photo-order";
 import { loadStampLabels } from "../agent-api/operations/stamp-refs";
-import { monthSpendMicroUsd, noteAiFailure, openAiAccess } from "./access";
+import { kickQueue, queueWorker, type JobOutcome } from "../platform/jobs";
+import { latestValueWriter } from "../platform/latest-value-writer";
+import { monthSpendMicroUsd, openAiAccess } from "./access";
+import { LOOKING_TEXT } from "./batch-send-rules";
 import { AI_BLOCKED_TEXT, structuredAnswerText } from "./structured-call";
 import { type AiBatchHandler, type AiBatchRequest, cancelAiBatch, submitAiBatch } from "./batches";
 import {
@@ -22,6 +26,7 @@ import {
   writableFields,
 } from "./catalogue-fill-rules";
 import { AI_MODELS, DEFAULT_AI_MODEL, currentAiModelId } from "./models";
+import { AI_CATALOGUE_FILL_WORKER } from "./queue";
 
 // Filling the catalogue's empty fields from each stamp's own catalogue photo, through the Batch API
 // (#3265; ADR-0089 §12). The collector presses *Fill empty fields from photos* in Settings → AI
@@ -29,29 +34,25 @@ import { AI_MODELS, DEFAULT_AI_MODEL, currentAiModelId } from "./models";
 // catalogue numbers, issue, area and year — and nothing else. Answers come back within a day as
 // **proposals**; nothing is written to a stamp until the collector accepts it on the review screen,
 // and what is accepted is marked as the AI's (`Stamp.aiFilledFields`).
+//
+// **A run is a row** (`ai_catalogue_fill_run`, #3452; ADR-0094 §8): the press writes it and wakes its
+// worker, which reads the pictures and sends a batch at a time. The row holds the stamps **still to be
+// sent**; a batch takes its own out of it as it is recorded, before it leaves, so a run another process
+// takes over goes on after the last batch and repeats none.
 
 /** Stamps per provider batch: a few megabytes of pictures each, so a run never holds all of it. */
 const STAMPS_PER_BATCH = 250;
 /** Pictures read side by side while a run is prepared. */
 const PHOTO_READS_AT_ONCE = 6;
+/** How often, at most, a run writes down how many pictures it has read. */
+const PROGRESS_EVERY_MS = 1_000;
+/** A run that could not be sent for this long is given up. */
+const GIVE_UP_AFTER_MS = 24 * 3600_000;
+const POLL_INTERVAL_MS = 5_000;
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
   const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
   if (!owned) throw new Error("Collection not found.");
-}
-
-// ── The run being prepared ─────────────────────────────────────────────────────────────────────────
-
-interface Preparing {
-  done: number;
-  total: number;
-}
-
-const globalForRuns = globalThis as unknown as { catalogueFillRuns?: Map<string, Preparing> };
-
-function preparing(): Map<string, Preparing> {
-  if (!globalForRuns.catalogueFillRuns) globalForRuns.catalogueFillRuns = new Map();
-  return globalForRuns.catalogueFillRuns;
 }
 
 // ── Candidates ────────────────────────────────────────────────────────────────────────────────────
@@ -77,17 +78,31 @@ export interface CatalogueFillStatus {
   /** What a run of `candidates` may cost at most, per model, in micro-dollars. */
   estimates: { model: string; label: string; microUsd: number }[];
   preparing: { done: number; total: number } | null;
+  /** Why the last run stopped short, or what the one being prepared waits for. */
+  problem: string | null;
   open: { id: string; requests: number; createdAt: string; error: string | null }[];
   pending: number;
   last: { collectedAt: string; succeeded: number; errored: number; costMicroUsd: number; status: string } | null;
 }
 
+/** A run's batches that are out: with the provider, or on the way there. */
+const openBatches = (collectionId: string) => ({
+  collectionId,
+  purpose: "catalogue",
+  status: { in: ["sending", "in_progress"] },
+});
+
 export async function getCatalogueFillStatus(ownerId: string, collectionId: string): Promise<CatalogueFillStatus> {
   await assertCollectionOwner(ownerId, collectionId);
-  const [candidates, open, pending, last] = await Promise.all([
+  const [candidates, run, open, pending, last] = await Promise.all([
     countCatalogueFillCandidates(collectionId),
+    prisma.aiCatalogueFillRun.findFirst({
+      where: { collectionId },
+      orderBy: { createdAt: "desc" },
+      select: { status: true, done: true, total: true, error: true },
+    }),
     prisma.aiBatch.findMany({
-      where: { collectionId, purpose: "catalogue", status: "in_progress" },
+      where: openBatches(collectionId),
       orderBy: { createdAt: "asc" },
       select: { id: true, requestCount: true, createdAt: true, error: true },
     }),
@@ -98,11 +113,11 @@ export async function getCatalogueFillStatus(ownerId: string, collectionId: stri
       select: { collectedAt: true, succeeded: true, errored: true, costMicroUsd: true, status: true },
     }),
   ]);
-  const run = preparing().get(collectionId) ?? null;
   return {
     candidates,
     estimates: AI_MODELS.map((m) => ({ model: m.id, label: m.label, microUsd: catalogueRunEstimateMicroUsd(m.id, candidates) })),
-    preparing: run ? { ...run } : null,
+    preparing: run?.status === "preparing" ? { done: run.done, total: run.total } : null,
+    problem: run?.error ?? null,
     open: open.map((b) => ({ id: b.id, requests: b.requestCount, createdAt: b.createdAt.toISOString(), error: b.error })),
     pending,
     last: last?.collectedAt
@@ -121,9 +136,22 @@ export async function getCatalogueFillStatus(ownerId: string, collectionId: stri
 
 export type StartCatalogueFillResult = { ok: true; stamps: number } | { ok: false; message: string };
 
+/** Why `stamps` stamps do not fit in what is left of the month's limit, or null when they do. Asked at
+ *  the press, and again before each of a run's batches leaves. */
+async function limitRefusal(collectionId: string, limitCents: number, model: string, stamps: number): Promise<string | null> {
+  const estimate = catalogueRunEstimateMicroUsd(model, stamps);
+  const spent = await monthSpendMicroUsd(collectionId);
+  const limit = limitCents * 10_000;
+  if (spent + estimate <= limit) return null;
+  const left = Math.max(0, limit - spent);
+  return `This run may cost up to ${(estimate / 1_000_000).toFixed(2)} USD and ${(left / 1_000_000).toFixed(2)} USD of this month's limit is left. Raise the limit or wait for the 1st.`;
+}
+
+const BEING_PREPARED: StartCatalogueFillResult = { ok: false, message: "A run is being prepared already." };
+
 /**
  * Check everything that can stop a run — the switch, the key, the month's limit against the run's
- * most it can cost, a run already going — and, when nothing does, start preparing it in the
+ * most it can cost, a run already going — and, when nothing does, put it in line to be prepared in the
  * background: reading a thousand pictures takes longer than a press should wait. Nothing is sent
  * when this refuses.
  */
@@ -134,8 +162,9 @@ export async function startCatalogueFill(
 ): Promise<StartCatalogueFillResult> {
   await assertCollectionOwner(ownerId, collectionId);
   const model = currentAiModelId(input.model ?? "") ?? DEFAULT_AI_MODEL;
-  if (preparing().has(collectionId)) return { ok: false, message: "A run is being prepared already." };
-  const running = await prisma.aiBatch.count({ where: { collectionId, purpose: "catalogue", status: "in_progress" } });
+  const preparing = await prisma.aiCatalogueFillRun.count({ where: { collectionId, status: "preparing" } });
+  if (preparing > 0) return BEING_PREPARED;
+  const running = await prisma.aiBatch.count({ where: openBatches(collectionId) });
   if (running > 0) return { ok: false, message: "The last run is still being read. Start the next one when it is back." };
   const access = await openAiAccess(collectionId, "suggest");
   if (!access.ok) return { ok: false, message: AI_BLOCKED_TEXT[access.reason] };
@@ -146,21 +175,18 @@ export async function startCatalogueFill(
     select: { id: true },
   });
   if (stamps.length === 0) return { ok: false, message: "No stamp with a photo has an empty field to fill." };
-  const estimate = catalogueRunEstimateMicroUsd(model, stamps.length);
-  const spent = await monthSpendMicroUsd(collectionId);
-  const limit = access.settings.monthlyLimitCents * 10_000;
-  if (spent + estimate > limit) {
-    const left = Math.max(0, limit - spent);
-    return {
-      ok: false,
-      message: `This run may cost up to ${(estimate / 1_000_000).toFixed(2)} USD and ${(left / 1_000_000).toFixed(2)} USD of this month's limit is left. Raise the limit or wait for the 1st.`,
-    };
+  const refusal = await limitRefusal(collectionId, access.settings.monthlyLimitCents, model, stamps.length);
+  if (refusal) return { ok: false, message: refusal };
+  try {
+    await prisma.aiCatalogueFillRun.create({
+      data: { collectionId, model, total: stamps.length, stampIds: stamps.map((s) => s.id) },
+    });
+  } catch (err) {
+    // Pressed twice at once: the database lets a collection have one run being prepared.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return BEING_PREPARED;
+    throw err;
   }
-  const run: Preparing = { done: 0, total: stamps.length };
-  preparing().set(collectionId, run);
-  void prepareAndSubmit(ownerId, collectionId, model, access.client, stamps.map((s) => s.id), run)
-    .catch((err) => console.error("[ai-catalogue-fill] preparing a run failed", err))
-    .finally(() => preparing().delete(collectionId));
+  kickQueue(AI_CATALOGUE_FILL_WORKER);
   return { ok: true, stamps: stamps.length };
 }
 
@@ -278,42 +304,182 @@ async function requestFor(
   };
 }
 
-/** Read the pictures and send the run, a batch per {@link STAMPS_PER_BATCH} stamps. */
-export async function prepareAndSubmit(
+// ── Preparing a run ───────────────────────────────────────────────────────────────────────────────
+
+/** A run this process prepares. While the row says the same `startedAt`, it is still this one's. */
+export interface ClaimedCatalogueRun {
+  id: string;
+  collectionId: string;
+  startedAt: Date;
+}
+
+const stillOurs = ({ id, startedAt }: ClaimedCatalogueRun) => ({ id, status: "preparing", startedAt });
+
+/**
+ * Take the run that has waited longest. One with a batch whose fate is not known yet waits for it: what
+ * that batch carried may have to be sent first.
+ */
+export async function claimNextCatalogueRun(collectionId?: string, now = new Date()): Promise<ClaimedCatalogueRun | null> {
+  for (;;) {
+    const next = await prisma.aiCatalogueFillRun.findFirst({
+      where: {
+        status: "preparing",
+        startedAt: null,
+        batches: { none: { status: "sending" } },
+        ...(collectionId ? { collectionId } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, collectionId: true },
+    });
+    if (!next) return null;
+    const won = await prisma.aiCatalogueFillRun.updateMany({
+      where: { id: next.id, status: "preparing", startedAt: null },
+      data: { startedAt: now },
+    });
+    if (won.count === 1) return { ...next, startedAt: now };
+  }
+}
+
+/** Put back in line the runs a previous process left in the middle, or the one a stopping one gives up. */
+export async function requeueStalledCatalogueRuns(
+  only?: { collectionId: string } | Pick<ClaimedCatalogueRun, "id" | "startedAt">
+): Promise<number> {
+  const { count } = await prisma.aiCatalogueFillRun.updateMany({
+    where: { status: "preparing", startedAt: { not: null }, ...only },
+    data: { startedAt: null },
+  });
+  return count;
+}
+
+/** End a run while it is still this process's: all sent, or stopped short and saying why. */
+async function endRun(run: ClaimedCatalogueRun, error: string | null): Promise<JobOutcome> {
+  await prisma.aiCatalogueFillRun.updateMany({
+    where: stillOurs(run),
+    data: { status: error === null ? "sent" : "failed", error, stampIds: [], finishedAt: new Date() },
+  });
+  if (error !== null) return { failed: error };
+}
+
+/**
+ * Read the pictures and send the run, a batch per {@link STAMPS_PER_BATCH} stamps. Stops as soon as the
+ * run is no longer this process's: stopped by the collector, or taken over.
+ */
+export async function prepareCatalogueRun(
+  claimed: ClaimedCatalogueRun,
+  /** Fewer in the tests, which have no hundreds of photos. */
+  stampsPerBatch = STAMPS_PER_BATCH
+): Promise<JobOutcome> {
+  const { collectionId } = claimed;
+  const progress = latestValueWriter<number>({
+    everyMs: PROGRESS_EVERY_MS,
+    write: (done) => prisma.aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: { done } }),
+    onError: (err) => console.error("[ai-catalogue-fill] writing a run's progress failed", err),
+  });
+  try {
+    for (;;) {
+      const run = await prisma.aiCatalogueFillRun.findFirst({
+        where: stillOurs(claimed),
+        select: { model: true, total: true, stampIds: true, createdAt: true, collection: { select: { ownerId: true } } },
+      });
+      if (!run) return;
+      if (run.stampIds.length === 0) return await endRun(claimed, null);
+      if (Date.now() - run.createdAt.getTime() > GIVE_UP_AFTER_MS) {
+        return await endRun(claimed, "The run could not be sent for a day. Start it again.");
+      }
+      const access = await openAiAccess(collectionId, "suggest");
+      if (!access.ok) return await endRun(claimed, AI_BLOCKED_TEXT[access.reason]);
+      // With what is already out: it is not in the month's spend until it comes back.
+      const out = await prisma.aiBatch.aggregate({ where: openBatches(collectionId), _sum: { requestCount: true } });
+      const refusal = await limitRefusal(
+        collectionId,
+        access.settings.monthlyLimitCents,
+        run.model,
+        run.stampIds.length + (out._sum.requestCount ?? 0)
+      );
+      if (refusal) return await endRun(claimed, refusal);
+
+      const chunk = run.stampIds.slice(0, stampsPerBatch);
+      const rest = run.stampIds.slice(stampsPerBatch);
+      const before = run.total - run.stampIds.length;
+      const requests = await requestsFor(run.collection.ownerId, collectionId, run.model, chunk, (read) =>
+        progress.put(before + read)
+      );
+      const left = { stampIds: rest, done: run.total - rest.length, error: null };
+      if (requests.length === 0) {
+        await prisma.aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: left });
+        continue;
+      }
+      const sent = await submitAiBatch(
+        access.client,
+        CATALOGUE_BATCH_HANDLER,
+        { collectionId, purpose: "catalogue", model: run.model, requests, runId: claimed.id },
+        async (tx) => (await tx.aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: left })).count === 1
+      );
+      if (sent.outcome === "taken") return;
+      if (sent.outcome === "refused") return await endRun(claimed, sent.failure.message);
+      if (sent.outcome === "unclear") {
+        // Back in line, where it waits until the batch has been looked for.
+        await prisma.aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: { startedAt: null, error: LOOKING_TEXT } });
+        return { failed: "The answer to sending a batch never came." };
+      }
+    }
+  } finally {
+    await progress.stop();
+  }
+}
+
+/** The requests of one batch; `onRead` hears how many of its stamps have been gone through. */
+async function requestsFor(
   ownerId: string,
   collectionId: string,
   model: string,
-  client: Anthropic,
   stampIds: readonly string[],
-  run: Preparing = { done: 0, total: stampIds.length }
-): Promise<number> {
+  onRead: (stamps: number) => void
+): Promise<AiBatchRequest[]> {
   const colors = (
     await prisma.stampColor.findMany({ where: { collectionId }, orderBy: { sortOrder: "asc" }, select: { name: true } })
   ).map((c) => c.name);
-  let batches = 0;
-  for (let start = 0; start < stampIds.length; start += STAMPS_PER_BATCH) {
-    const facts = await loadFacts(ownerId, collectionId, stampIds.slice(start, start + STAMPS_PER_BATCH));
-    const requests: AiBatchRequest[] = [];
-    for (let i = 0; i < facts.length; i += PHOTO_READS_AT_ONCE) {
-      const made = await Promise.all(facts.slice(i, i + PHOTO_READS_AT_ONCE).map((f) => requestFor(f, model, colors)));
-      for (const r of made) if (r) requests.push(r);
-      run.done = Math.min(run.total, start + i + PHOTO_READS_AT_ONCE);
-    }
-    if (requests.length === 0) continue;
-    try {
-      await submitAiBatch(client, { collectionId, purpose: "catalogue", model, requests });
-      batches += 1;
-    } catch (err) {
-      await noteAiFailure(collectionId, err);
-      throw err;
-    }
+  const facts = await loadFacts(ownerId, collectionId, stampIds);
+  const requests: AiBatchRequest[] = [];
+  for (let i = 0; i < facts.length; i += PHOTO_READS_AT_ONCE) {
+    const made = await Promise.all(facts.slice(i, i + PHOTO_READS_AT_ONCE).map((f) => requestFor(f, model, colors)));
+    for (const r of made) if (r) requests.push(r);
+    onRead(Math.min(stampIds.length, i + PHOTO_READS_AT_ONCE));
   }
-  return batches;
+  return requests;
 }
 
-/** Stop the run being read. What the provider already answered still comes back as proposals. */
+/** The worker (ADR-0018): one run at a time, since a run is mostly pictures being read and scaled. */
+export const catalogueFillWorker = queueWorker<ClaimedCatalogueRun>({
+  id: AI_CATALOGUE_FILL_WORKER,
+  tag: "ai-catalogue-fill",
+  pollEveryMs: POLL_INTERVAL_MS,
+  async requeueStalled() {
+    const requeued = await requeueStalledCatalogueRuns();
+    if (requeued > 0) console.log(`[ai-catalogue-fill] requeued ${requeued} run(s) left in the middle by a restart`);
+  },
+  giveBack: async ({ id, startedAt }) => void (await requeueStalledCatalogueRuns({ id, startedAt })),
+  claim: () => claimNextCatalogueRun(),
+  async run(claimed) {
+    try {
+      return await prepareCatalogueRun(claimed);
+    } catch (err) {
+      console.error(`[ai-catalogue-fill] preparing run ${claimed.id} failed`, err);
+      await endRun(claimed, "The run could not be prepared. Start it again.").catch(() => {});
+      return { failed: err instanceof Error ? err.message : String(err) };
+    }
+  },
+  queueDepth: () => prisma.aiCatalogueFillRun.count({ where: { status: "preparing", startedAt: null } }),
+});
+
+/** Stop the run: nothing more of it is sent, and what is out is cancelled at the provider. What the
+ *  provider already answered still comes back as proposals. */
 export async function cancelCatalogueFill(ownerId: string, collectionId: string): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
+  await prisma.aiCatalogueFillRun.updateMany({
+    where: { collectionId, status: "preparing" },
+    data: { status: "canceled", error: null, stampIds: [], finishedAt: new Date() },
+  });
   const open = await prisma.aiBatch.findMany({
     where: { collectionId, purpose: "catalogue", status: "in_progress" },
     select: { id: true },
@@ -359,6 +525,29 @@ export const CATALOGUE_BATCH_HANDLER: AiBatchHandler = {
         update: data,
       });
     };
+  },
+  // Its stamps go back to the head of the run, unless the run was stopped meanwhile: then they are
+  // simply stamps with an empty field again.
+  async giveBack(tx, batch) {
+    if (!batch.runId) return;
+    const run = await tx.aiCatalogueFillRun.findFirst({
+      where: { id: batch.runId, status: "preparing" },
+      select: { id: true, stampIds: true, total: true },
+    });
+    if (!run) return;
+    const stampIds = [...batch.requestIds, ...run.stampIds];
+    await tx.aiCatalogueFillRun.updateMany({
+      where: { id: run.id, status: "preparing" },
+      data: { stampIds, done: run.total - stampIds.length, error: null },
+    });
+  },
+  // Not sent again by the app. The collector is told, and may start a run for these stamps.
+  async lose(tx, batch, why) {
+    if (!batch.runId) return;
+    await tx.aiCatalogueFillRun.updateMany({
+      where: { id: batch.runId, status: "preparing" },
+      data: { status: "failed", error: why, stampIds: [], finishedAt: new Date() },
+    });
   },
 };
 

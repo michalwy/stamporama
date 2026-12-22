@@ -53,32 +53,22 @@ export async function cuttableDatabase() {
   };
 }
 
-type Sending = Extract<BackgroundProcessEvent, { event: "sending" }>;
+/** One of this folder's processes that do background work, and what it said. */
+export class BackgroundProcess<Event extends { event: string }> {
+  readonly events: Event[] = [];
+  protected readonly child: ChildProcess;
 
-/** A process that does background work, and what it said. */
-export class Worker {
-  readonly events: BackgroundProcessEvent[] = [];
-  private readonly child: ChildProcess;
-
-  constructor(
-    options: BackgroundProcessOptions,
-    { databaseUrl = DATABASE_URL, backgroundJobs = "on" }: { databaseUrl?: string; backgroundJobs?: "on" | "off" } = {}
-  ) {
+  constructor(script: string, options: object, env: Record<string, string> = {}) {
     // The loader this file runs under comes along with `process.execArgv`.
-    this.child = fork(path.join(__dirname, "background-process.ts"), [JSON.stringify(options)], {
-      env: { ...process.env, DATABASE_URL: databaseUrl, STAMPORAMA_BACKGROUND_JOBS: backgroundJobs },
+    this.child = fork(path.join(__dirname, script), [JSON.stringify(options)], {
+      env: { ...process.env, ...env },
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
-    this.child.on("message", (event) => this.events.push(event as BackgroundProcessEvent));
+    this.child.on("message", (event) => this.events.push(event as Event));
   }
 
   signal(signal: NodeJS.Signals): void {
     this.child.kill(signal);
-  }
-
-  /** Have it queue a message, and wake whoever sends them, as a request it serves would. */
-  queue(): void {
-    this.child.send("queue");
   }
 
   async exited(): Promise<void> {
@@ -90,8 +80,25 @@ export class Worker {
     await this.exited();
   }
 
-  has(event: BackgroundProcessEvent["event"]): boolean {
+  has(event: Event["event"]): boolean {
     return this.events.some((e) => e.event === event);
+  }
+}
+
+type Sending = Extract<BackgroundProcessEvent, { event: "sending" }>;
+
+/** One that sends mail (`background-process.ts`). */
+export class Worker extends BackgroundProcess<BackgroundProcessEvent> {
+  constructor(
+    options: BackgroundProcessOptions,
+    { databaseUrl = DATABASE_URL, backgroundJobs = "on" }: { databaseUrl?: string; backgroundJobs?: "on" | "off" } = {}
+  ) {
+    super("background-process.ts", options, { DATABASE_URL: databaseUrl, STAMPORAMA_BACKGROUND_JOBS: backgroundJobs });
+  }
+
+  /** Have it queue a message, and wake whoever sends them, as a request it serves would. */
+  queue(): void {
+    this.child.send("queue");
   }
 
   sends(): Sending[] {
