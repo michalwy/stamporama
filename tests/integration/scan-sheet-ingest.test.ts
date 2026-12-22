@@ -262,7 +262,7 @@ describe("scan sheet ingest (#566)", () => {
       SHEET_H,
       FRONT_BOXES.map((box, i) => ({ box, colour: COLOURS[i] }))
     );
-    return uploadSheet(userId, { purchaseId }, { source: bytes, mime: "image/png", side: "front" });
+    return uploadSheet(userId, { collectionId, purchaseId }, { source: bytes, mime: "image/png", side: "front" });
   }
 
   /** The same card with a green corner on the first stamp's top left (#1006) — the one mark a
@@ -273,7 +273,7 @@ describe("scan sheet ingest (#566)", () => {
       ...FRONT_BOXES.map((box, i) => ({ box, colour: COLOURS[i] })),
       { box: { x: FRONT_BOXES[0].x, y: FRONT_BOXES[0].y, w: MARK, h: MARK }, colour: GREEN },
     ]);
-    return uploadSheet(userId, { purchaseId }, { source: bytes, mime: "image/png", side: "front" });
+    return uploadSheet(userId, { collectionId, purchaseId }, { source: bytes, mime: "image/png", side: "front" });
   }
 
   it("retains the scan at full size and derives a view for the editor", async () => {
@@ -291,13 +291,13 @@ describe("scan sheet ingest (#566)", () => {
     assert.equal(row.side, "front");
     assert.ok(await sheetBytesExist(row));
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("cuts on the original, so a tile is its box's own size and holds its box's pixels", async () => {
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
-    const report = await commitCut(userId, sheet.id, FRONT_BOXES);
+    const report = await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
 
     assert.equal(report.created, 3);
     assert.equal(report.frontCount, 3);
@@ -330,34 +330,34 @@ describe("scan sheet ingest (#566)", () => {
       assert.deepEqual(await centreColour(front), COLOURS[i]);
     }
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("refuses a second cut of the same scan, and a box outside it", async () => {
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
-    await commitCut(userId, sheet.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
     await assert.rejects(
-      () => commitCut(userId, sheet.id, FRONT_BOXES),
+      () => commitCut(userId, collectionId, sheet.id, FRONT_BOXES),
       ScanValidationError
     );
 
     const other = await newOrder();
     const fresh = await uploadFront(other);
     await assert.rejects(
-      () => commitCut(userId, fresh.id, [{ x: SHEET_W - 100, y: 0, w: 400, h: 400 }]),
+      () => commitCut(userId, collectionId, fresh.id, [{ x: SHEET_W - 100, y: 0, w: 400, h: 400 }]),
       ScanValidationError
     );
-    await assert.rejects(() => commitCut(userId, fresh.id, []), ScanValidationError);
+    await assert.rejects(() => commitCut(userId, collectionId, fresh.id, []), ScanValidationError);
 
-    await deletePurchase(userId, purchaseId);
-    await deletePurchase(userId, other);
+    await deletePurchase(userId, collectionId, purchaseId);
+    await deletePurchase(userId, collectionId, other);
   });
 
   it("pairs a back scan by position, not by index, and does not mirror it", async () => {
     const purchaseId = await newOrder();
     const front = await uploadFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
 
     // The card turned over stamp by stamp **in place**: same layout, and the back of the leftmost
     // stamp is still leftmost. The boxes are handed over right-to-left to make the point that
@@ -367,13 +367,13 @@ describe("scan sheet ingest (#566)", () => {
       SHEET_H,
       FRONT_BOXES.map((box, i) => ({ box, colour: COLOURS[i] }))
     );
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: backBytes,
       mime: "image/png",
       side: "back",
       batchNo: front.batchNo,
     });
-    const report = await commitCut(userId, back.id, [...FRONT_BOXES].reverse());
+    const report = await commitCut(userId, collectionId, back.id, [...FRONT_BOXES].reverse());
 
     assert.equal(report.paired, 3);
     assert.equal(report.created, 0, "a fully paired back creates no new tiles");
@@ -395,13 +395,13 @@ describe("scan sheet ingest (#566)", () => {
       assert.equal(tile.backSheetId, back.id);
     }
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("pairs nothing when the two sides hold different counts (#647)", async () => {
     const purchaseId = await newOrder();
     const front = await uploadFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
 
     // A back scan of the first stamp only — the sparse case — plus one region in a spot no front
     // box occupies, which is what a stamp that fell out of the front scan looks like.
@@ -410,13 +410,13 @@ describe("scan sheet ingest (#566)", () => {
       { box: FRONT_BOXES[0], colour: RED },
       { box: strayBox, colour: GREEN },
     ]);
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: backBytes,
       mime: "image/png",
       side: "back",
       batchNo: front.batchNo,
     });
-    const report = await commitCut(userId, back.id, [FRONT_BOXES[0], strayBox]);
+    const report = await commitCut(userId, collectionId, back.id, [FRONT_BOXES[0], strayBox]);
 
     assert.equal(report.frontCount, 3);
     assert.equal(report.backCount, 2);
@@ -450,13 +450,13 @@ describe("scan sheet ingest (#566)", () => {
       assert.equal(tile.photos[0].role, "back");
     }
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("pairs a leftover back onto a front tile by hand", async () => {
     const purchaseId = await newOrder();
     const front = await uploadFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
 
     // The same sparse back scan: the leftmost stamp turned over in place, plus one region low on
     // the card that sits under no front box. Neither is paired for the collector (#647), so both
@@ -466,13 +466,13 @@ describe("scan sheet ingest (#566)", () => {
       { box: FRONT_BOXES[0], colour: RED },
       { box: strayBox, colour: GREEN },
     ]);
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: backBytes,
       mime: "image/png",
       side: "back",
       batchNo: front.batchNo,
     });
-    await commitCut(userId, back.id, [FRONT_BOXES[0], strayBox]);
+    await commitCut(userId, collectionId, back.id, [FRONT_BOXES[0], strayBox]);
 
     const tiles = await prisma.scanTile.findMany({
       where: { purchaseId },
@@ -484,7 +484,7 @@ describe("scan sheet ingest (#566)", () => {
     const backOnly = tiles.filter((t) => t.frontSheetId == null);
     assert.equal(backOnly.length, 2);
 
-    await pairTilesManually(userId, backOnly[0].id, target.id);
+    await pairTilesManually(userId, collectionId, backOnly[0].id, target.id);
 
     const merged = await prisma.scanTile.findUniqueOrThrow({
       where: { id: target.id },
@@ -502,21 +502,21 @@ describe("scan sheet ingest (#566)", () => {
     // A tile that already has a back does not take a second, and a tile with a front of its own is
     // not something that can be dragged onto another.
     await assert.rejects(
-      () => pairTilesManually(userId, backOnly[1].id, target.id),
+      () => pairTilesManually(userId, collectionId, backOnly[1].id, target.id),
       ScanValidationError
     );
     await assert.rejects(
-      () => pairTilesManually(userId, target.id, other.id),
+      () => pairTilesManually(userId, collectionId, target.id, other.id),
       ScanValidationError
     );
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("takes a back off the tile it was paired to, and lets it be placed on another (#648)", async () => {
     const purchaseId = await newOrder();
     const front = await uploadFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
 
     // The card turned over in place — every back pairs, which is the state a mis-pairing has to be
     // undone *from*: nothing is left over on screen and the batch is one step from being finished.
@@ -525,13 +525,13 @@ describe("scan sheet ingest (#566)", () => {
       SHEET_H,
       FRONT_BOXES.map((box, i) => ({ box, colour: COLOURS[i] }))
     );
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: backBytes,
       mime: "image/png",
       side: "back",
       batchNo: front.batchNo,
     });
-    assert.equal((await commitCut(userId, back.id, FRONT_BOXES)).paired, 3);
+    assert.equal((await commitCut(userId, collectionId, back.id, FRONT_BOXES)).paired, 3);
 
     const tiles = await prisma.scanTile.findMany({
       where: { purchaseId },
@@ -544,8 +544,8 @@ describe("scan sheet ingest (#566)", () => {
       data: { batchDoneAt: new Date() },
     });
 
-    await unpairTileBack(userId, tiles[0].id);
-    await unpairTileBack(userId, tiles[1].id);
+    await unpairTileBack(userId, collectionId, tiles[0].id);
+    await unpairTileBack(userId, collectionId, tiles[1].id);
 
     const stripped = await prisma.scanTile.findUniqueOrThrow({
       where: { id: tiles[0].id },
@@ -579,7 +579,7 @@ describe("scan sheet ingest (#566)", () => {
     );
 
     // The point of the whole thing: the back goes onto a *different* tile than it came off.
-    await pairTilesManually(userId, freed[0].id, tiles[1].id);
+    await pairTilesManually(userId, collectionId, freed[0].id, tiles[1].id);
     const reassigned = await prisma.scanTile.findUniqueOrThrow({
       where: { id: tiles[1].id },
       include: { photos: true },
@@ -592,25 +592,25 @@ describe("scan sheet ingest (#566)", () => {
     assert.equal(reassigned.backX, FRONT_BOXES[0].x);
 
     // Nothing to take off a tile that has no back, and a back-only tile is not paired to anything.
-    await assert.rejects(() => unpairTileBack(userId, tiles[0].id), ScanValidationError);
-    await assert.rejects(() => unpairTileBack(userId, freed[1].id), ScanValidationError);
+    await assert.rejects(() => unpairTileBack(userId, collectionId, tiles[0].id), ScanValidationError);
+    await assert.rejects(() => unpairTileBack(userId, collectionId, freed[1].id), ScanValidationError);
     // A settled tile is refused, exactly as it is refused a dragged back: the way back into the
     // queue is one press away in the same dialog.
     await prisma.scanTile.update({ where: { id: tiles[2].id }, data: { state: "discarded" } });
-    await assert.rejects(() => unpairTileBack(userId, tiles[2].id), ScanValidationError);
+    await assert.rejects(() => unpairTileBack(userId, collectionId, tiles[2].id), ScanValidationError);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("re-cuts from the retained scan: tiles go, the sheet stays", async () => {
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
-    await commitCut(userId, sheet.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
 
     const photos = await prisma.photo.findMany({ where: { tile: { purchaseId } } });
     assert.equal(photos.length, 3);
 
-    const { discarded } = await recutBatch(userId, { purchaseId }, 1);
+    const { discarded } = await recutBatch(userId, { collectionId, purchaseId }, 1);
     assert.equal(discarded, 3);
 
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 0);
@@ -620,30 +620,30 @@ describe("scan sheet ingest (#566)", () => {
     // The scan itself survives — that is the whole point — and can be cut again, differently.
     const row = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheet.id } });
     assert.ok(await sheetBytesExist(row));
-    const again = await commitCut(userId, sheet.id, [FRONT_BOXES[0], FRONT_BOXES[2]]);
+    const again = await commitCut(userId, collectionId, sheet.id, [FRONT_BOXES[0], FRONT_BOXES[2]]);
     assert.equal(again.created, 2);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("refuses to re-cut a card on which every tile has become a copy", async () => {
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
-    await commitCut(userId, sheet.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
 
     // #567 is what sets this; forced here. One copy among waiting tiles blocks the delete, and is
     // re-cut around since #2055 (`scan-recut-around-copies.test.ts`); a card of nothing but copies
     // has nothing left to re-cut.
     const tile = await prisma.scanTile.findFirstOrThrow({ where: { purchaseId } });
     await prisma.scanTile.update({ where: { id: tile.id }, data: { state: "consumed" } });
-    await assert.rejects(() => deleteBatch(userId, { purchaseId }, 1), ScanValidationError);
+    await assert.rejects(() => deleteBatch(userId, { collectionId, purchaseId }, 1), ScanValidationError);
 
     await prisma.scanTile.updateMany({ where: { purchaseId }, data: { state: "consumed" } });
-    await assert.rejects(() => recutBatch(userId, { purchaseId }, 1), ScanValidationError);
+    await assert.rejects(() => recutBatch(userId, { collectionId, purchaseId }, 1), ScanValidationError);
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 3);
 
     await prisma.scanTile.updateMany({ where: { purchaseId }, data: { state: "unidentified" } });
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("serves a tile's crop through the photo route", async () => {
@@ -653,16 +653,16 @@ describe("scan sheet ingest (#566)", () => {
     // same one the other three owners already use.
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
-    await commitCut(userId, sheet.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
 
     const photo = await prisma.photo.findFirstOrThrow({ where: { tile: { purchaseId } } });
-    const served = await getPhotoForServing(photo.id);
+    const served = await getPhotoForServing(collectionId, photo.id);
     assert.ok(served, "a tile's photo resolves an owner");
     assert.equal(served.collectionId, collectionId);
     assert.equal(served.ownerId, userId);
     assert.equal(served.storageKey, photo.storageKey);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("serves a zoomed region from the original, not from the display copy (#579)", async () => {
@@ -672,7 +672,7 @@ describe("scan sheet ingest (#566)", () => {
     // comes back at the box's full 600 could not have been taken from it.
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
-    const serving = await getSheetForServing(sheet.id);
+    const serving = await getSheetForServing(collectionId, sheet.id);
     assert.ok(serving);
     assert.equal(serving.width, SHEET_W);
 
@@ -690,7 +690,7 @@ describe("scan sheet ingest (#566)", () => {
       ScanValidationError
     );
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   // ── Standing a tile the right way up (#1006) ──────────────────────────────────────────────────
@@ -703,7 +703,7 @@ describe("scan sheet ingest (#566)", () => {
   it("stands a tile the right way up by cutting its side again, turned (#1006)", async () => {
     const purchaseId = await newOrder();
     const front = await uploadMarkedFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
     const tile = await prisma.scanTile.findFirstOrThrow({
       where: { purchaseId, position: 0 },
       include: { photos: true },
@@ -711,7 +711,7 @@ describe("scan sheet ingest (#566)", () => {
     const before = tile.photos[0];
     assert.deepEqual(colourAt(await storedPixels(before), 40, 40), GREEN);
 
-    await turnTileSide(userId, tile.id, "front", 90);
+    await turnTileSide(userId, collectionId, tile.id, "front", 90);
 
     const turned = await prisma.scanTile.findUniqueOrThrow({
       where: { id: tile.id },
@@ -735,29 +735,29 @@ describe("scan sheet ingest (#566)", () => {
     assert.equal(await photoBytesExist(before), false, "the sideways bytes are not left behind");
     assert.ok(await photoBytesExist(after));
 
-    const listed = (await listScans(userId, { purchaseId })).batches[0].tiles.find(
+    const listed = (await listScans(userId, { collectionId, purchaseId })).batches[0].tiles.find(
       (t) => t.id === tile.id
     )!;
     assert.equal(listed.frontTurn, 90);
     assert.equal(listed.frontPhotoId, after.id);
 
     // Back to upright: the mark is where it was scanned, and the picture its box's own shape again.
-    await turnTileSide(userId, tile.id, "front", 0);
+    await turnTileSide(userId, collectionId, tile.id, "front", 0);
     const upright = await prisma.photo.findFirstOrThrow({ where: { tileId: tile.id, role: "front" } });
     assert.deepEqual([upright.width, upright.height], [box.w, box.h]);
     assert.deepEqual(colourAt(await storedPixels(upright), 40, 40), GREEN);
 
-    await assert.rejects(() => turnTileSide(userId, tile.id, "front", 45), ScanValidationError);
-    await assert.rejects(() => turnTileSide(userId, tile.id, "back", 90), ScanValidationError);
-    await assert.rejects(() => turnTileSide("someone-else", tile.id, "front", 90), ScanAuthError);
+    await assert.rejects(() => turnTileSide(userId, collectionId, tile.id, "front", 45), ScanValidationError);
+    await assert.rejects(() => turnTileSide(userId, collectionId, tile.id, "back", 90), ScanValidationError);
+    await assert.rejects(() => turnTileSide("someone-else", collectionId, tile.id, "front", 90), ScanAuthError);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("serves a turned tile's region turned, from the same pixels of the card (#1006)", async () => {
     const purchaseId = await newOrder();
     const sheet = await uploadMarkedFront(purchaseId);
-    const serving = await getSheetForServing(sheet.id);
+    const serving = await getSheetForServing(collectionId, sheet.id);
     assert.ok(serving);
     const box = FRONT_BOXES[0];
 
@@ -776,19 +776,19 @@ describe("scan sheet ingest (#566)", () => {
 
     await assert.rejects(() => renderSheetRegion(serving, box, box.w, 45), ScanValidationError);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("turns the stored picture once the scan is swept, and never a tile that became a copy (#1006)", async () => {
     const purchaseId = await newOrder();
     const front = await uploadMarkedFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
     const tile = await prisma.scanTile.findFirstOrThrow({ where: { purchaseId, position: 0 } });
-    await turnTileSide(userId, tile.id, "front", 90);
+    await turnTileSide(userId, collectionId, tile.id, "front", 90);
 
     // No original to cut from: the crop already standing at 90 is turned by the other 90.
     await prisma.scanSheet.update({ where: { id: front.id }, data: { purgedAt: new Date() } });
-    await turnTileSide(userId, tile.id, "front", 180);
+    await turnTileSide(userId, collectionId, tile.id, "front", 180);
     const photo = await prisma.photo.findFirstOrThrow({ where: { tileId: tile.id, role: "front" } });
     const box = FRONT_BOXES[0];
     assert.deepEqual([photo.width, photo.height], [box.w, box.h]);
@@ -803,18 +803,18 @@ describe("scan sheet ingest (#566)", () => {
 
     // A consumed tile's pictures are its copy's now, so they are not this screen's to turn.
     await prisma.scanTile.update({ where: { id: tile.id }, data: { state: "consumed" } });
-    await assert.rejects(() => turnTileSide(userId, tile.id, "front", 270), ScanValidationError);
+    await assert.rejects(() => turnTileSide(userId, collectionId, tile.id, "front", 270), ScanValidationError);
     await prisma.scanTile.update({ where: { id: tile.id }, data: { state: "unidentified" } });
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("carries a back's turn with it when it is paired onto a tile and taken off again (#1006)", async () => {
     const purchaseId = await newOrder();
     const front = await uploadFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
     const strayBox: Box = { x: 200, y: 1200, w: 300, h: 300 };
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(SHEET_W, SHEET_H, [
         { box: FRONT_BOXES[0], colour: RED },
         { box: strayBox, colour: GREEN },
@@ -823,32 +823,32 @@ describe("scan sheet ingest (#566)", () => {
       side: "back",
       batchNo: front.batchNo,
     });
-    await commitCut(userId, back.id, [FRONT_BOXES[0], strayBox]);
+    await commitCut(userId, collectionId, back.id, [FRONT_BOXES[0], strayBox]);
     const backOnly = await prisma.scanTile.findFirstOrThrow({
       where: { purchaseId, frontSheetId: null, backX: FRONT_BOXES[0].x, backY: FRONT_BOXES[0].y },
     });
     const target = await prisma.scanTile.findFirstOrThrow({ where: { purchaseId, position: 0 } });
 
-    await turnTileSide(userId, backOnly.id, "back", 270);
-    await pairTilesManually(userId, backOnly.id, target.id);
+    await turnTileSide(userId, collectionId, backOnly.id, "back", 270);
+    await pairTilesManually(userId, collectionId, backOnly.id, target.id);
     assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: target.id } })).backTurn, 270);
 
-    await unpairTileBack(userId, target.id);
+    await unpairTileBack(userId, collectionId, target.id);
     assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: target.id } })).backTurn, 0);
     const freed = await prisma.scanTile.findFirstOrThrow({
       where: { purchaseId, frontSheetId: null, backX: FRONT_BOXES[0].x, backY: FRONT_BOXES[0].y },
     });
     assert.equal(freed.backTurn, 270);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("lists an order's batches with their sheets, tiles, boxes and names", async () => {
     const purchaseId = await newOrder();
     const front = await uploadFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
 
-    const { batches } = await listScans(userId, { purchaseId });
+    const { batches } = await listScans(userId, { collectionId, purchaseId });
     assert.equal(batches.length, 1);
     assert.equal(batches[0].batchNo, 1);
     assert.equal(batches[0].label, null, "an unnamed card is null, not an empty string");
@@ -860,7 +860,7 @@ describe("scan sheet ingest (#566)", () => {
     assert.equal(batches[0].tiles[0].backBox, null);
     assert.ok(batches[0].tiles[0].frontPhotoId);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("lists batches oldest first, so the card added last is at the bottom (#1826)", async () => {
@@ -869,14 +869,14 @@ describe("scan sheet ingest (#566)", () => {
     const second = await uploadFront(purchaseId);
     const third = await uploadFront(purchaseId);
 
-    const { batches } = await listScans(userId, { purchaseId });
+    const { batches } = await listScans(userId, { collectionId, purchaseId });
     assert.deepEqual(
       batches.map((b) => b.batchNo),
       [first.batchNo, second.batchNo, third.batchNo]
     );
     assert.ok(first.batchNo < second.batchNo && second.batchNo < third.batchNo);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   // ── The batch's name (#587) ─────────────────────────────────────────────────────────────────
@@ -886,7 +886,7 @@ describe("scan sheet ingest (#566)", () => {
 
     // At upload, which is where the name is usually known — at the scanner.
     const bytes = await card(SHEET_W, SHEET_H, [{ box: FRONT_BOXES[0], colour: RED }]);
-    const front = await uploadSheet(userId, { purchaseId }, {
+    const front = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: bytes,
       mime: "image/png",
       side: "front",
@@ -896,7 +896,7 @@ describe("scan sheet ingest (#566)", () => {
 
     // A back joins a batch that is already named rather than arriving nameless beside it, so
     // either sheet answers for the batch exactly as `batchDoneAt` does.
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: bytes,
       mime: "image/png",
       side: "back",
@@ -906,8 +906,8 @@ describe("scan sheet ingest (#566)", () => {
 
     // Afterwards is the half that matters: a card often turns out to need naming only once the
     // parcel has been left half-worked.
-    await setBatchLabel(userId, { purchaseId }, front.batchNo, "Zestawy 3–5");
-    let listed = await listScans(userId, { purchaseId });
+    await setBatchLabel(userId, { collectionId, purchaseId }, front.batchNo, "Zestawy 3–5");
+    let listed = await listScans(userId, { collectionId, purchaseId });
     assert.equal(listed.batches[0].label, "Zestawy 3–5");
     assert.equal(
       await prisma.scanSheet.count({ where: { purchaseId, label: "Zestawy 3–5" } }),
@@ -917,23 +917,23 @@ describe("scan sheet ingest (#566)", () => {
 
     // Blank un-names it rather than storing an empty string, which would read as a name nobody
     // can see.
-    await setBatchLabel(userId, { purchaseId }, front.batchNo, "   ");
-    listed = await listScans(userId, { purchaseId });
+    await setBatchLabel(userId, { collectionId, purchaseId }, front.batchNo, "   ");
+    listed = await listScans(userId, { collectionId, purchaseId });
     assert.equal(listed.batches[0].label, null);
 
     // The number is what a batch is found by, so it stays put through all of it.
     assert.equal(listed.batches[0].batchNo, front.batchNo);
 
     await assert.rejects(
-      () => setBatchLabel(userId, { purchaseId }, front.batchNo, "x".repeat(200)),
+      () => setBatchLabel(userId, { collectionId, purchaseId }, front.batchNo, "x".repeat(200)),
       ScanValidationError
     );
     await assert.rejects(
-      () => setBatchLabel(userId, { purchaseId }, 99, "nothing there"),
+      () => setBatchLabel(userId, { collectionId, purchaseId }, 99, "nothing there"),
       ScanValidationError
     );
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   // ── The card belongs to the order (#586) ────────────────────────────────────────────────────
@@ -953,24 +953,24 @@ describe("scan sheet ingest (#566)", () => {
         "existed twenty times over and named nothing"
     );
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("keeps the card when one of the order's lots is deleted", async () => {
     const purchaseId = await newOrder();
     const doomed = await prisma.purchaseLot.create({ data: { purchaseId, price: 50 } });
     const sheet = await uploadFront(purchaseId);
-    await commitCut(userId, sheet.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
 
     // Ownership moved (#586), so this cascade had to move with it: a lot line being removed is not
     // the card being thrown away, and the other lots on the parcel still have pieces on it.
-    await deleteLot(userId, doomed.id);
+    await deleteLot(userId, collectionId, doomed.id);
 
     const row = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheet.id } });
     assert.ok(await sheetBytesExist(row), "the scan survives its neighbour lot");
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 3);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("counts retained scans and tiles in the collection's storage total", async () => {
@@ -983,23 +983,23 @@ describe("scan sheet ingest (#566)", () => {
     // be the one number an operator sizing a volume must not be given.
     assert.equal(afterUpload - before, row.sizeBytes);
 
-    await commitCut(userId, sheet.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
     const afterCut = await getCollectionPhotoStorageBytes(userId, collectionId);
     assert.ok(afterCut > afterUpload, "the tiles' own bytes count too");
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
     assert.equal(await getCollectionPhotoStorageBytes(userId, collectionId), before);
   });
 
   it("deleting the batch, and deleting the order, leave no bytes behind", async () => {
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
-    await commitCut(userId, sheet.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, sheet.id, FRONT_BOXES);
 
     const sheetRow = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheet.id } });
     const photos = await prisma.photo.findMany({ where: { tile: { purchaseId } } });
 
-    await deleteBatch(userId, { purchaseId }, 1);
+    await deleteBatch(userId, { collectionId, purchaseId }, 1);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), 0);
     assert.equal(await sheetBytesExist(sheetRow), false);
     for (const p of photos) assert.equal(await photoBytesExist(p), false);
@@ -1007,11 +1007,11 @@ describe("scan sheet ingest (#566)", () => {
     // And again through the purchase, which since #586 is the path that has to survive a cascade —
     // deleting a lot no longer reaches the scans at all.
     const second = await uploadFront(purchaseId);
-    await commitCut(userId, second.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, second.id, FRONT_BOXES);
     const secondRow = await prisma.scanSheet.findUniqueOrThrow({ where: { id: second.id } });
     const secondPhotos = await prisma.photo.findMany({ where: { tile: { purchaseId } } });
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
     assert.equal(await sheetBytesExist(secondRow), false);
     for (const p of secondPhotos) assert.equal(await photoBytesExist(p), false);
   });
@@ -1022,7 +1022,7 @@ describe("scan sheet ingest (#566)", () => {
     const firstRow = await prisma.scanSheet.findUniqueOrThrow({ where: { id: first.id } });
 
     // Nothing has been cut yet, so the wrong file can simply be uploaded again.
-    const second = await uploadSheet(userId, { purchaseId }, {
+    const second = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(SHEET_W, SHEET_H, [{ box: FRONT_BOXES[0], colour: BLUE }]),
       mime: "image/png",
       side: "front",
@@ -1034,11 +1034,11 @@ describe("scan sheet ingest (#566)", () => {
 
     // Once it has been cut, the tiles' boxes were drawn over *these* pixels, so replacing it would
     // leave them describing an image that is no longer there.
-    await commitCut(userId, second.id, [FRONT_BOXES[0]]);
+    await commitCut(userId, collectionId, second.id, [FRONT_BOXES[0]]);
     const replacement = await card(SHEET_W, SHEET_H, [{ box: FRONT_BOXES[0], colour: RED }]);
     await assert.rejects(
       () =>
-        uploadSheet(userId, { purchaseId }, {
+        uploadSheet(userId, { collectionId, purchaseId }, {
           source: replacement,
           mime: "image/png",
           side: "front",
@@ -1047,7 +1047,7 @@ describe("scan sheet ingest (#566)", () => {
       ScanValidationError
     );
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("refuses a back scan with no front, and gives each front scan its own batch", async () => {
@@ -1055,7 +1055,7 @@ describe("scan sheet ingest (#566)", () => {
     const orphanBack = await card(400, 400, []);
     await assert.rejects(
       () =>
-        uploadSheet(userId, { purchaseId }, {
+        uploadSheet(userId, { collectionId, purchaseId }, {
           source: orphanBack,
           mime: "image/png",
           side: "back",
@@ -1069,7 +1069,7 @@ describe("scan sheet ingest (#566)", () => {
     assert.equal(first.batchNo, 1);
     assert.equal(second.batchNo, 2, "a second card is a second batch, not a replacement");
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   // ── The proposal (#574) ──────────────────────────────────────────────────────────────────────
@@ -1084,7 +1084,7 @@ describe("scan sheet ingest (#566)", () => {
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
 
-    const proposed = await proposeCut(userId, sheet.id);
+    const proposed = await proposeCut(userId, collectionId, sheet.id);
 
     assert.equal(proposed.length, FRONT_BOXES.length);
     proposed.forEach((box, i) => {
@@ -1104,10 +1104,10 @@ describe("scan sheet ingest (#566)", () => {
     });
 
     // What the editor then does with them is the ordinary path — the commit cannot tell.
-    const report = await commitCut(userId, sheet.id, proposed);
+    const report = await commitCut(userId, collectionId, sheet.id, proposed);
     assert.equal(report.created, FRONT_BOXES.length);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   // ── What kind of card a scan is (#1195) ──────────────────────────────────────────────────────
@@ -1128,7 +1128,7 @@ describe("scan sheet ingest (#566)", () => {
 
     const page = await uploadSheet(
       userId,
-      { purchaseId },
+      { collectionId, purchaseId },
       {
         source: await card(SHEET_W, SHEET_H, FRONT_BOXES.map((box, i) => ({ box, colour: COLOURS[i] })), PAGE),
         mime: "image/png",
@@ -1141,16 +1141,16 @@ describe("scan sheet ingest (#566)", () => {
       "a light border is an album page"
     );
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("changes the kind on both sheets of a batch, and the proposal follows it", async () => {
     const purchaseId = await newOrder();
     const front = await uploadFront(purchaseId);
-    await commitCut(userId, front.id, FRONT_BOXES);
+    await commitCut(userId, collectionId, front.id, FRONT_BOXES);
     const back = await uploadSheet(
       userId,
-      { purchaseId },
+      { collectionId, purchaseId },
       {
         source: await card(SHEET_W, SHEET_H, FRONT_BOXES.map((box, i) => ({ box, colour: COLOURS[i] }))),
         mime: "image/png",
@@ -1159,9 +1159,9 @@ describe("scan sheet ingest (#566)", () => {
       }
     );
 
-    assert.equal((await listScans(userId, { purchaseId })).batches[0].kind, "stockbook");
+    assert.equal((await listScans(userId, { collectionId, purchaseId })).batches[0].kind, "stockbook");
 
-    await setBatchKind(userId, { purchaseId }, front.batchNo, "album");
+    await setBatchKind(userId, { collectionId, purchaseId }, front.batchNo, "album");
 
     // **Both sheets**, as the name and `batchDoneAt` are: a front and a back are one card, and a
     // kind that answered differently depending on which side was asked would have no symptom until
@@ -1169,15 +1169,15 @@ describe("scan sheet ingest (#566)", () => {
     for (const id of [front.id, back.id]) {
       assert.equal((await prisma.scanSheet.findUniqueOrThrow({ where: { id } })).kind, "album");
     }
-    assert.equal((await listScans(userId, { purchaseId })).batches[0].kind, "album");
+    assert.equal((await listScans(userId, { collectionId, purchaseId })).batches[0].kind, "album");
 
     // And the pass is run under what the sheet says rather than under a guess made afresh. The
     // proof is that the answer changes: three solid rectangles on a black ground are three pieces
     // on a stockbook card and nothing at all on an album page, where a region is a mount and a
     // mount with nothing lighter enclosed inside it is not one.
-    assert.deepEqual(await proposeCut(userId, back.id), []);
+    assert.deepEqual(await proposeCut(userId, collectionId, back.id), []);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("refuses to change the kind on someone else's batch", async () => {
@@ -1185,11 +1185,11 @@ describe("scan sheet ingest (#566)", () => {
     const sheet = await uploadFront(purchaseId);
 
     await assert.rejects(
-      () => setBatchKind("someone-else", { purchaseId }, sheet.batchNo, "album"),
+      () => setBatchKind("someone-else", { collectionId, purchaseId }, sheet.batchNo, "album"),
       ScanAuthError
     );
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   // ── Picking a piece by clicking it (#1196) ───────────────────────────────────────────────────
@@ -1205,7 +1205,7 @@ describe("scan sheet ingest (#566)", () => {
     const sheet = await uploadFront(purchaseId);
 
     for (const drawn of FRONT_BOXES) {
-      const picked = await pickBox(userId, sheet.id, {
+      const picked = await pickBox(userId, collectionId, sheet.id, {
         x: drawn.x + drawn.w / 2,
         y: drawn.y + drawn.h / 2,
       });
@@ -1227,16 +1227,16 @@ describe("scan sheet ingest (#566)", () => {
     // one, which is the whole of what "a box from a click is an ordinary box" means.
     const boxes: Box[] = [];
     for (const drawn of FRONT_BOXES) {
-      const picked = await pickBox(userId, sheet.id, {
+      const picked = await pickBox(userId, collectionId, sheet.id, {
         x: drawn.x + drawn.w / 2,
         y: drawn.y + drawn.h / 2,
       });
       if (picked) boxes.push(picked);
     }
-    const report = await commitCut(userId, sheet.id, boxes);
+    const report = await commitCut(userId, collectionId, sheet.id, boxes);
     assert.equal(report.created, FRONT_BOXES.length);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("answers with nothing when the point is on the bare card", async () => {
@@ -1246,10 +1246,10 @@ describe("scan sheet ingest (#566)", () => {
     // Between the first two rectangles, and in a corner — both bare ground, and a box at either
     // would be the failure this refuses over: one that looks right and is found after the card has
     // been cut up.
-    assert.equal(await pickBox(userId, sheet.id, { x: 1200, y: 700 }), null);
-    assert.equal(await pickBox(userId, sheet.id, { x: 40, y: 40 }), null);
+    assert.equal(await pickBox(userId, collectionId, sheet.id, { x: 1200, y: 700 }), null);
+    assert.equal(await pickBox(userId, collectionId, sheet.id, { x: 40, y: 40 }), null);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("refuses to pick on someone else's scan", async () => {
@@ -1257,19 +1257,19 @@ describe("scan sheet ingest (#566)", () => {
     const sheet = await uploadFront(purchaseId);
 
     await assert.rejects(
-      () => pickBox("someone-else", sheet.id, { x: 500, y: 700 }),
+      () => pickBox("someone-else", collectionId, sheet.id, { x: 500, y: 700 }),
       ScanAuthError
     );
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("refuses to propose a cut on someone else's scan", async () => {
     const purchaseId = await newOrder();
     const sheet = await uploadFront(purchaseId);
 
-    await assert.rejects(() => proposeCut("someone-else", sheet.id), ScanAuthError);
+    await assert.rejects(() => proposeCut("someone-else", collectionId, sheet.id), ScanAuthError);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 });

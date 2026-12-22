@@ -133,8 +133,9 @@ breaks nothing today and shows in the tests that connect as a restricted role.
 - **A new collection gets its id first** (`randomUUID()`) and is created acting for it
   (`createCollection`).
 - **Work found across collections is done for one.** `instanceTaskDb("background_work")` says which
-  message is next; claiming, sending and marking it goes through `collectionDb` (`mail/messages.ts`). A
-  pass over every collection lists them that way and then takes them one by one (`recordValueSnapshots`).
+  message is next; claiming, sending and marking it goes through `collectionDb` (`mail/messages.ts`), and
+  so with the next card scan to prepare (`scan-uploads.ts`). A pass over every collection lists them that
+  way and then takes them one by one (`recordValueSnapshots`, `gcStaleUploads`).
 
 **The app's own role** (#3474, ADR-0095 decision 7) is made and checked by `pnpm migrate`
 (`scripts/migrate/app-role.ts`), after the migrations; which role it is, and how to connect as it, is worked
@@ -179,8 +180,13 @@ CREATE POLICY "collection_scope" ON "sidebar_pin"
 - **A link between two rows belongs to one of them**, the parent that is the module's own (#3463): a tag
   on a copy to the tag, a fault on a copy to the fault, a stamp on a checklist to the checklist, a stamp
   in an issue to the issue, an area on a stamp to the stamp, a stamp a copy holds or may be to the copy, a
-  condition in a preset to the preset, a step of a certificate ladder to its goal. The policy asks that
-  parent alone, so whoever writes the link checks that the other end is the same collection's, as before.
+  condition in a preset to the preset, a step of a certificate ladder to its goal, a stamp noted or a
+  supply bought to the purchase, what was taken of a batch of supplies to the batch, a tag, a fault or a
+  possible stamp of a scan tile to the tile. The policy asks that parent alone, so whoever writes the link
+  checks that the other end is the same collection's, as before.
+- **A photo belongs where its owner does** (#3467): one of five, a copy, a stamp, a scan tile, an offer or
+  a purchase (`photo_owner_xor`), and the policy asks whichever it has. A new kind of owner comes with its
+  branch in that policy, in the migration that adds the column; `table-isolation.test.ts` compares the two.
 - **A policy through the parent is slow where many rows of the child are read** (#3464): PostgreSQL runs
   its `EXISTS` once for each row, or reads the whole parent first, and the cost it then expects can
   switch compiling (`JIT`) on, which takes longer than the query. On 20,000 stamps the search went from

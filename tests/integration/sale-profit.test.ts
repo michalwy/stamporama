@@ -391,17 +391,17 @@ describe("sale profit and loss (#168)", () => {
     ).id;
 
     // Held is the picker's default and leaves it out; the sold state offers it, naming its sale.
-    const held = (await listAttachableCopies(userId, lot)).items;
+    const held = (await listAttachableCopies(userId, collectionId, lot)).items;
     assert.ok(!held.some((r) => r.id === sold));
-    const gone = (await listAttachableCopies(userId, lot, { states: ["gone"] })).items;
+    const gone = (await listAttachableCopies(userId, collectionId, lot, { states: ["gone"] })).items;
     const row = gone.find((r) => r.id === sold);
     assert.ok(row, "the sold copy is offered under the sold state");
     assert.equal(row.soldOn?.saleId, saleId);
 
-    const { attached, refused } = await attachItemsToLot(userId, lot, [sold]);
+    const { attached, refused } = await attachItemsToLot(userId, collectionId, lot, [sold]);
     assert.equal(attached, 1);
     assert.deepEqual(refused, []);
-    const closed = await closeLot(userId, lot);
+    const closed = await closeLot(userId, collectionId, lot);
     assert.ok(closed.ok, "the lot closes with the sold copy in it");
 
     const item = await prisma.item.findUniqueOrThrow({ where: { id: sold } });

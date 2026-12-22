@@ -117,7 +117,7 @@ describe("Delcampe Easy Uploader export (#610)", () => {
       bytes: await scan(red),
       mime: "image/png",
     });
-    await applyPhotoChangeSet(userId, item.id, {
+    await applyPhotoChangeSet(userId, collectionId, item.id, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],

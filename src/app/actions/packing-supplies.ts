@@ -87,6 +87,7 @@ export async function createPackingSupplyAction(
 }
 
 export async function renamePackingSupplyAction(
+  collectionId: string,
   supplyId: string,
   formData: FormData
 ): Promise<PackingSupplyActionState> {
@@ -94,7 +95,7 @@ export async function renamePackingSupplyAction(
   const name = str(formData, "name");
   if (!name) return { status: "error", message: "Name is required." };
   try {
-    await renamePackingSupply(session.user.id, supplyId, name);
+    await renamePackingSupply(session.user.id, collectionId, supplyId, name);
     return { status: "success" };
   } catch (e) {
     if (isDuplicateName(e)) return { status: "error", message: DUPLICATE_MESSAGE };
@@ -103,11 +104,12 @@ export async function renamePackingSupplyAction(
 }
 
 export async function deletePackingSupplyAction(
+  collectionId: string,
   supplyId: string
 ): Promise<PackingSupplyActionState> {
   const session = await getSession();
   try {
-    await deletePackingSupply(session.user.id, supplyId);
+    await deletePackingSupply(session.user.id, collectionId, supplyId);
     return { status: "success" };
   } catch (e) {
     if (e instanceof PackingSupplyInUseError) {
@@ -149,6 +151,7 @@ function parseLine(formData: FormData): PurchaseSupplyLineInput | string {
 }
 
 export async function createPurchaseSupplyLineAction(
+  collectionId: string,
   purchaseId: string,
   formData: FormData
 ): Promise<PackingSupplyActionState> {
@@ -156,7 +159,7 @@ export async function createPurchaseSupplyLineAction(
   const input = parseLine(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    const id = await createPurchaseSupplyLine(session.user.id, purchaseId, input);
+    const id = await createPurchaseSupplyLine(session.user.id, collectionId, purchaseId, input);
     return { status: "success", id };
   } catch (e) {
     return failure(e, "Failed to add the supply line. Please try again.");
@@ -164,6 +167,7 @@ export async function createPurchaseSupplyLineAction(
 }
 
 export async function updatePurchaseSupplyLineAction(
+  collectionId: string,
   lineId: string,
   formData: FormData
 ): Promise<PackingSupplyActionState> {
@@ -171,7 +175,7 @@ export async function updatePurchaseSupplyLineAction(
   const input = parseLine(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    await updatePurchaseSupplyLine(session.user.id, lineId, input);
+    await updatePurchaseSupplyLine(session.user.id, collectionId, lineId, input);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to update the supply line. Please try again.");
@@ -179,11 +183,12 @@ export async function updatePurchaseSupplyLineAction(
 }
 
 export async function deletePurchaseSupplyLineAction(
+  collectionId: string,
   lineId: string
 ): Promise<PackingSupplyActionState> {
   const session = await getSession();
   try {
-    await deletePurchaseSupplyLine(session.user.id, lineId);
+    await deletePurchaseSupplyLine(session.user.id, collectionId, lineId);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to delete the supply line. Please try again.");
@@ -278,6 +283,7 @@ export async function createSupplyOwnUseAction(
 }
 
 export async function updateSupplyOwnUseAction(
+  collectionId: string,
   useId: string,
   formData: FormData
 ): Promise<PackingSupplyActionState> {
@@ -285,17 +291,20 @@ export async function updateSupplyOwnUseAction(
   const input = parseOwnUse(formData);
   if (typeof input === "string") return { status: "error", message: input };
   try {
-    await updateSupplyOwnUse(session.user.id, useId, input);
+    await updateSupplyOwnUse(session.user.id, collectionId, useId, input);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to update the use. Please try again.");
   }
 }
 
-export async function deleteSupplyOwnUseAction(useId: string): Promise<PackingSupplyActionState> {
+export async function deleteSupplyOwnUseAction(
+  collectionId: string,
+  useId: string
+): Promise<PackingSupplyActionState> {
   const session = await getSession();
   try {
-    await deleteSupplyOwnUse(session.user.id, useId);
+    await deleteSupplyOwnUse(session.user.id, collectionId, useId);
     return { status: "success" };
   } catch (e) {
     return failure(e, "Failed to delete the use. Please try again.");

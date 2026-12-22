@@ -72,7 +72,7 @@ export function PurchasePhotosCard({
     if (ids.length === 0) return;
     run(async () => {
       const { addPurchasePhotosAction } = await import("@/app/actions/purchases");
-      return addPurchasePhotosAction(purchaseId, ids);
+      return addPurchasePhotosAction(collectionId, purchaseId, ids);
     });
   }
 
@@ -225,7 +225,7 @@ export function PurchasePhotosCard({
             run(
               async () => {
                 const { removePurchasePhotoAction } = await import("@/app/actions/purchases");
-                return removePurchasePhotoAction(purchaseId, photoId);
+                return removePurchasePhotoAction(collectionId, purchaseId, photoId);
               },
               () => {
                 setRemoving(null);

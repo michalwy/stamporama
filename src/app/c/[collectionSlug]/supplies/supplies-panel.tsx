@@ -229,7 +229,7 @@ export function SuppliesPanel({ collectionId, collectionSlug, stock, today }: Su
           onSubmit={(fd) =>
             run(async () => {
               const { updateSupplyOwnUseAction } = await import("@/app/actions/packing-supplies");
-              return updateSupplyOwnUseAction(dialog.use.id, fd);
+              return updateSupplyOwnUseAction(collectionId, dialog.use.id, fd);
             })
           }
         />
@@ -249,7 +249,7 @@ export function SuppliesPanel({ collectionId, collectionSlug, stock, today }: Su
           onConfirm={() =>
             run(async () => {
               const { deleteSupplyOwnUseAction } = await import("@/app/actions/packing-supplies");
-              return deleteSupplyOwnUseAction(dialog.use.id);
+              return deleteSupplyOwnUseAction(collectionId, dialog.use.id);
             })
           }
         />

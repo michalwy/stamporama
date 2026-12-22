@@ -2031,6 +2031,7 @@ function IntakeConditionDialog({
                       {/* The AI's check of the condition against the piece (#3426): the last
                           moment before it reaches the copy. */}
                       <ConditionCheckLine
+                        collectionId={collectionId}
                         pieces={pieces}
                         conditions={conditions}
                         conditionId={conditionId}

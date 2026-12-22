@@ -31,7 +31,7 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { purchaseId } = await params;
+  const { collectionId, purchaseId } = await params;
 
   let body: unknown;
   try {
@@ -82,7 +82,7 @@ export async function POST(
     typeof input.frontUploadId === "string" && input.frontUploadId ? input.frontUploadId : null;
 
   try {
-    const opened = await openScanUpload(session.user.id, { purchaseId }, {
+    const opened = await openScanUpload(session.user.id, { collectionId, purchaseId }, {
       mime: input.mime,
       side,
       batchNo,

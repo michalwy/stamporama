@@ -1210,7 +1210,7 @@ export function InventoryListPanel({
     (items: ItemListItem[]) => {
       startTransition(async () => {
         const { confirmCopyApiReviewsAction } = await import("@/app/actions/purchases");
-        const result = await confirmCopyApiReviewsAction({ itemIds: items.map((i) => i.id) });
+        const result = await confirmCopyApiReviewsAction(collectionId, { itemIds: items.map((i) => i.id) });
         if (result.status === "error") {
           toast({ message: result.message, tone: "error" });
           return;
@@ -2602,7 +2602,7 @@ export function InventoryListPanel({
               fd.set("itemIds", items.map((i) => i.id).join(","));
               appendBulkChanges(fd, changes);
               const { bulkUpdateLotItemsAction } = await import("@/app/actions/purchases");
-              const result = await bulkUpdateLotItemsAction(fd);
+              const result = await bulkUpdateLotItemsAction(collectionId, fd);
               if (result.status === "success") {
                 handleSuccess();
                 // #541: this list groups, filters and hides in more ways than any other, so a

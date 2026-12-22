@@ -1,7 +1,7 @@
 import "server-only";
 import { lotCostInputs } from "./cost-basis";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getOrFetchRate } from "./exchange-rates";
 import { resolvePurchaseContact } from "./contacts";
 import { resolvePlatform } from "./platforms";
@@ -50,7 +50,7 @@ async function assertCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true, baseCurrency: true },
   });
@@ -59,26 +59,26 @@ async function assertCollectionOwner(
   }
 }
 
-/** Resolve the owning collection of a purchase, asserting ownership. Returns the
- * collection id + base currency so mutations can (re)freeze the FX rate, and the document's
- * kind, which decides which header fields it has (#1323). */
+/** Assert that a purchase is this collection's, and the collection the caller's. Returns the
+ * base currency so mutations can (re)freeze the FX rate, and the document's kind, which decides
+ * which header fields it has (#1323). */
 async function assertPurchaseOwner(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
-): Promise<{ collectionId: string; baseCurrency: string; kind: string; status: string }> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
+): Promise<{ baseCurrency: string; kind: string; status: string }> {
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
     select: {
       kind: true,
       status: true,
-      collection: { select: { id: true, ownerId: true, baseCurrency: true } },
+      collection: { select: { ownerId: true, baseCurrency: true } },
     },
   });
   if (!purchase || purchase.collection.ownerId !== ownerId) {
     throw new Error("Purchase not found or access denied.");
   }
   return {
-    collectionId: purchase.collection.id,
     baseCurrency: purchase.collection.baseCurrency,
     kind: purchase.kind,
     status: purchase.status,
@@ -333,7 +333,7 @@ export async function listPurchasesPaginated(
           ? [{ toCompleteSince: dir }, { createdAt: dir }]
           : [{ purchasedAt: dir }, { createdAt: dir }];
 
-  const rows = await prisma.purchase.findMany({
+  const rows = await collectionDb(collectionId).purchase.findMany({
     where: buildPurchaseListWhere(collectionId, filters),
     orderBy,
     take: pageSize + 1,
@@ -502,7 +502,7 @@ export async function listIntakeParties(
   collectionId: string
 ): Promise<{ platforms: { id: string; name: string }[]; suppliers: { id: string; name: string }[] }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.purchase.findMany({
+  const rows = await collectionDb(collectionId).purchase.findMany({
     where: { collectionId, OR: [{ platformId: { not: null } }, { contactId: { not: null } }] },
     select: {
       platform: { select: { id: true, name: true } },
@@ -529,7 +529,7 @@ export async function countPurchases(
   filters: PurchaseListFilters = {}
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  return prisma.purchase.count({ where: buildPurchaseListWhere(collectionId, filters) });
+  return collectionDb(collectionId).purchase.count({ where: buildPurchaseListWhere(collectionId, filters) });
 }
 
 /** The `where` that files a document under one of the list's types (#1323). */
@@ -548,10 +548,11 @@ function documentTypeWhere(type: IntakeDocumentType): Prisma.PurchaseWhereInput 
  * not owned. */
 export async function getPurchase(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
 ): Promise<PurchaseData | null> {
-  const row = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
+  const row = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
     select: {
       id: true,
       collectionId: true,
@@ -609,7 +610,7 @@ export async function createPurchase(
   data: PurchaseCreateInput
 ): Promise<PurchaseData> {
   await assertCollectionOwner(ownerId, collectionId);
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
@@ -621,7 +622,7 @@ export async function createPurchase(
   // In a transaction for the number's sake (#432): the counter bump and the row it belongs to have
   // to stand or fall together, or a failed create would burn a number. An opening balance takes the
   // same `p` sequence — it is the same document on the same list, reached by the same quick jump.
-  const created = await prisma.$transaction(async (tx) =>
+  const created = await collectionDb(collectionId).$transaction(async (tx) =>
     tx.purchase.create({
       data: {
         collectionId,
@@ -637,7 +638,7 @@ export async function createPurchase(
     })
   );
 
-  return (await getPurchase(ownerId, created.id))!;
+  return (await getPurchase(ownerId, collectionId, created.id))!;
 }
 
 /**
@@ -661,19 +662,21 @@ export async function startPurchaseOnPhone(
   input: PhonePurchaseInput
 ): Promise<{ id: string; photoError: string | null }> {
   await assertCollectionOwner(ownerId, collectionId);
-  const col = await prisma.collection.findUniqueOrThrow({
+  const col = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { baseCurrency: true },
   });
 
   if (input.stampIds.length > 0) {
-    const found = await prisma.stamp.count({ where: { id: { in: input.stampIds }, collectionId } });
+    const found = await collectionDb(collectionId).stamp.count({
+      where: { id: { in: input.stampIds }, collectionId },
+    });
     if (found !== input.stampIds.length) throw new Error("A stamp picked is not in this collection.");
   }
   // The photos taken (#2011) are checked before anything is written, so a lost upload refuses the
   // purchase rather than leaving one behind that the collector would start again.
   if (input.photoUploadIds.length > 0) {
-    const staged = await prisma.photoUpload.count({
+    const staged = await collectionDb(collectionId).photoUpload.count({
       where: { id: { in: input.photoUploadIds }, collectionId },
     });
     if (staged !== input.photoUploadIds.length) {
@@ -689,7 +692,7 @@ export async function startPurchaseOnPhone(
     status: "arrived",
   });
 
-  const created = await prisma.$transaction(async (tx) => {
+  const created = await collectionDb(collectionId).$transaction(async (tx) => {
     const purchase = await tx.purchase.create({
       data: {
         collectionId,
@@ -712,7 +715,7 @@ export async function startPurchaseOnPhone(
   // keeps the purchase — saved once, not twice — and says the photos are to be added again.
   let photoError: string | null = null;
   try {
-    await addPurchasePhotos(ownerId, created.id, input.photoUploadIds);
+    await addPurchasePhotos(ownerId, collectionId, created.id, input.photoUploadIds);
   } catch (err) {
     console.error("Attaching the phone's photos to a purchase failed", err);
     photoError = "The purchase was saved, but its photos were not — take them again on its screen";
@@ -725,9 +728,13 @@ export async function startPurchaseOnPhone(
  * the Dashboard's row go. Nothing else changes — the status, the lots and the noted stamps stay as
  * they are. Taking the mark off a purchase that has none is a no-op, so two tabs cannot fail it.
  */
-export async function markPurchaseDoneAtDesk(ownerId: string, purchaseId: string): Promise<void> {
-  await assertPurchaseOwner(ownerId, purchaseId);
-  await prisma.purchase.updateMany({
+export async function markPurchaseDoneAtDesk(
+  ownerId: string,
+  collectionId: string,
+  purchaseId: string
+): Promise<void> {
+  await assertPurchaseOwner(ownerId, collectionId, purchaseId);
+  await collectionDb(collectionId).purchase.updateMany({
     where: { id: purchaseId, toCompleteSince: { not: null } },
     data: { toCompleteSince: null },
   });
@@ -740,11 +747,12 @@ export async function markPurchaseDoneAtDesk(ownerId: string, purchaseId: string
  */
 export async function setPurchaseNote(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   note: string | null
 ): Promise<void> {
-  await assertPurchaseOwner(ownerId, purchaseId);
-  await prisma.purchase.update({
+  await assertPurchaseOwner(ownerId, collectionId, purchaseId);
+  await collectionDb(collectionId).purchase.update({
     where: { id: purchaseId },
     data: { note: normalizePurchaseNote(note) },
   });
@@ -809,23 +817,24 @@ async function resolveHeader(
  * must never add, change, or remove them. */
 export async function updatePurchase(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   data: PurchaseUpdateInput
 ): Promise<PurchaseData> {
-  const current = await assertPurchaseOwner(ownerId, purchaseId);
-  const { collectionId, baseCurrency, kind } = current;
+  const current = await assertPurchaseOwner(ownerId, collectionId, purchaseId);
+  const { baseCurrency, kind } = current;
   if (data.kind && data.kind !== kind) {
     throw new Error("A document's type cannot be changed.");
   }
 
   const header = await resolveHeader(collectionId, baseCurrency, kind as PurchaseKind, data);
-  await prisma.purchase.update({
+  await collectionDb(collectionId).purchase.update({
     where: { id: purchaseId },
     // The header restates the status on every edit (#1449); only a different one is a change (#1810).
     data: { ...header, ...(header.status ? statusChangeStamp(current.status, header.status) : {}) },
   });
 
-  return (await getPurchase(ownerId, purchaseId))!;
+  return (await getPurchase(ownerId, collectionId, purchaseId))!;
 }
 
 /** Set only a purchase's delivery status (#141) — a single-field update for the inline
@@ -835,15 +844,16 @@ export async function updatePurchase(
  * own two doors below, because it follows arrival and this one would skip it. */
 export async function setPurchaseStatus(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   status: PurchaseStatus
 ): Promise<void> {
-  const current = await assertPurchaseOwner(ownerId, purchaseId);
+  const current = await assertPurchaseOwner(ownerId, collectionId, purchaseId);
   if (current.kind === "opening_balance") {
     throw new Error("An opening balance has no delivery status.");
   }
   const next = normalizeStatus(status);
-  await prisma.purchase.update({
+  await collectionDb(collectionId).purchase.update({
     where: { id: purchaseId },
     data: { status: next, ...statusChangeStamp(current.status, next) },
   });
@@ -859,28 +869,51 @@ export async function setPurchaseStatus(
  * from creation, so the one rule — only from *Arrived* — holds for it without a branch. It gains no
  * delivery status; `setPurchaseStatus` and `markPurchaseArrived` still refuse one.
  */
-export async function markPurchaseCompleted(ownerId: string, purchaseId: string): Promise<void> {
-  await moveCompletion(ownerId, purchaseId, "arrived", "completed", "Only an arrived order can be marked completed.");
+export async function markPurchaseCompleted(
+  ownerId: string,
+  collectionId: string,
+  purchaseId: string
+): Promise<void> {
+  await moveCompletion(
+    ownerId,
+    collectionId,
+    purchaseId,
+    "arrived",
+    "completed",
+    "Only an arrived order can be marked completed."
+  );
 }
 
 /** Move a completed purchase back to **Arrived** (#1449) — a bare status write: a completed order
  * has already been through arrival, so there are no copies for it to move. On an opening balance
  * this is *back in progress* (#1461). */
-export async function reopenCompletedPurchase(ownerId: string, purchaseId: string): Promise<void> {
-  await moveCompletion(ownerId, purchaseId, "completed", "arrived", "This order is not completed.");
+export async function reopenCompletedPurchase(
+  ownerId: string,
+  collectionId: string,
+  purchaseId: string
+): Promise<void> {
+  await moveCompletion(
+    ownerId,
+    collectionId,
+    purchaseId,
+    "completed",
+    "arrived",
+    "This order is not completed."
+  );
 }
 
 async function moveCompletion(
   ownerId: string,
+  collectionId: string,
   purchaseId: string,
   from: PurchaseStatus,
   to: PurchaseStatus,
   refusal: string
 ): Promise<void> {
-  await assertPurchaseOwner(ownerId, purchaseId);
+  await assertPurchaseOwner(ownerId, collectionId, purchaseId);
   // Conditional on the status it moves from, so two tabs cannot complete an order that one of
   // them has just sent back in transit.
-  const { count } = await prisma.purchase.updateMany({
+  const { count } = await collectionDb(collectionId).purchase.updateMany({
     where: { id: purchaseId, status: from },
     data: { status: to, ...statusChangeStamp(from, to) },
   });
@@ -899,9 +932,10 @@ async function moveCompletion(
  */
 export async function getPurchaseReturn(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
 ): Promise<PurchaseReturn> {
-  const { collectionId, baseCurrency, kind } = await assertPurchaseOwner(ownerId, purchaseId);
+  const { baseCurrency, kind } = await assertPurchaseOwner(ownerId, collectionId, purchaseId);
   return returnOverCopies(collectionId, baseCurrency, { lot: { purchaseId } }, returnBasisOf(kind));
 }
 
@@ -915,14 +949,18 @@ export async function getPurchaseReturn(
  * worth of copies, and a whole-line shortcut that ignored the boundary would credit one lot with
  * the other's proceeds.
  */
-export async function getLotReturn(ownerId: string, lotId: string): Promise<PurchaseReturn> {
-  const lot = await prisma.purchaseLot.findUnique({
-    where: { id: lotId },
+export async function getLotReturn(
+  ownerId: string,
+  collectionId: string,
+  lotId: string
+): Promise<PurchaseReturn> {
+  const lot = await collectionDb(collectionId).purchaseLot.findUnique({
+    where: { id: lotId, purchase: { collectionId } },
     select: {
       purchase: {
         select: {
           kind: true,
-          collection: { select: { id: true, ownerId: true, baseCurrency: true } },
+          collection: { select: { ownerId: true, baseCurrency: true } },
         },
       },
     },
@@ -930,8 +968,8 @@ export async function getLotReturn(ownerId: string, lotId: string): Promise<Purc
   if (!lot || lot.purchase.collection.ownerId !== ownerId) {
     throw new Error("Lot not found or access denied.");
   }
-  const { id, baseCurrency } = lot.purchase.collection;
-  return returnOverCopies(id, baseCurrency, { lotId }, returnBasisOf(lot.purchase.kind));
+  const { baseCurrency } = lot.purchase.collection;
+  return returnOverCopies(collectionId, baseCurrency, { lotId }, returnBasisOf(lot.purchase.kind));
 }
 
 /** An opening balance's return is against its opening value, never money spent (#1324). */
@@ -947,7 +985,7 @@ async function returnOverCopies(
   where: Prisma.ItemWhereInput,
   basis: ReturnBasis
 ): Promise<PurchaseReturn> {
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: { ...where, collectionId, deliveryState: { not: "not_delivered" } },
     select: {
       id: true,
@@ -988,9 +1026,10 @@ async function returnOverCopies(
  * `Item`s attached (`onDelete: Restrict`); surfaced as a friendly error. */
 export async function deletePurchase(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
 ): Promise<void> {
-  await assertPurchaseOwner(ownerId, purchaseId);
+  await assertPurchaseOwner(ownerId, collectionId, purchaseId);
   // The cascade drops the `ScanSheet`/`ScanTile` rows but never the files (#566), and a retained
   // card scan is the largest object the app stores. The addresses are read *before* the delete
   // because afterwards there is nothing left to find them from, and the files are removed *after*
@@ -999,19 +1038,19 @@ export async function deletePurchase(
   //
   // Read off the purchase itself since #586: the scans hang here rather than on the lots, which is
   // also why deleting a lot no longer reaches for them at all.
-  const scanBytes = await collectScanStorageRefs([purchaseId]);
+  const scanBytes = await collectScanStorageRefs(collectionId, [purchaseId]);
   // Its own photos (#2011) the same way: read now, deleted once the purchase is gone.
-  const photoBytes = await purchasePhotoStorageRefs(purchaseId);
+  const photoBytes = await purchasePhotoStorageRefs(collectionId, purchaseId);
   // And the parts of the scans still on their way in (#3455).
-  const uploads = await scanUploadsOf({ purchaseId });
+  const uploads = await scanUploadsOf({ collectionId, purchaseId });
   // Its supply lines are batches; what sales took from them is then short, and the supplies' other
   // batches cover it where they can (#1898).
-  const supplyLines = await prisma.purchaseSupplyLine.findMany({
+  const supplyLines = await collectionDb(collectionId).purchaseSupplyLine.findMany({
     where: { purchaseId },
     select: { supplyId: true },
   });
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       await tx.purchase.delete({ where: { id: purchaseId } });
       await settleSupplies(
         tx,

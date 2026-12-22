@@ -40,7 +40,7 @@ export function PhonePurchasePhotos({
       setUploading(false);
     }
     startTransition(async () => {
-      const result = await addPurchasePhotosAction(purchaseId, [uploadId]);
+      const result = await addPurchasePhotosAction(collectionId, purchaseId, [uploadId]);
       if (result.status === "success") router.refresh();
       else if (result.status === "error") setError(result.message);
     });

@@ -97,7 +97,7 @@ describe("purchase-lot copy writes through the copies module (#3312)", () => {
     const toSort = await addCopy(lotIds[0], { deliveryState: "to_sort" });
     const delivered = await addCopy(lotIds[0], { deliveryState: "delivered", inCollection: true });
 
-    const result = await markPurchaseArrived(userId, purchaseId, { locationId });
+    const result = await markPurchaseArrived(userId, collectionId, purchaseId, { locationId });
     assert.deepEqual(result, { toSortCount: 1 });
 
     const rows = await prisma.item.findMany({
@@ -120,7 +120,7 @@ describe("purchase-lot copy writes through the copies module (#3312)", () => {
     // A basis on a copy of an open lot breaks the invariant; the write restores it either way.
     const itemId = await addCopy(source[0], { deliveryState: "ordered", costBasis: "3.50" });
 
-    const result = await attachItemsToLot(userId, target[0], [itemId], { allowRelink: true });
+    const result = await attachItemsToLot(userId, collectionId, target[0], [itemId], { allowRelink: true });
     assert.deepEqual(result, { attached: 1, refused: [] });
 
     const after = await prisma.item.findUniqueOrThrow({
@@ -135,7 +135,7 @@ describe("purchase-lot copy writes through the copies module (#3312)", () => {
     const { lotIds } = await openPurchaseWithLots(["From", "To"]);
     const itemId = await addCopy(lotIds[0], { deliveryState: "ordered", costBasis: "2.00" });
 
-    const result = await moveItemsToLot(userId, lotIds[1], { itemIds: [itemId] });
+    const result = await moveItemsToLot(userId, collectionId, lotIds[1], { itemIds: [itemId] });
     assert.equal(result.moved, 1);
 
     const after = await prisma.item.findUniqueOrThrow({

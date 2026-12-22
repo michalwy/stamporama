@@ -980,9 +980,9 @@ export function TileIdentifyChainDialogs({
                 // one. Both consume the same fields, which is what keeps the two one vocabulary.
                 let r: ScanActionState | TilesOutcomeActionState;
                 let made: ArrivingCopy[] = [];
-                if (correction) r = await scans.reidentifyTileAction(correction.tileId, fd);
+                if (correction) r = await scans.reidentifyTileAction(collectionId, correction.tileId, fd);
                 else {
-                  const identified = await scans.identifyTilesAction(tileIds, fd);
+                  const identified = await scans.identifyTilesAction(collectionId, tileIds, fd);
                   if (identified.status === "success") made = identified.outcomes;
                   r = identified;
                 }
@@ -1154,7 +1154,7 @@ export function TileIdentifyChainDialogs({
               run(
                 async () => {
                   const scans = await import("@/app/actions/scans");
-                  const r = await scans.reidentifyTileAction(correction.tileId, fd);
+                  const r = await scans.reidentifyTileAction(collectionId, correction.tileId, fd);
                   if (r.status === "error") setError(r.message);
                   // Both namespaces, as the condition step's correction re-reads them: the copy
                   // changed, and the tile's square is what says what it became.
@@ -1175,7 +1175,7 @@ export function TileIdentifyChainDialogs({
             run(
               async () => {
                 const scans = await import("@/app/actions/scans");
-                const r = await scans.identifyTilesAsChecklistStampsAction(input);
+                const r = await scans.identifyTilesAsChecklistStampsAction(collectionId, input);
                 if (r.status === "error") setError(r.message);
                 // Both namespaces, for `identifyTilesAction`'s reason: copies were created and
                 // tiles consumed.

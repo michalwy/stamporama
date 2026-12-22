@@ -119,9 +119,11 @@ describe("every policy works for a role it binds", () => {
   // are the tag's collection's, whatever they point at; a member is its issue's, an area on a stamp is
   // the stamp's, a catalogue or a vendor on an area is the area's; a condition or a certificate chosen by
   // a preset or a goal is the preset's or the goal's, and a format row chosen by a line of a goal's scope
-  // is the line's; a stamp on a copy, one it may be and a platform it is kept off are the copy's. That the
-  // other end is the same collection's is checked where the link is written, not here. What a link has to
-  // say besides its two ends comes last.
+  // is the line's; a stamp on a copy, one it may be and a platform it is kept off are the copy's; a stamp
+  // noted and a supply bought are the purchase's, what was taken of a batch for a parcel is the batch's and
+  // for the collector's own use is that use's; whatever is said of a scan tile is the tile's. That the other
+  // end is the same collection's is checked where the link is written, not here. What a link has to say
+  // besides its two ends comes last.
   const links: readonly (readonly [string, string, string, string, string, Readonly<Record<string, string>>?])[] = [
     ["issue_tag", "tagId", "tag", "issueId", "issue"],
     ["stamp_tag", "tagId", "tag", "stampId", "stamp"],
@@ -140,6 +142,14 @@ describe("every policy works for a role it binds", () => {
     ["item_stamp", "itemId", "item", "stampId", "stamp", { id: "gen_random_uuid()", sortOrder: "7" }],
     ["item_candidate", "itemId", "item", "stampId", "stamp"],
     ["item_platform_exclusion", "itemId", "item", "platformId", "platform", { id: "gen_random_uuid()" }],
+    ["purchase_noted_stamp", "purchaseId", "purchase", "stampId", "stamp", { id: "gen_random_uuid()", position: "7" }],
+    ["purchase_supply_line", "purchaseId", "purchase", "supplyId", "packing_supply", { id: "gen_random_uuid()", quantity: "7", price: "7" }],
+    ["sale_supply_use", "batchId", "purchase_supply_line", "lineId", "sale_supply_line", { id: "gen_random_uuid()", quantity: "7" }],
+    ["supply_own_use_take", "useId", "supply_own_use", "batchId", "purchase_supply_line", { id: "gen_random_uuid()", quantity: "7" }],
+    ["scan_tile_fault", "tileId", "scan_tile", "faultId", "fault"],
+    ["scan_tile_tag", "tileId", "scan_tile", "tagId", "tag"],
+    ["scan_tile_candidate", "tileId", "scan_tile", "stampId", "stamp"],
+    ["scan_tile_ruled_out", "tileId", "scan_tile", "stampId", "stamp"],
   ];
   for (const [table, parent, parentTable, end, endTable, more = {}] of links) {
     it(`holds for a link across two collections in ${table}`, async () => {
@@ -178,6 +188,70 @@ describe("every policy works for a role it binds", () => {
         assert.equal((await acting(own, `update "${table}" set "${parent}" = '${own.id(parentTable)}' ${one}`, back)).rowCount, 0, "taken from the other");
         assert.equal((await acting(own, `delete from "${table}" ${one}`, back)).rowCount, 0);
         assert.equal((await acting(own, `delete from "${table}" ${one}`, across)).rowCount, 1);
+      });
+    });
+  }
+
+  // A photo says no collection: it belongs where its one owner does, and there are five kinds of owner
+  // (`photo_owner_xor`). A cover belongs to its photo.
+  const owners = [
+    ["itemId", "item.to_sort"],
+    ["stampId", "stamp"],
+    ["offerId", "offer.preparing"],
+    ["tileId", "scan_tile.second"],
+    ["purchaseId", "purchase.second"],
+  ] as const;
+
+  it("knows every kind of owner a photo can have", async () => {
+    const { rows } = await database.client.query<{ rule: string }>("select pg_get_constraintdef(oid) as rule from pg_constraint where conname = 'photo_owner_xor'");
+    assert.deepEqual([...rows[0]!.rule.matchAll(/"(\w+)"/g)].map((match) => match[1]).sort(), owners.map(([column]) => column).sort());
+  });
+
+  for (const [column, owner] of owners) {
+    it(`holds for a photo whose owner is its ${column}, and for its covers`, async () => {
+      const { client } = database;
+      await rolledBack(client, async () => {
+        const acting = async (world: typeof own | null, sql: string, params: unknown[] = []) => {
+          await client.query("savepoint acting");
+          await client.query("select set_config('stamporama.collection_id', $1, true)", [world?.id("collection") ?? ""]);
+          await client.query(`set local role ${role.name}`);
+          try {
+            return await client.query(sql, params);
+          } catch (error) {
+            await client.query("rollback to savepoint acting");
+            throw error;
+          } finally {
+            await client.query("reset role");
+          }
+        };
+        const refused = /row-level security policy/;
+        const insert = `insert into photo (id, "${column}", "storageKey", mime, width, height, "sizeBytes") values ($1, $2, $1, 'image/jpeg', 1, 1, 1)`;
+        const cover = `insert into photo_cover (id, photo_id, shape, style, strength, x, y, width, height) values ($1, $1, 'rect', 'blur', 3, 0, 0, 1, 1)`;
+        await assert.rejects(acting(own, insert, ["put", other.id(owner)]), refused, "a photo put on the other's row");
+        await assert.rejects(acting(null, insert, ["put", own.id(owner)]), refused, "a photo put by nobody");
+        assert.equal((await acting(own, insert, ["put", own.id(owner)])).rowCount, 1);
+        await assert.rejects(acting(other, cover, ["put"]), refused, "a cover drawn on the other's photo");
+        assert.equal((await acting(own, cover, ["put"])).rowCount, 1);
+
+        for (const table of ["photo", "photo_cover"]) {
+          const read = `select id from ${table} where id = 'put'`;
+          assert.equal((await acting(own, read)).rowCount, 1, table);
+          assert.equal((await acting(other, read)).rowCount, 0, table);
+          assert.equal((await acting(null, read)).rowCount, 0, table);
+        }
+
+        // Moved on, as a tile's crops go to the copy made of it: to a row of its own collection only.
+        for (const [next, nextOwner] of owners.filter(([name]) => name !== column)) {
+          const move = `update photo set "${column}" = null, "${next}" = $1 where id = 'put'`;
+          await assert.rejects(acting(own, move, [other.id(nextOwner)]), refused, `handed to the other's ${next}`);
+          assert.equal((await acting(other, move, [other.id(nextOwner)])).rowCount, 0, `taken to the other's ${next}`);
+          assert.equal((await acting(own, move, [own.id(nextOwner)])).rowCount, 1, next);
+          await acting(own, `update photo set "${column}" = $1, "${next}" = null where id = 'put'`, [own.id(owner)]);
+        }
+
+        assert.equal((await acting(other, "delete from photo_cover where id = 'put'")).rowCount, 0);
+        assert.equal((await acting(other, "delete from photo where id = 'put'")).rowCount, 0);
+        assert.equal((await acting(own, "delete from photo where id = 'put'")).rowCount, 1);
       });
     });
   }

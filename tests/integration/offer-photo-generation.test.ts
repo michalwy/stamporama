@@ -215,7 +215,7 @@ describe("offer photo generation (#311)", () => {
           bytes: await scan(size[0], size[1], red),
           mime: "image/png",
         });
-        await applyPhotoChangeSet(userId, item.id, {
+        await applyPhotoChangeSet(userId, collectionId, item.id, {
           add: [{ uploadId: upload.id, role, title: null, sortOrder: 0 }],
           update: [],
           remove: [],
@@ -620,7 +620,7 @@ describe("offer photo generation (#311)", () => {
       bytes: await scan(110, 150, 60),
       mime: "image/png",
     });
-    await applyPhotoChangeSet(userId, item.id, {
+    await applyPhotoChangeSet(userId, collectionId, item.id, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],
@@ -708,7 +708,7 @@ describe("offer photo generation (#311)", () => {
       },
       select: { id: true, itemId: true },
     });
-    await applyPhotoChangeSet(userId, back.itemId!, { add: [], update: [], remove: [back.id] });
+    await applyPhotoChangeSet(userId, collectionId, back.itemId!, { add: [], update: [], remove: [back.id] });
     await updateOfferPhotoConfig(userId, offerId, {
       photoSides: "both",
       preferSingles: false,
@@ -1076,7 +1076,7 @@ describe("offer photo generation (#311)", () => {
       const stamp = await prisma.stamp.create({ data: { collectionId, name: `Batched ${red}` } });
       const item = await createItem(userId, collectionId, { stampId: stamp.id, conditionId, forSale: true });
       const upload = await stageUpload(userId, collectionId, { bytes: await scan(120, 160, red), mime: "image/png" });
-      await applyPhotoChangeSet(userId, item.id, {
+      await applyPhotoChangeSet(userId, collectionId, item.id, {
         add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
         update: [],
         remove: [],

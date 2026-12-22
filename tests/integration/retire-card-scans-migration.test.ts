@@ -86,7 +86,7 @@ describe("20260916160000_retire_card_scans (#1326)", () => {
       purchasedAt: "2026-05-01",
     });
     orderId = order.id;
-    await createLot(userId, orderId, 100);
+    await createLot(userId, collectionId, orderId, 100);
     orderSheetId = (
       await prisma.scanSheet.create({
         data: {
@@ -265,7 +265,7 @@ describe("20260916160000_retire_card_scans (#1326)", () => {
     assert.equal(upload.purchaseId, doc.id, "an upload in flight lands on the same document");
 
     // …and the order screen reads them like any document's.
-    const listed = await listScans(userId, { purchaseId: doc.id });
+    const listed = await listScans(userId, { collectionId, purchaseId: doc.id });
     assert.deepEqual(
       listed.batches.map((b) => [b.batchNo, b.label, b.tiles.length]),
       // Oldest first (#1826), as on every document.
@@ -299,7 +299,7 @@ describe("20260916160000_retire_card_scans (#1326)", () => {
 
   it("identifies a moved tile into a copy that lands to sort on the document's lot", async () => {
     const { lots } = await openingBalance();
-    const [copy] = await identifyTilesAsNewCopies(userId, [id("b2-t0")], {
+    const [copy] = await identifyTilesAsNewCopies(userId, collectionId, [id("b2-t0")], {
       stampId,
       conditionId,
     });

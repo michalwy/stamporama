@@ -149,8 +149,8 @@ describe("Tile reads through the Batch API (#3271)", () => {
   }
 
   async function cutCard(): Promise<string[]> {
-    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
-    await commitCut(userId, sheet.id, BOXES);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     return (
       await prisma.scanTile.findMany({ where: { frontSheetId: sheet.id }, orderBy: { position: "asc" }, select: { id: true } })
     ).map((t) => t.id);
@@ -186,7 +186,7 @@ describe("Tile reads through the Batch API (#3271)", () => {
     other = await stamp("301");
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-12-01" });
     purchaseId = purchase.id;
-    lotId = await createLot(userId, purchaseId, 100);
+    lotId = await createLot(userId, collectionId, purchaseId, 100);
     // Suggestions on with a key, but after the card is cut, so the live queue holds none of its tiles.
     tiles = await cutCard();
     globalThis.fetch = (async () =>

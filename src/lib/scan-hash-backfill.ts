@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { getStorage, sheetVariantKey, variantKey } from "./storage";
 import { computeDHash } from "./photos/dhash";
 import { toStoredHash } from "./perceptual-hash";
@@ -16,7 +16,8 @@ import { toStoredHash } from "./perceptual-hash";
  * One picture at a time, in pages, so a Pi with a few thousand tiles spends a little while on it in
  * the background and never holds them all. A picture that cannot be read keeps a null hash, which
  * only means it is never named as a lookalike; the next boot tries it again. Idempotent: once every
- * readable row has its hash, a boot costs two queries.
+ * readable row has its hash, a boot costs two queries a collection — found as background work, each
+ * is then filled acting for it alone.
  */
 
 const PAGE = 100;
@@ -28,19 +29,40 @@ async function readBytes(backend: string, key: string, mime: string): Promise<Bu
   return Buffer.concat(chunks);
 }
 
-export async function backfillScanHashes(): Promise<{
+interface BackfilledHashes {
   sheets: number;
   tiles: number;
   unreadable: number;
-}> {
+}
+
+export async function backfillScanHashes(): Promise<BackfilledHashes> {
+  const filled: BackfilledHashes = { sheets: 0, tiles: 0, unreadable: 0 };
+  const collections = await instanceTaskDb("background_work").collection.findMany({
+    select: { id: true },
+  });
+  for (const { id } of collections) {
+    const { sheets, tiles, unreadable } = await backfillCollection(id);
+    filled.sheets += sheets;
+    filled.tiles += tiles;
+    filled.unreadable += unreadable;
+  }
+  return filled;
+}
+
+async function backfillCollection(collectionId: string): Promise<BackfilledHashes> {
   let sheets = 0;
   let tiles = 0;
   let unreadable = 0;
 
   let sheetCursor: string | undefined;
   for (;;) {
-    const page = await prisma.scanSheet.findMany({
-      where: { dhash: null, purgedAt: null, ...(sheetCursor ? { id: { gt: sheetCursor } } : {}) },
+    const page = await collectionDb(collectionId).scanSheet.findMany({
+      where: {
+        collectionId,
+        dhash: null,
+        purgedAt: null,
+        ...(sheetCursor ? { id: { gt: sheetCursor } } : {}),
+      },
       orderBy: { id: "asc" },
       take: PAGE,
       select: { id: true, storageBackend: true, storageKey: true, mime: true },
@@ -54,7 +76,10 @@ export async function backfillScanHashes(): Promise<{
           sheet.mime
         );
         const dhash = toStoredHash(await computeDHash(bytes));
-        await prisma.scanSheet.updateMany({ where: { id: sheet.id, dhash: null }, data: { dhash } });
+        await collectionDb(collectionId).scanSheet.updateMany({
+          where: { id: sheet.id, dhash: null },
+          data: { dhash },
+        });
         sheets++;
       } catch {
         unreadable++;
@@ -65,8 +90,9 @@ export async function backfillScanHashes(): Promise<{
 
   let tileCursor: string | undefined;
   for (;;) {
-    const page = await prisma.scanTile.findMany({
+    const page = await collectionDb(collectionId).scanTile.findMany({
       where: {
+        collectionId,
         frontDhash: null,
         frontSheetId: { not: null },
         state: { not: "consumed" },
@@ -96,7 +122,7 @@ export async function backfillScanHashes(): Promise<{
           photo.mime
         );
         const frontDhash = toStoredHash(await computeDHash(bytes));
-        await prisma.scanTile.updateMany({
+        await collectionDb(collectionId).scanTile.updateMany({
           where: { id: tile.id, frontDhash: null },
           data: { frontDhash },
         });

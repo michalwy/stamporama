@@ -444,7 +444,7 @@ export function PurchasesListPanel({
               } else if (dialog.kind === "edit") {
                 const { updatePurchaseAction } = await import("@/app/actions/purchases");
                 const purchaseId = dialog.purchase.id;
-                const result = await updatePurchaseAction(purchaseId, fd);
+                const result = await updatePurchaseAction(collectionId, purchaseId, fd);
                 if (result.status === "success") {
                   handleSuccess();
                   const opening = dialog.purchase.kind === "opening_balance";
@@ -470,7 +470,7 @@ export function PurchasesListPanel({
           onConfirm={() => {
             startTransition(async () => {
               const { deletePurchaseAction } = await import("@/app/actions/purchases");
-              const result = await deletePurchaseAction(dialog.purchase.id);
+              const result = await deletePurchaseAction(collectionId, dialog.purchase.id);
               if (result.status === "success") {
                 handleSuccess();
                 toast({ message: purchaseDeletedMessage(dialog.purchase.kind) });

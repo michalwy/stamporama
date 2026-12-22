@@ -18,10 +18,10 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { purchaseId } = await params;
+  const { collectionId, purchaseId } = await params;
   const tileIds = parseFollowedTileIds(request.nextUrl.searchParams.get("tiles"));
   try {
-    return NextResponse.json(await tileAiReads(session.user.id, { purchaseId }, tileIds));
+    return NextResponse.json(await tileAiReads(session.user.id, { collectionId, purchaseId }, tileIds));
   } catch {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

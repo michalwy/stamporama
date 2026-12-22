@@ -2,7 +2,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { COPY_CONDITION_WHERE } from "./condition-price-only";
 import { currentReads, isConditionTrait, storedConditionReads, tilePictures } from "./condition-traits";
 import type { MarkCheckSettings, TileConditionCheck, TileMarkCheck } from "./tile-mark-check";
@@ -160,14 +161,10 @@ export function isSheetKind(value: string): value is SheetKind {
 // ── What a card hangs off ─────────────────────────────────────────────────────────────────────
 
 /**
- * The owner a caller **names**: the intake document the card belongs to — a purchase order or an
- * opening balance (#1326). {@link assertScanOwner} resolves it into the {@link ScanOwner} everything
- * below scopes by.
+ * The intake document a card belongs to — a purchase order or an opening balance (#1326) — in the
+ * collection it is of. A caller **names** it, {@link assertScanOwner} checks it, and it is then
+ * written onto every sheet, tile and upload and used as the `where` for every read.
  */
-export type ScanOwnerRef = { purchaseId: string };
-
-/** The **resolved** owner, written onto every sheet, tile and upload and used as the `where` for
- * every read. */
 export interface ScanOwner {
   collectionId: string;
   purchaseId: string;
@@ -194,10 +191,15 @@ export function scanOwnerWhere(owner: ScanOwner): { collectionId: string; purcha
 
 // ── Authorization ─────────────────────────────────────────────────────────────────────────────
 
-/** Resolve and check the document the caller named. */
-export async function assertScanOwner(ownerId: string, ref: ScanOwnerRef): Promise<ScanOwner> {
-  const { collectionId } = await assertPurchaseOwner(ownerId, ref.purchaseId);
-  return { collectionId, purchaseId: ref.purchaseId };
+/** Check the document the caller named: it is this collection's, and the collection the caller's. */
+export async function assertScanOwner(ownerId: string, owner: ScanOwner): Promise<void> {
+  const purchase = await collectionDb(owner.collectionId).purchase.findUnique({
+    where: { id: owner.purchaseId, collectionId: owner.collectionId },
+    select: { collection: { select: { ownerId: true } } },
+  });
+  if (!purchase || purchase.collection.ownerId !== ownerId) {
+    throw new ScanAuthError("Purchase not found or access denied.");
+  }
 }
 
 /** Shared with `scan-tiles.ts` (#567), which works on the same collections through the same check
@@ -210,7 +212,7 @@ export async function assertScanCollectionOwner(
   ownerId: string,
   collectionId: string
 ): Promise<void> {
-  const collection = await prisma.collection.findUnique({
+  const collection = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -219,28 +221,18 @@ export async function assertScanCollectionOwner(
   }
 }
 
-async function assertPurchaseOwner(
+async function assertSheetOwner(
   ownerId: string,
-  purchaseId: string
-): Promise<{ collectionId: string }> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
-    select: { collectionId: true, collection: { select: { ownerId: true } } },
-  });
-  if (!purchase || purchase.collection.ownerId !== ownerId) {
-    throw new ScanAuthError("Purchase not found or access denied.");
-  }
-  return { collectionId: purchase.collectionId };
-}
-
-async function assertSheetOwner(ownerId: string, sheetId: string): Promise<ScanOwner> {
-  const sheet = await prisma.scanSheet.findUnique({
-    where: { id: sheetId },
-    select: { collectionId: true, purchaseId: true },
+  collectionId: string,
+  sheetId: string
+): Promise<ScanOwner> {
+  await assertScanCollectionOwner(ownerId, collectionId);
+  const sheet = await collectionDb(collectionId).scanSheet.findUnique({
+    where: { id: sheetId, collectionId },
+    select: { purchaseId: true },
   });
   if (!sheet) throw new ScanAuthError("Scan sheet not found or access denied.");
-  await assertScanCollectionOwner(ownerId, sheet.collectionId);
-  return { collectionId: sheet.collectionId, purchaseId: sheet.purchaseId };
+  return { collectionId, purchaseId: sheet.purchaseId };
 }
 
 // ── Uploading a sheet ─────────────────────────────────────────────────────────────────────────
@@ -273,7 +265,7 @@ export interface UploadedSheet {
  */
 export async function uploadSheet(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   input: {
     /** The scan's bytes, or the local file the chunked upload assembled them into (#590). A card
      * arriving in parts is assembled on disk and handed over as a **path**, so nothing between the
@@ -303,12 +295,16 @@ export async function uploadSheet(
    * into a second batch: either both happened or neither did. */
   within?: (tx: DbTransaction, sheetId: string) => Promise<void>
 ): Promise<UploadedSheet> {
-  const owner = await assertScanOwner(ownerId, ref);
+  await assertScanOwner(ownerId, owner);
   const { collectionId } = owner;
 
   let scanningProfileId: string | null;
   try {
-    scanningProfileId = await resolveScanProfileId(prisma, collectionId, input.scanningProfileId);
+    scanningProfileId = await resolveScanProfileId(
+      collectionDb(collectionId),
+      collectionId,
+      input.scanningProfileId
+    );
   } catch (err) {
     if (err instanceof ScanningProfileError) throw new ScanValidationError(err.message);
     throw err;
@@ -331,7 +327,7 @@ export async function uploadSheet(
       ? await allocateBatchNo(owner)
       : requireBatchNo(input);
 
-  const existing = await prisma.scanSheet.findFirst({
+  const existing = await collectionDb(collectionId).scanSheet.findFirst({
     where: { ...scanOwnerWhere(owner), batchNo, side: input.side },
     select: { id: true, storageBackend: true, storageKey: true, mime: true, label: true, _count: { select: { frontTiles: true, backTiles: true } } },
   });
@@ -402,7 +398,7 @@ export async function uploadSheet(
     // Replacing an uncut sheet is a delete-then-create rather than an update: the new bytes live
     // under a new id's prefix, so the old row and the old bytes both have to go, and doing it in
     // this order means the unique `(lot, batch, side)` is never briefly violated.
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       if (existing) await tx.scanSheet.delete({ where: { id: existing.id } });
       await tx.scanSheet.create({
         data: {
@@ -472,7 +468,7 @@ async function chosenTurnover(
     if (!isBackTurnover(given)) throw new ScanValidationError("Unknown way the backs were made.");
     return given;
   }
-  const row = await prisma.collection.findUniqueOrThrow({
+  const row = await collectionDb(collectionId).collection.findUniqueOrThrow({
     where: { id: collectionId },
     select: { lastBackTurnover: true },
   });
@@ -487,7 +483,7 @@ function requireBatchNo(input: { side: SheetSide; batchNo?: number }): number {
 }
 
 async function assertBatchHasFront(owner: ScanOwner, batchNo: number): Promise<void> {
-  const front = await prisma.scanSheet.findFirst({
+  const front = await collectionDb(owner.collectionId).scanSheet.findFirst({
     where: { ...scanOwnerWhere(owner), batchNo, side: "front" },
     select: { id: true },
   });
@@ -499,7 +495,7 @@ async function assertBatchHasFront(owner: ScanOwner, batchNo: number): Promise<v
  * purchase). Per purchase rather than per lot (#586): the number names the card on the desk, and a
  * parcel of twenty small lots is scanned on one or two cards, not twenty. */
 async function allocateBatchNo(owner: ScanOwner): Promise<number> {
-  const updated = await prisma.purchase.update({
+  const updated = await collectionDb(owner.collectionId).purchase.update({
     where: { id: owner.purchaseId },
     data: { nextScanBatchNo: { increment: 1 } },
     select: { nextScanBatchNo: true },
@@ -524,7 +520,7 @@ function normalizeLabel(label: string | null | undefined): string | null {
 
 /** The name already on a batch, from whichever of its sheets still carries it. */
 async function readBatchLabel(owner: ScanOwner, batchNo: number): Promise<string | null> {
-  const sheet = await prisma.scanSheet.findFirst({
+  const sheet = await collectionDb(owner.collectionId).scanSheet.findFirst({
     where: { ...scanOwnerWhere(owner), batchNo, label: { not: null } },
     select: { label: true },
   });
@@ -543,13 +539,13 @@ async function readBatchLabel(owner: ScanOwner, batchNo: number): Promise<string
  */
 export async function setBatchLabel(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number,
   label: string | null
 ): Promise<{ label: string | null }> {
-  const owner = await assertScanOwner(ownerId, ref);
+  await assertScanOwner(ownerId, owner);
   const value = normalizeLabel(label);
-  const { count } = await prisma.scanSheet.updateMany({
+  const { count } = await collectionDb(owner.collectionId).scanSheet.updateMany({
     where: { ...scanOwnerWhere(owner), batchNo },
     data: { label: value },
   });
@@ -573,12 +569,12 @@ export async function setBatchLabel(
  */
 export async function setBatchKind(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number,
   kind: SheetKind
 ): Promise<{ kind: SheetKind }> {
-  const owner = await assertScanOwner(ownerId, ref);
-  const { count } = await prisma.scanSheet.updateMany({
+  await assertScanOwner(ownerId, owner);
+  const { count } = await collectionDb(owner.collectionId).scanSheet.updateMany({
     where: { ...scanOwnerWhere(owner), batchNo },
     data: { kind },
   });
@@ -686,13 +682,13 @@ async function assertMarksInCollection(
   const tagIds = [...new Set(marks.flatMap((m) => markTagIds(m)))];
   const [conditions, certs, faults, tags] = await Promise.all([
     conditionIds.length > 0
-      ? prisma.stampCondition.count({ where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE } })
+      ? collectionDb(collectionId).stampCondition.count({ where: { collectionId, id: { in: conditionIds }, ...COPY_CONDITION_WHERE } })
       : 0,
     certIds.length > 0
-      ? prisma.certificateStatus.count({ where: { collectionId, id: { in: certIds } } })
+      ? collectionDb(collectionId).certificateStatus.count({ where: { collectionId, id: { in: certIds } } })
       : 0,
-    faultIds.length > 0 ? prisma.fault.count({ where: { collectionId, id: { in: faultIds } } }) : 0,
-    tagIds.length > 0 ? prisma.tag.count({ where: { collectionId, id: { in: tagIds } } }) : 0,
+    faultIds.length > 0 ? collectionDb(collectionId).fault.count({ where: { collectionId, id: { in: faultIds } } }) : 0,
+    tagIds.length > 0 ? collectionDb(collectionId).tag.count({ where: { collectionId, id: { in: tagIds } } }) : 0,
   ]);
   if (conditions !== conditionIds.length) {
     throw new ScanValidationError("Condition not found in this collection.");
@@ -727,15 +723,16 @@ async function assertMarksInCollection(
  */
 export async function commitCut(
   ownerId: string,
+  collectionId: string,
   sheetId: string,
   boxes: readonly CutBox[],
   /** `unreviewed`: the boxes are detection's, committed with no editor (#2164), so the sheet is
    * marked *Cut not reviewed*. Any other commit is the collector's own and clears the mark. */
   options: { unreviewed?: boolean } = {}
 ): Promise<CutReport> {
-  const owner = await assertSheetOwner(ownerId, sheetId);
+  const owner = await assertSheetOwner(ownerId, collectionId, sheetId);
 
-  const sheet = await prisma.scanSheet.findUniqueOrThrow({
+  const sheet = await collectionDb(collectionId).scanSheet.findUniqueOrThrow({
     where: { id: sheetId },
     select: {
       batchNo: true,
@@ -754,7 +751,7 @@ export async function commitCut(
 
   // What already names this sheet. On a sheet a re-cut is pending on (#2055) that is the copies the
   // re-cut kept — locked, and cut around rather than over; anywhere else it means the scan is cut.
-  const onSheet = await prisma.scanTile.findMany({
+  const onSheet = await collectionDb(collectionId).scanTile.findMany({
     where:
       sheet.side === "front" ? { frontSheetId: sheetId } : { backSheetId: sheetId },
     select: { state: true },
@@ -837,7 +834,7 @@ async function commitFrontCut(args: {
   // **The numbers a copy holds stay its own** (#2055). A copy still in the batch at this point is
   // one a re-cut kept, and it shows its tile's number (#1924) — so the new tiles take the numbers
   // left free, in reading order. On a first cut nothing is held and this is 0, 1, 2… as it always was.
-  const held = await prisma.scanTile.findMany({
+  const held = await collectionDb(collectionId).scanTile.findMany({
     where: { ...scope, batchNo, state: "consumed" },
     select: { position: true },
   });
@@ -862,7 +859,7 @@ async function commitFrontCut(args: {
 
   const written = await writeCropBytes(collectionId, rows);
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       const profileId = await sheetScaleProfileId(tx, sheetId);
       for (const r of rows) {
         await tx.scanTile.create({
@@ -928,7 +925,7 @@ async function commitBackCut(args: {
   const scope = scanOwnerWhere(owner);
   const now = new Date();
 
-  const frontSheet = await prisma.scanSheet.findFirstOrThrow({
+  const frontSheet = await collectionDb(collectionId).scanSheet.findFirstOrThrow({
     where: { ...scope, batchNo, side: "front" },
     select: { width: true, height: true, _count: { select: { frontTiles: true } } },
   });
@@ -945,7 +942,7 @@ async function commitBackCut(args: {
   // once across re-cuts, and a tile already carrying a back is not looking for one. A tile that has
   // become a copy takes part like any other (#1995) — the back scan has a box for its stamp, so the
   // counts only match with it in — and where its back lands is decided after the pairing.
-  const frontTiles = await prisma.scanTile.findMany({
+  const frontTiles = await collectionDb(collectionId).scanTile.findMany({
     where: { ...scope, batchNo, frontSheetId: { not: null }, backSheetId: null },
     select: {
       id: true,
@@ -977,7 +974,7 @@ async function commitBackCut(args: {
 
   // Back-only tiles are appended after everything already in the batch, so an existing tile's
   // position — which the collector has been reading off the screen — never shifts under it.
-  const maxPosition = await prisma.scanTile.aggregate({
+  const maxPosition = await collectionDb(collectionId).scanTile.aggregate({
     where: { ...scope, batchNo },
     _max: { position: true },
   });
@@ -1026,7 +1023,7 @@ async function commitBackCut(args: {
 
   const written = await writeCropBytes(collectionId, rows);
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       const profileId = await sheetScaleProfileId(tx, sheetId);
       for (const r of rows) {
         if (r.isNewTile) {
@@ -1080,7 +1077,7 @@ async function commitBackCut(args: {
     throw err;
   }
 
-  const frontCount = await prisma.scanTile.count({
+  const frontCount = await collectionDb(collectionId).scanTile.count({
     where: { ...scope, batchNo, frontSheetId: { not: null } },
   });
   const created = rows.filter((r) => r.isNewTile).length;
@@ -1305,10 +1302,14 @@ async function readSheetOriginal(
  * `normalizeBox` before they leave, because the editor and `commitCut` are both entitled to assume
  * a box lies inside its sheet.
  */
-export async function proposeCut(ownerId: string, sheetId: string): Promise<Box[]> {
-  await assertSheetOwner(ownerId, sheetId);
+export async function proposeCut(
+  ownerId: string,
+  collectionId: string,
+  sheetId: string
+): Promise<Box[]> {
+  await assertSheetOwner(ownerId, collectionId, sheetId);
 
-  const sheet = await prisma.scanSheet.findUniqueOrThrow({
+  const sheet = await collectionDb(collectionId).scanSheet.findUniqueOrThrow({
     where: { id: sheetId },
     select: {
       storageBackend: true,
@@ -1336,7 +1337,7 @@ export async function proposeCut(ownerId: string, sheetId: string): Promise<Box[
     .filter((b): b is Box => b != null);
   // A re-cut around copies (#2055): their stamps are on the scan and detection finds them, but they
   // are locked boxes in the editor, not proposals — a second box over one would cut a copy again.
-  return outsideLocked(proposed, await lockedBoxesOn(sheetId, sheet.side));
+  return outsideLocked(proposed, await lockedBoxesOn(collectionId, sheetId, sheet.side));
 }
 
 /**
@@ -1353,10 +1354,11 @@ export async function proposeCut(ownerId: string, sheetId: string): Promise<Box[
  */
 export async function commitDetectedCut(
   ownerId: string,
+  collectionId: string,
   sheetId: string
 ): Promise<CutReport | null> {
-  const owner = await assertSheetOwner(ownerId, sheetId);
-  const sheet = await prisma.scanSheet.findUniqueOrThrow({
+  const owner = await assertSheetOwner(ownerId, collectionId, sheetId);
+  const sheet = await collectionDb(collectionId).scanSheet.findUniqueOrThrow({
     where: { id: sheetId },
     select: {
       batchNo: true,
@@ -1367,15 +1369,15 @@ export async function commitDetectedCut(
   });
   if (isSheetCut(sheet.side, sheet._count, sheet.recutPending)) return null;
   if (sheet.side === "back") {
-    const front = await prisma.scanSheet.findFirst({
+    const front = await collectionDb(collectionId).scanSheet.findFirst({
       where: { ...scanOwnerWhere(owner), batchNo: sheet.batchNo, side: "front" },
       select: { side: true, recutPending: true, _count: { select: { frontTiles: true, backTiles: true } } },
     });
     if (!front || !isSheetCut(front.side, front._count, front.recutPending)) return null;
   }
-  const boxes = await proposeCut(ownerId, sheetId);
+  const boxes = await proposeCut(ownerId, collectionId, sheetId);
   if (boxes.length === 0) return null;
-  return commitCut(ownerId, sheetId, boxes, { unreviewed: true });
+  return commitCut(ownerId, collectionId, sheetId, boxes, { unreviewed: true });
 }
 
 /**
@@ -1384,11 +1386,11 @@ export async function commitDetectedCut(
  */
 export async function markCutReviewed(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number
 ): Promise<void> {
-  const owner = await assertScanOwner(ownerId, ref);
-  await prisma.scanSheet.updateMany({
+  await assertScanOwner(ownerId, owner);
+  await collectionDb(owner.collectionId).scanSheet.updateMany({
     where: { ...scanOwnerWhere(owner), batchNo, cutUnreviewed: true },
     data: { cutUnreviewed: false },
   });
@@ -1402,15 +1404,15 @@ export async function setCommitDetectedCuts(
   on: boolean
 ): Promise<void> {
   await assertScanCollectionOwner(ownerId, collectionId);
-  await prisma.collection.update({
+  await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
     data: { commitDetectedCuts: on },
   });
 }
 
 /** The boxes on a sheet that belong to tiles a re-cut keeps (#2055) — the copies'. */
-async function lockedBoxesOn(sheetId: string, side: string): Promise<Box[]> {
-  const tiles = await prisma.scanTile.findMany({
+async function lockedBoxesOn(collectionId: string, sheetId: string, side: string): Promise<Box[]> {
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
     where: side === "back" ? { backSheetId: sheetId } : { frontSheetId: sheetId },
     select: {
       state: true,
@@ -1450,12 +1452,13 @@ async function lockedBoxesOn(sheetId: string, side: string): Promise<Box[]> {
  */
 export async function pickBox(
   ownerId: string,
+  collectionId: string,
   sheetId: string,
   point: { x: number; y: number }
 ): Promise<Box | null> {
-  await assertSheetOwner(ownerId, sheetId);
+  await assertSheetOwner(ownerId, collectionId, sheetId);
 
-  const sheet = await prisma.scanSheet.findUniqueOrThrow({
+  const sheet = await collectionDb(collectionId).scanSheet.findUniqueOrThrow({
     where: { id: sheetId },
     select: {
       storageBackend: true,
@@ -1494,21 +1497,19 @@ export async function pickBox(
  */
 export async function pairTilesManually(
   ownerId: string,
+  collectionId: string,
   backTileId: string,
   frontTileId: string
 ): Promise<PairingMarks> {
   const [backTile, frontTile] = await Promise.all([
-    loadTile(backTileId),
-    loadTile(frontTileId),
+    loadTile(collectionId, backTileId),
+    loadTile(collectionId, frontTileId),
   ]);
-  if (
-    backTile.collectionId !== frontTile.collectionId ||
-    backTile.purchaseId !== frontTile.purchaseId
-  ) {
-    // Both halves of the check: two tiles of one collection can still belong to different orders.
+  if (backTile.purchaseId !== frontTile.purchaseId) {
+    // Two tiles of one collection can still belong to different orders.
     throw new ScanValidationError("Both tiles must be on the same card.");
   }
-  await assertScanCollectionOwner(ownerId, backTile.collectionId);
+  await assertScanCollectionOwner(ownerId, collectionId);
 
   if (backTile.frontSheetId != null) {
     throw new ScanValidationError("Only a tile with no front image can be paired onto another.");
@@ -1539,7 +1540,7 @@ export async function pairTilesManually(
     { mark: tileMark(backTile), markedAt: backTile.markedAt }
   );
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.photo.updateMany({
       where: { tileId: backTileId, role: "back" },
       data: { tileId: frontTileId },
@@ -1563,7 +1564,7 @@ export async function pairTilesManually(
     // Its photo has moved, so the cascade takes nothing with it.
     await tx.scanTile.delete({ where: { id: backTileId } });
   });
-  await queueConditionCheck(frontTile.collectionId, { tileIds: [frontTileId] });
+  await queueConditionCheck(collectionId, { tileIds: [frontTileId] });
   return { mark: paired.mark, replaced: paired.replaced };
 }
 
@@ -1580,8 +1581,12 @@ async function pairBackOntoCopy(
   backTile: Awaited<ReturnType<typeof loadTile>>,
   frontTile: Awaited<ReturnType<typeof loadTile>>
 ): Promise<PairingMarks> {
+  const { collectionId } = frontTile;
   const item = frontTile.itemId
-    ? await prisma.item.findUnique({ where: { id: frontTile.itemId }, ...COPY_BACK_SELECT })
+    ? await collectionDb(collectionId).item.findUnique({
+        where: { id: frontTile.itemId },
+        ...COPY_BACK_SELECT,
+      })
     : null;
   const placement = copyBackPlacement({
     exists: item != null,
@@ -1596,7 +1601,7 @@ async function pairBackOntoCopy(
     );
   }
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const moved = await tx.photo.updateMany({
       where: { tileId: backTile.id, role: "back" },
       data: { tileId: null, itemId: frontTile.itemId, sortOrder: 1 },
@@ -1662,17 +1667,17 @@ function tileMark(tile: {
  */
 export async function setTileMarks(
   ownerId: string,
+  collectionId: string,
   tileIds: readonly string[],
   patch: MarkPatch,
   { onlyUnmarked = false }: { onlyUnmarked?: boolean } = {}
 ): Promise<void> {
   if (tileIds.length === 0) throw new ScanValidationError("Pick at least one tile to mark.");
   if (isEmptyPatch(patch)) return;
-  const tiles = await prisma.scanTile.findMany({
-    where: { id: { in: [...new Set(tileIds)] } },
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
+    where: { id: { in: [...new Set(tileIds)] }, collectionId },
     select: {
       id: true,
-      collectionId: true,
       purchaseId: true,
       state: true,
       markConditionId: true,
@@ -1685,8 +1690,8 @@ export async function setTileMarks(
   if (tiles.length !== new Set(tileIds).size) {
     throw new ScanAuthError("Tile not found or access denied.");
   }
-  const { collectionId, purchaseId } = tiles[0];
-  if (tiles.some((t) => t.collectionId !== collectionId || t.purchaseId !== purchaseId)) {
+  const { purchaseId } = tiles[0];
+  if (tiles.some((t) => t.purchaseId !== purchaseId)) {
     throw new ScanValidationError("Those tiles are not all on the same card.");
   }
   await assertScanCollectionOwner(ownerId, collectionId);
@@ -1707,18 +1712,17 @@ export async function setTileMarks(
   ]);
 
   const now = new Date();
-  const writes = tiles.flatMap((t) => {
-    const own = onlyUnmarked ? fillPatch(tileMark(t), patch) : patch;
-    if (isEmptyPatch(own)) return [];
-    const mark = applyMarkPatch(tileMark(t), own);
-    return [
-      prisma.scanTile.update({
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const t of tiles) {
+      const own = onlyUnmarked ? fillPatch(tileMark(t), patch) : patch;
+      if (isEmptyPatch(own)) continue;
+      const mark = applyMarkPatch(tileMark(t), own);
+      await tx.scanTile.update({
         where: { id: t.id },
         data: markColumns({ mark, markedAt: now }, "update"),
-      }),
-    ];
+      });
+    }
   });
-  await prisma.$transaction(writes);
   // A new mark is compared with what was seen at no cost; only a side Sonnet still has to look at
   // for it puts the tile in line (#3425).
   await queueConditionCheck(collectionId, { tileIds: tiles.map((t) => t.id) });
@@ -1732,11 +1736,12 @@ export async function setTileMarks(
  */
 export async function resolveTileMarkFlag(
   ownerId: string,
+  collectionId: string,
   tileId: string,
   answer: { changeTo: string; red: boolean } | { keep: readonly string[]; red: boolean }
 ): Promise<void> {
   if ("changeTo" in answer) {
-    await setTileMarks(ownerId, [tileId], { conditionId: answer.changeTo });
+    await setTileMarks(ownerId, collectionId, [tileId], { conditionId: answer.changeTo });
     if (answer.red) await noteConditionOutcome(tileId, "changed");
     return;
   }
@@ -1744,18 +1749,18 @@ export async function resolveTileMarkFlag(
   if (traits.length === 0 || !traits.every(isConditionTrait)) {
     throw new ScanValidationError("Say which of the tile's traits the mark is right about.");
   }
-  const tile = await prisma.scanTile.findUnique({
-    where: { id: tileId },
-    select: { collectionId: true, state: true, conditionRead: { select: { dismissed: true } } },
+  const tile = await collectionDb(collectionId).scanTile.findUnique({
+    where: { id: tileId, collectionId },
+    select: { state: true, conditionRead: { select: { dismissed: true } } },
   });
   if (!tile) throw new ScanAuthError("Tile not found or access denied.");
-  await assertScanCollectionOwner(ownerId, tile.collectionId);
+  await assertScanCollectionOwner(ownerId, collectionId);
   if (!isOpenTileState(tile.state)) {
     throw new ScanValidationError("That tile has already been dealt with, so its mark is no longer checked.");
   }
   if (!tile.conditionRead) throw new ScanValidationError("Nothing was read on that tile yet.");
   const dismissed = [...new Set([...tile.conditionRead.dismissed, ...traits])];
-  await prisma.scanTileConditionRead.update({ where: { tileId }, data: { dismissed } });
+  await collectionDb(collectionId).scanTileConditionRead.update({ where: { tileId }, data: { dismissed } });
   if (answer.red) await noteConditionOutcome(tileId, "kept");
 }
 
@@ -1778,9 +1783,13 @@ export async function resolveTileMarkFlag(
  * path refuses it: *Put back in the queue* is one press away in the same dialog, and one rule about
  * which tiles are still workable is better than two that can drift.
  */
-export async function unpairTileBack(ownerId: string, tileId: string): Promise<void> {
-  const tile = await loadTile(tileId);
-  await assertScanCollectionOwner(ownerId, tile.collectionId);
+export async function unpairTileBack(
+  ownerId: string,
+  collectionId: string,
+  tileId: string
+): Promise<void> {
+  const tile = await loadTile(collectionId, tileId);
+  await assertScanCollectionOwner(ownerId, collectionId);
   const scope = scanOwnerWhere(tile);
 
   if (tile.backSheetId == null) {
@@ -1796,15 +1805,15 @@ export async function unpairTileBack(ownerId: string, tileId: string): Promise<v
   // Appended after everything in the batch, exactly as an unmatched back is at commit: a position
   // is what the collector reads off the strip to find a piece in the tray, so nothing already on
   // screen may shift because a back was taken off one square.
-  const maxPosition = await prisma.scanTile.aggregate({
+  const maxPosition = await collectionDb(collectionId).scanTile.aggregate({
     where: { ...scope, batchNo: tile.batchNo },
     _max: { position: true },
   });
 
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const freed = await tx.scanTile.create({
       data: {
-        collectionId: tile.collectionId,
+        collectionId,
         purchaseId: tile.purchaseId,
         batchNo: tile.batchNo,
         position: (maxPosition._max.position ?? -1) + 1,
@@ -1844,7 +1853,7 @@ export async function unpairTileBack(ownerId: string, tileId: string): Promise<v
   // The batch has an unpaired back waiting to be placed, so it is not finished with — and #578
   // sweeps the retained scan of a batch that is. Same clearing `returnTilesToQueue` does, for the
   // same reason: the card must still be there for the piece the collector is coming back to.
-  await prisma.scanSheet.updateMany({
+  await collectionDb(collectionId).scanSheet.updateMany({
     where: { ...scope, batchNo: tile.batchNo, batchDoneAt: { not: null } },
     data: { batchDoneAt: null },
   });
@@ -1899,18 +1908,18 @@ export interface BackTurnoverReport {
  */
 export async function setBackTurnover(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number,
   value: string
 ): Promise<BackTurnoverReport> {
   if (!isBackTurnover(value)) throw new ScanValidationError("Unknown way the backs were made.");
   const turnover: BackTurnover = value;
-  const owner = await assertScanOwner(ownerId, ref);
+  await assertScanOwner(ownerId, owner);
   const { collectionId } = owner;
   const scope = scanOwnerWhere(owner);
 
   const [backSheet, frontSheet] = await Promise.all([
-    prisma.scanSheet.findFirst({
+    collectionDb(collectionId).scanSheet.findFirst({
       where: { ...scope, batchNo, side: "back" },
       select: {
         id: true,
@@ -1923,17 +1932,17 @@ export async function setBackTurnover(
         mime: true,
       },
     }),
-    prisma.scanSheet.findFirst({
+    collectionDb(collectionId).scanSheet.findFirst({
       where: { ...scope, batchNo, side: "front" },
       select: { width: true, height: true },
     }),
   ]);
   if (!backSheet || !frontSheet) throw new ScanValidationError("This batch has no back scan.");
 
-  const remember = [
-    prisma.scanSheet.update({ where: { id: backSheet.id }, data: { turnover } }),
-    prisma.collection.update({ where: { id: collectionId }, data: { lastBackTurnover: turnover } }),
-  ];
+  const remember = async (tx: DbTransaction) => {
+    await tx.scanSheet.update({ where: { id: backSheet.id }, data: { turnover } });
+    await tx.collection.update({ where: { id: collectionId }, data: { lastBackTurnover: turnover } });
+  };
   const nothing: BackTurnoverReport = {
     cut: false,
     pairingMode: "positional",
@@ -1945,7 +1954,7 @@ export async function setBackTurnover(
     marksReplaced: [],
   };
 
-  const tiles = await prisma.scanTile.findMany({
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
     where: { ...scope, batchNo },
     select: {
       id: true,
@@ -1979,13 +1988,13 @@ export async function setBackTurnover(
   });
   const backs = tiles.filter((t) => t.backSheetId === backSheet.id);
   if (backs.length === 0) {
-    await prisma.$transaction(remember);
+    await collectionDb(collectionId).$transaction(remember);
     return nothing;
   }
   assertSheetNotPurged(backSheet);
   const previous = asBackTurnover(backSheet.turnover);
   if (previous === turnover) {
-    await prisma.$transaction(remember);
+    await collectionDb(collectionId).$transaction(remember);
     return { ...nothing, cut: true, kept: backs.filter((t) => t.frontSheetId != null).length };
   }
 
@@ -2059,7 +2068,7 @@ export async function setBackTurnover(
     [...turned.values()].map((t) => ({ photoId: t.photoId, crop: t.crop }))
   );
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       // The pictures first, each on the tile it is on now; the moves below carry them by owner.
       const profileId = await sheetScaleProfileId(tx, backSheet.id);
       for (const [tileId, t] of turned) {
@@ -2202,9 +2211,9 @@ export async function setBackTurnover(
   };
 }
 
-async function loadTile(tileId: string) {
-  const tile = await prisma.scanTile.findUnique({
-    where: { id: tileId },
+async function loadTile(collectionId: string, tileId: string) {
+  const tile = await collectionDb(collectionId).scanTile.findUnique({
+    where: { id: tileId, collectionId },
     select: {
       id: true,
       collectionId: true,
@@ -2260,6 +2269,7 @@ async function loadTile(tileId: string) {
  */
 export async function turnTileSide(
   ownerId: string,
+  collectionId: string,
   tileId: string,
   side: SheetSide,
   turn: number
@@ -2270,11 +2280,10 @@ export async function turnTileSide(
   const sheetSelect = {
     select: { storageBackend: true, storageKey: true, mime: true, purgedAt: true },
   } as const;
-  const tile = await prisma.scanTile.findUnique({
-    where: { id: tileId },
+  const tile = await collectionDb(collectionId).scanTile.findUnique({
+    where: { id: tileId, collectionId },
     select: {
       id: true,
-      collectionId: true,
       state: true,
       frontX: true,
       frontY: true,
@@ -2297,7 +2306,7 @@ export async function turnTileSide(
     },
   });
   if (!tile) throw new ScanAuthError("Tile not found or access denied.");
-  await assertScanCollectionOwner(ownerId, tile.collectionId);
+  await assertScanCollectionOwner(ownerId, collectionId);
 
   if (tile.state === "consumed") {
     throw new ScanValidationError(
@@ -2339,16 +2348,16 @@ export async function turnTileSide(
 
   const photoId = randomUUID();
   const frontDhash = side === "front" ? await cropHash(crop) : undefined;
-  const written = await writeCropBytes(tile.collectionId, [{ photoId, crop }]);
+  const written = await writeCropBytes(collectionId, [{ photoId, crop }]);
   try {
-    await prisma.$transaction(async (tx) => {
+    await collectionDb(collectionId).$transaction(async (tx) => {
       // Deleted first: `(tileId, role)` is unique, and the new row takes the same slot.
       await tx.photo.delete({ where: { id: photo.id } });
       const sheetId = side === "front" ? tile.frontSheetId : tile.backSheetId;
       await tx.photo.create({
         data: photoData(
           { tileId, photoId, crop },
-          tile.collectionId,
+          collectionId,
           side,
           sheetId,
           await sheetScaleProfileId(tx, sheetId)
@@ -2366,7 +2375,7 @@ export async function turnTileSide(
   }
   await deletePhotoVariants(photo.storageBackend, photo.storageKey, photo.mime);
   // A turned side is a different picture, read again for the condition check (#3425).
-  await queueConditionCheck(tile.collectionId, { tileIds: [tileId] });
+  await queueConditionCheck(collectionId, { tileIds: [tileId] });
 }
 
 /** A stored object's whole bytes. The photo route streams; the only server-side reader of a photo is
@@ -2402,12 +2411,12 @@ async function readStoredBytes(backend: string, key: string, mime: string): Prom
  */
 export async function recutBatch(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number
 ): Promise<{ discarded: number }> {
-  const owner = await assertScanOwner(ownerId, ref);
+  await assertScanOwner(ownerId, owner);
 
-  const purged = await prisma.scanSheet.count({
+  const purged = await collectionDb(owner.collectionId).scanSheet.count({
     where: { ...scanOwnerWhere(owner), batchNo, purgedAt: { not: null } },
   });
   if (purged > 0) {
@@ -2421,8 +2430,8 @@ export async function recutBatch(
 async function clearBatchTiles(owner: ScanOwner, batchNo: number): Promise<number> {
   const scope = scanOwnerWhere(owner);
   const [total, consumed] = await Promise.all([
-    prisma.scanTile.count({ where: { ...scope, batchNo } }),
-    prisma.scanTile.count({ where: { ...scope, batchNo, state: "consumed" } }),
+    collectionDb(owner.collectionId).scanTile.count({ where: { ...scope, batchNo } }),
+    collectionDb(owner.collectionId).scanTile.count({ where: { ...scope, batchNo, state: "consumed" } }),
   ]);
   if (total > 0 && consumed === total) {
     throw new ScanValidationError(
@@ -2434,21 +2443,21 @@ async function clearBatchTiles(owner: ScanOwner, batchNo: number): Promise<numbe
   // The copies kept still name the sheets, which would read as cut — so they are marked as waiting
   // to be cut around them (#2055). Not needed when nothing was kept: no tile names them then.
   if (consumed > 0) {
-    await prisma.scanSheet.updateMany({
+    await collectionDb(owner.collectionId).scanSheet.updateMany({
       where: { ...scope, batchNo },
       data: { recutPending: true },
     });
   }
   // The cut is being drawn again by hand, so what detection committed is no longer waiting to be
   // looked at (#2164): each sheet is uncut until the collector commits it.
-  await prisma.scanSheet.updateMany({
+  await collectionDb(owner.collectionId).scanSheet.updateMany({
     where: { ...scope, batchNo, cutUnreviewed: true },
     data: { cutUnreviewed: false },
   });
   // The batch is being drawn again, so it is no longer finished with (#567) — clearing the stamp
   // is what keeps #578 from sweeping away the original a re-cut is about to be taken from. A batch
   // whose tiles were all *discarded* is exactly the one that reaches here already stamped.
-  await prisma.scanSheet.updateMany({
+  await collectionDb(owner.collectionId).scanSheet.updateMany({
     where: { ...scope, batchNo, batchDoneAt: { not: null } },
     data: { batchDoneAt: null },
   });
@@ -2458,10 +2467,10 @@ async function clearBatchTiles(owner: ScanOwner, batchNo: number): Promise<numbe
 /** Delete one batch — {@link deleteBatches} with one number in it. */
 export async function deleteBatch(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number
 ): Promise<void> {
-  await deleteBatches(ownerId, ref, [batchNo]);
+  await deleteBatches(ownerId, owner, [batchNo]);
 }
 
 /**
@@ -2489,15 +2498,16 @@ export async function deleteBatch(
  */
 export async function deleteBatches(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   batchNos: readonly number[]
 ): Promise<{ batches: number; copiesKept: number }> {
-  const owner = await assertScanOwner(ownerId, ref);
+  await assertScanOwner(ownerId, owner);
   const wanted = [...new Set(batchNos)];
   if (wanted.length === 0) return { batches: 0, copiesKept: 0 };
   const where = { ...scanOwnerWhere(owner), batchNo: { in: wanted } };
 
-  const { photos, sheets, batches, copiesKept } = await prisma.$transaction(async (tx) => {
+  const db = collectionDb(owner.collectionId);
+  const { photos, sheets, batches, copiesKept } = await db.$transaction(async (tx) => {
     const tiles = await tx.scanTile.findMany({ where, select: { batchNo: true, state: true } });
     let copiesKept = 0;
     for (const batchNo of [...wanted].sort((a, b) => a - b)) {
@@ -2565,13 +2575,13 @@ export interface BackScanRemoval {
  */
 export async function removeBackScan(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   batchNo: number
 ): Promise<BackScanRemoval> {
-  const owner = await assertScanOwner(ownerId, ref);
+  await assertScanOwner(ownerId, owner);
   const scope = scanOwnerWhere(owner);
 
-  const { sheet, photos, report } = await prisma.$transaction(async (tx) => {
+  const { sheet, photos, report } = await collectionDb(owner.collectionId).$transaction(async (tx) => {
     const sheet = await tx.scanSheet.findFirst({
       where: { ...scope, batchNo, side: "back" },
       select: { id: true, storageBackend: true, storageKey: true, mime: true },
@@ -2629,11 +2639,11 @@ async function deleteTiles(where: {
   batchNo?: number;
   state?: { not: string };
 }): Promise<number> {
-  const photos = await prisma.photo.findMany({
+  const photos = await collectionDb(where.collectionId).photo.findMany({
     where: { tile: where },
     select: { storageBackend: true, storageKey: true, mime: true },
   });
-  const { count } = await prisma.scanTile.deleteMany({ where });
+  const { count } = await collectionDb(where.collectionId).scanTile.deleteMany({ where });
   await Promise.all(
     photos.map((p) => deletePhotoVariants(p.storageBackend, p.storageKey, p.mime))
   );
@@ -2662,16 +2672,17 @@ export interface ScanStorageRef {
  * being removed is not the card being thrown away. Only deleting the purchase takes them.
  */
 export async function collectScanStorageRefs(
+  collectionId: string,
   purchaseIds: readonly string[]
 ): Promise<ScanStorageRef[]> {
   if (purchaseIds.length === 0) return [];
   const where = { purchaseId: { in: [...purchaseIds] } };
   const [photos, sheets] = await Promise.all([
-    prisma.photo.findMany({
+    collectionDb(collectionId).photo.findMany({
       where: { tile: where },
       select: { storageBackend: true, storageKey: true, mime: true },
     }),
-    prisma.scanSheet.findMany({
+    collectionDb(collectionId).scanSheet.findMany({
       where,
       select: { storageBackend: true, storageKey: true, mime: true },
     }),
@@ -2759,7 +2770,7 @@ export interface ScanSheetPurge {
  *
  * The period is resolved **per collection**, so a pass per collection rather than one query across
  * all of them — the cutoff is different for each, and a collection that keeps for ever has no cutoff
- * at all. On an instance where nobody has configured anything that is every collection, and this
+ * at all. The collections are found as background work, and each is swept acting for it alone. On an instance where nobody has configured anything that is every collection, and this
  * function does nothing: the default is keep for ever, because a card scan is a source (see
  * `DEFAULT_SCAN_SHEET_TTL_MS`).
  *
@@ -2772,7 +2783,7 @@ export async function purgeFinishedScanSheets(
 ): Promise<ScanSheetPurge> {
   const result: ScanSheetPurge = { sheets: 0, bytes: 0 };
 
-  const collections = await prisma.collection.findMany({
+  const collections = await instanceTaskDb("background_work").collection.findMany({
     select: { id: true, scanSheetTtlDays: true },
   });
 
@@ -2780,7 +2791,7 @@ export async function purgeFinishedScanSheets(
     const cutoff = scanSheetCutoff(now, resolveScanSheetTtlMs(collection.scanSheetTtlDays));
     if (!cutoff) continue;
 
-    const sheets = await prisma.scanSheet.findMany({
+    const sheets = await collectionDb(collection.id).scanSheet.findMany({
       where: {
         ...(only ? { purchaseId: only.purchaseId } : {}),
         collectionId: collection.id,
@@ -2800,7 +2811,7 @@ export async function purgeFinishedScanSheets(
       // The row first, exactly as the closed-offer purge writes its rows before touching storage: a
       // failure on the way to the files leaves at worst an unreferenced object, while the reverse
       // would leave a sheet the app still believes it can cut from.
-      await prisma.scanSheet.update({
+      await collectionDb(collection.id).scanSheet.update({
         where: { id: sheet.id },
         data: { purgedAt: now, sizeBytes: 0 },
       });
@@ -3028,9 +3039,12 @@ export interface ScansData {
 /** An order's scans on their way to being cards, with each waiting one's place in the instance's
  * queue. Read with the batches so the card being prepared and the card it becomes can never be
  * drawn from two different moments. */
-async function listScanUploadCards(purchaseId: string): Promise<ScanUploadCard[]> {
+async function listScanUploadCards(
+  collectionId: string,
+  purchaseId: string
+): Promise<ScanUploadCard[]> {
   const [rows, queue] = await Promise.all([
-    prisma.scanUpload.findMany({
+    collectionDb(collectionId).scanUpload.findMany({
       where: { purchaseId, status: { not: "uploading" } },
       select: {
         id: true,
@@ -3054,7 +3068,8 @@ async function listScanUploadCards(purchaseId: string): Promise<ScanUploadCard[]
       },
       orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
     }),
-    prisma.scanUpload.findMany({
+    // The places are counted over the queue of the whole instance.
+    instanceTaskDb("background_work").scanUpload.findMany({
       where: { status: { in: ["queued", "preparing"] } },
       select: { id: true, status: true, queuedAt: true },
     }),
@@ -3141,8 +3156,8 @@ export async function listSheetsToCut(
   await assertScanCollectionOwner(ownerId, collectionId);
   const where = { collectionId, ...UNCUT_SHEET_WHERE };
   const [total, rows] = await Promise.all([
-    prisma.scanSheet.count({ where }),
-    prisma.scanSheet.findMany({
+    collectionDb(collectionId).scanSheet.count({ where }),
+    collectionDb(collectionId).scanSheet.findMany({
       where,
       orderBy: [{ createdAt: "asc" }, { batchNo: "asc" }],
       take: limit,
@@ -3291,13 +3306,13 @@ export const MAX_FOLLOWED_TILES = 60;
  */
 export async function tileAiReads(
   ownerId: string,
-  ref: ScanOwnerRef,
+  owner: ScanOwner,
   tileIds: readonly string[]
 ): Promise<{ tiles: TileAiReadsRow[] }> {
-  const owner = await assertScanOwner(ownerId, ref);
+  await assertScanOwner(ownerId, owner);
   const ids = [...new Set(tileIds)].slice(0, MAX_FOLLOWED_TILES);
   if (ids.length === 0) return { tiles: [] };
-  const rows = await prisma.scanTile.findMany({
+  const rows = await collectionDb(owner.collectionId).scanTile.findMany({
     where: { ...scanOwnerWhere(owner), id: { in: ids } },
     select: { id: true, ...TILE_AI_SELECT },
   });
@@ -3312,51 +3327,67 @@ export type TileAiReadsRow = { id: string } & Pick<ScanTileData, "candidates" | 
  * the review editor reloads a previous cut from. A stack of cards is scanned in order and worked
  * through in the same order, so the card added last is the one at the bottom.
  */
-export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<ScansData> {
-  const owner = await assertScanOwner(ownerId, ref);
+export async function listScans(ownerId: string, owner: ScanOwner): Promise<ScansData> {
+  await assertScanOwner(ownerId, owner);
   const scope = scanOwnerWhere(owner);
   const purchaseId = owner.purchaseId;
 
-  // The auction lines this parcel was described by, when it came from a settled sale. Read as a
-  // set of stamp ids across **every** lot of the purchase, because the question asked of it is
-  // whether the parcel held something its description never listed — and the parcel is the order,
-  // which is also the only level a card exists at.
-  const auctionLots = await prisma.auctionLot.findMany({
-    where: { purchaseLot: { purchaseId } },
-    select: { lines: { select: { stampId: true } } },
-  });
-  const describedStampIds = new Set(
-    auctionLots.flatMap((l) => l.lines.map((line) => line.stampId))
-  );
-  const auctionSale = await prisma.auctionSale.findUnique({
-    where: { purchaseId },
-    select: { id: true },
-  });
-
-  const [sheets, tiles] = await Promise.all([
-    prisma.scanSheet.findMany({
-      where: scope,
-      select: {
-        id: true,
-        batchNo: true,
-        side: true,
-        label: true,
-        width: true,
-        height: true,
-        viewWidth: true,
-        viewHeight: true,
-        kind: true,
-        batchDoneAt: true,
-        purgedAt: true,
-        scanningProfileId: true,
-        turnover: true,
-        recutPending: true,
-        cutUnreviewed: true,
-        _count: { select: { frontTiles: true, backTiles: true } },
-      },
-      orderBy: { batchNo: "asc" },
-    }),
-    prisma.scanTile.findMany({
+  // Read side by side (#3467): a handle's transaction makes its reads one after another on its one
+  // connection, and a card of tiles brings a dozen with it. So the tiles come in three parts that take
+  // about as long, and everything small about the order shares one transaction beside them.
+  const [order, uploads, tileRows, tileAi, tileItems] = await Promise.all([
+    collectionDb(owner.collectionId).$transaction(async (tx) => ({
+      // The auction lines this parcel was described by, when it came from a settled sale. Read as a
+      // set of stamp ids across **every** lot of the purchase, because the question asked of it is
+      // whether the parcel held something its description never listed — and the parcel is the order,
+      // which is also the only level a card exists at.
+      auctionLots: await tx.auctionLot.findMany({
+        where: { purchaseLot: { purchaseId } },
+        select: { lines: { select: { stampId: true } } },
+      }),
+      auctionSale: await tx.auctionSale.findUnique({ where: { purchaseId }, select: { id: true } }),
+      sheets: await tx.scanSheet.findMany({
+        where: scope,
+        select: {
+          id: true,
+          batchNo: true,
+          side: true,
+          label: true,
+          width: true,
+          height: true,
+          viewWidth: true,
+          viewHeight: true,
+          kind: true,
+          batchDoneAt: true,
+          purgedAt: true,
+          scanningProfileId: true,
+          turnover: true,
+          recutPending: true,
+          cutUnreviewed: true,
+          _count: { select: { frontTiles: true, backTiles: true } },
+        },
+        orderBy: { batchNo: "asc" },
+      }),
+      ai: await tx.aiSuggestionSettings.findUnique({
+        where: { collectionId: owner.collectionId },
+        select: {
+          enabled: true,
+          apiKeySealed: true,
+          runWhen: true,
+          monthlyLimitCents: true,
+          model: true,
+          checkConditionMarks: true,
+          conditionAskSonnet: true,
+          conditionShowWeaker: true,
+        },
+      }),
+      collection: await tx.collection.findUniqueOrThrow({
+        where: { id: owner.collectionId },
+        select: { lastBackTurnover: true },
+      }),
+    })),
+    listScanUploadCards(owner.collectionId, purchaseId),
+    collectionDb(owner.collectionId).scanTile.findMany({
       where: scope,
       select: {
         id: true,
@@ -3386,7 +3417,17 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
         markFaults: MARK_FAULTS_SELECT,
         markTags: MARK_TAGS_SELECT,
         photos: { select: { id: true, role: true } },
-        ...TILE_AI_SELECT,
+      },
+      orderBy: [{ batchNo: "asc" }, { position: "asc" }],
+    }),
+    collectionDb(owner.collectionId).scanTile.findMany({
+      where: scope,
+      select: { id: true, ...TILE_AI_SELECT },
+    }),
+    collectionDb(owner.collectionId).scanTile.findMany({
+      where: { ...scope, itemId: { not: null } },
+      select: {
+        id: true,
         item: {
           select: {
             id: true,
@@ -3450,9 +3491,19 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
           },
         },
       },
-      orderBy: [{ batchNo: "asc" }, { position: "asc" }],
     }),
   ]);
+  const { auctionSale, sheets, ai } = order;
+  const describedStampIds = new Set(
+    order.auctionLots.flatMap((l) => l.lines.map((line) => line.stampId))
+  );
+  const aiOf = new Map(tileAi.map((t) => [t.id, t]));
+  const itemOf = new Map(tileItems.map((t) => [t.id, t.item]));
+  // A tile deleted while its parts were read is left out.
+  const tiles = tileRows.flatMap((t) => {
+    const itsAi = aiOf.get(t.id);
+    return itsAi ? [{ ...t, ...itsAi, item: itemOf.get(t.id) ?? null }] : [];
+  });
 
   const batches = new Map<number, ScanBatchData>();
   const batchOf = (batchNo: number): ScanBatchData => {
@@ -3502,19 +3553,6 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
     if (isSheetKind(s.kind) && (data.side === "front" || batch.front == null)) batch.kind = s.kind;
   }
 
-  const ai = await prisma.aiSuggestionSettings.findUnique({
-    where: { collectionId: owner.collectionId },
-    select: {
-      enabled: true,
-      apiKeySealed: true,
-      runWhen: true,
-      monthlyLimitCents: true,
-      model: true,
-      checkConditionMarks: true,
-      conditionAskSonnet: true,
-      conditionShowWeaker: true,
-    },
-  });
   const conditionCheck: MarkCheckSettings | null =
     ai?.enabled && ai.apiKeySealed !== null && ai.checkConditionMarks
       ? { askSecond: ai.conditionAskSonnet, showWeaker: ai.conditionShowWeaker }
@@ -3614,16 +3652,9 @@ export async function listScans(ownerId: string, ref: ScanOwnerRef): Promise<Sca
         }
       : null,
     batches: [...batches.values()].sort((a, b) => a.batchNo - b.batchNo),
-    uploads: await listScanUploadCards(purchaseId),
+    uploads,
     fromAuction: auctionSale != null,
-    backTurnover: asBackTurnover(
-      (
-        await prisma.collection.findUniqueOrThrow({
-          where: { id: owner.collectionId },
-          select: { lastBackTurnover: true },
-        })
-      ).lastBackTurnover
-    ),
+    backTurnover: asBackTurnover(order.collection.lastBackTurnover),
   };
 }
 
@@ -3677,7 +3708,7 @@ function boxOrNull(
  * split. Discarded tiles are deliberately not counted: a discarded tile is evidence, not a queue
  * item (#567). */
 export async function countUnidentifiedTiles(owner: ScanOwner): Promise<number> {
-  return prisma.scanTile.count({ where: { ...scanOwnerWhere(owner), state: "unidentified" } });
+  return collectionDb(owner.collectionId).scanTile.count({ where: { ...scanOwnerWhere(owner), state: "unidentified" } });
 }
 
 /** How many tiles on an order are **parked** (#597) — set aside because the piece cannot be told
@@ -3686,14 +3717,14 @@ export async function countUnidentifiedTiles(owner: ScanOwner): Promise<number> 
  * that can be done now, and folding them together would put the parked pieces back into the sweep
  * they were parked to leave. */
 export async function countParkedTiles(owner: ScanOwner): Promise<number> {
-  return prisma.scanTile.count({ where: { ...scanOwnerWhere(owner), state: "parked" } });
+  return collectionDb(owner.collectionId).scanTile.count({ where: { ...scanOwnerWhere(owner), state: "parked" } });
 }
 
 /** Resolve a sheet for the serving route: its owning collection + owner for the auth check, plus
  * the bytes address and the coordinate space a region request is checked against. Mirrors
  * `getPhotoForServing` — a sheet is served by its own route because it is not a `Photo` and its
  * variants are not a photo's. */
-export async function getSheetForServing(sheetId: string): Promise<{
+export async function getSheetForServing(collectionId: string, sheetId: string): Promise<{
   collectionId: string;
   ownerId: string;
   storageBackend: string;
@@ -3706,8 +3737,8 @@ export async function getSheetForServing(sheetId: string): Promise<{
    * it into a plain *not found* rather than a storage error out of the backend. */
   purged: boolean;
 } | null> {
-  const sheet = await prisma.scanSheet.findUnique({
-    where: { id: sheetId },
+  const sheet = await collectionDb(collectionId).scanSheet.findUnique({
+    where: { id: sheetId, collectionId },
     select: {
       storageBackend: true,
       storageKey: true,

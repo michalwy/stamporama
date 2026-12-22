@@ -500,7 +500,7 @@ export const addTileCandidatesOperation: Operation = {
     const { tileId, stampIds } = await shortlistWrite(context, params);
     await asScanWrite(async () => {
       // One stamp at a time, in the order named, so the list reads back best first.
-      for (const stampId of stampIds) await addTileCandidate(context.ownerId, [tileId], stampId);
+      for (const stampId of stampIds) await addTileCandidate(context.ownerId, context.collectionId, [tileId], stampId);
     });
     return { tileId, candidates: await readShortlist(context, tileId) };
   },
@@ -518,7 +518,7 @@ export const removeTileCandidatesOperation: Operation = {
   handler: async (context, params) => {
     const { tileId, stampIds } = await shortlistWrite(context, params);
     await asScanWrite(async () => {
-      for (const stampId of stampIds) await removeTileCandidate(context.ownerId, [tileId], stampId);
+      for (const stampId of stampIds) await removeTileCandidate(context.ownerId, context.collectionId, [tileId], stampId);
     });
     return { tileId, candidates: await readShortlist(context, tileId) };
   },

@@ -97,10 +97,10 @@ describe("contact page (#1708)", () => {
         status: "arrived",
       })
     ).id;
-    const lotId = await createLot(userId, arrived, 10, null);
-    await intakeStamps(userId, { lotId }, { stampId, conditionId });
-    await intakeStamps(userId, { lotId }, { stampId, conditionId });
-    assert.equal((await closeLot(userId, lotId)).ok, true);
+    const lotId = await createLot(userId, collectionId, arrived, 10, null);
+    await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
+    await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
+    assert.equal((await closeLot(userId, collectionId, lotId)).ok, true);
 
     // This year, still being prepared: 5 EUR, nothing in it yet.
     latestPurchaseId = (
@@ -111,7 +111,7 @@ describe("contact page (#1708)", () => {
         status: "preparing",
       })
     ).id;
-    await createLot(userId, latestPurchaseId, 5, null);
+    await createLot(userId, collectionId, latestPurchaseId, 5, null);
 
     // Last year, in US dollars with no rate recorded: in no base-currency total.
     const usd = (
@@ -122,7 +122,7 @@ describe("contact page (#1708)", () => {
         status: "completed",
       })
     ).id;
-    await createLot(userId, usd, 40, null);
+    await createLot(userId, collectionId, usd, 40, null);
     await prisma.purchase.update({ where: { id: usd }, data: { currency: "USD", fxRateToBase: null } });
 
     // Someone else's purchase, which no figure here may count.
@@ -134,7 +134,7 @@ describe("contact page (#1708)", () => {
         status: "preparing",
       })
     ).id;
-    await createLot(userId, others, 99, null);
+    await createLot(userId, collectionId, others, 99, null);
 
     // Two sales to the buyer this year — one still ordered, one sent — and one last year.
     const sale = (data: {

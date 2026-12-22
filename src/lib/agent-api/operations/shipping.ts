@@ -853,7 +853,7 @@ export async function editSupply(context: OperationContext, params: ParsedParams
   const current = await supplyStockById(context, requiredString(params, "supplyId"));
   const name = requiredString(params, "name");
   if (name !== current.name) await assertSupplyNameFree(context, name, current.id);
-  await renamePackingSupply(context.ownerId, current.id, name);
+  await renamePackingSupply(context.ownerId, context.collectionId, current.id, name);
   return supplyProjection(await supplyStockById(context, current.id));
 }
 
@@ -981,7 +981,7 @@ export async function editUse(context: OperationContext, params: ParsedParams): 
   }
   const supplyId = supplyValue !== null ? await resolveSupplyParam(context, supplyValue) : current.supplyId;
   await withShortRefused(() =>
-    updateSupplyOwnUse(context.ownerId, current.id, {
+    updateSupplyOwnUse(context.ownerId, context.collectionId, current.id, {
       supplyId,
       quantity: quantity !== null ? assertUnits(quantity, "quantity") : current.quantity,
       usedOn: usedOnRaw !== null ? parseIsoDate(usedOnRaw, "used_on") : current.usedAt.toISOString().slice(0, 10),

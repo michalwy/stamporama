@@ -27,12 +27,14 @@ interface PurchaseDetailPageProps {
 export async function generateMetadata({
   params,
 }: PurchaseDetailPageProps): Promise<Metadata> {
-  const { purchaseId } = await params;
+  const { collectionSlug, purchaseId } = await params;
 
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
 
-  const purchase = await getPurchaseDetail(session.user.id, purchaseId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const purchase = await getPurchaseDetail(session.user.id, collection.id, purchaseId);
   if (!purchase) return {};
 
   const no = formatEntityNo(purchase.purchaseNo);
@@ -49,8 +51,8 @@ export default async function PurchaseDetailPage({ params }: PurchaseDetailPageP
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const purchase = await getPurchaseDetail(session.user.id, purchaseId);
-  if (!purchase || purchase.collectionId !== collection.id) notFound();
+  const purchase = await getPurchaseDetail(session.user.id, collection.id, purchaseId);
+  if (!purchase) notFound();
 
   const [conditions, certificateStatuses, areas, locations, packingSupplies, notedStamps, photos] =
     await Promise.all([
@@ -60,9 +62,9 @@ export default async function PurchaseDetailPage({ params }: PurchaseDetailPageP
       getLocations(session.user.id, collection.id),
       listPackingSupplies(session.user.id, collection.id),
       // The stamps the phone noted when it started this purchase (#2006).
-      listPurchaseNotedStamps(session.user.id, purchase.id),
+      listPurchaseNotedStamps(session.user.id, collection.id, purchase.id),
       // Its photos (#2011): what was bought, as a whole.
-      listPurchasePhotos(session.user.id, purchase.id),
+      listPurchasePhotos(session.user.id, collection.id, purchase.id),
     ]);
 
   // Copies now stream into each lot card via paginated client queries (#172), so the page no
@@ -73,7 +75,7 @@ export default async function PurchaseDetailPage({ params }: PurchaseDetailPageP
   // inside a client component would disagree with the server's.
   const today = new Date().toISOString().slice(0, 10);
 
-  const issueIds = await getPurchaseIssueIds(purchase.id);
+  const issueIds = await getPurchaseIssueIds(collection.id, purchase.id);
   const issueHeaders = await getIssueHeadersByIds(
     session.user.id,
     collection.id,

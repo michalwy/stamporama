@@ -78,7 +78,7 @@ describe("a promotion held for the copy's Save (#1878)", () => {
       .png()
       .toBuffer();
     const upload = await stageUpload(userId, collectionId, { bytes, mime: "image/png" });
-    await applyPhotoChangeSet(userId, item.id, {
+    await applyPhotoChangeSet(userId, collectionId, item.id, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],
@@ -100,7 +100,7 @@ describe("a promotion held for the copy's Save (#1878)", () => {
     const form = new FormData();
     form.set("photoPromotions", JSON.stringify([{ photoId, role: null, title: " Back side " }]));
     await updateItem(userId, collectionId, itemId, { stampId: b });
-    await applyPhotoPromotions(userId, itemId, parsePhotoPromotions(form));
+    await applyPhotoPromotions(userId, collectionId, itemId, parsePhotoPromotions(form));
 
     assert.deepEqual(await stampPhotos(a), aBefore);
     const onB = await stampPhotos(b);
@@ -118,7 +118,7 @@ describe("a promotion held for the copy's Save (#1878)", () => {
     const aBefore = await stampPhotos(a);
 
     await updateItem(userId, collectionId, itemId, { stampId: b });
-    await applyPhotoPromotions(userId, itemId, parsePhotoPromotions(new FormData()));
+    await applyPhotoPromotions(userId, collectionId, itemId, parsePhotoPromotions(new FormData()));
 
     assert.deepEqual(await stampPhotos(a), aBefore);
     assert.equal((await stampPhotos(b)).length, 0);
@@ -129,7 +129,7 @@ describe("a promotion held for the copy's Save (#1878)", () => {
     const other = await photographedCopy(a);
     const { itemId } = await photographedCopy(await stamp());
     await assert.rejects(
-      applyPhotoPromotions(userId, itemId, [{ photoId: other.photoId, role: "main", title: null }]),
+      applyPhotoPromotions(userId, collectionId, itemId, [{ photoId: other.photoId, role: "main", title: null }]),
       PhotoValidationError
     );
   });

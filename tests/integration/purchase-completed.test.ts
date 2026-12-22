@@ -27,7 +27,7 @@ describe("a purchase marked Completed (#1449)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    if (status !== "preparing") await setPurchaseStatus(userId, purchase.id, status);
+    if (status !== "preparing") await setPurchaseStatus(userId, collectionId, purchase.id, status);
     return purchase.id;
   }
 
@@ -76,47 +76,47 @@ describe("a purchase marked Completed (#1449)", () => {
 
   it("marks an arrived purchase completed, and moves it back to arrived", async () => {
     const purchaseId = await purchaseWithStatus("arrived");
-    await markPurchaseCompleted(userId, purchaseId);
+    await markPurchaseCompleted(userId, collectionId, purchaseId);
     assert.equal(await statusOf(purchaseId), "completed");
-    await reopenCompletedPurchase(userId, purchaseId);
+    await reopenCompletedPurchase(userId, collectionId, purchaseId);
     assert.equal(await statusOf(purchaseId), "arrived");
   });
 
   it("refuses to complete an order that has not arrived", async () => {
     for (const status of ["preparing", "in_transit"] as const) {
       const purchaseId = await purchaseWithStatus(status);
-      await assert.rejects(markPurchaseCompleted(userId, purchaseId), /Only an arrived order/);
+      await assert.rejects(markPurchaseCompleted(userId, collectionId, purchaseId), /Only an arrived order/);
       assert.equal(await statusOf(purchaseId), status);
     }
   });
 
   it("moves back only an order that is completed", async () => {
     const purchaseId = await purchaseWithStatus("in_transit");
-    await assert.rejects(reopenCompletedPurchase(userId, purchaseId), /not completed/);
+    await assert.rejects(reopenCompletedPurchase(userId, collectionId, purchaseId), /not completed/);
     assert.equal(await statusOf(purchaseId), "in_transit");
   });
 
   it("completes an order with work still left — the screen says what, the domain never refuses", async () => {
     const purchaseId = await purchaseWithStatus("arrived");
-    const lotId = await createLot(userId, purchaseId, 10);
-    const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
+    const lotId = await createLot(userId, collectionId, purchaseId, 10);
+    const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
     const item = await prisma.item.findUniqueOrThrow({
       where: { id: copy.itemId },
       select: { deliveryState: true },
     });
     assert.equal(item.deliveryState, "to_sort");
 
-    await markPurchaseCompleted(userId, purchaseId);
+    await markPurchaseCompleted(userId, collectionId, purchaseId);
     assert.equal(await statusOf(purchaseId), "completed");
   });
 
   it("locks nothing: lots are added, re-priced and identified into as before, landing `to_sort`", async () => {
     const purchaseId = await purchaseWithStatus("arrived");
-    await markPurchaseCompleted(userId, purchaseId);
+    await markPurchaseCompleted(userId, collectionId, purchaseId);
 
-    const lotId = await createLot(userId, purchaseId, 10);
-    await updateLot(userId, lotId, { price: 12 });
-    const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
+    const lotId = await createLot(userId, collectionId, purchaseId, 10);
+    await updateLot(userId, collectionId, lotId, { price: 12 });
+    const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
     // A completed order has arrived: a piece left for later still comes off the desk, not the post.
     const item = await prisma.item.findUniqueOrThrow({
       where: { id: copy.itemId },
@@ -130,8 +130,8 @@ describe("a purchase marked Completed (#1449)", () => {
     // The edit dialog and the agent API's `update_purchase` both send the status as it stands;
     // a vocabulary without *Completed* would quietly write `preparing` over it.
     const purchaseId = await purchaseWithStatus("arrived");
-    await markPurchaseCompleted(userId, purchaseId);
-    await updatePurchase(userId, purchaseId, {
+    await markPurchaseCompleted(userId, collectionId, purchaseId);
+    await updatePurchase(userId, collectionId, purchaseId, {
       currency: "EUR",
       purchasedAt: "2026-01-02",
       status: "completed",
@@ -142,7 +142,7 @@ describe("a purchase marked Completed (#1449)", () => {
   it("files completed orders under their own filter, and takes them out of Arrived", async () => {
     const arrived = await purchaseWithStatus("arrived");
     const completed = await purchaseWithStatus("arrived");
-    await markPurchaseCompleted(userId, completed);
+    await markPurchaseCompleted(userId, collectionId, completed);
 
     const arrivedIds = (
       await listPurchasesPaginated(userId, collectionId, { status: "arrived", pageSize: 200 })
@@ -171,19 +171,19 @@ describe("a purchase marked Completed (#1449)", () => {
     it("is marked completed and moved back in progress through the purchase's own doors", async () => {
       const docId = await openingBalance("The shelf");
       assert.equal(await statusOf(docId), "arrived");
-      await markPurchaseCompleted(userId, docId);
+      await markPurchaseCompleted(userId, collectionId, docId);
       assert.equal(await statusOf(docId), "completed");
-      await assert.rejects(markPurchaseCompleted(userId, docId), /Only an arrived order/);
-      await reopenCompletedPurchase(userId, docId);
+      await assert.rejects(markPurchaseCompleted(userId, collectionId, docId), /Only an arrived order/);
+      await reopenCompletedPurchase(userId, collectionId, docId);
       assert.equal(await statusOf(docId), "arrived");
-      await assert.rejects(reopenCompletedPurchase(userId, docId), /not completed/);
+      await assert.rejects(reopenCompletedPurchase(userId, collectionId, docId), /not completed/);
     });
 
     it("gains no delivery status, in the domain or the database", async () => {
       const docId = await openingBalance("No post");
-      await markPurchaseCompleted(userId, docId);
-      await assert.rejects(setPurchaseStatus(userId, docId, "in_transit"), /no delivery status/);
-      await assert.rejects(markPurchaseArrived(userId, docId), /no delivery status/);
+      await markPurchaseCompleted(userId, collectionId, docId);
+      await assert.rejects(setPurchaseStatus(userId, collectionId, docId, "in_transit"), /no delivery status/);
+      await assert.rejects(markPurchaseArrived(userId, collectionId, docId), /no delivery status/);
       for (const status of ["preparing", "in_transit"]) {
         await assert.rejects(
           prisma.purchase.update({ where: { id: docId }, data: { status } }),
@@ -196,14 +196,14 @@ describe("a purchase marked Completed (#1449)", () => {
     it("keeps its mark through a header edit, whatever status the form sent", async () => {
       // Its header has no status field: an edit that wrote one back would reopen it silently.
       const docId = await openingBalance("Edited later");
-      await markPurchaseCompleted(userId, docId);
-      await updatePurchase(userId, docId, {
+      await markPurchaseCompleted(userId, collectionId, docId);
+      await updatePurchase(userId, collectionId, docId, {
         title: "Edited later, renamed",
         currency: "EUR",
         purchasedAt: "2026-01-02",
       });
       assert.equal(await statusOf(docId), "completed");
-      await updatePurchase(userId, docId, {
+      await updatePurchase(userId, collectionId, docId, {
         title: "Edited later, renamed",
         currency: "EUR",
         purchasedAt: "2026-01-02",
@@ -214,9 +214,9 @@ describe("a purchase marked Completed (#1449)", () => {
 
     it("locks nothing: a copy identified into it still lands `to_sort`", async () => {
       const docId = await openingBalance("A piece left for later");
-      await markPurchaseCompleted(userId, docId);
-      const lotId = await createLot(userId, docId, null);
-      const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
+      await markPurchaseCompleted(userId, collectionId, docId);
+      const lotId = await createLot(userId, collectionId, docId, null);
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
       const item = await prisma.item.findUniqueOrThrow({
         where: { id: copy.itemId },
         select: { deliveryState: true },
@@ -228,9 +228,9 @@ describe("a purchase marked Completed (#1449)", () => {
     it("answers the Completed filter beside completed purchases, and never a delivery status", async () => {
       const inProgress = await openingBalance("Still being worked");
       const finished = await openingBalance("Finished");
-      await markPurchaseCompleted(userId, finished);
+      await markPurchaseCompleted(userId, collectionId, finished);
       const purchase = await purchaseWithStatus("arrived");
-      await markPurchaseCompleted(userId, purchase);
+      await markPurchaseCompleted(userId, collectionId, purchase);
 
       const ids = async (filters: Parameters<typeof listPurchasesPaginated>[2]) =>
         (await listPurchasesPaginated(userId, collectionId, { ...filters, pageSize: 200 })).items.map(

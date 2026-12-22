@@ -136,7 +136,7 @@ describe("annotated snapshots and measured sizes (#674, #1290)", () => {
       bytes: await halvedPicture(),
       mime: "image/png",
     });
-    await applyPhotoChangeSet(userId, itemId, {
+    await applyPhotoChangeSet(userId, collectionId, itemId, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],

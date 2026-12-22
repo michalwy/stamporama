@@ -75,19 +75,19 @@ describe("deleting a worked-through card scan (#1218)", () => {
       currency: "EUR",
       purchasedAt: "2026-02-01",
     });
-    await createLot(userId, purchase.id, 100);
+    await createLot(userId, collectionId, purchase.id, 100);
     return purchase.id;
   }
 
   /** One cut batch of two tiles on the order, in reading order. */
   async function cutBatch(purchaseId: string, label?: string) {
-    const sheet = await uploadSheet(userId, { purchaseId }, {
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(),
       mime: "image/png",
       side: "front",
       label,
     });
-    await commitCut(userId, sheet.id, BOXES);
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     const tiles = await prisma.scanTile.findMany({
       where: { frontSheetId: sheet.id },
       orderBy: { position: "asc" },
@@ -169,9 +169,9 @@ describe("deleting a worked-through card scan (#1218)", () => {
   it("deletes the card and keeps the copy it became, photos and all", async () => {
     const purchaseId = await newOrder();
     const { batchNo, sheetId, tileIds } = await cutBatch(purchaseId, "Klaser Polska 1");
-    const { itemId } = await identifyTileAsNewCopy(userId, tileIds[0], { stampId, conditionId });
+    const { itemId } = await identifyTileAsNewCopy(userId, collectionId, tileIds[0], { stampId, conditionId });
     assert.ok(itemId);
-    await discardTile(userId, tileIds[1], "torn");
+    await discardTile(userId, collectionId, tileIds[1], "torn");
 
     const before = await getItemListItem(userId, collectionId, itemId);
     const { position } = await prisma.scanTile.findUniqueOrThrow({ where: { id: tileIds[0] } });
@@ -196,14 +196,14 @@ describe("deleting a worked-through card scan (#1218)", () => {
     assert.ok(discardPhotos.length > 0);
     const sheet = await prisma.scanSheet.findUniqueOrThrow({ where: { id: sheetId } });
 
-    await deleteBatch(userId, { purchaseId }, batchNo);
+    await deleteBatch(userId, { collectionId, purchaseId }, batchNo);
 
     // The card is gone: rows and bytes, the discarded tile's included.
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), 0);
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 0);
     assert.equal(await sheetOriginalExists(sheet), false);
     for (const p of discardPhotos) assert.equal(await photoFullExists(p), false);
-    assert.equal((await listScans(userId, { purchaseId })).batches.length, 0);
+    assert.equal((await listScans(userId, { collectionId, purchaseId })).batches.length, 0);
 
     // The copy is exactly as it was, with the same photo rows and their bytes.
     const after = await prisma.photo.findMany({
@@ -223,10 +223,10 @@ describe("deleting a worked-through card scan (#1218)", () => {
   it("refuses a card with copies while a tile is still waiting, and deletes nothing", async () => {
     const purchaseId = await newOrder();
     const { batchNo, sheetId, tileIds } = await cutBatch(purchaseId);
-    await identifyTileAsNewCopy(userId, tileIds[0], { stampId, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, tileIds[0], { stampId, conditionId });
 
     await assert.rejects(
-      () => deleteBatch(userId, { purchaseId }, batchNo),
+      () => deleteBatch(userId, { collectionId, purchaseId }, batchNo),
       (err: unknown) =>
         err instanceof ScanValidationError && /1 tile waiting/.test(err.message)
     );
@@ -238,11 +238,11 @@ describe("deleting a worked-through card scan (#1218)", () => {
   it("refuses a card with copies while a tile is parked (#597)", async () => {
     const purchaseId = await newOrder();
     const { batchNo, tileIds } = await cutBatch(purchaseId);
-    await identifyTileAsNewCopy(userId, tileIds[0], { stampId, conditionId });
-    await parkTile(userId, tileIds[1], "watermark?");
+    await identifyTileAsNewCopy(userId, collectionId, tileIds[0], { stampId, conditionId });
+    await parkTile(userId, collectionId, tileIds[1], "watermark?");
 
     await assert.rejects(
-      () => deleteBatch(userId, { purchaseId }, batchNo),
+      () => deleteBatch(userId, { collectionId, purchaseId }, batchNo),
       (err: unknown) =>
         err instanceof ScanValidationError && /set aside to check/.test(err.message)
     );
@@ -253,7 +253,7 @@ describe("deleting a worked-through card scan (#1218)", () => {
     const purchaseId = await newOrder();
     const { batchNo } = await cutBatch(purchaseId);
 
-    await deleteBatch(userId, { purchaseId }, batchNo);
+    await deleteBatch(userId, { collectionId, purchaseId }, batchNo);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), 0);
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 0);
   });
@@ -265,15 +265,15 @@ describe("deleting a worked-through card scan (#1218)", () => {
     const kept = await cutBatch(purchaseId);
     const copies: string[] = [];
     for (const b of [first, second]) {
-      const { itemId } = await identifyTileAsNewCopy(userId, b.tileIds[0], { stampId, conditionId });
+      const { itemId } = await identifyTileAsNewCopy(userId, collectionId, b.tileIds[0], { stampId, conditionId });
       copies.push(itemId);
-      await discardTile(userId, b.tileIds[1]);
+      await discardTile(userId, collectionId, b.tileIds[1]);
     }
 
-    const result = await deleteBatches(userId, { purchaseId }, [first.batchNo, second.batchNo]);
+    const result = await deleteBatches(userId, { collectionId, purchaseId }, [first.batchNo, second.batchNo]);
     assert.deepEqual(result, { batches: 2, copiesKept: 2 });
 
-    const { batches } = await listScans(userId, { purchaseId });
+    const { batches } = await listScans(userId, { collectionId, purchaseId });
     assert.deepEqual(
       batches.map((b) => b.batchNo),
       [kept.batchNo]
@@ -286,12 +286,12 @@ describe("deleting a worked-through card scan (#1218)", () => {
     const done = await cutBatch(purchaseId);
     const open = await cutBatch(purchaseId);
     for (const b of [done, open]) {
-      await identifyTileAsNewCopy(userId, b.tileIds[0], { stampId, conditionId });
+      await identifyTileAsNewCopy(userId, collectionId, b.tileIds[0], { stampId, conditionId });
     }
-    await discardTile(userId, done.tileIds[1]);
+    await discardTile(userId, collectionId, done.tileIds[1]);
 
     await assert.rejects(
-      () => deleteBatches(userId, { purchaseId }, [done.batchNo, open.batchNo]),
+      () => deleteBatches(userId, { collectionId, purchaseId }, [done.batchNo, open.batchNo]),
       (err: unknown) =>
         err instanceof ScanValidationError && new RegExp(`^Batch ${open.batchNo} `).test(err.message)
     );

@@ -75,14 +75,14 @@ describe("removing a batch's back scan (#1915)", () => {
       currency: "EUR",
       purchasedAt: "2026-02-01",
     });
-    await createLot(userId, purchase.id, 100);
+    await createLot(userId, collectionId, purchase.id, 100);
     const purchaseId = purchase.id;
-    const front = await uploadSheet(userId, { purchaseId }, {
+    const front = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(FRONT),
       mime: "image/png",
       side: "front",
     });
-    await commitCut(userId, front.id, FRONT);
+    await commitCut(userId, collectionId, front.id, FRONT);
     const tiles = await prisma.scanTile.findMany({
       where: { frontSheetId: front.id },
       orderBy: { position: "asc" },
@@ -97,14 +97,14 @@ describe("removing a batch's back scan (#1915)", () => {
   }
 
   async function addBack(purchaseId: string, batchNo: number, boxes: readonly Box[]) {
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(boxes),
       mime: "image/png",
       side: "back",
       batchNo,
       turnover: "in_place",
     });
-    const report = await commitCut(userId, back.id, boxes);
+    const report = await commitCut(userId, collectionId, back.id, boxes);
     return { backSheetId: back.id, report };
   }
 
@@ -162,26 +162,26 @@ describe("removing a batch's back scan (#1915)", () => {
       currency: "EUR",
       purchasedAt: "2026-02-01",
     });
-    await createLot(userId, purchase.id, 100);
+    await createLot(userId, collectionId, purchase.id, 100);
     const purchaseId = purchase.id;
-    const front = await uploadSheet(userId, { purchaseId }, {
+    const front = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(FRONT),
       mime: "image/png",
       side: "front",
     });
     // A back sent with its front can be in before the front is cut.
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(FRONT),
       mime: "image/png",
       side: "back",
       batchNo: front.batchNo,
       turnover: "in_place",
     });
-    await assert.rejects(() => commitCut(userId, back.id, FRONT), /Cut the front of this card first/);
+    await assert.rejects(() => commitCut(userId, collectionId, back.id, FRONT), /Cut the front of this card first/);
     assert.equal(await prisma.scanTile.count({ where: { backSheetId: back.id } }), 0);
 
-    await commitCut(userId, front.id, FRONT);
-    const report = await commitCut(userId, back.id, FRONT);
+    await commitCut(userId, collectionId, front.id, FRONT);
+    const report = await commitCut(userId, collectionId, back.id, FRONT);
     assert.equal(report.paired, FRONT.length);
   });
 
@@ -190,8 +190,8 @@ describe("removing a batch's back scan (#1915)", () => {
     const { backSheetId, report } = await addBack(purchaseId, batchNo, FRONT);
     assert.equal(report.paired, 2);
 
-    await setTileMarks(userId, [tileIds[1]], { conditionId });
-    const { itemId } = await identifyTileAsNewCopy(userId, tileIds[0], { stampId, conditionId });
+    await setTileMarks(userId, collectionId, [tileIds[1]], { conditionId });
+    const { itemId } = await identifyTileAsNewCopy(userId, collectionId, tileIds[0], { stampId, conditionId });
 
     // Provenance is written with the crop and travels with it onto the copy.
     const copyPhotos = await prisma.photo.findMany({
@@ -208,7 +208,7 @@ describe("removing a batch's back scan (#1915)", () => {
     assert.equal(tileBack.scanSheetId, backSheetId);
     const backSheet = await prisma.scanSheet.findUniqueOrThrow({ where: { id: backSheetId } });
 
-    const removal = await removeBackScan(userId, { purchaseId }, batchNo);
+    const removal = await removeBackScan(userId, { collectionId, purchaseId }, batchNo);
     assert.deepEqual(removal, { unpaired: 2, backOnly: 0, copies: 1 });
 
     // The back is gone: the sheet, its bytes, and every crop of it.
@@ -253,7 +253,7 @@ describe("removing a batch's back scan (#1915)", () => {
     );
     assert.equal(await photoExists(copyFront), true);
 
-    const batch = (await listScans(userId, { purchaseId })).batches[0];
+    const batch = (await listScans(userId, { collectionId, purchaseId })).batches[0];
     assert.equal(batch.back, null);
     assert.ok(batch.front?.cut);
 
@@ -268,12 +268,12 @@ describe("removing a batch's back scan (#1915)", () => {
   it("never takes a back the collector gave the copy themselves", async () => {
     const { purchaseId, batchNo, tileIds } = await cutBatch();
     await addBack(purchaseId, batchNo, FRONT);
-    const { itemId } = await identifyTileAsNewCopy(userId, tileIds[0], { stampId, conditionId });
+    const { itemId } = await identifyTileAsNewCopy(userId, collectionId, tileIds[0], { stampId, conditionId });
     // A back photographed on the copy afterwards names no scan.
     const own = await prisma.photo.findFirstOrThrow({ where: { itemId, role: "back" } });
     await prisma.photo.update({ where: { id: own.id }, data: { scanSheetId: null } });
 
-    const removal = await removeBackScan(userId, { purchaseId }, batchNo);
+    const removal = await removeBackScan(userId, { collectionId, purchaseId }, batchNo);
     assert.equal(removal.copies, 0);
     assert.equal(await prisma.photo.count({ where: { id: own.id } }), 1);
     assert.equal(await photoExists(own), true);
@@ -281,7 +281,7 @@ describe("removing a batch's back scan (#1915)", () => {
 
   it("takes backs on no tile with the scan, and finishes a card nothing else is open on", async () => {
     const { purchaseId, batchNo, tileIds } = await cutBatch();
-    for (const id of tileIds) await discardTile(userId, id, "torn");
+    for (const id of tileIds) await discardTile(userId, collectionId, id, "torn");
     // Three backs for two fronts: the counts differ, so every back waits on no tile (#647).
     const { report } = await addBack(purchaseId, batchNo, THREE);
     assert.equal(report.backOnly, 3);
@@ -291,7 +291,7 @@ describe("removing a batch's back scan (#1915)", () => {
     assert.equal(backOnly.length, 3);
     await prisma.scanSheet.updateMany({ where: { purchaseId }, data: { batchDoneAt: null } });
 
-    const removal = await removeBackScan(userId, { purchaseId }, batchNo);
+    const removal = await removeBackScan(userId, { collectionId, purchaseId }, batchNo);
     assert.deepEqual(removal, { unpaired: 0, backOnly: 3, copies: 0 });
 
     assert.equal(await prisma.scanTile.count({ where: { purchaseId, batchNo } }), 2);
@@ -303,7 +303,7 @@ describe("removing a batch's back scan (#1915)", () => {
   it("refuses a batch with no back scan", async () => {
     const { purchaseId, batchNo } = await cutBatch();
     await assert.rejects(
-      () => removeBackScan(userId, { purchaseId }, batchNo),
+      () => removeBackScan(userId, { collectionId, purchaseId }, batchNo),
       (err: unknown) => err instanceof ScanValidationError && /no back scan/.test(err.message)
     );
     assert.equal(await prisma.scanTile.count({ where: { purchaseId } }), 2);

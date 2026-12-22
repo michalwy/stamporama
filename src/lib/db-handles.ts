@@ -165,7 +165,7 @@ export function credentialDb(hash: string): CredentialDb {
 interface InstanceTasks {
   /** Finding the next piece of queued work, and which collections a sweep has to visit. Claiming the
    *  work and doing it is then done acting for its collection. */
-  background_work: WayThrough<"collection" | "mailMessage">;
+  background_work: WayThrough<"collection" | "mailMessage" | "scanUpload">;
   /** The administrator's lists. */
   administration: WayThrough<"collection">;
 }

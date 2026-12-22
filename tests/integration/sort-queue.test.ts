@@ -60,10 +60,10 @@ describe("Sort mode queue (#3024)", () => {
       purchasedAt: "2026-12-01",
     });
     purchaseId = purchase.id;
-    const lotId = await createLot(userId, purchaseId, 10);
+    const lotId = await createLot(userId, collectionId, purchaseId, 10);
 
     // Identified in the order 2, 0, 1, 3, then the loose one.
-    const copies = await intakeStamps(userId, { lotId }, { stampId, conditionId, copies: 5 });
+    const copies = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId, copies: 5 });
     const [c2, c0, c1, c3, c5] = copies.map((c) => c.itemId);
     byTile = [c0, c1, c2, c3];
     loose = c5;

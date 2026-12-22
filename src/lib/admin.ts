@@ -310,7 +310,7 @@ export async function deleteAccountAsAdmin(adminId: string, userId: string): Pro
   if (!user) throw new AdminError("not_found", "That account no longer exists.");
 
   const collectionIds = user.collections.map((collection) => collection.id);
-  const uploads = await scanUploadsOf({ collectionId: { in: collectionIds } });
+  const uploads = (await Promise.all(collectionIds.map((collectionId) => scanUploadsOf({ collectionId })))).flat();
   await prisma.$transaction(
     async (tx) => {
       for (const collectionId of collectionIds) await deleteCollectionRows(tx, collectionId);

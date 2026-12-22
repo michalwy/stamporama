@@ -369,7 +369,7 @@ export const holdingsActions: readonly ActionList[] = [
   {
     file: "photo-covers",
     entries: {
-      savePhotoCoversAction: ({ id }) => [id("photo"), [{ shape: "rect", style: "blur", strength: 3, x: 0.1, y: 0.1, width: 0.2, height: 0.2 }]],
+      savePhotoCoversAction: ({ id }) => [id("collection"), id("photo"), [{ shape: "rect", style: "blur", strength: 3, x: 0.1, y: 0.1, width: 0.2, height: 0.2 }]],
       markOfferNothingToCoverAction: ids("offer.preparing", "item.preparing"),
     },
   },
@@ -385,7 +385,7 @@ export const holdingsActions: readonly ActionList[] = [
   {
     file: "photo-scales",
     entries: {
-      setCopyPhotoScalesAction: ({ id }) => [id("item"), [{ photoId: id("photo"), scale: { kind: "profile", profileId: id("scanning_profile") } }]],
+      setCopyPhotoScalesAction: ({ id }) => [id("collection"), id("item"), [{ photoId: id("photo"), scale: { kind: "profile", profileId: id("scanning_profile") } }]],
       countUnscaledCopyPhotosAction: ({ id }) => [id("collection"), [id("item")]],
       giveUnscaledCopyPhotosScaleAction: ({ id }) => [id("collection"), [id("item")], { kind: "profile", profileId: id("scanning_profile") }],
       readScaleListPhotosAction: ({ id }) => [id("collection"), [id("photo")]],
@@ -437,10 +437,10 @@ export const holdingsActions: readonly ActionList[] = [
     file: "scanning-profiles",
     entries: {
       createScanningProfileAction: ({ id }) => [id("collection"), TYPED, 600],
-      updateScanningProfileAction: ({ id }) => [id("scanning_profile"), { name: TYPED }],
-      calibrateScanningProfileAction: ({ id }) => [id("scanning_profile"), stretches],
-      setDefaultScanningProfileAction: ids("scanning_profile"),
-      deleteScanningProfileAction: ids("scanning_profile.second"),
+      updateScanningProfileAction: ({ id }) => [id("collection"), id("scanning_profile"), { name: TYPED }],
+      calibrateScanningProfileAction: ({ id }) => [id("collection"), id("scanning_profile"), stretches],
+      setDefaultScanningProfileAction: ids("collection", "scanning_profile"),
+      deleteScanningProfileAction: ids("collection", "scanning_profile.second"),
     },
   },
   {

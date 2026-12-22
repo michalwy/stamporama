@@ -80,14 +80,14 @@ describe("a back scan added after identifying (#1995)", () => {
       currency: "EUR",
       purchasedAt: "2026-02-01",
     });
-    await createLot(userId, purchase.id, 100);
+    await createLot(userId, collectionId, purchase.id, 100);
     const purchaseId = purchase.id;
-    const front = await uploadSheet(userId, { purchaseId }, {
+    const front = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(FRONT),
       mime: "image/png",
       side: "front",
     });
-    await commitCut(userId, front.id, FRONT);
+    await commitCut(userId, collectionId, front.id, FRONT);
     const tiles = await prisma.scanTile.findMany({
       where: { frontSheetId: front.id },
       orderBy: { position: "asc" },
@@ -96,20 +96,20 @@ describe("a back scan added after identifying (#1995)", () => {
     const tileIds = tiles.map((t) => t.id);
     const itemIds: string[] = [];
     for (const i of identify) {
-      itemIds[i] = (await identifyTileAsNewCopy(userId, tileIds[i], { stampId, conditionId })).itemId;
+      itemIds[i] = (await identifyTileAsNewCopy(userId, collectionId, tileIds[i], { stampId, conditionId })).itemId;
     }
     return { purchaseId, batchNo: front.batchNo, tileIds, itemIds };
   }
 
   async function addBack(purchaseId: string, batchNo: number, boxes: readonly Box[]) {
-    const back = await uploadSheet(userId, { purchaseId }, {
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, {
       source: await card(boxes),
       mime: "image/png",
       side: "back",
       batchNo,
       turnover: "in_place",
     });
-    const report = await commitCut(userId, back.id, boxes);
+    const report = await commitCut(userId, collectionId, back.id, boxes);
     return { backSheetId: back.id, report };
   }
 
@@ -209,7 +209,7 @@ describe("a back scan added after identifying (#1995)", () => {
     for (const s of await sheets(purchaseId)) assert.ok(s.batchDoneAt, `${s.side} is finished with`);
 
     // The strip draws the copy's back, and the removal's confirmation names the copies by it.
-    const batch = (await listScans(userId, { purchaseId })).batches[0];
+    const batch = (await listScans(userId, { collectionId, purchaseId })).batches[0];
     for (const t of batch.tiles) {
       assert.ok(t.item?.backPhotoId);
       assert.equal(t.item?.backPhotoSheetId, backSheetId);
@@ -217,12 +217,12 @@ describe("a back scan added after identifying (#1995)", () => {
 
     // Changing how the backs were made leaves a back already on a copy where it is.
     const before = await copyBack(itemIds[0]);
-    const again = await setBackTurnover(userId, { purchaseId }, batchNo, "card_top_bottom");
+    const again = await setBackTurnover(userId, { collectionId, purchaseId }, batchNo, "card_top_bottom");
     assert.equal(again.kept, 2);
     assert.equal(again.toCopies, 0);
     assert.equal((await copyBack(itemIds[0]))?.id, before!.id);
 
-    const removal = await removeBackScan(userId, { purchaseId }, batchNo);
+    const removal = await removeBackScan(userId, { collectionId, purchaseId }, batchNo);
     assert.equal(removal.copies, 2);
     for (const itemId of itemIds) assert.equal(await copyBack(itemId), null);
     assert.equal(
@@ -255,18 +255,18 @@ describe("a back scan added after identifying (#1995)", () => {
 
     // Not draggable onto the copy that has a back, nor onto the copy that took one.
     await assert.rejects(
-      () => pairTilesManually(userId, strip[0].id, tileIds[1]),
+      () => pairTilesManually(userId, collectionId, strip[0].id, tileIds[1]),
       (err: unknown) => err instanceof ScanValidationError && /already has a back/.test(err.message)
     );
     await assert.rejects(
-      () => pairTilesManually(userId, strip[0].id, tileIds[0]),
+      () => pairTilesManually(userId, collectionId, strip[0].id, tileIds[0]),
       (err: unknown) => err instanceof ScanValidationError && /already has a back/.test(err.message)
     );
 
     // Once the copy's own back is gone, the way the backs were made can be changed and the back on
     // the strip finds its copy — turned with the card, as a back cut then would have been.
     await prisma.photo.delete({ where: { id: own.id } });
-    const turned = await setBackTurnover(userId, { purchaseId }, batchNo, "card_top_bottom");
+    const turned = await setBackTurnover(userId, { collectionId, purchaseId }, batchNo, "card_top_bottom");
     assert.equal(turned.toCopies, 1);
     assert.equal(turned.backOnly, 0);
     assert.equal(turned.kept, 1, "the back already on the first copy stays");
@@ -290,7 +290,7 @@ describe("a back scan added after identifying (#1995)", () => {
     for (const itemId of itemIds) assert.equal(await copyBack(itemId), null);
 
     const strip = await stripBacks(purchaseId, batchNo);
-    const marks = await pairTilesManually(userId, strip[0].id, tileIds[0]);
+    const marks = await pairTilesManually(userId, collectionId, strip[0].id, tileIds[0]);
     assert.deepEqual(marks, { mark: null, replaced: null });
     const back = await copyBack(itemIds[0]);
     assert.equal(back?.scanSheetId, backSheetId);
@@ -301,9 +301,9 @@ describe("a back scan added after identifying (#1995)", () => {
     assert.equal(await prisma.scanTile.count({ where: { id: strip[0].id } }), 0);
 
     // The confirmation names the copy, and removing the scan takes the dragged back off it too.
-    const batch = (await listScans(userId, { purchaseId })).batches[0];
+    const batch = (await listScans(userId, { collectionId, purchaseId })).batches[0];
     assert.equal(batch.tiles.find((t) => t.id === tileIds[0])?.item?.backPhotoSheetId, backSheetId);
-    const removal = await removeBackScan(userId, { purchaseId }, batchNo);
+    const removal = await removeBackScan(userId, { collectionId, purchaseId }, batchNo);
     assert.equal(removal.copies, 1);
     assert.equal(removal.backOnly, 2);
     assert.equal(await copyBack(itemIds[0]), null);
@@ -328,7 +328,7 @@ describe("a back scan added after identifying (#1995)", () => {
     const strip = await stripBacks(purchaseId, batchNo);
     assert.equal(strip.length, 1);
     await assert.rejects(
-      () => pairTilesManually(userId, strip[0].id, tileIds[0]),
+      () => pairTilesManually(userId, collectionId, strip[0].id, tileIds[0]),
       (err: unknown) => err instanceof ScanValidationError && /deleted/.test(err.message)
     );
   });

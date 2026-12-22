@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { FULL_MAX_EDGE } from "./photos/process";
 import { photoMeasureFrame } from "./photo-measure-frame";
 import { assertCollectionProfiles } from "./photos";
@@ -41,7 +41,7 @@ export interface CopyPhotoScales {
 }
 
 async function assertOwnedCollection(ownerId: string, collectionId: string): Promise<void> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -55,11 +55,14 @@ export async function readScanningSetup(ownerId: string, collectionId: string): 
 }
 
 /** A copy's photos with what each was scanned with, and the collection's profiles to choose from. */
-export async function readCopyPhotoScales(ownerId: string, itemId: string): Promise<CopyPhotoScales> {
-  const item = await prisma.item.findFirst({
-    where: { id: itemId, collection: { ownerId } },
+export async function readCopyPhotoScales(
+  ownerId: string,
+  collectionId: string,
+  itemId: string
+): Promise<CopyPhotoScales> {
+  const item = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId, collection: { ownerId } },
     select: {
-      collectionId: true,
       photos: {
         select: {
           id: true,
@@ -77,7 +80,7 @@ export async function readCopyPhotoScales(ownerId: string, itemId: string): Prom
   });
   if (!item) throw new PhotoScaleError("Copy not found.");
   return {
-    scanning: await getScanningSetup(item.collectionId),
+    scanning: await getScanningSetup(collectionId),
     photos: item.photos.map((p) => ({
       photoId: p.id,
       scale: photoScaleOf(p),
@@ -90,12 +93,13 @@ export async function readCopyPhotoScales(ownerId: string, itemId: string): Prom
  *  must be this copy's. */
 export async function setCopyPhotoScales(
   ownerId: string,
+  collectionId: string,
   itemId: string,
   changes: readonly { photoId: string; scale: unknown }[]
 ): Promise<void> {
-  const item = await prisma.item.findFirst({
-    where: { id: itemId, collection: { ownerId } },
-    select: { collectionId: true, photos: { select: { id: true } } },
+  const item = await collectionDb(collectionId).item.findFirst({
+    where: { id: itemId, collectionId, collection: { ownerId } },
+    select: { photos: { select: { id: true } } },
   });
   if (!item) throw new PhotoScaleError("Copy not found.");
   const own = new Set(item.photos.map((p) => p.id));
@@ -106,12 +110,12 @@ export async function setCopyPhotoScales(
     return { photoId: change.photoId, columns: photoScaleColumns(scale) };
   });
   await assertCollectionProfiles(
-    item.collectionId,
+    collectionId,
     parsed.flatMap((p) => (p.columns.scanningProfileId ? [p.columns.scanningProfileId] : []))
   );
-  await prisma.$transaction(
-    parsed.map((p) => prisma.photo.update({ where: { id: p.photoId }, data: p.columns }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const p of parsed) await tx.photo.update({ where: { id: p.photoId }, data: p.columns });
+  });
 }
 
 /** A photo nobody has said anything about (#2066) — taken at the collection's default. */
@@ -138,7 +142,7 @@ export async function giveUnscaledCopyPhotosScale(
   const columns = photoScaleColumns(parsed);
   if (columns.scanningProfileId) await assertCollectionProfiles(collectionId, [columns.scanningProfileId]);
   if (itemIds.length === 0) return 0;
-  const { count } = await prisma.photo.updateMany({
+  const { count } = await collectionDb(collectionId).photo.updateMany({
     where: {
       itemId: { in: [...itemIds] },
       item: { collectionId },
@@ -158,7 +162,7 @@ export async function countUnscaledCopyPhotos(
 ): Promise<number> {
   await assertOwnedCollection(ownerId, collectionId);
   if (itemIds.length === 0) return 0;
-  return prisma.photo.count({
+  return collectionDb(collectionId).photo.count({
     where: { itemId: { in: [...itemIds] }, item: { collectionId }, ...NEVER_GIVEN_A_SCALE },
   });
 }
@@ -195,7 +199,7 @@ export async function readScaleListPhotos(
 ): Promise<ScaleListPhotos> {
   await assertOwnedCollection(ownerId, collectionId);
   const [rows, labeller, scanning] = await Promise.all([
-    prisma.photo.findMany({
+    collectionDb(collectionId).photo.findMany({
       where: { id: { in: [...new Set(photoIds)] }, item: { collectionId } },
       select: {
         id: true,
@@ -235,11 +239,11 @@ export async function setCollectionPhotoScales(
 ): Promise<number> {
   await assertOwnedCollection(ownerId, collectionId);
   const ids = [...new Set(changes.map((c) => c.photoId))];
-  const own = new Set(
-    (await prisma.photo.findMany({ where: { id: { in: ids }, item: { collectionId } }, select: { id: true } })).map(
-      (p) => p.id
-    )
-  );
+  const found = await collectionDb(collectionId).photo.findMany({
+    where: { id: { in: ids }, item: { collectionId } },
+    select: { id: true },
+  });
+  const own = new Set(found.map((p) => p.id));
   const parsed = changes.map((change) => {
     if (!own.has(change.photoId)) throw new PhotoScaleError("That photo is not a copy's photo in this collection.");
     const scale = parsePhotoScaleInput(change.scale);
@@ -250,8 +254,8 @@ export async function setCollectionPhotoScales(
     collectionId,
     parsed.flatMap((p) => (p.columns.scanningProfileId ? [p.columns.scanningProfileId] : []))
   );
-  await prisma.$transaction(
-    parsed.map((p) => prisma.photo.update({ where: { id: p.photoId }, data: p.columns }))
-  );
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    for (const p of parsed) await tx.photo.update({ where: { id: p.photoId }, data: p.columns });
+  });
   return parsed.length;
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import {
   cleanPhotoCovers,
   PhotoCoverValidationError,
@@ -43,20 +43,21 @@ const COVER_ROWS = {
  */
 export async function savePhotoCovers(
   ownerId: string,
+  collectionId: string,
   photoId: string,
   raw: unknown
 ): Promise<PhotoCoverState> {
   const covers = cleanPhotoCovers(raw);
-  const photo = await prisma.photo.findUnique({
-    where: { id: photoId },
+  const photo = await collectionDb(collectionId).photo.findUnique({
+    where: { id: photoId, item: { collectionId } },
     select: { item: { select: { collection: { select: { ownerId: true } } } } },
   });
   if (!photo?.item || photo.item.collection.ownerId !== ownerId) {
     throw new PhotoCoverValidationError("Photo not found, or not a copy's photo.");
   }
-  await prisma.$transaction([
-    prisma.photoCover.deleteMany({ where: { photoId } }),
-    prisma.photoCover.createMany({
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.photoCover.deleteMany({ where: { photoId } });
+    await tx.photoCover.createMany({
       data: covers.map((cover, sortOrder) => ({
         photoId,
         sortOrder,
@@ -69,9 +70,9 @@ export async function savePhotoCovers(
         width: cover.width,
         height: cover.height,
       })),
-    }),
-    prisma.photo.update({ where: { id: photoId }, data: { coversCheckedAt: new Date() } }),
-  ]);
+    });
+    await tx.photo.update({ where: { id: photoId }, data: { coversCheckedAt: new Date() } });
+  });
   return { photoId, checked: true, covers };
 }
 
@@ -79,10 +80,11 @@ export async function savePhotoCovers(
  *  that is not the owner's. */
 export async function listItemPhotoCovers(
   ownerId: string,
+  collectionId: string,
   itemId: string
 ): Promise<PhotoCoverState[]> {
-  const rows = await prisma.photo.findMany({
-    where: { itemId, item: { collection: { ownerId } } },
+  const rows = await collectionDb(collectionId).photo.findMany({
+    where: { itemId, item: { collectionId, collection: { ownerId } } },
     select: { id: true, coversCheckedAt: true, covers: COVER_ROWS },
   });
   return rows.map((row) => ({
@@ -101,6 +103,7 @@ export async function listItemPhotoCovers(
  */
 export async function markPhotosNothingToCover(
   ownerId: string,
+  collectionId: string,
   photoIds: readonly string[]
 ): Promise<string[]> {
   if (photoIds.length === 0) return [];
@@ -108,12 +111,12 @@ export async function markPhotosNothingToCover(
     id: { in: [...photoIds] },
     coversCheckedAt: null,
     covers: { none: {} },
-    item: { collection: { ownerId } },
+    item: { collectionId, collection: { ownerId } },
   };
-  const rows = await prisma.photo.findMany({ where, select: { id: true } });
+  const rows = await collectionDb(collectionId).photo.findMany({ where, select: { id: true } });
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  await prisma.photo.updateMany({
+  await collectionDb(collectionId).photo.updateMany({
     where: { id: { in: ids }, coversCheckedAt: null },
     data: { coversCheckedAt: new Date() },
   });

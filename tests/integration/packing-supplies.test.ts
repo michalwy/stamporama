@@ -92,9 +92,13 @@ describe("packing supplies", () => {
   });
 
   after(async () => {
-    // A whole collection deletes in one statement, supplies with bought lines included — which is
-    // what the line's NO ACTION reference to its supply is for.
-    await prisma.collection.deleteMany({ where: { id: { in: [collectionId, otherCollectionId] } } });
+    // The purchases and the sales first: PostgreSQL runs a collection's cascades in the order of its
+    // triggers' names, which hold a number of their own in every database, so it may reach the supplies
+    // while a line of one still names them. The app then deletes table by table (`admin.ts`).
+    const collections = { in: [collectionId, otherCollectionId] };
+    await prisma.purchase.deleteMany({ where: { collectionId: collections } });
+    await prisma.sale.deleteMany({ where: { collectionId: collections } });
+    await prisma.collection.deleteMany({ where: { id: collections } });
     await prisma.user.deleteMany({ where: { id: { in: [userId, otherUserId] } } });
   });
 
@@ -103,7 +107,7 @@ describe("packing supplies", () => {
     cardId = await createPackingSupply(userId, collectionId, "Transport card A6");
     await assert.rejects(createPackingSupply(userId, collectionId, "C6 envelope"));
     await assert.rejects(createPackingSupply(otherUserId, collectionId, "Stolen"));
-    await renamePackingSupply(userId, cardId, "Transport card A5");
+    await renamePackingSupply(userId, collectionId, cardId, "Transport card A5");
     const supplies = await listPackingSupplies(userId, collectionId);
     assert.deepEqual(
       supplies.map((s) => [s.name, s.lineCount]),
@@ -115,12 +119,12 @@ describe("packing supplies", () => {
   });
 
   it("buys a supply as a line of a purchase order, sharing the shipping with the stamps", async () => {
-    envelopeLineId = await createPurchaseSupplyLine(userId, purchaseId, {
+    envelopeLineId = await createPurchaseSupplyLine(userId, collectionId, purchaseId, {
       supplyId: envelopeId,
       quantity: 100,
       price: 20,
     });
-    const detail = (await getPurchaseDetail(userId, purchaseId))!;
+    const detail = (await getPurchaseDetail(userId, collectionId, purchaseId))!;
     // 10.00 shipping over 60 + 20 + 20 by price: the lot takes 6, the expense 2, the envelopes 2.
     assert.equal(detail.lots[0].poolTx, "66.00");
     assert.deepEqual(detail.supplyLines, [
@@ -144,26 +148,26 @@ describe("packing supplies", () => {
 
   it("refuses a line that is not a whole positive quantity, a negative price or another collection's supply", async () => {
     await assert.rejects(
-      createPurchaseSupplyLine(userId, purchaseId, { supplyId: envelopeId, quantity: 0, price: 1 })
+      createPurchaseSupplyLine(userId, collectionId, purchaseId, { supplyId: envelopeId, quantity: 0, price: 1 })
     );
     await assert.rejects(
-      createPurchaseSupplyLine(userId, purchaseId, { supplyId: envelopeId, quantity: 1.5, price: 1 })
+      createPurchaseSupplyLine(userId, collectionId, purchaseId, { supplyId: envelopeId, quantity: 1.5, price: 1 })
     );
     await assert.rejects(
-      createPurchaseSupplyLine(userId, purchaseId, { supplyId: envelopeId, quantity: 1, price: -1 })
+      createPurchaseSupplyLine(userId, collectionId, purchaseId, { supplyId: envelopeId, quantity: 1, price: -1 })
     );
     const foreign = await createPackingSupply(otherUserId, otherCollectionId, "Theirs");
     await assert.rejects(
-      createPurchaseSupplyLine(userId, purchaseId, { supplyId: foreign, quantity: 1, price: 1 })
+      createPurchaseSupplyLine(userId, collectionId, purchaseId, { supplyId: foreign, quantity: 1, price: 1 })
     );
     await assert.rejects(
-      createPurchaseSupplyLine(otherUserId, purchaseId, { supplyId: foreign, quantity: 1, price: 1 })
+      createPurchaseSupplyLine(otherUserId, collectionId, purchaseId, { supplyId: foreign, quantity: 1, price: 1 })
     );
   });
 
   it("brings supplies in through an opening balance, at their value", async () => {
-    await createPurchaseSupplyLine(userId, openingId, { supplyId: envelopeId, quantity: 50, price: 5 });
-    const detail = (await getPurchaseDetail(userId, openingId))!;
+    await createPurchaseSupplyLine(userId, collectionId, openingId, { supplyId: envelopeId, quantity: 50, price: 5 });
+    const detail = (await getPurchaseDetail(userId, collectionId, openingId))!;
     assert.equal(detail.supplyLines[0].unitCost, "0.1000");
     // An opening balance's list total stays the opening value of its lots: it has none.
     const list = await listPurchasesPaginated(userId, collectionId);
@@ -208,7 +212,7 @@ describe("packing supplies", () => {
         currency: "PLN",
       },
     });
-    const line = await createPurchaseSupplyLine(userId, noRate.id, {
+    const line = await createPurchaseSupplyLine(userId, collectionId, noRate.id, {
       supplyId: cardId,
       quantity: 10,
       price: 4,
@@ -220,22 +224,22 @@ describe("packing supplies", () => {
     // Its cost in the base currency is not known either, so the register's *Bought* row states none.
     assert.equal(card.batches.find((b) => b.id === line)?.costBase, null);
     assert.equal(stock.totalValueBase, null);
-    await deletePurchaseSupplyLine(userId, line);
+    await deletePurchaseSupplyLine(userId, collectionId, line);
     await prisma.purchase.delete({ where: { id: noRate.id } });
   });
 
   it("restates and removes a line, and keeps a bought supply from being deleted", async () => {
-    await updatePurchaseSupplyLine(userId, envelopeLineId, { supplyId: envelopeId, quantity: 200, price: 20 });
-    const detail = (await getPurchaseDetail(userId, purchaseId))!;
+    await updatePurchaseSupplyLine(userId, collectionId, envelopeLineId, { supplyId: envelopeId, quantity: 200, price: 20 });
+    const detail = (await getPurchaseDetail(userId, collectionId, purchaseId))!;
     assert.equal(detail.supplyLines[0].unitCost, "0.1100");
-    await assert.rejects(updatePurchaseSupplyLine(otherUserId, envelopeLineId, { supplyId: envelopeId, quantity: 1, price: 1 }));
+    await assert.rejects(updatePurchaseSupplyLine(otherUserId, collectionId, envelopeLineId, { supplyId: envelopeId, quantity: 1, price: 1 }));
 
-    await assert.rejects(deletePackingSupply(userId, envelopeId), PackingSupplyInUseError);
-    await deletePackingSupply(userId, cardId);
+    await assert.rejects(deletePackingSupply(userId, collectionId, envelopeId), PackingSupplyInUseError);
+    await deletePackingSupply(userId, collectionId, cardId);
     assert.equal(await prisma.packingSupply.count({ where: { id: cardId } }), 0);
 
-    await deletePurchaseSupplyLine(userId, envelopeLineId);
-    const after = (await getPurchaseDetail(userId, purchaseId))!;
+    await deletePurchaseSupplyLine(userId, collectionId, envelopeLineId);
+    const after = (await getPurchaseDetail(userId, collectionId, purchaseId))!;
     assert.equal(after.supplyLines.length, 0);
     assert.equal(after.lots[0].poolTx, "67.50");
   });

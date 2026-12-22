@@ -274,8 +274,8 @@ describe("what a write names is in its collection", () => {
         prisma.scanTileCandidate.findMany({ where: { tileId: tile.id } }),
         prisma.scanTileRuledOut.findMany({ where: { tileId: tile.id } }),
       ]);
-    await check(["stamp"], (r) => addTileCandidate(ownerId, [tile.id], r.stamp), shortlist);
-    await check(["stamp"], (r) => removeTileCandidate(ownerId, [tile.id], r.stamp), shortlist);
+    await check(["stamp"], (r) => addTileCandidate(ownerId, mine.collectionId, [tile.id], r.stamp), shortlist);
+    await check(["stamp"], (r) => removeTileCandidate(ownerId, mine.collectionId, [tile.id], r.stamp), shortlist);
     const [listed, ruledOut] = await shortlist();
     assert.deepEqual([listed.length, ruledOut.map((row) => row.stampId)], [0, [mine.stamp]]);
   });

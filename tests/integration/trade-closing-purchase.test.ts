@@ -147,11 +147,11 @@ async function orderHolding(
     shippingCost: null,
     status: "arrived",
   });
-  const lotId = await createLot(f.userId, purchase.id, price, `Lot ${seq}`);
-  const { refused } = await attachItemsToLot(f.userId, lotId, itemIds);
+  const lotId = await createLot(f.userId, f.collectionId, purchase.id, price, `Lot ${seq}`);
+  const { refused } = await attachItemsToLot(f.userId, f.collectionId, lotId, itemIds);
   assert.deepEqual(refused, [], "the fixture's copies should all attach");
   if (close) {
-    const result = await closeLot(f.userId, lotId);
+    const result = await closeLot(f.userId, f.collectionId, lotId);
     assert.ok(result.ok, `the source lot should close: ${JSON.stringify(result)}`);
   }
   const row = await prisma.purchase.findUniqueOrThrow({
@@ -356,9 +356,9 @@ describe("closing a trade into a purchase (#644)", () => {
     });
     // A copy has to be on the lot, or the refusal under test would be hidden behind the empty one.
     const arrived = await copy();
-    await attachItemsToLot(f.userId, lot.id, [arrived]);
+    await attachItemsToLot(f.userId, f.collectionId, lot.id, [arrived]);
 
-    const blocked = await closeLot(f.userId, lot.id);
+    const blocked = await closeLot(f.userId, f.collectionId, lot.id);
     assert.equal(blocked.ok, false);
     assert.equal(blocked.ok === false && blocked.reason, "trade-cost-pending");
     assert.match(
@@ -374,11 +374,11 @@ describe("closing a trade into a purchase (#644)", () => {
       })).lot!.purchaseId },
       select: { id: true },
     });
-    const closed = await closeLot(f.userId, source.id);
+    const closed = await closeLot(f.userId, f.collectionId, source.id);
     assert.ok(closed.ok);
 
     assert.equal((await readTradeIntake(tradeId)).settled, true);
-    const ok = await closeLot(f.userId, lot.id);
+    const ok = await closeLot(f.userId, f.collectionId, lot.id);
     assert.ok(ok.ok, `the incoming lot should close once its source has: ${JSON.stringify(ok)}`);
     const basis = await prisma.item.findUniqueOrThrow({
       where: { id: arrived },
@@ -409,7 +409,7 @@ describe("closing a trade into a purchase (#644)", () => {
     });
     // What turned up was the other stamp — the line says one thing, the copy another.
     const arrived = await copy(f.otherStampId);
-    await attachItemsToLot(f.userId, lot.id, [arrived]);
+    await attachItemsToLot(f.userId, f.collectionId, lot.id, [arrived]);
 
     const intake = await readTradeIntake(tradeId);
     assert.equal(intake.substitutions.length, 1);

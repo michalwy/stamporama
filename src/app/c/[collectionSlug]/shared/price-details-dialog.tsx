@@ -251,7 +251,7 @@ function StampSections({
 }) {
   const market = useStampMarketValue(collectionId, stampId);
   const estimate = useStampEstimatedValue(collectionId, stampId);
-  const purchases = useStampPurchaseCosts(stampId);
+  const purchases = useStampPurchaseCosts(collectionId, stampId);
   const editions = data.editions.filter((e) => scope === "all" || e.isNewest);
 
   // One shared certificate column set across the market grid, the purchase costs, the average and

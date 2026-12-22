@@ -46,7 +46,7 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const photo = await getPhotoForServing(photoId);
+  const photo = await getPhotoForServing(access.collectionId, photoId);
   // Belt and braces, as the collection route wears: the picture must be the proposal's collection's.
   if (!photo || photo.collectionId !== access.collectionId) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

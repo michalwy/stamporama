@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { backgroundJobsSetting } from "./platform/jobs";
 import { dataDir, getActiveStorage, getStorage, scanPartKey, stagingPrefix } from "./storage";
 import { chunkCount, chunkRange } from "./upload-chunk-rules";
@@ -188,12 +188,16 @@ async function joinFromStorage(
 
 // ── Uploads that go with what they belong to ──────────────────────────────────────────────────
 
-/** The uploads that go with an order, or with a collection. Read before it is deleted, since the
- * cascade takes the rows and leaves the parts; {@link removeParts} is for after. */
-export async function scanUploadsOf(
-  owner: { purchaseId: string } | { collectionId: string | { in: string[] } }
-): Promise<PartsPlace[]> {
-  return prisma.scanUpload.findMany({ where: owner, select: { id: true, storageBackend: true } });
+/** The uploads that go with a collection, or with one order of it. Read before it is deleted, since
+ * the cascade takes the rows and leaves the parts; {@link removeParts} is for after. */
+export async function scanUploadsOf(owner: {
+  collectionId: string;
+  purchaseId?: string;
+}): Promise<PartsPlace[]> {
+  return collectionDb(owner.collectionId).scanUpload.findMany({
+    where: owner,
+    select: { id: true, storageBackend: true },
+  });
 }
 
 /**
@@ -207,7 +211,10 @@ export async function scanUploadsOf(
 export async function removeLeftoverDirectories(cutoff: Date): Promise<number> {
   const names = await readdir(uploadsRoot()).catch(() => []);
   if (names.length === 0) return 0;
-  const known = await prisma.scanUpload.findMany({ where: { id: { in: names } }, select: { id: true } });
+  const known = await instanceTaskDb("background_work").scanUpload.findMany({
+    where: { id: { in: names } },
+    select: { id: true },
+  });
   const held = new Set(known.map((u) => u.id));
   let removed = 0;
   for (const name of names) {

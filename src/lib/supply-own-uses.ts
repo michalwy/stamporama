@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb } from "./db-handles";
 import { settleSupplies } from "./supply-settlement";
 
 // Packing supplies taken out of stock **without a sale** (#1900, ADR-0068 §9) — transport cards the
@@ -56,7 +57,7 @@ function validated(input: SupplyOwnUseInput): { quantity: number; usedAt: Date; 
 }
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -66,26 +67,27 @@ async function assertCollectionOwner(ownerId: string, collectionId: string): Pro
 }
 
 async function assertSupplyInCollection(collectionId: string, supplyId: string): Promise<void> {
-  const supply = await prisma.packingSupply.findFirst({
+  const supply = await collectionDb(collectionId).packingSupply.findFirst({
     where: { id: supplyId, collectionId },
     select: { id: true },
   });
   if (!supply) throw new Error("Packing supply not found in this collection.");
 }
 
-/** The use this call is about, proved to be the caller's. */
+/** The use this call is about, proved to be this collection's and the caller's. */
 async function assertUse(
   ownerId: string,
+  collectionId: string,
   useId: string
-): Promise<{ collectionId: string; supplyId: string }> {
-  const use = await prisma.supplyOwnUse.findUnique({
-    where: { id: useId },
-    select: { collectionId: true, supplyId: true, collection: { select: { ownerId: true } } },
+): Promise<{ supplyId: string }> {
+  const use = await collectionDb(collectionId).supplyOwnUse.findUnique({
+    where: { id: useId, collectionId },
+    select: { supplyId: true, collection: { select: { ownerId: true } } },
   });
   if (!use || use.collection.ownerId !== ownerId) {
     throw new Error("Supply use not found or access denied.");
   }
-  return { collectionId: use.collectionId, supplyId: use.supplyId };
+  return { supplyId: use.supplyId };
 }
 
 
@@ -120,7 +122,7 @@ export async function createSupplyOwnUse(
   await assertCollectionOwner(ownerId, collectionId);
   await assertSupplyInCollection(collectionId, input.supplyId);
   const data = validated(input);
-  return prisma.$transaction(async (tx) => {
+  return collectionDb(collectionId).$transaction(async (tx) => {
     const created = await tx.supplyOwnUse.create({
       data: { collectionId, supplyId: input.supplyId, ...data },
       select: { id: true },
@@ -136,13 +138,14 @@ export async function createSupplyOwnUse(
  * gives back every unit and takes the new one's. */
 export async function updateSupplyOwnUse(
   ownerId: string,
+  collectionId: string,
   useId: string,
   input: SupplyOwnUseInput
 ): Promise<void> {
-  const { collectionId, supplyId: before } = await assertUse(ownerId, useId);
+  const { supplyId: before } = await assertUse(ownerId, collectionId, useId);
   await assertSupplyInCollection(collectionId, input.supplyId);
   const data = validated(input);
-  await prisma.$transaction(async (tx) => {
+  await collectionDb(collectionId).$transaction(async (tx) => {
     const shortBefore = before === input.supplyId ? (await shortOf(tx, useId)).short : 0;
     if (before !== input.supplyId) await tx.supplyOwnUseTake.deleteMany({ where: { useId } });
     await tx.supplyOwnUse.update({
@@ -156,9 +159,13 @@ export async function updateSupplyOwnUse(
 
 /** Delete a use: its units go back to the batches they came from, and cover any sale still short of
  * them. */
-export async function deleteSupplyOwnUse(ownerId: string, useId: string): Promise<void> {
-  const { supplyId } = await assertUse(ownerId, useId);
-  await prisma.$transaction(async (tx) => {
+export async function deleteSupplyOwnUse(
+  ownerId: string,
+  collectionId: string,
+  useId: string
+): Promise<void> {
+  const { supplyId } = await assertUse(ownerId, collectionId, useId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
     await tx.supplyOwnUse.delete({ where: { id: useId } });
     await settleSupplies(tx, [supplyId]);
   });

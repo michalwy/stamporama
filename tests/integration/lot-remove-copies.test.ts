@@ -105,7 +105,7 @@ describe("removeLotItems (#3010)", () => {
     const b = await addCopy(lotB);
     const keep = await addCopy(lotA);
 
-    const result = await removeLotItems(userId, purchaseId, { itemIds: [a.id, b.id] });
+    const result = await removeLotItems(userId, collectionId, purchaseId, { itemIds: [a.id, b.id] });
     assert.equal(result.removed, 2);
     assert.deepEqual(result.refused, []);
     assert.deepEqual(new Set(result.lotIds), new Set([lotA, lotB]));
@@ -119,7 +119,7 @@ describe("removeLotItems (#3010)", () => {
     const foreign = await addCopy(otherPurchaseLot);
     const loose = await addCopy(null);
 
-    const result = await removeLotItems(userId, purchaseId, {
+    const result = await removeLotItems(userId, collectionId, purchaseId, {
       itemIds: [good.id, foreign.id, loose.id],
     });
     assert.equal(result.removed, 1);
@@ -145,7 +145,7 @@ describe("removeLotItems (#3010)", () => {
     });
     await prisma.saleLineItem.create({ data: { saleLineId: line.id, itemId: sold.id } });
 
-    const result = await removeLotItems(userId, purchaseId, { itemIds: [sold.id, good.id] });
+    const result = await removeLotItems(userId, collectionId, purchaseId, { itemIds: [sold.id, good.id] });
     assert.equal(result.removed, 1);
     assert.equal(result.refused.length, 1);
     assert.equal(result.refused[0].itemId, sold.id);
@@ -166,7 +166,7 @@ describe("removeLotItems (#3010)", () => {
     const b = await addCopy(source);
     const foreign = await addCopy(otherPurchaseLot);
 
-    const result = await removeLotItems(userId, purchaseId, {
+    const result = await removeLotItems(userId, collectionId, purchaseId, {
       scope: {
         purchaseId,
         selectors: [{ lotId: source }],
@@ -184,12 +184,12 @@ describe("removeLotItems (#3010)", () => {
 
   it("refuses an empty selection and another owner's purchase", async () => {
     await assert.rejects(
-      () => removeLotItems(userId, purchaseId, { itemIds: [] }),
+      () => removeLotItems(userId, collectionId, purchaseId, { itemIds: [] }),
       /Nothing selected/
     );
     const c = await addCopy(lotA);
     await assert.rejects(
-      () => removeLotItems("someone-else", purchaseId, { itemIds: [c.id] }),
+      () => removeLotItems("someone-else", collectionId, purchaseId, { itemIds: [c.id] }),
       /access denied/
     );
     assert.equal(await exists(c.id), true);

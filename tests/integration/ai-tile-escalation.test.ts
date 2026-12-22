@@ -109,7 +109,7 @@ describe("A second read by Sonnet when Haiku is unsure (#3272)", () => {
     b = await stamp("401");
 
     const purchase = await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-12-01" });
-    await createLot(userId, purchase.id, 100);
+    await createLot(userId, collectionId, purchase.id, 100);
     stubProvider([message([{ type: "text", text: "ok" }], "end_turn")]);
     await saveAiApiKey(userId, collectionId, KEY);
     globalThis.fetch = realFetch;
@@ -127,8 +127,8 @@ describe("A second read by Sonnet when Haiku is unsure (#3272)", () => {
       )
       .png()
       .toBuffer();
-    const sheet = await uploadSheet(userId, { purchaseId: purchase.id }, { source: card, mime: "image/png", side: "front" });
-    await commitCut(userId, sheet.id, BOXES);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId: purchase.id }, { source: card, mime: "image/png", side: "front" });
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     tileIds = (
       await prisma.scanTile.findMany({ where: { purchaseId: purchase.id }, orderBy: { position: "asc" }, select: { id: true } })
     ).map((t) => t.id);

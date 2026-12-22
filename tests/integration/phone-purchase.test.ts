@@ -125,7 +125,7 @@ describe("starting a purchase on the phone (#2006)", () => {
     assert.equal(row.lots[0]._count.items, 0);
     assert.deepEqual(row.notedStamps.map((n) => n.stampId), [stampB, stampA]);
 
-    const detail = await getPurchaseDetail(userId, id);
+    const detail = await getPurchaseDetail(userId, collectionId, id);
     assert.equal(detail?.toCompleteSince, row.toCompleteSince.toISOString());
     assert.equal(detail?.total, "120.50");
   });
@@ -158,7 +158,7 @@ describe("starting a purchase on the phone (#2006)", () => {
 
   it("reads the noted stamps in the order picked, labelled", async () => {
     const { id } = await startPurchaseOnPhone(userId, collectionId, input());
-    const stamps = await listPurchaseNotedStamps(userId, id);
+    const stamps = await listPurchaseNotedStamps(userId, collectionId, id);
     assert.deepEqual(
       stamps.map((s) => [s.stampId, s.name, s.catalogNumbers]),
       [
@@ -166,7 +166,7 @@ describe("starting a purchase on the phone (#2006)", () => {
         [stampA, "Chopin", ["Mi 200"]],
       ]
     );
-    assert.deepEqual(await listPurchaseNotedStamps(strangerId, id), []);
+    assert.deepEqual(await listPurchaseNotedStamps(strangerId, collectionId, id), []);
   });
 
   it("is marked on the list and listed on the Dashboard until Done at the desk, and nothing else clears it", async () => {
@@ -182,12 +182,12 @@ describe("starting a purchase on the phone (#2006)", () => {
     assert.ok(!dash.arrived.includes(id));
 
     // Marking the order completed leaves the mark on.
-    await markPurchaseCompleted(userId, id);
+    await markPurchaseCompleted(userId, collectionId, id);
     dash = await incoming();
     assert.ok(dash.started.includes(id));
-    await reopenCompletedPurchase(userId, id);
+    await reopenCompletedPurchase(userId, collectionId, id);
 
-    await markPurchaseDoneAtDesk(userId, id);
+    await markPurchaseDoneAtDesk(userId, collectionId, id);
     const after = await prisma.purchase.findUniqueOrThrow({ where: { id }, select: { toCompleteSince: true, status: true } });
     assert.equal(after.toCompleteSince, null);
     assert.equal(after.status, "arrived");
@@ -197,13 +197,13 @@ describe("starting a purchase on the phone (#2006)", () => {
     assert.ok(dash.arrived.includes(id));
 
     // Again is a no-op; a stranger is refused.
-    await markPurchaseDoneAtDesk(userId, id);
-    await assert.rejects(() => markPurchaseDoneAtDesk(strangerId, id));
+    await markPurchaseDoneAtDesk(userId, collectionId, id);
+    await assert.rejects(() => markPurchaseDoneAtDesk(strangerId, collectionId, id));
   });
 
   it("deletes its noted stamps with it", async () => {
     const { id } = await startPurchaseOnPhone(userId, collectionId, input());
-    await deletePurchase(userId, id);
+    await deletePurchase(userId, collectionId, id);
     assert.equal(await prisma.purchaseNotedStamp.count({ where: { purchaseId: id } }), 0);
   });
 

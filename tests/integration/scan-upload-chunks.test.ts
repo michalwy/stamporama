@@ -136,7 +136,7 @@ describe("chunked card scan upload (#590)", () => {
     bytes: Buffer,
     opts: { side?: "front" | "back"; batchNo?: number; frontUploadId?: string } = {}
   ) {
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: opts.side ?? "front",
       batchNo: opts.batchNo,
@@ -147,6 +147,7 @@ describe("chunked card scan upload (#590)", () => {
       const start = i * opened.chunkBytes;
       await receiveScanChunk(
         userId,
+        collectionId,
         opened.id,
         i,
         bytes.subarray(start, Math.min(start + opened.chunkBytes, bytes.byteLength))
@@ -163,11 +164,11 @@ describe("chunked card scan upload (#590)", () => {
     // a lookalike of the last one (#3273) is proved in `scan-duplicates.test.ts`, not here.
     await prisma.scanUpload.updateMany({ where: { id: expected }, data: { allowDuplicate: true } });
     const claimed = await claimNextScanUpload();
-    assert.equal(claimed, expected, "the queue hands out the scan that has waited longest");
+    assert.deepEqual(claimed, { id: expected, collectionId }, "the queue hands out the scan that has waited longest");
     try {
-      return await prepareScanUpload(expected);
+      return await prepareScanUpload({ id: expected, collectionId });
     } catch (err) {
-      await failScanUpload(expected, err);
+      await failScanUpload({ id: expected, collectionId }, err);
       throw err;
     }
   }
@@ -177,7 +178,7 @@ describe("chunked card scan upload (#590)", () => {
     bytes: Buffer,
     opts: { side?: "front" | "back"; batchNo?: number; label?: string | null } = {}
   ) {
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: opts.side ?? "front",
       batchNo: opts.batchNo,
@@ -188,12 +189,13 @@ describe("chunked card scan upload (#590)", () => {
       const start = i * opened.chunkBytes;
       await receiveScanChunk(
         userId,
+        collectionId,
         opened.id,
         i,
         bytes.subarray(start, Math.min(start + opened.chunkBytes, bytes.byteLength))
       );
     }
-    const queued = await finalizeScanUpload(userId, opened.id);
+    const queued = await finalizeScanUpload(userId, collectionId, opened.id);
     assert.equal(queued.status, "queued");
     return { opened, sheet: await prepareNext(opened.id) };
   }
@@ -239,7 +241,7 @@ describe("chunked card scan upload (#590)", () => {
     const opened = await sendParts(bytes);
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
 
-    const queued = await finalizeScanUpload(userId, opened.id);
+    const queued = await finalizeScanUpload(userId, collectionId, opened.id);
     assert.equal(queued.status, "queued");
     assert.equal(queued.sheetId, null);
     // Nothing was prepared inside the request: no sheet, and the parts are still all there.
@@ -247,20 +249,20 @@ describe("chunked card scan upload (#590)", () => {
     assert.equal(await stagingExists(opened.id), true);
 
     // Finalizing again — the retry of a request whose answer was lost — says where the scan is.
-    const again = await finalizeScanUpload(userId, opened.id);
+    const again = await finalizeScanUpload(userId, collectionId, opened.id);
     assert.equal(again.status, "queued");
     // A chunk re-sent after the finalize is acknowledged and changes nothing.
-    const ack = await receiveScanChunk(userId, opened.id, 0, bytes.subarray(0, opened.chunkBytes));
+    const ack = await receiveScanChunk(userId, collectionId, opened.id, 0, bytes.subarray(0, opened.chunkBytes));
     assert.equal(ack.received, opened.chunks);
 
     // The section reads it as waiting its turn, first in line.
-    const before = await listScans(userId, { purchaseId });
+    const before = await listScans(userId, { collectionId, purchaseId });
     const waiting = before.uploads.find((u) => u.id === opened.id);
     assert.equal(waiting?.status, "queued");
     assert.equal(waiting?.ahead, 0);
 
     const sheet = await prepareNext(opened.id);
-    const after = await listScans(userId, { purchaseId });
+    const after = await listScans(userId, { collectionId, purchaseId });
     const done = after.uploads.find((u) => u.id === opened.id);
     assert.equal(done?.status, "done");
     assert.equal(done?.sheetId, sheet.id);
@@ -271,10 +273,10 @@ describe("chunked card scan upload (#590)", () => {
     const bytes = await card();
     const first = await sendParts(bytes);
     const second = await sendParts(bytes);
-    await finalizeScanUpload(userId, first.id);
-    await finalizeScanUpload(userId, second.id);
+    await finalizeScanUpload(userId, collectionId, first.id);
+    await finalizeScanUpload(userId, collectionId, second.id);
 
-    const queue = await listScans(userId, { purchaseId });
+    const queue = await listScans(userId, { collectionId, purchaseId });
     assert.equal(queue.uploads.find((u) => u.id === first.id)?.ahead, 0);
     assert.equal(queue.uploads.find((u) => u.id === second.id)?.ahead, 1);
 
@@ -286,7 +288,7 @@ describe("chunked card scan upload (#590)", () => {
   it("keeps a failed scan's parts, says why, and prepares it again on a retry", async () => {
     const bytes = await card();
     const opened = await sendParts(bytes);
-    await finalizeScanUpload(userId, opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
 
     // Spoil the first part on disk: the scan can no longer be read as an image.
     const part = path.join(DATA_DIR, "scan-uploads", opened.id, "part-000000");
@@ -310,22 +312,22 @@ describe("chunked card scan upload (#590)", () => {
     // Put the part right — standing in for whatever went wrong having passed — and retry: nothing
     // is sent again, and the scan becomes a card.
     await writeFile(part, good);
-    const retried = await retryScanUpload(userId, opened.id);
+    const retried = await retryScanUpload(userId, collectionId, opened.id);
     assert.equal(retried.status, "queued");
     const sheet = await prepareNext(opened.id);
     assert.equal(sheet.width, CARD_W);
 
     // Only a failed scan can be retried.
-    await assert.rejects(() => retryScanUpload(userId, opened.id), ScanValidationError);
+    await assert.rejects(() => retryScanUpload(userId, collectionId, opened.id), ScanValidationError);
   });
 
   it("resumes a preparation a restart interrupted, and never makes two cards of it", async () => {
     const bytes = await card();
     const opened = await sendParts(bytes);
-    await finalizeScanUpload(userId, opened.id);
-    assert.equal(await claimNextScanUpload(), opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
+    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
     // The process stops here, mid-preparation. Being prepared, it cannot be discarded.
-    await assert.rejects(() => abortScanUpload(userId, opened.id), ScanValidationError);
+    await assert.rejects(() => abortScanUpload(userId, collectionId, opened.id), ScanValidationError);
 
     assert.ok((await requeueStalledScanUploads()) >= 1);
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
@@ -335,24 +337,24 @@ describe("chunked card scan upload (#590)", () => {
 
   it("puts back the scan a stopping process had in hand, and makes one card of it (#3447)", async () => {
     const opened = await sendParts(await card());
-    await finalizeScanUpload(userId, opened.id);
-    assert.equal(await claimNextScanUpload(), opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
+    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
     const status = async () =>
       (await prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id }, select: { status: true } })).status;
-    await scanUploadWorker.giveBack(opened.id);
+    await scanUploadWorker.giveBack({ id: opened.id, collectionId });
     assert.equal(await status(), "queued");
     // The preparation given up on may run on for a moment: it makes no card.
-    await assert.rejects(() => prepareScanUpload(opened.id));
+    await assert.rejects(() => prepareScanUpload({ id: opened.id, collectionId }));
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
     await prepareNext(opened.id);
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore + 1);
-    await scanUploadWorker.giveBack(opened.id);
+    await scanUploadWorker.giveBack({ id: opened.id, collectionId });
     assert.equal(await status(), "done", "a finished scan is left alone");
   });
 
   it("makes one card of a scan two processes prepare, whichever of them ends first (#3450)", async () => {
     const opened = await sendParts(await card());
-    await finalizeScanUpload(userId, opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
     await prisma.scanUpload.update({ where: { id: opened.id }, data: { allowDuplicate: true } });
     const row = () => prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id } });
     const sheets = () => prisma.scanSheet.count({ where: { purchaseId } });
@@ -360,14 +362,14 @@ describe("chunked card scan upload (#590)", () => {
     const takeOver = async () => {
       assert.ok((await requeueStalledScanUploads({ id: opened.id })) === 1);
       await new Promise((resolve) => setTimeout(resolve, 2));
-      assert.equal(await claimNextScanUpload(), opened.id);
+      assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
     };
 
     // Taken over while the stalled process stores the sheet: it makes no card, and says nothing of
     // the scan the other one is preparing.
-    assert.equal(await claimNextScanUpload(), opened.id);
+    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
     let met = duringNextPut(takeOver);
-    await assert.rejects(() => prepareScanUpload(opened.id), ScanTakenOverError);
+    await assert.rejects(() => prepareScanUpload({ id: opened.id, collectionId }), ScanTakenOverError);
     assert.ok(met());
     assert.equal((await row()).status, "preparing");
     assert.equal(await sheets(), sheetsBefore);
@@ -380,9 +382,9 @@ describe("chunked card scan upload (#590)", () => {
     // The other way round: the second process made the card while the first was storing its own.
     met = duringNextPut(async () => {
       await takeOver();
-      await prepareScanUpload(opened.id);
+      await prepareScanUpload({ id: opened.id, collectionId });
     });
-    await assert.rejects(() => prepareScanUpload(opened.id), ScanTakenOverError);
+    await assert.rejects(() => prepareScanUpload({ id: opened.id, collectionId }), ScanTakenOverError);
     assert.ok(met());
     assert.equal((await row()).status, "done");
     assert.equal(await sheets(), sheetsBefore + 1);
@@ -390,16 +392,16 @@ describe("chunked card scan upload (#590)", () => {
 
   it("never makes a second card, or a failure, of one whose detected cut is still being made (#3450)", async () => {
     const opened = await sendParts(await card());
-    await finalizeScanUpload(userId, opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
     await prisma.scanUpload.update({ where: { id: opened.id }, data: { allowDuplicate: true, commitDetectedCut: true } });
-    assert.equal(await claimNextScanUpload(), opened.id);
+    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
     // The row stays `preparing` past the sheet, while the cut is made; a second preparation of it
     // begins and ends in that time.
-    const sheet = await prepareScanUpload(opened.id);
+    const sheet = await prepareScanUpload({ id: opened.id, collectionId });
     await prisma.scanUpload.update({ where: { id: opened.id }, data: { status: "preparing" } });
-    await assert.rejects(() => prepareScanUpload(opened.id));
-    await failScanUpload(opened.id, new Error("too late"));
+    await assert.rejects(() => prepareScanUpload({ id: opened.id, collectionId }));
+    await failScanUpload({ id: opened.id, collectionId }, new Error("too late"));
     const row = await prisma.scanUpload.findUniqueOrThrow({ where: { id: opened.id } });
     assert.equal(row.status, "preparing");
     assert.equal(row.sheetId, sheet.id);
@@ -411,14 +413,14 @@ describe("chunked card scan upload (#590)", () => {
   it("makes no card of a scan discarded while it was being prepared", async () => {
     const bytes = await card();
     const opened = await sendParts(bytes);
-    await finalizeScanUpload(userId, opened.id);
-    assert.equal(await claimNextScanUpload(), opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
+    assert.deepEqual(await claimNextScanUpload(), { id: opened.id, collectionId });
     const sheetsBefore = await prisma.scanSheet.count({ where: { purchaseId } });
 
     // The row goes from under the worker; the parts stay so the preparation gets as far as the
     // write that marks it done, which is in the sheet's own transaction.
     await prisma.scanUpload.delete({ where: { id: opened.id } });
-    await assert.rejects(() => prepareScanUpload(opened.id));
+    await assert.rejects(() => prepareScanUpload({ id: opened.id, collectionId }));
     assert.equal(await prisma.scanSheet.count({ where: { purchaseId } }), sheetsBefore);
     await rm(path.join(DATA_DIR, "scan-uploads", opened.id), { recursive: true, force: true });
   });
@@ -427,8 +429,8 @@ describe("chunked card scan upload (#590)", () => {
     const bytes = await card();
     const front = await sendParts(bytes);
     const back = await sendParts(bytes, { side: "back", frontUploadId: front.id });
-    await finalizeScanUpload(userId, front.id);
-    await finalizeScanUpload(userId, back.id);
+    await finalizeScanUpload(userId, collectionId, front.id);
+    await finalizeScanUpload(userId, collectionId, back.id);
     assert.equal(
       (await prisma.scanUpload.findUniqueOrThrow({ where: { id: back.id } })).batchNo,
       null,
@@ -449,10 +451,10 @@ describe("chunked card scan upload (#590)", () => {
     const front = await sendParts(bytes);
     const back = await sendParts(bytes, { side: "back", frontUploadId: front.id });
     // The front's send failed part-way and the back went on ahead of it.
-    await finalizeScanUpload(userId, back.id);
+    await finalizeScanUpload(userId, collectionId, back.id);
     assert.equal(await claimNextScanUpload(), null, "the back waits for its front");
 
-    await finalizeScanUpload(userId, front.id);
+    await finalizeScanUpload(userId, collectionId, front.id);
     const frontSheet = await prepareNext(front.id);
     const backSheet = await prepareNext(back.id);
     assert.equal(backSheet.batchNo, frontSheet.batchNo);
@@ -462,8 +464,8 @@ describe("chunked card scan upload (#590)", () => {
     const bytes = await card();
     const front = await sendParts(bytes);
     const back = await sendParts(bytes, { side: "back", frontUploadId: front.id });
-    await finalizeScanUpload(userId, front.id);
-    await finalizeScanUpload(userId, back.id);
+    await finalizeScanUpload(userId, collectionId, front.id);
+    await finalizeScanUpload(userId, collectionId, back.id);
 
     const part = path.join(DATA_DIR, "scan-uploads", front.id, "part-000000");
     const good = await readFile(part);
@@ -477,9 +479,9 @@ describe("chunked card scan upload (#590)", () => {
     assert.equal(await stagingExists(back.id), true, "the back's parts are kept");
 
     await writeFile(part, good);
-    await retryScanUpload(userId, front.id);
+    await retryScanUpload(userId, collectionId, front.id);
     const frontSheet = await prepareNext(front.id);
-    await retryScanUpload(userId, back.id);
+    await retryScanUpload(userId, collectionId, back.id);
     const backSheet = await prepareNext(back.id);
     assert.equal(backSheet.batchNo, frontSheet.batchNo);
   });
@@ -488,21 +490,21 @@ describe("chunked card scan upload (#590)", () => {
     const bytes = await card();
     const front = await sendParts(bytes);
     const back = await sendParts(bytes, { side: "back", frontUploadId: front.id });
-    await abortScanUpload(userId, front.id);
+    await abortScanUpload(userId, collectionId, front.id);
     assert.equal(
       (await prisma.scanUpload.findUniqueOrThrow({ where: { id: back.id } })).frontUploadId,
       null
     );
-    await finalizeScanUpload(userId, back.id);
+    await finalizeScanUpload(userId, collectionId, back.id);
     await assert.rejects(() => prepareNext(back.id), /Its front was discarded/);
-    await abortScanUpload(userId, back.id);
+    await abortScanUpload(userId, collectionId, back.id);
   });
 
   it("refuses a front's upload named anywhere but on a back of the same order (#2163)", async () => {
     const bytes = await card();
     const front = await sendParts(bytes);
     const open = (input: { side: "front" | "back"; batchNo?: number; frontUploadId: string }, order = purchaseId) =>
-      openScanUpload(userId, { purchaseId: order }, {
+      openScanUpload(userId, { collectionId, purchaseId: order }, {
         mime: "image/png",
         totalBytes: bytes.byteLength,
         ...input,
@@ -521,8 +523,8 @@ describe("chunked card scan upload (#590)", () => {
     // A back of a back is not a card either.
     const back = await sendParts(bytes, { side: "back", frontUploadId: front.id });
     await assert.rejects(() => open({ side: "back", frontUploadId: back.id }), ScanValidationError);
-    await abortScanUpload(userId, back.id);
-    await abortScanUpload(userId, front.id);
+    await abortScanUpload(userId, collectionId, back.id);
+    await abortScanUpload(userId, collectionId, front.id);
   });
 
   it("raises no notification for a prepared card waiting to be cut (#1675)", async () => {
@@ -540,12 +542,12 @@ describe("chunked card scan upload (#590)", () => {
 
   it("keeps the parts on local disk and out of the storage backend", async () => {
     const bytes = await card();
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: "front",
       totalBytes: bytes.byteLength,
     });
-    await receiveScanChunk(userId, opened.id, 0, bytes.subarray(0, opened.chunkBytes));
+    await receiveScanChunk(userId, collectionId, opened.id, 0, bytes.subarray(0, opened.chunkBytes));
 
     // The part is under the data directory in a segment of its own...
     await stat(path.join(DATA_DIR, "scan-uploads", opened.id, "part-000000"));
@@ -556,12 +558,12 @@ describe("chunked card scan upload (#590)", () => {
     await assert.rejects(() => stat(path.join(DATA_DIR, "photos", "staging", "scan-uploads")));
     await assert.rejects(() => stat(path.join(DATA_DIR, "photos", "scan-uploads")));
 
-    await abortScanUpload(userId, opened.id);
+    await abortScanUpload(userId, collectionId, opened.id);
   });
 
   it("acknowledges a chunk it already holds, and refuses one that skips ahead", async () => {
     const bytes = await card();
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: "front",
       totalBytes: bytes.byteLength,
@@ -572,59 +574,59 @@ describe("chunked card scan upload (#590)", () => {
         Math.min((i + 1) * opened.chunkBytes, bytes.byteLength)
       );
 
-    const first = await receiveScanChunk(userId, opened.id, 0, chunkAt(0));
+    const first = await receiveScanChunk(userId, collectionId, opened.id, 0, chunkAt(0));
     assert.equal(first.received, 1);
 
     // The retry of a request whose response never arrived. Answered, not refused: failing it would
     // fail an upload that is in fact intact, which is the difference between a mechanism and a
     // nuisance at 200 MB.
-    const retry = await receiveScanChunk(userId, opened.id, 0, chunkAt(0));
+    const retry = await receiveScanChunk(userId, collectionId, opened.id, 0, chunkAt(0));
     assert.equal(retry.received, 1, "a chunk already held is acknowledged and not double-counted");
 
     await assert.rejects(
-      () => receiveScanChunk(userId, opened.id, 2, chunkAt(2)),
+      () => receiveScanChunk(userId, collectionId, opened.id, 2, chunkAt(2)),
       ScanValidationError,
       "a gap is refused — nothing downstream could assemble it"
     );
 
     // And the whole thing still finishes from where it got to.
     for (let i = 1; i < opened.chunks; i++) {
-      await receiveScanChunk(userId, opened.id, i, chunkAt(i));
+      await receiveScanChunk(userId, collectionId, opened.id, i, chunkAt(i));
     }
-    await finalizeScanUpload(userId, opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
     const sheet = await prepareNext(opened.id);
     assert.equal(sheet.width, CARD_W);
   });
 
   it("refuses a chunk that is not the size the upload expects", async () => {
     const bytes = await card();
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: "front",
       totalBytes: bytes.byteLength,
     });
     await assert.rejects(
-      () => receiveScanChunk(userId, opened.id, 0, bytes.subarray(0, 10)),
+      () => receiveScanChunk(userId, collectionId, opened.id, 0, bytes.subarray(0, 10)),
       ScanValidationError
     );
-    await abortScanUpload(userId, opened.id);
+    await abortScanUpload(userId, collectionId, opened.id);
   });
 
   it("refuses an incomplete scan rather than storing a truncated card", async () => {
     const bytes = await card();
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: "front",
       totalBytes: bytes.byteLength,
     });
-    await receiveScanChunk(userId, opened.id, 0, bytes.subarray(0, opened.chunkBytes));
-    await assert.rejects(() => finalizeScanUpload(userId, opened.id), ScanValidationError);
+    await receiveScanChunk(userId, collectionId, opened.id, 0, bytes.subarray(0, opened.chunkBytes));
+    await assert.rejects(() => finalizeScanUpload(userId, collectionId, opened.id), ScanValidationError);
   });
 
   it("refuses an oversized scan at the open, before a byte is sent", async () => {
     await assert.rejects(
       () =>
-        openScanUpload(userId, { purchaseId }, {
+        openScanUpload(userId, { collectionId, purchaseId }, {
           mime: "image/png",
           side: "front",
           totalBytes: MAX_UPLOAD_BYTES + 1,
@@ -639,33 +641,33 @@ describe("chunked card scan upload (#590)", () => {
 
   it("leaves nothing behind when an upload is given up on", async () => {
     const bytes = await card();
-    const opened = await openScanUpload(userId, { purchaseId }, {
+    const opened = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: "front",
       totalBytes: bytes.byteLength,
     });
-    await receiveScanChunk(userId, opened.id, 0, bytes.subarray(0, opened.chunkBytes));
+    await receiveScanChunk(userId, collectionId, opened.id, 0, bytes.subarray(0, opened.chunkBytes));
     assert.equal(await stagingExists(opened.id), true);
 
-    await abortScanUpload(userId, opened.id);
+    await abortScanUpload(userId, collectionId, opened.id);
     assert.equal(await prisma.scanUpload.count({ where: { id: opened.id } }), 0);
     assert.equal(await stagingExists(opened.id), false);
   });
 
   it("sweeps an upload that stopped arriving, and spares one still making progress", async () => {
     const bytes = await card();
-    const stale = await openScanUpload(userId, { purchaseId }, {
+    const stale = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: "front",
       totalBytes: bytes.byteLength,
     });
-    await receiveScanChunk(userId, stale.id, 0, bytes.subarray(0, stale.chunkBytes));
-    const live = await openScanUpload(userId, { purchaseId }, {
+    await receiveScanChunk(userId, collectionId, stale.id, 0, bytes.subarray(0, stale.chunkBytes));
+    const live = await openScanUpload(userId, { collectionId, purchaseId }, {
       mime: "image/png",
       side: "front",
       totalBytes: bytes.byteLength,
     });
-    await receiveScanChunk(userId, live.id, 0, bytes.subarray(0, live.chunkBytes));
+    await receiveScanChunk(userId, collectionId, live.id, 0, bytes.subarray(0, live.chunkBytes));
 
     // Age is measured from the last accepted chunk, not from the open: a 200 MB card over a home
     // connection can legitimately be in flight longer than the TTL, and sweeping an upload still
@@ -683,15 +685,15 @@ describe("chunked card scan upload (#590)", () => {
     assert.equal(await prisma.scanUpload.count({ where: { id: live.id } }), 1);
     assert.equal(await stagingExists(live.id), true);
 
-    await abortScanUpload(userId, live.id);
+    await abortScanUpload(userId, collectionId, live.id);
   });
 
   it("never sweeps a scan whose bytes are all in, however long it waits (#1567)", async () => {
     const bytes = await card();
     const queued = await sendParts(bytes);
-    await finalizeScanUpload(userId, queued.id);
+    await finalizeScanUpload(userId, collectionId, queued.id);
     const failed = await sendParts(bytes);
-    await finalizeScanUpload(userId, failed.id);
+    await finalizeScanUpload(userId, collectionId, failed.id);
     // Leave the first waiting and make the second a failure nobody retried, then age both well
     // past the TTL — as a long queue, or a server down for a weekend, would.
     await prisma.scanUpload.update({
@@ -712,14 +714,14 @@ describe("chunked card scan upload (#590)", () => {
     assert.equal(await prisma.scanUpload.count({ where: { id: failed.id } }), 0);
     assert.equal(await stagingExists(failed.id), false);
 
-    await abortScanUpload(userId, queued.id);
+    await abortScanUpload(userId, collectionId, queued.id);
   });
 
   it("stops what a closed page had not sent, keeps nothing half-sent, and reports it (#1568)", async () => {
     const order = await newOrder();
     const bytes = await card();
     const open = (label: string) =>
-      openScanUpload(userId, { purchaseId: order }, {
+      openScanUpload(userId, { collectionId, purchaseId: order }, {
         mime: "image/png",
         side: "front",
         label,
@@ -730,18 +732,18 @@ describe("chunked card scan upload (#590)", () => {
     const sent = await open("Klaser 1");
     for (let i = 0; i < sent.chunks; i++) {
       const start = i * sent.chunkBytes;
-      await receiveScanChunk(userId, sent.id, i, bytes.subarray(start, start + sent.chunkBytes));
+      await receiveScanChunk(userId, collectionId, sent.id, i, bytes.subarray(start, start + sent.chunkBytes));
     }
-    await finalizeScanUpload(userId, sent.id);
+    await finalizeScanUpload(userId, collectionId, sent.id);
     const half = await open("Klaser 2");
-    await receiveScanChunk(userId, half.id, 0, bytes.subarray(0, half.chunkBytes));
+    await receiveScanChunk(userId, collectionId, half.id, 0, bytes.subarray(0, half.chunkBytes));
     const waiting = await open("Klaser 3");
     assert.equal(await stagingExists(half.id), true);
 
     // Somebody else's page cannot stop them.
-    assert.equal(await interruptScanUploads("someone-else", [half.id, waiting.id]), 0);
+    assert.equal(await interruptScanUploads("someone-else", collectionId, [half.id, waiting.id]), 0);
 
-    assert.equal(await interruptScanUploads(userId, [sent.id, half.id, waiting.id]), 2);
+    assert.equal(await interruptScanUploads(userId, collectionId, [sent.id, half.id, waiting.id]), 2);
     const rows = await prisma.scanUpload.findMany({
       where: { id: { in: [sent.id, half.id, waiting.id] } },
       select: { id: true, status: true, receivedBytes: true },
@@ -757,14 +759,14 @@ describe("chunked card scan upload (#590)", () => {
 
     // A piece arriving late is refused rather than acknowledged for ever.
     await assert.rejects(
-      receiveScanChunk(userId, half.id, 1, bytes.subarray(half.chunkBytes, 2 * half.chunkBytes)),
+      receiveScanChunk(userId, collectionId, half.id, 1, bytes.subarray(half.chunkBytes, 2 * half.chunkBytes)),
       ScanValidationError
     );
     // Finalizing one says where it is rather than queueing a scan with no bytes.
-    assert.equal((await finalizeScanUpload(userId, waiting.id)).status, "interrupted");
+    assert.equal((await finalizeScanUpload(userId, collectionId, waiting.id)).status, "interrupted");
 
     // The purchase reports both, by name, until they are dismissed — the sweep leaves the report.
-    const reported = (await listScans(userId, { purchaseId: order })).uploads.filter(
+    const reported = (await listScans(userId, { collectionId, purchaseId: order })).uploads.filter(
       (u) => u.status === "interrupted"
     );
     assert.deepEqual(reported.map((u) => u.label).sort(), ["Klaser 2", "Klaser 3"]);
@@ -775,9 +777,9 @@ describe("chunked card scan upload (#590)", () => {
     await gcStaleScanUploads();
     assert.equal(await prisma.scanUpload.count({ where: { id: { in: [half.id, waiting.id] } } }), 2);
 
-    await abortScanUpload(userId, half.id);
-    await abortScanUpload(userId, waiting.id);
-    await abortScanUpload(userId, sent.id);
+    await abortScanUpload(userId, collectionId, half.id);
+    await abortScanUpload(userId, collectionId, waiting.id);
+    await abortScanUpload(userId, collectionId, sent.id);
     assert.equal(await prisma.scanUpload.count({ where: { purchaseId: order } }), 0);
   });
 
@@ -785,7 +787,7 @@ describe("chunked card scan upload (#590)", () => {
     const order = await newOrder();
     const bytes = await card();
     const open = () =>
-      openScanUpload(userId, { purchaseId: order }, {
+      openScanUpload(userId, { collectionId, purchaseId: order }, {
         mime: "image/png",
         side: "front",
         totalBytes: bytes.byteLength,
@@ -799,13 +801,13 @@ describe("chunked card scan upload (#590)", () => {
       data: { updatedAt: past },
     });
     // The live page says the second is still waiting its turn.
-    await keepScanUploadsAlive(userId, [kept.id]);
+    await keepScanUploadsAlive(userId, collectionId, [kept.id]);
     // Another owner's keepalive does nothing for the first.
-    await keepScanUploadsAlive("someone-else", [silent.id]);
+    await keepScanUploadsAlive("someone-else", collectionId, [silent.id]);
 
     // Nobody else's read can stop them either.
-    assert.equal(await interruptStalledScanUploads("someone-else", order), 0);
-    assert.equal(await interruptStalledScanUploads(userId, order), 1);
+    assert.equal(await interruptStalledScanUploads("someone-else", collectionId, order), 0);
+    assert.equal(await interruptStalledScanUploads(userId, collectionId, order), 1);
     const status = new Map(
       (
         await prisma.scanUpload.findMany({
@@ -818,7 +820,7 @@ describe("chunked card scan upload (#590)", () => {
     assert.equal(status.get(kept.id), "uploading");
     assert.equal(status.get(recent.id), "uploading");
 
-    for (const id of [silent.id, kept.id, recent.id]) await abortScanUpload(userId, id);
+    for (const id of [silent.id, kept.id, recent.id]) await abortScanUpload(userId, collectionId, id);
   });
 
   /** Is anything of this upload still on the volume? One directory holds the parts and, briefly,

@@ -67,7 +67,7 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const photo = await getPhotoForServing(photoId);
+  const photo = await getPhotoForServing(verified.access.collectionId, photoId);
   // The scoping check above already proved the photo is on this trade's lines; this second check is
   // the same belt-and-braces the collection route wears — the trade's own collection must be the one
   // the picture belongs to, whatever a future edit to either query does.

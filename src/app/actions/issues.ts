@@ -556,7 +556,7 @@ export async function addStampToIssueAction(
     // freshly created stamp, mirroring how `createItemAction` attaches copy photos on add.
     const photoChangeSet = parsePhotoChangeSet(formData);
     if (photoChangeSet) {
-      await applyStampPhotoChangeSet(session.user.id, stampId, photoChangeSet);
+      await applyStampPhotoChangeSet(session.user.id, collectionId, stampId, photoChangeSet);
     }
     // The tags typed into the dialog (#1192), created and attached once the stamp exists.
     const tagEntries = parseTagEntries(formData.get("stampTags"));

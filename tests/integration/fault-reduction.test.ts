@@ -179,19 +179,19 @@ describe("a copy's value lowered for its faults (#1560)", () => {
   });
 
   it("is set and cleared in bulk, leaving copies it was not asked about alone", async () => {
-    await bulkUpdateLotItems(userId, [plainId], { faultReductionPercent: 50 });
+    await bulkUpdateLotItems(userId, collectionId, [plainId], { faultReductionPercent: 50 });
     assert.equal((await getItemListItem(userId, collectionId, plainId)).value.amount, "5.00");
     // Another field in the same pass does not touch the percentage.
-    await bulkUpdateLotItems(userId, [plainId, faultyId], { forSale: true });
+    await bulkUpdateLotItems(userId, collectionId, [plainId, faultyId], { forSale: true });
     assert.equal((await getItemListItem(userId, collectionId, plainId)).faultReductionPercent, 50);
     assert.equal((await getItemListItem(userId, collectionId, faultyId)).faultReductionPercent, 40);
 
-    await bulkUpdateLotItems(userId, [plainId], { faultReductionPercent: null });
+    await bulkUpdateLotItems(userId, collectionId, [plainId], { faultReductionPercent: null });
     const cleared = await getItemListItem(userId, collectionId, plainId);
     assert.equal(cleared.faultReductionPercent, null);
     assert.equal(cleared.value.amount, "10.00");
 
-    await assert.rejects(() => bulkUpdateLotItems(userId, [plainId], { faultReductionPercent: 0 }));
+    await assert.rejects(() => bulkUpdateLotItems(userId, collectionId, [plainId], { faultReductionPercent: 0 }));
   });
 
   it("lowers a piece's computed value too (decided with the user; #2359)", async () => {

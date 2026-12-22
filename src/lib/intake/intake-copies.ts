@@ -6,7 +6,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { TilePhotoRole } from "../tile-photo-roles";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { getCollectionBaseCurrency } from "../pricing";
 import { aggregateHoldings, aggregateMarketHoldings, type HoldingsSummary } from "../valuation";
 import { copyMarketMedian } from "../market-value";
@@ -27,10 +27,10 @@ import { isHeld } from "../disposal";
 import { lotCatalogBasis, type CatalogBasisCopy, type LotCatalogBasis } from "../cost-to-catalog";
 import { FIRST_ISSUE_MEMBERSHIP, assertCollectionOwner } from "../holdings/copies";
 import {
-  ITEM_LIST_SELECT,
   type ItemListItem,
   type PaginatedItemsResult,
   enrichItemRows,
+  readItemListRows,
 } from "../holdings/copy-list";
 import { itemCandidateIds, marketMediansFor } from "../holdings/value-summaries";
 
@@ -197,7 +197,7 @@ export async function listUnpricedItemIds(
   collectionId: string,
   where: Prisma.ItemWhereInput
 ): Promise<string[]> {
-  const rows = await prisma.item.findMany({ where, select: ITEM_LIST_SELECT });
+  const rows = await readItemListRows(collectionId, { where });
   const enriched = await enrichItemRows(collectionId, rows);
   return enriched.filter(isBlockingCopy).map((i) => i.id);
 }
@@ -265,7 +265,7 @@ async function getIntakePage(
   const needsWholeSet = sort !== "added" || filter === "unpriced" || groupScope.length > 0;
 
   if (!needsWholeSet) {
-    const rows = await prisma.item.findMany({
+    const rows = await readItemListRows(collectionId, {
       where: {
         collectionId,
         ...scopeWhere,
@@ -279,7 +279,6 @@ async function getIntakePage(
       orderBy: [{ createdAt: sortDir }, { id: sortDir }],
       take: pageSize + 1,
       skip: offset,
-      select: ITEM_LIST_SELECT,
     });
     const hasMore = rows.length > pageSize;
     const page = hasMore ? rows.slice(0, pageSize) : rows;
@@ -287,7 +286,7 @@ async function getIntakePage(
     return { items, nextCursor: hasMore ? String(offset + pageSize) : null };
   }
 
-  const rows = await prisma.item.findMany({
+  const rows = await readItemListRows(collectionId, {
     where: {
       collectionId,
       ...scopeWhere,
@@ -296,7 +295,6 @@ async function getIntakePage(
       ...freePhotoSlotsWhere(freeSlots),
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: ITEM_LIST_SELECT,
   });
   const all = await enrichItemRows(collectionId, rows);
   const areas = await getCollectionAreas(ownerId, collectionId);
@@ -490,10 +488,9 @@ export async function getLotIntakeSummary(
   filters: IntakeFilterOptions = {}
 ): Promise<LotIntakeSummary> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.item.findMany({
+  const rows = await readItemListRows(collectionId, {
     where: { collectionId, lotId },
     orderBy: { createdAt: "asc" },
-    select: ITEM_LIST_SELECT,
   });
   const all = await enrichItemRows(collectionId, rows);
   const areas = await getCollectionAreas(ownerId, collectionId);
@@ -582,10 +579,9 @@ export async function getPurchaseIntakeSummary(
   filters: IntakeFilterOptions = {}
 ): Promise<PurchaseIntakeSummary> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.item.findMany({
+  const rows = await readItemListRows(collectionId, {
     where: { collectionId, lot: { purchaseId } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: ITEM_LIST_SELECT,
   });
   const all = await enrichItemRows(collectionId, rows);
   const baseCurrency = await getCollectionBaseCurrency(collectionId);
@@ -653,7 +649,7 @@ export async function getIntakeIssueIds(
   scope: { lotId: string } | { purchaseId: string }
 ): Promise<string[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.item.findMany({
+  const rows = await collectionDb(collectionId).item.findMany({
     where: {
       collectionId,
       ...("lotId" in scope ? { lotId: scope.lotId } : { lot: { purchaseId: scope.purchaseId } }),

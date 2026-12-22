@@ -75,7 +75,7 @@ describe("photo files of copies removed through a purchase lot (#3337)", () => {
       .jpeg()
       .toBuffer();
     const upload = await stageUpload(userId, collectionId, { bytes, mime: "image/jpeg" });
-    await applyPhotoChangeSet(userId, itemId, {
+    await applyPhotoChangeSet(userId, collectionId, itemId, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],
@@ -156,7 +156,7 @@ describe("photo files of copies removed through a purchase lot (#3337)", () => {
     const b = await copyWithPhoto(lotId);
     const elsewhere = await copyWithPhoto(await openLot());
 
-    await deleteLot(userId, lotId);
+    await deleteLot(userId, collectionId, lotId);
 
     assert.equal(await bytesExist(a.photo), false);
     assert.equal(await bytesExist(b.photo), false);
@@ -169,11 +169,11 @@ describe("photo files of copies removed through a purchase lot (#3337)", () => {
     const sold = await copyWithPhoto(lotId);
     await sell(sold.itemId);
 
-    await removeLotItem(userId, removed.itemId);
+    await removeLotItem(userId, collectionId, removed.itemId);
     assert.equal(await bytesExist(removed.photo), false);
 
     // The sale restricts the delete: the copy, its photo row and its files all stay.
-    await assert.rejects(() => removeLotItem(userId, sold.itemId));
+    await assert.rejects(() => removeLotItem(userId, collectionId, sold.itemId));
     assert.equal(await prisma.item.count({ where: { id: sold.itemId } }), 1);
     assert.equal(await bytesExist(sold.photo), true);
   });
@@ -184,7 +184,7 @@ describe("photo files of copies removed through a purchase lot (#3337)", () => {
     const refused = await copyWithPhoto(lotId);
     await sell(refused.itemId);
 
-    const result = await removeLotItems(userId, purchaseId, {
+    const result = await removeLotItems(userId, collectionId, purchaseId, {
       itemIds: [removed.itemId, refused.itemId],
     });
     assert.equal(result.removed, 1);
@@ -200,7 +200,7 @@ describe("photo files of copies removed through a purchase lot (#3337)", () => {
     const lotId = await openLot();
     const removed = await copyWithPhoto(lotId);
 
-    await removeLotCopyByApi(userId, removed.itemId);
+    await removeLotCopyByApi(userId, collectionId, removed.itemId);
 
     assert.equal(await prisma.item.count({ where: { id: removed.itemId } }), 0);
     assert.equal(await bytesExist(removed.photo), false);

@@ -124,7 +124,7 @@ describe("covering symbols on offer photos (#1665)", () => {
       .png()
       .toBuffer();
     const upload = await stageUpload(userId, collectionId, { bytes, mime: "image/png" });
-    await applyPhotoChangeSet(userId, item.id, {
+    await applyPhotoChangeSet(userId, collectionId, item.id, {
       add: [{ uploadId: upload.id, role: "front", title: null, sortOrder: 0 }],
       update: [],
       remove: [],
@@ -214,9 +214,9 @@ describe("covering symbols on offer photos (#1665)", () => {
     );
 
     // Nothing to cover on either: both checked, and the images — unchanged by a pixel — stay current.
-    await savePhotoCovers(userId, a.photoId, []);
+    await savePhotoCovers(userId, collectionId, a.photoId, []);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 1);
-    await savePhotoCovers(userId, b.photoId, []);
+    await savePhotoCovers(userId, collectionId, b.photoId, []);
     assert.deepEqual(await codes(offerId), []);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
     await setOfferState(userId, offerId, "ready");
@@ -230,7 +230,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     assert.ok(r > 200, "the uncovered image shows the red stamp");
     const original = await fullBytes(copy.photoId);
 
-    await savePhotoCovers(userId, copy.photoId, [
+    await savePhotoCovers(userId, collectionId, copy.photoId, [
       { shape: "rect", style: "bar", x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
     ]);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
@@ -252,7 +252,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     assert.equal((await readOfferCoverWalk(userId, offerId)).defaultColor, "#f3ead3");
 
     const bar = { shape: "rect" as const, style: "bar" as const, x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
-    await savePhotoCovers(userId, copy.photoId, [{ ...bar, color: "#FFFFFF" }]);
+    await savePhotoCovers(userId, collectionId, copy.photoId, [{ ...bar, color: "#FFFFFF" }]);
     // The generated image is lossy, so a channel may land a step or two off the colour drawn.
     const near = (actual: number[], expected: number[]) =>
       assert.ok(actual.every((c, i) => Math.abs(c - expected[i]) <= 3), `expected ${expected}, got ${actual}`);
@@ -260,17 +260,17 @@ describe("covering symbols on offer photos (#1665)", () => {
     near(await generatedCentre(offerId), [255, 255, 255]);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
 
-    await savePhotoCovers(userId, copy.photoId, [{ ...bar, color: "#f3ead3" }]);
+    await savePhotoCovers(userId, collectionId, copy.photoId, [{ ...bar, color: "#f3ead3" }]);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, true);
     await generate(offerId);
     near(await generatedCentre(offerId), [0xf3, 0xea, 0xd3]);
 
     // Read back as saved; a pixelation sent with a colour is stored without one.
-    await savePhotoCovers(userId, copy.photoId, [
+    await savePhotoCovers(userId, collectionId, copy.photoId, [
       { ...bar, color: "#808080" },
       { ...bar, style: "pixelate", color: "#808080", x: 0, width: 0.2 },
     ]);
-    const [state] = await listItemPhotoCovers(userId, copy.itemId);
+    const [state] = await listItemPhotoCovers(userId, collectionId, copy.itemId);
     assert.deepEqual(
       state.covers.map((c) => [c.style, c.color]),
       [
@@ -295,11 +295,11 @@ describe("covering symbols on offer photos (#1665)", () => {
     const offerId = await preparingOffer(coveredPlatformId, [copy.itemId]);
     const box = { shape: "rect" as const, x: 0.1, y: 0.1, width: 0.3, height: 0.3 };
     // A pixelation sent without a strength, from a page opened before strengths, is today's.
-    await savePhotoCovers(userId, copy.photoId, [
+    await savePhotoCovers(userId, collectionId, copy.photoId, [
       { ...box, style: "pixelate" },
       { ...box, style: "blur", strength: 5, x: 0.5 },
     ]);
-    const [state] = await listItemPhotoCovers(userId, copy.itemId);
+    const [state] = await listItemPhotoCovers(userId, collectionId, copy.itemId);
     assert.deepEqual(
       state.covers.map((c) => [c.style, c.strength]),
       [
@@ -311,13 +311,13 @@ describe("covering symbols on offer photos (#1665)", () => {
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
 
     // Today's strength said out loud changes no pixel, so nothing goes out of date.
-    await savePhotoCovers(userId, copy.photoId, [
+    await savePhotoCovers(userId, collectionId, copy.photoId, [
       { ...box, style: "pixelate", strength: 3 },
       { ...box, style: "blur", strength: 5, x: 0.5 },
     ]);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).outOfDate, false);
 
-    await savePhotoCovers(userId, copy.photoId, [
+    await savePhotoCovers(userId, collectionId, copy.photoId, [
       { ...box, style: "pixelate", strength: 6 },
       { ...box, style: "blur", strength: 5, x: 0.5 },
     ]);
@@ -340,7 +340,7 @@ describe("covering symbols on offer photos (#1665)", () => {
   it("remembers covers: the same piece on another offer needs nothing redone", async () => {
     const copy = await scannedCopy();
     const first = await preparingOffer(coveredPlatformId, [copy.itemId]);
-    await savePhotoCovers(userId, copy.photoId, [
+    await savePhotoCovers(userId, collectionId, copy.photoId, [
       { shape: "ellipse", style: "pixelate", x: 0.1, y: 0.1, width: 0.3, height: 0.3 },
     ]);
     await prisma.offer.update({ where: { id: first }, data: { state: "withdrawn" } });
@@ -354,7 +354,7 @@ describe("covering symbols on offer photos (#1665)", () => {
 
   it("asks nothing and applies nothing where the platform needs no covers, unless the offer overrides it", async () => {
     const copy = await scannedCopy();
-    await savePhotoCovers(userId, copy.photoId, [
+    await savePhotoCovers(userId, collectionId, copy.photoId, [
       { shape: "rect", style: "bar", x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
     ]);
     const unchecked = await scannedCopy();
@@ -416,12 +416,12 @@ describe("covering symbols on offer photos (#1665)", () => {
     const copy = await scannedCopy();
     const offerId = await preparingOffer(coveredPlatformId, [copy.itemId]);
     await generate(offerId);
-    await savePhotoCovers(userId, copy.photoId, []);
+    await savePhotoCovers(userId, collectionId, copy.photoId, []);
     await setOfferState(userId, offerId, "ready");
     assert.equal(await readPublishPhotoHold(offerId), null, "a Ready offer with current photos publishes");
 
     // A cover found wrong at the last look: drawn on the Ready offer's photo, it stays Ready.
-    await savePhotoCovers(userId, copy.photoId, [
+    await savePhotoCovers(userId, collectionId, copy.photoId, [
       { shape: "rect", style: "bar", x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
     ]);
     assert.equal((await prisma.offer.findUniqueOrThrow({ where: { id: offerId } })).state, "ready");
@@ -447,14 +447,14 @@ describe("covering symbols on offer photos (#1665)", () => {
 
   it("refuses covers on a photo that is not the owner's copy photo", async () => {
     const copy = await scannedCopy();
-    await assert.rejects(() => savePhotoCovers(otherUserId, copy.photoId, []), PhotoCoverValidationError);
+    await assert.rejects(() => savePhotoCovers(otherUserId, collectionId, copy.photoId, []), PhotoCoverValidationError);
     await assert.rejects(
-      () => savePhotoCovers(userId, copy.photoId, [{ shape: "rect", style: "bar", x: 2, y: 0, width: 1, height: 1 }]),
+      () => savePhotoCovers(userId, collectionId, copy.photoId, [{ shape: "rect", style: "bar", x: 2, y: 0, width: 1, height: 1 }]),
       PhotoCoverValidationError
     );
-    const states = await listItemPhotoCovers(userId, copy.itemId);
+    const states = await listItemPhotoCovers(userId, collectionId, copy.itemId);
     assert.deepEqual(states, [{ photoId: copy.photoId, checked: false, covers: [] }]);
-    assert.deepEqual(await listItemPhotoCovers(otherUserId, copy.itemId), []);
+    assert.deepEqual(await listItemPhotoCovers(otherUserId, collectionId, copy.itemId), []);
   });
 
   it("marks the remaining photos nothing to cover in one action, a copy's or all, touching only the unchecked (#1701)", async () => {
@@ -465,7 +465,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     const offerId = await preparingOffer(coveredPlatformId, [covered.itemId, a.itemId, b.itemId, c.itemId]);
     await generate(offerId);
     const bar = { shape: "rect" as const, style: "bar" as const, x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
-    await savePhotoCovers(userId, covered.photoId, [bar]);
+    await savePhotoCovers(userId, collectionId, covered.photoId, [bar]);
     await generate(offerId);
     assert.equal((await getOfferPhotoPlanState(userId, offerId)).covers.uncheckedCount, 3);
 
@@ -501,7 +501,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     // A later offer reuses the check, and a marked photo can still be given covers.
     const later = await preparingOffer(coveredPlatformId, [b.itemId]);
     assert.equal((await getOfferPhotoPlanState(userId, later)).covers.uncheckedCount, 0);
-    await savePhotoCovers(userId, b.photoId, [bar]);
+    await savePhotoCovers(userId, collectionId, b.photoId, [bar]);
     assert.equal((await readOfferCoverWalk(userId, later)).photos[0].covers.length, 1);
   });
 
@@ -587,7 +587,7 @@ describe("covering symbols on offer photos (#1665)", () => {
     it("applies a cover drawn on a photo whatever its area says", async () => {
       const poland = await scannedCopy([polandAreaId]);
       const offerId = await preparingOffer(coveredPlatformId, [poland.itemId]);
-      await savePhotoCovers(userId, poland.photoId, [
+      await savePhotoCovers(userId, collectionId, poland.photoId, [
         { shape: "rect", style: "bar", x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
       ]);
       await generate(offerId);

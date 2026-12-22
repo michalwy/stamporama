@@ -11,12 +11,16 @@ import { readUploadIds } from "../upload-ids";
  * its type says and answers nothing worth reading — nobody is left to read it. The half-sent scan's
  * parts are removed and each row stays as the report the purchase shows next time it is opened.
  */
-export async function POST(request: NextRequest) {
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ collectionId: string }> }
+) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const { collectionId } = await params;
   const ids = await readUploadIds(request);
   if (!ids) return NextResponse.json({ error: "Invalid uploads." }, { status: 400 });
-  return NextResponse.json({ interrupted: await interruptScanUploads(session.user.id, ids) });
+  return NextResponse.json({ interrupted: await interruptScanUploads(session.user.id, collectionId, ids) });
 }

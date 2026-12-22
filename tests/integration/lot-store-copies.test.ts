@@ -39,14 +39,14 @@ describe("storing sorted copies (#565/#571)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    await setPurchaseStatus(userId, purchase.id, "arrived");
-    return createLot(userId, purchase.id, 10);
+    await setPurchaseStatus(userId, collectionId, purchase.id, "arrived");
+    return createLot(userId, collectionId, purchase.id, 10);
   }
 
   async function addCopies(lotId: string, count: number): Promise<string[]> {
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
-      const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
       ids.push(copy.itemId);
     }
     return ids;
@@ -60,7 +60,7 @@ describe("storing sorted copies (#565/#571)", () => {
   ): Promise<string[]> {
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
-      const [copy] = await intakeStamps(userId, { lotId }, {
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, {
         stampId: issueStampId[issueId],
         conditionId,
       });
@@ -156,7 +156,7 @@ describe("storing sorted copies (#565/#571)", () => {
     // is `to sort` whatever the copy is destined for.
     await prisma.item.update({ where: { id: ids[0] }, data: { forSale: true } });
 
-    const result = await bulkUpdateLotItems(userId, ids, {
+    const result = await bulkUpdateLotItems(userId, collectionId, ids, {
       markSorted: true,
       keepDisposition: true,
       locationId: boxId,
@@ -180,7 +180,7 @@ describe("storing sorted copies (#565/#571)", () => {
     const lotId = await arrivedLot();
     const ids = await addCopies(lotId, 2);
 
-    await bulkUpdateLotItems(userId, ids, {
+    await bulkUpdateLotItems(userId, collectionId, ids, {
       markSorted: true,
       keepDisposition: true,
       locationId: albumId,
@@ -198,7 +198,7 @@ describe("storing sorted copies (#565/#571)", () => {
     const lotId = await arrivedLot();
     const ids = await addCopies(lotId, 1);
     await assert.rejects(
-      () => bulkUpdateLotItems(userId, ids, { markSorted: true, locationRef: "A1" }),
+      () => bulkUpdateLotItems(userId, collectionId, ids, { markSorted: true, locationRef: "A1" }),
       /location is needed/i
     );
   });
@@ -206,9 +206,9 @@ describe("storing sorted copies (#565/#571)", () => {
   it("clears the ref along with the location", async () => {
     const lotId = await arrivedLot();
     const ids = await addCopies(lotId, 1);
-    await bulkUpdateLotItems(userId, ids, { locationId: boxId, locationRef: "A900" });
+    await bulkUpdateLotItems(userId, collectionId, ids, { locationId: boxId, locationRef: "A900" });
 
-    await bulkUpdateLotItems(userId, ids, { locationId: null });
+    await bulkUpdateLotItems(userId, collectionId, ids, { locationId: null });
     const [copy] = await readCopies(ids);
     assert.equal(copy.locationId, null);
     assert.equal(copy.locationRef, null);
@@ -220,7 +220,7 @@ describe("storing sorted copies (#565/#571)", () => {
     });
     const lotId = await arrivedLot();
     const first = await addCopies(lotId, 2);
-    await bulkUpdateLotItems(userId, first, { locationId: location.id, locationRef: "A10" });
+    await bulkUpdateLotItems(userId, collectionId, first, { locationId: location.id, locationRef: "A10" });
 
     const afterFirst = await getLocationRefUsage(userId, collectionId, location.id);
     assert.deepEqual(afterFirst.refs, [{ ref: "A10", count: 2 }]);
@@ -233,7 +233,7 @@ describe("storing sorted copies (#565/#571)", () => {
     // box continues the strip rather than starting its own.
     const otherLotId = await arrivedLot();
     const second = await addCopies(otherLotId, 1);
-    await bulkUpdateLotItems(userId, second, { locationId: location.id, locationRef: "A11" });
+    await bulkUpdateLotItems(userId, collectionId, second, { locationId: location.id, locationRef: "A11" });
 
     const afterSecond = await getLocationRefUsage(userId, collectionId, location.id);
     assert.deepEqual(afterSecond.refs, [
@@ -245,7 +245,7 @@ describe("storing sorted copies (#565/#571)", () => {
 
     // Topping the same card up is the ordinary path, and the count is what the dialog confirms on.
     const third = await addCopies(otherLotId, 3);
-    await bulkUpdateLotItems(userId, third, { locationId: location.id, locationRef: "A11" });
+    await bulkUpdateLotItems(userId, collectionId, third, { locationId: location.id, locationRef: "A11" });
     const topped = await getLocationRefUsage(userId, collectionId, location.id);
     assert.equal(topped.refs.find((r) => r.ref === "A11")!.count, 4);
   });
@@ -256,7 +256,7 @@ describe("storing sorted copies (#565/#571)", () => {
     });
     const lotId = await arrivedLot();
     const ids = await addCopies(lotId, 1);
-    await bulkUpdateLotItems(userId, ids, { locationId: location.id, locationRef: "" });
+    await bulkUpdateLotItems(userId, collectionId, ids, { locationId: location.id, locationRef: "" });
 
     const usage = await getLocationRefUsage(userId, collectionId, location.id);
     assert.deepEqual(usage.refs, []);
@@ -268,7 +268,7 @@ describe("storing sorted copies (#565/#571)", () => {
     const lotId = await arrivedLot();
     const ids = await addCopies(lotId, 4);
     // Two copies taken out of the `to sort` worklist by hand, exactly as the chip would show.
-    await bulkUpdateLotItems(userId, ids.slice(0, 2), { deliveryState: "delivered" });
+    await bulkUpdateLotItems(userId, collectionId, ids.slice(0, 2), { deliveryState: "delivered" });
 
     const result = await bulkUpdateLotItemsScoped(
       userId,
@@ -295,7 +295,7 @@ describe("storing sorted copies (#565/#571)", () => {
     const ids = await addCopies(lotId, 3);
     // A copy excluded from the allocation is not a blocker, so the `unpriced` chip skips it — none
     // of these carry a catalog price, so that exclusion is the only thing separating them.
-    await bulkUpdateLotItems(userId, ids.slice(0, 1), { deliveryState: "not_delivered" });
+    await bulkUpdateLotItems(userId, collectionId, ids.slice(0, 1), { deliveryState: "not_delivered" });
 
     const result = await bulkUpdateLotItemsScoped(
       userId,
@@ -371,7 +371,7 @@ describe("storing sorted copies (#565/#571)", () => {
   it("counts a whole-lot selection through the same scope the write uses", async () => {
     const lotId = await arrivedLot();
     const ids = await addCopies(lotId, 4);
-    await bulkUpdateLotItems(userId, ids.slice(0, 3), { deliveryState: "delivered" });
+    await bulkUpdateLotItems(userId, collectionId, ids.slice(0, 3), { deliveryState: "delivered" });
 
     assert.equal(await countLotBulkScope(userId, collectionId, { lotId }), 4);
     assert.equal(
@@ -387,12 +387,12 @@ describe("storing sorted copies (#565/#571)", () => {
     const lotId = await arrivedLot();
     const ids = await addCopies(lotId, 5);
     // Two packed onto A20 in an earlier sitting, one onto A21, one elsewhere, one not filed yet.
-    await bulkUpdateLotItems(userId, ids.slice(0, 2), { locationId: location.id, locationRef: "A20" });
-    await bulkUpdateLotItems(userId, [ids[2]], { locationId: location.id, locationRef: "A21" });
-    await bulkUpdateLotItems(userId, [ids[3]], { locationId: albumId, locationRef: "A20" });
+    await bulkUpdateLotItems(userId, collectionId, ids.slice(0, 2), { locationId: location.id, locationRef: "A20" });
+    await bulkUpdateLotItems(userId, collectionId, [ids[2]], { locationId: location.id, locationRef: "A21" });
+    await bulkUpdateLotItems(userId, collectionId, [ids[3]], { locationId: albumId, locationRef: "A20" });
     // A copy of another lot on the same card is the card's, not the selection's.
     const other = await addCopies(await arrivedLot(), 1);
-    await bulkUpdateLotItems(userId, other, { locationId: location.id, locationRef: "A20" });
+    await bulkUpdateLotItems(userId, collectionId, other, { locationId: location.id, locationRef: "A20" });
 
     assert.deepEqual(await listLotBulkScopeRefs(userId, collectionId, { lotId }, location.id), [
       { ref: "A20", count: 2 },
@@ -411,10 +411,10 @@ describe("storing sorted copies (#565/#571)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    await setPurchaseStatus(userId, purchase.id, "arrived");
+    await setPurchaseStatus(userId, collectionId, purchase.id, "arrived");
     const purchaseId = purchase.id;
-    const openLot = await createLot(userId, purchaseId, 10);
-    const closedLot = await createLot(userId, purchaseId, 10);
+    const openLot = await createLot(userId, collectionId, purchaseId, 10);
+    const closedLot = await createLot(userId, collectionId, purchaseId, 10);
     const openIds = await addCopies(openLot, 2);
     const closedIds = await addCopies(closedLot, 2);
     // A lot closed before its parcel was put away: the cost is split, the copies still `to sort`.
@@ -507,8 +507,8 @@ describe("storing sorted copies (#565/#571)", () => {
     const lotId = await arrivedLot();
     const ids = await addCopies(lotId, 2);
     // Two copies filed one at a time during the pass — the decisions that took the longest.
-    await bulkUpdateLotItems(userId, [ids[0]], { locationId: boxId, locationRef: "F1" });
-    await bulkUpdateLotItems(userId, [ids[1]], { locationId: albumId });
+    await bulkUpdateLotItems(userId, collectionId, [ids[0]], { locationId: boxId, locationRef: "F1" });
+    await bulkUpdateLotItems(userId, collectionId, [ids[1]], { locationId: albumId });
 
     // Store with the location left as is: no `locationId` field at all, so nothing is overwritten.
     await bulkUpdateLotItemsScoped(

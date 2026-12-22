@@ -144,7 +144,7 @@ describe("a multi-stamp copy is a copy of none of its stamps (#745)", () => {
     purchaseId = (
       await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-01-01" })
     ).id;
-    lotId = await createLot(userId, purchaseId, 10);
+    lotId = await createLot(userId, collectionId, purchaseId, 10);
 
     // All three are for sale and in hand, so the only thing that can separate them in any count
     // below is what they carry.

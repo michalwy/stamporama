@@ -107,7 +107,7 @@ describe("merging two sales (#2041)", () => {
         data: { collectionId, purchaseNo: 1, purchasedAt: new Date("2026-01-01"), currency: "PLN" },
       })
     ).id;
-    await createPurchaseSupplyLine(userId, purchaseId, { supplyId, quantity: 10, price: 5 });
+    await createPurchaseSupplyLine(userId, collectionId, purchaseId, { supplyId, quantity: 10, price: 5 });
   });
 
   after(async () => {

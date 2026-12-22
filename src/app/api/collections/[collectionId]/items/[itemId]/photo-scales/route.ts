@@ -14,9 +14,9 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { itemId } = await params;
+  const { collectionId, itemId } = await params;
   try {
-    return NextResponse.json(await readCopyPhotoScales(session.user.id, itemId));
+    return NextResponse.json(await readCopyPhotoScales(session.user.id, collectionId, itemId));
   } catch (err) {
     if (err instanceof PhotoScaleError) return NextResponse.json({ error: err.message }, { status: 404 });
     throw err;

@@ -85,10 +85,10 @@ describe("purchase order lot-state filter (#1394)", () => {
     ).id;
 
     async function lotOf(copies: number): Promise<{ lotId: string; itemIds: string[] }> {
-      const lotId = await createLot(userId, purchaseId, 10, null);
+      const lotId = await createLot(userId, collectionId, purchaseId, 10, null);
       const itemIds: string[] = [];
       for (let i = 0; i < copies; i++) {
-        const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
+        const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
         itemIds.push(copy.itemId);
       }
       return { lotId, itemIds };
@@ -96,7 +96,7 @@ describe("purchase order lot-state filter (#1394)", () => {
 
     // Closed first, open second: the open lot's copies are the newer ones either way the list sorts.
     const closed = await lotOf(1);
-    assert.equal((await closeLot(userId, closed.lotId)).ok, true);
+    assert.equal((await closeLot(userId, collectionId, closed.lotId)).ok, true);
     closedIds = closed.itemIds;
     openIds = (await lotOf(2)).itemIds;
 
@@ -112,7 +112,7 @@ describe("purchase order lot-state filter (#1394)", () => {
       })
     ).id;
     const otherClosed = await lotOf(1);
-    assert.equal((await closeLot(userId, otherClosed.lotId)).ok, true);
+    assert.equal((await closeLot(userId, collectionId, otherClosed.lotId)).ok, true);
     await lotOf(1);
     purchaseId = ownPurchaseId;
 

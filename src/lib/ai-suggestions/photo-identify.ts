@@ -95,7 +95,7 @@ async function pruneOldReads(collectionId: string): Promise<void> {
     select: { id: true, uploadId: true },
   });
   if (old.length === 0) return;
-  await discardStagedUploads(old.flatMap((r) => r.uploadId ?? []));
+  await discardStagedUploads(collectionId, old.flatMap((r) => r.uploadId ?? []));
   await prisma.aiPhotoRead.deleteMany({ where: { id: { in: old.map((r) => r.id) } } });
 }
 
@@ -162,7 +162,7 @@ async function endPhotoRead(
     return true;
   });
   if (!ours) return;
-  await discardStagedUploads([claimed.uploadId]).catch((err) =>
+  await discardStagedUploads(claimed.collectionId, [claimed.uploadId]).catch((err) =>
     console.error(`[ai-photo-read] deleting the picture of read ${claimed.id} failed; the sweep does it`, err)
   );
 }
@@ -189,7 +189,7 @@ export async function runPhotoRead(claimed: ClaimedPhotoRead): Promise<JobOutcom
   let takenOver = false;
   try {
     const { ownerId } = await prisma.collection.findUniqueOrThrow({ where: { id: collectionId }, select: { ownerId: true } });
-    const picture = await readWorkPicture(claimed.uploadId);
+    const picture = await readWorkPicture(collectionId, claimed.uploadId);
     read = await readTile({
       client: access.client,
       model,

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { parseScanSheetTtlSetting } from "../scan-sheet-cleanup-rules";
 
 // How long a collection keeps the card scans of a finished batch (#578). Moved out of
@@ -24,14 +24,14 @@ export async function setCollectionScanSheetTtl(
       'Retention must be a number of days (0 or more), or "off" to keep the scans for ever.'
     );
   }
-  const col = await prisma.collection.findUnique({
+  const col = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
   if (!col || col.ownerId !== ownerId) {
     throw new Error("Collection not found or access denied.");
   }
-  await prisma.collection.update({
+  await collectionDb(collectionId).collection.update({
     where: { id: collectionId },
     data: { scanSheetTtlDays: value },
   });

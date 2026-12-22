@@ -1182,6 +1182,7 @@ export function InventoryItemFormDialog({
                           "@/app/actions/stamps"
                         );
                         const result = await promoteCopyPhotoAction(
+                          collectionId,
                           photoId,
                           target.role,
                           target.title

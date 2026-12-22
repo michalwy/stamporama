@@ -56,13 +56,14 @@ export async function createScanningProfileAction(
 }
 
 export async function updateScanningProfileAction(
+  collectionId: string,
   profileId: string,
   patch: { name?: string; nominalDpi?: number }
 ): Promise<ScanningProfileActionState> {
   const name = typeof patch?.name === "string" ? patch.name : undefined;
   const nominalDpi = typeof patch?.nominalDpi === "number" ? patch.nominalDpi : undefined;
   return run(
-    (ownerId) => updateScanningProfile(ownerId, profileId, { name, nominalDpi }),
+    (ownerId) => updateScanningProfile(ownerId, collectionId, profileId, { name, nominalDpi }),
     "Failed to save the profile. Please try again."
   );
 }
@@ -72,6 +73,7 @@ export async function updateScanningProfileAction(
  * from what was marked — or clear the calibration with null. The scans themselves never arrive.
  */
 export async function calibrateScanningProfileAction(
+  collectionId: string,
   profileId: string,
   stretches: CalibrationStretches | null
 ): Promise<ScanningProfileActionState> {
@@ -81,25 +83,27 @@ export async function calibrateScanningProfileAction(
     return { status: "error", message: "Mark a stretch across and a stretch along before saving." };
   }
   return run(
-    (ownerId) => calibrateScanningProfile(ownerId, profileId, read),
+    (ownerId) => calibrateScanningProfile(ownerId, collectionId, profileId, read),
     "Failed to save the calibration. Please try again."
   );
 }
 
 export async function setDefaultScanningProfileAction(
+  collectionId: string,
   profileId: string
 ): Promise<ScanningProfileActionState> {
   return run(
-    (ownerId) => setDefaultScanningProfile(ownerId, profileId),
+    (ownerId) => setDefaultScanningProfile(ownerId, collectionId, profileId),
     "Failed to change the default. Please try again."
   );
 }
 
 export async function deleteScanningProfileAction(
+  collectionId: string,
   profileId: string
 ): Promise<ScanningProfileActionState> {
   return run(
-    (ownerId) => deleteScanningProfile(ownerId, profileId),
+    (ownerId) => deleteScanningProfile(ownerId, collectionId, profileId),
     "Failed to delete the profile. Please try again."
   );
 }

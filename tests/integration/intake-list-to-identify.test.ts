@@ -89,7 +89,7 @@ describe("Intake documents list — documents with scans still to identify (#258
       status: "arrived",
       contactId,
     });
-    await createLot(userId, purchase.id, 10);
+    await createLot(userId, collectionId, purchase.id, 10);
     return purchase.id;
   }
 
@@ -105,8 +105,8 @@ describe("Intake documents list — documents with scans still to identify (#258
     await sheet(uncut, 1);
     const finished = await order("2026-11-03", supplierId);
     const [first, second] = await cutCard(finished, 1, 2);
-    await identifyTileAsNewCopy(userId, first, { stampId, conditionId });
-    await discardTile(userId, second, "junk");
+    await identifyTileAsNewCopy(userId, collectionId, first, { stampId, conditionId });
+    await discardTile(userId, collectionId, second, "junk");
 
     const filtered = await listed({ toIdentify: true });
     assert.deepEqual(
@@ -128,7 +128,7 @@ describe("Intake documents list — documents with scans still to identify (#258
 
     // Identifying the last waiting tile takes the document off the filtered list.
     for (const [i, tileId] of tiles.entries()) {
-      await identifyTileAsNewCopy(userId, tileId, { stampId, conditionId });
+      await identifyTileAsNewCopy(userId, collectionId, tileId, { stampId, conditionId });
       const still = (await listed({ toIdentify: true })).some((p) => p.id === waiting);
       assert.equal(still, i < tiles.length - 1, `after ${i + 1} of ${tiles.length} identified`);
     }
@@ -137,8 +137,8 @@ describe("Intake documents list — documents with scans still to identify (#258
   it("counts a parked tile as waiting, and an uncut back as a scan to cut", async () => {
     const id = await order("2026-11-04");
     const [parked, done] = await cutCard(id, 1, 2);
-    await parkTile(userId, parked, "need the catalogue");
-    await discardTile(userId, done);
+    await parkTile(userId, collectionId, parked, "need the catalogue");
+    await discardTile(userId, collectionId, done);
     await sheet(id, 1, "back");
 
     const row = (await listed({ toIdentify: true })).find((p) => p.id === id);
@@ -181,7 +181,7 @@ describe("Intake documents list — documents with scans still to identify (#258
       currency: "EUR",
       purchasedAt: "2026-11-10",
     });
-    await createLot(userId, opening.id, null);
+    await createLot(userId, collectionId, opening.id, null);
     await cutCard(opening.id, 1, 2);
     const row = (await listed({ toIdentify: true, type: "opening_balance" })).find(
       (p) => p.id === opening.id

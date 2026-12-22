@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { stampThumbIds } from "./stamp-pictures";
 
 // The thumbnails of stamp rows (#2075; moved out of the phone's files in #3318): the phone's browsed
@@ -18,7 +18,7 @@ export async function loadStampThumbs(
 ): Promise<Map<string, string>> {
   if (stampIds.length === 0) return new Map();
   const ids = [...stampIds];
-  const photos = await prisma.photo.findMany({
+  const photos = await collectionDb(collectionId).photo.findMany({
     where: {
       OR: [
         { stampId: { in: ids } },

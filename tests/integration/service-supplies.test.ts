@@ -132,7 +132,7 @@ describe("a carrier service's usual packing supplies", () => {
       })
     ).id;
     for (const supplyId of [envelopeId, cardId, bubbleId]) {
-      await createPurchaseSupplyLine(userId, purchaseId, { supplyId, quantity: 10, price: 1 });
+      await createPurchaseSupplyLine(userId, collectionId, purchaseId, { supplyId, quantity: 10, price: 1 });
     }
   });
 
@@ -322,7 +322,7 @@ describe("a carrier service's usual packing supplies", () => {
       currency: "EUR",
       supplies: [{ supplyId: tapeId, quantity: 1 }],
     });
-    await deletePackingSupply(userId, tapeId);
+    await deletePackingSupply(userId, collectionId, tapeId);
     assert.deepEqual(await optionSupplies(bareId), []);
 
     await createCarrierService(userId, carrierId, {

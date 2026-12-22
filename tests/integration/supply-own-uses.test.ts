@@ -99,12 +99,12 @@ describe("packing supplies used without a sale", () => {
       await prisma.platform.create({ data: { collectionId, name: "Delcampe" } })
     ).id;
     envelopeId = await createPackingSupply(userId, collectionId, "C6 envelope");
-    batchA = await createPurchaseSupplyLine(userId, await purchase("2026-01-01"), {
+    batchA = await createPurchaseSupplyLine(userId, collectionId, await purchase("2026-01-01"), {
       supplyId: envelopeId,
       quantity: 3,
       price: 0.6,
     });
-    batchB = await createPurchaseSupplyLine(userId, await purchase("2026-02-01", "1.00"), {
+    batchB = await createPurchaseSupplyLine(userId, collectionId, await purchase("2026-02-01", "1.00"), {
       supplyId: envelopeId,
       quantity: 2,
       price: 1,
@@ -112,9 +112,15 @@ describe("packing supplies used without a sale", () => {
   });
 
   after(async () => {
-    // A whole collection still deletes in one statement, own uses and their takes included — which
-    // is what the use's NO ACTION reference to its supply is checked against.
-    await prisma.collection.deleteMany({ where: { id: { in: [collectionId, otherCollectionId] } } });
+    // The purchases and the sales first: PostgreSQL runs a collection's cascades in the order of its
+    // triggers' names, which hold a number of their own in every database, so it may reach the supplies
+    // while a line of one still names them. The app then deletes table by table (`admin.ts`).
+    const collections = { in: [collectionId, otherCollectionId] };
+    await prisma.purchase.deleteMany({ where: { collectionId: collections } });
+    await prisma.sale.deleteMany({ where: { collectionId: collections } });
+    // What is left deletes in one statement, own uses and their takes included — which is what the
+    // use's NO ACTION reference to its supply is checked against.
+    await prisma.collection.deleteMany({ where: { id: collections } });
     await prisma.user.deleteMany({ where: { id: { in: [userId, otherUserId] } } });
   });
 
@@ -150,7 +156,7 @@ describe("packing supplies used without a sale", () => {
   });
 
   it("a lower quantity returns the newest batch's units first, and the use keeps the oldest", async () => {
-    await updateSupplyOwnUse(userId, useOne, {
+    await updateSupplyOwnUse(userId, collectionId, useOne, {
       supplyId: envelopeId,
       quantity: 2,
       usedOn: "2026-03-01",
@@ -162,7 +168,7 @@ describe("packing supplies used without a sale", () => {
 
   it("refuses a correction that asks for more than stock has, and leaves the use as it was", async () => {
     await assert.rejects(
-      updateSupplyOwnUse(userId, useOne, {
+      updateSupplyOwnUse(userId, collectionId, useOne, {
         supplyId: envelopeId,
         quantity: 6,
         usedOn: "2026-03-01",
@@ -212,14 +218,14 @@ describe("packing supplies used without a sale", () => {
   it("a lowered batch can leave the use short, as it can a sale, and only deepening it is refused", async () => {
     // January's batch drops to one envelope (still 0.20): it had handed out three — two to the use,
     // one to the sale — so the later of the two gives back first, then the use.
-    await updatePurchaseSupplyLine(userId, batchA, { supplyId: envelopeId, quantity: 1, price: 0.2 });
+    await updatePurchaseSupplyLine(userId, collectionId, batchA, { supplyId: envelopeId, quantity: 1, price: 0.2 });
     const supply = await envelope();
     assert.deepEqual([supply.shortUnits, supply.ownShortUnits], [1, 1]);
     const entry = await ownEntry(useOne);
     assert.deepEqual([entry.costBase, entry.shortUnits], ["0.20", 1]);
 
     // The note, the date or a lower quantity can still be corrected…
-    await updateSupplyOwnUse(userId, useOne, {
+    await updateSupplyOwnUse(userId, collectionId, useOne, {
       supplyId: envelopeId,
       quantity: 2,
       usedOn: "2026-03-02",
@@ -231,7 +237,7 @@ describe("packing supplies used without a sale", () => {
     );
     // …but asking for more than it already lacks is refused.
     await assert.rejects(
-      updateSupplyOwnUse(userId, useOne, {
+      updateSupplyOwnUse(userId, collectionId, useOne, {
         supplyId: envelopeId,
         quantity: 3,
         usedOn: "2026-03-02",
@@ -242,7 +248,7 @@ describe("packing supplies used without a sale", () => {
   });
 
   it("deleting the use returns its units, and they cover a sale still short of them", async () => {
-    await deleteSupplyOwnUse(userId, useOne);
+    await deleteSupplyOwnUse(userId, collectionId, useOne);
     const supply = await envelope();
     assert.deepEqual([supply.shortUnits, supply.ownShortUnits], [0, 0]);
     assert.equal(supply.history.find((h) => h.kind === "own"), undefined);
@@ -251,7 +257,7 @@ describe("packing supplies used without a sale", () => {
 
   it("a supply used outside sales cannot be deleted, even once its batches are gone", async () => {
     const cardId = await createPackingSupply(userId, collectionId, "Transport card A6");
-    const batch = await createPurchaseSupplyLine(userId, await purchase("2026-01-10"), {
+    const batch = await createPurchaseSupplyLine(userId, collectionId, await purchase("2026-01-10"), {
       supplyId: cardId,
       quantity: 10,
       price: 2,
@@ -262,11 +268,11 @@ describe("packing supplies used without a sale", () => {
       usedOn: "2026-01-11",
       note: null,
     });
-    await deletePurchaseSupplyLine(userId, batch);
+    await deletePurchaseSupplyLine(userId, collectionId, batch);
     const card = (await getSuppliesStock(userId, collectionId)).supplies.find((s) => s.id === cardId)!;
     assert.deepEqual([card.onHand, card.ownShortUnits], [0, 4]);
     await assert.rejects(
-      deletePackingSupply(userId, cardId),
+      deletePackingSupply(userId, collectionId, cardId),
       (e: unknown) => e instanceof PackingSupplyInUseError && e.lineCount === 0 && e.ownUseCount === 1
     );
   });
@@ -286,7 +292,7 @@ describe("packing supplies used without a sale", () => {
 
   it("is the owner's alone", async () => {
     // Every envelope is on the sale by now: buy one more to use.
-    await createPurchaseSupplyLine(userId, await purchase("2026-03-09"), {
+    await createPurchaseSupplyLine(userId, collectionId, await purchase("2026-03-09"), {
       supplyId: envelopeId,
       quantity: 1,
       price: 0.5,
@@ -299,8 +305,8 @@ describe("packing supplies used without a sale", () => {
     });
     const input = { supplyId: envelopeId, quantity: 1, usedOn: "2026-03-10", note: null };
     await assert.rejects(createSupplyOwnUse(otherUserId, collectionId, input), /access denied/);
-    await assert.rejects(updateSupplyOwnUse(otherUserId, useId, input), /access denied/);
-    await assert.rejects(deleteSupplyOwnUse(otherUserId, useId), /access denied/);
+    await assert.rejects(updateSupplyOwnUse(otherUserId, collectionId, useId, input), /access denied/);
+    await assert.rejects(deleteSupplyOwnUse(otherUserId, collectionId, useId), /access denied/);
     // A supply of another collection cannot be named.
     const foreign = await createPackingSupply(otherUserId, otherCollectionId, "Foreign envelope");
     await assert.rejects(

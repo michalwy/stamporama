@@ -234,7 +234,7 @@ export function PhotoCoverWalkDialog({
     setError(undefined);
     startTransition(async () => {
       const { savePhotoCoversAction } = await import("@/app/actions/photo-covers");
-      const result = await savePhotoCoversAction(entry.photoId, covers);
+      const result = await savePhotoCoversAction(collectionId, entry.photoId, covers);
       if (result.status === "error") {
         setError(result.message);
         return;

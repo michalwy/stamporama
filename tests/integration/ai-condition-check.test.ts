@@ -152,7 +152,7 @@ describe("The condition mark check (#3425)", () => {
     ]);
 
     purchaseId = (await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-12-01" })).id;
-    await createLot(userId, purchaseId, 100);
+    await createLot(userId, collectionId, purchaseId, 100);
     stubProvider([answer("ok")]);
     await saveAiApiKey(userId, collectionId, KEY);
     globalThis.fetch = realFetch;
@@ -176,9 +176,9 @@ describe("The condition mark check (#3425)", () => {
   });
 
   it("queues every tile of a front cut", async () => {
-    const sheet = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "front" });
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId }, { source: await card(), mime: "image/png", side: "front" });
     batchNo = sheet.batchNo;
-    await commitCut(userId, sheet.id, BOXES);
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     tileIds = (await prisma.scanTile.findMany({ where: { purchaseId }, orderBy: { position: "asc" }, select: { id: true } })).map((t) => t.id);
     assert.equal(tileIds.length, 3);
     const rows = await prisma.scanTileConditionRead.findMany({ where: { collectionId }, select: { tileId: true, status: true } });
@@ -197,7 +197,7 @@ describe("The condition mark check (#3425)", () => {
 
   it("reads the front with Haiku, and asks Sonnet only when the mark is contradicted outright", async () => {
     const [a, b, c] = tileIds;
-    await setTileMarks(userId, [a], { conditionId: mnh });
+    await setTileMarks(userId, collectionId, [a], { conditionId: mnh });
     // a: marked MNH, a postmark is seen — Haiku, then Sonnet agrees.
     stubProvider([answer({ front: front("present"), back: null }), answer({ front: front("present"), back: null })]);
     assert.equal(await workNext(), a);
@@ -240,27 +240,27 @@ describe("The condition mark check (#3425)", () => {
   it("compares a changed mark at no cost, and asks Sonnet only for a side it has not read", async () => {
     const [, b, c] = tileIds;
     // b marked MNH: nothing seen contradicts it — nothing is queued.
-    await setTileMarks(userId, [b], { conditionId: mnh });
+    await setTileMarks(userId, collectionId, [b], { conditionId: mnh });
     assert.equal((await readRow(b))?.status, "done");
     // c marked U: agrees with the postmark seen — nothing is queued.
-    await setTileMarks(userId, [c], { conditionId: used });
+    await setTileMarks(userId, collectionId, [c], { conditionId: used });
     assert.equal((await readRow(c))?.status, "done");
     // c marked MNH: contradicts the postmark outright, and Sonnet has not read c — queued, Sonnet only.
-    await setTileMarks(userId, [c], { conditionId: mnh });
+    await setTileMarks(userId, collectionId, [c], { conditionId: mnh });
     assert.equal((await readRow(c))?.status, "queued");
     stubProvider([answer({ front: front("none"), back: null })]);
     assert.equal(await workNext(), c);
     assert.deepEqual(sent.map((s) => s.model), [SONNET]);
     // Sonnet did not see it: the second read is kept, and nothing more is asked.
     assert.equal(parseSideRead((await readRow(c))?.frontSecond)?.model, SONNET);
-    await setTileMarks(userId, [c], { conditionId: used });
-    await setTileMarks(userId, [c], { conditionId: mnh });
+    await setTileMarks(userId, collectionId, [c], { conditionId: used });
+    await setTileMarks(userId, collectionId, [c], { conditionId: mnh });
     assert.equal((await readRow(c))?.status, "done");
   });
 
   it("reads the back alone once a back is cut and paired", async () => {
-    const back = await uploadSheet(userId, { purchaseId }, { source: await card(), mime: "image/png", side: "back", batchNo });
-    await commitCut(userId, back.id, BOXES);
+    const back = await uploadSheet(userId, { collectionId, purchaseId }, { source: await card(), mime: "image/png", side: "back", batchNo });
+    await commitCut(userId, collectionId, back.id, BOXES);
     const queued = await prisma.scanTileConditionRead.findMany({ where: { collectionId, status: "queued" }, select: { tileId: true } });
     assert.equal(queued.length, 3);
     stubProvider([answer({ front: null, back: { gum: seen("present"), hinge: seen("none") } })]);
@@ -335,7 +335,7 @@ describe("The condition mark check (#3425)", () => {
   // ── Showing it on the card (#3426) ───────────────────────────────────────────────────────────
 
   async function tileOnCard(tileId: string) {
-    const data = await listScans(userId, { purchaseId });
+    const data = await listScans(userId, { collectionId, purchaseId });
     const tile = data.batches.flatMap((b) => b.tiles).find((t) => t.id === tileId);
     assert.ok(tile);
     return { data, tile };
@@ -372,33 +372,33 @@ describe("The condition mark check (#3425)", () => {
 
   it("keeps a mark on Mark is right, and notes only the first answer in the ledger", async () => {
     const [a] = tileIds;
-    await resolveTileMarkFlag(userId, a, { keep: ["postmark"], red: true });
+    await resolveTileMarkFlag(userId, collectionId, a, { keep: ["postmark"], red: true });
     assert.deepEqual((await readRow(a))?.dismissed, ["postmark"]);
     assert.deepEqual((await outcomes(a)).filter(Boolean), ["kept"]);
     assert.equal((await outcomes(a)).at(-1), "kept", "on the latest read");
     const { tile } = await tileOnCard(a);
     assert.deepEqual(tile.conditionCheck?.dismissed, ["postmark"]);
     // A second answer on the same tile changes the mark but not what was counted.
-    await resolveTileMarkFlag(userId, a, { changeTo: used, red: true });
+    await resolveTileMarkFlag(userId, collectionId, a, { changeTo: used, red: true });
     assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: a } })).markConditionId, used);
     assert.deepEqual((await outcomes(a)).filter(Boolean), ["kept"]);
   });
 
   it("changes the mark on Change to, counting it only for a red frame", async () => {
     const [, b, c] = tileIds;
-    await resolveTileMarkFlag(userId, c, { changeTo: used, red: true });
+    await resolveTileMarkFlag(userId, collectionId, c, { changeTo: used, red: true });
     assert.equal((await prisma.scanTile.findUniqueOrThrow({ where: { id: c } })).markConditionId, used);
     assert.equal((await outcomes(c)).at(-1), "changed");
-    await resolveTileMarkFlag(userId, b, { changeTo: used, red: false });
+    await resolveTileMarkFlag(userId, collectionId, b, { changeTo: used, red: false });
     assert.ok((await outcomes(b)).every((o) => o === null));
   });
 
   it("refuses an unknown trait, a stranger and a tile already dealt with", async () => {
     const [a] = tileIds;
-    await assert.rejects(resolveTileMarkFlag(userId, a, { keep: ["colour"], red: false }), /traits/);
-    await assert.rejects(resolveTileMarkFlag("someone-else", a, { keep: ["postmark"], red: false }));
+    await assert.rejects(resolveTileMarkFlag(userId, collectionId, a, { keep: ["colour"], red: false }), /traits/);
+    await assert.rejects(resolveTileMarkFlag("someone-else", collectionId, a, { keep: ["postmark"], red: false }));
     await prisma.scanTile.update({ where: { id: a }, data: { state: "discarded" } });
-    await assert.rejects(resolveTileMarkFlag(userId, a, { keep: ["postmark"], red: false }), /dealt with/);
+    await assert.rejects(resolveTileMarkFlag(userId, collectionId, a, { keep: ["postmark"], red: false }), /dealt with/);
     await prisma.scanTile.update({ where: { id: a }, data: { state: "unidentified" } });
   });
 

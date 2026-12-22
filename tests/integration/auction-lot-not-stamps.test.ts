@@ -237,7 +237,7 @@ describe("auction lots that are not stamps (#1624)", () => {
       ],
     });
 
-    const purchase = (await getPurchaseDetail(userId, purchaseId))!;
+    const purchase = (await getPurchaseDetail(userId, collectionId, purchaseId))!;
     assert.equal(purchase.lots.length, 1);
     assert.equal(purchase.lots[0].title, "Poland 1950");
     assert.deepEqual(
@@ -272,7 +272,7 @@ describe("auction lots that are not stamps (#1624)", () => {
       shippingCost: null,
       lots: [{ lotId: bookId, price: 13 }],
     });
-    const purchase = (await getPurchaseDetail(userId, purchaseId))!;
+    const purchase = (await getPurchaseDetail(userId, collectionId, purchaseId))!;
     assert.equal(purchase.lots.length, 0);
     assert.deepEqual(
       purchase.expenses.map((e) => [e.label, e.price]),
@@ -284,7 +284,7 @@ describe("auction lots that are not stamps (#1624)", () => {
       blocked("settled")
     );
 
-    await deletePurchaseExpense(userId, purchase.expenses[0].id);
+    await deletePurchaseExpense(userId, collectionId, purchase.expenses[0].id);
     const lot = await prisma.auctionLot.findUniqueOrThrow({ where: { id: bookId } });
     // The bidding record stands, and is editable again.
     assert.equal(lot.purchaseExpenseId, null);

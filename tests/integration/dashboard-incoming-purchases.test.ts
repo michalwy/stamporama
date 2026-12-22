@@ -130,33 +130,33 @@ describe("the dashboard's Incoming purchases section (#1810)", () => {
     const id = await purchase("2026-01-05");
     await backdate(id, "2026-01-05T00:00:00Z");
 
-    await setPurchaseStatus(userId, id, "preparing");
+    await setPurchaseStatus(userId, collectionId, id, "preparing");
     assert.equal((await stampOf(id)).toISOString(), "2026-01-05T00:00:00.000Z", "same status is no change");
 
-    await updatePurchase(userId, id, { currency: "EUR", purchasedAt: "2026-01-06", contactId: sellerId, status: "preparing" });
+    await updatePurchase(userId, collectionId, id, { currency: "EUR", purchasedAt: "2026-01-06", contactId: sellerId, status: "preparing" });
     assert.equal((await stampOf(id)).toISOString(), "2026-01-05T00:00:00.000Z", "an edit restating it is no change");
 
-    await setPurchaseStatus(userId, id, "in_transit");
+    await setPurchaseStatus(userId, collectionId, id, "in_transit");
     const transit = await stampOf(id);
     assert.ok(transit.getTime() > Date.parse("2026-02-01"), "moving to In transit stamps it");
 
     await backdate(id, "2026-01-07T00:00:00Z");
-    await updatePurchase(userId, id, { currency: "EUR", purchasedAt: "2026-01-06", contactId: sellerId, status: "preparing" });
+    await updatePurchase(userId, collectionId, id, { currency: "EUR", purchasedAt: "2026-01-06", contactId: sellerId, status: "preparing" });
     assert.ok((await stampOf(id)).getTime() > Date.parse("2026-02-01"), "an edit that changes it stamps it");
 
     await backdate(id, "2026-01-07T00:00:00Z");
-    await markPurchaseArrived(userId, id);
+    await markPurchaseArrived(userId, collectionId, id);
     assert.ok((await stampOf(id)).getTime() > Date.parse("2026-02-01"), "arriving stamps it");
 
     await backdate(id, "2026-01-08T00:00:00Z");
-    await markPurchaseArrived(userId, id);
+    await markPurchaseArrived(userId, collectionId, id);
     assert.equal((await stampOf(id)).toISOString(), "2026-01-08T00:00:00.000Z", "arriving again does not");
 
-    await markPurchaseCompleted(userId, id);
+    await markPurchaseCompleted(userId, collectionId, id);
     assert.ok((await stampOf(id)).getTime() > Date.parse("2026-02-01"), "completing stamps it");
 
     await backdate(id, "2026-01-09T00:00:00Z");
-    await reopenCompletedPurchase(userId, id);
+    await reopenCompletedPurchase(userId, collectionId, id);
     assert.ok((await stampOf(id)).getTime() > Date.parse("2026-02-01"), "reopening stamps it");
 
     await prisma.purchase.delete({ where: { id } });
@@ -166,8 +166,8 @@ describe("the dashboard's Incoming purchases section (#1810)", () => {
     const older = await purchase("2026-03-01");
     const newer = await purchase("2026-02-01");
     const preparing = await purchase("2026-01-01");
-    await setPurchaseStatus(userId, older, "in_transit");
-    await setPurchaseStatus(userId, newer, "in_transit");
+    await setPurchaseStatus(userId, collectionId, older, "in_transit");
+    await setPurchaseStatus(userId, collectionId, newer, "in_transit");
     // Bought later but shipped earlier: the age is in the state, not since the purchase.
     await backdate(older, "2026-03-02T00:00:00Z");
     await backdate(newer, "2026-03-05T00:00:00Z");
@@ -190,12 +190,12 @@ describe("the dashboard's Incoming purchases section (#1810)", () => {
     const toSort = await purchase("2026-04-01");
     const allClosed = await purchase("2026-04-02");
     const completed = await purchase("2026-04-03");
-    for (const id of [toSort, allClosed, completed]) await markPurchaseArrived(userId, id);
+    for (const id of [toSort, allClosed, completed]) await markPurchaseArrived(userId, collectionId, id);
     await lot(toSort, "closed");
     await lot(toSort, "open");
     await lot(allClosed, "closed");
     await lot(completed, "open");
-    await markPurchaseCompleted(userId, completed);
+    await markPurchaseCompleted(userId, collectionId, completed);
 
     const opening = (
       await createPurchase(userId, collectionId, {

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb, instanceTaskDb } from "./db-handles";
 import { intakeDocumentRef } from "./purchase-kind";
 import {
   asScanUploadStatus,
@@ -32,7 +32,7 @@ interface ScanNotice {
 }
 
 async function assertOwner(ownerId: string, collectionId: string): Promise<void> {
-  const found = await prisma.collection.findFirst({
+  const found = await collectionDb(collectionId).collection.findFirst({
     where: { id: collectionId, ownerId },
     select: { id: true },
   });
@@ -52,8 +52,8 @@ export async function failedScanPreparations(
   await assertOwner(ownerId, collectionId);
   const where = { collectionId, status: which === "held" ? "duplicate" : "failed" };
   const [total, rows] = await Promise.all([
-    prisma.scanUpload.count({ where }),
-    prisma.scanUpload.findMany({
+    collectionDb(collectionId).scanUpload.count({ where }),
+    collectionDb(collectionId).scanUpload.findMany({
       where,
       orderBy: { updatedAt: "desc" },
       take: limit,
@@ -102,7 +102,7 @@ export async function scansInPreparation(
 ): Promise<ScanInPreparation[]> {
   await assertOwner(ownerId, collectionId);
   const [rows, queue] = await Promise.all([
-    prisma.scanUpload.findMany({
+    collectionDb(collectionId).scanUpload.findMany({
       where: { collectionId, status: { in: ["queued", "preparing"] } },
       orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
       select: {
@@ -115,7 +115,7 @@ export async function scansInPreparation(
         purchase: { select: { kind: true, purchaseNo: true } },
       },
     }),
-    prisma.scanUpload.findMany({
+    instanceTaskDb("background_work").scanUpload.findMany({
       where: { status: { in: ["queued", "preparing"] } },
       select: { id: true, status: true, queuedAt: true },
     }),

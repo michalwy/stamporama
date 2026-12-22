@@ -216,7 +216,7 @@ export function CopyDetailPanel({
   const confirmReview = () => {
     startTransition(async () => {
       const { confirmCopyApiReviewsAction } = await import("@/app/actions/purchases");
-      const result = await confirmCopyApiReviewsAction({ itemIds: [item.id] });
+      const result = await confirmCopyApiReviewsAction(collectionId, { itemIds: [item.id] });
       if (result.status === "error") {
         toast({ message: result.message, tone: "error" });
         return;

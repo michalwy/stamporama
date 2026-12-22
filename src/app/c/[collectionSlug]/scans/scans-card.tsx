@@ -478,7 +478,7 @@ export function ScansCard({
   const { invalidateScans } = useInvalidateScans();
   /** The owner as the server actions name it. Built once here so the batch-level writes cannot each
    * spell it differently. */
-  const ownerRef = { purchaseId };
+  const owner = { collectionId, purchaseId };
   const { invalidateLotCopies } = useInvalidateLotCopies();
   const { invalidateList: invalidateInventory } = useInvalidateInventory();
   // Collection URLs are slug-addressed (`/c/[collectionSlug]/…`), and what this component is handed
@@ -794,7 +794,7 @@ export function ScansCard({
     if (tileIds.length === 0) return;
     setError(null);
     startTransition(async () => {
-      const result = await markTilesAction(tileIds, patch, { onlyUnmarked });
+      const result = await markTilesAction(collectionId, tileIds, patch, { onlyUnmarked });
       if (result.status === "error") setError(result.message);
       else void invalidateScans(collectionId);
     });
@@ -907,7 +907,7 @@ export function ScansCard({
   const openProposed = async (sheet: ScanCutEditorSheet, frontTileCount: number | null) => {
     setDetecting(true);
     try {
-      const { boxes } = await proposeCutAction(sheet.id);
+      const { boxes } = await proposeCutAction(collectionId, sheet.id);
       setEditor({ sheet, initialBoxes: boxes, frontTileCount });
     } finally {
       setDetecting(false);
@@ -1145,13 +1145,13 @@ export function ScansCard({
   const commitBoxes = async (target: EditorTarget, boxes: CutBox[]) => {
     const review = target.review;
     if (review) {
-      const recut = await recutBatchAction(ownerRef, review.batchNo);
+      const recut = await recutBatchAction(owner, review.batchNo);
       if (recut.status === "error") {
         setError(recut.message);
         return;
       }
     }
-    const result = await commitCutAction(target.sheet.id, boxes);
+    const result = await commitCutAction(collectionId, target.sheet.id, boxes);
     if (result.status === "error") {
       setError(result.message);
       // The re-cut has happened, so the editor is an ordinary cut of an uncut sheet from here.
@@ -1186,7 +1186,7 @@ export function ScansCard({
   const acceptCut = (batchNo: number) => {
     setError(null);
     startTransition(async () => {
-      const result = await markCutReviewedAction(ownerRef, batchNo);
+      const result = await markCutReviewedAction(owner, batchNo);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -1212,7 +1212,7 @@ export function ScansCard({
   const pair = (backTileId: string, frontTileId: string) => {
     setError(null);
     startTransition(async () => {
-      const result = await pairTilesAction(backTileId, frontTileId);
+      const result = await pairTilesAction(collectionId, backTileId, frontTileId);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -1239,7 +1239,7 @@ export function ScansCard({
   const changeTurnover = (batchNo: number, to: BackTurnover) => {
     setError(null);
     startTransition(async () => {
-      const result = await setBackTurnoverAction(ownerRef, batchNo, to);
+      const result = await setBackTurnoverAction(owner, batchNo, to);
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -1254,7 +1254,7 @@ export function ScansCard({
   const rename = (batchNo: number, label: string) => {
     setError(null);
     startTransition(async () => {
-      const result = await setBatchLabelAction(ownerRef, batchNo, label);
+      const result = await setBatchLabelAction(owner, batchNo, label);
       if (result.status === "error") setError(result.message);
       else refresh();
     });
@@ -1326,7 +1326,7 @@ export function ScansCard({
     }
     setError(null);
     startTransition(async () => {
-      const result = await setBatchKindAction(ownerRef, batch.batchNo, to);
+      const result = await setBatchKindAction(owner, batch.batchNo, to);
       if (result.status === "error") setError(result.message);
       else refresh();
     });
@@ -1338,7 +1338,7 @@ export function ScansCard({
   const deleteScans = (batchNos: number[]) => {
     setDeleteError(null);
     startTransition(async () => {
-      const result = await deleteBatchesAction(ownerRef, batchNos);
+      const result = await deleteBatchesAction(owner, batchNos);
       if (result.status === "error") {
         setDeleteError(result.message);
         return;
@@ -1358,7 +1358,7 @@ export function ScansCard({
       // re-cut that ran before the kind landed would draw the card again under the very kind that
       // was wrong.
       if (target.kind === "sheetKind") {
-        const set = await setBatchKindAction(ownerRef, target.batchNo, target.to);
+        const set = await setBatchKindAction(owner, target.batchNo, target.to);
         if (set.status === "error") {
           setError(set.message);
           return;
@@ -1369,7 +1369,7 @@ export function ScansCard({
         return;
       }
       if (target.kind === "removeBack") {
-        const removed = await removeBackScanAction(ownerRef, target.batchNo);
+        const removed = await removeBackScanAction(owner, target.batchNo);
         if (removed.status === "error") {
           setError(removed.message);
           return;
@@ -1390,8 +1390,8 @@ export function ScansCard({
       }
       const result =
         target.kind === "delete"
-          ? await deleteBatchesAction(ownerRef, [target.batchNo])
-          : await recutBatchAction(ownerRef, target.batchNo);
+          ? await deleteBatchesAction(owner, [target.batchNo])
+          : await recutBatchAction(owner, target.batchNo);
       if (result.status === "error") {
         setError(result.message);
         return;

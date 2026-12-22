@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { makeCatalogLabeller } from "./collection-search";
 import type { NotedStamp } from "./phone-purchase-rules";
 
@@ -11,12 +11,12 @@ import type { NotedStamp } from "./phone-purchase-rules";
  */
 export async function listPurchaseNotedStamps(
   ownerId: string,
+  collectionId: string,
   purchaseId: string
 ): Promise<NotedStamp[]> {
-  const purchase = await prisma.purchase.findUnique({
-    where: { id: purchaseId },
+  const purchase = await collectionDb(collectionId).purchase.findUnique({
+    where: { id: purchaseId, collectionId },
     select: {
-      collectionId: true,
       collection: { select: { ownerId: true } },
       notedStamps: {
         orderBy: { position: "asc" },
@@ -38,11 +38,11 @@ export async function listPurchaseNotedStamps(
   if (!purchase || purchase.collection.ownerId !== ownerId) return [];
   if (purchase.notedStamps.length === 0) return [];
 
-  const vendors = await prisma.catalogVendor.findMany({
-    where: { collectionId: purchase.collectionId },
+  const vendors = await collectionDb(collectionId).catalogVendor.findMany({
+    where: { collectionId },
     select: { id: true, abbreviation: true },
   });
-  const labeller = await makeCatalogLabeller(purchase.collectionId, vendors);
+  const labeller = await makeCatalogLabeller(collectionId, vendors);
 
   return purchase.notedStamps.map(({ stamp }) => {
     const link = stamp.stampAreaLinks.find((l) => l.isPrimary) ?? stamp.stampAreaLinks[0];

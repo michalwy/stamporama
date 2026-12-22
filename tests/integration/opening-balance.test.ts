@@ -144,7 +144,7 @@ describe("opening balance", () => {
 
   it("keeps its type on an edit, and has no delivery status to set or arrive", async () => {
     const doc = await openingBalance("Inheritance");
-    const edited = await updatePurchase(userId, doc.id, {
+    const edited = await updatePurchase(userId, collectionId, doc.id, {
       kind: "opening_balance",
       title: "Inheritance from grandfather",
       purchasedAt: "2026-09-10",
@@ -154,11 +154,11 @@ describe("opening balance", () => {
     assert.equal(edited.purchasedAt, "2026-09-10");
 
     await assert.rejects(
-      updatePurchase(userId, doc.id, { kind: "purchase", purchasedAt: "2026-09-10", currency: "EUR" }),
+      updatePurchase(userId, collectionId, doc.id, { kind: "purchase", purchasedAt: "2026-09-10", currency: "EUR" }),
       /cannot be changed/
     );
-    await assert.rejects(setPurchaseStatus(userId, doc.id, "in_transit"), /no delivery status/);
-    await assert.rejects(markPurchaseArrived(userId, doc.id), /no delivery status/);
+    await assert.rejects(setPurchaseStatus(userId, collectionId, doc.id, "in_transit"), /no delivery status/);
+    await assert.rejects(markPurchaseArrived(userId, collectionId, doc.id), /no delivery status/);
   });
 
   it("the database refuses an opening balance carrying a supplier's shipping", async () => {
@@ -207,12 +207,12 @@ describe("opening balance", () => {
         (p) => p.id === doc.id
       )!;
 
-    await createLot(userId, doc.id, null, "No value");
+    await createLot(userId, collectionId, doc.id, null, "No value");
     let row = await read();
     assert.equal(row.total, null);
     assert.equal(row.unvaluedLotCount, 1);
 
-    await createLot(userId, doc.id, 12.5, "Valued");
+    await createLot(userId, collectionId, doc.id, 12.5, "Valued");
     row = await read();
     assert.equal(row.total, "12.50");
     assert.equal(row.unvaluedLotCount, 1);
@@ -220,8 +220,8 @@ describe("opening balance", () => {
 
   it("lands identified copies to sort, never ordered", async () => {
     const doc = await openingBalance("To sort");
-    const lotId = await createLot(userId, doc.id, null, null);
-    const [copy] = await intakeStamps(userId, { lotId }, { stampId: pricedStampId, conditionId });
+    const lotId = await createLot(userId, collectionId, doc.id, null, null);
+    const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId: pricedStampId, conditionId });
     const item = await prisma.item.findUniqueOrThrow({
       where: { id: copy.itemId },
       select: { deliveryState: true, costBasis: true },
@@ -232,12 +232,12 @@ describe("opening balance", () => {
 
   it("closes a valued lot into per-copy shares, as a purchase lot does", async () => {
     const doc = await openingBalance("Valued lot");
-    const lotId = await createLot(userId, doc.id, 40, "Valued");
-    await intakeStamps(userId, { lotId }, { stampId: pricedStampId, conditionId });
-    await intakeStamps(userId, { lotId }, { stampId: otherPricedStampId, conditionId });
+    const lotId = await createLot(userId, collectionId, doc.id, 40, "Valued");
+    await intakeStamps(userId, collectionId, { lotId }, { stampId: pricedStampId, conditionId });
+    await intakeStamps(userId, collectionId, { lotId }, { stampId: otherPricedStampId, conditionId });
     assert.deepEqual(await costStates(lotId), ["pending", "pending"]);
 
-    const result = await closeLot(userId, lotId);
+    const result = await closeLot(userId, collectionId, lotId);
     assert.deepEqual(result, { ok: true, snapshotCount: 2 });
     const bases = await prisma.item.findMany({ where: { lotId }, select: { stampId: true, costBasis: true } });
     const byStamp = new Map(bases.map((b) => [b.stampId, b.costBasis?.toFixed(2)]));
@@ -245,7 +245,7 @@ describe("opening balance", () => {
     assert.equal(byStamp.get(pricedStampId), "30.00");
     assert.equal(byStamp.get(otherPricedStampId), "10.00");
 
-    const detail = await getPurchaseDetail(userId, doc.id);
+    const detail = await getPurchaseDetail(userId, collectionId, doc.id);
     const lot = detail!.lots.find((l) => l.id === lotId)!;
     assert.equal(lot.price, "40.00");
     assert.equal(lot.poolBase, "40.00");
@@ -253,19 +253,19 @@ describe("opening balance", () => {
 
   it("closes a lot without a value with every copy's cost not applicable — open or closed", async () => {
     const doc = await openingBalance("Unvalued lot");
-    const lotId = await createLot(userId, doc.id, null, "No value");
-    await intakeStamps(userId, { lotId }, { stampId: pricedStampId, conditionId });
-    await intakeStamps(userId, { lotId }, { stampId: otherPricedStampId, conditionId });
+    const lotId = await createLot(userId, collectionId, doc.id, null, "No value");
+    await intakeStamps(userId, collectionId, { lotId }, { stampId: pricedStampId, conditionId });
+    await intakeStamps(userId, collectionId, { lotId }, { stampId: otherPricedStampId, conditionId });
 
     // Open: never pending.
     assert.deepEqual(await costStates(lotId), ["none", "none"]);
-    const detail = await getPurchaseDetail(userId, doc.id);
+    const detail = await getPurchaseDetail(userId, collectionId, doc.id);
     const lot = detail!.lots.find((l) => l.id === lotId)!;
     assert.equal(lot.price, null);
     assert.equal(lot.poolTx, null);
     assert.equal(lot.poolBase, null);
 
-    const result = await closeLot(userId, lotId);
+    const result = await closeLot(userId, collectionId, lotId);
     assert.deepEqual(result, { ok: true, snapshotCount: 0 });
     const closed = await prisma.purchaseLot.findUniqueOrThrow({ where: { id: lotId }, select: { status: true } });
     assert.equal(closed.status, "closed");
@@ -274,18 +274,18 @@ describe("opening balance", () => {
     assert.ok(bases.every((b) => b.costBasis === null));
     assert.deepEqual(await costStates(lotId), ["none", "none"]);
 
-    await reopenLot(userId, lotId);
+    await reopenLot(userId, collectionId, lotId);
     assert.deepEqual(await costStates(lotId), ["none", "none"]);
   });
 
   it("refuses to close while a copy lacks a primary-catalogue price — valued or not", async () => {
     for (const price of [25, null]) {
       const doc = await openingBalance(`Unpriced ${price ?? "none"}`);
-      const lotId = await createLot(userId, doc.id, price, null);
-      await intakeStamps(userId, { lotId }, { stampId: pricedStampId, conditionId });
-      const [unpriced] = await intakeStamps(userId, { lotId }, { stampId: unpricedStampId, conditionId });
+      const lotId = await createLot(userId, collectionId, doc.id, price, null);
+      await intakeStamps(userId, collectionId, { lotId }, { stampId: pricedStampId, conditionId });
+      const [unpriced] = await intakeStamps(userId, collectionId, { lotId }, { stampId: unpricedStampId, conditionId });
 
-      const result = await closeLot(userId, lotId);
+      const result = await closeLot(userId, collectionId, lotId);
       assert.equal(result.ok, false);
       assert.ok(!result.ok && result.reason === "missing-price");
       assert.ok(!result.ok && result.itemIds.includes(unpriced.itemId));
@@ -296,41 +296,41 @@ describe("opening balance", () => {
 
   it("keeps a zero opening value as a value, distinct from none", async () => {
     const doc = await openingBalance("Zero value");
-    const lotId = await createLot(userId, doc.id, 0, null);
-    await intakeStamps(userId, { lotId }, { stampId: pricedStampId, conditionId });
+    const lotId = await createLot(userId, collectionId, doc.id, 0, null);
+    await intakeStamps(userId, collectionId, { lotId }, { stampId: pricedStampId, conditionId });
     const lot = await prisma.purchaseLot.findUniqueOrThrow({ where: { id: lotId }, select: { price: true } });
     assert.equal(lot.price?.toFixed(2), "0.00");
     assert.deepEqual(await costStates(lotId), ["pending"]);
-    await closeLot(userId, lotId);
+    await closeLot(userId, collectionId, lotId);
     assert.deepEqual(await costStates(lotId), ["known"]);
   });
 
   it("allows clearing a lot's opening value, and never a purchase lot's price", async () => {
     const doc = await openingBalance("Clear value");
-    const lotId = await createLot(userId, doc.id, 10, null);
-    await updateLot(userId, lotId, { price: null });
+    const lotId = await createLot(userId, collectionId, doc.id, 10, null);
+    await updateLot(userId, collectionId, lotId, { price: null });
     const lot = await prisma.purchaseLot.findUniqueOrThrow({ where: { id: lotId }, select: { price: true } });
     assert.equal(lot.price, null);
 
     const purchase = await createPurchase(userId, collectionId, { purchasedAt: "2026-09-16", currency: "EUR" });
-    await assert.rejects(createLot(userId, purchase.id, null, null), /price is required/);
-    const purchaseLotId = await createLot(userId, purchase.id, 5, null);
-    await assert.rejects(updateLot(userId, purchaseLotId, { price: null }), /price is required/);
+    await assert.rejects(createLot(userId, collectionId, purchase.id, null, null), /price is required/);
+    const purchaseLotId = await createLot(userId, collectionId, purchase.id, 5, null);
+    await assert.rejects(updateLot(userId, collectionId, purchaseLotId, { price: null }), /price is required/);
   });
 
   // #1325: the summary panel leads with this rather than an order total.
   it("states the opening value for its panel, and none in words rather than as 0.00", async () => {
     const doc = await openingBalance("Panel value");
-    const noneId = await createLot(userId, doc.id, null, "No value");
+    const noneId = await createLot(userId, collectionId, doc.id, null, "No value");
 
-    let detail = (await getPurchaseDetail(userId, doc.id))!;
+    let detail = (await getPurchaseDetail(userId, collectionId, doc.id))!;
     assert.equal(detail.openingValue?.value, null);
     assert.equal(detail.openingValue?.unvaluedLotCount, 1);
     assert.equal(detail.lots[0].openingValue?.value, null);
 
-    const valuedId = await createLot(userId, doc.id, 12.5, "Valued");
-    await createLot(userId, doc.id, 7.25, "Also valued");
-    detail = (await getPurchaseDetail(userId, doc.id))!;
+    const valuedId = await createLot(userId, collectionId, doc.id, 12.5, "Valued");
+    await createLot(userId, collectionId, doc.id, 7.25, "Also valued");
+    detail = (await getPurchaseDetail(userId, collectionId, doc.id))!;
     assert.deepEqual(detail.openingValue, {
       scope: "order",
       value: { tx: "19.75", base: "19.75" },
@@ -345,8 +345,8 @@ describe("opening balance", () => {
 
     // A purchase has an order total and no opening value.
     const purchase = await createPurchase(userId, collectionId, { purchasedAt: "2026-09-16", currency: "EUR" });
-    await createLot(userId, purchase.id, 5, null);
-    const purchaseDetail = (await getPurchaseDetail(userId, purchase.id))!;
+    await createLot(userId, collectionId, purchase.id, 5, null);
+    const purchaseDetail = (await getPurchaseDetail(userId, collectionId, purchase.id))!;
     assert.equal(purchaseDetail.openingValue, null);
     assert.equal(purchaseDetail.lots[0].openingValue, null);
     assert.equal(purchaseDetail.spend.tx.total, "5.00");

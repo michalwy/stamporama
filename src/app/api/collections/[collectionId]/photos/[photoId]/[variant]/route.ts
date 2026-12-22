@@ -74,7 +74,7 @@ export async function GET(
     return refuse("Not found", 404);
   }
 
-  const photo = await getPhotoForServing(photoId);
+  const photo = await getPhotoForServing(collectionId, photoId);
   // Authorize by the photo's real owning collection + owner, and require the URL's collection
   // to match so a photo can't be addressed through someone else's collection id.
   if (

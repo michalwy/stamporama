@@ -126,7 +126,7 @@ describe("lot for-sale set completeness (#563)", () => {
     purchaseId = (
       await createPurchase(userId, collectionId, { currency: "EUR", purchasedAt: "2026-01-01" })
     ).id;
-    lotId = await createLot(userId, purchaseId, 10);
+    lotId = await createLot(userId, collectionId, purchaseId, 10);
 
     // In the lot and listable: 1 and 2 sorted, 3 still on the desk — all three count.
     await createItem(userId, collectionId, {
@@ -289,7 +289,7 @@ describe("lot for-sale set completeness (#563)", () => {
   it("scopes `from here` to the order in the by-issue view across its lots", async () => {
     // A second lot of the same parcel: its copies are not *this* lot's, but they did arrive in
     // this order, which is what the order-level view is grouped by.
-    const otherLot = await createLot(userId, purchaseId, 5);
+    const otherLot = await createLot(userId, collectionId, purchaseId, 5);
     await createItem(userId, collectionId, {
       stampId: s5,
       conditionId,

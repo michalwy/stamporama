@@ -106,7 +106,7 @@ describe("platform figures (#1960)", () => {
         status: "arrived",
       })
     ).id;
-    await createLot(userId, first, 10, null);
+    await createLot(userId, collectionId, first, 10, null);
     const second = (
       await createPurchase(userId, collectionId, {
         platformId,
@@ -115,7 +115,7 @@ describe("platform figures (#1960)", () => {
         status: "completed",
       })
     ).id;
-    await createLot(userId, second, 7, null);
+    await createLot(userId, collectionId, second, 7, null);
   });
 
   after(async () => {

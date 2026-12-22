@@ -39,7 +39,7 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const sheet = await getSheetForServing(sheetId);
+  const sheet = await getSheetForServing(collectionId, sheetId);
   // Authorize by the sheet's real owning collection + owner, and require the URL's collection to
   // match so a scan cannot be addressed through someone else's collection id.
   //

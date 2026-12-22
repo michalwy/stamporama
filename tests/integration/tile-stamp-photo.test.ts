@@ -86,13 +86,13 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
       currency: "EUR",
       purchasedAt: "2026-02-01",
     });
-    await createLot(userId, purchase.id, 100);
-    const sheet = await uploadSheet(userId, { purchaseId: purchase.id }, {
+    await createLot(userId, collectionId, purchase.id, 100);
+    const sheet = await uploadSheet(userId, { collectionId, purchaseId: purchase.id }, {
       source: await card(cardNo++),
       mime: "image/png",
       side: "front",
     });
-    await commitCut(userId, sheet.id, BOXES);
+    await commitCut(userId, collectionId, sheet.id, BOXES);
     const rows = await prisma.scanTile.findMany({
       where: { purchaseId: purchase.id },
       orderBy: { position: "asc" },
@@ -208,7 +208,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     // The first copy: its picture seeds 3a and is propagated up to 3 (#149, #347).
     const [poor] = await tiles();
     const poorFront = await frontOf(poor);
-    await identifyTileAsNewCopy(userId, poor, { stampId: variant, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, poor, { stampId: variant, conditionId });
     assert.ok(await mainShows(variant, poorFront));
     assert.ok(await mainShows(umbrella, poorFront));
 
@@ -216,11 +216,11 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     const [, better] = await tiles();
     const betterFront = await frontOf(better);
     const [, untouched] = await tiles();
-    await identifyTileAsNewCopy(userId, untouched, { stampId: variant, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, untouched, { stampId: variant, conditionId });
     assert.ok(await mainShows(variant, poorFront), "absent is the auto-seed, which never replaces");
 
     // …and with the option on, it replaces both.
-    await identifyTileAsNewCopy(userId, better, {
+    await identifyTileAsNewCopy(userId, collectionId, better, {
       stampId: variant,
       conditionId,
       stampPhotoTileId: better,
@@ -245,14 +245,14 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     // 3b is identified first, so the umbrella shows 3b's picture…
     const [sibling, poor] = await tiles();
     const siblingFront = await frontOf(sibling);
-    await identifyTileAsNewCopy(userId, sibling, { stampId: b, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, sibling, { stampId: b, conditionId });
     // …and 3a's own poor picture stays on 3a alone.
-    await identifyTileAsNewCopy(userId, poor, { stampId: a, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, poor, { stampId: a, conditionId });
     assert.ok(await mainShows(umbrella, siblingFront));
 
     const [better] = await tiles();
     const betterFront = await frontOf(better);
-    await identifyTileAsNewCopy(userId, better, { stampId: a, conditionId, stampPhotoTileId: better });
+    await identifyTileAsNewCopy(userId, collectionId, better, { stampId: a, conditionId, stampPhotoTileId: better });
     assert.ok(await mainShows(a, betterFront));
     assert.ok(await mainShows(umbrella, siblingFront), "not the picture replaced, so not replaced");
 
@@ -271,7 +271,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     });
     const [reference] = await tiles();
     const referenceFront = await frontOf(reference);
-    await identifyTileAsNewCopy(userId, reference, {
+    await identifyTileAsNewCopy(userId, collectionId, reference, {
       stampId: bare.variants[0],
       conditionId,
       stampPhotoTileId: reference,
@@ -284,14 +284,14 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     const stamp = (await prisma.stamp.create({ data: { collectionId, name: "Run" } })).id;
     const run = await tiles();
     const pickedFront = await frontOf(run[1]);
-    await identifyTilesAsNewCopies(userId, run, { stampId: stamp, conditionId, stampPhotoTileId: run[1] });
+    await identifyTilesAsNewCopies(userId, collectionId, run, { stampId: stamp, conditionId, stampPhotoTileId: run[1] });
     assert.ok(await mainShows(stamp, pickedFront));
     assert.equal(await prisma.photo.count({ where: { stampId: stamp } }), 1);
 
     // Off, on a stamp with no photo: the collector said no, so the seed does not run either.
     const bare = (await prisma.stamp.create({ data: { collectionId, name: "Bare" } })).id;
     const [off] = await tiles();
-    await identifyTileAsNewCopy(userId, off, { stampId: bare, conditionId, stampPhotoTileId: null });
+    await identifyTileAsNewCopy(userId, collectionId, off, { stampId: bare, conditionId, stampPhotoTileId: null });
     assert.equal(await prisma.photo.count({ where: { stampId: bare } }), 0);
   });
 
@@ -300,7 +300,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     const [first, second] = await tiles();
     await assert.rejects(
       () =>
-        identifyTileAsNewCopy(userId, first, {
+        identifyTileAsNewCopy(userId, collectionId, first, {
           stampId: stamp,
           conditionId,
           formatId,
@@ -309,7 +309,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
       (e) => e instanceof ScanValidationError && /single/.test(e.message)
     );
     await assert.rejects(
-      () => identifyTileAsNewCopy(userId, first, { stampId: stamp, conditionId, stampPhotoTileId: second }),
+      () => identifyTileAsNewCopy(userId, collectionId, first, { stampId: stamp, conditionId, stampPhotoTileId: second }),
       (e) => e instanceof ScanValidationError && /tile being identified/.test(e.message)
     );
     assert.equal(await prisma.item.count({ where: { stampId: stamp } }), 0);
@@ -326,13 +326,13 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
 
     // Absent — the auto-seed — finds a stamp with no photo, and still gives it nothing.
     const [seeded, chosen] = await tiles();
-    await identifyTileAsNewCopy(userId, seeded, { stampId: bare, conditionId, stamps });
+    await identifyTileAsNewCopy(userId, collectionId, seeded, { stampId: bare, conditionId, stamps });
     assert.equal(await prisma.photo.count({ where: { stampId: bare } }), 0);
     assert.equal(await prisma.photo.count({ where: { stampId: other } }), 0);
 
     // Asked for anyway, it is refused before anything is created.
     await assert.rejects(
-      () => identifyTileAsNewCopy(userId, chosen, { stampId: bare, conditionId, stamps, stampPhotoTileId: chosen }),
+      () => identifyTileAsNewCopy(userId, collectionId, chosen, { stampId: bare, conditionId, stamps, stampPhotoTileId: chosen }),
       (e) => e instanceof ScanValidationError && /several stamps/.test(e.message)
     );
     assert.equal(
@@ -341,7 +341,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     );
 
     // The same stamp twice on one piece is several stamps too.
-    await identifyTileAsNewCopy(userId, chosen, {
+    await identifyTileAsNewCopy(userId, collectionId, chosen, {
       stampId: bare,
       conditionId,
       stamps: [{ stampId: bare, quantity: 2 }],
@@ -350,13 +350,13 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
 
     // Identify again follows the rule for the piece it corrects to: the copy's own two stamps…
     await assert.rejects(
-      () => reidentifyTileCopy(userId, seeded, { stampId: bare, conditionId, stampPhotoTileId: seeded }),
+      () => reidentifyTileCopy(userId, collectionId, seeded, { stampId: bare, conditionId, stampPhotoTileId: seeded }),
       (e) => e instanceof ScanValidationError && /several stamps/.test(e.message)
     );
-    await reidentifyTileCopy(userId, seeded, { stampId: bare, conditionId });
+    await reidentifyTileCopy(userId, collectionId, seeded, { stampId: bare, conditionId });
     assert.equal(await prisma.photo.count({ where: { stampId: bare } }), 0);
     // …and taken back down to one stamp, it is a single again.
-    await reidentifyTileCopy(userId, seeded, { stampId: bare, conditionId, stamps: [{ stampId: bare }] });
+    await reidentifyTileCopy(userId, collectionId, seeded, { stampId: bare, conditionId, stamps: [{ stampId: bare }] });
     assert.ok(await mainShows(bare, await frontOfCopy(seeded)));
   });
 
@@ -366,16 +366,16 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     const [held, corrected] = await tiles();
     const heldFront = await frontOf(held);
     const correctedFront = await frontOf(corrected);
-    await identifyTileAsNewCopy(userId, held, { stampId: b, conditionId });
-    await identifyTileAsNewCopy(userId, corrected, { stampId: a, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, held, { stampId: b, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, corrected, { stampId: a, conditionId });
 
     // It was 5b after all, and a better picture of it than the one 5b has.
     await assert.rejects(
-      () => reidentifyTileCopy(userId, corrected, { stampId: b, conditionId, stampPhotoTileId: held }),
+      () => reidentifyTileCopy(userId, collectionId, corrected, { stampId: b, conditionId, stampPhotoTileId: held }),
       ScanValidationError
     );
     assert.ok(await mainShows(b, heldFront));
-    await reidentifyTileCopy(userId, corrected, { stampId: b, conditionId, stampPhotoTileId: corrected });
+    await reidentifyTileCopy(userId, collectionId, corrected, { stampId: b, conditionId, stampPhotoTileId: corrected });
     assert.ok(await mainShows(b, correctedFront));
   });
 
@@ -401,13 +401,13 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     // The stamp already has a picture, from a copy identified earlier.
     const [earlier] = await tiles();
     const earlierFront = await frontOf(earlier);
-    await identifyTileAsNewCopy(userId, earlier, { stampId, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, earlier, { stampId, conditionId });
     assert.ok(await mainShows(stampId, earlierFront));
 
     // Two tiles as that one stamp, and the collector picks the second one's front.
     const [first, second] = await tiles();
     const secondFront = await frontOf(second);
-    await identifyTilesAsChecklistStamps(userId, {
+    await identifyTilesAsChecklistStamps(userId, collectionId, {
       checklistId: null,
       stampId,
       shared: runShared(),
@@ -429,7 +429,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     const [a, b] = await tiles();
     const bFront = await frontOf(b);
     // A checklist run would hold two stamps; two runs of one stamp pin the same two answers.
-    await identifyTilesAsChecklistStamps(userId, {
+    await identifyTilesAsChecklistStamps(userId, collectionId, {
       checklistId: null,
       stampId: refused,
       shared: runShared(),
@@ -441,7 +441,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
       0,
       "null is the collector turning the first picture off"
     );
-    await identifyTilesAsChecklistStamps(userId, {
+    await identifyTilesAsChecklistStamps(userId, collectionId, {
       checklistId: null,
       stampId: unanswered,
       shared: runShared(),
@@ -455,7 +455,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     const other = await stamp("Run photo, another stamp");
     const [inRun, outside] = await tiles();
     const run = (stampPhotos: { stampId: string; tileId: string | null }[], formatOf = "") =>
-      identifyTilesAsChecklistStamps(userId, {
+      identifyTilesAsChecklistStamps(userId, collectionId, {
         checklistId: null,
         stampId,
         shared: runShared({ formatId: formatOf }),
@@ -498,7 +498,7 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
     const { umbrella, variants } = await tree("5a");
     const [variant] = variants;
     const one = (tileId: string, stampPhotos?: { stampId: string; tileId: string | null }[]) =>
-      identifyTilesAsChecklistStamps(userId, {
+      identifyTilesAsChecklistStamps(userId, collectionId, {
         checklistId: null,
         stampId: variant,
         shared: runShared(),
@@ -550,15 +550,15 @@ describe("the tile's photo as the stamp's photo (#1340)", () => {
       for (const [name, value] of runCorrectionFormFields(answers)) fd.set(name, value);
       const correction = tileReidentificationFromForm(fd);
       assert.ok(correction);
-      return reidentifyTileCopy(userId, tileId, correction);
+      return reidentifyTileCopy(userId, collectionId, tileId, correction);
     };
     const { variants } = await tree("5a", "5b", "5c");
     const [a, b, c] = variants;
     const [held, corrected] = await tiles();
     const heldFront = await frontOf(held);
     const correctedFront = await frontOf(corrected);
-    await identifyTileAsNewCopy(userId, held, { stampId: b, conditionId });
-    await identifyTileAsNewCopy(userId, corrected, { stampId: a, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, held, { stampId: b, conditionId });
+    await identifyTileAsNewCopy(userId, collectionId, corrected, { stampId: a, conditionId });
     assert.ok(await mainShows(b, heldFront));
 
     // It was 5b after all. Nothing answered is the auto-seed, which never replaces a picture…

@@ -281,7 +281,7 @@ export async function addLotCopies(
   }
 
   const created = await relayRefusals(() =>
-    addLotCopiesByApi(context.ownerId, lotId, {
+    addLotCopiesByApi(context.ownerId, context.collectionId, lotId, {
       ...target,
       copies: quantity ?? 1,
       conditionId,
@@ -369,7 +369,7 @@ export async function editLotCopy(
     ...(condition !== null ? { conditionId: await resolveCopyCondition(context, condition) } : {}),
     ...(format !== null ? { formatId: await resolveCopyFormat(context, format) } : {}),
   };
-  const changed = await relayRefusals(() => correctLotCopyByApi(context.ownerId, copyId, changes));
+  const changed = await relayRefusals(() => correctLotCopyByApi(context.ownerId, context.collectionId, copyId, changes));
   return { copy: await loadCopy(context, lotId, copyId), changed };
 }
 
@@ -408,7 +408,7 @@ export async function removeLotCopy(
 ): Promise<{ removed: number; lotCopies: number }> {
   const copyId = requiredString(params, "copyId");
   const { lotId } = await assertLotCopy(context, copyId);
-  await relayRefusals(() => removeLotCopyByApi(context.ownerId, copyId));
+  await relayRefusals(() => removeLotCopyByApi(context.ownerId, context.collectionId, copyId));
   return { removed: 1, lotCopies: await lotCopyCount(lotId) };
 }
 

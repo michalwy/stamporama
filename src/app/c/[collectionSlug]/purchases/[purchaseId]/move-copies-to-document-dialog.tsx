@@ -141,7 +141,7 @@ export function MoveCopiesToDocumentDialog({
     }
     setError(undefined);
     startTransition(async () => {
-      const r = await moveCopiesToDocumentAction(fd);
+      const r = await moveCopiesToDocumentAction(collectionId, fd);
       if (r.status === "error") {
         setError(r.message);
         return;

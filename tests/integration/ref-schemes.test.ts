@@ -36,11 +36,11 @@ describe("stockbook ref schemes (#2928)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    await setPurchaseStatus(userId, purchase.id, "arrived");
-    const lotId = await createLot(userId, purchase.id, 10);
+    await setPurchaseStatus(userId, collectionId, purchase.id, "arrived");
+    const lotId = await createLot(userId, collectionId, purchase.id, 10);
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
-      const [copy] = await intakeStamps(userId, { lotId }, { stampId, conditionId });
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId });
       ids.push(copy.itemId);
     }
     return ids;
@@ -94,9 +94,9 @@ describe("stockbook ref schemes (#2928)", () => {
     assert.deepEqual(empty.scheme, { name: "Small stockbook", prefix: "K1", stripsPerPage: 2, cardCount: 2 });
 
     const [a, b, c] = await copies(3);
-    await bulkUpdateLotItems(userId, [a], { locationId, locationRef: "K1-1-1" });
-    await bulkUpdateLotItems(userId, [b], { locationId, locationRef: "K1-1-2" });
-    await bulkUpdateLotItems(userId, [c], { locationId, locationRef: "K1-2-2" });
+    await bulkUpdateLotItems(userId, collectionId, [a], { locationId, locationRef: "K1-1-1" });
+    await bulkUpdateLotItems(userId, collectionId, [b], { locationId, locationRef: "K1-1-2" });
+    await bulkUpdateLotItems(userId, collectionId, [c], { locationId, locationRef: "K1-2-2" });
 
     const filled = await getLocationRefUsage(userId, collectionId, locationId);
     // Page 1 is full, so the first free strip is on page 2.
@@ -105,7 +105,7 @@ describe("stockbook ref schemes (#2928)", () => {
     assert.equal(filled.highest, "K1-2-2");
 
     // A strip emptied (a copy taken off it) is free again — owner, 2026-12-09.
-    await bulkUpdateLotItems(userId, [a], { locationId: null });
+    await bulkUpdateLotItems(userId, collectionId, [a], { locationId: null });
     const freed = await getLocationRefUsage(userId, collectionId, locationId);
     assert.equal(freed.suggestion, "K1-1-1");
   });
@@ -122,8 +122,8 @@ describe("stockbook ref schemes (#2928)", () => {
       refNumbering: { refSchemeId: schemeId, refPrefix: "M" },
     });
     const [a, b] = await copies(2);
-    await bulkUpdateLotItems(userId, [a], { locationId, locationRef: "M-1-1" });
-    await bulkUpdateLotItems(userId, [b], { locationId, locationRef: "M-2-1" });
+    await bulkUpdateLotItems(userId, collectionId, [a], { locationId, locationRef: "M-1-1" });
+    await bulkUpdateLotItems(userId, collectionId, [b], { locationId, locationRef: "M-2-1" });
     const usage = await getLocationRefUsage(userId, collectionId, locationId);
     assert.equal(usage.suggestion, null);
   });
@@ -131,7 +131,7 @@ describe("stockbook ref schemes (#2928)", () => {
   it("keeps a location without a scheme on the running counter, and switching changes no ref", async () => {
     const { id: locationId } = await createLocation(userId, collectionId, { name: "Box 1", code: "B1" });
     const [a] = await copies(1);
-    await bulkUpdateLotItems(userId, [a], { locationId, locationRef: "A10" });
+    await bulkUpdateLotItems(userId, collectionId, [a], { locationId, locationRef: "A10" });
 
     const counter = await getLocationRefUsage(userId, collectionId, locationId);
     assert.equal(counter.scheme, null);
@@ -183,7 +183,7 @@ describe("stockbook ref schemes (#2928)", () => {
     assert.equal(row.refPrefix, null);
 
     const [a] = await copies(1);
-    await bulkUpdateLotItems(userId, [a], { locationId, locationRef: "1-1" });
+    await bulkUpdateLotItems(userId, collectionId, [a], { locationId, locationRef: "1-1" });
     const usage = await getLocationRefUsage(userId, collectionId, locationId);
     assert.equal(usage.scheme?.prefix, "");
     assert.equal(usage.highest, "1-1");
@@ -209,7 +209,7 @@ describe("stockbook ref schemes (#2928)", () => {
     const ids = await copies(4);
     const refs = ["S-1-1", "S-1-2", "S-2-1", "S-2-2"];
     for (let i = 0; i < 4; i++) {
-      await bulkUpdateLotItems(userId, [ids[i]], { locationId, locationRef: refs[i] });
+      await bulkUpdateLotItems(userId, collectionId, [ids[i]], { locationId, locationRef: refs[i] });
     }
     const full = await getLocationRefUsage(userId, collectionId, locationId);
     assert.equal(full.suggestion, null);
@@ -266,7 +266,7 @@ describe("stockbook ref schemes (#2928)", () => {
       refNumbering: { refSchemeId: schemeId, refPrefix: "Y" },
     });
     const [a] = await copies(1);
-    await bulkUpdateLotItems(userId, [a], { locationId: x, locationRef: "X-1-1" });
+    await bulkUpdateLotItems(userId, collectionId, [a], { locationId: x, locationRef: "X-1-1" });
     assert.equal((await getLocationRefUsage(userId, collectionId, x)).suggestion, "X-2-1");
 
     await updateRefScheme(userId, collectionId, schemeId, { name: "Shared", stripsPerPage: 4, cardCount: null });

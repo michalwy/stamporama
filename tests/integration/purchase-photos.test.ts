@@ -116,7 +116,7 @@ describe("photos on a purchase (#2011)", () => {
     // The staged uploads are consumed.
     assert.equal(await prisma.photoUpload.count({ where: { id: { in: [first, second] } } }), 0);
 
-    const listed = await listPurchasePhotos(userId, id);
+    const listed = await listPurchasePhotos(userId, collectionId, id);
     assert.deepEqual(listed.map((p) => p.id), rows.map((r) => r.id));
   });
 
@@ -135,12 +135,12 @@ describe("photos on a purchase (#2011)", () => {
 
   it("adds more after the ones it has, and removes one with its bytes", async () => {
     const { id } = await startPurchaseOnPhone(userId, collectionId, input({ photoUploadIds: [await stage(40)] }));
-    await addPurchasePhotos(userId, id, [await stage(41), await stage(42)]);
+    await addPurchasePhotos(userId, collectionId, id, [await stage(41), await stage(42)]);
     const rows = await photoRows(id);
     assert.deepEqual(rows.map((r) => r.sortOrder), [0, 1, 2]);
 
     const gone = rows[1];
-    await removePurchasePhoto(userId, id, gone.id);
+    await removePurchasePhoto(userId, collectionId, id, gone.id);
     assert.deepEqual((await photoRows(id)).map((r) => r.id), [rows[0].id, rows[2].id]);
     assert.equal(await bytesExist(gone), false);
   });
@@ -150,16 +150,16 @@ describe("photos on a purchase (#2011)", () => {
     const { id: b } = await startPurchaseOnPhone(userId, collectionId, input());
     const [photo] = await photoRows(a);
 
-    await assert.rejects(() => addPurchasePhotos(strangerId, b, [photo.id]));
-    await assert.rejects(() => removePurchasePhoto(userId, b, photo.id));
-    await assert.rejects(() => removePurchasePhoto(strangerId, a, photo.id));
+    await assert.rejects(() => addPurchasePhotos(strangerId, collectionId, b, [photo.id]));
+    await assert.rejects(() => removePurchasePhoto(userId, collectionId, b, photo.id));
+    await assert.rejects(() => removePurchasePhoto(strangerId, collectionId, a, photo.id));
     assert.equal((await photoRows(a)).length, 1);
   });
 
   it("is served through the collection's photo route and counted in its storage", async () => {
     const { id } = await startPurchaseOnPhone(userId, collectionId, input({ photoUploadIds: [await stage(60)] }));
     const [photo] = await photoRows(id);
-    const served = await getPhotoForServing(photo.id);
+    const served = await getPhotoForServing(collectionId, photo.id);
     assert.equal(served?.collectionId, collectionId);
     assert.equal(served?.ownerId, userId);
 
@@ -183,11 +183,11 @@ describe("photos on a purchase (#2011)", () => {
     const stampId = (await prisma.stamp.create({ data: { collectionId, name: "Held" } })).id;
     const lot = await prisma.purchaseLot.findFirstOrThrow({ where: { purchaseId: id } });
     const copy = await createItem(userId, collectionId, { stampId, conditionId, lotId: lot.id });
-    await assert.rejects(() => deletePurchase(userId, id), /Detach the copies/);
+    await assert.rejects(() => deletePurchase(userId, collectionId, id), /Detach the copies/);
     assert.ok(await bytesExist(photo));
 
     await prisma.item.delete({ where: { id: copy.id } });
-    await deletePurchase(userId, id);
+    await deletePurchase(userId, collectionId, id);
     assert.equal(await prisma.photo.count({ where: { id: photo.id } }), 0);
     assert.equal(await bytesExist(photo), false);
   });

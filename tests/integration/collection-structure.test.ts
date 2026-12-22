@@ -482,13 +482,13 @@ describe("collection structure values (#1402)", () => {
       purchasedAt: "2026-09-01",
       currency: "PLN",
     });
-    const openingLot = await createLot(userId, opening.id, 5, null);
+    const openingLot = await createLot(userId, collectionId, opening.id, 5, null);
     const order = await createPurchase(userId, collectionId, {
       purchasedAt: "2026-09-01",
       currency: "PLN",
     });
     // An open lot with a price: its copy's cost is pending.
-    const openLot = await createLot(userId, order.id, 9, null);
+    const openLot = await createLot(userId, collectionId, order.id, 9, null);
 
     // Catalogue 42.50, market 50.00, cost 30.00; tagged twice.
     await copy("priced", { tags: ["birds", "check"], costBasis: "30.00" });

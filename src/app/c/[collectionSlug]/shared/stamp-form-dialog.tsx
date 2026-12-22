@@ -585,14 +585,14 @@ export function StampFormDialog(props: StampFormDialogProps) {
     if (!editStampId) return;
     let cancelled = false;
     import("@/app/actions/stamps")
-      .then((m) => m.listStampPhotosAction(editStampId))
+      .then((m) => m.listStampPhotosAction(collectionId, editStampId))
       .then((photos) => {
         if (cancelled) return;
         setInitialPhotos(photos);
         setPhotosLoaded(true);
       });
     return () => { cancelled = true; };
-  }, [editStampId]);
+  }, [collectionId, editStampId]);
 
   // Duplicate check context: the edited stamp's own primary area (edit), or the
   // selected existing issue's area (add). Skipped while auto-creating a new issue,

@@ -22,12 +22,13 @@ export type PhotoCoversActionState =
   | { status: "error"; message: string };
 
 export async function savePhotoCoversAction(
+  collectionId: string,
   photoId: string,
   covers: unknown
 ): Promise<PhotoCoversActionState> {
   const session = await getSession();
   try {
-    return { status: "success", state: await savePhotoCovers(session.user.id, photoId, covers) };
+    return { status: "success", state: await savePhotoCovers(session.user.id, collectionId, photoId, covers) };
   } catch (err) {
     if (err instanceof PhotoCoverValidationError) return { status: "error", message: err.message };
     return { status: "error", message: "Failed to save the covers. Please try again." };

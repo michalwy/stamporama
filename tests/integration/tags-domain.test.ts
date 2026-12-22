@@ -330,11 +330,11 @@ describe("tags on copies (#1181)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    await setPurchaseStatus(userId, purchase.id, "arrived");
-    const lotId = await createLot(userId, purchase.id, 10);
+    await setPurchaseStatus(userId, collectionId, purchase.id, "arrived");
+    const lotId = await createLot(userId, collectionId, purchase.id, 10);
     const ids: string[] = [];
     for (let i = 0; i < count; i++) {
-      const [copy] = await intakeStamps(userId, { lotId }, { stampId: stamp, conditionId });
+      const [copy] = await intakeStamps(userId, collectionId, { lotId }, { stampId: stamp, conditionId });
       ids.push(copy.itemId);
     }
     return ids;
@@ -427,7 +427,7 @@ describe("tags on copies (#1181)", () => {
     await setItemTags(userId, collectionId, ids[0]!, [checkId]);
     await setItemTags(userId, collectionId, ids[1]!, [expertiseId]);
 
-    await bulkUpdateLotItems(userId, ids, { addTagIds: [checkId] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { addTagIds: [checkId] });
 
     assert.deepEqual(await tagNamesOn(ids[0]!), ["To check"]);
     assert.deepEqual(await tagNamesOn(ids[1]!), ["For expertising", "To check"]);
@@ -439,7 +439,7 @@ describe("tags on copies (#1181)", () => {
     await setItemTags(userId, collectionId, ids[0]!, [checkId, expertiseId]);
     await setItemTags(userId, collectionId, ids[1]!, [expertiseId]);
 
-    await bulkUpdateLotItems(userId, ids, { removeTagIds: [checkId] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { removeTagIds: [checkId] });
 
     assert.deepEqual(await tagNamesOn(ids[0]!), ["For expertising"]);
     // A copy that was not carrying it is left alone rather than failing the pass.
@@ -454,7 +454,7 @@ describe("tags on copies (#1181)", () => {
 
     // The third copy stands in for everything the collector could not see: it is not in the
     // selection, so the pass must not reach it.
-    await bulkUpdateLotItems(userId, [ids[0]!, ids[1]!], {
+    await bulkUpdateLotItems(userId, collectionId, [ids[0]!, ids[1]!], {
       addTagIds: [swapId],
       removeTagIds: [checkId],
     });
@@ -466,8 +466,8 @@ describe("tags on copies (#1181)", () => {
 
   it("is idempotent — adding a tag twice leaves one row, not two", async () => {
     const ids = await addCopies(1);
-    await bulkUpdateLotItems(userId, ids, { addTagIds: [swapId] });
-    await bulkUpdateLotItems(userId, ids, { addTagIds: [swapId] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { addTagIds: [swapId] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { addTagIds: [swapId] });
     assert.deepEqual(await tagNamesOn(ids[0]!), ["Swap box"]);
     assert.equal(await prisma.itemTag.count({ where: { itemId: ids[0]! } }), 1);
   });
@@ -477,14 +477,14 @@ describe("tags on copies (#1181)", () => {
     await setItemTags(userId, collectionId, ids[0]!, [swapId, foreignTagId]);
     assert.deepEqual(await tagNamesOn(ids[0]!), ["Swap box"]);
 
-    await bulkUpdateLotItems(userId, ids, { addTagIds: [foreignTagId] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { addTagIds: [foreignTagId] });
     assert.deepEqual(await tagNamesOn(ids[0]!), ["Swap box"]);
   });
 
   it("writes nothing when the pass names no tag at all", async () => {
     const ids = await addCopies(1);
     await setItemTags(userId, collectionId, ids[0]!, [checkId]);
-    const result = await bulkUpdateLotItems(userId, ids, { addTagIds: [], removeTagIds: [] });
+    const result = await bulkUpdateLotItems(userId, collectionId, ids, { addTagIds: [], removeTagIds: [] });
     // No change at all is a no-op, exactly as a dialog with every section on *leave as is* is.
     assert.equal(result.count, 0);
     assert.deepEqual(await tagNamesOn(ids[0]!), ["To check"]);
@@ -495,7 +495,7 @@ describe("tags on copies (#1181)", () => {
     const doomed = (
       await prisma.tag.create({ data: { collectionId, name: `Doomed ${ts}`, color: "blue" } })
     ).id;
-    await bulkUpdateLotItems(userId, ids, { addTagIds: [doomed] });
+    await bulkUpdateLotItems(userId, collectionId, ids, { addTagIds: [doomed] });
 
     assert.deepEqual(await getTagUsage(userId, collectionId, doomed), {
       issueCount: 0,

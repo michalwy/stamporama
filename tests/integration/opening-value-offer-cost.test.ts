@@ -63,7 +63,7 @@ describe("an offer's cost counts opening values (#2333)", () => {
     await prisma.stampCatalogPrice.create({
       data: { stampId, catalogEditionId: edition.id, conditionId, certificateStatusId: null, price: "2.00", currency: "EUR" },
     });
-    const intake = async (lotId: string) => (await intakeStamps(userId, { lotId }, { stampId, conditionId }))[0].itemId;
+    const intake = async (lotId: string) => (await intakeStamps(userId, collectionId, { lotId }, { stampId, conditionId }))[0].itemId;
 
     const opening = await createPurchase(userId, collectionId, {
       kind: "opening_balance",
@@ -71,17 +71,17 @@ describe("an offer's cost counts opening values (#2333)", () => {
       currency: "EUR",
       purchasedAt: "2026-01-01",
     });
-    const valuedLot = await createLot(userId, opening.id, 6, null);
+    const valuedLot = await createLot(userId, collectionId, opening.id, 6, null);
     const openingA = await intake(valuedLot);
     const openingB = await intake(valuedLot);
-    assert.equal((await closeLot(userId, valuedLot)).ok, true);
-    const noValueLot = await createLot(userId, opening.id, null, null);
+    assert.equal((await closeLot(userId, collectionId, valuedLot)).ok, true);
+    const noValueLot = await createLot(userId, collectionId, opening.id, null, null);
     const noValue = await intake(noValueLot);
 
     const order = await createPurchase(userId, collectionId, { purchasedAt: "2026-09-01", currency: "EUR" });
-    const boughtLot = await createLot(userId, order.id, 4, null);
+    const boughtLot = await createLot(userId, collectionId, order.id, 4, null);
     const bought = await intake(boughtLot);
-    assert.equal((await closeLot(userId, boughtLot)).ok, true);
+    assert.equal((await closeLot(userId, collectionId, boughtLot)).ok, true);
 
     const loose = (await prisma.item.create({ data: { collectionId, itemNo: 900, stampId, conditionId } })).id;
 
@@ -98,7 +98,7 @@ describe("an offer's cost counts opening values (#2333)", () => {
     await addOfferSet(userId, offerId, [loose]);
 
     // An opening balance that is still open (#2437): its only copy has an estimate and no basis yet.
-    const openLot = await createLot(userId, opening.id, 5, null);
+    const openLot = await createLot(userId, collectionId, opening.id, 5, null);
     const stillOpen = await intake(openLot);
     openOfferId = await createOffer(userId, collectionId, {
       platformId,

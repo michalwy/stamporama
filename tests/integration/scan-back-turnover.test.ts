@@ -168,8 +168,8 @@ describe("how a card's backs were made (#1555)", () => {
     const bytes = await card(
       FRONT.map((box, i) => ({ box, colour: COLOURS[i], corner: "top_left" as const }))
     );
-    const front = await uploadSheet(userId, { purchaseId }, { source: bytes, mime: "image/png", side: "front" });
-    await commitCut(userId, front.id, FRONT);
+    const front = await uploadSheet(userId, { collectionId, purchaseId }, { source: bytes, mime: "image/png", side: "front" });
+    await commitCut(userId, collectionId, front.id, FRONT);
     return front;
   }
 
@@ -191,7 +191,7 @@ describe("how a card's backs were made (#1555)", () => {
         corner: axis === "top_bottom" ? ("bottom_right" as const) : ("none" as const),
       }))
     );
-    return uploadSheet(userId, { purchaseId }, {
+    return uploadSheet(userId, { collectionId, purchaseId }, {
       source: bytes,
       mime: "image/png",
       side: "back",
@@ -233,7 +233,7 @@ describe("how a card's backs were made (#1555)", () => {
     const boxes = turnedBoxes("left_right", 120, -50);
     const back = await addBack(purchaseId, front.batchNo, "left_right", boxes, "card_left_right");
 
-    const report = await commitCut(userId, back.id, [...boxes].reverse());
+    const report = await commitCut(userId, collectionId, back.id, [...boxes].reverse());
     assert.equal(report.pairingMode, "positional");
     assert.equal(report.paired, 4);
     assert.equal(report.backOnly, 0);
@@ -246,11 +246,11 @@ describe("how a card's backs were made (#1555)", () => {
     // The choice is the sheet's, and the collection's last.
     const sheet = await prisma.scanSheet.findUniqueOrThrow({ where: { id: back.id } });
     assert.equal(sheet.turnover, "card_left_right");
-    const scans = await listScans(userId, { purchaseId });
+    const scans = await listScans(userId, { collectionId, purchaseId });
     assert.equal(scans.backTurnover, "card_left_right");
     assert.equal(scans.batches[0].back?.turnover, "card_left_right");
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("pairs a card turned top to bottom, and stands its backs the right way up", async () => {
@@ -259,7 +259,7 @@ describe("how a card's backs were made (#1555)", () => {
     const boxes = turnedBoxes("top_bottom", -60, 80);
     const back = await addBack(purchaseId, front.batchNo, "top_bottom", boxes, "card_top_bottom");
 
-    const report = await commitCut(userId, back.id, boxes);
+    const report = await commitCut(userId, collectionId, back.id, boxes);
     assert.equal(report.paired, 4);
     assertOwnBacks(await backColours(purchaseId));
 
@@ -276,7 +276,7 @@ describe("how a card's backs were made (#1555)", () => {
     const sheet = await prisma.scanSheet.findUniqueOrThrow({ where: { id: back.id } });
     assert.equal(sheet.width, SHEET);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("still sends every back to the strip on a turned card whose counts differ", async () => {
@@ -285,13 +285,13 @@ describe("how a card's backs were made (#1555)", () => {
     const boxes = turnedBoxes("top_bottom", 0, 0).slice(0, 3);
     const back = await addBack(purchaseId, front.batchNo, "top_bottom", boxes, "card_top_bottom");
 
-    const report = await commitCut(userId, back.id, boxes);
+    const report = await commitCut(userId, collectionId, back.id, boxes);
     assert.equal(report.pairingMode, "manual");
     assert.equal(report.paired, 0);
     assert.equal(report.backOnly, 3);
     assert.deepEqual(await backColours(purchaseId), [null, null, null, null]);
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("offers the collection's last way, and refuses a way it does not know", async () => {
@@ -314,14 +314,14 @@ describe("how a card's backs were made (#1555)", () => {
     assert.equal(sheet.turnover, "card_left_right");
 
     // Changed before the cut, it is only stored — and the cut reads it.
-    const before = await setBackTurnover(userId, { purchaseId }, front.batchNo, "card_top_bottom");
+    const before = await setBackTurnover(userId, { collectionId, purchaseId }, front.batchNo, "card_top_bottom");
     assert.equal(before.cut, false);
-    await setBackTurnover(userId, { purchaseId }, front.batchNo, "card_left_right");
-    const report = await commitCut(userId, back.id, boxes);
+    await setBackTurnover(userId, { collectionId, purchaseId }, front.batchNo, "card_left_right");
+    const report = await commitCut(userId, collectionId, back.id, boxes);
     assert.equal(report.paired, 4);
     assertOwnBacks(await backColours(purchaseId));
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("pairs the backs again when the way is changed after the cut, and turns them", async () => {
@@ -330,11 +330,11 @@ describe("how a card's backs were made (#1555)", () => {
     const boxes = turnedBoxes("top_bottom", 30, -20);
     // Added as if each stamp had been turned in place: every back lands on the wrong stamp.
     const back = await addBack(purchaseId, front.batchNo, "top_bottom", boxes, "in_place");
-    await commitCut(userId, back.id, boxes);
+    await commitCut(userId, collectionId, back.id, boxes);
     const wrong = await backColours(purchaseId);
     assert.ok(!near(wrong[0]!, COLOURS[0]), "turned in place, the top-left stamp takes another's back");
 
-    const report = await setBackTurnover(userId, { purchaseId }, front.batchNo, "card_top_bottom");
+    const report = await setBackTurnover(userId, { collectionId, purchaseId }, front.batchNo, "card_top_bottom");
     assert.equal(report.cut, true);
     assert.equal(report.pairingMode, "positional");
     assert.equal(report.paired, 4);
@@ -360,11 +360,11 @@ describe("how a card's backs were made (#1555)", () => {
     assert.equal(collection.lastBackTurnover, "card_top_bottom");
 
     // And back again: the half-turn comes off with the answer.
-    await setBackTurnover(userId, { purchaseId }, front.batchNo, "card_left_right");
+    await setBackTurnover(userId, { collectionId, purchaseId }, front.batchNo, "card_left_right");
     const again = await prisma.scanTile.findMany({ where: { purchaseId } });
     assert.ok(again.every((t) => t.backTurn === 0));
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 
   it("keeps a pair made by hand when the backs are paired again", async () => {
@@ -374,21 +374,21 @@ describe("how a card's backs were made (#1555)", () => {
     // A card turned left to right, added as turned in place: each front takes the back lying where
     // it lies — top-left green, top-right red, bottom-left yellow, bottom-right blue.
     const back = await addBack(purchaseId, front.batchNo, "left_right", boxes, "in_place");
-    await commitCut(userId, back.id, boxes);
+    await commitCut(userId, collectionId, back.id, boxes);
 
     // The collector takes the backs off top-left and bottom-left — green becomes back-only tile 4,
     // yellow tile 5 — and drags yellow onto top-left by hand. Whatever the reason, it is theirs.
     const byPosition = () =>
       prisma.scanTile.findMany({ where: { purchaseId }, orderBy: { position: "asc" } });
     let tiles = await byPosition();
-    await unpairTileBack(userId, tiles[0].id);
-    await unpairTileBack(userId, tiles[2].id);
+    await unpairTileBack(userId, collectionId, tiles[0].id);
+    await unpairTileBack(userId, collectionId, tiles[2].id);
     tiles = await byPosition();
-    await pairTilesManually(userId, tiles[5].id, tiles[0].id);
+    await pairTilesManually(userId, collectionId, tiles[5].id, tiles[0].id);
     tiles = await byPosition();
     assert.equal(tiles[0].backPairedByHand, true);
 
-    const report = await setBackTurnover(userId, { purchaseId }, front.batchNo, "card_left_right");
+    const report = await setBackTurnover(userId, { collectionId, purchaseId }, front.batchNo, "card_left_right");
 
     // Top-left is out of it, so the three backs left meet the three fronts left: green and blue
     // mirror onto their own stamps; red mirrors onto top-left, which is taken, and goes to the strip.
@@ -413,6 +413,6 @@ describe("how a card's backs were made (#1555)", () => {
     const px = await storedPixels(strip[0].photos[0]);
     assert.ok(near(colourAt(px, px.info.width >> 1, px.info.height >> 1), RED));
 
-    await deletePurchase(userId, purchaseId);
+    await deletePurchase(userId, collectionId, purchaseId);
   });
 });

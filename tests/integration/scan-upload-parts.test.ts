@@ -103,11 +103,11 @@ describe("the parts of a card scan (#3455)", () => {
     return id;
   }
 
-  const open = (order = purchaseId) =>
-    openScanUpload(userId, { purchaseId: order }, { mime: "image/png", side: "front", totalBytes: card.byteLength });
+  const open = (order = purchaseId, collection = collectionId) =>
+    openScanUpload(userId, { collectionId: collection, purchaseId: order }, { mime: "image/png", side: "front", totalBytes: card.byteLength });
   type Opened = Awaited<ReturnType<typeof open>>;
-  const send = ({ id, chunkBytes }: Opened, index: number) =>
-    receiveScanChunk(userId, id, index, card.subarray(index * chunkBytes, (index + 1) * chunkBytes));
+  const send = ({ id, chunkBytes }: Opened, index: number, collection = collectionId) =>
+    receiveScanChunk(userId, collection, id, index, card.subarray(index * chunkBytes, (index + 1) * chunkBytes));
   const row = (id: string) => prisma.scanUpload.findUnique({ where: { id } });
   const age = (id: string) =>
     prisma.scanUpload.update({ where: { id }, data: { updatedAt: new Date(Date.now() - 24 * 60 * 60 * 1000) } });
@@ -117,7 +117,7 @@ describe("the parts of a card scan (#3455)", () => {
   async function sendWhole(order = purchaseId): Promise<Opened> {
     const opened = await open(order);
     for (let i = 0; i < opened.chunks; i++) await send(opened, i);
-    await finalizeScanUpload(userId, opened.id);
+    await finalizeScanUpload(userId, collectionId, opened.id);
     await claim(opened.id);
     return opened;
   }
@@ -129,9 +129,10 @@ describe("the parts of a card scan (#3455)", () => {
   }
 
   async function prepare(arrangement: Arrangement, uploadId: string): Promise<string | null> {
-    if (!arrangement.preparedIn) return (await prepareScanUpload(uploadId)).id;
+    if (!arrangement.preparedIn) return (await prepareScanUpload({ id: uploadId, collectionId })).id;
     const { sheetId } = await inAnotherProcess<{ sheetId: string | null }>({
       do: "prepare-scan",
+      collectionId,
       uploadId,
       dataDir: arrangement.preparedIn,
       bucket: arrangement.storage === "gcs" ? BUCKET : null,
@@ -172,7 +173,7 @@ describe("the parts of a card scan (#3455)", () => {
         const held = arrangement.partsIn === "storage" ? await inBucket(opened.id) : await onDisk(HERE, opened.id);
         assert.equal(held?.length, opened.chunks);
 
-        await finalizeScanUpload(userId, opened.id);
+        await finalizeScanUpload(userId, collectionId, opened.id);
         await claim(opened.id);
         const sheetId = await prepare(arrangement, opened.id);
         assert.ok(sheetId);
@@ -188,7 +189,7 @@ describe("the parts of a card scan (#3455)", () => {
         const opened = await open();
         await Promise.all([send(opened, 0), send(opened, 0)]);
         assert.equal((await row(opened.id))?.receivedChunks, 1);
-        await abortScanUpload(userId, opened.id);
+        await abortScanUpload(userId, collectionId, opened.id);
         await assertNothingLeft(opened.id);
       });
 
@@ -199,13 +200,13 @@ describe("the parts of a card scan (#3455)", () => {
           await send(upload, 1);
         }
 
-        assert.equal(await interruptScanUploads(userId, [interrupted.id]), 1);
+        assert.equal(await interruptScanUploads(userId, collectionId, [interrupted.id]), 1);
         assert.equal((await row(interrupted.id))?.status, "interrupted", "the report stays");
         assert.equal((await row(interrupted.id))?.storageBackend, null);
         await assertNothingLeft(interrupted.id);
         await assert.rejects(send(interrupted, 2), ScanValidationError);
 
-        await abortScanUpload(userId, discarded.id);
+        await abortScanUpload(userId, collectionId, discarded.id);
         assert.equal(await row(discarded.id), null);
         await assertNothingLeft(discarded.id);
 
@@ -217,9 +218,9 @@ describe("the parts of a card scan (#3455)", () => {
 
       it("keeps the parts of a scan that could not be prepared, for another try", async () => {
         const opened = await sendWhole();
-        await failScanUpload(opened.id, new Error("The disk was full."));
+        await failScanUpload({ id: opened.id, collectionId }, new Error("The disk was full."));
         assert.equal((await row(opened.id))?.status, "failed");
-        await retryScanUpload(userId, opened.id);
+        await retryScanUpload(userId, collectionId, opened.id);
         await claim(opened.id);
         assert.ok(await prepare(arrangement, opened.id));
         await assertNothingLeft(opened.id);
@@ -229,7 +230,7 @@ describe("the parts of a card scan (#3455)", () => {
         const order = await newOrder(collectionId);
         const opened = await open(order);
         await send(opened, 0);
-        await deletePurchase(userId, order);
+        await deletePurchase(userId, collectionId, order);
         assert.equal(await row(opened.id), null);
         await assertNothingLeft(opened.id);
       });
@@ -246,9 +247,9 @@ describe("the parts of a card scan (#3455)", () => {
       for (let i = 1; i < opened.chunks; i++) await send(opened, i);
       assert.equal((await onDisk(HERE, opened.id))?.length, opened.chunks);
       assert.deepEqual(await inBucket(opened.id), []);
-      await finalizeScanUpload(userId, opened.id);
+      await finalizeScanUpload(userId, collectionId, opened.id);
       await claim(opened.id);
-      assert.ok(await prepareScanUpload(opened.id));
+      assert.ok(await prepareScanUpload({ id: opened.id, collectionId }));
       await assertNothingLeft(opened.id);
     });
 
@@ -259,9 +260,9 @@ describe("the parts of a card scan (#3455)", () => {
       arrange(ONE_PROCESS_REMOTE);
       for (let i = 1; i < opened.chunks; i++) await send(opened, i);
       assert.equal((await inBucket(opened.id)).length, opened.chunks);
-      await finalizeScanUpload(userId, opened.id);
+      await finalizeScanUpload(userId, collectionId, opened.id);
       await claim(opened.id);
-      const { id } = await prepareScanUpload(opened.id);
+      const { id } = await prepareScanUpload({ id: opened.id, collectionId });
       assert.ok((await storedOriginal(id)).equals(card));
       await assertNothingLeft(opened.id);
     });
@@ -279,24 +280,24 @@ describe("the parts of a card scan (#3455)", () => {
       assert.equal((await inBucket(opened.id)).length, opened.chunks);
       assert.equal(await onDisk(THERE, opened.id), null);
       await rm(third);
-      await retryScanUpload(userId, opened.id);
+      await retryScanUpload(userId, collectionId, opened.id);
       await claim(opened.id);
       assert.equal(await prepare(APART_REMOTE, opened.id), null);
-      await abortScanUpload(userId, opened.id);
+      await abortScanUpload(userId, collectionId, opened.id);
       await assertNothingLeft(opened.id);
     });
 
     it("deletes a part that lands after its upload was stopped or thrown away", async () => {
       const stopped = await open();
       await send(stopped, 0);
-      bucket.beforeNextPut = async () => void (await interruptScanUploads(userId, [stopped.id]));
+      bucket.beforeNextPut = async () => void (await interruptScanUploads(userId, collectionId, [stopped.id]));
       await send(stopped, 1);
       assert.equal((await row(stopped.id))?.receivedChunks, 0);
       await assertNothingLeft(stopped.id);
 
       const discarded = await open();
       await send(discarded, 0);
-      bucket.beforeNextPut = () => abortScanUpload(userId, discarded.id);
+      bucket.beforeNextPut = () => abortScanUpload(userId, collectionId, discarded.id);
       await assert.rejects(send(discarded, 1), ScanAuthError);
       await assertNothingLeft(discarded.id);
     });
@@ -307,10 +308,10 @@ describe("the parts of a card scan (#3455)", () => {
       await send(stale, 0);
       bucket.refusesToDelete = true;
       try {
-        await interruptScanUploads(userId, [interrupted.id]);
+        await interruptScanUploads(userId, collectionId, [interrupted.id]);
         assert.equal((await row(interrupted.id))?.storageBackend, "gcs", "the row still says where they are");
         // The card is made all the same.
-        assert.ok(await prepareScanUpload(finished.id));
+        assert.ok(await prepareScanUpload({ id: finished.id, collectionId }));
         assert.equal((await row(finished.id))?.status, "done");
         for (const upload of [interrupted, stale, finished]) await age(upload.id);
         await gcStaleScanUploads();
@@ -336,7 +337,7 @@ describe("the parts of a card scan (#3455)", () => {
         await claim(opened.id);
         assert.ok(await prepare(APART_REMOTE, opened.id));
       };
-      await assert.rejects(prepareScanUpload(opened.id), ScanTakenOverError);
+      await assert.rejects(prepareScanUpload({ id: opened.id, collectionId }), ScanTakenOverError);
       assert.equal(await sheets(), before + 1);
       assert.equal((await row(opened.id))?.status, "done");
       await assertNothingLeft(opened.id);
@@ -358,13 +359,13 @@ describe("the parts of a card scan (#3455)", () => {
       assert.equal(await onDisk(HERE, "gone"), null);
       assert.ok(await onDisk(HERE, "gone-lately"));
       assert.ok(await onDisk(HERE, inHand.id), "an upload there is a row for is never touched");
-      await abortScanUpload(userId, inHand.id);
+      await abortScanUpload(userId, collectionId, inHand.id);
       await rm(path.join(uploads, "gone-lately"), { recursive: true });
     });
 
     it("keeps the parts out of the local cache of remote objects", async () => {
       const opened = await sendWhole();
-      await prepareScanUpload(opened.id);
+      await prepareScanUpload({ id: opened.id, collectionId });
       const cached = await readdir(path.join(HERE, "cache"), { recursive: true });
       assert.ok(cached.length > 0, "the sheet itself is in it");
       assert.deepEqual(cached.filter((name) => name.includes("staging")), []);
@@ -372,8 +373,8 @@ describe("the parts of a card scan (#3455)", () => {
 
     it("deletes the parts with their collection", async () => {
       const collection = await newCollection("doomed");
-      const opened = await open(await newOrder(collection));
-      await send(opened, 0);
+      const opened = await open(await newOrder(collection), collection);
+      await send(opened, 0, collection);
       const admins = process.env.ADMIN_EMAILS;
       process.env.ADMIN_EMAILS = `${userId}@example.com`;
       try {

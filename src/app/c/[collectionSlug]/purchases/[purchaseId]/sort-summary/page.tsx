@@ -18,10 +18,12 @@ interface SortSummaryPageProps {
 }
 
 export async function generateMetadata({ params }: SortSummaryPageProps): Promise<Metadata> {
-  const { purchaseId } = await params;
+  const { collectionSlug, purchaseId } = await params;
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return {};
-  const purchase = await getPurchaseDetail(session.user.id, purchaseId);
+  const collection = await getCollectionBySlug(session.user.id, collectionSlug);
+  if (!collection) return {};
+  const purchase = await getPurchaseDetail(session.user.id, collection.id, purchaseId);
   if (!purchase) return {};
   return { title: `Sort session — purchase ${formatEntityNo(purchase.purchaseNo)}` };
 }
@@ -43,8 +45,8 @@ export default async function SortSummaryPage({ params, searchParams }: SortSumm
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const purchase = await getPurchaseDetail(session.user.id, purchaseId);
-  if (!purchase || purchase.collectionId !== collection.id) notFound();
+  const purchase = await getPurchaseDetail(session.user.id, collection.id, purchaseId);
+  if (!purchase) notFound();
 
   const locations = await getLocations(session.user.id, collection.id);
   const no = formatEntityNo(purchase.purchaseNo);
