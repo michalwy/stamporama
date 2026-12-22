@@ -14,15 +14,14 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 import { prisma } from "../../src/lib/db";
 import { saveAiApiKey } from "../../src/lib/ai-suggestions/settings";
 import {
-  claimNextPhotoRead,
   getPhotoRead,
   getPhotoReadThumbnail,
   listPhotoReads,
-  runPhotoRead,
   startPhotoRead,
 } from "../../src/lib/ai-suggestions/photo-identify";
 import { MAX_PHOTO_READS_KEPT } from "../../src/lib/ai-suggestions/photo-identify-rules";
 import { quickSetCatalogPrices } from "../../src/lib/stamps";
+import { claimNextPhotoRead, runPhotoRead } from "./fixtures/ai-claims";
 
 // **"What stamp is this?"** (#3267; ADR-0089 §13): a phone photo read by the tile read into a
 // shortlist, kept so a reload shows it, with what the collection says of each stamp — held, goals,

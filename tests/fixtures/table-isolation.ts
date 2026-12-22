@@ -204,6 +204,7 @@ export const WHOLE_CLIENT_IN_MOVED_MODULES: Readonly<Record<string, string>> = {
   "src/lib/platform/health.ts": "reads which migrations have run",
   "src/lib/platform/job-runs.ts": "sums up the background jobs' durations",
   "src/lib/platform/leases.ts": "takes and keeps the lease",
+  "src/lib/platform/shared-queue.ts": "takes and keeps the claims on jobs, and is a waiting module's way to its transactions",
   "src/lib/platform/wakeups.ts": "sends a notification, which touches no table",
   "src/lib/rate-limit-store.ts": "keeps the counts of requests",
 };

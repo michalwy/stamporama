@@ -18,17 +18,12 @@ import { commitCut, listScans, resolveTileMarkFlag, setTileMarks, uploadSheet } 
 import type { Box } from "../../src/lib/scan-boxes";
 import { getAiSuggestionStatus, saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { requestConditionChecks } from "../../src/lib/ai-suggestions/requests";
-import {
-  aiConditionWorker,
-  claimNextConditionRead,
-  requeueStalledConditionReads,
-  runConditionRead,
-} from "../../src/lib/ai-suggestions/condition-check";
 import { enqueueConditionReads } from "../../src/lib/ai-suggestions/queue";
 import { proposeConditionTraits } from "../../src/lib/ai-suggestions/condition-fill";
 import { getStampConditions, saveConditionExpectations } from "../../src/lib/conditions";
 import { conditionFlags, expectationsFromColumns, parseSideRead } from "../../src/lib/condition-traits";
 import { tileMarkCheck } from "../../src/lib/tile-mark-check";
+import { claimNextConditionRead, requeueStalledConditionReads, runConditionRead } from "./fixtures/ai-claims";
 
 // The condition mark check (#3425; ADR-0089 §17): a cut queues its tiles, the worker reads what is
 // seen with Haiku and asks Sonnet only when the mark is contradicted outright, a mark change is
@@ -188,10 +183,10 @@ describe("The condition mark check (#3425)", () => {
   it("puts back the tile a stopping process had in hand, and no other (#3447)", async () => {
     const first = (await claimNextConditionRead(new Date(), collectionId))!;
     const second = (await claimNextConditionRead(new Date(), collectionId))!;
-    await aiConditionWorker.giveBack(first);
+    assert.equal(await requeueStalledConditionReads({ tileId: first.tileId }), 1);
     assert.equal((await readRow(first.tileId))?.status, "queued");
     assert.equal((await readRow(second.tileId))?.status, "running");
-    await aiConditionWorker.giveBack(second);
+    assert.equal(await requeueStalledConditionReads({ tileId: second.tileId }), 1);
     await prisma.scanTileConditionRead.updateMany({ where: { collectionId }, data: { attempts: 0 } });
   });
 

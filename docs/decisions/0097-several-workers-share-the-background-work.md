@@ -54,8 +54,8 @@ the hashes of old scans. All look for what is still missing and do that.
 
 ### 1. Every process that works takes jobs, and each job is claimed on its own
 
-A claim is a row of the `lease` table, one per job in hand: its name is the queue, the lane (decision 3)
-and the job, its holder the process, its end by the database's clock. It is written in the transaction
+A claim is a row of the `lease` table, one per job in hand: its name is the queue, the collection and the
+job, its holder a name that no other claim has, its end by the database's clock. It is written in the transaction
 that moves the job from *queued* to *running*, so no job says *running* without one.
 
 - **Taking a job is a look and then a conditional write.** The look reads across collections, the write
@@ -100,9 +100,9 @@ The AI's numbers are today's. Each collection has its own key, so **adding worke
 asked more at once**; it lets different collections be read at the same time. The month's limit is asked
 as before.
 
-The place in a lane is counted in the claim's transaction, under a lock on the lane that ends with the
-transaction and is tried, not waited for: a process that stands still in the middle of a claim holds up
-its lane and nothing else.
+The place in a lane is counted in the claim's transaction, under a lock on the queue's jobs of that
+collection. It ends with the transaction and is tried, not waited for: a process that stands still in the
+middle of a claim holds up those jobs and nothing else.
 
 ### 4. People take turns
 
@@ -160,8 +160,7 @@ Each working process also has a row that says it is there. The last one to stop 
 left and ends the shared lease, so the next version does not wait for it.
 
 A running job with no claim at all was taken by an older version. It goes back to its queue when a process
-begins to share the work, as today, and otherwise once it has been running for ten minutes: a version
-older than the lease may still be at work on it.
+begins to share the work, as today.
 
 ### 8. A stop hands back the jobs, and there is no work to hand over
 
@@ -204,7 +203,7 @@ after a kill. The cost is one or two small statements every ten seconds.
 
 ### In steps
 
-The mechanism comes first, with one queue on it. **What has not moved yet stays with one process**, under a
+The mechanism comes first, with the AI's live reads on it. **What has not moved yet stays with one process**, under a
 second lease that one of the sharing processes holds and that works as `background-work` does today. Each
 later step moves a queue or the passes, and the last of them removes that lease. Each step raises the
 generation, so no version meets another that moved less.

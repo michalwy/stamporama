@@ -22,13 +22,8 @@ import type { Box } from "../../src/lib/scan-boxes";
 import { saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { bumpTileSuggestion, requestTileSuggestions } from "../../src/lib/ai-suggestions/requests";
 import { setReadProgress } from "../../src/lib/ai-suggestions/progress";
-import {
-  claimNextSuggestion,
-  aiSuggestionWorker,
-  requeueStalledSuggestions,
-  resumePausedSuggestions,
-  runSuggestion,
-} from "../../src/lib/ai-suggestions/worker";
+import { resumePausedSuggestions } from "../../src/lib/ai-suggestions/worker";
+import { claimNextSuggestion, requeueStalledSuggestions, runSuggestion } from "./fixtures/ai-claims";
 
 // AI suggestions for card-scan tiles (#3181; ADR-0089): a front cut queues its tiles, the worker
 // reads one with the model's three tools, and the answer lands on the tile's *It could be* as AI
@@ -470,9 +465,9 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
 
   it("keeps a slot for an asked tile, answers a turn's calls side by side, and says what the read is doing (#3191)", async () => {
     // The slot kept for asked tiles takes nothing of the card's queue.
-    assert.equal(await claimNextSuggestion(new Date(), collectionId, 10), null);
+    assert.equal(await claimNextSuggestion(new Date(), collectionId, true), null);
     await requestTileSuggestions(userId, [tileIds[0]]);
-    const row = await claimNextSuggestion(new Date(), collectionId, 10);
+    const row = await claimNextSuggestion(new Date(), collectionId, true);
     assert.equal(row?.tileId, tileIds[0]);
 
     stubProvider(
@@ -530,7 +525,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     });
     await requestTileSuggestions(userId, [tileIds[0]], new Date(), "  only postage dues,\n 1970s  ");
     assert.equal((await suggestion(tileIds[0])).hint, "only postage dues, 1970s");
-    const row = await claimNextSuggestion(new Date(), collectionId, 10);
+    const row = await claimNextSuggestion(new Date(), collectionId, true);
     assert.equal(row?.tileId, tileIds[0]);
     assert.equal(row?.hint, "only postage dues, 1970s");
 
@@ -564,7 +559,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     // A plain Suggest again sends none, and the last one goes with the read it was given for.
     await requestTileSuggestions(userId, [tileIds[0]]);
     assert.equal((await suggestion(tileIds[0])).hint, null);
-    const plain = await claimNextSuggestion(new Date(), collectionId, 10);
+    const plain = await claimNextSuggestion(new Date(), collectionId, true);
     stubProvider([
       { body: message([toolUse("s3", "search_catalogue", { text: "Mi 301" })]) },
       {
@@ -683,7 +678,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     await requestTileSuggestions(userId, [tileIds[0], tileIds[1]]);
     const first = (await claimNextSuggestion(new Date(), collectionId))!;
     const second = (await claimNextSuggestion(new Date(), collectionId))!;
-    await aiSuggestionWorker.giveBack(first);
+    assert.equal(await requeueStalledSuggestions({ tileId: first.tileId }), 1);
     assert.equal((await suggestion(first.tileId)).status, "queued");
     assert.equal((await suggestion(second.tileId)).status, "running");
     await prisma.scanTileSuggestion.deleteMany({ where: { tileId: { in: [tileIds[0], tileIds[1]] } } });

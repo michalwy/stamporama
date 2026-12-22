@@ -211,7 +211,7 @@ describe("two processes on one database (#3450)", { concurrency: 3 }, () => {
   }
 
   it("lets one of two that start together do all the work", async () => {
-    const setup = await setUp("together", { sendMs: 100 });
+    const setup = await setUp("two-at-once", { sendMs: 100 });
     const ids = await setup.queue(12);
     const [a, b] = [setup.start(), setup.start()];
     await until("every message is sent", async () => (await setup.statuses()).every((status) => status === "sent"));

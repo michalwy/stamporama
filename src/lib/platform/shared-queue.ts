@@ -1,0 +1,327 @@
+import "server-only";
+import { prisma, type DbTransaction } from "../db";
+import { instanceTaskDb } from "../db-handles";
+import { claimKeeper, type ClaimKeeper, type HeldClaim } from "./claim-keeper";
+import { queueWorker, type JobOutcome, type QueueWorker } from "./jobs";
+import { LEASE_TIMES, now, type LeaseTimes } from "./lease-keeper";
+import { processId } from "./process-id";
+import { inTurn, type Hands, type Waiting } from "./turns";
+
+// A queue that every working process takes jobs from (#3534; ADR-0097 decisions 1 to 5 and 8).
+//
+// The registry (`jobs.ts`) runs it like any other queue: it asks for a job, runs it, gives it back at a
+// stop. What this file adds is that several processes ask at once:
+//
+// - **a claim per job**, a row of `lease` called `job/<queue>/<collection>/<job>`, written in the
+//   transaction that marks the job as running and deleted after its outcome is written. So no job runs
+//   without one, and one whose claim has ended was left by a process that is gone: any process puts it
+//   back in its queue. Each claim has a holder of its own, so whatever is conditional on it is
+//   conditional on this very claim. Its `term` counts how often the job was taken since it last ended
+//   properly;
+// - **lanes**: at most so many jobs of a collection in hand in all processes, counted in the claim's
+//   transaction, under a lock that is tried and never waited for;
+// - **turns** (`turns.ts`): whose job is next.
+//
+// A claim does not promise that a job runs once: a process can stand still past its end and finish
+// anyway. What a job writes at its end is therefore conditional on its row still being the one that was
+// claimed, here as everywhere.
+
+/** How many jobs at a time; `asked` are more, only for what somebody asked for and looks on. */
+export interface Places {
+  any: number;
+  asked?: number;
+}
+
+/** Which jobs a queue looks at: a test's own, in a database it shares with other tests. */
+export interface Narrowing {
+  collectionId?: { in: string[] };
+}
+
+/** What may be taken: only what somebody asked for, when the other places are full. */
+export interface Taking {
+  askedOnly: boolean;
+  now: Date;
+}
+
+/** A job marked as running. */
+export interface RunningJob {
+  job: string;
+  collectionId: string;
+}
+
+export interface SharedQueueSpec<T> {
+  id: string;
+  tag: string;
+  pollEveryMs: number;
+  /** Jobs at a time in one process. */
+  slots: Places;
+  /** Jobs at a time in one collection, in all processes together; without it, as many as they have slots. */
+  lane?: Places;
+  /** Runs a transaction that acts for one collection. Until a module acts through the handles, its
+   * queue uses `prisma`. */
+  acting?: (collectionId: string) => Transactions;
+  /** The collections with a job that could start now. */
+  waiting(only: Narrowing): Promise<Waiting[]>;
+  /**
+   * Take the collection's next job: mark it as running, on condition that it still waits, and answer
+   * it. Null when there is none. Nobody else takes one of this collection meanwhile.
+   */
+  take(tx: DbTransaction, collectionId: string, taking: Taking): Promise<T | null>;
+  /** The job's id, which is the last part of its claim's name. */
+  idOf(job: T): string;
+  /** Does the job's row still say that this run of it goes on? */
+  goesOn(job: T): Promise<boolean>;
+  /** The jobs marked as running, claimed or not. */
+  running(only: Narrowing): Promise<RunningJob[]>;
+  /** Put a job that says it is running back in the queue. False when it does not say so any more. */
+  putBack(tx: DbTransaction, job: string): Promise<boolean>;
+  /** End a job that says it is running as failed, because it stopped every process that took it. */
+  giveUp(tx: DbTransaction, job: string): Promise<boolean>;
+  /** Do the job and record its outcome. `held` says whether it is still this process's; ask it before
+   * whatever must not be done twice. */
+  run(job: T, held: () => boolean): Promise<JobOutcome>;
+  queueDepth(): Promise<number>;
+  onPoll?: () => Promise<void>;
+}
+
+interface Transactions {
+  $transaction<R>(work: (tx: DbTransaction) => Promise<R>, options?: { maxWait?: number; timeout?: number }): Promise<R>;
+}
+
+/** A job and the claim on it. */
+interface Claimed<T> {
+  job: T;
+  name: string;
+  claim: HeldClaim;
+}
+
+/** Taken this often without ending, a job is given up: it stops whatever process takes it. */
+const TAKEN_AT_MOST = 3;
+
+/** What the holder of a claim is called once its job is back in the queue. The row stays, to count, until
+ * the job is taken again. */
+const RETURNED = "returned";
+
+/** A claim is a few short statements; one that takes longer is given up, and the next poll tries again. */
+const CLAIM_LIMITS = { maxWait: 10_000, timeout: 10_000 };
+/** How long a claim waits for a row that somebody else has locked. */
+const LOCK_WAIT_MS = 200;
+/** How often a process comes back to a collection in which another was just taking a job. */
+const TRIES = 5;
+const TRY_AGAIN_AFTER_MS = 25;
+
+const globalForQueues = globalThis as unknown as {
+  sharedQueueClaims?: ClaimKeeper;
+  sharedQueueTimes?: LeaseTimes;
+  sharedQueueClaimNo?: number;
+};
+
+/** The times of this process's claims. For tests, and before the first of them. */
+export function setClaimTimes(times: LeaseTimes): void {
+  globalForQueues.sharedQueueTimes = times;
+}
+
+const times = () => globalForQueues.sharedQueueTimes ?? LEASE_TIMES;
+
+const claims = () =>
+  (globalForQueues.sharedQueueClaims ??= claimKeeper(async (holders, lastsMs) => {
+    const renewed = await prisma.$queryRaw<{ holder: string }[]>`
+      UPDATE "lease" SET "endsAt" = now() + ${lastsMs}::double precision * interval '1 millisecond'
+      WHERE "holder" = ANY(${holders}) AND "endsAt" > now()
+      RETURNING "holder"`;
+    return renewed.map((row) => row.holder);
+  }, times()));
+
+/** A name no other claim has or will have. */
+const newHolder = () => `${processId()}/${(globalForQueues.sharedQueueClaimNo = (globalForQueues.sharedQueueClaimNo ?? 0) + 1)}`;
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** PostgreSQL's *lock_not_available*, however deep Prisma wraps it. */
+function rowIsLocked(err: unknown): boolean {
+  return err instanceof Error && /55P03|lock timeout/.test(`${err.message} ${JSON.stringify(err)}`);
+}
+
+export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): QueueWorker<Claimed<T>> {
+  const lane = spec.lane ?? { any: Infinity };
+  const most = (places: Places, asked: boolean) => places.any + (asked ? (places.asked ?? 0) : 0);
+  const ofQueue = `job/${spec.id}/`;
+  const ofCollection = (collectionId: string) => `${ofQueue}${collectionId}/`;
+  const looksAt = (name: string) => !only.collectionId || only.collectionId.in.includes(collectionOf(name));
+  const acting = (collectionId: string): Transactions => spec.acting?.(collectionId) ?? prisma;
+  const collectionOf = (name: string) => name.split("/")[2];
+  const jobOf = (name: string) => name.slice(ofCollection(collectionOf(name)).length);
+
+  /** Whom this process has served: people and collections by their ids, each with the number of the turn. */
+  const served = new Map<string, number>();
+  let turn = 0;
+
+  /** The collections that wait or have jobs in hand, whose they are, and how many. */
+  async function hands(waiting: readonly Waiting[]): Promise<Hands[]> {
+    const ids = waiting.map((row) => row.collectionId);
+    return instanceTaskDb("background_work").$queryRaw<Hands[]>`
+      WITH held AS (
+        SELECT split_part("name", '/', 3) AS id, count(*)::int AS n
+        FROM "lease" WHERE starts_with("name", ${ofQueue}) AND "endsAt" > now() GROUP BY 1
+      )
+      SELECT c."id" AS "collectionId", c."ownerId" AS "person", COALESCE(held.n, 0) AS "inHand"
+      FROM "collection" c LEFT JOIN held ON held.id = c."id"
+      WHERE c."id" = ANY(${ids}) OR held.id IS NOT NULL`;
+  }
+
+  /** Take a job of one collection, or say why there is none: its lane is full or it has no more, or
+   * somebody else is taking one there at this moment. */
+  async function takeIn(collectionId: string, askedOnly: boolean): Promise<Claimed<T> | "none" | "busy"> {
+    const prefix = ofCollection(collectionId);
+    const { lastsMs } = times();
+    const holder = newHolder();
+    const asked = now();
+    let taken: Omit<Claimed<T>, "claim"> | "none" | "busy";
+    try {
+      taken = await acting(collectionId).$transaction(async (tx) => {
+        const [lock] = await tx.$queryRaw<{ taken: boolean }[]>`
+          SELECT pg_try_advisory_xact_lock(hashtextextended(${prefix}, 0)) AS "taken",
+                 set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
+        if (!lock.taken) return "busy";
+        const [{ inHand }] = await tx.$queryRaw<{ inHand: number }[]>`
+          SELECT count(*)::int AS "inHand" FROM "lease" WHERE starts_with("name", ${prefix}) AND "endsAt" > now()`;
+        if (inHand >= most(lane, true)) return "none";
+        const job = await spec.take(tx, collectionId, { askedOnly: askedOnly || inHand >= lane.any, now: new Date() });
+        if (job === null) return "none";
+        const name = prefix + spec.idOf(job);
+        // A claim that still runs is one whose job was queued afresh in the middle of its run. That run
+        // finds its row changed and writes nothing, and it did not die, so the count begins anew.
+        await tx.$executeRaw`
+          INSERT INTO "lease" AS l ("name", "holder", "term", "endsAt")
+          VALUES (${name}, ${holder}, 1, now() + ${lastsMs}::double precision * interval '1 millisecond')
+          ON CONFLICT ("name") DO UPDATE SET
+            "holder" = EXCLUDED."holder",
+            "term"   = CASE WHEN l."holder" = ${RETURNED} THEN l."term" + 1 ELSE 1 END,
+            "endsAt" = EXCLUDED."endsAt"`;
+        return { job, name };
+      }, CLAIM_LIMITS);
+    } catch (err) {
+      if (rowIsLocked(err)) return "busy";
+      throw err;
+    }
+    return typeof taken === "string" ? taken : { ...taken, claim: claims().keep(holder, asked) };
+  }
+
+  async function claimNext(askedOnly: boolean): Promise<Claimed<T> | null> {
+    for (let tries = 1; ; tries += 1) {
+      const waiting = (await spec.waiting(only)).filter((row) => row.asked || !askedOnly);
+      if (waiting.length === 0) return null;
+      let busy = false;
+      for (const next of inTurn(waiting, await hands(waiting), served)) {
+        if (next.inHand >= most(lane, next.asked)) continue;
+        const taken = await takeIn(next.collectionId, askedOnly);
+        if (taken === "busy") busy = true;
+        else if (taken !== "none") {
+          turn += 1;
+          served.set(next.person, turn).set(next.collectionId, turn);
+          return taken;
+        }
+      }
+      if (!busy || tries === TRIES) return null;
+      // Whoever was there takes one job and is gone. At different moments, so two do not meet for ever.
+      await pause(TRY_AGAIN_AFTER_MS * (1 + Math.random()));
+    }
+  }
+
+  /** The job has ended, or its run is over without an outcome: then its claim ends as a dead process's
+   * does, and the job goes back, or is given up when that happens every time. */
+  async function finish({ job, name, claim }: Claimed<T>): Promise<void> {
+    try {
+      if (await spec.goesOn(job)) {
+        await prisma.$executeRaw`UPDATE "lease" SET "endsAt" = now() WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
+      } else {
+        await prisma.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
+      }
+    } catch (err) {
+      console.error(`[${spec.tag}] ending the claim on ${name} failed; it ends by itself`, err);
+    } finally {
+      claim.drop();
+    }
+  }
+
+  /** Put back what processes that are gone left running, and give up what stopped every one of them. */
+  async function putBackEnded(): Promise<void> {
+    const ended = await prisma.$queryRaw<{ name: string; holder: string; term: number }[]>`
+      SELECT "name", "holder", "term" FROM "lease"
+      WHERE starts_with("name", ${ofQueue}) AND "endsAt" <= now() AND "holder" <> ${RETURNED}
+        AND "holder" <> ALL(${claims().holders()})`;
+    for (const { name, holder, term } of ended) {
+      if (!looksAt(name)) continue;
+      const job = jobOf(name);
+      const what = await acting(collectionOf(name)).$transaction(async (tx) => {
+        // Conditional on the claim that was read, so of several processes one does it, and none to a job
+        // that somebody has taken again since.
+        const won = await tx.$executeRaw`
+          UPDATE "lease" SET "holder" = ${RETURNED} WHERE "name" = ${name} AND "holder" = ${holder} AND "endsAt" <= now()`;
+        if (won === 0) return null;
+        if (term < TAKEN_AT_MOST && (await spec.putBack(tx, job))) return "put back";
+        // Given up, or it had ended after all: nothing is left to count.
+        const givenUp = term >= TAKEN_AT_MOST && (await spec.giveUp(tx, job));
+        await tx.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name}`;
+        return givenUp ? "given up" : null;
+      }, CLAIM_LIMITS);
+      if (what === "put back") console.log(`[${spec.tag}] ${job} is back in the queue: the process that had it is gone`);
+      if (what === "given up") console.error(`[${spec.tag}] ${job} is given up: it stopped ${term} processes`);
+    }
+  }
+
+  /** Put back what runs without a claim. A version that writes none does not work beside this one
+   * (`SHARING_GENERATION`), so it is gone. */
+  async function putBackUnclaimed(): Promise<void> {
+    for (const { job, collectionId } of await spec.running(only)) {
+      const name = ofCollection(collectionId) + job;
+      const back = await acting(collectionId).$transaction(async (tx) => {
+        if ((await claimOn(tx, name)) || !(await spec.putBack(tx, job))) return false;
+        // A job and its claim are written together, so one that was taken in between has one by now.
+        if (await claimOn(tx, name)) throw new Error(`${name} was taken in the meantime.`);
+        return true;
+      }, CLAIM_LIMITS);
+      if (back) console.log(`[${spec.tag}] ${job} is back in the queue: a version that claims nothing left it running`);
+    }
+  }
+
+  const claimOn = async (tx: DbTransaction, name: string) => (await tx.lease.count({ where: { name } })) > 0;
+
+  /** Forget claims of jobs that ended while they waited to be taken again. */
+  const forgetReturned = () => prisma.$executeRaw`
+    DELETE FROM "lease"
+    WHERE starts_with("name", ${ofQueue}) AND "holder" = ${RETURNED} AND "endsAt" < now() - interval '1 day'`;
+
+  return queueWorker<Claimed<T>>({
+    id: spec.id,
+    tag: spec.tag,
+    pollEveryMs: spec.pollEveryMs,
+    concurrency: most(spec.slots, true),
+    shared: true,
+    async requeueStalled() {
+      await putBackEnded();
+      await putBackUnclaimed();
+      await forgetReturned();
+    },
+    claim: (running) => claimNext(running >= spec.slots.any),
+    async run({ job, name, claim }) {
+      try {
+        return await spec.run(job, claim.held);
+      } finally {
+        await finish({ job, name, claim });
+      }
+    },
+    async giveBack({ job, name, claim }) {
+      await acting(collectionOf(name)).$transaction(async (tx) => {
+        const own = await tx.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
+        if (own === 1) await spec.putBack(tx, spec.idOf(job));
+      }, CLAIM_LIMITS);
+      claim.drop();
+    },
+    queueDepth: () => spec.queueDepth(),
+    async onPoll() {
+      await putBackEnded();
+      await spec.onPoll?.();
+    },
+  });
+}

@@ -18,9 +18,9 @@ export async function aiUser(id: string): Promise<string> {
 }
 
 /** A collection with AI suggestions on and a key added an hour ago. */
-export async function aiCollection(ownerId: string, slug: string): Promise<string> {
+export async function aiCollection(ownerId: string, slug: string, key = KEY): Promise<string> {
   const { id: collectionId } = await prisma.collection.create({ data: { slug, name: slug, baseCurrency: "EUR", ownerId } });
-  await saveAiApiKey(ownerId, collectionId, KEY);
+  await saveAiApiKey(ownerId, collectionId, key);
   await prisma.aiSuggestionSettings.update({
     where: { collectionId },
     data: { enabled: true, monthlyLimitCents: 500, keyAddedAt: new Date(Date.now() - HOUR) },

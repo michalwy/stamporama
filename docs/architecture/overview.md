@@ -80,18 +80,27 @@ finishes the requests in hand and exits. The job registry stops beside it
 to 20 seconds, a queue job still running goes back to its queue, and the leases on background work are
 given back. `src/lib/platform/shutdown.ts`
 holds the exit until that is done. The compose files allow the container 30 seconds
-(`stop_grace_period`), and 40 to a separate worker, whose jobs get 30. A killed process does none of this; the requeue when a process next gains the
-lease recovers its jobs. A compose file that still says `pnpm start` works as before, without the clean stop.
+(`stop_grace_period`), and 40 to a separate worker, whose jobs get 30. A killed process does none of this;
+its jobs go back to their queues when its leases have ended. A compose file that still says `pnpm start` works as before, without the clean stop.
 
 ### Background work in several processes (ADR-0094, ADR-0097)
 
 Every process of an installation can take part in the background work. Those that do hold a lease
-together, `background-work`, and one of them holds a second, `background-work/single`: that one works the
-job list (#3450, #3533). A lease is a row of the table `lease` that says who, in which term and until when
+together, `background-work`, and one of them holds a second, `background-work/single` (#3450, #3533). A lease is a row of the table `lease` that says who, in which term and until when
 by the database's clock. `src/lib/platform/leases.ts` is the rows, `lease-keeper.ts` the holding of them,
-`jobs.ts` the registry that starts the job list when the single lease is gained and pauses it when it is
-lost. **ADR-0097 moves the list, one kind of work at a time, to claims that every process takes**; until
-its issues are done the rest of this section holds.
+`jobs.ts` the registry that starts a job when its lease is gained and pauses it when it is lost. A job is
+one of two kinds:
+
+- **A shared queue is worked by all of them at once** (`shared-queue.ts`, #3534). Each job in hand has a
+  claim, a row of `lease` of its own, written in the transaction that marks the job as running. A lane says
+  how many jobs of one collection may be in hand in all processes together, and people take turns
+  (`turns.ts`), so nobody waits behind somebody else's long queue. The AI's reads of tiles, conditions and
+  phone photos are such queues (#3536): different collections are read side by side, and one key is never
+  asked more at once than one process asked it.
+- **Everything else is worked by the holder of the single lease.** ADR-0097 moves it to the first kind,
+  one kind of work at a time.
+
+What that means:
 
 - The shared lease keeps out a version that must not work beside this one: an older one, which holds it
   under a process's id, or one of another generation (`SHARING_GENERATION`). Whoever comes second waits for
@@ -99,9 +108,12 @@ its issues are done the rest of this section holds.
   last one knows that it is the last.
 - The holder renews its 30 seconds every 10 and stops claiming 5 before they end, by its own clocks,
   so a process that lost the database or stood still never works beside its successor for long.
-- `running` rows of the queues go back to `queued` when a process gains the single lease, not when it starts.
-- A process alone gets both as it starts. After a clean stop the next one has it within two
-  seconds, after a kill within 30; requests are served all the while.
+- A `running` row of a queue that one process works goes back to `queued` when a process gains the single
+  lease, not when it starts. A shared queue's goes back when its own claim has ended, and one that has
+  stopped three processes is given up.
+- A process alone gets both as it starts. After a clean stop another has the single lease within two
+  seconds, after a kill within 30, and the same goes for the jobs of a shared queue that were in hand;
+  requests are served all the while.
 - With `STAMPORAMA_BACKGROUND_JOBS=off` a process never asks for either.
 - **A process that does nothing else** is a command of the same image, `node build/worker.mjs` (#3459). It
   runs the same job list (`startBackgroundWork` in `src/instrumentation-node.ts`) without a web server,
@@ -115,10 +127,10 @@ its issues are done the rest of this section holds.
   (#3455). In every other arrangement they stay on local disk, so several processes that all do
   background work, or that keep files on disk, need one data directory (`STAMPORAMA_DATA_DIR`) between
   them.
-- Work queued in another process starts at once in the one that works the list (#3454): `kick` there sends a
-  PostgreSQL notification with the queue's id, and every process that shares the work listens on a
-  connection of its own (`src/lib/platform/wakeups.ts`), opened again when it breaks. The `kick` of the one
-  that works the list sends none. The
+- Work queued in one process starts at once in another (#3454): `kick` sends a PostgreSQL notification
+  with the queue's id, and every process that shares the work listens on a connection of its own
+  (`src/lib/platform/wakeups.ts`), opened again when it breaks. The `kick` of a process that works a queue
+  alone sends none. The
   poll stays the guarantee: a connection pooler that does not pass notifications on costs the wait for
   it, 3 to 15 seconds, and nothing else.
 - The sweep of the local cache and the event-loop sample are about the process they run in, and run in

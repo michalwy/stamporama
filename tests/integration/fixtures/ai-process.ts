@@ -12,15 +12,11 @@ import {
   requeueStalledCatalogueRuns,
   type ClaimedCatalogueRun,
 } from "../../../src/lib/ai-suggestions/catalogue-fill";
-import {
-  claimNextPhotoRead,
-  requeueStalledPhotoReads,
-  runPhotoRead,
-  type ClaimedPhotoRead,
-} from "../../../src/lib/ai-suggestions/photo-identify";
+import { photoReadQueue } from "../../../src/lib/ai-suggestions/photo-identify";
 import { queueWorker, startBackgroundJobs } from "../../../src/lib/platform/jobs";
 import type { LeaseTimes } from "../../../src/lib/platform/lease-keeper";
 import { backgroundWorkLeases } from "../../../src/lib/platform/leases";
+import { setClaimTimes, sharedQueue } from "../../../src/lib/platform/shared-queue";
 import { reachProviderAt } from "./ai-provider";
 
 // One process that does the AI's background work (#3452), as `ai-process` tests start it: the app's own
@@ -45,6 +41,7 @@ const only = { collectionId };
 const pollEveryMs = 50;
 
 reachProviderAt(options.providerUrl);
+setClaimTimes(options.times);
 
 let looking = false;
 
@@ -82,15 +79,7 @@ const catalogueFill = queueWorker<ClaimedCatalogueRun>({
   run: (run) => prepareCatalogueRun(run, options.stampsPerBatch),
 });
 
-const photos = queueWorker<ClaimedPhotoRead>({
-  id: "ai-photo-worker",
-  tag: "ai-photo-read",
-  pollEveryMs,
-  requeueStalled: async () => void (await requeueStalledPhotoReads(only)),
-  giveBack: async ({ id, startedAt }) => void (await requeueStalledPhotoReads({ id, startedAt })),
-  claim: () => claimNextPhotoRead(collectionId),
-  run: runPhotoRead,
-});
+const photos = sharedQueue({ ...photoReadQueue, pollEveryMs }, { collectionId: { in: [collectionId] } });
 
 // The test is gone, and nobody would stop this process any more.
 process.once("disconnect", () => process.exit(0));
