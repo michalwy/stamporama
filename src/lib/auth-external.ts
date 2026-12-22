@@ -5,7 +5,8 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { decodeJwt } from "jose";
 import { checkAdmission, releaseAddress } from "./auth-admission";
-import { REFUSAL_CODES, type AdmissionRefusal, type Arrival } from "./auth-admission-rules";
+import { refusalCode, type AdmissionRefusal, type Arrival } from "./auth-admission-rules";
+import { carriedGrantOf } from "./auth-grant";
 import {
   EXTERNAL_PROVIDER_ID,
   OIDC_ISSUER_SETTING,
@@ -66,14 +67,15 @@ export function externalAuthOptions(provider: ExternalProvider, secret: string |
       // (`getUserInfo` below); this is what holds if the library ever finds another way here.
       validateUserInfo: async ({ source }) => {
         const profile = source.oauth?.providerId === EXTERNAL_PROVIDER_ID ? source.oauth.profile : undefined;
-        if (!profile || source.action === "link-account") return { error: REFUSAL_CODES["no-collection"] };
-        const { admission } = await checkAdmission({
+        if (!profile || source.action === "link-account") return { error: refusalCode("no-collection") };
+        const arrival = {
           issuer: provider.issuer,
           subject: String(profile.sub),
           email: typeof profile.email === "string" ? profile.email : null,
           emailVerified: profile.emailVerified === true,
-        });
-        if (!admission.admitted) return { error: REFUSAL_CODES[admission.reason] };
+        };
+        const { admission } = await checkAdmission(arrival, carriedGrantOf(provider));
+        if (!admission.admitted) return { error: refusalCode(admission.reason) };
       },
     },
     account: {
@@ -122,7 +124,7 @@ function providerPlugin(provider: ExternalProvider) {
           if (!person) return null;
           // The rule comes first, because freeing the address writes and a refusal must not; and the
           // address is freed before the library looks for it, because it stops at another row's.
-          const { admission, row } = await checkAdmission(person.arrival);
+          const { admission, row } = await checkAdmission(person.arrival, carriedGrantOf(provider));
           if (!admission.admitted) throw refusal(provider, admission.reason);
           if (!(await releaseAddress(person.arrival, row))) return null;
           return {
@@ -155,7 +157,7 @@ function readArrival(provider: ExternalProvider, idToken: string): { arrival: Ar
 
 /** Send the browser to the page that explains a refusal, from inside the library's callback. */
 function refusal(provider: ExternalProvider, reason: AdmissionRefusal): APIError {
-  const location = `${provider.publicUrl}${SIGN_IN_REFUSED_PATH}?error=${REFUSAL_CODES[reason]}`;
+  const location = `${provider.publicUrl}${SIGN_IN_REFUSED_PATH}?error=${refusalCode(reason)}`;
   return new APIError("FOUND", undefined, new Headers({ location }));
 }
 

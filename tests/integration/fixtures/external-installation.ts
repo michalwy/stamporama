@@ -5,6 +5,7 @@
 //
 // The browser follows redirects between the app and the provider and keeps cookies, as a person's
 // would. The app's routes and pages are its own, called as Next calls them.
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import React from "react";
 import nextCache from "next/cache";
@@ -39,13 +40,20 @@ export function configureInstallation(settings: Record<string, string>): void {
   Object.assign(nextCache, { revalidatePath: () => {}, revalidateTag: () => {} });
   Object.assign(nextServer, { connection: async () => {} });
   Object.assign(nextHeaders, {
-    headers: async () => asking.headers,
-    cookies: async () => cookieStore(asking.jar),
+    headers: async () => served().headers,
+    cookies: async () => cookieStore(served().jar),
   });
 }
 
-/** The request being served, as `headers()` and `cookies()` see it. */
-let asking: { headers: Headers; jar: Map<string, string> } = { headers: new Headers(), jar: new Map() };
+/** The request being served, as `headers()` and `cookies()` see it: each its own, also when several
+ *  browsers ask at once. */
+const asking = new AsyncLocalStorage<{ headers: Headers; jar: Map<string, string> }>();
+
+function served() {
+  const request = asking.getStore();
+  if (!request) throw new Error("no request is being served: go through a Browser");
+  return request;
+}
 
 function cookieStore(jar: Map<string, string>) {
   return {
@@ -73,6 +81,7 @@ const PAGES: readonly [RegExp, string][] = [
   [/^\/sign-in\/refused$/, "sign-in/refused/page"],
   [/^\/signed-out$/, "signed-out/page"],
   [/^\/collections$/, "collections/page"],
+  [/^\/collections\/new$/, "collections/new/page"],
   [/^\/admin$/, "admin/page"],
   [/^\/phone$/, "phone/page"],
   // A collection's own frame: it checks who is asking and draws the sidebar.
@@ -136,8 +145,7 @@ export class Browser {
 
   /** Run a server action as this person, on the screen at `address`. */
   async act<T>(address: string, action: () => Promise<T>): Promise<T> {
-    asking = { headers: this.headers({ "x-stamporama-screen": address }), jar: this.jar };
-    return action();
+    return asking.run({ headers: this.headers({ "x-stamporama-screen": address }), jar: this.jar }, action);
   }
 
   private headers(more: Record<string, string> = {}): Headers {
@@ -160,9 +168,23 @@ export class Browser {
       const to = response.headers.get("location");
       return to ? { to } : `${response.status} ${await response.text()}`;
     }
-    const screen = `${url.pathname}${url.search}`;
-    const headers = this.headers({ "sec-fetch-dest": "document", "x-stamporama-screen": screen });
-    asking = { headers, jar: this.jar };
+    const headers = this.headers({
+      "sec-fetch-dest": "document",
+      "x-stamporama-screen": `${url.pathname}${url.search}`,
+    });
+    return asking.run({ headers, jar: this.jar }, () => this.serve(url, headers));
+  }
+
+  /** The app's own answer: the proxy's, a route's or a page's. */
+  private async serve(url: URL, headers: Headers): Promise<string | { to: string }> {
+    // What the proxy answers itself, no route or page sees (`src/proxy.ts`).
+    const { proxy } = await import("../../../src/proxy");
+    const passed = proxy(new NextRequest(url, { headers }));
+    const elsewhere = passed.headers.get("location");
+    if (elsewhere) {
+      this.keep(passed);
+      return { to: elsewhere };
+    }
 
     const route = ROUTES.find(([pattern]) => pattern.test(url.pathname));
     if (route) {
@@ -175,7 +197,7 @@ export class Browser {
     }
 
     const page = PAGES.find(([pattern]) => pattern.test(url.pathname));
-    if (!page) throw new Error(`no page for ${screen}`);
+    if (!page) throw new Error(`no page for ${url.pathname}`);
     const params = url.pathname.match(page[0])?.groups ?? {};
     // A component that needs a browser says so on the console and is left out (`words.ts`).
     const { error: complain } = console;

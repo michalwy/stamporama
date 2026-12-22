@@ -5,6 +5,8 @@ import {
   isSecureSessionCookieName,
 } from "@/lib/session-lifetime";
 import { CURRENT_SCREEN_HEADER, screenPath } from "@/lib/sign-in-return";
+import { GRANT_PARAM, NEW_COLLECTION_PATH, grantCookie } from "@/lib/auth-grant-rules";
+import { externalProvider } from "@/lib/auth-source";
 
 // **Renew the session cookie's lease on every request the collector makes** (#1175).
 //
@@ -44,8 +46,14 @@ import { CURRENT_SCREEN_HEADER, screenPath } from "@/lib/sign-in-return";
 // through here, and the reads that follow an edit come through here too, so the lease still moves
 // with every visit. What an action changes is re-read because the screen asks for it —
 // `router.refresh()`, a query invalidated, `revalidatePath` — never as a side effect of a cookie.
+//
+// **A grant to create a collection is taken out of the address here** (#3480, ADR-0096 decision 6),
+// because a page can set no cookie. Nothing is decided about it: it is checked where it is used.
 
 export function proxy(request: NextRequest) {
+  const grant = arrivingGrant(request);
+  if (grant) return grant;
+
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(
     CURRENT_SCREEN_HEADER,
@@ -69,6 +77,18 @@ export function proxy(request: NextRequest) {
     });
   }
 
+  return response;
+}
+
+/** The answer to a grant in the address: the same page without it, and the grant in a cookie. */
+function arrivingGrant({ method, nextUrl }: NextRequest): NextResponse | null {
+  if (method !== "GET" || nextUrl.pathname !== NEW_COLLECTION_PATH) return null;
+  const grant = nextUrl.searchParams.get(GRANT_PARAM);
+  const provider = externalProvider();
+  if (grant === null || !provider) return null;
+  const response = NextResponse.redirect(`${provider.publicUrl}${NEW_COLLECTION_PATH}`);
+  response.headers.set("cache-control", "no-store");
+  response.cookies.set(grantCookie(grant, provider.publicUrl));
   return response;
 }
 

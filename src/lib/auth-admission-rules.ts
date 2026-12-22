@@ -6,6 +6,8 @@
 // grant to create one (#3480). An address the provider does not report as verified is refused before
 // either is looked at.
 
+import { GRANT_REFUSAL_REASONS, type GrantRefusal } from "./auth-grant-rules";
+
 /** What the provider reports about the person arriving, from a token that has been verified. */
 export interface Arrival {
   readonly issuer: string;
@@ -15,7 +17,8 @@ export interface Arrival {
   readonly emailVerified: boolean;
 }
 
-export type AdmissionRefusal = "address-not-verified" | "no-collection";
+/** `grant-…` is somebody without a collection whose grant to create one is no good, and why. */
+export type AdmissionRefusal = "address-not-verified" | "no-collection" | `grant-${GrantRefusal}`;
 
 export type Admission =
   | { readonly admitted: true; readonly ground: "collection" | "grant" }
@@ -25,28 +28,32 @@ export type Admission =
 export function decideAdmission(facts: {
   readonly arrival: Pick<Arrival, "email" | "emailVerified">;
   readonly ownsCollection: boolean;
-  readonly bringsGrant: boolean;
+  /** The grant they bring: good, no good for this reason, or `null` for none. */
+  readonly grant: "good" | GrantRefusal | null;
 }): Admission {
   if (!facts.arrival.emailVerified || !facts.arrival.email) {
     return { admitted: false, reason: "address-not-verified" };
   }
   if (facts.ownsCollection) return { admitted: true, ground: "collection" };
-  if (facts.bringsGrant) return { admitted: true, ground: "grant" };
-  return { admitted: false, reason: "no-collection" };
+  if (facts.grant === "good") return { admitted: true, ground: "grant" };
+  return { admitted: false, reason: facts.grant ? `grant-${facts.grant}` : "no-collection" };
 }
 
+const REFUSALS: readonly AdmissionRefusal[] = [
+  "address-not-verified",
+  "no-collection",
+  ...GRANT_REFUSAL_REASONS.map((reason) => `grant-${reason}` as const),
+];
+
 /** What a refusal is called in the address of the page that explains it. */
-export const REFUSAL_CODES: Readonly<Record<AdmissionRefusal, string>> = {
-  "address-not-verified": "address_not_verified",
-  "no-collection": "no_collection",
-};
+export function refusalCode(refusal: AdmissionRefusal): string {
+  return refusal.replaceAll("-", "_");
+}
 
 /**
- * Which of its three texts the refusal page shows. Whatever else the sign-in library reports, or a
- * stranger types into the address, is a sign-in that did not complete.
+ * Which of its texts the refusal page shows. Whatever else the sign-in library reports, or a stranger
+ * types into the address, is a sign-in that did not complete.
  */
 export function refusalFor(code: string | null | undefined): AdmissionRefusal | "not-completed" {
-  if (code === REFUSAL_CODES["address-not-verified"]) return "address-not-verified";
-  if (code === REFUSAL_CODES["no-collection"]) return "no-collection";
-  return "not-completed";
+  return REFUSALS.find((refusal) => refusalCode(refusal) === code) ?? "not-completed";
 }

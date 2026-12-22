@@ -113,6 +113,7 @@ export const linkPages: PageList = {
 
 export const otherPages: PageList = {
   "admin/page": { refusesOwn: "for an administrator of the installation, which neither account is" },
+  "collections/new/page": { refusesOwn: "only there where an external provider says who may create a collection" },
   "collections/page": {},
   "o/[collectionSlug]/[offerNo]/page": { params: (ask) => ({ ...slug(ask), offerNo: "1" }) },
   "oauth/authorize/page": {

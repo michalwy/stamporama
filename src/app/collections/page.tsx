@@ -1,11 +1,14 @@
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { auth } from "@/lib/auth";
+import { carriedGrant, checkGrantOf } from "@/lib/auth-grant";
+import { NEW_COLLECTION_PATH } from "@/lib/auth-grant-rules";
 import { externalProvider } from "@/lib/auth-source";
 import { getCollectionsByOwner } from "@/lib/shell/collection-access";
 import { isAdmin } from "@/lib/admin-access";
 import Link from "next/link";
+import { CardLink } from "../sign-in/external-sign-in-card";
 import SignOutButton from "./sign-out-button";
 import { CollectionsList } from "./collections-list";
 import { CreateCollectionForm } from "./create-collection-form";
@@ -21,6 +24,9 @@ export default async function CollectionsPage() {
   // The way into the administrator's panel (#2719), shown to administrators only.
   const admin = await isAdmin(session.user.id);
   const provider = externalProvider();
+  // Somebody with nothing here yet and a grant to create it came for that, wherever signing in put them.
+  const grant = provider && collections.length === 0 ? carriedGrant(await cookies()) : null;
+  if (provider && grant && (await checkGrantOf(provider, grant, session.user.id)).ok) redirect(NEW_COLLECTION_PATH);
 
   return (
     <div
@@ -97,15 +103,16 @@ export default async function CollectionsPage() {
             {provider ? "Choose a collection." : "Choose a collection or create a new one."}
           </p>
 
-          <CollectionsList collections={collections} />
+          <CollectionsList collections={collections} createdHere={!provider} />
         </div>
 
-        {/* Right: create form. Not with an external provider (#3479): see the action. */}
+        {/* Right: create form. With an external provider a collection is started there (#3480). */}
         {!provider && (
           <div style={{ width: "22rem", flexShrink: 0 }}>
             <CreateCollectionForm />
           </div>
         )}
+        {provider?.newCollectionUrl && <CardLink href={provider.newCollectionUrl}>New collection</CardLink>}
       </main>
     </div>
   );

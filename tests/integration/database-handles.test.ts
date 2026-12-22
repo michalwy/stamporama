@@ -233,9 +233,10 @@ describe("the code that says whom it acts for", () => {
         ...now,
       },
     });
-    assert.equal((await checkAdmission(arrival)).admission.admitted, true);
+    const noGrant = async () => null;
+    assert.equal((await checkAdmission(arrival, noGrant)).admission.admitted, true);
     await db.prisma.account.update({ where: { id: account.id }, data: { userId: newcomer.id } });
-    assert.deepEqual((await checkAdmission(arrival)).admission, { admitted: false, reason: "no-collection" });
+    assert.deepEqual((await checkAdmission(arrival, noGrant)).admission, { admitted: false, reason: "no-collection" });
     await db.prisma.user.delete({ where: { id: newcomer.id } });
   });
 

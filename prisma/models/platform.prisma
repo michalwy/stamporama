@@ -109,7 +109,7 @@ model Verification {
 
 // A grant to create a collection that has been used (#3478; ADR-0096 decision 6), by the identifier it
 // carries, so that it cannot be used again. The installation's own table: no collection. A row is needed
-// until the grant would have ended by itself (`endsAt`). Nothing reads or writes it yet (#3480 will).
+// until the grant would have ended by itself (`endsAt`). See `src/lib/shell/granted-collection.ts` (#3480).
 model SpentGrant {
   jti    String   @id
   endsAt DateTime @db.Timestamptz(3)

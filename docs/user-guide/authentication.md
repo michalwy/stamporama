@@ -86,12 +86,15 @@ Everything about the account itself — the password, your name, your email addr
 **Account**, beside **Sign out**, takes you to it. A new name or address reaches Stamporama the next time
 you sign in.
 
-**Who is let in.** Being signed in there is not enough: you need a collection in this Stamporama. Otherwise
-you see one of these, with a link to your account and **Use another account**:
+**Who is let in.** Being signed in there is not enough: you need a collection in this Stamporama, or a link
+to [create one](collections.md#when-you-sign-in-somewhere-else). Otherwise you see one of these, with a link
+to your account and **Use another account**:
 
 - **No collection here** — your account has no collection in this instance. If you expected one, you are
   probably signed in with another account.
 - **Address not verified** — verify your email address in your account, then sign in again.
+- **Collection not created** — you came with a link to create your first collection, and it is no good. The
+  page says why: see [Creating a collection there](collections.md#when-you-sign-in-somewhere-else).
 - **Sign-in did not complete** — something went wrong on the way, or the provider could not be reached. Try
   again in a moment.
 
@@ -106,5 +109,5 @@ that you may still be signed in elsewhere, sign out in your account too when the
 to the address. Until you sign in with the address you have now, Stamporama has none for you, and
 [mail](email.md) to you waits and says why.
 
-**What is not there yet** in such an instance: creating a collection, connecting an assistant, and the API.
+**What is not there yet** in such an instance: connecting an assistant, and the API.
 The browser extension works as usual.

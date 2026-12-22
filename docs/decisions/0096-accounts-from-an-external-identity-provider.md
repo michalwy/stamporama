@@ -4,9 +4,8 @@
 
 Accepted (#3476), implemented in part: the issues of the milestone *Sign-in through an external
 identity provider* carry it out, and the last section says which builds what. Signing in is there
-(#3479). Decisions 6 and 7 are not: until they are, an installation in external mode creates no
-collection and refuses every call to `/api/mcp` and `/api/v1`. The table of spent grants is there
-(#3478); nothing uses it yet.
+(#3479), and so is creating a collection with a grant (#3480). Decision 7 is not: until it is, an
+installation in external mode refuses every call to `/api/mcp` and `/api/v1`.
 
 A statement marked **(the owner, 2026-12-21)** is the owner's decision. Everything else is the chosen
 reading of #3476; an issue that builds it may refine it, with the reason in its pull request and this
@@ -156,9 +155,17 @@ for the first time. So the provider says it, for one collection at a time:
   into a cookie scripts cannot read, and is a ground for admission of the person it names.
 - The page shows the address, fixed, and the rest of today's form. Submitting checks the grant again
   and, in one transaction, records its `jti` as spent and creates the collection.
+  A name in the grant is fixed like the address (#3480).
 - Refused, with nothing created: a wrong signature, issuer, audience, type or shape; one that has ended
   or lives too long; one for somebody else; one already spent; an address this person already uses
   here. Addresses stay unique per owner, as they are.
+- **The person is told which of these it was** (#3480), unlike a caller of decision 7: they hold their own
+  grant, and each has a different way on. While the provider's keys cannot be read, a grant is neither
+  taken nor called bad: the page says it cannot be checked at the moment.
+- Its cookie lasts an hour, longer than the grant, so that somebody who took too long is told so. A spent
+  `jti` is kept for eleven minutes after the grant's end, longer than two clocks may differ, and removed
+  when the next collection is created.
+- A `jti` is at most 255 printable characters, because it is the key of a table (#3480).
 - Without a grant, *New collection* leads to `STAMPORAMA_OIDC_NEW_COLLECTION_URL`, or is not shown.
 
 ### 7. Tokens for MCP and the API
