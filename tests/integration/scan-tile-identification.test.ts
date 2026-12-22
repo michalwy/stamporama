@@ -6,7 +6,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { freePhotoSlotsWhere, getPurchaseIntakePage } from "../../src/lib/intake/intake-copies";
 import { listReplaceableCopies, listReplacements, recordReplacement } from "../../src/lib/replacements";

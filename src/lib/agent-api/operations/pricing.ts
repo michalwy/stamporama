@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import {
   AGENT_PRICING_STATES,
   applyPricingStrategy,
@@ -296,7 +296,7 @@ export async function applyPricing(context: OperationContext, params: ParsedPara
       states: AGENT_PRICING_STATES,
     })
   );
-  const written = await prisma.offer.findMany({
+  const written = await collectionDb(context.collectionId).offer.findMany({
     where: { id: { in: result.succeeded }, collectionId: context.collectionId },
     select: {
       id: true,

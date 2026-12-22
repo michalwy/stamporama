@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createItem, resolveItemVariant, updateItem } from "../../src/lib/holdings/copies";
 import { listItemIssueGroups } from "../../src/lib/holdings/copy-list-groups";
 import { listItemsPaginated } from "../../src/lib/holdings/copy-list";

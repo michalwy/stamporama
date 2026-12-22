@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { albumTranslationGaps } from "../../album-editor";
 import { getAlbums } from "../../albums";
 import { areaSubtreeIds } from "../../areas";
@@ -112,39 +112,40 @@ interface ColumnSpec {
 
 const byOrder = [{ sortOrder: "asc" }, { id: "asc" }];
 
-function columnSpecs(): Record<Exclude<TranslationKind, "checklist">, ColumnSpec> {
+function columnSpecs(collectionId: string): Record<Exclude<TranslationKind, "checklist">, ColumnSpec> {
+  const db = collectionDb(collectionId);
   const d = (delegate: unknown) => delegate as TranslatableDelegate;
   return {
     area: {
-      delegate: d(prisma.collectionArea),
+      delegate: d(db.collectionArea),
       nullable: true,
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
       inAreas: (ids) => ({ id: { in: [...ids] } }),
     },
     issue: {
-      delegate: d(prisma.issue),
+      delegate: d(db.issue),
       nullable: true,
       orderBy: [{ year: "asc" }, { primaryCatalogSortKey: "asc" }, { id: "asc" }],
       inAreas: (ids) => ({ collectionAreaId: { in: [...ids] } }),
       inIssue: (issueId) => ({ id: issueId }),
     },
     stamp: {
-      delegate: d(prisma.stamp),
+      delegate: d(db.stamp),
       nullable: true,
       orderBy: [{ primaryCatalogSortKey: "asc" }, { id: "asc" }],
       inAreas: (ids) => ({ stampAreaLinks: { some: { collectionAreaId: { in: [...ids] } } } }),
       inIssue: (issueId) => ({ issueMemberships: { some: { issueId } } }),
     },
-    condition: { delegate: d(prisma.stampCondition), nullable: false, orderBy: byOrder },
-    certificate_status: { delegate: d(prisma.certificateStatus), nullable: false, orderBy: byOrder },
-    format: { delegate: d(prisma.stampFormat), nullable: false, orderBy: byOrder },
-    subtype: { delegate: d(prisma.stampSubtype), nullable: false, orderBy: byOrder },
-    color: { delegate: d(prisma.stampColor), nullable: false, orderBy: byOrder },
-    watermark: { delegate: d(prisma.stampWatermark), nullable: false, orderBy: byOrder },
-    paper: { delegate: d(prisma.stampPaper), nullable: false, orderBy: byOrder },
-    printing: { delegate: d(prisma.stampPrinting), nullable: false, orderBy: byOrder },
-    issue_format: { delegate: d(prisma.stampIssueFormat), nullable: false, orderBy: byOrder },
-    fault: { delegate: d(prisma.fault), nullable: false, orderBy: byOrder },
+    condition: { delegate: d(db.stampCondition), nullable: false, orderBy: byOrder },
+    certificate_status: { delegate: d(db.certificateStatus), nullable: false, orderBy: byOrder },
+    format: { delegate: d(db.stampFormat), nullable: false, orderBy: byOrder },
+    subtype: { delegate: d(db.stampSubtype), nullable: false, orderBy: byOrder },
+    color: { delegate: d(db.stampColor), nullable: false, orderBy: byOrder },
+    watermark: { delegate: d(db.stampWatermark), nullable: false, orderBy: byOrder },
+    paper: { delegate: d(db.stampPaper), nullable: false, orderBy: byOrder },
+    printing: { delegate: d(db.stampPrinting), nullable: false, orderBy: byOrder },
+    issue_format: { delegate: d(db.stampIssueFormat), nullable: false, orderBy: byOrder },
+    fault: { delegate: d(db.fault), nullable: false, orderBy: byOrder },
   };
 }
 
@@ -180,7 +181,7 @@ function columnSource(kind: Exclude<TranslationKind, "checklist">, field: string
  * the query builder — so the few checklists a collection has are filtered here.
  */
 async function handNamedChecklistGaps(scope: Scope): Promise<GapRow[]> {
-  const rows = await prisma.checklist.findMany({
+  const rows = await collectionDb(scope.collectionId).checklist.findMany({
     where: {
       collectionId: scope.collectionId,
       translations: { none: { language: scope.language, ...filled("name") } },
@@ -207,8 +208,8 @@ const checklistSource: GapSource = {
 };
 
 /** Every source, in `TRANSLATION_KINDS` order and each kind's fields in their form order. */
-function gapSources(kinds: readonly TranslationKind[]): GapSource[] {
-  const specs = columnSpecs();
+function gapSources(collectionId: string, kinds: readonly TranslationKind[]): GapSource[] {
+  const specs = columnSpecs(collectionId);
   return kinds.flatMap((kind) =>
     kind === "checklist"
       ? [checklistSource]
@@ -267,7 +268,7 @@ async function loadBelongings(
   const [stamps, stampLabels, issues, areas, checklists] = await Promise.all([
     stampIds.length === 0
       ? []
-      : prisma.stamp.findMany({
+      : collectionDb(context.collectionId).stamp.findMany({
           where: { id: { in: stampIds }, collectionId: context.collectionId },
           select: {
             id: true,
@@ -279,15 +280,15 @@ async function loadBelongings(
           },
         }),
     loadStampLabels(context, stampIds),
-    prisma.issue.findMany({
+    collectionDb(context.collectionId).issue.findMany({
       where: { id: { in: ids("issue") }, collectionId: context.collectionId },
       select: { id: true, year: true, collectionArea: { select: { name: true } } },
     }),
-    prisma.collectionArea.findMany({
+    collectionDb(context.collectionId).collectionArea.findMany({
       where: { id: { in: ids("area") }, collectionId: context.collectionId },
       select: { id: true, parent: { select: { name: true } } },
     }),
-    prisma.checklist.findMany({
+    collectionDb(context.collectionId).checklist.findMany({
       where: { id: { in: ids("checklist") }, collectionId: context.collectionId },
       select: { id: true, issue: { select: { name: true, year: true } } },
     }),
@@ -370,7 +371,7 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
         [...AREA_BOUND_KINDS]
       );
     }
-    const areas = await prisma.collectionArea.findMany({
+    const areas = await collectionDb(context.collectionId).collectionArea.findMany({
       where: { collectionId: context.collectionId },
       select: { id: true, name: true, titleName: true },
     });
@@ -384,7 +385,7 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
 
   const kinds = kind !== null ? [kind] : TRANSLATION_KINDS.filter((k) => areaIds === null || AREA_BOUND_KINDS.has(k));
   const { targets, total } = await pageSources(
-    gapSources(kinds),
+    gapSources(context.collectionId, kinds),
     {
       collectionId: context.collectionId,
       language,
@@ -413,7 +414,7 @@ export async function findIssueTranslationGaps(
   const out: { language: string; key: string; kind: TranslationKind; text: string; id: string }[] = [];
   for (const language of titleLanguages) {
     const scope: Scope = { collectionId: context.collectionId, language, areaIds: null, issueId, includeSpecialised };
-    const sources = gapSources(ISSUE_KINDS);
+    const sources = gapSources(context.collectionId, ISSUE_KINDS);
     const counts = await Promise.all(sources.map((source) => source.count(scope)));
     for (const [i, source] of sources.entries()) {
       if (counts[i] === 0) continue;
@@ -488,7 +489,7 @@ async function loadTargets(
   language: string,
   targets: readonly TranslationTarget[]
 ): Promise<Map<string, { text: string; current: string | null }>> {
-  const specs = columnSpecs();
+  const specs = columnSpecs(context.collectionId);
   const out = new Map<string, { text: string; current: string | null }>();
   const byKind = new Map<TranslationKind, TranslationTarget[]>();
   for (const target of targets) byKind.set(target.kind, [...(byKind.get(target.kind) ?? []), target]);
@@ -503,7 +504,7 @@ async function loadTargets(
     };
     const rows =
       kind === "checklist"
-        ? await prisma.checklist.findMany({ where, select: { id: true, name: true, translations: { where: { language }, select: { name: true } } } })
+        ? await collectionDb(context.collectionId).checklist.findMany({ where, select: { id: true, name: true, translations: { where: { language }, select: { name: true } } } })
         : await specs[kind].delegate.findMany({ where, select, orderBy: [{ id: "asc" }], skip: 0, take: group.length });
     const byId = new Map(rows.map((row) => [row.id as string, row as Record<string, unknown>]));
     for (const target of group) {

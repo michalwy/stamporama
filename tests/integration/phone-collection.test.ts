@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { getPhoneCollectionId, rememberPhoneCollection } from "../../src/lib/phone-collection";
 import { phoneStart } from "../../src/lib/phone";
 import { getCollectionsByOwner } from "../../src/lib/shell/collection-access";

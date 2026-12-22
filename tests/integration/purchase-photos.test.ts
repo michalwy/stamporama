@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { deletePurchase, startPurchaseOnPhone } from "../../src/lib/purchases";
 import {

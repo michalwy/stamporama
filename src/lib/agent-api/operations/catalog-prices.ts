@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { getStampConditions } from "../../conditions";
 import { getCertificateStatuses } from "../../certificate-statuses";
 import { getStampFormats } from "../../stamp-formats";
@@ -51,7 +51,7 @@ import type { Operation, OperationContext, ParameterSpec, ParsedParams } from ".
 
 /** Every edition of every book the collection keeps, as {@link EditionSource}s. */
 export async function loadEditions(context: OperationContext): Promise<EditionSource[]> {
-  const rows = await prisma.catalogEdition.findMany({
+  const rows = await collectionDb(context.collectionId).catalogEdition.findMany({
     where: { catalogName: { vendor: { collectionId: context.collectionId } } },
     select: {
       id: true,
@@ -76,7 +76,7 @@ export async function loadEditions(context: OperationContext): Promise<EditionSo
 }
 
 export async function areaEntries(context: OperationContext): Promise<VocabularyEntry[]> {
-  const areas = await prisma.collectionArea.findMany({
+  const areas = await collectionDb(context.collectionId).collectionArea.findMany({
     where: { collectionId: context.collectionId },
     select: { id: true, name: true, titleName: true },
   });
@@ -210,7 +210,7 @@ async function readPrices(context: OperationContext, params: ParsedParams) {
 
   let grid;
   if (issue !== null) {
-    const found = await prisma.issue.findFirst({
+    const found = await collectionDb(context.collectionId).issue.findFirst({
       where: { id: issue.trim(), collectionId: context.collectionId },
       select: { id: true },
     });
@@ -278,7 +278,7 @@ async function readPrices(context: OperationContext, params: ParsedParams) {
   // The grid is the screen's and carries no short numbers; they are read here, for this answer only.
   const stampNos = new Map(
     (
-      await prisma.stamp.findMany({
+      await collectionDb(context.collectionId).stamp.findMany({
         where: {
           id: { in: grid.rows.map((row) => unsettledRowStampId(row.stampId) ?? row.stampId) },
           collectionId: context.collectionId,
@@ -399,7 +399,7 @@ async function resolveCellStamps(
   refs: readonly string[]
 ): Promise<Map<string, { stampId: string } | { reason: string }>> {
   const wanted = [...new Set(refs)];
-  const byId = await prisma.stamp.findMany({
+  const byId = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: wanted }, collectionId: context.collectionId },
     select: { id: true },
   });
@@ -426,7 +426,7 @@ export const UNSETTLED_NEEDS_MAIN_TYPE =
  *  type (#2873). */
 export async function mainTypeUmbrellaIds(context: OperationContext, stampIds: readonly string[]): Promise<Set<string>> {
   if (stampIds.length === 0) return new Set();
-  const flags = await prisma.stamp.findMany({
+  const flags = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: [...stampIds] }, collectionId: context.collectionId, canBeMainType: true },
     select: { id: true, ...VARIANT_FLAG_SELECT, variants: { select: VARIANT_FLAG_SELECT } },
   });
@@ -513,10 +513,10 @@ async function writeCells(context: OperationContext, params: ParsedParams, mode:
   const cellSelect = { stampId: true, conditionId: true, certificateStatusId: true, formatId: true, price: true, mark: true } as const;
   const [existing, labels, flags] = await Promise.all([
     unsettled
-      ? prisma.stampUnsettledPrice.findMany({ where: cellWhere, select: cellSelect })
-      : prisma.stampCatalogPrice.findMany({ where: cellWhere, select: cellSelect }),
+      ? collectionDb(context.collectionId).stampUnsettledPrice.findMany({ where: cellWhere, select: cellSelect })
+      : collectionDb(context.collectionId).stampCatalogPrice.findMany({ where: cellWhere, select: cellSelect }),
     loadStampLabels(context, stampIds),
-    prisma.stamp.findMany({
+    collectionDb(context.collectionId).stamp.findMany({
       where: { id: { in: stampIds }, collectionId: context.collectionId },
       select: { id: true, ...VARIANT_FLAG_SELECT, variants: { select: VARIANT_FLAG_SELECT } },
     }),

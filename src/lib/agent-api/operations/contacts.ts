@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import {
   ContactFieldError,
   ContactMergeError,
@@ -136,7 +136,7 @@ export async function findContacts(
   };
   const window = parseListWindow(params);
   const [rows, total, header] = await Promise.all([
-    prisma.contact.findMany({
+    collectionDb(context.collectionId).contact.findMany({
       where,
       select: {
         id: true,
@@ -154,7 +154,7 @@ export async function findContacts(
       take: window.limit,
     }),
     // The match count and never `items.length` (#706).
-    prisma.contact.count({ where }),
+    collectionDb(context.collectionId).contact.count({ where }),
     loadCollectionHeader(context),
   ]);
   return listResponse(
@@ -215,7 +215,7 @@ export const findContactsOperation: Operation = {
 // ── get_contact ──────────────────────────────────────────────────────────────
 
 async function resolveContact(context: OperationContext, value: string, parameter = "contact"): Promise<string> {
-  const candidates = await prisma.contact.findMany({
+  const candidates = await collectionDb(context.collectionId).contact.findMany({
     where: { collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true, name: true, fullName: true },
     orderBy: { name: "asc" },
@@ -226,32 +226,32 @@ async function resolveContact(context: OperationContext, value: string, paramete
 /** What the collector has done with the contact — the contact page's narrowing, as numbers. */
 async function loadContactHistory(collectionId: string, contactId: string): Promise<ContactHistoryFacts> {
   const [purchases, sales, trades, proposals, auctionSales, conversationEntries] = await Promise.all([
-    prisma.purchase.findMany({
+    collectionDb(collectionId).purchase.findMany({
       where: { collectionId, contactId, kind: "purchase", tradeId: null },
       orderBy: [{ purchasedAt: "desc" }, { purchaseNo: "desc" }],
       select: { purchaseNo: true },
     }),
-    prisma.sale.findMany({
+    collectionDb(collectionId).sale.findMany({
       where: { collectionId, buyerId: contactId },
       orderBy: [{ soldAt: "desc" }, { saleNo: "desc" }],
       select: { saleNo: true },
     }),
-    prisma.trade.findMany({
+    collectionDb(collectionId).trade.findMany({
       where: { collectionId, partnerId: contactId },
       orderBy: [{ createdAt: "desc" }, { tradeNo: "desc" }],
       select: { tradeNo: true },
     }),
-    prisma.proposal.findMany({
+    collectionDb(collectionId).proposal.findMany({
       where: { collectionId, contactId },
       orderBy: [{ createdAt: "desc" }, { proposalNo: "desc" }],
       select: { proposalNo: true },
     }),
-    prisma.auctionSale.findMany({
+    collectionDb(collectionId).auctionSale.findMany({
       where: { collectionId, sellerId: contactId },
       orderBy: { createdAt: "desc" },
       select: { id: true, name: true, status: true },
     }),
-    prisma.conversationEntry.count({ where: { collectionId, contactId } }),
+    collectionDb(collectionId).conversationEntry.count({ where: { collectionId, contactId } }),
   ]);
   return {
     purchases: purchases.map((row) => row.purchaseNo),
@@ -270,7 +270,7 @@ export async function readContact(context: OperationContext, params: ParsedParam
 async function readContactById(context: OperationContext, contactId: string): Promise<AgentContact> {
   const [contact, remembered, history, header] = await Promise.all([
     getContactListItem(context.ownerId, context.collectionId, contactId),
-    prisma.contact.findUnique({
+    collectionDb(context.collectionId).contact.findUnique({
       where: { id: contactId },
       select: { defaultAuctionPlatform: { select: { name: true } } },
     }),
@@ -395,7 +395,7 @@ async function noteContactWrite(
 }
 
 async function loadContactCandidates(context: OperationContext) {
-  return prisma.contact.findMany({
+  return collectionDb(context.collectionId).contact.findMany({
     where: { collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true, name: true, fullName: true },
     orderBy: { name: "asc" },
@@ -761,13 +761,13 @@ export const mergeContactsOperation: Operation = {
 async function loadContactHoldings(collectionId: string, contactId: string) {
   const [purchases, history, priceObservations] = await Promise.all([
     // Every purchase naming it, a trade's incoming half included — each one keeps it from being deleted.
-    prisma.purchase.findMany({
+    collectionDb(collectionId).purchase.findMany({
       where: { collectionId, contactId },
       orderBy: [{ purchasedAt: "desc" }, { purchaseNo: "desc" }],
       select: { purchaseNo: true },
     }),
     loadContactHistory(collectionId, contactId),
-    prisma.priceObservation.count({ where: { collectionId, auctionHouseId: contactId } }),
+    collectionDb(collectionId).priceObservation.count({ where: { collectionId, auctionHouseId: contactId } }),
   ]);
   return {
     purchases: purchases.map((row) => row.purchaseNo),

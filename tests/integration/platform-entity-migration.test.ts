@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { MODULE_PLATFORMS } from "../../src/lib/platform-modules";
 
 // `20261016130000_platform_entity` (#1955; ADR-0071) turns every platform contact into a platform

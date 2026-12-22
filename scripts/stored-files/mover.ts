@@ -1,4 +1,4 @@
-import { prisma } from "../../src/lib/db";
+import { collectionDb, instanceTaskDb } from "../../src/lib/db-handles";
 import { getStorage, type Storage } from "../../src/lib/storage";
 import { STORED_KINDS, type StoredFile, type StoredKind, type StoredRow } from "./kinds";
 
@@ -32,9 +32,27 @@ interface Rows {
   count(args: object): Promise<number>;
 }
 
-function rowsOf(kind: StoredKind): Rows {
+/** The rows of a kind that belong together: one collection's, or the administration's. */
+interface Share {
+  rows: Rows;
+  where: object;
+}
+
+/** A kind's rows, one collection after another. The handles reach no further than one at a time. */
+async function sharesOf(kind: StoredKind): Promise<Share[]> {
   const name = kind.model[0]!.toLowerCase() + kind.model.slice(1);
-  return (prisma as unknown as Record<string, Rows>)[name]!;
+  const rowsOn = (handle: object) => (handle as Record<string, Rows>)[name]!;
+  const { of } = kind;
+  if (!of) return [{ rows: rowsOn(instanceTaskDb("administration")), where: {} }];
+  const collections = await instanceTaskDb("background_work").collection.findMany({ orderBy: { id: "asc" }, select: { id: true } });
+  return collections.map(({ id }) => ({ rows: rowsOn(collectionDb(id)), where: of(id) }));
+}
+
+/** How many of a kind's rows `where` finds. */
+async function countRows(shares: readonly Share[], where: object): Promise<number> {
+  let found = 0;
+  for (const share of shares) found += await share.rows.count({ where: { AND: [share.where, where] } });
+  return found;
 }
 
 function selectOf(kind: StoredKind): Record<string, true> {
@@ -61,12 +79,24 @@ function whereOf(kind: StoredKind, options: StoredFilesOptions, backend?: string
 /** Run `work` over a kind's rows, a page at a time and a few at once. */
 async function eachRow(
   kind: StoredKind,
+  shares: readonly Share[],
+  where: object,
+  work: (row: StoredRow, rows: Rows) => Promise<void>
+): Promise<void> {
+  for (const share of shares) {
+    await eachRowOf(kind, share.rows, { AND: [share.where, where] }, (row) => work(row, share.rows));
+  }
+}
+
+async function eachRowOf(
+  kind: StoredKind,
+  rows: Rows,
   where: object,
   work: (row: StoredRow) => Promise<void>
 ): Promise<void> {
   let after: string | null = null;
   for (;;) {
-    const page: StoredRow[] = await rowsOf(kind).findMany({
+    const page: StoredRow[] = await rows.findMany({
       where: { AND: [where, after === null ? {} : { id: { gt: after } }] },
       orderBy: { id: "asc" },
       take: PAGE,
@@ -127,28 +157,29 @@ export async function moveStoredFiles(options: MoveOptions = {}): Promise<KindMo
   const results: KindMoved[] = [];
   for (const kind of STORED_KINDS) {
     const where = whereOf(kind, options, FROM);
+    const shares = await sharesOf(kind);
     const result: KindMoved = {
       model: kind.model,
       label: kind.label,
       moved: 0,
       failed: 0,
       changed: 0,
-      left: await rowsOf(kind).count({ where }),
+      left: await countRows(shares, where),
     };
     results.push(result);
     if (result.left === 0) continue;
     log(`${kind.label}: ${result.left} on disk`);
 
     if (options.dryRun) {
-      await eachRow(kind, where, async (row) => {
+      await eachRow(kind, shares, where, async (row) => {
         log(`  would move ${kind.model} ${row.id} (${kind.files(row).map((f) => f.key).join(", ")})`);
       });
       continue;
     }
 
-    await eachRow(kind, where, async (row) => {
+    await eachRow(kind, shares, where, async (row, rows) => {
       try {
-        if (await moveRow(kind, row, options, log)) {
+        if (await moveRow(kind, rows, row, options, log)) {
           result.moved += 1;
           log(`  moved ${kind.model} ${row.id} (${result.moved}/${result.left})`);
         } else {
@@ -160,7 +191,7 @@ export async function moveStoredFiles(options: MoveOptions = {}): Promise<KindMo
         log(`  FAILED ${kind.model} ${row.id}: ${message(err)}`);
       }
     });
-    result.left = await rowsOf(kind).count({ where });
+    result.left = await countRows(shares, where);
   }
   return results;
 }
@@ -169,6 +200,7 @@ export async function moveStoredFiles(options: MoveOptions = {}): Promise<KindMo
  * more by then. */
 async function moveRow(
   kind: StoredKind,
+  rows: Rows,
   row: StoredRow,
   options: MoveOptions,
   log: (line: string) => void
@@ -195,12 +227,12 @@ async function moveRow(
     }
   }
 
-  const { count } = await rowsOf(kind).updateMany({
+  const { count } = await rows.updateMany({
     where: asRead(kind, row),
     data: { storageBackend: TO },
   });
   if (count === 0) {
-    await dropCopies(kind, row, files, to);
+    await dropCopies(kind, rows, row, files, to);
     return false;
   }
 
@@ -218,11 +250,12 @@ async function moveRow(
  * moved the row first, and then they are the row's files. */
 async function dropCopies(
   kind: StoredKind,
+  rows: Rows,
   row: StoredRow,
   files: readonly StoredFile[],
   to: Storage
 ): Promise<void> {
-  const [now] = await rowsOf(kind).findMany({ where: { id: row.id }, select: selectOf(kind) });
+  const [now] = await rows.findMany({ where: { id: row.id }, select: selectOf(kind) });
   const inUse = new Set(
     now?.storageBackend === TO ? kind.files(now).map((file) => file.key) : []
   );
@@ -266,12 +299,12 @@ export async function checkStoredFiles(options: StoredFilesOptions = {}): Promis
       problems: [],
     };
     results.push(result);
-    await eachRow(kind, whereOf(kind, options), async (read) => {
+    await eachRow(kind, await sharesOf(kind), whereOf(kind, options), async (read, rows) => {
       let row = read;
       let problems = await checkRow(kind, row, options);
       if (problems.length > 0) {
         // The app may have replaced or deleted it since the page was read: look at it as it is now.
-        const [now] = await rowsOf(kind).findMany({
+        const [now] = await rows.findMany({
           where: { AND: [kind.where ?? {}, { id: row.id }] },
           select: selectOf(kind),
         });

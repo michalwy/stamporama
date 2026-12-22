@@ -1,6 +1,6 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { secretKeyConfigured } from "../secret-box";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage, tokenUsageOf } from "./access";
 import { DEFAULT_AI_MODEL } from "./models";
@@ -153,7 +153,7 @@ export async function callCited(
  *  opened for this. */
 export async function aiActionsAvailable(collectionId: string): Promise<boolean> {
   if (!secretKeyConfigured()) return false;
-  const row = await prisma.aiSuggestionSettings.findUnique({
+  const row = await collectionDb(collectionId).aiSuggestionSettings.findUnique({
     where: { collectionId },
     select: { enabled: true, apiKeySealed: true },
   });

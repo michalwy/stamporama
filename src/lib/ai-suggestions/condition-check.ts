@@ -1,6 +1,7 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb, instanceTaskDb } from "../db-handles";
 import { Prisma } from "../../generated/prisma/client";
 import { getScanTileImageOperation } from "../agent-api/operations/scan-tiles";
 import { ImageAnswer } from "../agent-api/types";
@@ -94,7 +95,7 @@ const stillOurs = ({ tileId, startedAt }: ClaimedConditionRow) => ({ tileId, sta
 /** Whether the read is another's by now: this process stalled and its claim ended, or the tile was queued
  *  again. What a read writes is conditional anyway; this is asked before what costs money. */
 async function takenOver(row: ClaimedConditionRow, held: () => boolean): Promise<boolean> {
-  const ours = held() ? await prisma.scanTileConditionRead.count({ where: stillOurs(row) }).catch(() => 1) : 0;
+  const ours = held() ? await collectionDb(row.collectionId).scanTileConditionRead.count({ where: stillOurs(row) }).catch(() => 1) : 0;
   if (ours === 0) console.warn(`[ai-condition] the read of tile ${row.tileId} was taken over; this one stops`);
   return ours === 0;
 }
@@ -103,7 +104,7 @@ async function finish(
   row: ClaimedConditionRow,
   data: { status: "done" | "failed" | "paused" | "skipped" | "queued"; blockedReason?: AiBlockedReason; error?: string; notBefore?: Date }
 ): Promise<void> {
-  await prisma.scanTileConditionRead.updateMany({
+  await collectionDb(row.collectionId).scanTileConditionRead.updateMany({
     where: stillOurs(row),
     data: {
       status: data.status,
@@ -178,7 +179,7 @@ export async function runConditionRead(row: ClaimedConditionRow, held: () => boo
     await finish(row, { status: "skipped" });
     return;
   }
-  const tile = await prisma.scanTile.findUnique({
+  const tile = await collectionDb(row.collectionId).scanTile.findUnique({
     where: { id: row.tileId },
     select: { ...CONDITION_TILE_SELECT, collection: { select: { ownerId: true } } },
   });
@@ -253,7 +254,7 @@ export async function runConditionRead(row: ClaimedConditionRow, held: () => boo
 
 async function save(row: ClaimedConditionRow, update: Prisma.ScanTileConditionReadUpdateManyMutationInput, spent: number): Promise<void> {
   if (Object.keys(update).length === 0 && spent === 0) return;
-  await prisma.scanTileConditionRead.updateMany({
+  await collectionDb(row.collectionId).scanTileConditionRead.updateMany({
     where: stillOurs(row),
     data: { ...update, costMicroUsd: { increment: spent } },
   });
@@ -281,12 +282,12 @@ async function failed(
 
 /** Queue again what waits on something that has since changed: the switch, a key, a new month. */
 export async function resumePausedConditionReads(): Promise<number> {
-  const paused = await prisma.scanTileConditionRead.groupBy({ by: ["collectionId"], where: { status: "paused" } });
+  const paused = await instanceTaskDb("background_work").scanTileConditionRead.groupBy({ by: ["collectionId"], where: { status: "paused" } });
   let resumed = 0;
   for (const { collectionId } of paused) {
     const access = await openAiAccess(collectionId, "suggest");
     if (!access.ok) continue;
-    const r = await prisma.scanTileConditionRead.updateMany({
+    const r = await collectionDb(collectionId).scanTileConditionRead.updateMany({
       where: { collectionId, status: "paused" },
       data: { status: "queued", blockedReason: null, notBefore: null, attempts: 0 },
     });
@@ -304,7 +305,7 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
   slots: { any: CONCURRENCY },
   lane: { any: CONCURRENCY },
   async waiting(only) {
-    const rows = await prisma.scanTileConditionRead.groupBy({
+    const rows = await instanceTaskDb("background_work").scanTileConditionRead.groupBy({
       by: ["collectionId", "notBefore"],
       where: { ...due(new Date()), ...only },
       _count: { _all: true },
@@ -321,9 +322,9 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
   },
   take: takeNext,
   idOf: ({ tileId }) => tileId,
-  goesOn: async (row) => (await prisma.scanTileConditionRead.count({ where: stillOurs(row) })) > 0,
+  goesOn: async (row) => (await collectionDb(row.collectionId).scanTileConditionRead.count({ where: stillOurs(row) })) > 0,
   async running(only) {
-    const rows = await prisma.scanTileConditionRead.findMany({
+    const rows = await instanceTaskDb("background_work").scanTileConditionRead.findMany({
       where: { status: "running", ...only },
       select: { tileId: true, collectionId: true },
     });
@@ -352,7 +353,7 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
       return { failed: err instanceof Error ? err.message : String(err) };
     }
   },
-  queueDepth: () => prisma.scanTileConditionRead.count({ where: { status: "queued" } }),
+  queueDepth: () => instanceTaskDb("background_work").scanTileConditionRead.count({ where: { status: "queued" } }),
   async onPoll() {
     const last = globalForConditionWorker.aiConditionLastResumeAt ?? 0;
     if (Date.now() - last < RESUME_INTERVAL_MS) return;

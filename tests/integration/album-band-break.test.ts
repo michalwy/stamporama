@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import {
   addAlbumTextBlock,
   createAlbum,

@@ -2,7 +2,7 @@ import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/generated/prisma/client";
-import { prisma, type Db } from "../../src/lib/db";
+import { prisma, type Db } from "./owner-db";
 import { checkReadiness, shippedMigrations } from "../../src/lib/platform/health";
 import { GET as live } from "../../src/app/api/health/live/route";
 import { GET as ready } from "../../src/app/api/health/ready/route";

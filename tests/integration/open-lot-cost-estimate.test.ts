@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { closeLot, createLot, getPurchaseDetail, intakeStamps } from "../../src/lib/lots";
 import { createPurchase, getLotReturn, getPurchaseReturn } from "../../src/lib/purchases";
 import { getHoldingsValuation } from "../../src/lib/holdings/value-summaries";

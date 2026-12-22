@@ -1,4 +1,4 @@
-import { prisma } from "../../../src/lib/db";
+import { prisma } from "../owner-db";
 import { LEASE_TIMES, type LeaseTimes } from "../../../src/lib/platform/lease-keeper";
 import { BackgroundProcess } from "./background-workers";
 import type { SharedQueueProcessEvent, SharedQueueProcessOptions, SharedQueueProcessOrder } from "./shared-queue-process";

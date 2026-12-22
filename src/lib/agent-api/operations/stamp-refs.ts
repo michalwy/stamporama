@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../../db";
+import type { DbTransaction } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { invalidRequest, notFound } from "../errors";
 import { parseStampNoRef } from "../../quick-jump";
 import { unresolvedStampReason } from "../catalog-prices";
@@ -25,7 +26,7 @@ async function stampIdsByNumber(
   const rows =
     numbers.length === 0
       ? []
-      : await prisma.stamp.findMany({
+      : await collectionDb(context.collectionId).stamp.findMany({
           where: { collectionId: context.collectionId, stampNo: { in: [...numbers] } },
           select: { id: true, stampNo: true },
         });
@@ -109,7 +110,7 @@ export async function resolveStampRefMap(
   const byShort = new Map(shortRefs.map((ref, i) => [ref, shortIds[i]]));
   const rest = wanted.filter((ref) => !byShort.has(ref));
 
-  const byId = await prisma.stamp.findMany({
+  const byId = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: rest }, collectionId: context.collectionId },
     select: { id: true },
   });
@@ -148,7 +149,7 @@ export async function resolveStampRefsEach(
     out.set(ref, id ? { stampId: id } : { reason: `No stamp st ${no} is in this collection. Use \`search_collection\` to find the right stamp.` });
   }
   const rest = wanted.filter((ref) => !out.has(ref));
-  const byId = await prisma.stamp.findMany({
+  const byId = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: rest }, collectionId: context.collectionId },
     select: { id: true },
   });
@@ -182,7 +183,7 @@ export interface StampLabel {
 export async function loadStampLabels(
   context: OperationContext,
   stampIds: readonly string[],
-  db: DbTransaction = prisma
+  db: DbTransaction = collectionDb(context.collectionId)
 ): Promise<Map<string, StampLabel>> {
   if (stampIds.length === 0) return new Map();
   const [rows, labelling] = await Promise.all([

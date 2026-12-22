@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { kickQueue } from "../platform/jobs";
 import {
   conditionFlags,
@@ -41,12 +41,12 @@ export function kickAiSuggestions(): void {
  * Never refuses the cut: a collection with suggestions off, or no key, queues nothing.
  */
 export async function enqueueAfterCut(collectionId: string, sheetId: string): Promise<number> {
-  const settings = await prisma.aiSuggestionSettings.findUnique({
+  const settings = await collectionDb(collectionId).aiSuggestionSettings.findUnique({
     where: { collectionId },
     select: { enabled: true, runWhen: true, apiKeySealed: true },
   });
   if (!settings?.enabled || settings.runWhen !== "after_cut" || !settings.apiKeySealed) return 0;
-  const tiles = await prisma.scanTile.findMany({
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
     where: { collectionId, frontSheetId: sheetId, state: "unidentified", aiSuggestion: { is: null } },
     select: { id: true },
     orderBy: { position: "asc" },
@@ -54,7 +54,7 @@ export async function enqueueAfterCut(collectionId: string, sheetId: string): Pr
   if (tiles.length === 0) return 0;
   // A millisecond apart, in reading order, so the card is read the way the strip shows it.
   const base = Date.now();
-  const queued = await prisma.scanTileSuggestion.createMany({
+  const queued = await collectionDb(collectionId).scanTileSuggestion.createMany({
     data: tiles.map((t, i) => ({ tileId: t.id, collectionId, trigger: "cut", queuedAt: new Date(base + i) })),
     skipDuplicates: true,
   });
@@ -68,7 +68,7 @@ export async function enqueueAfterCut(collectionId: string, sheetId: string): Pr
  * settings read per tile and nothing sent.
  */
 export async function requeuePausedSuggestions(collectionId: string): Promise<number> {
-  const r = await prisma.scanTileSuggestion.updateMany({
+  const r = await collectionDb(collectionId).scanTileSuggestion.updateMany({
     where: { collectionId, status: "paused" },
     data: { status: "queued", blockedReason: null, notBefore: null, attempts: 0 },
   });
@@ -97,7 +97,7 @@ const CHECKED_TILE_STATES = ["unidentified", "parked"];
 export async function conditionCheckSettings(
   collectionId: string
 ): Promise<{ sendBack: boolean; askSecond: boolean; showWeaker: boolean } | null> {
-  const s = await prisma.aiSuggestionSettings.findUnique({
+  const s = await collectionDb(collectionId).aiSuggestionSettings.findUnique({
     where: { collectionId },
     select: {
       enabled: true,
@@ -153,7 +153,7 @@ export async function enqueueConditionReads(
 ): Promise<number> {
   const settings = await conditionCheckSettings(collectionId);
   if (!settings) return 0;
-  const tiles = await prisma.scanTile.findMany({
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
     where: {
       collectionId,
       state: { in: CHECKED_TILE_STATES },
@@ -187,7 +187,7 @@ export async function enqueueConditionReads(
   const base = Date.now();
   for (const [i, tile] of due.entries()) {
     const queued = { status: "queued", blockedReason: null, error: null, notBefore: null, attempts: 0, queuedAt: new Date(base + i) };
-    await prisma.scanTileConditionRead.upsert({
+    await collectionDb(collectionId).scanTileConditionRead.upsert({
       where: { tileId: tile.id },
       create: { tileId: tile.id, collectionId, ...queued },
       update: queued,
@@ -199,7 +199,7 @@ export async function enqueueConditionReads(
 
 /** Put a collection's paused condition reads back in line after a setting changed. */
 export async function requeuePausedConditionReads(collectionId: string): Promise<number> {
-  const r = await prisma.scanTileConditionRead.updateMany({
+  const r = await collectionDb(collectionId).scanTileConditionRead.updateMany({
     where: { collectionId, status: "paused" },
     data: { status: "queued", blockedReason: null, notBefore: null, attempts: 0 },
   });
@@ -213,15 +213,19 @@ export async function requeuePausedConditionReads(collectionId: string): Promise
  * Only the first answer counts, so the flag precision in Settings (#3427) counts frames, not
  * clicks. Bookkeeping, never a reason for the answer to fail: an error is logged and swallowed.
  */
-export async function noteConditionOutcome(tileId: string, outcome: "changed" | "kept"): Promise<void> {
+export async function noteConditionOutcome(
+  collectionId: string,
+  tileId: string,
+  outcome: "changed" | "kept"
+): Promise<void> {
   try {
-    const ledger = await prisma.aiUsage.findFirst({
+    const ledger = await collectionDb(collectionId).aiUsage.findFirst({
       where: { tileId, purpose: "condition" },
       orderBy: { createdAt: "desc" },
       select: { id: true, outcome: true },
     });
     if (!ledger || ledger.outcome) return;
-    await prisma.aiUsage.update({ where: { id: ledger.id }, data: { outcome } });
+    await collectionDb(collectionId).aiUsage.update({ where: { id: ledger.id }, data: { outcome } });
   } catch (err) {
     console.error(`[ai-suggestions] noting the condition outcome of tile ${tileId} failed`, err);
   }

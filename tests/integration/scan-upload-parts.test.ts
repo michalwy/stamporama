@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { deleteCollectionAsAdmin } from "../../src/lib/admin";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { deletePurchase } from "../../src/lib/purchases";
 import { ScanAuthError, ScanValidationError } from "../../src/lib/scan-sheets";
 import {

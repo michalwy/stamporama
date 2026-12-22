@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { normalizeLanguage } from "../languages";
 import { callStructured } from "./structured-call";
 import {
@@ -27,9 +27,9 @@ export type BuyerMessageResult<T> = { ok: true; value: T } | { ok: false; messag
 
 const ENTRY_WORDS = { id: true, collectionId: true, contactId: true, saleId: true, occurredAt: true, direction: true, summary: true, quote: true } as const;
 
-async function buyerEntry(ownerId: string, entryId: string) {
-  const entry = await prisma.conversationEntry.findFirst({
-    where: { id: entryId, collection: { ownerId } },
+async function buyerEntry(ownerId: string, collectionId: string, entryId: string) {
+  const entry = await collectionDb(collectionId).conversationEntry.findFirst({
+    where: { id: entryId, collectionId, collection: { ownerId } },
     select: { ...ENTRY_WORDS, collection: { select: { defaultLanguage: true } } },
   });
   if (!entry) throw new Error("Entry not found or access denied.");
@@ -37,8 +37,12 @@ async function buyerEntry(ownerId: string, entryId: string) {
   return entry;
 }
 
-export async function translateBuyerMessage(ownerId: string, entryId: string): Promise<BuyerMessageResult<MessageTranslation>> {
-  const entry = await buyerEntry(ownerId, entryId);
+export async function translateBuyerMessage(
+  ownerId: string,
+  collectionId: string,
+  entryId: string
+): Promise<BuyerMessageResult<MessageTranslation>> {
+  const entry = await buyerEntry(ownerId, collectionId, entryId);
   const collectorLanguage = normalizeLanguage(entry.collection.defaultLanguage) ?? "en";
   const result = await callStructured<unknown>({
     collectionId: entry.collectionId,
@@ -54,15 +58,16 @@ export async function translateBuyerMessage(ownerId: string, entryId: string): P
 
 export async function draftBuyerReply(
   ownerId: string,
+  collectionId: string,
   entryId: string,
   instruction: string
 ): Promise<BuyerMessageResult<DraftReply>> {
-  const entry = await buyerEntry(ownerId, entryId);
+  const entry = await buyerEntry(ownerId, collectionId, entryId);
   const [contact, earlier] = await Promise.all([
     // The language the buyer reads (#2603) — a code, nothing else of the contact.
-    prisma.contact.findUnique({ where: { id: entry.contactId }, select: { language: true } }),
+    collectionDb(collectionId).contact.findUnique({ where: { id: entry.contactId, collectionId }, select: { language: true } }),
     // The conversation's earlier messages with this buyer (the entry's sale's, when it has one).
-    prisma.conversationEntry.findMany({
+    collectionDb(collectionId).conversationEntry.findMany({
       where: {
         contactId: entry.contactId,
         id: { not: entry.id },

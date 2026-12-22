@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { areaSubtreeIds } from "../../areas";
 import { countItems, countItemsByCondition, listItemsPaginated } from "../../holdings/copy-list";
 import { getHoldingsValuation } from "../../holdings/value-summaries";
@@ -212,7 +212,7 @@ async function resolveScope(
 }
 
 async function assertIssue(issueId: string, collectionId: string): Promise<void> {
-  const issue = await prisma.issue.findFirst({
+  const issue = await collectionDb(collectionId).issue.findFirst({
     where: { id: issueId, collectionId },
     select: { id: true },
   });
@@ -224,7 +224,7 @@ async function assertIssue(issueId: string, collectionId: string): Promise<void>
 }
 
 async function assertStamp(stampId: string, collectionId: string): Promise<void> {
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(collectionId).stamp.findFirst({
     where: { id: stampId, collectionId },
     select: { id: true },
   });

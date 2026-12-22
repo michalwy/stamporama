@@ -2,7 +2,6 @@ import { runsAsTheRestrictedRole } from "./isolation/restricted-run";
 
 // The vocabularies, tags, faults and catalogues, moved to the handles in #3463.
 runsAsTheRestrictedRole("vocabularies", [
-  "auction-lot-tags.test.ts",
   "catalog-domain.test.ts",
   "colnect-issue-format.test.ts",
   "entity-translations.test.ts",

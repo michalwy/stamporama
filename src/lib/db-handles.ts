@@ -2,6 +2,9 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma, type Db, type DbTransaction } from "./db";
 
+/** The same client with every table, which is this module's to use: each of its transactions says for whom. */
+const client = prisma as unknown as Db;
+
 /**
  * Who a query acts for, said to the database itself (#3462; ADR-0095).
  *
@@ -9,9 +12,10 @@ import { prisma, type Db, type DbTransaction } from "./db";
  * it acts for reads none of their rows and writes none. Code says it by asking for one of
  *
  * - {@link collectionDb}: acts for one collection, and the only one that writes a collection's rows;
- * - {@link personDb}: reads one person's own collections, before one of them is chosen;
+ * - {@link personDb}: reads one person's own collections, before one of them is chosen, and keeps the
+ *   apps they have connected;
  * - {@link credentialDb}: reads the row that belongs to a secret somebody presented;
- * - {@link instanceTaskDb}: reads across collections for one of two named tasks.
+ * - {@link instanceTaskDb}: reaches across collections for one of three named tasks.
  *
  * A handle sets its setting as the first statement of a transaction, so it ends with the transaction
  * and cannot reach whoever gets the pooled connection next. One operation made straight on a handle
@@ -55,19 +59,28 @@ type Setting =
 type AnyFunction = (...args: unknown[]) => Promise<unknown>;
 type Delegates = Record<string, Record<string, AnyFunction>>;
 
+// An empty setting is what is left on a connection after a transaction ends: it stands for nobody.
+const NEEDS_A_VALUE = (setting: Setting) => `A database handle needs a value for ${setting}.`;
+
+/** Say for whom the rest of the transaction acts. The planner's compiler is off: it cost more than it saved
+ *  (#3521). */
+async function act(tx: DbTransaction, setting: Setting, value: string): Promise<void> {
+  if (!value) throw new Error(NEEDS_A_VALUE(setting));
+  await tx.$executeRaw`SELECT set_config(${setting}, ${value}, true), set_config('jit', 'off', true)`;
+}
+
 /**
  * An object shaped like a transaction, whose every operation runs in a transaction that sets
  * `setting` first. A proxy and not a client extension, because an extension's `query` cannot be told
  * to run on the connection the setting was made on.
  */
 function handleFor<Handle>(setting: Setting, value: string): Handle {
-  // An empty setting is what is left on a connection after a transaction ends: it stands for nobody.
-  if (!value) throw new Error(`A database handle needs a value for ${setting}.`);
+  if (!value) throw new Error(NEEDS_A_VALUE(setting));
 
   const run = (work: (tx: DbTransaction) => Promise<unknown>, options?: HandleTransactionOptions) =>
-    prisma.$transaction(
+    client.$transaction(
       async (tx) => {
-        await tx.$executeRaw`SELECT set_config(${setting}, ${value}, true), set_config('jit', 'off', true)`;
+        await act(tx, setting, value);
         return work(tx);
       },
       { ...LIMITS, ...options }
@@ -80,7 +93,7 @@ function handleFor<Handle>(setting: Setting, value: string): Handle {
         get(_target, operation) {
           if (typeof operation !== "string") return undefined;
           // The model's columns by name, for comparing one with another in a `where`. Nothing is read.
-          if (operation === "fields") return (prisma as unknown as Delegates)[name]!.fields;
+          if (operation === "fields") return (client as unknown as Delegates)[name]!.fields;
           return (...args: unknown[]) => run((tx) => (tx as unknown as Delegates)[name]![operation]!(...args));
         },
       }
@@ -147,19 +160,28 @@ type Reads<Model extends keyof Db> = {
 
 type WayThrough<Model extends keyof Db> = Reads<Model> & Transactional<Reads<Model>>;
 
-/** The policies called `person_scope`. */
-export type PersonDb = WayThrough<"collection">;
+/** The policies called `person_scope`. The apps a person has connected are the person's and not a
+ *  collection's, so these are written here too; the app's own registration is the installation's. */
+export type PersonTransaction = Reads<"collection"> &
+  Pick<DbTransaction, "oAuthAuthorizationCode" | "oAuthClient" | "oAuthGrant" | "oAuthGrantCollection">;
+
+export type PersonDb = PersonTransaction & Transactional<PersonTransaction>;
 
 /** Reads what is one person's own before a collection is chosen: the rows of their collections, and
- *  nothing inside them. */
+ *  nothing inside them. And the connections they have given to apps, which it also writes. */
 export function personDb(userId: string): PersonDb {
   return handleFor<PersonDb>("stamporama.person_id", userId);
 }
 
-/** The policies called `credential`. The other links and the tokens still wait. */
+/** The policies called `credential`. */
 export type CredentialDb = WayThrough<
+  | "agentFileLink"
   | "allegroCodeFlow"
+  | "assistantRegistrationCode"
+  | "assistantToken"
   | "facebookPostPreviewToken"
+  | "oAuthAuthorizationCode"
+  | "oAuthGrant"
   | "offerSpecificationShareToken"
   | "proposalShareToken"
   | "saleShareToken"
@@ -168,7 +190,7 @@ export type CredentialDb = WayThrough<
 >;
 
 /** Reads the one row whose stored hash is `hash`. Knowing the secret is the permission; the row says
- *  which collection to act for from there. */
+ *  which collection, or which person, to act for from there. */
 export function credentialDb(hash: string): CredentialDb {
   return handleFor<CredentialDb>("stamporama.credential", hash);
 }
@@ -178,6 +200,11 @@ interface InstanceTasks {
   /** Finding the next piece of queued work, and which collections a sweep has to visit. Claiming the
    *  work and doing it is then done acting for its collection. */
   background_work: WayThrough<
+    | "aiBatch"
+    | "aiBatchRead"
+    | "aiCatalogueFillRun"
+    | "aiCompareRun"
+    | "aiPhotoRead"
     | "allegroCodeFlow"
     | "allegroConnection"
     | "allegroDeviceFlow"
@@ -185,15 +212,44 @@ interface InstanceTasks {
     | "facebookLotPhoto"
     | "mailMessage"
     | "offerPhotoGeneration"
+    | "scanTileConditionRead"
+    | "scanTileSuggestion"
     | "scanUpload"
   >;
-  /** The administrator's lists. */
-  administration: WayThrough<"collection">;
+  /** The administrator's lists, and what people report to whoever runs the installation: a report belongs to
+   *  no collection, so it is written here too. */
+  administration: AdministrationTransaction & Transactional<AdministrationTransaction>;
+  /** Sending a report, which anybody may do. It reads none, not even the one it sends. */
+  feedback: Transactional<FeedbackSending>;
 }
+
+type AdministrationTransaction = Reads<"collection"> & Pick<DbTransaction, "feedbackAttachment" | "feedbackReport">;
+
+/** `createMany` and not `create`, which reads back what it has written. */
+type FeedbackSending = {
+  [Model in "feedbackAttachment" | "feedbackReport"]: Pick<Db[Model], "createMany">;
+};
 
 export type InstanceTask = keyof InstanceTasks;
 
-/** Reads across collections for one named task, and only what that task's policies show. */
+/**
+ * One transaction that acts for several collections, one after another, so that what it does to them goes
+ * together or not at all: an account deleted with its collections. It acts for none until `actFor` is called.
+ */
+export function inTurnFor<T>(
+  work: (tx: DbTransaction, actFor: (collectionId: string) => Promise<void>) => Promise<T>,
+  options?: HandleTransactionOptions
+): Promise<T> {
+  return client.$transaction(
+    (tx) =>
+      work(tx, async (collectionId) => {
+        await act(tx, "stamporama.collection_id", collectionId);
+      }),
+    { ...LIMITS, ...options }
+  );
+}
+
+/** Reaches across collections for one named task, and only what that task's policies show. */
 export function instanceTaskDb<Task extends InstanceTask>(task: Task): InstanceTasks[Task] {
   return handleFor<InstanceTasks[Task]>("stamporama.task", task);
 }

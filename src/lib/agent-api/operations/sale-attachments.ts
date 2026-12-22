@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { SaleAttachmentError, addSaleAttachments, listSaleAttachments } from "../../sale-attachments";
 import { invalidRequest, notFound } from "../errors";
 import { requiredString, stringList } from "../params";
@@ -37,7 +37,7 @@ const FILE_GRAMMAR =
 /** The sale's files as they stand, or not found. */
 async function loadSaleAttachments(context: OperationContext, saleId: string): Promise<AgentSaleAttachments> {
   const [sale, attachments] = await Promise.all([
-    prisma.sale.findFirst({
+    collectionDb(context.collectionId).sale.findFirst({
       where: { id: saleId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
       select: { id: true, saleNo: true },
     }),

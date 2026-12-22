@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { getDeskCollectionId, rememberDeskCollection } from "../../src/lib/desk-collection-server";
 import { deskStartPath } from "../../src/lib/desk-collection";
 import { getPhoneCollectionId, rememberPhoneCollection } from "../../src/lib/phone-collection";

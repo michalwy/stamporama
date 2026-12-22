@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getOfferDetail, type OfferDetail } from "./offers/detail";
 import { readOfferUploadPlan } from "./offer-photo-generation";
 import { normalizeRole, sortPhotos } from "./photos";
@@ -188,7 +188,7 @@ async function readPhoneOfferPhotoId(
   const upload = await readOfferUploadPlan(ownerId, collectionId, offerId);
   if (!("reason" in upload)) return upload.images[0].photoId;
   if (itemIds.length === 0) return null;
-  const photos = await prisma.photo.findMany({
+  const photos = await collectionDb(collectionId).photo.findMany({
     where: { itemId: { in: [...itemIds] } },
     select: { id: true, itemId: true, role: true, sortOrder: true },
   });

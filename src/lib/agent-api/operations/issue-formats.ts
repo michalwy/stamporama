@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import {
   createStampIssueFormat,
   reorderStampIssueFormats,
@@ -38,7 +38,7 @@ interface IssueFormatRow {
 
 /** The collection's issue formats in the collector's order — what the resolver names them by. */
 export async function loadIssueFormatEntries(context: OperationContext): Promise<IssueFormatRow[]> {
-  return prisma.stampIssueFormat.findMany({
+  return collectionDb(context.collectionId).stampIssueFormat.findMany({
     where: { collectionId: context.collectionId },
     orderBy: { sortOrder: "asc" },
     select: { id: true, name: true, abbreviation: true, color: true, countsTowardsSeries: true },
@@ -59,7 +59,7 @@ function issueFormatAnswer(row: IssueFormatRow, stampCount: number): IssueFormat
 }
 
 async function answerFor(context: OperationContext, issueFormatId: string) {
-  const row = await prisma.stampIssueFormat.findFirstOrThrow({
+  const row = await collectionDb(context.collectionId).stampIssueFormat.findFirstOrThrow({
     where: { id: issueFormatId, collectionId: context.collectionId },
     select: { id: true, name: true, abbreviation: true, color: true, countsTowardsSeries: true, _count: { select: { stamps: true } } },
   });

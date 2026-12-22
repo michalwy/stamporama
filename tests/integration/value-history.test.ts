@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { getOverviewValueHistory } from "../../src/lib/overview";
 import { hasEnoughHistory, splitIntoRuns } from "../../src/lib/value-history-rules";
 

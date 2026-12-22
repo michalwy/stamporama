@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { packingLookAlikes } from "../../src/lib/sales/packing-look-alikes";
 
 // The packing list's same-ref warning (#3383): a copy to pack is marked when its location + ref also

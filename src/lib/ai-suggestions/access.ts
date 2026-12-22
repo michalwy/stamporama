@@ -1,6 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { SecretDecryptError, openSecret, secretKeyConfigured } from "../secret-box";
 import {
   type AiKeyProblem,
@@ -62,7 +62,7 @@ function clientFor(apiKey: string): Anthropic {
 
 /** This calendar month's (UTC) spend, in micro-dollars. */
 export async function monthSpendMicroUsd(collectionId: string, now = new Date()): Promise<number> {
-  const sum = await prisma.aiUsage.aggregate({
+  const sum = await collectionDb(collectionId).aiUsage.aggregate({
     where: { collectionId, createdAt: { gte: monthStartUtc(now) } },
     _sum: { costMicroUsd: true },
   });
@@ -82,7 +82,7 @@ export async function openAiAccess(
   purpose: "check" | "suggest",
   now = new Date()
 ): Promise<AiAccess> {
-  const row = await prisma.aiSuggestionSettings.findUnique({ where: { collectionId } });
+  const row = await collectionDb(collectionId).aiSuggestionSettings.findUnique({ where: { collectionId } });
   if (!row?.apiKeySealed) return { ok: false, reason: "no_key" };
   if (purpose === "suggest" && !row.enabled) return { ok: false, reason: "off" };
   if (!secretKeyConfigured()) return { ok: false, reason: "secret_key_missing" };
@@ -135,7 +135,7 @@ export async function recordAiUsage(
   }
 ): Promise<number> {
   const costMicroUsd = input.costMicroUsd ?? requestCostMicroUsd(input.model, input.usage);
-  await prisma.aiUsage.create({
+  await collectionDb(collectionId).aiUsage.create({
     data: {
       collectionId,
       purpose: input.purpose,
@@ -155,7 +155,7 @@ export async function recordAiUsage(
 
 /** The provider accepted the key: clear a latched problem and say when it last worked. */
 export async function noteAiKeyWorked(collectionId: string, now = new Date()): Promise<void> {
-  await prisma.aiSuggestionSettings.updateMany({
+  await collectionDb(collectionId).aiSuggestionSettings.updateMany({
     where: { collectionId },
     data: { keyWorkedAt: now, keyProblem: null, keyProblemAt: null },
   });
@@ -168,7 +168,7 @@ export async function noteAiKeyWorked(collectionId: string, now = new Date()): P
 export async function noteAiFailure(collectionId: string, err: unknown, now = new Date()): Promise<AiFailure> {
   const failure = classifyAiError(err);
   if (failure.kind === "refused" || failure.kind === "billing") {
-    await prisma.aiSuggestionSettings.updateMany({
+    await collectionDb(collectionId).aiSuggestionSettings.updateMany({
       where: { collectionId },
       data: { keyProblem: failure.kind, keyProblemAt: now },
     });

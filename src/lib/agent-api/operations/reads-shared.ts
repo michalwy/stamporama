@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../../db";
+import type { DbTransaction } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { makeCatalogLabeller, type CatalogLabelling } from "../../collection-search";
 import { formatIssueCatalogNumber } from "../../catalog-range";
 import { buildAreaPrefixNodes, effectivePrefixFor } from "../../area-prefix";
@@ -34,7 +35,7 @@ export interface CollectionHeader {
 export async function loadCollectionHeader(
   context: OperationContext
 ): Promise<CollectionHeader> {
-  const collection = await prisma.collection.findFirst({
+  const collection = await collectionDb(context.collectionId).collection.findFirst({
     where: { id: context.collectionId, ownerId: context.ownerId },
     select: { slug: true, baseCurrency: true },
   });
@@ -63,7 +64,10 @@ export function collectionPath(header: CollectionHeader, suffix: string): string
 /** The labeller that turns stored `{vendor, number}` pairs into `Mi·PL 200`, the area's primary
  *  catalog first — `collection-search.ts`'s own, so a number reads the same to an agent as it does
  *  in the window a collector opens at an auction (#181/#357/#377). */
-export async function loadCatalogLabelling(collectionId: string, db: DbTransaction = prisma): Promise<CatalogLabelling> {
+export async function loadCatalogLabelling(
+  collectionId: string,
+  db: DbTransaction = collectionDb(collectionId)
+): Promise<CatalogLabelling> {
   const vendors = await db.catalogVendor.findMany({
     where: { collectionId },
     select: { id: true, abbreviation: true },
@@ -100,7 +104,7 @@ export interface LocationPaths {
  * share (#330/#421), so *where a copy is* cannot come to have two spellings.
  */
 export async function loadLocationPaths(collectionId: string): Promise<LocationPaths> {
-  const locations: LocationPathNode[] = await prisma.location.findMany({
+  const locations: LocationPathNode[] = await collectionDb(collectionId).location.findMany({
     where: { collectionId },
     select: { id: true, name: true, parentId: true },
   });
@@ -132,8 +136,8 @@ export interface IssueLabelling {
  */
 export async function loadIssueLabelling(collectionId: string): Promise<IssueLabelling> {
   const [vendors, areas, issuePrefixes] = await Promise.all([
-    prisma.catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
-    prisma.collectionArea.findMany({
+    collectionDb(collectionId).catalogVendor.findMany({ where: { collectionId }, select: { id: true, abbreviation: true } }),
+    collectionDb(collectionId).collectionArea.findMany({
       where: { collectionId },
       select: {
         id: true,

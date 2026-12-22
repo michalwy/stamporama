@@ -26,18 +26,23 @@ export interface StoredKind {
   columns: readonly string[];
   /** Rows that have no files any more. */
   where?: Readonly<Record<string, unknown>>;
+  /** Which rows are a collection's, or `null` where they are nobody's but the administration's. */
+  of: ((collectionId: string) => Readonly<Record<string, unknown>>) | null;
   files(row: StoredRow): StoredFile[];
 }
 
 const text = (value: unknown): string => String(value);
 const bytes = (value: unknown): number => Number(value);
 
+const ofCollection = (collectionId: string) => ({ collectionId });
+
 /** A sale's, a conversation's and a feedback report's files have one shape: the file as it came, and
  * a WebP thumbnail when it is a picture. */
-function attachment(model: string, label: string): StoredKind {
+function attachment(model: string, label: string, of: StoredKind["of"] = ofCollection): StoredKind {
   return {
     model,
     label,
+    of,
     columns: ["storageKey", "thumbKey", "contentType", "sizeBytes"],
     files: (row) => [
       { key: text(row.storageKey), mime: text(row.contentType), expectedBytes: bytes(row.sizeBytes) },
@@ -53,6 +58,10 @@ export const STORED_KINDS: readonly StoredKind[] = [
     model: "Photo",
     label: "photos",
     columns: ["storageKey", "mime", "sizeBytes"],
+    // The photo's owner says whose it is: one of these five.
+    of: (collectionId) => ({
+      OR: ["item", "stamp", "offer", "tile", "purchase"].map((owner) => ({ [owner]: { collectionId } })),
+    }),
     files: (row) => {
       const prefix = text(row.storageKey);
       const mime = text(row.mime);
@@ -66,6 +75,7 @@ export const STORED_KINDS: readonly StoredKind[] = [
     model: "ScanSheet",
     label: "card scans",
     columns: ["storageKey", "mime", "sizeBytes", "purgedAt"],
+    of: ofCollection,
     // The retention sweep deleted their files and kept the row (#578).
     where: { purgedAt: null },
     files: (row) => {
@@ -81,6 +91,7 @@ export const STORED_KINDS: readonly StoredKind[] = [
     model: "AlbumOrnament",
     label: "album ornaments",
     columns: ["storageKey", "sizeBytes"],
+    of: ofCollection,
     files: (row) => [
       { key: text(row.storageKey), mime: "image/svg+xml", expectedBytes: bytes(row.sizeBytes) },
     ],
@@ -89,6 +100,7 @@ export const STORED_KINDS: readonly StoredKind[] = [
     model: "AlbumPicture",
     label: "album pictures",
     columns: ["storageKey", "rasterKey", "contentType", "sizeBytes"],
+    of: ofCollection,
     files: (row) => [
       { key: text(row.storageKey), mime: text(row.contentType), expectedBytes: bytes(row.sizeBytes) },
       ...(row.rasterKey === null
@@ -98,7 +110,7 @@ export const STORED_KINDS: readonly StoredKind[] = [
   },
   attachment("ConversationAttachment", "conversation files"),
   attachment("SaleAttachment", "sale files"),
-  attachment("FeedbackAttachment", "feedback pictures"),
+  attachment("FeedbackAttachment", "feedback pictures", null),
 ];
 
 /** Models that name a backend and are left where they are, with the reason. */

@@ -8,7 +8,8 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { hashPassword } from "better-auth/crypto";
 import { Client } from "pg";
 import { PrismaClient } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
+import { OWNER_VARIABLE } from "./isolation/owner-variable";
 
 // One account row per person of a provider, and a table for spent grants (#3478; ADR-0096 decisions 3,
 // 6 and 10): what the key refuses, that a password signs people up and in as before, and the migration
@@ -129,7 +130,7 @@ const THIS_MIGRATION = "20261222060000_account_key_and_spent_grants";
 
 describe(`${THIS_MIGRATION} (#3478)`, () => {
   const dbName = `stamporama_mig3478_${process.pid}_${Date.now()}`;
-  const url = new URL(process.env.DATABASE_URL!);
+  const url = new URL(process.env[OWNER_VARIABLE] ?? process.env.DATABASE_URL!);
   url.pathname = `/${dbName}`;
   let db: PrismaClient;
 

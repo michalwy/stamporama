@@ -28,7 +28,7 @@ import {
 import { getPhotoRead, startPhotoRead } from "../../src/lib/ai-suggestions/photo-identify";
 import { MAX_PHOTO_READS_KEPT, MAX_PHOTO_READ_ATTEMPTS, PHOTO_CUT_OFF_TEXT } from "../../src/lib/ai-suggestions/photo-identify-rules";
 import { STOPPED_THE_APP_TEXT } from "../../src/lib/ai-suggestions/shortlist-rules";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { gcStaleUploads, uploadTtlMs } from "../../src/lib/photos";
 import {
   claimNextCatalogueRun,

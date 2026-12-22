@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { readCollectionVocabulary } from "../../src/lib/agent-api/operations/vocabulary";
 import { getCollectionVocabularyOperation } from "../../src/lib/agent-api/operations/vocabulary";
 import { OPERATIONS, matchPath, pickMethod } from "../../src/lib/agent-api/registry";

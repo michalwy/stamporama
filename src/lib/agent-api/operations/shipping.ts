@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { COMMON_CURRENCIES } from "../../currencies";
 import { parseTrackingUrlTemplate } from "../../tracking-rules";
 import {
@@ -102,7 +102,7 @@ function sentAndCleared(field: string): never {
 
 /** How many platform options each service is linked from. */
 async function optionCountsByService(context: OperationContext): Promise<Map<string, number>> {
-  const rows = await prisma.shippingOption.groupBy({
+  const rows = await collectionDb(context.collectionId).shippingOption.groupBy({
     by: ["serviceId"],
     where: { collectionId: context.collectionId, serviceId: { not: null } },
     _count: { _all: true },
@@ -126,7 +126,7 @@ async function assertCarrier(
   context: OperationContext,
   carrierId: string
 ): Promise<{ id: string; name: string; trackingUrlTemplate: string | null }> {
-  const row = await prisma.carrier.findFirst({
+  const row = await collectionDb(context.collectionId).carrier.findFirst({
     where: { id: carrierId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true, name: true, trackingUrlTemplate: true },
   });
@@ -140,7 +140,7 @@ async function assertCarrier(
 
 /** Refuse a carrier name another carrier of the collection already has — the unique index's rule. */
 async function assertCarrierNameFree(context: OperationContext, name: string, exceptId?: string) {
-  const holder = await prisma.carrier.findFirst({
+  const holder = await collectionDb(context.collectionId).carrier.findFirst({
     where: { collectionId: context.collectionId, name, ...(exceptId ? { id: { not: exceptId } } : {}) },
     select: { id: true },
   });
@@ -219,7 +219,7 @@ export async function addCarrier(context: OperationContext, params: ParsedParams
   const trackingUrlTemplate = trackingRaw !== null ? parseTrackingUrl(trackingRaw) : null;
   await assertCarrierNameFree(context, name);
   await createCarrier(context.ownerId, context.collectionId, { name, trackingUrlTemplate });
-  const created = await prisma.carrier.findFirstOrThrow({
+  const created = await collectionDb(context.collectionId).carrier.findFirstOrThrow({
     where: { collectionId: context.collectionId, name },
     select: { id: true },
   });
@@ -308,8 +308,8 @@ async function resolveServiceSupplies(
   });
 }
 
-async function assertServiceNameFree(carrierId: string, name: string, exceptId?: string) {
-  const holder = await prisma.carrierService.findFirst({
+async function assertServiceNameFree(collectionId: string, carrierId: string, name: string, exceptId?: string) {
+  const holder = await collectionDb(collectionId).carrierService.findFirst({
     where: { carrierId, name, ...(exceptId ? { id: { not: exceptId } } : {}) },
     select: { id: true },
   });
@@ -365,7 +365,7 @@ export async function addCarrierService(
   const currency =
     optionalString(params, "currency") ?? (await loadCollectionHeader(context)).baseCurrency;
   const supplies = await resolveServiceSupplies(context, stringList(params, "supplies"));
-  await assertServiceNameFree(owner.id, name);
+  await assertServiceNameFree(context.collectionId, owner.id, name);
   await createCarrierService(context.ownerId, context.collectionId, owner.id, { name, cost, currency, supplies });
   return carrierById(context, owner.id);
 }
@@ -401,7 +401,7 @@ export async function editCarrierService(
   params: ParsedParams
 ): Promise<AgentCarrier> {
   const serviceId = requiredString(params, "serviceId");
-  const current = await prisma.carrierService.findFirst({
+  const current = await collectionDb(context.collectionId).carrierService.findFirst({
     where: { id: serviceId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true, carrierId: true, name: true, cost: true, currency: true },
   });
@@ -424,7 +424,7 @@ export async function editCarrierService(
     : sentSupplies
       ? await resolveServiceSupplies(context, stringList(params, "supplies"))
       : undefined;
-  if (name !== null && name !== current.name) await assertServiceNameFree(current.carrierId, name, current.id);
+  if (name !== null && name !== current.name) await assertServiceNameFree(context.collectionId, current.carrierId, name, current.id);
   await updateCarrierService(context.ownerId, context.collectionId, current.id, {
     name: name ?? current.name,
     cost: costRaw !== null ? parseMoney(costRaw, "cost") : current.cost.toFixed(2),
@@ -489,7 +489,7 @@ function projectOptions(
 }
 
 async function optionById(context: OperationContext, optionId: string): Promise<AgentShippingOption> {
-  const row = await prisma.shippingOption.findFirstOrThrow({
+  const row = await collectionDb(context.collectionId).shippingOption.findFirstOrThrow({
     where: { id: optionId, collectionId: context.collectionId },
     select: { platformId: true, platform: { select: { name: true } } },
   });
@@ -499,8 +499,8 @@ async function optionById(context: OperationContext, optionId: string): Promise<
   return optionProjection(found, row.platform.name);
 }
 
-async function assertOptionNameFree(platformId: string, name: string, exceptId?: string) {
-  const holder = await prisma.shippingOption.findFirst({
+async function assertOptionNameFree(collectionId: string, platformId: string, name: string, exceptId?: string) {
+  const holder = await collectionDb(collectionId).shippingOption.findFirst({
     where: { platformId, name, ...(exceptId ? { id: { not: exceptId } } : {}) },
     select: { id: true },
   });
@@ -599,14 +599,14 @@ export async function addOption(
     (await loadCollectionHeader(context)).baseCurrency;
   const serviceValue = optionalString(params, "service");
   const serviceId = serviceValue !== null ? await resolveService(context, serviceValue) : null;
-  await assertOptionNameFree(platform.id, name);
+  await assertOptionNameFree(context.collectionId, platform.id, name);
   await createShippingOption(context.ownerId, context.collectionId, platform.id, {
     name,
     price,
     currency,
     serviceId,
   });
-  const created = await prisma.shippingOption.findFirstOrThrow({
+  const created = await collectionDb(context.collectionId).shippingOption.findFirstOrThrow({
     where: { platformId: platform.id, name },
     select: { id: true },
   });
@@ -643,7 +643,7 @@ export async function editOption(
   params: ParsedParams
 ): Promise<AgentShippingOption> {
   const optionId = requiredString(params, "optionId");
-  const current = await prisma.shippingOption.findFirst({
+  const current = await collectionDb(context.collectionId).shippingOption.findFirst({
     where: { id: optionId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true, platformId: true, name: true, price: true, currency: true, serviceId: true },
   });
@@ -666,7 +666,7 @@ export async function editOption(
     : serviceValue !== null
       ? await resolveService(context, serviceValue)
       : current.serviceId;
-  if (name !== null && name !== current.name) await assertOptionNameFree(current.platformId, name, current.id);
+  if (name !== null && name !== current.name) await assertOptionNameFree(context.collectionId, current.platformId, name, current.id);
   await updateShippingOption(context.ownerId, context.collectionId, current.id, {
     name: name ?? current.name,
     price: priceRaw !== null ? parseMoney(priceRaw, "price") : current.price.toFixed(2),
@@ -733,7 +733,7 @@ async function supplyStockById(context: OperationContext, supplyId: string): Pro
 }
 
 async function assertSupplyNameFree(context: OperationContext, name: string, exceptId?: string) {
-  const holder = await prisma.packingSupply.findFirst({
+  const holder = await collectionDb(context.collectionId).packingSupply.findFirst({
     where: { collectionId: context.collectionId, name, ...(exceptId ? { id: { not: exceptId } } : {}) },
     select: { id: true },
   });
@@ -961,7 +961,7 @@ export const recordSupplyUseOperation: Operation = {
 
 export async function editUse(context: OperationContext, params: ParsedParams): Promise<AgentSupplyUseChange> {
   const useId = requiredString(params, "useId");
-  const current = await prisma.supplyOwnUse.findFirst({
+  const current = await collectionDb(context.collectionId).supplyOwnUse.findFirst({
     where: { id: useId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true, supplyId: true, quantity: true, usedAt: true, note: true },
   });

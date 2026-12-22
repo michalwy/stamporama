@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { deleteLot } from "../../src/lib/lots";
 import { deletePurchase } from "../../src/lib/purchases";
 import { getCollectionPhotoStorageBytes, getPhotoForServing } from "../../src/lib/photos";

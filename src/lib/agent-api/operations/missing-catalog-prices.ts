@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { areaSubtreeIds } from "../../areas";
 import { buildDescendantMap, buildEffectivePrimaryCatalogMap } from "../../pricing";
 import { makeFormatFactorLookup } from "../../format-pricing";
@@ -85,7 +85,7 @@ async function scopeStampIds(
   }
 
   if (issue !== null) {
-    const found = await prisma.issue.findFirst({
+    const found = await collectionDb(context.collectionId).issue.findFirst({
       where: { id: issue.trim(), collectionId: context.collectionId },
       select: { id: true, members: { select: { stampId: true } } },
     });
@@ -93,7 +93,7 @@ async function scopeStampIds(
     return { ids: found.members.map((m) => m.stampId), issueId: found.id };
   }
   if (checklist !== null) {
-    const found = await prisma.checklist.findFirst({
+    const found = await collectionDb(context.collectionId).checklist.findFirst({
       where: { id: checklist.trim(), collectionId: context.collectionId },
       select: { stamps: { select: { stampId: true } } },
     });
@@ -111,7 +111,7 @@ async function scopeStampIds(
 
   const areaId = resolveVocabularyValue(area!, await areaEntries(context), { vocabulary: "area", parameter: "area" });
   const subtree = await areaSubtreeIds(context.collectionId, areaId);
-  const rows = await prisma.stamp.findMany({
+  const rows = await collectionDb(context.collectionId).stamp.findMany({
     where: {
       collectionId: context.collectionId,
       OR: [
@@ -188,7 +188,7 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
   const asked = editionParam === null ? null : resolveEdition(editionParam, editions, "edition");
   const { ids, issueId: scopeIssueId } = await scopeStampIds(context, params);
 
-  const rows = await prisma.stamp.findMany({
+  const rows = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: ids }, collectionId: context.collectionId },
     select: SCOPE_STAMP_SELECT,
   });
@@ -219,7 +219,7 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
     const primary = await buildEffectivePrimaryCatalogMap(context.collectionId);
     const books = [...new Set(scope.map((s) => (s.areaId ? primary.get(s.areaId) : null)).filter((id): id is string => !!id))];
     const newest = new Map<string, { id: string; year: number }>();
-    for (const edition of await prisma.catalogEdition.findMany({
+    for (const edition of await collectionDb(context.collectionId).catalogEdition.findMany({
       where: { catalogNameId: { in: books } },
       select: { id: true, year: true, catalogNameId: true },
     })) {
@@ -240,7 +240,7 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
   const descendants = await buildDescendantMap(context.collectionId, umbrellaIds);
   const descendantIds = [...new Set([...descendants.values()].flatMap((set) => [...set]))];
   const scopeIds = new Set(scope.map((s) => s.id));
-  const extraRows = await prisma.stamp.findMany({
+  const extraRows = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: descendantIds.filter((id) => !scopeIds.has(id)) }, collectionId: context.collectionId },
     select: SCOPE_STAMP_SELECT,
   });
@@ -267,7 +267,7 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
   const editionIds = [...new Set(editionOf.values())];
   const needsFactors = cells.some((cell) => cell.formatId !== null);
   const [prices, factorLookup, certificates] = await Promise.all([
-    prisma.stampCatalogPrice.findMany({
+    collectionDb(context.collectionId).stampCatalogPrice.findMany({
       where: { stampId: { in: pricedIds }, catalogEditionId: { in: editionIds } },
       select: { stampId: true, catalogEditionId: true, conditionId: true, certificateStatusId: true, formatId: true, price: true, mark: true },
     }),
@@ -299,11 +299,11 @@ async function findMissing(context: OperationContext, params: ParsedParams) {
   const lacking = checked.filter((stamp) => missing.has(stamp.id));
   const issueIds = [...new Set(lacking.flatMap((s) => (s.issueId ? [s.issueId] : [])))];
   const [issues, areas] = await Promise.all([
-    prisma.issue.findMany({
+    collectionDb(context.collectionId).issue.findMany({
       where: { id: { in: issueIds }, collectionId: context.collectionId },
       select: { id: true, name: true, year: true, collectionAreaId: true, primaryCatalogSortKey: true },
     }),
-    prisma.collectionArea.findMany({
+    collectionDb(context.collectionId).collectionArea.findMany({
       where: { collectionId: context.collectionId },
       select: { id: true, parentId: true, sortOrder: true, name: true },
     }),

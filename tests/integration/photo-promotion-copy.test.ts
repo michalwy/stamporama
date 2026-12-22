@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { promoteCopyPhotoToStamp } from "../../src/lib/photos";
 import { FilesystemStorage } from "../../src/lib/storage/filesystem";
 import { permanentPrefix, variantKey } from "../../src/lib/storage/keys";

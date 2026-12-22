@@ -14,7 +14,7 @@ import type { Client } from "pg";
 import {
   COMMANDS_WITHOUT_A_POLICY,
   INSTALLATION_TABLES,
-  WAITING_TABLES,
+  TABLES_OF_THE_ADMINISTRATION,
   type Command,
 } from "../../fixtures/table-isolation";
 import type { World } from "./world";
@@ -38,13 +38,11 @@ export async function rolledBack<T>(client: Client, work: () => Promise<T>): Pro
 
 export interface Lists {
   readonly installation: readonly string[];
-  readonly waiting: readonly string[];
   readonly without: Readonly<Record<string, Partial<Record<Command, string>>>>;
 }
 
 const LISTS: Lists = {
   installation: Object.keys(INSTALLATION_TABLES),
-  waiting: WAITING_TABLES,
   without: COMMANDS_WITHOUT_A_POLICY,
 };
 
@@ -63,10 +61,7 @@ export async function coverageProblems(client: Client, lists: Lists = LISTS): Pr
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where c.relkind in ('r', 'p', 'f') and ${OURS} order by 1`);
   const problems: string[] = [];
-  const listed = new Map<string, string>([
-    ...lists.installation.map((table) => [table, "INSTALLATION_TABLES"] as const),
-    ...lists.waiting.map((table) => [table, "WAITING_TABLES"] as const),
-  ]);
+  const listed = new Map(lists.installation.map((table) => [table, "INSTALLATION_TABLES"] as const));
   for (const { name, enabled, commands, roles } of tables.rows) {
     const list = listed.get(name);
     if (!commands) {
@@ -128,6 +123,8 @@ interface Way {
   readonly settings: Settings;
   /** Whether `shown` is right for a table that has the policy. */
   readonly right?: (shown: readonly string[], rows: Rows) => boolean;
+  /** What it may write in a table that belongs to whoever runs the installation. */
+  readonly writes?: readonly Command[];
 }
 
 /** A table's rows as JSON text, by whose they are. */
@@ -144,11 +141,12 @@ const hashesOf = (row: string): string[] =>
     /hash$/i.test(name) && typeof value === "string" ? [value] : []
   );
 
-const task = (name: string): Way => ({
+const task = (name: string, more: Partial<Way> = {}): Way => ({
   label: `for the task ${name}`,
   policy: name,
   settings: { "stamporama.task": name },
   right: (shown, rows) => same(shown, [...rows.own, ...rows.other]),
+  ...more,
 });
 
 /** Every way to act, `own` being the one who acts. */
@@ -177,7 +175,8 @@ function waysFor(own: World, rows: Rows): Way[] {
       right: (shown, { own: owned }) => same(shown, owned.filter((row) => hashesOf(row).includes(hash))),
     },
     task("background_work"),
-    task("administration"),
+    task("administration", { writes: ["INSERT", "UPDATE", "DELETE"] }),
+    task("feedback", { writes: ["INSERT"], right: (shown) => shown.length === 0 }),
     { label: "for a task nobody named", settings: { "stamporama.task": "anything_else" } },
   ];
 }
@@ -268,20 +267,23 @@ export async function tableProblems(client: Client, role: string, table: string,
     }
 
     // Everything of the way's own is out of the way first, so whatever is written is the other's.
-    const writes: [string, readonly string[], string, unknown[]][] = [
-      ["adds a row for the other", all, insert, [rows.other[0]]],
-      ["takes over or changes the other's rows", rows.own, overwrite, [rows.own[0]]],
-      ["deletes the other's rows", rows.own, remove, []],
+    const writes: [Command, string, readonly string[], string, unknown[]][] = [
+      ["INSERT", "adds a row for the other", all, insert, [rows.other[0]]],
+      ["UPDATE", "takes over or changes the other's rows", [...rows.own, ...rows.other.slice(1)], overwrite, [rows.own[0]]],
+      ["DELETE", "deletes the other's rows", rows.own, remove, []],
     ];
-    for (const [what, gone, sql, params] of writes) {
+    const may = open && table in TABLES_OF_THE_ADMINISTRATION ? (way.writes ?? []) : [];
+    for (const [command, what, gone, sql, params] of writes) {
       const outcome = await attempt(way, gone, sql, params);
-      if (!("refused" in outcome) && !("count" in outcome && outcome.count === 0)) problems.push(`${table}, ${way.label}: ${what}: ${say(outcome)}`);
+      if (may.includes(command)) {
+        if (!("count" in outcome && outcome.count > 0)) problems.push(`${table}, ${way.label}: ${command} is meant to work: ${say(outcome)}`);
+      } else if (!("refused" in outcome) && !("count" in outcome && outcome.count === 0)) problems.push(`${table}, ${way.label}: ${what}: ${say(outcome)}`);
     }
   }
 
   // A policy that lets nobody write would pass everything above.
-  const acting = ways.find((way) => way.policy === "collection_scope")!;
-  if (has.has("collection_scope")) {
+  const acting = ways.find((way) => way.policy === (has.has("collection_scope") ? "collection_scope" : "person_scope"))!;
+  if (!(table in TABLES_OF_THE_ADMINISTRATION)) {
     const closed = COMMANDS_WITHOUT_A_POLICY[table] ?? {};
     const rest = rows.own.slice(1);
     const moved = await attempt(acting, [...rows.other, ...rest], overwrite, [rows.other[0]]);

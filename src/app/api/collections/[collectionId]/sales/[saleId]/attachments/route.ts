@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { collectionDb } from "@/lib/db-handles";
 import { MAX_UPLOAD_BYTES } from "@/lib/photos/process";
 import { attachmentTooLargeMessage } from "@/lib/conversation-attachment-rules";
 import { SaleAttachmentError, addSaleAttachments } from "@/lib/sale-attachments";
@@ -21,7 +21,7 @@ export async function POST(
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { collectionId, saleId } = await params;
-  const sale = await prisma.sale.findFirst({
+  const sale = await collectionDb(collectionId).sale.findFirst({
     where: { id: saleId, collectionId, collection: { ownerId: session.user.id } },
     select: { id: true },
   });

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, credentialDb } from "./db-handles";
 import {
   AGENT_FILE_LINK_KEY_BYTES,
   agentFileLinkExpiry,
@@ -42,9 +43,9 @@ export interface MintedAgentFileLink {
  * Make a link for one collection and one purpose. `spec` is what following it serves, and is
  * stored as JSON text read back by the purpose's own reader.
  *
- * Links past their time are deleted on the way, as expired authorization codes are
- * (`oauth-server.ts`): a link is dead after a quarter of an hour whether or not it was followed,
- * so the table holds what was asked for lately and nothing else, with no job to run.
+ * The collection's links past their time are deleted on the way, as a person's expired authorization
+ * codes are (`oauth-server.ts`): a link is dead after a quarter of an hour whether or not it was
+ * followed, so a collection keeps what was asked for lately and nothing else, with no job to run.
  */
 export async function mintAgentFileLink(
   input: { readonly collectionId: string; readonly purpose: AgentFileLinkPurpose; readonly spec: unknown },
@@ -52,15 +53,17 @@ export async function mintAgentFileLink(
 ): Promise<MintedAgentFileLink> {
   const key = randomBytes(AGENT_FILE_LINK_KEY_BYTES).toString("base64url");
   const expiresAt = agentFileLinkExpiry(now);
-  await prisma.agentFileLink.deleteMany({ where: { expiresAt: { lt: now } } });
-  await prisma.agentFileLink.create({
-    data: {
-      collectionId: input.collectionId,
-      keyHash: hashKey(key),
-      purpose: input.purpose,
-      spec: JSON.stringify(input.spec),
-      expiresAt,
-    },
+  await collectionDb(input.collectionId).$transaction(async (tx) => {
+    await tx.agentFileLink.deleteMany({ where: { collectionId: input.collectionId, expiresAt: { lt: now } } });
+    await tx.agentFileLink.create({
+      data: {
+        collectionId: input.collectionId,
+        keyHash: hashKey(key),
+        purpose: input.purpose,
+        spec: JSON.stringify(input.spec),
+        expiresAt,
+      },
+    });
   });
   return { key, expiresAt };
 }
@@ -98,21 +101,34 @@ function served(link: LinkRow): ClaimedAgentFileLink {
   return { ok: true, collectionId: link.collectionId, purpose: link.purpose, spec };
 }
 
+/** The collection a link belongs to, found by its key alone; null for a key nobody was given. */
+export async function agentFileLinkCollection(rawKey: string): Promise<string | null> {
+  if (!isAgentFileLinkKey(rawKey)) return null;
+  const keyHash = hashKey(rawKey);
+  const link = await credentialDb(keyHash).agentFileLink.findUnique({ where: { keyHash }, select: { collectionId: true } });
+  return link?.collectionId ?? null;
+}
+
 /**
  * Follow a link: mark it used and say what it serves — or say why it serves nothing.
  *
  * The claim is the `updateMany`: it changes the row only while the link is unused and unexpired,
  * and the count it returns is the answer. Everything after it is reading what was claimed.
  *
- * `db` is the transaction to claim in, where the claim must stand or fall with something else — an
- * upload's rows (#3108) — and the plain client otherwise.
+ * `db` is the transaction to claim in, acting for the link's collection
+ * ({@link agentFileLinkCollection}), where the claim must stand or fall with something else: an
+ * upload's rows (#3108).
  */
 export async function claimAgentFileLink(
   rawKey: string,
   now: Date = new Date(),
-  db: Pick<DbTransaction, "agentFileLink"> = prisma
+  db?: Pick<DbTransaction, "agentFileLink">
 ): Promise<ClaimedAgentFileLink> {
-  if (!isAgentFileLinkKey(rawKey)) return { ok: false, reason: "unknown" };
+  if (!db) {
+    const collectionId = await agentFileLinkCollection(rawKey);
+    if (!collectionId) return { ok: false, reason: "unknown" };
+    db = collectionDb(collectionId);
+  }
   const keyHash = hashKey(rawKey);
   const claimed = await db.agentFileLink.updateMany({
     where: { keyHash, usedAt: null, expiresAt: { gt: now } },
@@ -134,7 +150,8 @@ export async function claimAgentFileLink(
  */
 export async function peekAgentFileLink(rawKey: string, now: Date = new Date()): Promise<ClaimedAgentFileLink> {
   if (!isAgentFileLinkKey(rawKey)) return { ok: false, reason: "unknown" };
-  const link = await prisma.agentFileLink.findUnique({ where: { keyHash: hashKey(rawKey) }, select: LINK_SELECT });
+  const keyHash = hashKey(rawKey);
+  const link = await credentialDb(keyHash).agentFileLink.findUnique({ where: { keyHash }, select: LINK_SELECT });
   if (!link) return { ok: false, reason: "unknown" };
   if (link.usedAt !== null || link.expiresAt.getTime() <= now.getTime()) {
     return { ok: false, reason: agentFileLinkRefusal(link) };

@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { moveIssueToArea, listIssueReferencedVendors } from "../../src/lib/issues";
 
 async function createTestUser(suffix: string) {

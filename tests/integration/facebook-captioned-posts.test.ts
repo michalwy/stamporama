@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import sharp from "sharp";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { collectionDb } from "../../src/lib/db-handles";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer } from "../../src/lib/offers/create";

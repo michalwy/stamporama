@@ -28,7 +28,7 @@ import {
   POSTED_STATES,
 } from "../../src/lib/colnect-offer-collisions";
 import { loadColnectParentItems } from "../../src/lib/colnect/parent-items";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import {
   getDelcampeOfferListingConfig,
   learnDelcampeCategoryFromReadyOffer,

@@ -5,7 +5,7 @@ import sharp from "sharp";
 
 process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { saveAiApiKey } from "../../src/lib/ai-suggestions/settings";
 import { acceptCertificateRead, readCertificate } from "../../src/lib/ai-suggestions/certificate-read";
 import { createItem, getCopyCertificate, updateItem } from "../../src/lib/holdings/copies";

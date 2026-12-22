@@ -2,7 +2,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import nextHeaders from "next/headers";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer } from "../../src/lib/offers/create";

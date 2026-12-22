@@ -463,8 +463,8 @@ export function TileIdentifyDialog({
   /** A tile still waiting in the card's AI queue was opened: it is read next, ahead of the card. */
   const bumpTileId = tile && tile.aiSuggestion?.status === "queued" ? tile.id : null;
   useEffect(() => {
-    if (bumpTileId) void bumpTileSuggestionAction(bumpTileId);
-  }, [bumpTileId]);
+    if (bumpTileId) void bumpTileSuggestionAction(collectionId, bumpTileId);
+  }, [collectionId, bumpTileId]);
   /** Whether anything is drawn beside the outcomes at all — a swept batch's back-only tile can have
    * no picture left, and the column then takes the whole dialog rather than sitting beside a gap. */
   const hasPictures = pieces.some((p) => p.sides.length > 0);
@@ -909,7 +909,7 @@ export function TileIdentifyDialog({
               }
               aiState={aiState}
               tilesKey={ids.join(",")}
-              onSuggest={(hint) => run(() => requestTileSuggestionsAction(ids, hint), false, true)}
+              onSuggest={(hint) => run(() => requestTileSuggestionsAction(collectionId, ids, hint), false, true)}
               onIdentifyAs={(pick) => onIdentifyAs(pick, pieces)}
               // Only with a picture to compare: a swept back-only tile can have none left.
               onCompare={

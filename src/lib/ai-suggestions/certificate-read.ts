@@ -1,6 +1,6 @@
 import "server-only";
 import sharp from "sharp";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { updateItem } from "../holdings/copies";
 import {
   CERTIFICATE_PHOTO_EDGE,
@@ -33,7 +33,7 @@ export type CertificateReadResult =
 
 /** The copy's collection: the copy must be in `collectionId`, and that collection the owner's. */
 async function copyCollection(ownerId: string, collectionId: string, itemId: string): Promise<string> {
-  const item = await prisma.item.findFirst({
+  const item = await collectionDb(collectionId).item.findFirst({
     where: { id: itemId, collectionId, collection: { ownerId } },
     select: { collectionId: true },
   });
@@ -42,7 +42,7 @@ async function copyCollection(ownerId: string, collectionId: string, itemId: str
 }
 
 async function statusesOf(collectionId: string): Promise<CertificateStatusOption[]> {
-  return prisma.certificateStatus.findMany({
+  return collectionDb(collectionId).certificateStatus.findMany({
     where: { collectionId },
     orderBy: { sortOrder: "asc" },
     select: { id: true, name: true, abbreviation: true },

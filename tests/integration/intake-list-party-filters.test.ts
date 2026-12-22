@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { listIntakeParties, listPurchasesPaginated } from "../../src/lib/purchases";
 
 // The Intake documents list narrowed by platform and by supplier (#1392), read through the list's own

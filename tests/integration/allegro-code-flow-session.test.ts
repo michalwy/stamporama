@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import {
   abandonAllegroCodeFlow,
   completeAllegroCodeFlow,

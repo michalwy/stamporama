@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { prisma } from "./db";
+import { collectionDb, credentialDb } from "./db-handles";
 import { createAssistantToken } from "./api-tokens";
 import { LEGACY_ASSISTANT_TOKEN_KIND, WIDEST_ASSISTANT_TOKEN_SCOPE } from "./assistant-token-scope";
 
@@ -43,7 +43,8 @@ export async function createAssistantRegistrationCode(
   ownerId: string,
   collectionId: string
 ): Promise<AssistantRegistrationCodeData> {
-  const collection = await prisma.collection.findUnique({
+  const db = collectionDb(collectionId);
+  const collection = await db.collection.findUnique({
     where: { id: collectionId },
     select: { ownerId: true },
   });
@@ -54,12 +55,12 @@ export async function createAssistantRegistrationCode(
   const rawCode = CODE_PREFIX + randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + CODE_TTL_MS);
 
-  await prisma.$transaction([
-    prisma.assistantRegistrationCode.deleteMany({ where: { collectionId } }),
-    prisma.assistantRegistrationCode.create({
+  await db.$transaction(async (tx) => {
+    await tx.assistantRegistrationCode.deleteMany({ where: { collectionId } });
+    await tx.assistantRegistrationCode.create({
       data: { collectionId, codeHash: hashCode(rawCode), expiresAt },
-    }),
-  ]);
+    });
+  });
 
   return { code: rawCode, expiresAt: expiresAt.toISOString() };
 }
@@ -86,13 +87,14 @@ export async function redeemAssistantRegistrationCode(
   const code = rawCode.trim();
   if (!code.startsWith(CODE_PREFIX)) return null;
 
-  const row = await prisma.assistantRegistrationCode.findUnique({
-    where: { codeHash: hashCode(code) },
-    select: { id: true, collection: { select: { id: true, name: true, ownerId: true } } },
+  const codeHash = hashCode(code);
+  const row = await credentialDb(codeHash).assistantRegistrationCode.findUnique({
+    where: { codeHash },
+    select: { id: true, collectionId: true },
   });
   if (!row) return null;
 
-  const token = await prisma.$transaction(async (tx) => {
+  return collectionDb(row.collectionId).$transaction(async (tx) => {
     const claimed = await tx.assistantRegistrationCode.updateMany({
       where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
@@ -102,9 +104,13 @@ export async function redeemAssistantRegistrationCode(
     // An extension token with the full reach the extension has always had (#707). Registration is
     // the extension connecting itself, so there is nobody to ask and nothing to choose: narrowing it
     // here would break the Colnect writes this exchange exists to enable.
+    const collection = await tx.collection.findUniqueOrThrow({
+      where: { id: row.collectionId },
+      select: { id: true, name: true, ownerId: true },
+    });
     const minted = await createAssistantToken(
-      row.collection.ownerId,
-      row.collection.id,
+      collection.ownerId,
+      collection.id,
       {
         label: REGISTERED_TOKEN_LABEL,
         scope: WIDEST_ASSISTANT_TOKEN_SCOPE,
@@ -112,13 +118,6 @@ export async function redeemAssistantRegistrationCode(
       },
       tx
     );
-    return minted.token;
+    return { token: minted.token, collectionId: collection.id, collectionName: collection.name };
   });
-  if (!token) return null;
-
-  return {
-    token,
-    collectionId: row.collection.id,
-    collectionName: row.collection.name,
-  };
 }

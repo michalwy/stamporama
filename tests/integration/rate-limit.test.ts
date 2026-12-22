@@ -7,7 +7,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { PrismaClient } from "../../src/generated/prisma/client";
 import { auth } from "../../src/lib/auth";
 import { withDigestedRateLimitKeys } from "../../src/lib/auth-rate-limit";
-import { prisma, type Db } from "../../src/lib/db";
+import { prisma, type Db } from "./owner-db";
 import { rateLimitDigest } from "../../src/lib/rate-limit";
 import { rateLimit, rateLimitLeft, resetRateLimits, storedRateLimitKey } from "../../src/lib/rate-limit-store";
 

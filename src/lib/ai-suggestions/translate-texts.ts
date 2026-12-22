@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { getCollectionTranslationContext } from "../contacts";
 import { callStructured } from "./structured-call";
 import {
@@ -25,7 +25,7 @@ export async function suggestTranslations(
   collectionId: string,
   items: readonly TranslateItem[]
 ): Promise<SuggestTranslationsResult> {
-  const collection = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
+  const collection = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
   if (!collection) throw new Error("Collection not found");
   const context = await getCollectionTranslationContext(ownerId, collectionId);
   const clean = cleanTranslateItems(items, context.titleLanguages, context.defaultLanguage);

@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { getStampConditions } from "../../conditions";
 import {
   DEFAULT_VALUATION_METHOD,
@@ -44,7 +44,7 @@ interface AgentValuationMethods {
 
 async function readMethods(context: OperationContext): Promise<AgentValuationMethods> {
   const [collection, roles, conditions] = await Promise.all([
-    prisma.collection.findUniqueOrThrow({
+    collectionDb(context.collectionId).collection.findUniqueOrThrow({
       where: { id: context.collectionId },
       select: { valuationMethod: true },
     }),

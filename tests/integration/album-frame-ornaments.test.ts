@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAlbum, getAlbum, updateAlbumPreset } from "../../src/lib/albums";
 import { createAlbumTemplate } from "../../src/lib/album-templates";
 import { albumPlanOverview, planAlbum } from "../../src/lib/album-plan";

@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 // A key of this process's own, so the API key can be sealed. Before anything reads it.
 process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { openSecret } from "../../src/lib/secret-box";
 import {
   checkAiApiKey,

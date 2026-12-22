@@ -13,7 +13,7 @@ import {
 } from "./scan-uploads";
 import { DuplicateScanError } from "./scan-sheets";
 import { sharedQueue, type SharedQueueSpec } from "./platform/shared-queue";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import { instanceTaskDb } from "./db-handles";
 
 /**
  * Preparing uploaded card scans (#1567; ADR-0018): the queue is `scan_upload`, and every process that does
@@ -40,7 +40,6 @@ export const scanUploadQueue: SharedQueueSpec<QueuedScan> = {
   pollEveryMs: 5_000,
   slots: { any: 1 },
   lane: { any: 1 },
-  acting: collectionDb,
   waiting: collectionsWithScansToPrepare,
   take: takeNextScanUpload,
   idOf: ({ id }) => id,

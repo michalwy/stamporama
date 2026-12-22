@@ -10,7 +10,7 @@ describe("without an external provider", () => {
   configureInstallation({});
 
   after(async () => {
-    const { prisma } = await import("../../src/lib/db");
+    const { prisma } = await import("./owner-db");
     await prisma.$disconnect();
   });
 

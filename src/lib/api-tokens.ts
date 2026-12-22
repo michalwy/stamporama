@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { prisma, type DbTransaction } from "./db";
+import type { DbTransaction } from "./db";
+import { collectionDb, credentialDb } from "./db-handles";
 import {
   assistantTokenKindOrLegacy,
   assistantTokenScopeOrWidest,
@@ -28,7 +29,7 @@ const TOKEN_PREFIX = "stmpa_";
 async function assertCollectionOwner(
   ownerId: string,
   collectionId: string,
-  db: DbTransaction = prisma
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<void> {
   const col = await db.collection.findUnique({
     where: { id: collectionId },
@@ -99,7 +100,7 @@ export async function createAssistantToken(
   ownerId: string,
   collectionId: string,
   mint: AssistantTokenMint,
-  db: DbTransaction = prisma
+  db: DbTransaction = collectionDb(collectionId)
 ): Promise<{ token: string; record: AssistantTokenData }> {
   await assertCollectionOwner(ownerId, collectionId, db);
   const rawToken = TOKEN_PREFIX + randomBytes(32).toString("base64url");
@@ -122,7 +123,7 @@ export async function listAssistantTokens(
   collectionId: string
 ): Promise<AssistantTokenData[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.assistantToken.findMany({
+  const rows = await collectionDb(collectionId).assistantToken.findMany({
     where: { collectionId },
     orderBy: { createdAt: "desc" },
     select: { id: true, label: true, scope: true, kind: true, createdAt: true, lastUsedAt: true },
@@ -137,7 +138,7 @@ export async function revokeAssistantToken(
   tokenId: string
 ): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.assistantToken.deleteMany({ where: { id: tokenId, collectionId } });
+  await collectionDb(collectionId).assistantToken.deleteMany({ where: { id: tokenId, collectionId } });
 }
 
 /** What a verified token authorizes: whose it is, which collection, and how far it reaches. */
@@ -171,24 +172,19 @@ export async function verifyAssistantToken(
   const token = rawToken.trim();
   if (!token.startsWith(TOKEN_PREFIX)) return null;
   const hash = hashToken(token);
-  const row = await prisma.assistantToken.findUnique({
+  const row = await credentialDb(hash).assistantToken.findUnique({
     where: { tokenHash: hash },
-    select: {
-      id: true,
-      tokenHash: true,
-      scope: true,
-      kind: true,
-      collection: { select: { id: true, ownerId: true } },
-    },
+    select: { id: true, tokenHash: true, scope: true, kind: true, collectionId: true },
   });
   if (!row || !hashesEqual(row.tokenHash, hash)) return null;
-  await prisma.assistantToken.update({
+  const { collection } = await collectionDb(row.collectionId).assistantToken.update({
     where: { id: row.id },
     data: { lastUsedAt: new Date() },
+    select: { collection: { select: { ownerId: true } } },
   });
   return {
-    collectionId: row.collection.id,
-    ownerId: row.collection.ownerId,
+    collectionId: row.collectionId,
+    ownerId: collection.ownerId,
     scope: assistantTokenScopeOrWidest(row.scope),
     kind: assistantTokenKindOrLegacy(row.kind),
   };
@@ -218,7 +214,7 @@ export async function recordAssistantTokenUse(rawToken: string, collectionId: st
   const token = rawToken.trim();
   if (!token.startsWith(TOKEN_PREFIX)) return;
   const now = new Date();
-  await prisma.assistantToken.updateMany({
+  await collectionDb(collectionId).assistantToken.updateMany({
     where: {
       tokenHash: hashToken(token),
       collectionId,

@@ -10,7 +10,7 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 delete process.env.STAMPORAMA_STORAGE_BACKEND;
 delete process.env.STAMPORAMA_GCS_BUCKET;
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { getActiveStorage } from "../../src/lib/storage";
 import {

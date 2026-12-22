@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import { POST as REGISTER } from "../../src/app/api/assistant/register/route";
 import { POST as MCP } from "../../src/app/api/mcp/route";
 import { createAssistantToken } from "../../src/lib/api-tokens";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { ASSISTANT_REGISTER_LIMIT, MCP_LIMIT } from "../../src/lib/endpoint-rate-limits";
 import { resetRateLimits } from "../../src/lib/rate-limit-store";
 

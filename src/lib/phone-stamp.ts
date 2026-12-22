@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { getStampListItem } from "./shell/stamp-reads";
 import { getStampPriceDetails, type StampListItem } from "./stamps";
 import { listItemsPaginated, type ItemListItem } from "./holdings/copy-list";
@@ -76,7 +76,7 @@ export async function getPhoneStamp(
     market,
     prices,
   ] = await Promise.all([
-    prisma.catalogVendor.findMany({
+    collectionDb(collectionId).catalogVendor.findMany({
       where: { collectionId },
       select: { id: true, abbreviation: true },
     }),

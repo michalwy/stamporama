@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../../db";
+import type { DbTransaction } from "../../db";
+import { collectionDb } from "../../db-handles";
 import {
   addStampsToIssueChecklist,
   addStampsToSpanningChecklist,
@@ -107,7 +108,7 @@ interface LoadedChecklist {
 }
 
 async function loadChecklist(context: OperationContext, checklistId: string): Promise<LoadedChecklist> {
-  const row = await prisma.checklist.findFirst({
+  const row = await collectionDb(context.collectionId).checklist.findFirst({
     where: { id: checklistId, collectionId: context.collectionId },
     select: { id: true, name: true, issueId: true, issue: { select: { id: true, name: true, year: true } } },
   });
@@ -128,7 +129,7 @@ async function describeChecklists(context: OperationContext, ids: readonly strin
   if (ids.length === 0) return [];
   const [header, rows, entries] = await Promise.all([
     loadCollectionHeader(context),
-    prisma.checklist.findMany({
+    collectionDb(context.collectionId).checklist.findMany({
       where: { id: { in: [...ids] }, collectionId: context.collectionId },
       select: {
         id: true,
@@ -141,7 +142,7 @@ async function describeChecklists(context: OperationContext, ids: readonly strin
         _count: { select: { stamps: true } },
       },
     }),
-    prisma.albumEntry.findMany({
+    collectionDb(context.collectionId).albumEntry.findMany({
       where: { checklistId: { in: [...ids] } },
       select: { checklistId: true, album: { select: { name: true } } },
       orderBy: { album: { name: "asc" } },
@@ -153,7 +154,7 @@ async function describeChecklists(context: OperationContext, ids: readonly strin
   const spanning = rows.filter((row) => row.issueId === null).map((row) => row.id);
   const covered = new Map<string, Map<string, { id: string; name: string | null; year: number | null; issueNo: number }>>();
   if (spanning.length > 0) {
-    const onThem = await prisma.checklistStamp.findMany({
+    const onThem = await collectionDb(context.collectionId).checklistStamp.findMany({
       where: { checklistId: { in: spanning } },
       select: {
         checklistId: true,
@@ -222,12 +223,12 @@ export async function listChecklistsFromParams(
     throw invalidRequest('"issue_id" asks for one issue\'s own checklists and "spanning": true for those spanning issues. Send one or the other.');
   }
   if (issueId !== null) {
-    const issue = await prisma.issue.findFirst({ where: { id: issueId, collectionId: context.collectionId }, select: { id: true } });
+    const issue = await collectionDb(context.collectionId).issue.findFirst({ where: { id: issueId, collectionId: context.collectionId }, select: { id: true } });
     if (!issue) {
       throw notFound(`No issue with id "${issueId}" is in this token's collection. Use \`search_collection\` to find the right id.`);
     }
   }
-  const keys = await prisma.checklist.findMany({
+  const keys = await collectionDb(context.collectionId).checklist.findMany({
     where: {
       collectionId: context.collectionId,
       ...(issueId !== null ? { issueId } : spanning === true ? { issueId: null } : spanning === false ? { issueId: { not: null } } : {}),
@@ -286,8 +287,8 @@ export async function listChecklistStampsFromParams(
   const window = parseListWindow(params);
   const checklist = await loadChecklist(context, requiredString(params, "checklist_id"));
   const [total, rows] = await Promise.all([
-    prisma.checklistStamp.count({ where: { checklistId: checklist.id } }),
-    prisma.checklistStamp.findMany({
+    collectionDb(context.collectionId).checklistStamp.count({ where: { checklistId: checklist.id } }),
+    collectionDb(context.collectionId).checklistStamp.findMany({
       where: { checklistId: checklist.id },
       orderBy: [...CHECKLIST_STAMP_ORDER],
       skip: window.offset,
@@ -333,7 +334,7 @@ export const listChecklistStampsOperation: Operation = {
 /** Other checklists beside it with the same name. Advisory, as in the collector's form: two with
  *  one name are indistinguishable wherever they are listed, and the collector may have a reason. */
 async function namesakes(context: OperationContext, checklist: { id: string; name: string; issueId: string | null }) {
-  const siblings = await prisma.checklist.findMany({
+  const siblings = await collectionDb(context.collectionId).checklist.findMany({
     where: { collectionId: context.collectionId, issueId: checklist.issueId, id: { not: checklist.id } },
     select: { id: true, name: true },
   });
@@ -355,7 +356,7 @@ export async function createChecklistFromParams(
 ): Promise<WithNamesakes> {
   const issueId = optionalString(params, "issue_id");
   if (issueId !== null) {
-    const issue = await prisma.issue.findFirst({ where: { id: issueId, collectionId: context.collectionId }, select: { id: true } });
+    const issue = await collectionDb(context.collectionId).issue.findFirst({ where: { id: issueId, collectionId: context.collectionId }, select: { id: true } });
     if (!issue) {
       throw notFound(`No issue with id "${issueId}" is in this token's collection. Use \`search_collection\` to find the right id.`);
     }
@@ -439,8 +440,8 @@ export const updateChecklistOperation: Operation = {
 
 // ── Its stamps ─────────────────────────────────────────────────────────────
 
-async function checklistStampIds(checklistId: string): Promise<string[]> {
-  const rows = await prisma.checklistStamp.findMany({
+async function checklistStampIds(collectionId: string, checklistId: string): Promise<string[]> {
+  const rows = await collectionDb(collectionId).checklistStamp.findMany({
     where: { checklistId },
     orderBy: [...CHECKLIST_STAMP_ORDER],
     select: { stampId: true },
@@ -469,7 +470,7 @@ export async function addChecklistStampsFromParams(
   if (checklist.issueId !== null) {
     const members = new Set(
       (
-        await prisma.issueMember.findMany({
+        await collectionDb(context.collectionId).issueMember.findMany({
           where: { issueId: checklist.issueId, stampId: { in: stampIds } },
           select: { stampId: true },
         })
@@ -480,7 +481,7 @@ export async function addChecklistStampsFromParams(
       throw stampsNotOnIssue(checklist.name, checklist.issue?.name ?? null, await namedStamps(context, outside));
     }
   }
-  const before = new Set(await checklistStampIds(checklist.id));
+  const before = new Set(await checklistStampIds(context.collectionId, checklist.id));
   if (checklist.issueId === null) {
     await addStampsToSpanningChecklist(context.ownerId, context.collectionId, checklist.id, stampIds);
   } else {
@@ -527,7 +528,7 @@ async function resolveLeniently(
   }
   const byId = new Set(
     (
-      await prisma.stamp.findMany({
+      await collectionDb(context.collectionId).stamp.findMany({
         where: { id: { in: wanted }, collectionId: context.collectionId },
         select: { id: true },
       })
@@ -562,7 +563,7 @@ export async function removeChecklistStampsFromParams(
 }> {
   const checklist = await loadChecklist(context, requiredString(params, "checklist_id"));
   const { stampIds, notFound: unfound } = await resolveLeniently(context, stringList(params, "stamps"), "stamps");
-  const current = await checklistStampIds(checklist.id);
+  const current = await checklistStampIds(context.collectionId, checklist.id);
   const on = new Set(current);
   const removing = new Set(stampIds.filter((id) => on.has(id)));
   if (removing.size > 0) {
@@ -609,7 +610,7 @@ export async function setChecklistOrderFromParams(
 }> {
   const checklist = await loadChecklist(context, requiredString(params, "checklist_id"));
   const { stampIds, notFound: unfound } = await resolveLeniently(context, stringList(params, "stamps"), "stamps");
-  const current = await checklistStampIds(checklist.id);
+  const current = await checklistStampIds(context.collectionId, checklist.id);
   const on = new Set(current);
   const placing = stampIds.filter((id) => on.has(id));
   if (placing.length > 0) await reorderChecklistStamps(context.ownerId, context.collectionId, checklist.id, placing);
@@ -697,7 +698,7 @@ export async function orderChecklistsFromParams(
   const issue =
     issueId === null
       ? null
-      : await prisma.issue.findFirst({
+      : await collectionDb(context.collectionId).issue.findFirst({
           where: { id: issueId, collectionId: context.collectionId },
           select: { id: true, name: true, year: true },
         });
@@ -710,7 +711,7 @@ export async function orderChecklistsFromParams(
   }
 
   // Every one of them, the specialised included: their places are what the order is about (#1617).
-  const scope = await prisma.checklist.findMany({
+  const scope = await collectionDb(context.collectionId).checklist.findMany({
     where: { collectionId: context.collectionId, issueId: issue?.id ?? null },
     orderBy: [...CHECKLIST_ORDER],
     select: { id: true, name: true },
@@ -719,7 +720,7 @@ export async function orderChecklistsFromParams(
   const others =
     unmatched.length === 0
       ? []
-      : await prisma.checklist.findMany({
+      : await collectionDb(context.collectionId).checklist.findMany({
           where: { id: { in: unmatched }, collectionId: context.collectionId },
           select: { id: true, name: true, issue: { select: { id: true, name: true, year: true } } },
         });
@@ -732,7 +733,7 @@ export async function orderChecklistsFromParams(
   // The screen's own write, and only when it changes something: the same order sent again writes nothing.
   if (changed) await reorderChecklists(context.ownerId, context.collectionId, issue?.id ?? null, placing);
 
-  const after = await prisma.checklist.findMany({
+  const after = await collectionDb(context.collectionId).checklist.findMany({
     where: { collectionId: context.collectionId, issueId: issue?.id ?? null },
     orderBy: [...CHECKLIST_ORDER],
     select: { id: true },
@@ -801,7 +802,7 @@ export async function deleteChecklistFromParams(
   const checklist = await loadChecklist(context, requiredString(params, "checklist_id"));
   const usage = await getChecklistUsage(context.ownerId, context.collectionId, checklist.id);
   if (usage.albums.length > 0) throw checklistInUse(checklist.name, usage.albums);
-  const stampsKept = await prisma.checklistStamp.count({ where: { checklistId: checklist.id } });
+  const stampsKept = await collectionDb(context.collectionId).checklistStamp.count({ where: { checklistId: checklist.id } });
   await deleteChecklist(context.ownerId, context.collectionId, checklist.id);
   return { deleted: { checklistId: checklist.id, name: checklist.name }, stampsKept };
 }
@@ -816,7 +817,7 @@ export async function checklistImportState(
   checklistId: string,
   tx?: DbTransaction
 ): Promise<ChecklistState | null> {
-  return readChecklistState(tx ?? prisma, context.collectionId, checklistId);
+  return readChecklistState(tx ?? collectionDb(context.collectionId), context.collectionId, checklistId);
 }
 
 /**
@@ -1208,7 +1209,7 @@ export async function readChecklistGaps(
   params: ParsedParams
 ): Promise<AgentChecklistGaps> {
   const issueId = requiredString(params, "issueId");
-  const issue = await prisma.issue.findFirst({
+  const issue = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issueId, collectionId: context.collectionId },
     select: { id: true, name: true, year: true },
   });
@@ -1231,7 +1232,7 @@ export async function readChecklistGaps(
   ]);
 
   const missingIds = [...new Set(gaps.flatMap((gap) => gap.missingStampIds))];
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(context.collectionId).stamp.findMany({
     where: { id: { in: missingIds }, collectionId: context.collectionId },
     select: {
       id: true,

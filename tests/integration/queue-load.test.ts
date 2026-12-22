@@ -18,7 +18,7 @@ import { conditionQueue } from "../../src/lib/ai-suggestions/condition-check";
 import { photoReadQueue } from "../../src/lib/ai-suggestions/photo-identify";
 import { ASKED_PRIORITY } from "../../src/lib/ai-suggestions/queue";
 import { suggestionQueue } from "../../src/lib/ai-suggestions/worker";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { mailQueue } from "../../src/lib/mail/worker";
 import { offerPhotoQueue } from "../../src/lib/offer-photo-worker";
 import { createOffer } from "../../src/lib/offers/create";

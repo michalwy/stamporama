@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createPurchase, getPurchaseReturn, getLotReturn } from "../../src/lib/purchases";
 
 // A purchase order's ROI (#559): what it cost, read against what selling its copies has actually

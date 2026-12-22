@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "./db";
+import { collectionDb } from "./db-handles";
 import { resolvePurchaseContact } from "./contacts";
 import { hasFacebookPostGoneUp } from "./facebook-post-rules";
 import { OfferActionBlockedError } from "./offers/errors";
@@ -21,7 +21,8 @@ export async function makePhonePostProposal(
   postId: string,
   contact: { contactId: string; contactName: string }
 ): Promise<{ proposalId: string; proposalNo: number }> {
-  const post = await prisma.facebookPost.findFirst({
+  const db = collectionDb(collectionId);
+  const post = await db.facebookPost.findFirst({
     where: { id: postId, collectionId, collection: { ownerId } },
     select: { postNo: true, lots: { select: { state: true, facebookPostSnapshot: true } } },
   });
@@ -31,7 +32,7 @@ export async function makePhonePostProposal(
     postNo: post.postNo,
     up: hasFacebookPostGoneUp(post.lots),
     lotCount: post.lots.length,
-    openProposal: await readOpenPostProposal(prisma, postId),
+    openProposal: await readOpenPostProposal(db, postId),
   });
   if (refusal) throw new OfferActionBlockedError("not-eligible", refusal);
   const contactId = await resolvePurchaseContact(collectionId, { id: contact.contactId, name: contact.contactName });

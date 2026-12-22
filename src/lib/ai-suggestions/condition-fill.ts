@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { COPY_CONDITION_WHERE } from "../condition-price-only";
 import type { ConditionExpectations } from "../condition-traits";
 import {
@@ -26,10 +26,10 @@ export type ConditionTraitsProposalResult =
   | { ok: false; message: string };
 
 export async function proposeConditionTraits(ownerId: string, collectionId: string): Promise<ConditionTraitsProposalResult> {
-  const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
+  const owned = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
   if (!owned) throw new Error("Collection not found or access denied.");
   // A price column only (#2374) is never a copy's or a tile's condition, so it is never checked.
-  const rows = await prisma.stampCondition.findMany({
+  const rows = await collectionDb(collectionId).stampCondition.findMany({
     where: { collectionId, ...COPY_CONDITION_WHERE },
     orderBy: { sortOrder: "asc" },
     select: { id: true, name: true, abbreviation: true, symbol: true, translations: { select: { name: true } } },

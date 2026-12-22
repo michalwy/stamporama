@@ -1,5 +1,5 @@
 import "server-only";
-import { collectionDb, instanceTaskDb } from "../db-handles";
+import { instanceTaskDb } from "../db-handles";
 import { sharedQueue, type SharedQueueSpec } from "../platform/shared-queue";
 import {
   activeMailProvider,
@@ -32,7 +32,6 @@ export const mailQueue: SharedQueueSpec<QueuedMail> = {
   pollEveryMs: 15_000,
   slots: { any: 1 },
   lane: { any: 1, of: "installation" },
-  acting: collectionDb,
   waiting: async (only) => (activeMailProvider() ? collectionsWithDueMail(only) : []),
   take: (tx, collectionId, { now }) => takeNextMail(tx, collectionId, now),
   idOf: ({ id }) => id,

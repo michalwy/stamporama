@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createLot, intakeStamps, updateLotCopy } from "../../src/lib/lots";
 import { createPurchase } from "../../src/lib/purchases";
 import { copyRowPatch } from "../../src/app/c/[collectionSlug]/purchases/[purchaseId]/lot-copies-keys";

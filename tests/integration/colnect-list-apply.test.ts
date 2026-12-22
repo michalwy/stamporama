@@ -1,6 +1,6 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { setColnectListMapping } from "../../src/lib/colnect-list-sync";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { importColnectListSnapshot } from "../../src/lib/colnect-list-snapshot";

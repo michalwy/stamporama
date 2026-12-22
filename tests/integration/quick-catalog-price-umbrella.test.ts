@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { getQuickCatalogPriceContext } from "../../src/lib/shell/stamp-reads";
 
 // Scan-tile identification offers an umbrella's variant grid in place of the one catalogue-value

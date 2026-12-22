@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { notFound } from "../errors";
 import { requiredString } from "../params";
 import { facebookPostRecord, parseFacebookPostRef, type AgentFacebookPost } from "../facebook-post-reads";
@@ -29,7 +29,7 @@ export async function resolveFacebookPost(
   value: string
 ): Promise<{ id: string; postNo: number }> {
   const ref = parseFacebookPostRef(value);
-  const row = await prisma.facebookPost.findFirst({
+  const row = await collectionDb(context.collectionId).facebookPost.findFirst({
     where: {
       collectionId: context.collectionId,
       collection: { ownerId: context.ownerId },
@@ -48,7 +48,7 @@ export async function resolveFacebookPost(
 /** The post in `get_facebook_post`'s shape, read fresh. */
 export async function loadFacebookPost(context: OperationContext, postId: string): Promise<AgentFacebookPost> {
   const [post, header] = await Promise.all([
-    prisma.facebookPost.findFirst({
+    collectionDb(context.collectionId).facebookPost.findFirst({
       where: { id: postId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
       select: {
         id: true,

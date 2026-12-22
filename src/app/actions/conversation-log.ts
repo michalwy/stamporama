@@ -116,20 +116,27 @@ export async function removeConversationAttachmentAction(
 }
 
 /** Translate a buyer's message into the collector's language (#3269). Nothing is stored. */
-export async function translateBuyerMessageAction(entryId: string): Promise<BuyerMessageResult<MessageTranslation>> {
+export async function translateBuyerMessageAction(
+  collectionId: string,
+  entryId: string
+): Promise<BuyerMessageResult<MessageTranslation>> {
   const session = await getSession();
   try {
-    return await translateBuyerMessage(session.user.id, entryId);
+    return await translateBuyerMessage(session.user.id, collectionId, entryId);
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : "Failed to translate the message." };
   }
 }
 
 /** Draft a reply in the buyer's language for the collector to copy (#3269). Nothing is stored or sent. */
-export async function draftBuyerReplyAction(entryId: string, instruction: string): Promise<BuyerMessageResult<DraftReply>> {
+export async function draftBuyerReplyAction(
+  collectionId: string,
+  entryId: string,
+  instruction: string
+): Promise<BuyerMessageResult<DraftReply>> {
   const session = await getSession();
   try {
-    return await draftBuyerReply(session.user.id, entryId, instruction);
+    return await draftBuyerReply(session.user.id, collectionId, entryId, instruction);
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : "Failed to draft a reply." };
   }

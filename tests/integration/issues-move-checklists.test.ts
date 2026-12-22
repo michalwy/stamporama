@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { addStampToIssue, moveStampNode } from "../../src/lib/issues";
 
 // A stamp moved to another issue takes its checklist places with it (#2184): the Issues screen's

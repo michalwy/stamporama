@@ -1,5 +1,6 @@
 import "server-only";
-import { prisma, type DbTransaction } from "../../db";
+import type { DbTransaction } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { appBaseUrl } from "../../app-url";
 import { agentFileLinkUrl } from "../../agent-file-link-rules";
 import { mintAgentFileLink } from "../../agent-file-links";
@@ -250,11 +251,11 @@ async function readRows<R extends ImportStampRef>(
   const nos = [...new Set(parsed.flatMap(({ row }) => (row.stampNo !== null ? [row.stampNo] : [])))];
   const select = { id: true, stampNo: true } as const;
   for (const chunk of batches(ids)) {
-    const found = await prisma.stamp.findMany({ where: { collectionId: context.collectionId, id: { in: chunk } }, select });
+    const found = await collectionDb(context.collectionId).stamp.findMany({ where: { collectionId: context.collectionId, id: { in: chunk } }, select });
     for (const stamp of found) byId.set(stamp.id, { stampId: stamp.id, stampNo: stamp.stampNo });
   }
   for (const chunk of batches(nos)) {
-    const found = await prisma.stamp.findMany({ where: { collectionId: context.collectionId, stampNo: { in: chunk } }, select });
+    const found = await collectionDb(context.collectionId).stamp.findMany({ where: { collectionId: context.collectionId, stampNo: { in: chunk } }, select });
     for (const stamp of found) byNo.set(stamp.stampNo, { stampId: stamp.id, stampNo: stamp.stampNo });
   }
 
@@ -323,7 +324,7 @@ async function previewColnectIds(context: OperationContext, lines: readonly Impo
   // The ID each stamp carries now, and every stamp carrying an ID a row wants.
   const current = new Map<string, string | null>();
   for (const chunk of batches(kept.map((row) => row.stamp.stampId))) {
-    const found = await prisma.stamp.findMany({
+    const found = await collectionDb(context.collectionId).stamp.findMany({
       where: { collectionId: context.collectionId, id: { in: chunk } },
       select: { id: true, colnectId: true },
     });
@@ -331,7 +332,7 @@ async function previewColnectIds(context: OperationContext, lines: readonly Impo
   }
   const holdersInDb = new Map<string, string[]>();
   for (const chunk of batches([...new Set(kept.map((row) => row.row.colnectId))])) {
-    const found = await prisma.stamp.findMany({
+    const found = await collectionDb(context.collectionId).stamp.findMany({
       where: { collectionId: context.collectionId, colnectId: { in: chunk } },
       select: { id: true, colnectId: true },
       orderBy: { id: "asc" },
@@ -408,7 +409,7 @@ function failedWrite(err: unknown, tool: string): Applied {
 
 async function applyColnectId(context: OperationContext, payload: ColnectIdPayload | null): Promise<Applied> {
   if (!payload) return UNREADABLE_PREVIEW;
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(context.collectionId).stamp.findFirst({
     where: { id: payload.stampId, collectionId: context.collectionId },
     select: { colnectId: true },
   });
@@ -445,7 +446,7 @@ async function previewCatalogNumbers(context: OperationContext, lines: readonly 
   }
   const stamps = new Map<string, StampRow>();
   for (const chunk of batches(kept.map((row) => row.stamp.stampId))) {
-    const found = await prisma.stamp.findMany({
+    const found = await collectionDb(context.collectionId).stamp.findMany({
       where: { collectionId: context.collectionId, id: { in: chunk } },
       select: {
         id: true,
@@ -547,7 +548,7 @@ async function applyCatalogNumbers(
   payload: CatalogNumbersPayload | null
 ): Promise<Applied> {
   if (!payload) return UNREADABLE_PREVIEW;
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(context.collectionId).stamp.findFirst({
     where: { id: payload.stampId, collectionId: context.collectionId },
     select: { catalogNumbers: { select: { catalogVendorId: true, number: true } } },
   });
@@ -656,8 +657,8 @@ async function previewPrices(context: OperationContext, lines: readonly ImportFi
   for (const chunk of batches([...new Set(cells.map((cell) => cell.stamp.stampId))])) {
     const where = { stampId: { in: chunk }, catalogEditionId: { in: editionIds }, stamp: { collectionId: context.collectionId } };
     const [own, unsettled] = await Promise.all([
-      prisma.stampCatalogPrice.findMany({ where, select: CELL_SELECT }),
-      anyUnsettled ? prisma.stampUnsettledPrice.findMany({ where, select: CELL_SELECT }) : [],
+      collectionDb(context.collectionId).stampCatalogPrice.findMany({ where, select: CELL_SELECT }),
+      anyUnsettled ? collectionDb(context.collectionId).stampUnsettledPrice.findMany({ where, select: CELL_SELECT }) : [],
     ]);
     for (const [rowsOf, isUnsettled] of [[own, false], [unsettled, true]] as const) {
       for (const row of rowsOf) {
@@ -705,7 +706,7 @@ async function previewPrices(context: OperationContext, lines: readonly ImportFi
 
 async function applyPrice(context: OperationContext, payload: PricePayload | null): Promise<Applied> {
   if (!payload) return UNREADABLE_PREVIEW;
-  const stamp = await prisma.stamp.findFirst({ where: { id: payload.stampId, collectionId: context.collectionId }, select: { id: true } });
+  const stamp = await collectionDb(context.collectionId).stamp.findFirst({ where: { id: payload.stampId, collectionId: context.collectionId }, select: { id: true } });
   if (!stamp) return STAMP_GONE;
   const where = {
     stampId: payload.stampId,
@@ -716,8 +717,8 @@ async function applyPrice(context: OperationContext, payload: PricePayload | nul
   };
   const select = { price: true, mark: true } as const;
   const cell = payload.unsettled
-    ? await prisma.stampUnsettledPrice.findFirst({ where, select })
-    : await prisma.stampCatalogPrice.findFirst({ where, select });
+    ? await collectionDb(context.collectionId).stampUnsettledPrice.findFirst({ where, select })
+    : await collectionDb(context.collectionId).stampCatalogPrice.findFirst({ where, select });
   const now = cell ? cellText(cell) : null;
   const step = importApplyStep({ now, before: payload.before, wanted: payload.text });
   if (step === "unchanged") return { outcome: "unchanged" };
@@ -816,11 +817,11 @@ async function previewChecklists(context: OperationContext, lines: readonly Impo
   const knownIds = new Set<string>();
   const idByNo = new Map<number, string>();
   for (const chunk of batches([...ids])) {
-    const found = await prisma.stamp.findMany({ where: { collectionId: context.collectionId, id: { in: chunk } }, select: { id: true } });
+    const found = await collectionDb(context.collectionId).stamp.findMany({ where: { collectionId: context.collectionId, id: { in: chunk } }, select: { id: true } });
     for (const stamp of found) knownIds.add(stamp.id);
   }
   for (const chunk of batches([...nos])) {
-    const found = await prisma.stamp.findMany({
+    const found = await collectionDb(context.collectionId).stamp.findMany({
       where: { collectionId: context.collectionId, stampNo: { in: chunk } },
       select: { id: true, stampNo: true },
     });
@@ -1000,7 +1001,7 @@ export async function applyChecklistRow(
         const after = await checklistImportState(context, written.checklistId, tx);
         if (after) kept = JSON.stringify({ ...payload, after, checklistId: written.checklistId } satisfies ChecklistPayload);
       }
-      if (!(await recordAgentImportOutcome(importId, row.line, applied.outcome, applied.reason ?? null, tx, detail, kept))) {
+      if (!(await recordAgentImportOutcome(context.collectionId, importId, row.line, applied.outcome, applied.reason ?? null, tx, detail, kept))) {
         throw new RowAnsweredAlready();
       }
       recorded = applied;
@@ -1117,7 +1118,7 @@ export async function applyIssueRow(
   try {
     await createPlannedIssue(context, world, issueParams(payload.body), async (tx, created) => {
       const detail = importDetailWithMade(row.detail, { issueId: created.id, stampIds: created.stampIds });
-      if (!(await recordAgentImportOutcome(importId, row.line, "written", null, tx, detail))) throw new RowAnsweredAlready();
+      if (!(await recordAgentImportOutcome(context.collectionId, importId, row.line, "written", null, tx, detail))) throw new RowAnsweredAlready();
     });
     return { outcome: "written" };
   } catch (err) {
@@ -1280,7 +1281,7 @@ interface StampNamesNow {
 async function readStampNames(context: OperationContext, stampIds: readonly string[]): Promise<Map<string, StampNamesNow>> {
   const out = new Map<string, StampNamesNow>();
   for (const chunk of batches([...new Set(stampIds)])) {
-    const found = await prisma.stamp.findMany({
+    const found = await collectionDb(context.collectionId).stamp.findMany({
       where: { collectionId: context.collectionId, id: { in: chunk } },
       select: { id: true, name: true, translations: { select: { language: true, name: true } } },
     });
@@ -1474,7 +1475,7 @@ function failedRevert(err: unknown, tool: string): Reverted {
 
 async function revertColnectId(context: OperationContext, payload: ColnectIdPayload | null): Promise<Reverted> {
   if (!payload) return UNREADABLE_RECORD;
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(context.collectionId).stamp.findFirst({
     where: { id: payload.stampId, collectionId: context.collectionId },
     select: { colnectId: true },
   });
@@ -1495,7 +1496,7 @@ async function revertColnectId(context: OperationContext, payload: ColnectIdPayl
 
 async function revertCatalogNumbers(context: OperationContext, payload: CatalogNumbersPayload | null): Promise<Reverted> {
   if (!payload) return UNREADABLE_RECORD;
-  const stamp = await prisma.stamp.findFirst({
+  const stamp = await collectionDb(context.collectionId).stamp.findFirst({
     where: { id: payload.stampId, collectionId: context.collectionId },
     select: { catalogNumbers: { select: { catalogVendorId: true, number: true } } },
   });
@@ -1526,7 +1527,7 @@ async function revertCatalogNumbers(context: OperationContext, payload: CatalogN
 
 async function revertPrice(context: OperationContext, payload: PricePayload | null): Promise<Reverted> {
   if (!payload) return UNREADABLE_RECORD;
-  const stamp = await prisma.stamp.findFirst({ where: { id: payload.stampId, collectionId: context.collectionId }, select: { id: true } });
+  const stamp = await collectionDb(context.collectionId).stamp.findFirst({ where: { id: payload.stampId, collectionId: context.collectionId }, select: { id: true } });
   if (!stamp) return STAMP_GONE_SINCE;
   const where = {
     stampId: payload.stampId,
@@ -1537,8 +1538,8 @@ async function revertPrice(context: OperationContext, payload: PricePayload | nu
   };
   const select = { price: true, mark: true } as const;
   const cell = payload.unsettled
-    ? await prisma.stampUnsettledPrice.findFirst({ where, select })
-    : await prisma.stampCatalogPrice.findFirst({ where, select });
+    ? await collectionDb(context.collectionId).stampUnsettledPrice.findFirst({ where, select })
+    : await collectionDb(context.collectionId).stampCatalogPrice.findFirst({ where, select });
   const now = cell ? cellText(cell) : null;
   const step = importRevertStep({ now, written: payload.text, original: payload.before });
   if (step === "unchanged") return { outcome: "unchanged" };
@@ -1678,7 +1679,7 @@ export async function revertChecklistRow(
     let recorded: Reverted | null = null;
     const outcome = await applyChecklistImportRow(context, back, async (tx, written) => {
       if (written.status === "refused") return;
-      if (!(await recordAgentImportRevert(importId, row.line, "reverted", null, tx))) throw new RevertAnsweredAlready();
+      if (!(await recordAgentImportRevert(context.collectionId, importId, row.line, "reverted", null, tx))) throw new RevertAnsweredAlready();
       recorded = { outcome: "reverted" };
     });
     if (recorded) return recorded;
@@ -1714,7 +1715,7 @@ async function revertIssueRow(context: OperationContext, row: { readonly detail:
   const check = await checkImportedIssueRevert(context, made.issueId, made.stampIds);
   if (check.state === "changed") return { outcome: "changed_since_import", reason: check.reason };
   if (check.state === "refused") return { outcome: "refused", reason: check.reason };
-  const left = await prisma.stamp.count({ where: { id: { in: made.stampIds }, collectionId: context.collectionId } });
+  const left = await collectionDb(context.collectionId).stamp.count({ where: { id: { in: made.stampIds }, collectionId: context.collectionId } });
   if (check.state === "gone") {
     return left === 0
       ? { outcome: "unchanged" }
@@ -1797,8 +1798,8 @@ async function previewAnswer(
   warnings: readonly ImportWarning[] | undefined
 ): Promise<AgentImportPreview> {
   const [{ statuses }, problems, link] = await Promise.all([
-    countAgentImportRows(found.id),
-    firstAgentImportProblems(found.id),
+    countAgentImportRows(context.collectionId, found.id),
+    firstAgentImportProblems(context.collectionId, found.id),
     resultLink(context, found.id),
   ]);
   const counts = countImportRows(statuses, IMPORT_VERDICTS);
@@ -1832,20 +1833,20 @@ async function previewImport(context: OperationContext, params: ParsedParams): P
   if (!(await holdAgentImport(context.collectionId, found.id, ["uploaded", "previewed"]))) throw invalidRequest(BUSY);
   let previewed: PreviewOutput | null = null;
   try {
-    const lines = await loadAgentImportLines(found.id);
+    const lines = await loadAgentImportLines(context.collectionId, found.id);
     const output = await PREVIEWERS[found.kind](context, lines);
-    await storeAgentImportVerdicts(found.id, lines, output.verdicts);
+    await storeAgentImportVerdicts(context.collectionId, found.id, lines, output.verdicts);
     previewed = output;
   } finally {
-    await releaseAgentImport(found.id, previewed ? { status: "previewed", previewedAt: new Date() } : {});
+    await releaseAgentImport(context.collectionId, found.id, previewed ? { status: "previewed", previewedAt: new Date() } : {});
   }
   return previewAnswer(context, found, previewed.warnings);
 }
 
 async function applyAnswer(context: OperationContext, found: { id: string; kind: ImportKind }): Promise<AgentImportApply> {
   const [{ outcomes }, problems, link, record] = await Promise.all([
-    countAgentImportRows(found.id),
-    firstAgentImportApplyProblems(found.id),
+    countAgentImportRows(context.collectionId, found.id),
+    firstAgentImportApplyProblems(context.collectionId, found.id),
     resultLink(context, found.id),
     findAgentImport(context.collectionId, found.id),
   ]);
@@ -1900,12 +1901,12 @@ export async function applyImportRows(
   try {
     // From here the import is being applied, whatever becomes of this call: a preview is no longer
     // taken, so what is applied is what was previewed.
-    await prisma.agentImport.update({ where: { id: found.id }, data: { status: "applying" } });
+    await collectionDb(context.collectionId).agentImport.update({ where: { id: found.id }, data: { status: "applying" } });
     let world: CatalogueWorld | null = null;
     const languages = new Map<string, CheckedLanguage>();
     let inTime = true;
     while (inTime) {
-      const rows = await nextAgentImportWrites(found.id, APPLY_BATCH);
+      const rows = await nextAgentImportWrites(context.collectionId, found.id, APPLY_BATCH);
       if (rows.length === 0) {
         finished = true;
         break;
@@ -1930,24 +1931,24 @@ export async function applyImportRows(
         } else {
           applied = await applyPrice(context, readPricePayload(payload));
         }
-        await recordAgentImportOutcome(found.id, row.line, applied.outcome, applied.reason ?? null);
+        await recordAgentImportOutcome(context.collectionId, found.id, row.line, applied.outcome, applied.reason ?? null);
         if (Date.now() - started >= budgetMs) {
           inTime = false;
           break;
         }
       }
     }
-    if (!finished) finished = (await nextAgentImportWrites(found.id, 1)).length === 0;
+    if (!finished) finished = (await nextAgentImportWrites(context.collectionId, found.id, 1)).length === 0;
   } finally {
-    await releaseAgentImport(found.id, finished ? { status: "applied", appliedAt: new Date() } : {});
+    await releaseAgentImport(context.collectionId, found.id, finished ? { status: "applied", appliedAt: new Date() } : {});
   }
   return applyAnswer(context, found);
 }
 
 async function revertAnswer(context: OperationContext, found: { id: string; kind: ImportKind }): Promise<AgentImportRevert> {
   const [{ reverts }, problems, link] = await Promise.all([
-    countAgentImportRows(found.id),
-    firstAgentImportRevertProblems(found.id),
+    countAgentImportRows(context.collectionId, found.id),
+    firstAgentImportRevertProblems(context.collectionId, found.id),
     resultLink(context, found.id),
   ]);
   const counts = countImportRows(reverts, IMPORT_REVERT_OUTCOMES);
@@ -1991,18 +1992,18 @@ export async function revertImportRows(
       "This import was applied more than 7 days ago, so it can no longer be reverted and its record has been deleted. Change what it wrote back with the tools that write it."
     );
   }
-  await sweepAgentImports(now);
+  await sweepAgentImports(context.collectionId, now);
   if (found.status === "reverted") return revertAnswer(context, found);
   if (!(await holdAgentImport(context.collectionId, found.id, IMPORT_REVERTIBLE_STATUSES))) throw invalidRequest(BUSY);
 
   const started = Date.now();
   let finished = false;
   try {
-    await prisma.agentImport.update({ where: { id: found.id }, data: { status: "reverting" } });
+    await collectionDb(context.collectionId).agentImport.update({ where: { id: found.id }, data: { status: "reverting" } });
     const languages = new Map<string, CheckedLanguage>();
     let inTime = true;
     while (inTime) {
-      const rows = await nextAgentImportReverts(found.id, APPLY_BATCH);
+      const rows = await nextAgentImportReverts(context.collectionId, found.id, APPLY_BATCH);
       if (rows.length === 0) {
         finished = true;
         break;
@@ -2025,16 +2026,16 @@ export async function revertImportRows(
         } else {
           reverted = await revertPrice(context, readPricePayload(payload));
         }
-        await recordAgentImportRevert(found.id, row.line, reverted.outcome, reverted.reason ?? null);
+        await recordAgentImportRevert(context.collectionId, found.id, row.line, reverted.outcome, reverted.reason ?? null);
         if (Date.now() - started >= budgetMs) {
           inTime = false;
           break;
         }
       }
     }
-    if (!finished) finished = (await nextAgentImportReverts(found.id, 1)).length === 0;
+    if (!finished) finished = (await nextAgentImportReverts(context.collectionId, found.id, 1)).length === 0;
   } finally {
-    await releaseAgentImport(found.id, finished ? { status: "reverted", revertedAt: new Date() } : {});
+    await releaseAgentImport(context.collectionId, found.id, finished ? { status: "reverted", revertedAt: new Date() } : {});
   }
   return revertAnswer(context, found);
 }
@@ -2045,7 +2046,7 @@ export async function* importResultFile(collectionId: string, importId: string):
   if (!(await findAgentImport(collectionId, importId))) return;
   let after = 0;
   for (;;) {
-    const rows = await readAgentImportRows(importId, after);
+    const rows = await readAgentImportRows(collectionId, importId, after);
     if (rows.length === 0) return;
     yield rows.map(importResultLine).join("");
     after = rows[rows.length - 1].line;

@@ -13,7 +13,7 @@ process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 import { startNoHurrySuggestions } from "../../src/lib/ai-suggestions/batch-reads";
 import { getCatalogueFillStatus, startCatalogueFill } from "../../src/lib/ai-suggestions/catalogue-fill";
 import { getPhotoRead, startPhotoRead } from "../../src/lib/ai-suggestions/photo-identify";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import {
   aiCollection,
   aiUser,

@@ -1,6 +1,6 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { runCatalogImport, buildCatalogImportPlan } from "../../src/lib/catalog-import";
 import type { CatalogImportMapping } from "../../src/lib/catalog-import-rules";
 

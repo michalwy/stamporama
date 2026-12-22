@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 
 process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createConversationEntries } from "../../src/lib/conversation-log";
 import { saveAiApiKey } from "../../src/lib/ai-suggestions/settings";
 import { draftBuyerReply, translateBuyerMessage } from "../../src/lib/ai-suggestions/buyer-message";
@@ -103,7 +103,7 @@ describe("Translating a buyer's message and drafting a reply (#3269)", () => {
   it("translates a buyer's message into the collector's language and stores nothing", async () => {
     stubProvider({ language: "de", translation: "Biorę je. Wysyłka do Berlina?" });
     const before = await prisma.conversationEntry.count({ where: { contactId } });
-    const result = await translateBuyerMessage(userId, buyerEntryId);
+    const result = await translateBuyerMessage(userId, collectionId, buyerEntryId);
     assert.deepEqual(result, { ok: true, value: { language: "de", translation: "Biorę je. Wysyłka do Berlina?" } });
     assert.equal(sent.length, 1);
     assertNothingPrivate(sent[0]);
@@ -119,7 +119,7 @@ describe("Translating a buyer's message and drafting a reply (#3269)", () => {
 
   it("drafts a reply in the buyer's language from the conversation's words and the instruction", async () => {
     stubProvider({ language: "de", reply: "Ja, Versand nach Deutschland kostet 3 EUR.", meaning: "Tak, wysyłka do Niemiec kosztuje 3 EUR." });
-    const result = await draftBuyerReply(userId, buyerEntryId, "wysyłka do Niemiec 3 EUR");
+    const result = await draftBuyerReply(userId, collectionId, buyerEntryId, "wysyłka do Niemiec 3 EUR");
     assert.ok(result.ok);
     assert.equal(result.value.reply, "Ja, Versand nach Deutschland kostet 3 EUR.");
     assertNothingPrivate(sent[0]);
@@ -131,7 +131,7 @@ describe("Translating a buyer's message and drafting a reply (#3269)", () => {
   });
 
   it("only answers a message from the buyer, in the caller's own collection", async () => {
-    await assert.rejects(translateBuyerMessage(userId, sellerEntryId), /Only a message from the buyer/);
-    await assert.rejects(draftBuyerReply("nobody", buyerEntryId, ""), /not found/);
+    await assert.rejects(translateBuyerMessage(userId, collectionId, sellerEntryId), /Only a message from the buyer/);
+    await assert.rejects(draftBuyerReply("nobody", collectionId, buyerEntryId, ""), /not found/);
   });
 });

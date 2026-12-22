@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { getCollectionsByOwner, getCollectionBySlug } from "../../src/lib/shell/collection-access";
 import { wipeDemoData } from "../../src/lib/demo/index";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 
 // Creates a minimal user row for test isolation.
 async function createTestUser(suffix: string) {

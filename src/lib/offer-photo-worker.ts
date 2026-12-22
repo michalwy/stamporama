@@ -1,5 +1,4 @@
 import "server-only";
-import { collectionDb } from "./db-handles";
 import {
   collectionsWithOfferPhotosToMake,
   countQueuedOfferPhotoRuns,
@@ -85,7 +84,6 @@ export const offerPhotoQueue: SharedQueueSpec<OfferPhotoJob> = {
   tag: "offer-photos",
   pollEveryMs: 5_000,
   slots: { any: 1 },
-  acting: collectionDb,
   async waiting(only) {
     const lots = await lotPhotos();
     const drawn = (await lots.running(only)).map(({ job }) => job);

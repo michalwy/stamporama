@@ -1,7 +1,8 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma, type DbTransaction } from "../db";
+import type { DbTransaction } from "../db";
+import { collectionDb, instanceTaskDb } from "../db-handles";
 import { readPhotoForAgent, type StoredPhotoRef } from "../agent-pictures";
 import { normalizeRole, sortPhotos } from "../photo-order";
 import { loadStampLabels } from "../agent-api/operations/stamp-refs";
@@ -54,7 +55,7 @@ const POLL_INTERVAL_MS = 5_000;
 const RUN_STOPPED_THE_APP_TEXT = "Preparing the run stopped the app more than once, so it was given up.";
 
 async function assertCollectionOwner(ownerId: string, collectionId: string): Promise<void> {
-  const owned = await prisma.collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
+  const owned = await collectionDb(collectionId).collection.findFirst({ where: { id: collectionId, ownerId }, select: { id: true } });
   if (!owned) throw new Error("Collection not found.");
 }
 
@@ -70,7 +71,7 @@ const CANDIDATE_WHERE = (collectionId: string) => ({
 
 /** How many stamps a run would send now. */
 export async function countCatalogueFillCandidates(collectionId: string): Promise<number> {
-  const n = await prisma.stamp.count({ where: CANDIDATE_WHERE(collectionId) });
+  const n = await collectionDb(collectionId).stamp.count({ where: CANDIDATE_WHERE(collectionId) });
   return Math.min(n, MAX_CATALOGUE_FILL_STAMPS);
 }
 
@@ -99,18 +100,18 @@ export async function getCatalogueFillStatus(ownerId: string, collectionId: stri
   await assertCollectionOwner(ownerId, collectionId);
   const [candidates, run, open, pending, last] = await Promise.all([
     countCatalogueFillCandidates(collectionId),
-    prisma.aiCatalogueFillRun.findFirst({
+    collectionDb(collectionId).aiCatalogueFillRun.findFirst({
       where: { collectionId },
       orderBy: { createdAt: "desc" },
       select: { status: true, done: true, total: true, error: true },
     }),
-    prisma.aiBatch.findMany({
+    collectionDb(collectionId).aiBatch.findMany({
       where: openBatches(collectionId),
       orderBy: { createdAt: "asc" },
       select: { id: true, requestCount: true, createdAt: true, error: true },
     }),
-    prisma.aiCatalogueProposal.count({ where: { collectionId, status: "pending" } }),
-    prisma.aiBatch.findFirst({
+    collectionDb(collectionId).aiCatalogueProposal.count({ where: { collectionId, status: "pending" } }),
+    collectionDb(collectionId).aiBatch.findFirst({
       where: { collectionId, purpose: "catalogue", collectedAt: { not: null } },
       orderBy: { collectedAt: "desc" },
       select: { collectedAt: true, succeeded: true, errored: true, costMicroUsd: true, status: true },
@@ -165,13 +166,13 @@ export async function startCatalogueFill(
 ): Promise<StartCatalogueFillResult> {
   await assertCollectionOwner(ownerId, collectionId);
   const model = currentAiModelId(input.model ?? "") ?? DEFAULT_AI_MODEL;
-  const preparing = await prisma.aiCatalogueFillRun.count({ where: { collectionId, status: "preparing" } });
+  const preparing = await collectionDb(collectionId).aiCatalogueFillRun.count({ where: { collectionId, status: "preparing" } });
   if (preparing > 0) return BEING_PREPARED;
-  const running = await prisma.aiBatch.count({ where: openBatches(collectionId) });
+  const running = await collectionDb(collectionId).aiBatch.count({ where: openBatches(collectionId) });
   if (running > 0) return { ok: false, message: "The last run is still being read. Start the next one when it is back." };
   const access = await openAiAccess(collectionId, "suggest");
   if (!access.ok) return { ok: false, message: AI_BLOCKED_TEXT[access.reason] };
-  const stamps = await prisma.stamp.findMany({
+  const stamps = await collectionDb(collectionId).stamp.findMany({
     where: CANDIDATE_WHERE(collectionId),
     orderBy: { stampNo: "asc" },
     take: MAX_CATALOGUE_FILL_STAMPS,
@@ -181,7 +182,7 @@ export async function startCatalogueFill(
   const refusal = await limitRefusal(collectionId, access.settings.monthlyLimitCents, model, stamps.length);
   if (refusal) return { ok: false, message: refusal };
   try {
-    await prisma.aiCatalogueFillRun.create({
+    await collectionDb(collectionId).aiCatalogueFillRun.create({
       data: { collectionId, model, total: stamps.length, stampIds: stamps.map((s) => s.id) },
     });
   } catch (err) {
@@ -206,7 +207,7 @@ interface StampFacts {
 
 async function loadFacts(ownerId: string, collectionId: string, ids: readonly string[]): Promise<StampFacts[]> {
   const [rows, labels, areas] = await Promise.all([
-    prisma.stamp.findMany({
+    collectionDb(collectionId).stamp.findMany({
       where: { id: { in: [...ids] }, collectionId },
       select: {
         id: true,
@@ -225,7 +226,7 @@ async function loadFacts(ownerId: string, collectionId: string, ids: readonly st
       },
     }),
     loadStampLabels({ ownerId, collectionId }, ids),
-    prisma.collectionArea.findMany({ where: { collectionId }, select: { id: true, name: true, parentId: true } }),
+    collectionDb(collectionId).collectionArea.findMany({ where: { collectionId }, select: { id: true, name: true, parentId: true } }),
   ]);
   const areaById = new Map(areas.map((a) => [a.id, a]));
   const pathOf = (id: string | undefined): string | null => {
@@ -347,7 +348,7 @@ async function takeNext(
 
 /** End a run while it is still this process's: all sent, or stopped short and saying why. */
 async function endRun(run: ClaimedCatalogueRun, error: string | null): Promise<JobOutcome> {
-  await prisma.aiCatalogueFillRun.updateMany({
+  await collectionDb(run.collectionId).aiCatalogueFillRun.updateMany({
     where: stillOurs(run),
     data: { status: error === null ? "sent" : "failed", error, stampIds: [], finishedAt: new Date() },
   });
@@ -367,12 +368,12 @@ export async function prepareCatalogueRun(
   const { collectionId } = claimed;
   const progress = latestValueWriter<number>({
     everyMs: PROGRESS_EVERY_MS,
-    write: (done) => prisma.aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: { done } }),
+    write: (done) => collectionDb(collectionId).aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: { done } }),
     onError: (err) => console.error("[ai-catalogue-fill] writing a run's progress failed", err),
   });
   try {
     while (held()) {
-      const run = await prisma.aiCatalogueFillRun.findFirst({
+      const run = await collectionDb(collectionId).aiCatalogueFillRun.findFirst({
         where: stillOurs(claimed),
         select: { model: true, total: true, stampIds: true, createdAt: true, collection: { select: { ownerId: true } } },
       });
@@ -384,7 +385,7 @@ export async function prepareCatalogueRun(
       const access = await openAiAccess(collectionId, "suggest");
       if (!access.ok) return await endRun(claimed, AI_BLOCKED_TEXT[access.reason]);
       // With what is already out: it is not in the month's spend until it comes back.
-      const out = await prisma.aiBatch.aggregate({ where: openBatches(collectionId), _sum: { requestCount: true } });
+      const out = await collectionDb(collectionId).aiBatch.aggregate({ where: openBatches(collectionId), _sum: { requestCount: true } });
       const refusal = await limitRefusal(
         collectionId,
         access.settings.monthlyLimitCents,
@@ -401,7 +402,7 @@ export async function prepareCatalogueRun(
       );
       const left = { stampIds: rest, done: run.total - rest.length, error: null };
       if (requests.length === 0) {
-        await prisma.aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: left });
+        await collectionDb(collectionId).aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: left });
         continue;
       }
       const sent = await submitAiBatch(
@@ -414,7 +415,7 @@ export async function prepareCatalogueRun(
       if (sent.outcome === "refused") return await endRun(claimed, sent.failure.message);
       if (sent.outcome === "unclear") {
         // Back in line, where it waits until the batch has been looked for.
-        await prisma.aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: { startedAt: null, error: LOOKING_TEXT } });
+        await collectionDb(collectionId).aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: { startedAt: null, error: LOOKING_TEXT } });
         return { failed: "The answer to sending a batch never came." };
       }
     }
@@ -432,7 +433,7 @@ async function requestsFor(
   onRead: (stamps: number) => void
 ): Promise<AiBatchRequest[]> {
   const colors = (
-    await prisma.stampColor.findMany({ where: { collectionId }, orderBy: { sortOrder: "asc" }, select: { name: true } })
+    await collectionDb(collectionId).stampColor.findMany({ where: { collectionId }, orderBy: { sortOrder: "asc" }, select: { name: true } })
   ).map((c) => c.name);
   const facts = await loadFacts(ownerId, collectionId, stampIds);
   const requests: AiBatchRequest[] = [];
@@ -453,7 +454,7 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
   slots: { any: 1 },
   lane: { any: 1 },
   async waiting(only) {
-    const rows = await prisma.aiCatalogueFillRun.groupBy({
+    const rows = await instanceTaskDb("background_work").aiCatalogueFillRun.groupBy({
       by: ["collectionId"],
       where: { ...waitingToBePrepared, ...only },
       _count: { _all: true },
@@ -468,9 +469,9 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
   },
   take: takeNext,
   idOf: ({ id }) => id,
-  goesOn: async (run) => (await prisma.aiCatalogueFillRun.count({ where: stillOurs(run) })) > 0,
+  goesOn: async (run) => (await collectionDb(run.collectionId).aiCatalogueFillRun.count({ where: stillOurs(run) })) > 0,
   async running(only) {
-    const rows = await prisma.aiCatalogueFillRun.findMany({
+    const rows = await instanceTaskDb("background_work").aiCatalogueFillRun.findMany({
       where: { status: "preparing", startedAt: { not: null }, ...only },
       select: { id: true, collectionId: true },
     });
@@ -499,7 +500,7 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
       return { failed: err instanceof Error ? err.message : String(err) };
     }
   },
-  queueDepth: () => prisma.aiCatalogueFillRun.count({ where: { status: "preparing", startedAt: null } }),
+  queueDepth: () => instanceTaskDb("background_work").aiCatalogueFillRun.count({ where: { status: "preparing", startedAt: null } }),
 };
 
 export const catalogueFillWorker = sharedQueue(catalogueFillQueue);
@@ -508,11 +509,11 @@ export const catalogueFillWorker = sharedQueue(catalogueFillQueue);
  *  provider already answered still comes back as proposals. */
 export async function cancelCatalogueFill(ownerId: string, collectionId: string): Promise<void> {
   await assertCollectionOwner(ownerId, collectionId);
-  await prisma.aiCatalogueFillRun.updateMany({
+  await collectionDb(collectionId).aiCatalogueFillRun.updateMany({
     where: { collectionId, status: "preparing" },
     data: { status: "canceled", error: null, stampIds: [], finishedAt: new Date() },
   });
-  const open = await prisma.aiBatch.findMany({
+  const open = await collectionDb(collectionId).aiBatch.findMany({
     where: { collectionId, purpose: "catalogue", status: "in_progress" },
     select: { id: true },
   });
@@ -607,7 +608,7 @@ export interface CatalogueProposalGroup {
 /** The pending proposals, grouped by issue in the catalogue's order. */
 export async function listCatalogueProposals(ownerId: string, collectionId: string): Promise<CatalogueProposalGroup[]> {
   await assertCollectionOwner(ownerId, collectionId);
-  const rows = await prisma.aiCatalogueProposal.findMany({
+  const rows = await collectionDb(collectionId).aiCatalogueProposal.findMany({
     where: { collectionId, status: "pending" },
     take: MAX_CATALOGUE_FILL_STAMPS,
     orderBy: { stamp: { stampNo: "asc" } },
@@ -691,7 +692,7 @@ export async function acceptCatalogueProposals(
   let written = 0;
   for (const pick of picks) {
     const ticked = pick.fields.filter(isField);
-    written += await prisma.$transaction(async (tx) => {
+    written += await collectionDb(collectionId).$transaction(async (tx) => {
       const p = await tx.aiCatalogueProposal.findFirst({
         where: { id: pick.proposalId, collectionId, status: "pending" },
         select: {
@@ -742,7 +743,7 @@ export async function rejectCatalogueProposals(
   now = new Date()
 ): Promise<number> {
   await assertCollectionOwner(ownerId, collectionId);
-  const { count } = await prisma.aiCatalogueProposal.updateMany({
+  const { count } = await collectionDb(collectionId).aiCatalogueProposal.updateMany({
     where: { id: { in: [...proposalIds] }, collectionId, status: "pending" },
     data: { status: "rejected", decidedAt: now },
   });

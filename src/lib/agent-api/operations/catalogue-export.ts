@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { appBaseUrl } from "../../app-url";
 import { agentFileLinkUrl } from "../../agent-file-link-rules";
 import { mintAgentFileLink } from "../../agent-file-links";
@@ -97,7 +97,7 @@ async function resolveScope(context: OperationContext, request: ExportScopeReque
     };
   }
   if (request.kind === "checklist") {
-    const checklist = await prisma.checklist.findFirst({
+    const checklist = await collectionDb(context.collectionId).checklist.findFirst({
       where: { id: request.checklistId, collectionId: context.collectionId },
       select: { id: true },
     });
@@ -110,7 +110,7 @@ async function resolveScope(context: OperationContext, request: ExportScopeReque
   }
   const found = new Set(
     (
-      await prisma.issue.findMany({
+      await collectionDb(context.collectionId).issue.findMany({
         where: { id: { in: [...request.issueIds] }, collectionId: context.collectionId },
         select: { id: true },
       })

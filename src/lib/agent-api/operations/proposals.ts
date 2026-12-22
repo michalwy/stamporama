@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { OfferActionBlockedError } from "../../offers/errors";
 import { patchOffer } from "../../offers/update";
 import { OPEN_OFFER_STATES, isAuctionListing, normalizeListingType } from "../../offer-rules";
@@ -127,7 +127,7 @@ async function resolveProposal(
   value: string
 ): Promise<{ id: string; proposalNo: number; status: ProposalStatus }> {
   const ref = parseProposalRef(value);
-  const row = await prisma.proposal.findFirst({
+  const row = await collectionDb(context.collectionId).proposal.findFirst({
     where: {
       collectionId: context.collectionId,
       collection: { ownerId: context.ownerId },
@@ -145,7 +145,7 @@ async function resolveProposal(
 
 /** Every contact, reduced to what a contact is matched against. */
 async function resolveContactParam(context: OperationContext, value: string, parameter: string): Promise<string> {
-  const candidates = await prisma.contact.findMany({
+  const candidates = await collectionDb(context.collectionId).contact.findMany({
     where: { collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true, name: true, fullName: true },
     orderBy: { name: "asc" },
@@ -184,7 +184,7 @@ async function loadProposal(context: OperationContext, proposalId: string, langu
   if (!screen || screen.collectionId !== context.collectionId) {
     throw notFound("That proposal is not in this token's collection any more. Use `list_proposals` to find it.");
   }
-  const sets = await prisma.offerSet.findMany({
+  const sets = await collectionDb(context.collectionId).offerSet.findMany({
     where: { offerId: { in: screen.lots.map((lot) => lot.offerId) } },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: { offerId: true, items: { select: { item: { select: { itemNo: true } } } } },
@@ -339,7 +339,7 @@ export async function showProposal(context: OperationContext, params: ParsedPara
     (await resolveProposal(context, requiredString(params, "proposal"))).id,
     optionalString(params, "language") ?? undefined
   );
-  const sets = await prisma.offerSet.findMany({
+  const sets = await collectionDb(context.collectionId).offerSet.findMany({
     where: { offerId: { in: proposal.lots.map((lot) => lot.offerId) } },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: { offerId: true, items: { orderBy: [{ sortOrder: "asc" }, { itemId: "asc" }], select: { itemId: true } } },
@@ -478,7 +478,7 @@ export async function addLots(context: OperationContext, params: ParsedParams): 
   const offerIds: string[] = [];
   for (const value of values) {
     const ref = parseOfferRef(value);
-    const offer = await prisma.offer.findFirst({
+    const offer = await collectionDb(context.collectionId).offer.findFirst({
       where: {
         collectionId: context.collectionId,
         collection: { ownerId: context.ownerId },
@@ -534,7 +534,7 @@ export async function makeLots(context: OperationContext, params: ParsedParams):
   if (copyIds.length === 0) {
     throw invalidRequest('Send the copies as "copy_ids" — from `find_unlisted_copies` or `search_collection`. No lot was made.');
   }
-  const held = await prisma.item.findMany({
+  const held = await collectionDb(context.collectionId).item.findMany({
     where: { id: { in: copyIds }, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: { id: true },
   });
@@ -688,7 +688,7 @@ export async function convertToSale(context: OperationContext, params: ParsedPar
     if (ref.kind === "none") {
       throw invalidRequest(`"sale" takes \`${NEW_SALE}\` or a sale's number or id. Nothing was sold.`);
     }
-    const sale = await prisma.sale.findFirst({
+    const sale = await collectionDb(context.collectionId).sale.findFirst({
       where: {
         collectionId: context.collectionId,
         collection: { ownerId: context.ownerId },

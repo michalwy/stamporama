@@ -2,7 +2,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { POST as MCP_POST } from "../../src/app/api/mcp/route";
 import { POST as REGISTER } from "../../src/app/api/oauth/register/route";
 import { POST as TOKEN } from "../../src/app/api/oauth/token/route";

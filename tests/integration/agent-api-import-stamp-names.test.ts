@@ -1,7 +1,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { IMPORT_MAX_ROWS } from "../../src/lib/agent-api/imports";

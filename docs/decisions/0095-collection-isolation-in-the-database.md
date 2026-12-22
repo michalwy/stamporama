@@ -3,9 +3,9 @@
 ## Status
 
 Accepted (#3442). The issues of the milestone *Collection isolation in the database* carry it out: the
-suite at the app's edge (#3461), the handles, the direct test and the first five tables (#3462), and the
-step that makes the app's role (#3474) are there. Until the last of them lands, the app connects as it does today and the policies bind nobody but
-other roles.
+suite at the app's edge (#3461), the handles and the direct test (#3462), every module with its tables
+(#3462 to #3473), and the step that makes the app's role (#3474) are there. The app still connects as it
+did, and the policies bind nobody but other roles, until it connects as the restricted role (#3475).
 
 The owner decided on 2026-12-21 that the database itself keeps one collection's data from another
 (row-level security), that this lands module by module and the app switches to a restricted role
@@ -119,8 +119,8 @@ straight on a handle is a short transaction of its own; `handle.$transaction(…
 such as `AsyncLocalStorage`: Prisma joins the `findUnique` calls of one moment into one statement
 whoever made them, so an ambient collection could be applied to another caller's query.
 
-While modules are being moved, `prisma` still reaches everything, and a test holds the list of
-modules that still use it for a collection's tables. The list only gets shorter.
+While the modules were being moved, `prisma` still reached everything, and a test held the list of
+those that used it for a collection's tables. The list is gone since #3473.
 
 ### 6. Triggers and hand-written statements
 

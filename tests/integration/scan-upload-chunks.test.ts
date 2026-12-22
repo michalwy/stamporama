@@ -5,7 +5,7 @@ import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { MAX_UPLOAD_BYTES } from "../../src/lib/photos/process";
 import { listScans, ScanValidationError, type UploadedSheet } from "../../src/lib/scan-sheets";
 import {

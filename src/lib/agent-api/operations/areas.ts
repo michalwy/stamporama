@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { buildAreaPath } from "../../area-path";
 import { resolveEffectivePrimaryCatalogNameId } from "../../area-inheritance";
 import { effectiveVendorsForArea } from "../../area-vendor";
@@ -93,17 +93,17 @@ async function loadAreaWorld(context: OperationContext): Promise<AreaWorld> {
   const [header, areas, vendors, books, issueCounts] = await Promise.all([
     loadCollectionHeader(context),
     readCollectionAreas(context.collectionId),
-    prisma.catalogVendor.findMany({
+    collectionDb(context.collectionId).catalogVendor.findMany({
       where: { collectionId: context.collectionId },
       orderBy: { name: "asc" },
       select: { id: true, name: true, abbreviation: true },
     }),
-    prisma.catalogName.findMany({
+    collectionDb(context.collectionId).catalogName.findMany({
       where: { vendor: { collectionId: context.collectionId } },
       orderBy: [{ vendor: { name: "asc" } }, { name: "asc" }],
       select: { id: true, name: true, vendorId: true },
     }),
-    prisma.issue.groupBy({
+    collectionDb(context.collectionId).issue.groupBy({
       by: ["collectionAreaId"],
       where: { collectionId: context.collectionId },
       _count: { _all: true },
@@ -764,7 +764,7 @@ export async function moveIssueToAreaFromParams(
   numbersOutsideArea?: string[];
 }> {
   const issueId = requiredString(params, "issue_id");
-  const issue = await prisma.issue.findFirst({
+  const issue = await collectionDb(context.collectionId).issue.findFirst({
     where: { id: issueId, collectionId: context.collectionId },
     select: {
       id: true,
@@ -797,7 +797,7 @@ export async function moveIssueToAreaFromParams(
   // Numbers its stamps carry in a catalogue the new area does not keep: they stay on the stamps, but
   // the stamp and issue forms there offer no field for them.
   const kept = new Set(effectiveVendorsForArea(world.areas, target.id).map((entry) => entry.catalogVendorId));
-  const numbered = await prisma.stampCatalogNumber.findMany({
+  const numbered = await collectionDb(context.collectionId).stampCatalogNumber.findMany({
     where: { stamp: { issueMemberships: { some: { issueId: issue.id } } } },
     distinct: ["catalogVendorId"],
     select: { catalogVendorId: true },

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma, type DbTransaction } from "./db";
+import { collectionDb, instanceTaskDb, inTurnFor } from "./db-handles";
 import { AdminError, assertAdmin } from "./admin-access";
 import { externalProvider } from "./auth-source";
 import { scanUploadsOf, tryRemoveParts, type PartsPlace } from "./scan-upload-parts";
@@ -28,6 +29,9 @@ import {
 // storage layer coming with it.
 
 export { AdminError, assertAdmin, isAdmin } from "./admin-access";
+
+/** Which collections there are and whose. What one holds is read and deleted acting for that one. */
+const administration = instanceTaskDb("administration");
 
 // ── What the panel lists ────────────────────────────────────────────────────────────────────
 
@@ -87,22 +91,25 @@ export async function collectionStorage(collectionId: string): Promise<StorageFi
 /** Every account with its collections, oldest account first. Reads the database only. */
 export async function getAdminOverview(adminId: string): Promise<AdminOverview> {
   await assertAdmin(adminId);
-  const users = await prisma.user.findMany({
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      createdAt: true,
-      collections: {
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, slug: true, name: true, createdAt: true },
-      },
-    },
-  });
+  const [users, collections] = await Promise.all([
+    prisma.user.findMany({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, email: true, createdAt: true },
+    }),
+    administration.collection.findMany({
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, slug: true, name: true, createdAt: true, ownerId: true },
+    }),
+  ]);
 
   return {
-    accounts: users.map((user) => ({ ...user, isAdmin: isAdminEmail(user.email, process.env.ADMIN_EMAILS) })),
+    accounts: users.map((user) => ({
+      ...user,
+      isAdmin: isAdminEmail(user.email, process.env.ADMIN_EMAILS),
+      collections: collections
+        .filter(({ ownerId }) => ownerId === user.id)
+        .map(({ id, slug, name, createdAt }) => ({ id, slug, name, createdAt })),
+    })),
     registration: externalProvider() ? null : await getRegistrationSwitch(),
   };
 }
@@ -115,13 +122,14 @@ export async function getAdminOverview(adminId: string): Promise<AdminOverview> 
  */
 export async function getAdminStorage(adminId: string): Promise<AdminStorage> {
   await assertAdmin(adminId);
-  const users = await prisma.user.findMany({
-    select: { id: true, collections: { select: { id: true } } },
-  });
+  const [users, owned] = await Promise.all([
+    prisma.user.findMany({ select: { id: true } }),
+    administration.collection.findMany({ select: { id: true, ownerId: true } }),
+  ]);
   const figures = await Promise.all(
     users.map(async (user) => {
       const perCollection = await Promise.all(
-        user.collections.map(async (collection) => [collection.id, await collectionStorage(collection.id)] as const)
+        owned.filter(({ ownerId }) => ownerId === user.id).map(async ({ id }) => [id, await collectionStorage(id)] as const)
       );
       return { userId: user.id, perCollection };
     })
@@ -288,11 +296,11 @@ export interface AdminDeletion {
  */
 export async function deleteCollectionAsAdmin(adminId: string, collectionId: string): Promise<AdminDeletion> {
   await assertAdmin(adminId);
-  const collection = await prisma.collection.findUnique({ where: { id: collectionId }, select: { id: true } });
+  const collection = await administration.collection.findUnique({ where: { id: collectionId }, select: { id: true } });
   if (!collection) throw new AdminError("not_found", "That collection no longer exists.");
   const uploads = await scanUploadsOf({ collectionId });
 
-  await prisma.$transaction((tx) => deleteCollectionRows(tx, collectionId), {
+  await collectionDb(collectionId).$transaction((tx) => deleteCollectionRows(tx, collectionId), {
     timeout: DELETE_TRANSACTION_TIMEOUT_MS,
   });
   const partsDeleted = await deleteUploadedParts(uploads);
@@ -309,17 +317,18 @@ export async function deleteAccountAsAdmin(adminId: string, userId: string): Pro
   if (adminId === userId) {
     throw new AdminError("refused", "You cannot delete your own account from the admin panel.");
   }
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true, collections: { select: { id: true } } },
-  });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
   if (!user) throw new AdminError("not_found", "That account no longer exists.");
 
-  const collectionIds = user.collections.map((collection) => collection.id);
+  const collections = await administration.collection.findMany({ where: { ownerId: userId }, select: { id: true } });
+  const collectionIds = collections.map((collection) => collection.id);
   const uploads = (await Promise.all(collectionIds.map((collectionId) => scanUploadsOf({ collectionId })))).flat();
-  await prisma.$transaction(
-    async (tx) => {
-      for (const collectionId of collectionIds) await deleteCollectionRows(tx, collectionId);
+  await inTurnFor(
+    async (tx, actFor) => {
+      for (const collectionId of collectionIds) {
+        await actFor(collectionId);
+        await deleteCollectionRows(tx, collectionId);
+      }
       await tx.user.delete({ where: { id: userId } });
     },
     { timeout: DELETE_TRANSACTION_TIMEOUT_MS }

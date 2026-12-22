@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { readPhotoForAgent, type StoredPhotoRef } from "../../agent-pictures";
 import { sortPhotos, normalizeRole } from "../../photos";
 import { ScanValidationError } from "../../scan-sheets";
@@ -64,7 +64,7 @@ const STAMP_REFS_DESCRIPTION =
 
 /** The tile a call is about: one of this collection's, with what every answer reads off it. */
 async function loadTile(context: OperationContext, tileId: string) {
-  const tile = await prisma.scanTile.findFirst({
+  const tile = await collectionDb(context.collectionId).scanTile.findFirst({
     where: { id: tileId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
     select: {
       id: true,
@@ -92,11 +92,11 @@ async function sheetScales(context: OperationContext, sheetIds: readonly string[
   if (ids.length === 0) return new Map();
   const PROFILE = { select: { nominalDpi: true, calibratedDpiX: true, calibratedDpiY: true } } as const;
   const [sheets, collection] = await Promise.all([
-    prisma.scanSheet.findMany({
+    collectionDb(context.collectionId).scanSheet.findMany({
       where: { id: { in: ids }, collectionId: context.collectionId },
       select: { id: true, scanningProfile: PROFILE },
     }),
-    prisma.collection.findUnique({ where: { id: context.collectionId }, select: { defaultScanningProfile: PROFILE } }),
+    collectionDb(context.collectionId).collection.findUnique({ where: { id: context.collectionId }, select: { defaultScanningProfile: PROFILE } }),
   ]);
   const fallback = profileRowScale(collection?.defaultScanningProfile);
   return new Map(sheets.map((sheet) => [sheet.id, profileRowScale(sheet.scanningProfile) ?? fallback]));
@@ -119,7 +119,7 @@ function stampAnswer(stampId: string, labels: ReadonlyMap<string, StampLabel>) {
 
 /** A tile's shortlist as it stands, in the order it was built. */
 async function readShortlist(context: OperationContext, tileId: string) {
-  const rows = await prisma.scanTileCandidate.findMany({
+  const rows = await collectionDb(context.collectionId).scanTileCandidate.findMany({
     where: { tileId },
     select: { stampId: true },
     orderBy: { createdAt: "asc" },
@@ -191,7 +191,7 @@ export const listScanTilesOperation: Operation = {
       throw invalidRequest('"batch" needs "purchase_id": a card number is counted within its purchase.');
     }
     if (purchaseId !== null) {
-      const purchase = await prisma.purchase.findFirst({
+      const purchase = await collectionDb(context.collectionId).purchase.findFirst({
         where: { id: purchaseId, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
         select: { id: true },
       });
@@ -211,8 +211,8 @@ export const listScanTilesOperation: Operation = {
       ...(states !== null ? { state: { in: [...states] } } : {}),
     };
     const [total, tiles] = await Promise.all([
-      prisma.scanTile.count({ where }),
-      prisma.scanTile.findMany({
+      collectionDb(context.collectionId).scanTile.count({ where }),
+      collectionDb(context.collectionId).scanTile.findMany({
         where,
         orderBy: [{ purchase: { purchaseNo: "desc" } }, { purchaseId: "asc" }, { batchNo: "asc" }, { position: "asc" }],
         skip: window.offset,
@@ -353,7 +353,7 @@ export const getScanTileImageOperation: Operation = {
     if (tile.state === "consumed" && tile.itemId === null) {
       throw notFound("The copy this tile became has been deleted, and its pictures with it.");
     }
-    const photos = await prisma.photo.findMany({
+    const photos = await collectionDb(context.collectionId).photo.findMany({
       where: tile.state === "consumed" ? { itemId: tile.itemId, scanSheetId: sheetId } : { tileId: tile.id },
       select: PHOTO_SELECT,
     });
@@ -433,7 +433,7 @@ export const getStampImagesOperation: Operation = {
     const stampIds = await resolveStampRefs(context, refs, "stamps");
     const [labels, photos] = await Promise.all([
       loadStampLabels(context, stampIds),
-      prisma.photo.findMany({ where: { stampId: { in: stampIds } }, select: { ...PHOTO_SELECT, stampId: true } }),
+      collectionDb(context.collectionId).photo.findMany({ where: { stampId: { in: stampIds } }, select: { ...PHOTO_SELECT, stampId: true } }),
     ]);
     const stamps: Record<string, unknown>[] = [];
     const pictures: { mimeType: string; data: string; label: string }[] = [];
@@ -532,7 +532,7 @@ async function loadParents(context: OperationContext, stampIds: readonly string[
   let next = [...new Set(stampIds)];
   // A variant tree is a handful of generations deep; the bound only stops a cycle the schema forbids.
   for (let depth = 0; next.length > 0 && depth < 20; depth++) {
-    const rows = await prisma.stamp.findMany({
+    const rows = await collectionDb(context.collectionId).stamp.findMany({
       where: { id: { in: next }, collectionId: context.collectionId },
       select: { id: true, parentId: true },
     });
@@ -571,7 +571,7 @@ export const checkTileShortlistsOperation: Operation = {
 
     const parsed = entries.map(parseShortlistEntry);
     const tileIds = [...new Set(parsed.flatMap((p) => (p.ok ? [p.tileId] : [])))];
-    const tiles = await prisma.scanTile.findMany({
+    const tiles = await collectionDb(context.collectionId).scanTile.findMany({
       where: { id: { in: tileIds }, collectionId: context.collectionId, collection: { ownerId: context.ownerId } },
       select: {
         id: true,

@@ -9,10 +9,12 @@ import { Client } from "pg";
 import { bundleWorker } from "../../scripts/worker/bundle";
 import { GET as live } from "../../src/app/api/health/live/route";
 import { GET as ready } from "../../src/app/api/health/ready/route";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { QUEUE_WORKERS } from "../../src/lib/queue-workers";
 import { Outside } from "../fixtures/outside/server";
 import { until, wait } from "./fixtures/background-workers";
+import { OWNER_VARIABLE } from "./isolation/owner-variable";
+import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
 
 // The worker's own command (#3459; ADR-0094 decision 5): the file the image runs, bundled as the build
 // bundles it and run by plain `node`. How several processes share the work is
@@ -22,12 +24,16 @@ import { until, wait } from "./fixtures/background-workers";
 const root = process.cwd();
 const run = promisify(execFile);
 const name = `worker_${process.pid}_${Date.now()}`;
-const databaseUrl = new URL(process.env.DATABASE_URL!);
+/** Where the owner of the tables connects; the app's own code may be connected as the restricted role. */
+const ownerUrl = process.env[OWNER_VARIABLE];
+const databaseUrl = new URL(ownerUrl ?? process.env.DATABASE_URL!);
 databaseUrl.pathname = `/${name}`;
+/** The role the command connects as, where that is not the owner. */
+let role: RestrictedRole | undefined;
 /** In the repository, where the bundle finds the packages it imports. */
 const command = path.join(root, "build", `${name}.mjs`);
 
-const server = new Client({ connectionString: process.env.DATABASE_URL });
+const server = new Client({ connectionString: ownerUrl ?? process.env.DATABASE_URL });
 const db = new Client({ connectionString: databaseUrl.toString() });
 
 const outside = new Outside();
@@ -43,7 +49,7 @@ class WorkerCommand {
       env: {
         PATH: process.env.PATH!,
         NODE_ENV: "production",
-        DATABASE_URL: databaseUrl.toString(),
+        DATABASE_URL: role?.url ?? databaseUrl.toString(),
         STAMPORAMA_DATA_DIR: path.join(root, "build", `${name}-data`),
         STAMPORAMA_SECRET_KEY: "k".repeat(40),
         STAMPORAMA_MAIL_PROVIDER: "resend",
@@ -102,6 +108,7 @@ describe("the worker's command (#3459)", () => {
     await server.query(`create database ${name}`);
     await run("pnpm", ["exec", "prisma", "migrate", "deploy"], { env: { ...process.env, DATABASE_URL: databaseUrl.toString() } });
     await db.connect();
+    if (ownerUrl) role = await createRestrictedRole(db, databaseUrl.toString());
     await db.query(`insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") values ('u', 'U', 'u@example.com', true, now(), now())`);
     await db.query(`insert into collection (id, slug, name, "baseCurrency", "ownerId") values ('c', 'c', 'C', 'EUR', 'u')`);
   });
@@ -111,6 +118,7 @@ describe("the worker's command (#3459)", () => {
     outside.close();
     await db.end();
     await server.query(`drop database if exists ${name} with (force)`);
+    await role?.drop(server);
     await Promise.all([server.end(), prisma.$disconnect(), rm(command, { force: true })]);
     await rm(path.join(root, "build", `${name}-data`), { recursive: true, force: true });
   });

@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createCollectingGoal, setCollectingGoalPaused } from "../../src/lib/collecting-goals";
 import { listStampYearFacets } from "../../src/lib/shell/stamp-reads";
 import { listIssueYearFacets } from "../../src/lib/shell/issue-reads";

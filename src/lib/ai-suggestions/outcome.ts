@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { readOutcome } from "./shortlist-rules";
 
 /**
@@ -11,14 +11,18 @@ import { readOutcome } from "./shortlist-rules";
  *
  * Bookkeeping, never a reason for an identification to fail: an error is logged and swallowed.
  */
-export async function recordReadOutcome(tileId: string, itemId: string): Promise<void> {
+export async function recordReadOutcome(
+  collectionId: string,
+  tileId: string,
+  itemId: string
+): Promise<void> {
   try {
-    const read = await prisma.scanTileSuggestion.findUnique({
+    const read = await collectionDb(collectionId).scanTileSuggestion.findUnique({
       where: { tileId },
       select: { status: true, suggestedStampIds: true },
     });
     if (!read || (read.status !== "done" && read.status !== "nothing")) return;
-    const ledger = await prisma.aiUsage.findFirst({
+    const ledger = await collectionDb(collectionId).aiUsage.findFirst({
       // The tile's last read — a second read by Sonnet (#3272) when the first was unsure, since its
       // rows are the ones the collector saw — so the hit rate splits by the model that answered. A
       // no-hurry read (#3271) counts as any read; a comparison's blind re-read never does.
@@ -27,7 +31,7 @@ export async function recordReadOutcome(tileId: string, itemId: string): Promise
       select: { id: true },
     });
     if (!ledger) return;
-    const item = await prisma.item.findUnique({
+    const item = await collectionDb(collectionId).item.findUnique({
       where: { id: itemId },
       select: {
         stamp: { select: { id: true, parentId: true } },
@@ -40,7 +44,7 @@ export async function recordReadOutcome(tileId: string, itemId: string): Promise
       read.suggestedStampIds,
       pieces.map((s) => ({ stampId: s.id, parentId: s.parentId }))
     );
-    await prisma.aiUsage.update({ where: { id: ledger.id }, data: { outcome } });
+    await collectionDb(collectionId).aiUsage.update({ where: { id: ledger.id }, data: { outcome } });
   } catch (err) {
     console.error(`[ai-suggestions] noting the outcome of tile ${tileId} failed`, err);
   }

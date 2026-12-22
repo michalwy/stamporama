@@ -1,0 +1,30 @@
+import { runsAsTheRestrictedRole } from "./isolation/restricted-run";
+
+// What belongs to no one module (#3473): collections and accounts, the administration, reports about the app,
+// the phone, presets and pins, mail, the figures of the overview, and rules every table is held to.
+runsAsTheRestrictedRole("the shell", [
+  "account-key.test.ts",
+  "action-items.test.ts",
+  "admin-sign-up.test.ts",
+  "admin.test.ts",
+  "area-prefix-resolution.test.ts",
+  "catalog-models.test.ts",
+  "collection-areas.test.ts",
+  "collection-route-ownership.test.ts",
+  "collection-structure.test.ts",
+  "collections.test.ts",
+  "contact-writes.test.ts",
+  "demo-seeder.test.ts",
+  "feedback.test.ts",
+  "health.test.ts",
+  "list-presets.test.ts",
+  "mail.test.ts",
+  "phone-collection.test.ts",
+  "phone-offers.test.ts",
+  "phone-post-close.test.ts",
+  "phone-posts.test.ts",
+  "sidebar-pins.test.ts",
+  "stamp-model.test.ts",
+  "text-trim.test.ts",
+  "value-history.test.ts",
+]);

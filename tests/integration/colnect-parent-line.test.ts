@@ -4,7 +4,7 @@ import { catalogSearchValueFromLabel } from "../../src/lib/catalog-number";
 import { setColnectConditionMapping } from "../../src/lib/colnect";
 import { colnectGradeFor } from "../../src/lib/colnect-conditions";
 import { colnectMarketUrl, colnectSearchUrl, colnectStampUrl } from "../../src/lib/colnect-link";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet } from "../../src/lib/offers/sets";
 import { createOffer } from "../../src/lib/offers/create";

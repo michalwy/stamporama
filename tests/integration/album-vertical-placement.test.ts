@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
 import type { Prisma } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import {
   createAlbum,
   getAlbum,

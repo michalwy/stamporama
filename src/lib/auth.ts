@@ -2,7 +2,7 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { externalAuthOptions } from "./auth-external";
 import { externalProvider } from "./auth-source";
-import { prisma } from "./db";
+import { prisma, type Db } from "./db";
 import { SESSION_OPTIONS } from "./session-lifetime";
 import { signUpGuard } from "./registration";
 import { instanceHasAccounts, isRegistrationOpen } from "./registration-server";
@@ -16,7 +16,8 @@ const clientIpHeader = configuredClientIpHeader();
 
 /** What an installation has whichever source its accounts come from. */
 const sharedOptions = {
-  database: prismaAdapter(withDigestedRateLimitKeys(prisma), { provider: "postgresql" }),
+  // The adapter wants the whole client. It reaches what the library keeps, which is all the installation's.
+  database: prismaAdapter(withDigestedRateLimitKeys(prisma as unknown as Db), { provider: "postgresql" }),
   // Being signed in lasts until the collector signs out (#1175). Better Auth's default is seven
   // days; the numbers and the reasoning are in `session-lifetime.ts`, which `src/proxy.ts` reads
   // too — the server-side span is only half of the fix, and the two halves have to agree.

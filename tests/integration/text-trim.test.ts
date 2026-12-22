@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 
 // The whitespace rule where it is guaranteed rather than merely applied (#1357): the Prisma client
 // extension in `src/lib/db.ts`, over a real database. The field's own half is `shared/text-input.tsx`

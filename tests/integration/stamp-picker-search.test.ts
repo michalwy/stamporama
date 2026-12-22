@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { searchStampsForPicker } from "../../src/lib/stamps";
 
 // Catalog-number recall on the stamp picker (#104): the query box takes a full catalog identity in

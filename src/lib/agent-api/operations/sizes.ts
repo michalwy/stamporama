@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../../db";
+import { collectionDb } from "../../db-handles";
 import { compareCatalogSortKeys } from "../../catalog-sort-key";
 import { stampSizeFields } from "../../stamp-attributes";
 import { formatStampSize, type StampSizeFields } from "../../stamp-size";
@@ -257,8 +257,8 @@ export async function readStampSize(
   const [stampId] = await resolveStampRefs(context, [requiredString(params, "stamp")], "stamp");
   const [header, stamp, checklists] = await Promise.all([
     loadCollectionHeader(context),
-    prisma.stamp.findUniqueOrThrow({ where: { id: stampId }, select: { widthMm: true, heightMm: true } }),
-    prisma.checklist.findMany({
+    collectionDb(context.collectionId).stamp.findUniqueOrThrow({ where: { id: stampId }, select: { widthMm: true, heightMm: true } }),
+    collectionDb(context.collectionId).checklist.findMany({
       where: {
         collectionId: context.collectionId,
         stamps: { some: { stampId } },
@@ -360,7 +360,7 @@ export async function writeStampSize(
   };
   const overwrite = optionalBoolean(params, "overwrite") ?? false;
   const before = stampSizeFields(
-    await prisma.stamp.findUniqueOrThrow({ where: { id: stampId }, select: { widthMm: true, heightMm: true } })
+    await collectionDb(context.collectionId).stamp.findUniqueOrThrow({ where: { id: stampId }, select: { widthMm: true, heightMm: true } })
   );
 
   const result = await writeMeasuredStampSize(context.ownerId, context.collectionId, stampId, size, overwrite);
@@ -453,7 +453,7 @@ async function applyFromParams(
 
   let subject: StampSizePresetSubject;
   if (issueId !== null) {
-    const issue = await prisma.issue.findFirst({
+    const issue = await collectionDb(context.collectionId).issue.findFirst({
       where: { id: issueId, collectionId: context.collectionId },
       select: { id: true },
     });
@@ -464,7 +464,7 @@ async function applyFromParams(
     }
     subject = { kind: "issue", issueId };
   } else if (checklistId !== null) {
-    const checklist = await prisma.checklist.findFirst({
+    const checklist = await collectionDb(context.collectionId).checklist.findFirst({
       where: { id: checklistId, collectionId: context.collectionId },
       select: { id: true },
     });

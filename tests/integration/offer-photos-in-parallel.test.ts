@@ -10,7 +10,7 @@ const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-offer-photos-parall
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 process.env.STAMPORAMA_STORAGE_BACKEND = "filesystem";
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { enqueueOfferPhotoGeneration, OFFER_PHOTOS_STOPPED_THE_APP_TEXT } from "../../src/lib/offer-photo-generation";
 import { addOfferSet } from "../../src/lib/offers/sets";

@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { collectionDb } from "@/lib/db-handles";
 import { getOrFetchRate } from "@/lib/exchange-rates";
 
 async function getSession() {
@@ -28,7 +28,7 @@ export async function convertPriceAction(
   to: string
 ): Promise<ConvertPriceState> {
   const session = await getSession();
-  const owned = await prisma.collection.findUnique({
+  const owned = await collectionDb(collectionId).collection.findUnique({
     where: { id: collectionId, ownerId: session.user.id },
     select: { id: true },
   });

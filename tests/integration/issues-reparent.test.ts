@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { addStampToIssue, moveStampNode } from "../../src/lib/issues";
 import { reparentStampNode } from "../../src/lib/shell/issue-tree-writes";
 import { listIssueMembers } from "../../src/lib/shell/issue-reads";

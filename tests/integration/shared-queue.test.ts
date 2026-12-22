@@ -1,7 +1,7 @@
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import type { LeaseTimes } from "../../src/lib/platform/lease-keeper";
 import { aiUser, removeAiUser } from "./fixtures/ai-collection";
 import { until, wait } from "./fixtures/background-workers";

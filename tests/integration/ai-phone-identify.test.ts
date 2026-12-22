@@ -11,7 +11,7 @@ process.env.STAMPORAMA_SECRET_KEY ??= randomBytes(32).toString("base64");
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-ai-phone-"));
 process.env.STAMPORAMA_DATA_DIR = DATA_DIR;
 
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { saveAiApiKey } from "../../src/lib/ai-suggestions/settings";
 import {
   getPhotoRead,

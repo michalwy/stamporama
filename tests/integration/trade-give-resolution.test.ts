@@ -1,6 +1,7 @@
 import { describe, it, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
+import { prisma as app } from "../../src/lib/db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createTrade, setTradeStatus } from "../../src/lib/trades";
 import { addTradeGiveLines } from "../../src/lib/trade-lines";
@@ -194,9 +195,9 @@ async function disposingAfterTheShelfIsRead<T>(
   act: () => Promise<T>
 ): Promise<T> {
   // The resolver reads through its collection's handle, whose every operation is a transaction of the
-  // client's: the first one that asks for copies is the shelf.
+  // app's own client: the first one that asks for copies is the shelf.
   type Work = (tx: object) => Promise<unknown>;
-  const client = prisma as unknown as { $transaction: (work: Work, options?: unknown) => Promise<unknown> };
+  const client = app as unknown as { $transaction: (work: Work, options?: unknown) => Promise<unknown> };
   const original = client.$transaction;
   let fired = false;
   client.$transaction = async (work, options) => {
@@ -210,7 +211,7 @@ async function disposingAfterTheShelfIsRead<T>(
           },
         })
       );
-    const result = await original.call(prisma, watched, options);
+    const result = await original.call(app, watched, options);
     if (readsCopies && !fired) {
       fired = true;
       await prisma.item.update({

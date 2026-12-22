@@ -26,7 +26,7 @@ const BOX: CSSProperties = {
 
 const META: CSSProperties = { fontSize: "0.6875rem", color: "var(--color-tag-violet)", fontWeight: 600 };
 
-export function BuyerMessageAi({ entryId }: { entryId: string }) {
+export function BuyerMessageAi({ collectionId, entryId }: { collectionId: string; entryId: string }) {
   const [translation, setTranslation] = useState<MessageTranslation | null>(null);
   const [draft, setDraft] = useState<DraftReply | null>(null);
   const [drafting, setDrafting] = useState(false);
@@ -38,7 +38,7 @@ export function BuyerMessageAi({ entryId }: { entryId: string }) {
     setBusy("translate");
     setError(null);
     const { translateBuyerMessageAction } = await import("@/app/actions/conversation-log");
-    const result = await translateBuyerMessageAction(entryId);
+    const result = await translateBuyerMessageAction(collectionId, entryId);
     setBusy(null);
     if (result.ok) setTranslation(result.value);
     else setError(result.message);
@@ -48,7 +48,7 @@ export function BuyerMessageAi({ entryId }: { entryId: string }) {
     setBusy("draft");
     setError(null);
     const { draftBuyerReplyAction } = await import("@/app/actions/conversation-log");
-    const result = await draftBuyerReplyAction(entryId, instruction);
+    const result = await draftBuyerReplyAction(collectionId, entryId, instruction);
     setBusy(null);
     if (result.ok) setDraft(result.value);
     else setError(result.message);

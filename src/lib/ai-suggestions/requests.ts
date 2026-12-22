@@ -1,5 +1,5 @@
 import "server-only";
-import { prisma } from "../db";
+import { collectionDb } from "../db-handles";
 import { ScanAuthError, ScanValidationError, assertScanCollectionOwner } from "../scan-sheets";
 import { ASKED_PRIORITY, CARD_PRIORITY, conditionCheckSettings, enqueueConditionReads, kickAiSuggestions } from "./queue";
 import { asAiSuggestionStatus, normalizeAiHint, waitsForAi } from "./tile-ai";
@@ -28,7 +28,7 @@ function queuedRow(trigger: "asked" | "card", now: Date, hint: string | null = n
 }
 
 async function assertAiReady(collectionId: string): Promise<void> {
-  const settings = await prisma.aiSuggestionSettings.findUnique({
+  const settings = await collectionDb(collectionId).aiSuggestionSettings.findUnique({
     where: { collectionId },
     select: { enabled: true, apiKeySealed: true },
   });
@@ -43,19 +43,19 @@ async function assertAiReady(collectionId: string): Promise<void> {
  */
 export async function requestTileSuggestions(
   ownerId: string,
+  collectionId: string,
   tileIds: string[],
   now = new Date(),
   hint?: string | null
 ): Promise<void> {
   const ids = [...new Set(tileIds)];
   if (ids.length === 0) throw new ScanValidationError("Pick at least one tile.");
-  const tiles = await prisma.scanTile.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, collectionId: true, state: true, frontSheetId: true, aiSuggestion: { select: { status: true } } },
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
+    where: { id: { in: ids }, collectionId },
+    select: { id: true, state: true, frontSheetId: true, aiSuggestion: { select: { status: true } } },
   });
   if (tiles.length !== ids.length) throw new ScanAuthError("Tile not found or access denied.");
-  const collectionIds = [...new Set(tiles.map((t) => t.collectionId))];
-  for (const collectionId of collectionIds) await assertScanCollectionOwner(ownerId, collectionId);
+  await assertScanCollectionOwner(ownerId, collectionId);
   for (const tile of tiles) {
     // Only a tile still waiting is sent (#3181): a settled one has its answer, and a set-aside one
     // waits on something at the desk, not on a reading of its picture.
@@ -63,14 +63,14 @@ export async function requestTileSuggestions(
     if (tile.state !== "unidentified") throw new ScanValidationError("That tile has already been settled.");
     if (!tile.frontSheetId) throw new ScanValidationError("This tile has no front picture to read.");
   }
-  await assertAiReady(collectionIds[0]);
+  await assertAiReady(collectionId);
 
   for (const tile of tiles) {
     if (tile.aiSuggestion?.status === "running") continue;
     const queued = queuedRow("asked", now, normalizeAiHint(hint));
-    await prisma.scanTileSuggestion.upsert({
+    await collectionDb(collectionId).scanTileSuggestion.upsert({
       where: { tileId: tile.id },
-      create: { tileId: tile.id, collectionId: tile.collectionId, ...queued },
+      create: { tileId: tile.id, collectionId, ...queued },
       update: queued,
     });
   }
@@ -78,11 +78,15 @@ export async function requestTileSuggestions(
 }
 
 /** The collector opened a tile still waiting in the card's queue: read it next. */
-export async function bumpTileSuggestion(ownerId: string, tileId: string): Promise<void> {
-  const tile = await prisma.scanTile.findUnique({ where: { id: tileId }, select: { collectionId: true } });
+export async function bumpTileSuggestion(
+  ownerId: string,
+  collectionId: string,
+  tileId: string
+): Promise<void> {
+  const tile = await collectionDb(collectionId).scanTile.findUnique({ where: { id: tileId, collectionId }, select: { id: true } });
   if (!tile) throw new ScanAuthError("Tile not found or access denied.");
-  await assertScanCollectionOwner(ownerId, tile.collectionId);
-  const bumped = await prisma.scanTileSuggestion.updateMany({
+  await assertScanCollectionOwner(ownerId, collectionId);
+  const bumped = await collectionDb(collectionId).scanTileSuggestion.updateMany({
     where: { tileId, status: "queued", priority: { lt: ASKED_PRIORITY } },
     data: { priority: ASKED_PRIORITY },
   });
@@ -98,19 +102,19 @@ export async function bumpTileSuggestion(ownerId: string, tileId: string): Promi
  */
 export async function requestWaitingSuggestions(
   ownerId: string,
+  collectionId: string,
   tileIds: string[],
   now = new Date()
 ): Promise<number> {
   const ids = [...new Set(tileIds)];
   if (ids.length === 0) return 0;
-  const tiles = await prisma.scanTile.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, collectionId: true, state: true, frontSheetId: true, aiSuggestion: { select: { status: true } } },
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
+    where: { id: { in: ids }, collectionId },
+    select: { id: true, state: true, frontSheetId: true, aiSuggestion: { select: { status: true } } },
   });
   if (tiles.length !== ids.length) throw new ScanAuthError("Tile not found or access denied.");
-  const collectionIds = [...new Set(tiles.map((t) => t.collectionId))];
-  for (const collectionId of collectionIds) await assertScanCollectionOwner(ownerId, collectionId);
-  await assertAiReady(collectionIds[0]);
+  await assertScanCollectionOwner(ownerId, collectionId);
+  await assertAiReady(collectionId);
 
   const waiting = tiles.filter((t) =>
     waitsForAi({
@@ -123,9 +127,9 @@ export async function requestWaitingSuggestions(
   for (const [i, tile] of waiting.entries()) {
     // A millisecond apart, so the card is read in the order its tiles were given — the strip's.
     const queued = queuedRow("card", new Date(now.getTime() + i));
-    await prisma.scanTileSuggestion.upsert({
+    await collectionDb(collectionId).scanTileSuggestion.upsert({
       where: { tileId: tile.id },
-      create: { tileId: tile.id, collectionId: tile.collectionId, ...queued },
+      create: { tileId: tile.id, collectionId, ...queued },
       update: queued,
     });
   }
@@ -140,23 +144,25 @@ export async function requestWaitingSuggestions(
  * check off it is refused, so the press is never a silent nothing. Only tiles whose front was never
  * read are taken; waiting and parked ones with a front, as after a cut. Returns how many were put in line.
  */
-export async function requestConditionChecks(ownerId: string, tileIds: string[]): Promise<number> {
+export async function requestConditionChecks(
+  ownerId: string,
+  collectionId: string,
+  tileIds: string[]
+): Promise<number> {
   const ids = [...new Set(tileIds)];
   if (ids.length === 0) return 0;
-  const tiles = await prisma.scanTile.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, collectionId: true, conditionRead: { select: { front: true } } },
+  const tiles = await collectionDb(collectionId).scanTile.findMany({
+    where: { id: { in: ids }, collectionId },
+    select: { id: true, conditionRead: { select: { front: true } } },
   });
   if (tiles.length !== ids.length) throw new ScanAuthError("Tile not found or access denied.");
-  const collectionIds = [...new Set(tiles.map((t) => t.collectionId))];
-  if (collectionIds.length !== 1) throw new ScanValidationError("Those tiles are not all in one collection.");
-  await assertScanCollectionOwner(ownerId, collectionIds[0]);
-  if (!(await conditionCheckSettings(collectionIds[0]))) {
+  await assertScanCollectionOwner(ownerId, collectionId);
+  if (!(await conditionCheckSettings(collectionId))) {
     throw new ScanValidationError("Checking condition marks is switched off in Settings → AI suggestions.");
   }
   // Only tiles whose front was never read: a tile already checked is not the press's business (its
   // back, or a second read, is queued by the scan code when it is due).
   const unread = tiles.filter((t) => t.conditionRead?.front == null).map((t) => t.id);
   if (unread.length === 0) return 0;
-  return enqueueConditionReads(collectionIds[0], { tileIds: unread });
+  return enqueueConditionReads(collectionId, { tileIds: unread });
 }

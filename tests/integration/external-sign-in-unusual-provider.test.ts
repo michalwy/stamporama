@@ -11,12 +11,12 @@ const RUN = `unusual-provider-${Date.now()}`;
 const provider = new OidcProvider();
 const person = { sub: `${RUN}-ann`, email: `ann@${RUN}.example.com`, email_verified: true, name: "Ann" };
 
-let prisma: typeof import("../../src/lib/db").prisma;
+let prisma: typeof import("./owner-db").prisma;
 
 before(async () => {
   await provider.start();
   configureExternalInstallation(provider);
-  ({ prisma } = await import("../../src/lib/db"));
+  ({ prisma } = await import("./owner-db"));
   const { EXTERNAL_PROVIDER_ID, externalAccountKey } = await import("../../src/lib/auth-source");
   const id = `user-${RUN}`;
   const stamps = { createdAt: new Date(), updatedAt: new Date() };

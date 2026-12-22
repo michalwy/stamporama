@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
-import { prisma } from "../../src/lib/db";
+import { prisma } from "./owner-db";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { createTrade } from "../../src/lib/trades";
 import { createTradeShareToken } from "../../src/lib/trade-share";
