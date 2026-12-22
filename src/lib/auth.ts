@@ -1,5 +1,6 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { refuseDeletedAccount, withoutDeletedAccounts } from "./auth-deleted";
 import { externalAuthOptions } from "./auth-external";
 import { externalProvider } from "./auth-source";
 import { prisma, type Db } from "./db";
@@ -17,7 +18,8 @@ const clientIpHeader = configuredClientIpHeader();
 /** What an installation has whichever source its accounts come from. */
 const sharedOptions = {
   // The adapter wants the whole client. It reaches what the library keeps, which is all the installation's.
-  database: prismaAdapter(withDigestedRateLimitKeys(prisma as unknown as Db), { provider: "postgresql" }),
+  // A deleted account has no session there (#3485).
+  database: prismaAdapter(withDigestedRateLimitKeys(withoutDeletedAccounts(prisma as unknown as Db)), { provider: "postgresql" }),
   // Being signed in lasts until the collector signs out (#1175). Better Auth's default is seven
   // days; the numbers and the reasoning are in `session-lifetime.ts`, which `src/proxy.ts` reads
   // too — the server-side span is only half of the fix, and the two halves have to agree.
@@ -43,9 +45,16 @@ const localOptions = {
 // One source of accounts, never both (#3479, ADR-0096): decided once, when the process starts.
 const provider = externalProvider();
 
+const ofSource = provider ? externalAuthOptions(provider, process.env.BETTER_AUTH_SECRET) : localOptions;
+
 const options: BetterAuthOptions & typeof sharedOptions = {
   ...sharedOptions,
-  ...(provider ? externalAuthOptions(provider, process.env.BETTER_AUTH_SECRET) : localOptions),
+  ...ofSource,
+  // And none is made for one, whichever way its person signs in.
+  databaseHooks: {
+    ...("databaseHooks" in ofSource ? ofSource.databaseHooks : {}),
+    session: { create: { before: refuseDeletedAccount } },
+  },
 };
 
 export const auth = betterAuth(options);

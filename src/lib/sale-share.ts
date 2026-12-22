@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { collectionDb, credentialDb } from "./db-handles";
+import { collectionDb, credentialDb, unlessClosed } from "./db-handles";
 import { readShareAddress, sealShareToken, type ShareAddress } from "./share-address";
 import { recordShareLinkMinted, recordShareLinkWithdrawn } from "./share-link-visits";
 import {
@@ -339,7 +339,7 @@ export async function verifySaleShareToken(
   if (!row?.collectionId || !hashesEqual(row.tokenHash, hash)) return { ok: false, reason: "unknown" };
   const { collectionId, saleId } = row;
 
-  const sale = await collectionDb(collectionId).$transaction(async (tx) => {
+  const sale = await unlessClosed(() => collectionDb(collectionId).$transaction(async (tx) => {
     const found = await tx.sale.findUnique({
       where: { id: saleId, collectionId },
       select: { status: true, collection: { select: { ownerId: true } } },
@@ -348,7 +348,7 @@ export async function verifySaleShareToken(
       await tx.saleShareToken.updateMany({ where: { id: row.id, tokenHash: hash }, data: { lastUsedAt: now } });
     }
     return found;
-  });
+  }));
   if (!sale) return { ok: false, reason: "unknown" };
 
   // A passed expiry is not a refusal (#2886, the owner, 2026-12-08): the page still opens, with the

@@ -36,6 +36,9 @@ While registration is open:
 
 If your credentials are incorrect, an error message is shown and you can try again.
 
+If your account was [deleted](admin.md#closed-collections-and-deleted-accounts), the form says so once the
+password is right. Until it is removed for good, an administrator of the instance can restore it.
+
 The small **Source code** link under the form opens the program's source; it needs no account.
 
 ### Where signing in takes you
@@ -95,6 +98,8 @@ to your account and **Use another account**:
 - **Address not verified** — verify your email address in your account, then sign in again.
 - **Collection not created** — you came with a link to create your first collection, and it is no good. The
   page says why: see [Creating a collection there](collections.md#when-you-sign-in-somewhere-else).
+- **Account deleted** — your account in this instance was deleted. Until it is removed for good, whoever runs
+  the instance can restore it.
 - **Sign-in did not complete** — something went wrong on the way, or the provider could not be reached. Try
   again in a moment.
 

@@ -36,6 +36,7 @@ export async function routeCalls(list: RouteList): Promise<Call[]> {
       name,
       refusesOwn: call.refusesOwn,
       saysNothing: call.saysNothing,
+      reachesClosed: call.reachesClosed,
       succeeded: (value) => value instanceof Response && value.status < 400,
       make: async (ask, account, address) => {
         const { url, params } = addressOf(route, call, ask);

@@ -1,7 +1,8 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "./db";
-import { collectionDb, credentialDb, personDb, type PersonTransaction } from "./db-handles";
+import { CLOSED_TOO, collectionDb, credentialDb, personDb, unlessClosed, type PersonTransaction } from "./db-handles";
+import { isDeletedAccount } from "./auth-deleted";
 import { isAssistantTokenScope, type AssistantTokenScope } from "./assistant-token-scope";
 import {
   OAUTH_ACCESS_TOKEN_PREFIX,
@@ -106,8 +107,12 @@ export class CollectionAccessError extends Error {
   }
 }
 
-async function ownedCollectionIds(userId: string): Promise<string[]> {
-  const rows = await personDb(userId).collection.findMany({ where: { ownerId: userId }, select: { id: true } });
+/** The account's collections that are not closed (#3485): what an app can be given. */
+async function ownedCollectionIds(
+  userId: string,
+  db: Pick<PersonTransaction, "collection"> = personDb(userId)
+): Promise<string[]> {
+  const rows = await db.collection.findMany({ where: { ownerId: userId }, select: { id: true } });
   return rows.map((row) => row.id);
 }
 
@@ -182,7 +187,7 @@ export async function exchangeAuthorizationCode(
 
   const codeHash = hash(input.code);
   const row = await credentialDb(codeHash).oAuthAuthorizationCode.findUnique({ where: { codeHash } });
-  if (!row) throw refuse();
+  if (!row || (await isDeletedAccount(row.userId))) throw refuse();
   // The code says whose connection it is; from here on everything is done for that person.
   const db = personDb(row.userId);
   if (row.usedAt) {
@@ -193,7 +198,7 @@ export async function exchangeAuthorizationCode(
   if (row.clientId !== input.clientId) throw refuse();
   if (row.redirectUri !== input.redirectUri) throw refuse();
   if (!verifyPkce(input.codeVerifier, row.codeChallenge)) throw refuse();
-  // A chosen collection changed hands, or was deleted, between the consent and the exchange: the
+  // A chosen collection changed hands, or was deleted or closed, between the consent and the exchange: the
   // grant is made for the ones still the account's, and not at all when none is. `collectionId` is
   // what a code minted before #2728 carried.
   const chosen = row.collectionIds.length > 0 ? row.collectionIds : row.collectionId ? [row.collectionId] : [];
@@ -279,13 +284,16 @@ export async function refreshOAuthTokens(
   const grant = await credentialDb(presented).oAuthGrant.findFirst({
     where: { OR: [{ refreshTokenHash: presented }, { previousRefreshTokenHash: presented }] },
   });
-  if (!grant || grant.clientId !== input.clientId) throw refuse();
+  if (!grant || grant.clientId !== input.clientId || (await isDeletedAccount(grant.userId))) throw refuse();
   const db = personDb(grant.userId);
 
   // A grant for chosen collections that reaches none of them any more — each deleted, or no longer
-  // the account's — is over, as a grant whose one collection had gone was before #2728.
+  // the account's — is over, as a grant whose one collection had gone was before #2728. While one of them
+  // is only closed (#3485) it is refused and stays, and works again once that one is restored.
   if (!grant.allCollections && (await reachableCollections(db, grant)).length === 0) {
-    await db.oAuthGrant.deleteMany({ where: { id: grant.id } });
+    if ((await reachableCollections(personDb(grant.userId, CLOSED_TOO), grant)).length === 0) {
+      await db.oAuthGrant.deleteMany({ where: { id: grant.id } });
+    }
     throw refuse();
   }
 
@@ -346,9 +354,10 @@ const REACHABLE_SELECT = { id: true, slug: true, name: true } as const;
 
 /**
  * The collections a grant reaches now: every collection its account owns, or the chosen ones **that
- * the account still owns**. Read on every call rather than trusted from the day the consent was
- * given — which is also what makes a collection made afterwards reachable by a grant for all, and a
- * change in Settings take effect on the app's next call.
+ * the account still owns**, without the closed ones when `db` leaves those out (#3485). Read on every
+ * call rather than trusted from the day the consent was given — which is also what makes a collection
+ * made afterwards reachable by a grant for all, and a change in Settings take effect on the app's next
+ * call.
  */
 async function reachableCollections(
   db: Pick<PersonTransaction, "collection">,
@@ -368,7 +377,8 @@ async function reachableCollections(
  *
  * **A call acts as the account that allowed it**, on the collections that account still owns among
  * those it allowed. A grant for chosen collections that reaches none of them any more verifies to
- * nothing; a grant for all collections stays good on an account that has none yet.
+ * nothing; a grant for all collections stays good on an account that has none yet. One of a deleted
+ * account verifies to nothing either.
  */
 export async function verifyOAuthAccessToken(
   rawToken: string,
@@ -389,12 +399,12 @@ export async function verifyOAuthAccessToken(
   });
   if (!grant) return null;
   if (grant.accessTokenExpiresAt.getTime() <= now.getTime()) return null;
-  const collections = await personDb(grant.userId).$transaction(async (tx) => {
+  const collections = await unlessClosed(() => personDb(grant.userId).$transaction(async (tx) => {
     const reached = await reachableCollections(tx, grant);
     if (!grant.allCollections && reached.length === 0) return null;
     await tx.oAuthGrant.updateMany({ where: { id: grant.id }, data: { lastUsedAt: now } });
     return reached;
-  });
+  }));
   if (!collections) return null;
   return {
     ownerId: grant.userId,
@@ -404,9 +414,12 @@ export async function verifyOAuthAccessToken(
   };
 }
 
-/** The one collection an Assistant token is pinned to, in the shape a grant's are read in. */
+/** The one collection an Assistant token is pinned to, in the shape a grant's are read in. Null when it is
+ *  closed. */
 export async function findReachableCollection(collectionId: string): Promise<ReachableCollection | null> {
-  return collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: REACHABLE_SELECT });
+  return unlessClosed(() =>
+    collectionDb(collectionId).collection.findUnique({ where: { id: collectionId }, select: REACHABLE_SELECT })
+  );
 }
 
 // ── Revocation ───────────────────────────────────────────────────────────────
@@ -428,7 +441,8 @@ export async function revokeOAuthToken(rawToken: string): Promise<void> {
     where: { OR: [{ accessTokenHash: presented }, { refreshTokenHash: presented }] },
     select: { id: true, userId: true },
   });
-  if (grant) await personDb(grant.userId).oAuthGrant.deleteMany({ where: { id: grant.id } });
+  // Of a deleted account too: an app may always give up what it has.
+  if (grant) await personDb(grant.userId, CLOSED_TOO).oAuthGrant.deleteMany({ where: { id: grant.id } });
 }
 
 // ── Settings → Assistant & API ───────────────────────────────────────────────
@@ -439,7 +453,7 @@ export interface OAuthGrantData {
   scope: AssistantTokenScope;
   /** Every collection of the account, including ones made later. */
   allCollections: boolean;
-  /** The chosen collections when it is not for all — only those the account still owns. */
+  /** The chosen collections when it is not for all — only those the account still owns and has open. */
   collections: { id: string; name: string }[];
   createdAt: string;
   lastUsedAt: string | null;
@@ -453,6 +467,7 @@ export interface OAuthGrantData {
  * connection that reaches *another* collection is widened to this one.
  */
 export async function listOAuthGrants(userId: string): Promise<OAuthGrantData[]> {
+  const open = await ownedCollectionIds(userId);
   const rows = await personDb(userId).oAuthGrant.findMany({
     where: { userId },
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -464,7 +479,7 @@ export async function listOAuthGrants(userId: string): Promise<OAuthGrantData[]>
       lastUsedAt: true,
       client: { select: { name: true } },
       collections: {
-        where: { collection: { ownerId: userId } },
+        where: { collectionId: { in: open } },
         orderBy: { collection: { createdAt: "asc" } },
         select: { collection: { select: { id: true, name: true } } },
       },
@@ -499,7 +514,8 @@ export async function updateOAuthGrantAccess(
   const access = await assertCollectionAccess(userId, choice);
   await db.$transaction(async (tx) => {
     await tx.oAuthGrant.update({ where: { id: grantId }, data: { allCollections: access.all } });
-    await tx.oAuthGrantCollection.deleteMany({ where: { grantId } });
+    // One to a closed collection was not offered to be taken away, and works again when that is restored.
+    await tx.oAuthGrantCollection.deleteMany({ where: { grantId, collectionId: { in: await ownedCollectionIds(userId, tx) } } });
     await tx.oAuthGrantCollection.createMany({
       data: access.all ? [] : access.collectionIds.map((collectionId) => ({ grantId, collectionId })),
     });

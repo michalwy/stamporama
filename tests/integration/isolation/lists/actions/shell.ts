@@ -13,6 +13,11 @@ export const shellActions: readonly ActionList[] = [
         args: ({ of }) => [of("user", (mark) => `${mark}-user`)],
         refusesOwn: "only an administrator may, and the caller is not one",
       },
+      restoreCollectionAsAdminAction: { args: collection, refusesOwn: "only an administrator may, and the caller is not one" },
+      restoreAccountAsAdminAction: {
+        args: ({ of }) => [of("user", (mark) => `${mark}-user`)],
+        refusesOwn: "only an administrator may, and the caller is not one",
+      },
       updateFeedbackReportAction: {
         args: ({ id }) => [id("feedback_report"), { status: "resolved", adminNote: TYPED }],
         refusesOwn: "only an administrator may, and the caller is not one",
@@ -114,7 +119,7 @@ export const shellActions: readonly ActionList[] = [
         { allow: true, access: { all: false, collectionIds: [id("collection")] }, scope: "read" },
       ],
       updateOAuthGrantAccessAction: ({ id }) => [id("oauth_grant"), { all: false, collectionIds: [id("collection")] }],
-      revokeOAuthGrantAction: ids("oauth_grant"),
+      revokeOAuthGrantAction: { args: ids("oauth_grant"), reachesClosed: "a connected app is its person's, who may end it at any time" },
     },
   },
   { file: "phone", entries: { rememberPhoneCollectionAction: ({ of }) => [of("collection", (mark) => `${mark}-slug`)] } },

@@ -2,7 +2,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { GrantOf } from "./auth-admission";
 import { prisma } from "./db";
-import { personDb } from "./db-handles";
+import { CLOSED_TOO, personDb } from "./db-handles";
 import {
   GRANT_COOKIE,
   GRANT_TYPE,
@@ -66,10 +66,11 @@ async function checkGrant(
   if (!grant) return { ok: false, reason: "not-valid" };
   if (grant.subject !== subject) return { ok: false, reason: "somebody-else" };
 
-  // Addresses are unique per owner: somebody else's collection at the same one is no matter.
+  // Addresses are unique per owner: somebody else's collection at the same one is no matter. A closed one
+  // keeps its own (#3485).
   const taken =
     userId &&
-    (await personDb(userId).collection.findFirst({ where: { ownerId: userId, slug: grant.slug }, select: { id: true } }));
+    (await personDb(userId, CLOSED_TOO).collection.findFirst({ where: { ownerId: userId, slug: grant.slug }, select: { id: true } }));
   // Asked last, because a grant that has just been used also took its address: whoever sees the one has
   // to see the other, and be told that the grant is used.
   if (await prisma.spentGrant.findUnique({ where: { jti: grant.jti }, select: { jti: true } })) {

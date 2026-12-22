@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { assertCollectionOwner } from "./collection-owner";
 import type { DbTransaction } from "./db";
-import { collectionDb, credentialDb, instanceTaskDb } from "./db-handles";
+import { collectionDb, credentialDb, instanceTaskDb, isOpen } from "./db-handles";
 import {
   shareLinkStatus,
   shareLinkVisitCutoff,
@@ -79,8 +79,9 @@ const IP_ADDRESS_MAX = 64;
 
 /**
  * Record one opening of a link's page. A token no link of this kind ever had records nothing — a
- * mistyped or invented address is not a visit to anything. Best-effort: the page is served whether
- * or not this succeeds, so a failure is logged and swallowed rather than shown to a buyer.
+ * mistyped or invented address is not a visit to anything, and neither is one of a closed collection's
+ * (#3485), which shows no page. Best-effort: the page is served whether or not this succeeds, so a
+ * failure is logged and swallowed rather than shown to a buyer.
  */
 export async function recordShareLinkVisit(
   kind: ShareLinkKind,
@@ -95,7 +96,7 @@ export async function recordShareLinkVisit(
       where: { tokenHash: hash },
       select: { id: true, kind: true, collectionId: true },
     });
-    if (!link || link.kind !== kind) return false;
+    if (!link || link.kind !== kind || !(await isOpen(link.collectionId))) return false;
     await collectionDb(link.collectionId).$transaction(async (tx) => {
       const { ownerId } = await tx.collection.findUniqueOrThrow({
         where: { id: link.collectionId },

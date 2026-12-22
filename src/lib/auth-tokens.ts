@@ -29,8 +29,9 @@ export interface TokenPerson {
 
 /**
  * The person whose token this is, or `null` for one that is not good on this surface — whatever is wrong
- * with it, a person who has no collection here included. **It makes no row**: somebody who has none has
- * no collection either, and a token brings no other ground to be let in (ADR-0096 decision 4).
+ * with it, a person who has no collection here or whose account is deleted included. **It makes no
+ * row**: somebody who has none has no collection either, and a token brings no other ground to be let in
+ * (ADR-0096 decision 4).
  *
  * Throws `ProviderKeysError` when the provider's keys cannot be had, which says nothing about the token.
  */
@@ -47,7 +48,7 @@ export async function personOfToken(
   const access = verified.ok ? readAccessToken(verified.claims) : null;
   if (!access) return null;
   const row = await findArrivalRow({ issuer: provider.issuer, subject: access.subject });
-  if (!row) return null;
+  if (!row || row.deleted) return null;
 
   const all = access.collections === "all";
   const collections = await personDb(row.userId).collection.findMany({

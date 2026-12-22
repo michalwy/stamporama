@@ -270,6 +270,8 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 
 **Acting for one collection** (#3462, ADR-0095): `src/lib/db-handles.ts` — `collectionDb(collectionId)`, and the ways through `personDb`, `credentialDb` and `instanceTaskDb`. Each runs its queries in a transaction that first tells the database whom it acts for, which is what the tables' row-level security compares. Every table has its policy or is the installation's own, and the app still connects as the owner of the tables, whom the policies do not bind (#3475 changes that). `docs/agents/platform-prisma.md`, *Acting for one collection*.
 
+**Closed collections and deleted accounts** (#3485, [ADR-0098](../decisions/0098-closing-restoring-and-deleting-collections-and-accounts.md)): dates on `collection` and `user`, which `src/lib/shell/closing.ts` sets and takes back. The handles refuse what is closed, for every caller; after thirty days the hourly job in `src/lib/admin-due-deletion.ts` deletes the rows, and then the files that `deleted_collection_files` remembers.
+
 ## Module map
 
 `src/lib` is mostly one flat folder; its modules and their layers are written down in

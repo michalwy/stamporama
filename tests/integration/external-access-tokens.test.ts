@@ -166,6 +166,25 @@ describe("what a token reaches", () => {
     assert.match((await tool(chosen, "find_contacts", { collection: "ann-one" })) as string, /is not a collection this connection reaches/);
   });
 
+  it("is nothing of a closed collection, and nothing at all for a deleted account (#3485)", async () => {
+    const una = await known("una", "one", "two");
+    const token = await tokenFor(una);
+    const close = (slug: string, archivedAt: Date | null) =>
+      app.prisma.collection.updateMany({ where: { ownerId: una.id, slug }, data: { archivedAt } });
+    await close("una-one", new Date());
+    assert.deepEqual(names(await tool(token, "list_collections")), ["una-two"]);
+    assert.match((await tool(token, "find_contacts", { collection: "una-one" })) as string, /is not a collection this connection reaches/);
+    await close("una-one", null);
+
+    await app.prisma.user.update({ where: { id: una.id }, data: { deletedAt: new Date() } });
+    const unknown = await tokenFor({ sub: `${RUN}-nobody` });
+    assert.deepEqual(await seen(await mcp(token, "tools/list")), await seen(await mcp(unknown, "tools/list")));
+    assert.deepEqual(await seen(await api(token, "/contacts")), await seen(await api(unknown, "/contacts")));
+    assert.equal((await mcp(token, "tools/list")).status, 401);
+    await app.prisma.user.update({ where: { id: una.id }, data: { deletedAt: null } });
+    assert.deepEqual(names(await tool(token, "list_collections")), una.slugs);
+  });
+
   it("is nothing when it names none of theirs", async () => {
     const cat = await known("cat", "one");
     for (const stamporama_collections of [[], ["ann-one"]]) {

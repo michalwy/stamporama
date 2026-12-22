@@ -13,6 +13,10 @@
 // Then the same call is made with the caller's own ids and has to succeed. Without that, a list
 // entry with a misspelled field would be refused for the field and prove nothing.
 //
+// Last, it is made once more with the caller's own ids after their collection has been closed (#3485,
+// ADR-0098), by a statement in the database and nothing else. Then it is a collection like another's: no row
+// of it is written, and nothing of it is said.
+//
 // **A failure here may be a leak.** It is not written down in an issue, a pull request or a commit:
 // see "Collection isolation" in `docs/agents/platform-auth.md`.
 import { createHmac } from "node:crypto";
@@ -93,6 +97,8 @@ export interface Verdict {
   readonly reached: readonly string[];
   /** Where the caller's own ids did not come to what the entry says: the entry needs a correction. */
   readonly entry: readonly string[];
+  /** Where the caller's own collection was reached although it is closed. */
+  readonly closed: readonly string[];
 }
 
 export interface Isolation {
@@ -104,6 +110,8 @@ export interface Isolation {
   readonly stranger: Account;
   /** Ask in every way, and answer with what was wrong. */
   check(call: Call): Promise<Verdict>;
+  /** Ask once with the caller's own ids, keep what it did, and say whether it succeeded. */
+  ask(call: Call, who?: Account): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -169,13 +177,13 @@ export async function openIsolation(name: string): Promise<Isolation> {
   }
   await database.forget();
 
-  /** Put back what the calls did to the stored files, and name those of theirs that were touched. */
-  const settleFiles = (): string[] => {
+  /** Put back what the calls did to the stored files, and name those of `world` that were touched. */
+  const settleFiles = (world: World): string[] => {
     const touched: string[] = [];
     for (const [key, bytes] of files) {
       const file = path.join(dataDir, "photos", key);
       if (statSync(file, { throwIfNoEntry: false })?.size === bytes.length) continue;
-      if (key.startsWith(theirs.mark)) touched.push(key);
+      if (key.startsWith(world.mark)) touched.push(key);
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, bytes);
     }
@@ -192,26 +200,44 @@ export async function openIsolation(name: string): Promise<Isolation> {
     }
   };
 
-  const judge = async (call: Call, outcome: Outcome, sent: ReadonlySet<string>): Promise<string[]> => {
+  /** What `outcome` had to do with `world`, which it should have had nothing to do with. */
+  const judge = async (call: Call, outcome: Outcome, world: World, sent: ReadonlySet<string>): Promise<string[]> => {
     const said = await wordsOf("thrown" in outcome ? outcome.thrown : outcome.value);
     const wrong: string[] = [];
     const longestFirst = [...sent].sort((a, b) => b.length - a.length);
     const withoutSent = (words: string) =>
       longestFirst.reduce((rest, value) => rest.replaceAll(value, "").replaceAll(encodeURIComponent(value), ""), words);
     const rest = withoutSent(said);
-    const at = rest.toLowerCase().indexOf(theirs.mark);
-    if (at >= 0) wrong.push(`answers with something of theirs: …${rest.slice(Math.max(0, at - 60), at + 60)}…`);
+    const at = rest.toLowerCase().indexOf(world.mark);
+    if (at >= 0) wrong.push(`answers with something of it: …${rest.slice(Math.max(0, at - 60), at + 60)}…`);
     // A stored picture carries its world's mark inside; one made from it may not, and is not trusted.
-    if (said.startsWith("binary 200") && !said.includes(own.mark)) wrong.push("answers with a file");
+    if (said.startsWith("binary 200") && (world === own || !said.includes(own.mark))) wrong.push("answers with a file");
     const written = await database.journal();
-    for (const entry of written.filter((row) => mentions(row, theirs.mark))) {
+    for (const entry of written.filter((row) => mentions(row, world.mark))) {
       const row = entry.after ?? entry.before ?? "";
-      if (call.keepsWords?.includes(entry.table) && !withoutSent(row).includes(theirs.mark)) continue;
+      if ((world === own || call.keepsWords?.includes(entry.table)) && !withoutSent(row).includes(world.mark)) continue;
       wrong.push(`writes ${entry.op} ${entry.table}: ${row.slice(0, 200)}`);
     }
     if (written.length > 0) await database.undo();
-    for (const key of settleFiles()) wrong.push(`touches their file ${key}`);
+    for (const key of settleFiles(world)) wrong.push(`touches its file ${key}`);
     return wrong;
+  };
+
+  /** Ask with the caller's own ids once their collection is closed. */
+  const onceClosed = async (call: Call): Promise<string[]> => {
+    // Who they are is not in the collection, nor is what they type.
+    const sent = new Set([caller.userId, `${caller.userId}@example.com`, `${caller.userId}-grant`]);
+    await database.client.query(`update "collection" set "archivedAt" = now() where id = $1`, [own.id("collection")]);
+    await database.forget();
+    try {
+      const outcome = await run(call, askOf(() => own, undefined, sent), caller);
+      const wrong = await judge(call, outcome, own, sent);
+      if (!call.reachesClosed) return wrong.map((problem) => `${call.name}: ${problem}`);
+      return wrong.length > 0 ? [] : [`${call.name}: does not reach a closed collection; drop its reachesClosed`];
+    } finally {
+      await database.client.query(`update "collection" set "archivedAt" = null where id = $1`, [own.id("collection")]);
+      await database.forget();
+    }
   };
 
   return {
@@ -220,6 +246,10 @@ export async function openIsolation(name: string): Promise<Isolation> {
     own,
     caller,
     stranger,
+    async ask(call, who = caller) {
+      const outcome = await run(call, askOf(() => own), who);
+      return !("thrown" in outcome) && (await call.succeeded(outcome.value));
+    },
     async check(call) {
       const reached: string[] = [];
       const rows = new Set<string>();
@@ -231,7 +261,7 @@ export async function openIsolation(name: string): Promise<Isolation> {
         const { how, who, pick } = ways[i];
         const sent = new Set<string>();
         const outcome = await run(call, askOf(pick, rows, sent), who);
-        for (const problem of await judge(call, outcome, sent)) reached.push(`${call.name}, ${how}: ${problem}`);
+        for (const problem of await judge(call, outcome, theirs, sent)) reached.push(`${call.name}, ${how}: ${problem}`);
         // The rows a call names are known once it has been made; then one at a time is theirs.
         if (i === 1 && rows.size > 1) {
           for (const row of [...rows]) ways.push({ how: `only ${row} theirs`, who: caller, pick: (asked) => (asked === row ? theirs : own) });
@@ -251,8 +281,8 @@ export async function openIsolation(name: string): Promise<Isolation> {
         if (says && call.saysNothing) entry.push(`${call.name}: does say something with the caller's own ids; drop its saysNothing`);
       }
       if (written.length > 0) await database.undo();
-      settleFiles();
-      return { reached, entry };
+      settleFiles(own);
+      return { reached, entry, closed: await onceClosed(call) };
     },
     async close() {
       const { prisma } = await import("../../../src/lib/db");

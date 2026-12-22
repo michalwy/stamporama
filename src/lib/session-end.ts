@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { auth } from "./auth";
+import { DELETED_ACCOUNT_TEXT, isDeletedAccount } from "./auth-deleted";
 import { prisma } from "./db";
 import {
   SESSION_COOKIE_NAMES,
@@ -38,8 +39,9 @@ export async function endedSessionNotice(): Promise<string | null> {
   // clear. Looking it up decides nothing and authorizes nothing; the session was already refused.
   const token = sessionTokenFromCookie(cookieValue);
   const stored = token
-    ? await prisma.session.findUnique({ where: { token }, select: { expiresAt: true } })
+    ? await prisma.session.findUnique({ where: { token }, select: { expiresAt: true, userId: true } })
     : null;
+  if (stored && (await isDeletedAccount(stored.userId))) return DELETED_ACCOUNT_TEXT;
 
   return sessionEndSentence(sessionEndReason(stored, new Date()));
 }

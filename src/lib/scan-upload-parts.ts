@@ -4,7 +4,8 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { collectionDb, instanceTaskDb } from "./db-handles";
+import type { DbTransaction } from "./db";
+import { CLOSED_TOO, collectionDb, instanceTaskDb } from "./db-handles";
 import { backgroundJobsSetting } from "./platform/jobs";
 import { dataDir, getActiveStorage, getStorage, scanPartKey, stagingPrefix } from "./storage";
 import { chunkCount, chunkRange } from "./upload-chunk-rules";
@@ -53,7 +54,7 @@ function uploadsRoot(): string {
 
 /** Everything one in-flight upload owns on this machine: its parts, if they are kept here, and the
  * file they are joined into. */
-function uploadDir(uploadId: string): string {
+export function uploadDir(uploadId: string): string {
   return path.join(uploadsRoot(), uploadId);
 }
 
@@ -205,12 +206,13 @@ async function joinFromStorage(
 // ── Uploads that go with what they belong to ──────────────────────────────────────────────────
 
 /** The uploads that go with a collection, or with one order of it. Read before it is deleted, since
- * the cascade takes the rows and leaves the parts; {@link removeParts} is for after. */
-export async function scanUploadsOf(owner: {
-  collectionId: string;
-  purchaseId?: string;
-}): Promise<PartsPlace[]> {
-  return collectionDb(owner.collectionId).scanUpload.findMany({
+ * the cascade takes the rows and leaves the parts; {@link removeParts} is for after. `db` is for whoever
+ * deletes a closed collection. */
+export async function scanUploadsOf(
+  owner: { collectionId: string; purchaseId?: string },
+  db: Pick<DbTransaction, "scanUpload"> = collectionDb(owner.collectionId)
+): Promise<PartsPlace[]> {
+  return db.scanUpload.findMany({
     where: owner,
     select: { id: true, storageBackend: true },
   });
@@ -222,12 +224,13 @@ export async function scanUploadsOf(owner: {
  * nothing else would find it.
  *
  * A row is written before its directory and deleted after it, so a directory with no row belongs to
- * nothing. Only those untouched since `cutoff` go all the same.
+ * nothing. Only those untouched since `cutoff` go all the same. The rows of closed collections are asked
+ * for too (#3485): their parts wait with them.
  */
 export async function removeLeftoverDirectories(cutoff: Date): Promise<number> {
   const names = await readdir(uploadsRoot()).catch(() => []);
   if (names.length === 0) return 0;
-  const known = await instanceTaskDb("background_work").scanUpload.findMany({
+  const known = await instanceTaskDb("background_work", CLOSED_TOO).scanUpload.findMany({
     where: { id: { in: names } },
     select: { id: true },
   });

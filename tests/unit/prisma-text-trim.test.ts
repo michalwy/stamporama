@@ -206,6 +206,7 @@ describe("the schema this rule was reasoned about", () => {
     // right* for — one of five the code writes.
     // `requestIds` (an AI batch's) and `stampIds` (a catalogue fill's, both #3452) hold the ids of this
     // app's own rows.
+    // `stagedIds` (a deleted collection's, #3485) holds the ids of its uploads that nobody had saved.
     const found = [...schema.matchAll(/^\s+(\w+)\s+String\[\]/gm)].map((m) => m[1]).sort();
     assert.deepEqual(found, [
       "aiFilledFields",
@@ -226,6 +227,7 @@ describe("the schema this rule was reasoned about", () => {
       "redirectUris",
       "requestIds",
       "setIds",
+      "stagedIds",
       "stampIds",
       "suggestedStampIds",
       "suggestedStampIds",

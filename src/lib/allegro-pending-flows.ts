@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { collectionDb, credentialDb, instanceTaskDb } from "./db-handles";
+import { CLOSED_TOO, collectionDb, credentialDb, instanceTaskDb, isOpen } from "./db-handles";
 
 // Connections to Allegro being made (#3451; ADR-0094 §9): what has to be remembered between starting
 // one and Allegro's answer. It was a map in the process's memory, so a restart, or a second copy of
@@ -119,7 +119,8 @@ export async function keepCodeFlow(state: string, flow: { collectionId: string; 
  * The sign-in `state` names, but only for the browser session that started it (#2745). A state is a
  * bearer secret in a URL; binding it to the session as well means a state that escaped (a link
  * forwarded, a URL in a log) completes nothing in another browser. Null when the session is missing
- * or another one's: such a caller is told nothing, and the flow is left for its owner.
+ * or another one's, or the collection is closed (#3485): such a caller is told nothing, and the flow is
+ * left for its owner.
  */
 export async function findCodeFlow(
   state: string,
@@ -130,7 +131,7 @@ export async function findCodeFlow(
   const [flow] = await credentialDb(stateHash).$queryRaw<{ collectionId: string }[]>`
     SELECT "collectionId" FROM "allegro_code_flow"
     WHERE "stateHash" = ${stateHash} AND "sessionId" = ${sessionId} AND "expiresAt" > now()`;
-  return flow ?? null;
+  return flow && (await isOpen(flow.collectionId)) ? flow : null;
 }
 
 /** The same, and spends it: of two callers with one state, one gets it. */
@@ -150,12 +151,14 @@ export async function takeCodeFlow(
 
 // ---------------------------------------------------------------------------
 
-/** Delete the attempts nobody came back to, in every collection (`allegro-passes.ts`, every ten minutes). */
+/** Delete the attempts nobody came back to, in every collection that is open (`allegro-passes.ts`, every ten
+ *  minutes). */
 export async function deleteExpiredAllegroFlows(): Promise<number> {
-  const collections = await instanceTaskDb("background_work").$queryRaw<{ collectionId: string }[]>`
-    SELECT "collectionId" FROM "allegro_device_flow" WHERE "expiresAt" <= now()
-    UNION
-    SELECT "collectionId" FROM "allegro_code_flow" WHERE "expiresAt" <= now()`;
+  const collections = await instanceTaskDb("background_work", CLOSED_TOO).$queryRaw<{ collectionId: string }[]>`
+    (SELECT "collectionId" FROM "allegro_device_flow" WHERE "expiresAt" <= now()
+     UNION
+     SELECT "collectionId" FROM "allegro_code_flow" WHERE "expiresAt" <= now())
+    EXCEPT SELECT "id" FROM "closed_collection"`;
   let deleted = 0;
   for (const { collectionId } of collections) {
     deleted += await collectionDb(collectionId).$executeRaw`

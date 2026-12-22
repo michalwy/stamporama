@@ -1,6 +1,6 @@
 import "server-only";
 import type { DbTransaction } from "./db";
-import { personDb } from "./db-handles";
+import { personDb, unlessClosed } from "./db-handles";
 import { currentRequest } from "./platform/request-scope";
 
 // **Whose a collection is** (#3564): the one place that answers it. Every function that takes a
@@ -28,7 +28,7 @@ async function ask(
 }
 
 /**
- * The collection if it is this person's, and null if it is somebody else's or nobody's.
+ * The collection if it is this person's, and null if it is somebody else's or nobody's, or closed (#3485).
  *
  * `tx`: ask inside this transaction, always anew. A check that has to hold for what the transaction then
  * writes passes it; so does one inside a transaction in general, which would otherwise wait for a second
@@ -40,8 +40,10 @@ export async function ownedCollection(
   tx?: DbTransaction
 ): Promise<OwnedCollection | null> {
   if (tx) return ask(tx, ownerId, collectionId);
+  // A person's own handle leaves their closed collections out, and is refused to somebody whose account is deleted.
+  const askAnew = () => unlessClosed(() => ask(personDb(ownerId), ownerId, collectionId));
   const request = await currentRequest();
-  if (!request) return ask(personDb(ownerId), ownerId, collectionId);
+  if (!request) return askAnew();
 
   let known = answers.get(request);
   if (!known) answers.set(request, (known = new Map()));
@@ -50,7 +52,7 @@ export async function ownedCollection(
   if (!answer) {
     // Only a yes is kept: a collection may be created later in the request, and a failed read says nothing.
     const forget = () => known.delete(key);
-    answer = ask(personDb(ownerId), ownerId, collectionId);
+    answer = askAnew();
     known.set(key, answer);
     answer.then((owned) => owned ?? forget(), forget);
   }

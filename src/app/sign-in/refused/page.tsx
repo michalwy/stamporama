@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { refusalFor, type AdmissionRefusal } from "@/lib/auth-admission-rules";
+import { DELETED_ACCOUNT_TEXT } from "@/lib/auth-deleted";
 import { GRANT_REFUSALS } from "@/lib/auth-grant-rules";
 import { externalProvider } from "@/lib/auth-source";
 import { RETURN_TO_PARAM, SIGN_IN_PATH, SIGN_IN_SWITCH_PATH, signInStartPath } from "@/lib/sign-in-return";
@@ -18,6 +19,10 @@ const TEXTS: Readonly<Record<AdmissionRefusal | "not-completed", { title: string
   "grant-used": { title: GRANT_TITLE, text: GRANT_REFUSALS.used },
   "grant-address-taken": { title: GRANT_TITLE, text: GRANT_REFUSALS["address-taken"] },
   "grant-cannot-check": { title: GRANT_TITLE, text: GRANT_REFUSALS["cannot-check"] },
+  "account-deleted": {
+    title: "Account deleted",
+    text: DELETED_ACCOUNT_TEXT,
+  },
   "no-collection": {
     title: "No collection here",
     text: "You are signed in to your account, but it has no collection in this Stamporama. If you expected one, you may be signed in with another account.",
@@ -66,7 +71,7 @@ export default async function SignInRefusedPage({
               Sign in again
             </CardLink>
           )}
-          {!AGAIN.includes(refusal) && provider.newCollectionUrl && (
+          {!AGAIN.includes(refusal) && refusal !== "account-deleted" && provider.newCollectionUrl && (
             <CardLink href={provider.newCollectionUrl} primary>
               New collection
             </CardLink>

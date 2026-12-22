@@ -17,6 +17,9 @@ export interface ArrivalRow {
   readonly userId: string;
   readonly name: string;
   readonly email: string;
+  /** Whether the account is deleted (#3485). Then nothing of it is counted. */
+  readonly deleted: boolean;
+  /** Those that are not closed. */
   readonly collections: number;
 }
 
@@ -29,14 +32,15 @@ export async function findArrivalRow(arrival: Pick<Arrival, "issuer" | "subject"
         accountId: externalAccountKey(arrival.issuer, arrival.subject),
       },
     },
-    select: { user: { select: { id: true, name: true, email: true } } },
+    select: { user: { select: { id: true, name: true, email: true, deletedAt: true, deletionStartedAt: true } } },
   });
   if (!account) return null;
-  const { id, name, email } = account.user;
+  const { id, name, email, deletedAt, deletionStartedAt } = account.user;
+  if (deletedAt || deletionStartedAt) return { userId: id, name, email, deleted: true, collections: 0 };
   // Counted acting for the person and not through the relation: a query that has not said whom it acts
   // for sees no collection of anybody's (`platform-prisma.md`, *Acting for one collection*).
   const collections = await personDb(id).collection.count({ where: { ownerId: id } });
-  return { userId: id, name, email, collections };
+  return { userId: id, name, email, deleted: false, collections };
 }
 
 /** Decide whether this person is let in. Reads only. */
@@ -45,7 +49,7 @@ export async function checkAdmission(
   grantOf: GrantOf
 ): Promise<{ readonly admission: Admission; readonly row: ArrivalRow | null }> {
   const row = await findArrivalRow(arrival);
-  const known = { arrival, ownsCollection: (row?.collections ?? 0) > 0 };
+  const known = { arrival, accountDeleted: row?.deleted ?? false, ownsCollection: (row?.collections ?? 0) > 0 };
   const admission = decideAdmission({ ...known, grant: null });
   // A grant is only asked about when it would decide.
   if (admission.admitted || admission.reason !== "no-collection") return { admission, row };
@@ -63,7 +67,8 @@ export async function checkAdmission(
  * **Only a row that signs in through the provider is touched.** One the installation made while it
  * kept its own accounts stays as it is, so that going back to local finds it (decision 10). The
  * arriving person then cannot be given their address: the sign-in ends as one that did not complete,
- * with the reason in the log.
+ * with the reason in the log. **So does a deleted account's** (#3485): its address stays taken until it
+ * is gone, or restoring it would not bring it back as it was.
  */
 export async function releaseAddress(
   arrival: Pick<Arrival, "email">,
@@ -72,9 +77,20 @@ export async function releaseAddress(
   if (!arrival.email || isPlaceholderAddress(arrival.email)) return false;
   const holder = await prisma.user.findUnique({
     where: { email: arrival.email },
-    select: { id: true, accounts: { where: { providerId: EXTERNAL_PROVIDER_ID }, select: { id: true } } },
+    select: {
+      id: true,
+      deletedAt: true,
+      deletionStartedAt: true,
+      accounts: { where: { providerId: EXTERNAL_PROVIDER_ID }, select: { id: true } },
+    },
   });
   if (!holder || holder.id === ownRow?.userId) return true;
+  if (holder.deletedAt || holder.deletionStartedAt) {
+    console.error(
+      `[auth] a person of the external provider has the address of account ${holder.id}, which is deleted. They cannot sign in until that account is gone or restored.`
+    );
+    return false;
+  }
   if (holder.accounts.length === 0) {
     console.error(
       `[auth] a person of the external provider has the address of account ${holder.id}, which this installation made itself. They cannot sign in while that account holds it.`

@@ -1,4 +1,4 @@
-import { collectionDb, instanceTaskDb } from "../../src/lib/db-handles";
+import { CLOSED_TOO, collectionDb, instanceTaskDb } from "../../src/lib/db-handles";
 import { getStorage, type Storage } from "../../src/lib/storage";
 import { STORED_KINDS, type StoredFile, type StoredKind, type StoredRow } from "./kinds";
 
@@ -38,14 +38,15 @@ interface Share {
   where: object;
 }
 
-/** A kind's rows, one collection after another. The handles reach no further than one at a time. */
+/** A kind's rows, one collection after another. The handles reach no further than one at a time. The closed
+ *  ones too (#3485): one that is restored needs its files where the others have theirs. */
 async function sharesOf(kind: StoredKind): Promise<Share[]> {
   const name = kind.model[0]!.toLowerCase() + kind.model.slice(1);
   const rowsOn = (handle: object) => (handle as Record<string, Rows>)[name]!;
   const { of } = kind;
   if (!of) return [{ rows: rowsOn(instanceTaskDb("administration")), where: {} }];
-  const collections = await instanceTaskDb("background_work").collection.findMany({ orderBy: { id: "asc" }, select: { id: true } });
-  return collections.map(({ id }) => ({ rows: rowsOn(collectionDb(id)), where: of(id) }));
+  const collections = await instanceTaskDb("background_work", CLOSED_TOO).collection.findMany({ orderBy: { id: "asc" }, select: { id: true } });
+  return collections.map(({ id }) => ({ rows: rowsOn(collectionDb(id, CLOSED_TOO)), where: of(id) }));
 }
 
 /** How many of a kind's rows `where` finds. */

@@ -30,6 +30,11 @@ model User {
   // (`admin-access.ts`). The column, added by #2719, stays because dropping it would be a
   // destructive migration; nothing reads or writes it.
   isAdmin       Boolean      @default(false)
+  // Since when the account is deleted (#3485; ADR-0098). It is closed from then on, with its collections,
+  // and may be restored until its deletion has started.
+  deletedAt         DateTime? @db.Timestamptz(3)
+  // Since when its rows are being deleted for good. Nothing takes this back.
+  deletionStartedAt DateTime? @db.Timestamptz(3)
   feedbackReports FeedbackReport[]
 
   @@map("user")
@@ -94,6 +99,20 @@ model Account {
 
   @@unique([providerId, accountId])
   @@map("account")
+}
+
+// Whose files are still to be deleted (#3485; ADR-0098): a row for each collection whose rows are gone and
+// whose files are not yet, on every storage. Written in the transaction that deletes the rows, and deleted
+// when every storage has said that nothing is left. The installation's own table: the collection it names
+// does not exist any more.
+model DeletedCollectionFiles {
+  collectionId  String   @id
+  // The uploads nobody had saved yet, and card scans on their way in: their files are not among the
+  // collection's own.
+  stagedIds     String[] @default([])
+  rowsDeletedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("deleted_collection_files")
 }
 
 model Verification {

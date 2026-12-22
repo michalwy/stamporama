@@ -2,7 +2,7 @@ import "server-only";
 import { NO_ADDRESS_MESSAGE, isPlaceholderAddress } from "../auth-placeholder-address";
 import { assertCollectionOwner } from "../collection-owner";
 import { prisma, type DbTransaction } from "../db";
-import { collectionDb, instanceTaskDb } from "../db-handles";
+import { CLOSED_TOO, collectionDb, instanceTaskDb } from "../db-handles";
 import type { Narrowing } from "../platform/shared-queue";
 import type { Waiting } from "../platform/turns";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./config";
@@ -144,6 +144,9 @@ export async function giveUpMail(tx: DbTransaction, id: string): Promise<boolean
  * `sending` is not sent (`superseded`); both attempts carry one idempotency key; that it was sent is
  * always recorded, and a late failure is recorded only while the message is still being sent, so it
  * never puts a message that went out back in the queue.
+ *
+ * Nothing is sent for a closed collection (#3485). What became of a message that was on its way when the
+ * collection was closed is recorded all the same, or it would go out again after a restore.
  */
 export async function attemptMail(
   { id, collectionId }: QueuedMail,
@@ -164,6 +167,7 @@ export async function attemptMail(
   if (row.status !== "sending") return "superseded";
   const to = row.collection.owner.email;
 
+  const record = collectionDb(collectionId, CLOSED_TOO);
   let providerMessageId: string | null;
   try {
     ({ id: providerMessageId } = await sendToOwner(provider, {
@@ -179,7 +183,7 @@ export async function attemptMail(
     const lastError = mailErrorMessage(err);
     const at = now();
     const next = nextMailAttemptAt(row.attempts, at);
-    const { count } = await db.mailMessage.updateMany({
+    const { count } = await record.mailMessage.updateMany({
       where: { id, status: "sending" },
       data: next
         ? { status: "queued", nextAttemptAt: next, lastError }
@@ -191,14 +195,14 @@ export async function attemptMail(
 
   // It went out, whatever another process has made of the row meanwhile.
   try {
-    await db.mailMessage.update({
+    await record.mailMessage.update({
       where: { id },
       data: { status: "sent", sentAt: now(), sentTo: to, providerMessageId, failedAt: null },
     });
   } catch (err) {
     // Not a failed attempt: repeated under the same key, which the provider answers without a
     // second message. While the database cannot be reached the row waits as it is, for its claim to end.
-    await putMailBack(db, id);
+    await putMailBack(record, id);
     throw err;
   }
   return "sent";

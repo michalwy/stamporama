@@ -1,9 +1,11 @@
 import "server-only";
 import { prisma, type DbTransaction } from "./db";
-import { collectionDb, instanceTaskDb, inTurnFor } from "./db-handles";
+import { CLOSED_TOO, collectionDb, instanceTaskDb, inTurnFor } from "./db-handles";
 import { AdminError, assertAdmin } from "./admin-access";
 import { externalProvider } from "./auth-source";
 import { scanUploadsOf, tryRemoveParts, type PartsPlace } from "./scan-upload-parts";
+import { restoreAccount, restoreCollection } from "./shell/closing";
+import { accountClosing, collectionClosing, type Closing } from "./shell/closing-rules";
 import { getConfiguredStorages } from "./storage";
 import {
   isAdminEmail,
@@ -18,9 +20,9 @@ import {
   type RegistrationSwitch,
 } from "./registration-server";
 
-// The administrator's panel (#2719): who may open it, what it lists, and the three things it does —
-// delete a collection, delete an account, and switch registration. `docs/agents/admin.md` carries
-// the reasoning.
+// The administrator's panel (#2719): who may open it, what it lists, and what it does — delete a
+// collection, delete an account, restore either while it waits to be deleted (#3485), and switch
+// registration. `docs/agents/admin.md` carries the reasoning.
 //
 // **Every function here that reads or changes somebody else's data takes the acting account's id
 // and checks it first.** The page and the server actions check too, because that is where a
@@ -40,6 +42,8 @@ export interface AdminCollection {
   slug: string;
   name: string;
   createdAt: Date;
+  /** What its own dates say of a closed one (#3485); null also while only its account is deleted. */
+  closing: Closing | null;
 }
 
 export interface AdminAccount {
@@ -48,6 +52,8 @@ export interface AdminAccount {
   email: string;
   isAdmin: boolean;
   createdAt: Date;
+  /** What is to become of a deleted one, with its collections (#3485). */
+  closing: Closing | null;
   collections: AdminCollection[];
 }
 
@@ -94,21 +100,34 @@ export async function getAdminOverview(adminId: string): Promise<AdminOverview> 
   const [users, collections] = await Promise.all([
     prisma.user.findMany({
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, name: true, email: true, createdAt: true },
+      select: { id: true, name: true, email: true, createdAt: true, deletedAt: true, deletionStartedAt: true },
     }),
     administration.collection.findMany({
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, slug: true, name: true, createdAt: true, ownerId: true },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        createdAt: true,
+        ownerId: true,
+        archivedAt: true,
+        deletionRequestedAt: true,
+        deletionStartedAt: true,
+      },
     }),
   ]);
 
   return {
-    accounts: users.map((user) => ({
-      ...user,
-      isAdmin: isAdminEmail(user.email, process.env.ADMIN_EMAILS),
+    accounts: users.map(({ id, name, email, createdAt, ...marks }) => ({
+      id,
+      name,
+      email,
+      createdAt,
+      isAdmin: isAdminEmail(email, process.env.ADMIN_EMAILS),
+      closing: accountClosing(marks),
       collections: collections
-        .filter(({ ownerId }) => ownerId === user.id)
-        .map(({ id, slug, name, createdAt }) => ({ id, slug, name, createdAt })),
+        .filter(({ ownerId }) => ownerId === id)
+        .map(({ id, slug, name, createdAt, ...marks }) => ({ id, slug, name, createdAt, closing: collectionClosing(marks) })),
     })),
     registration: externalProvider() ? null : await getRegistrationSwitch(),
   };
@@ -164,10 +183,31 @@ export async function setRegistrationOpen(adminId: string, open: boolean): Promi
   return getRegistrationSwitch();
 }
 
+// ── Restoring (#3485) ─────────────────────────────────────────────────────────────────────────
+
+/** Open an archived collection again, whoever's it is. */
+export async function restoreCollectionAsAdmin(adminId: string, collectionId: string): Promise<void> {
+  await assertAdmin(adminId);
+  const collection = await administration.collection.findUnique({ where: { id: collectionId }, select: { ownerId: true } });
+  if (!collection) throw new AdminError("not_found", "That collection no longer exists.");
+  if (!(await restoreCollection(collection.ownerId, collectionId))) {
+    throw new AdminError("refused", "That collection cannot be restored: it is not archived, or it is already being deleted.");
+  }
+}
+
+/** Open a deleted account again, with its collections. */
+export async function restoreAccountAsAdmin(adminId: string, userId: string): Promise<void> {
+  await assertAdmin(adminId);
+  if ((await prisma.user.count({ where: { id: userId } })) === 0) throw new AdminError("not_found", "That account no longer exists.");
+  if (!(await restoreAccount(userId))) {
+    throw new AdminError("refused", "That account cannot be restored: it is not deleted, or it is already being deleted for good.");
+  }
+}
+
 // ── Deleting ────────────────────────────────────────────────────────────────────────────────
 
 /** Long enough for a large collection; the default five seconds is not. */
-const DELETE_TRANSACTION_TIMEOUT_MS = 10 * 60 * 1000;
+export const DELETE_TRANSACTION_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** Run one statement inside a savepoint: true when it went through, false when it was refused. */
 async function attempt(tx: DbTransaction, run: () => Promise<unknown>): Promise<boolean> {
@@ -211,7 +251,7 @@ async function collectionTables(tx: DbTransaction): Promise<CollectionTable[]> {
  * When a pass gets nowhere the one statement is tried again, and if it is still refused the whole
  * transaction rolls back and nothing is deleted.
  */
-async function deleteCollectionRows(tx: DbTransaction, collectionId: string): Promise<void> {
+export async function deleteCollectionRows(tx: DbTransaction, collectionId: string): Promise<void> {
   const whole = () => tx.$executeRaw`DELETE FROM "collection" WHERE "id" = ${collectionId}`;
   if (await attempt(tx, whole)) return;
   const { left } = await emptyCollectionTableByTable(tx, collectionId);
@@ -292,15 +332,15 @@ export interface AdminDeletion {
  *
  * Rows first, bytes after the transaction has committed: bytes cannot be rolled back, so they go
  * only once nothing refers to them. If the bytes cannot be removed the rows are still gone and the
- * answer says so.
+ * answer says so. At once, whether the collection is closed or not (#3485).
  */
 export async function deleteCollectionAsAdmin(adminId: string, collectionId: string): Promise<AdminDeletion> {
   await assertAdmin(adminId);
   const collection = await administration.collection.findUnique({ where: { id: collectionId }, select: { id: true } });
   if (!collection) throw new AdminError("not_found", "That collection no longer exists.");
-  const uploads = await scanUploadsOf({ collectionId });
+  const uploads = await scanUploadsOf({ collectionId }, collectionDb(collectionId, CLOSED_TOO));
 
-  await collectionDb(collectionId).$transaction((tx) => deleteCollectionRows(tx, collectionId), {
+  await collectionDb(collectionId, CLOSED_TOO).$transaction((tx) => deleteCollectionRows(tx, collectionId), {
     timeout: DELETE_TRANSACTION_TIMEOUT_MS,
   });
   const partsDeleted = await deleteUploadedParts(uploads);
@@ -322,7 +362,7 @@ export async function deleteAccountAsAdmin(adminId: string, userId: string): Pro
 
   const collections = await administration.collection.findMany({ where: { ownerId: userId }, select: { id: true } });
   const collectionIds = collections.map((collection) => collection.id);
-  const uploads = (await Promise.all(collectionIds.map((collectionId) => scanUploadsOf({ collectionId })))).flat();
+  const uploads = (await Promise.all(collectionIds.map((collectionId) => scanUploadsOf({ collectionId }, collectionDb(collectionId, CLOSED_TOO))))).flat();
   await inTurnFor(
     async (tx, actFor) => {
       for (const collectionId of collectionIds) {
