@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Client } from "pg";
 import { prepareAppRole } from "../../scripts/migrate/app-role";
 import { appRoleAccess } from "../../src/lib/platform/app-role";
+import { smokeImageTexts } from "../fixtures/smoke-image-texts";
 
 // **The migration step makes and checks the app's own database role** (#3474, ADR-0095 decision 7).
 //
@@ -180,6 +181,23 @@ describe("the app's own role is made", () => {
     await assert.rejects(as(url, `select 1`), /password authentication failed/);
     await as(appRoleAccess({ DATABASE_URL: changed.url }).url, `select 1`);
     assert.match(await ready(changed), /has all it needs/);
+  });
+});
+
+// The smoke test of a built image reads these words, and runs only in a release (#3574).
+describe("the app's own role, in the words the image's smoke test waits for", () => {
+  it("made, there, unchanged and checked", async () => {
+    const at = await installation();
+    const words = smokeImageTexts();
+    const text = (name: string) => words(name).replace("stamporama_app", at.app);
+    const says = (said: string, ...names: string[]) => {
+      for (const name of [...names, "role_right"]) assert.ok(said.includes(text(name)), `"${text(name)}" is not in:\n${said}`);
+    };
+    assert.equal(appRoleAccess({ DATABASE_URL: "postgresql://u:p@db:5432/stamporama" }).role, "stamporama_app");
+    const first = await ready(at);
+    says(first, "role_made");
+    assert.ok(!first.includes(text("role_there")));
+    says(await ready(at), "role_there", "role_unchanged");
   });
 });
 
