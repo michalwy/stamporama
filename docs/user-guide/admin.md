@@ -90,7 +90,8 @@ row per job:
 
 Above the table, **Event loop** says how long the server was at most unable to answer anyone in the
 last five-minute sample, and the longest such pause in the last 24 hours. A long pause while a job
-ran is that job slowing the app for everyone.
+ran is that job slowing the app for everyone. If the installation runs several processes, each takes
+its own samples and the figures are of whichever was sampled last or was blocked longest.
 
 Every run is kept for 30 days and then removed. The figures are read when the page is opened. Times
 are UTC. An assistant connected as an administrator reads the same figures, and every run, with the

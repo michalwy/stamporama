@@ -4,8 +4,9 @@
 
 Accepted (#3442), not implemented yet: the issues of the milestone *Several copies and updates
 without a stop* carry it out, one step at a time, and each names the decision below it implements.
-Until they land, ADR-0018's assumption of a single instance stands. Implemented so far: the rate limits
-of decision 9 (#3449).
+Until they land, ADR-0018's assumption of a single instance stands. Implemented so far: decisions 2, 3
+and 4 (#3447), the lease of decision 6 (#3450) and, of decision 9, the rate limits (#3449) and the lock
+on refreshing a token (#3445).
 
 The owner decided on 2026-12-21 that what assumes one process is dealt with first, that updates keep
 downtime to a minimum, that migrations are a step of their own rather than part of the start, that

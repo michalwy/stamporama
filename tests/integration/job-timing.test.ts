@@ -1,6 +1,7 @@
 import { describe, it, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../src/lib/db";
+import { processId } from "../../src/lib/platform/process-id";
 import { AdminError } from "../../src/lib/admin-access";
 import { getJobTimingSummary } from "../../src/lib/admin-job-timing";
 import {
@@ -121,6 +122,12 @@ describe("job timing", () => {
     });
     assert.deepEqual(summary.eventLoop.longest, { sampledAt: ago(2 * HOUR), maxMs: 250 });
     assert.equal(summary.eventLoop.samples, 2);
+    // Every process samples its own event loop (#3450), and the row says which one it was.
+    const processes = await prisma.eventLoopSample.findMany({
+      where: { sampledAt: { in: [ago(2 * HOUR), ago(1 * HOUR)] } },
+      select: { process: true },
+    });
+    assert.deepEqual(processes, [{ process: processId() }, { process: processId() }]);
   });
 
   it("shows the administrator every queue worker with its depth, and refuses anyone else", async () => {

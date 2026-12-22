@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "../db";
 import type { JobRunRecord } from "./jobs";
 import type { EventLoopReading } from "./event-loop";
+import { processId } from "./process-id";
 import { clipJobError, JOB_TIMING_RETENTION_MS, JOB_TIMING_WINDOW_MS, type JobRunOutcome } from "./job-timing-rules";
 
 // Background job timing in the database (#3315): the recorder the process installs in the job
@@ -23,9 +24,11 @@ export async function recordJobRun(run: JobRunRecord): Promise<void> {
   });
 }
 
+/** One row per window, saying which process it measured: every process samples itself (#3450). */
 export async function recordEventLoopReading(reading: EventLoopReading, sampledAt: Date = new Date()): Promise<void> {
   await prisma.eventLoopSample.create({
     data: {
+      process: processId(),
       sampledAt,
       windowMs: Math.round(reading.windowMs),
       maxMs: reading.maxMs,

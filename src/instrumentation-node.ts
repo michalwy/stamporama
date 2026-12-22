@@ -8,11 +8,16 @@
 // Starts the in-process background work: the list below is every job, each a periodic job, a queue
 // worker or a boot job of the registry in `src/lib/platform/jobs.ts` (#3314; ADR-0018). The registry
 // writes each shape once (timers, `unref`, hot-reload safety, no overlapping passes, requeue at
-// start, `kick`) and is where job timing is recorded (#3315). `STAMPORAMA_BACKGROUND_JOBS=off` starts
-// none of it in this process. All of it reuses the app's own database and storage clients, so there
-// is no separate compose service.
+// start, `kick`) and is where job timing is recorded (#3315). All of it reuses the app's own database
+// and storage clients, so there is no separate compose service.
 //
-// The jobs start in list order. The periodic jobs' first runs are offset from each other so a boot
+// **The list runs in one process at a time, the one that holds the lease `background-work`** (#3450;
+// ADR-0094 decision 6), and starts when this process gains it. One process alone gets it as it
+// starts; after a kill it waits for its predecessor's to end, 30 seconds at most, and serves requests
+// meanwhile. `STAMPORAMA_BACKGROUND_JOBS=off` never asks for it. Two jobs are about the process and not
+// the installation, and run in every one: they say `everyProcess`.
+//
+// The jobs start in list order. The periodic jobs' first runs are offset from each other so a start
 // does not run them all at once.
 
 import { raiseDefaultMaxListeners } from "@/lib/max-listeners-rules";
@@ -24,6 +29,7 @@ import {
   stopBackgroundJobs,
   type BackgroundJob,
 } from "@/lib/platform/jobs";
+import { BACKGROUND_WORK_LEASE, leaseStore } from "@/lib/platform/leases";
 import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
 import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "@/lib/platform/shutdown";
 import { takeEventLoopReading } from "@/lib/platform/event-loop";
@@ -74,12 +80,16 @@ const DAILY_MS = 24 * 60 * 60 * 1000;
 const PER_COLLECTION = "collections may set their own period in Settings";
 
 const BACKGROUND_JOBS: readonly BackgroundJob[] = [
-  // ── Once, at boot ──
+  // ── Once, when the lease is gained ──
+  //
+  // Beside the requests, not before them: the server answers while these run, and another process
+  // may have been serving all along. So whatever one of them fills in, the code reads correctly while
+  // it is still missing. Those that `wait` are done before the jobs after them begin.
 
   // The Facebook post freeze (#1800): every Facebook offer that has gone up and carries no snapshot
   // of its post text is frozen with the text it shows now. The text needs the display title and
-  // catalogue numbers, which a SQL migration cannot build; idempotent, one query on later boots.
-  // Before anything else can be edited: an offer already up keeps the text it shows now.
+  // catalogue numbers, which a SQL migration cannot build; idempotent, one query on later starts.
+  // First, so an offer already up keeps the text it shows now; until then its post is read live.
   bootJob({
     id: "facebook-post-freeze",
     tag: "facebook",
@@ -107,7 +117,8 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
 
   // The recorded piece values (#2359): every value recorded on a piece (#747) moves onto its amount
   // modifier now that its method values it, so no piece is worth a different figure on the day. The
-  // method reads the catalogue in TypeScript; one query on every later boot.
+  // method reads the catalogue in TypeScript; one query on every later start. Before the value
+  // snapshots below, which would record a piece not converted yet at its method's figure.
   bootJob({
     id: "piece-value-conversion",
     tag: "valuation",
@@ -130,7 +141,7 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
 
   // The scan perceptual hashes (#3273): every scan sheet and tile still holding its own front picture
   // that has no hash yet is hashed from its stored picture, which a SQL migration cannot read. Not
-  // waited for: it reads pictures, one at a time, and boot does not wait for that; a duplicate warning
+  // waited for: it reads pictures, one at a time, and no other job needs them; a duplicate warning
   // or a *looks like* hint is simply absent meanwhile.
   bootJob({
     id: "scan-hash-backfill",
@@ -288,12 +299,14 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
   // The storage cache sweep (#591): the cap once more, and what a writer that died left half written.
   // It speaks about this process's own directory (#3456). The cap is kept on every populating write.
   // It deletes nothing of the collector's (every object is a copy of one still on the remote
-  // backend), and is a no-op on the filesystem backend, where there is no cache.
+  // backend), and is a no-op on the filesystem backend, where there is no cache. In every process:
+  // nobody else can sweep this one's directory.
   periodicJob({
     id: "storage-cache",
     tag: "storage-cache",
     firstRunAfterMs: 120_000,
     everyMs: HOURLY_MS,
+    everyProcess: true,
     failure: "sweep failed",
     async run() {
       const freed = await sweepStorageCache();
@@ -384,12 +397,14 @@ const BACKGROUND_JOBS: readonly BackgroundJob[] = [
 
   // How long the event loop was blocked (#3315): the first pass starts Node's delay monitor, every
   // later one writes what the window saw and starts the next. Quiet: the figures are on the
-  // administrator's panel.
+  // administrator's panel. In every process, and the row says which: a process that only serves can
+  // be blocked as well as one that works.
   periodicJob({
     id: "event-loop-sample",
     tag: "jobs",
     firstRunAfterMs: 5_000,
     everyMs: EVENT_LOOP_SAMPLE_EVERY_MS,
+    everyProcess: true,
     failure: "event loop sample failed",
     async run() {
       const reading = takeEventLoopReading();
@@ -449,10 +464,11 @@ export async function start(): Promise<void> {
 
   // Every run of every job is written down (#3315): the registry times it, this records it.
   setJobRunRecorder(recordJobRun);
-  // A stop gives the jobs in hand a moment and puts the rest back in their queues (#3447). Not under
-  // `next dev`, which stops and starts its server over and over; the requeue at start does it there.
+  // A stop gives the jobs in hand a moment, puts the rest back in their queues (#3447) and gives the
+  // lease back. Not under `next dev`, which stops and starts its server over and over: there the lease
+  // ends by itself, so a restarted dev server begins its background work up to 30 seconds later.
   if (process.env.NODE_ENV === "production") {
     stopBeforeExit("SIGTERM", () => stopBackgroundJobs(STOP_JOBS_WITHIN_MS));
   }
-  await startBackgroundJobs(BACKGROUND_JOBS);
+  await startBackgroundJobs(BACKGROUND_JOBS, { store: leaseStore(BACKGROUND_WORK_LEASE) });
 }
