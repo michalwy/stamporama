@@ -14,6 +14,7 @@ import {
   stopBackgroundJobsForTests,
   type JobRunRecord,
   type Wakeups,
+  type WhenDue,
 } from "../../src/lib/platform/jobs";
 import { isOutsideRequest } from "../../src/lib/platform/outside-request";
 import { clipJobError, formatJobDuration, JOB_ERROR_MAX } from "../../src/lib/platform/job-timing-rules";
@@ -1009,8 +1010,35 @@ describe("a pass that any of the processes makes (#3538)", () => {
     await pass(5_000);
     assert.match(String(error.mock.calls[0]?.arguments[0]), /asking whether p-0 is due failed/);
     away = false;
-    await pass(30_000);
+    // Half a minute after it asked, and no sooner.
+    await pass(25_500);
+    assert.equal(made.length, 0);
+    await pass(1_000);
     assert.equal(made.length, 1);
+  });
+
+  it("is asked for again after as long as a lease lasts, where that is short (#3605)", async () => {
+    mock.method(console, "error", () => {});
+    const made: string[] = [];
+    let away = true;
+    const passes = new FakePasses();
+    const whenDue: WhenDue = async (...asked) => {
+      if (away) throw new Error("no database");
+      return passes.whenDue(...asked);
+    };
+    const common = { tag: "test", firstRunAfterMs: 1_000, everyMs: 60 * MINUTE, failure: "failed" };
+    const jobs = [
+      periodicJob({ ...common, id: "one", run: async () => void made.push("one") }),
+      periodicJobForEach({ ...common, id: "each", atOnce: 1, each: async () => ["a"], run: async (one) => void made.push(one) }),
+    ];
+    const times = { lastsMs: 3_000, renewEveryMs: 800, askEveryMs: 100, stopBeforeEndMs: 700 };
+    await startBackgroundJobs(jobs, { ...sharing(new FakeLeaseTable(times.lastsMs), "me"), whenDue, times });
+    await pass(1_500, 100);
+    away = false;
+    await pass(2_000, 100);
+    assert.deepEqual(made, []);
+    await pass(1_000, 100);
+    assert.deepEqual(made.sort(), ["a", "one"]);
   });
 
   it("is left to another process when the stop came while it was asked for", async () => {

@@ -50,7 +50,7 @@
 // Pure on purpose — what it imports imports nothing of the app — so the unit suite can drive it with
 // fake work and mocked timers.
 
-import { keepLease, type LeaseKeeper, type LeaseStore, type LeaseTimes, type LeaseWords } from "./lease-keeper";
+import { keepLease, LEASE_TIMES, type LeaseKeeper, type LeaseStore, type LeaseTimes, type LeaseWords } from "./lease-keeper";
 import { outsideRequest } from "./outside-request";
 import type { QueueLoad } from "./turns";
 
@@ -209,6 +209,8 @@ const globalForJobs = globalThis as unknown as {
   backgroundJobsLease?: LeaseKeeper;
   /** How it asks for a pass; without it, a pass is due by this process's own timer. */
   backgroundJobsWhenDue?: WhenDue;
+  /** The times of its leases, where they are not the app's: a test's. */
+  backgroundJobsTimes?: LeaseTimes;
   backgroundJobsQueues?: Map<string, QueueWorker>;
   backgroundJobsWakeups?: Wakeups;
   /** Set while this process listens for others' wakes. */
@@ -315,8 +317,11 @@ const unlessStopping = (run: () => Promise<void>) => () => (stopping() ? new Pro
 
 // ── Periodic jobs ──
 
-/** How soon a process asks again when it could not ask, or a pass of its own is still going. */
-const ASK_AGAIN_MS = 30_000;
+/**
+ * How soon a process asks again when it could not ask, or a pass of its own is still going: as long as a
+ * lease lasts, half a minute. In a test whose leases are short it is short with them (#3605).
+ */
+const askAgainMs = () => globalForJobs.backgroundJobsTimes?.lastsMs ?? LEASE_TIMES.lastsMs;
 
 export function periodicJob(spec: {
   id: string;
@@ -355,14 +360,14 @@ export function periodicJob(spec: {
    * the lease knows when the next is due. */
   const ask = async (whenDue: WhenDue): Promise<number> => {
     const state = stateOf(spec.id);
-    if (state.running > 0 || !working()) return ASK_AGAIN_MS;
+    if (state.running > 0 || !working()) return askAgainMs();
     state.running = 1;
     try {
       const answer = await whenDue(spec.id, spec.everyMs, unlessStopping(run));
       return answer === "done" ? 0 : Math.min(answer.heldForMs, spec.everyMs);
     } catch (err) {
       console.error(`[${spec.tag}] asking whether ${spec.id} is due failed; asking again`, err);
-      return ASK_AGAIN_MS;
+      return askAgainMs();
     } finally {
       state.running = 0;
     }
@@ -458,7 +463,7 @@ export function periodicJobForEach(spec: EachSpec): PeriodicJob {
 
       const ask = async (one: string) => {
         state.running += 1;
-        let againInMs = ASK_AGAIN_MS;
+        let againInMs = askAgainMs();
         try {
           if (working()) {
             const answer = await whenDue(`${spec.id}/${one}`, spec.everyMs, unlessStopping(passFor(one)));
@@ -483,7 +488,7 @@ export function periodicJobForEach(spec: EachSpec): PeriodicJob {
           listed = new Set(await spec.each());
         } catch (err) {
           console.error(`[${spec.tag}] listing what ${spec.id} is for failed; trying again`, err);
-          againInMs = Math.min(ASK_AGAIN_MS, spec.everyMs);
+          againInMs = Math.min(askAgainMs(), spec.everyMs);
         }
         for (const one of listed) {
           if (followed.has(one)) continue;
@@ -786,6 +791,7 @@ export async function startBackgroundJobs(
   );
   globalForJobs.backgroundJobsWakeups = sharing?.wakeups;
   globalForJobs.backgroundJobsWhenDue = sharing?.whenDue;
+  globalForJobs.backgroundJobsTimes = sharing?.times;
   const ofEveryProcess = (job: BackgroundJob) => job.kind === "periodic" && job.everyProcess;
   for (const job of jobs.filter(ofEveryProcess)) await job.start();
   const leased = jobs.filter((job) => !ofEveryProcess(job));
@@ -896,6 +902,7 @@ export function stopBackgroundJobsForTests(): void {
   void globalForJobs.backgroundJobsLease?.stop();
   globalForJobs.backgroundJobsLease = undefined;
   globalForJobs.backgroundJobsWhenDue = undefined;
+  globalForJobs.backgroundJobsTimes = undefined;
   globalForJobs.backgroundJobsQueues = undefined;
   globalForJobs.backgroundJobsWakeups = undefined;
   globalForJobs.backgroundJobs = new Map();
