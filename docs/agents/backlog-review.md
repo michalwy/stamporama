@@ -87,9 +87,7 @@ There is **no cap on parallel threads**; start as many as are ready (the owner, 
 Highest priority first (`priority:high`, then `medium`, then `low`, then unlabelled); **product
 first** — process and documentation work fills a gap, it is never what the queue is made of.
 
-**Group by whether one issue has to point at what another is moving** — not by whether they land in
-the same file or the same section. Two issues 900 lines apart in one document collide with nothing
-and get a thread each. Issues that do share a file go to **one** thread, which holds them all
+**Issues that share a file go to one thread**, which holds them all
 ([`collaboration.md`](collaboration.md) § *One session owns its issues*). **Small, related issues from
 the same area are bundled into one thread as well** (the owner, 2026-11-22, #2700) — a thread's
 context costs the same whether it carries one small issue or three, so three small `ui-patterns`
