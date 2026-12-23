@@ -33,7 +33,7 @@ import {
   type BootJob,
   type PeriodicJob,
 } from "@/lib/platform/jobs";
-import { isReady } from "@/lib/platform/health";
+import { isReady, sayDatabaseConnection } from "@/lib/platform/health";
 import { backgroundWorkLease } from "@/lib/platform/leases";
 import { whenDue } from "@/lib/platform/when-due";
 import { databaseWakeups } from "@/lib/platform/wakeups";
@@ -436,6 +436,10 @@ export async function startBackgroundWork(): Promise<void> {
   // in `max-listeners-rules.ts`; the command that moves stored files calls this too, and nothing calls `setMaxListeners`
   // on an individual emitter.
   raiseDefaultMaxListeners();
+
+  // As whom it connects to the database, and what that means for the policies (#3475). Not waited for: the
+  // database may take its time, and nothing below does.
+  void sayDatabaseConnection();
 
   // Report the configured photo-storage backend and probe it once at boot, so a misconfigured
   // volume or bucket surfaces in the logs immediately rather than on the first upload (#138).

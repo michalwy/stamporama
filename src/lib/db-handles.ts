@@ -26,9 +26,9 @@ const client = prisma as unknown as Db;
  * **The caller always names whom it acts for.** It is never taken from an ambient context: Prisma
  * joins the `findUnique` calls of one moment into one statement, whoever made them.
  *
- * Until the app connects with a role of its own (#3475) it connects as the owner of the tables, whom
- * the policies do not bind. The types below are therefore what keeps a way through to what its
- * policies show, and the integration tests run these handles as a role that is bound.
+ * The app connects as a role the policies bind, or, in an installation without one, as the owner of the
+ * tables, whom they do not (#3475). There the types below are what keeps a way through to what its
+ * policies show, and the integration tests run these handles as both.
  *
  * **Nobody acts for what is closed** (#3485; ADR-0098): an archived collection, one whose deletion was
  * asked for, or a deleted account with its collections. The first statement asks the database, so it

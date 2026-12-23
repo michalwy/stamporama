@@ -29,7 +29,7 @@ const name = `worker_${process.pid}_${Date.now()}`;
 const ownerUrl = process.env[OWNER_VARIABLE];
 const databaseUrl = new URL(ownerUrl ?? process.env.DATABASE_URL!);
 databaseUrl.pathname = `/${name}`;
-/** The role the command connects as, where that is not the owner. */
+/** The role the command finds and connects as, where that is not the owner. */
 let role: RestrictedRole | undefined;
 /** In the repository, where the bundle finds the packages it imports. */
 const command = path.join(root, "build", `${name}.mjs`);
@@ -52,7 +52,7 @@ class WorkerCommand {
       env: {
         PATH: process.env.PATH!,
         NODE_ENV: "production",
-        DATABASE_URL: role?.url ?? databaseUrl.toString(),
+        DATABASE_URL: databaseUrl.toString(),
         STAMPORAMA_DATA_DIR: path.join(root, "build", `${name}-data`),
         STAMPORAMA_SECRET_KEY: "k".repeat(40),
         STAMPORAMA_MAIL_PROVIDER: "resend",

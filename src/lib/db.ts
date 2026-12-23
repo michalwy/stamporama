@@ -1,10 +1,12 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Prisma } from "@/generated/prisma/client";
+import { chooseDatabaseConnection, type DatabaseConnection } from "./platform/database-connection";
 import { databasePoolSize } from "./platform/process-settings";
 import { trimWriteArgs, WRITING_OPERATIONS } from "./prisma-text-trim";
 
-/** Where the database is. For the one connection that is not Prisma's (`platform/wakeups.ts`). */
-export const databaseUrl =
+/** The owner of the tables, as the settings name them. The app connects as that user only where it has no
+ *  role of its own: ask {@link databaseConnection}. */
+const ownerUrl =
   process.env.DATABASE_URL ??
   "postgresql://stamporama:stamporama@localhost:5432/stamporama";
 
@@ -54,11 +56,21 @@ export type Db = ReturnType<typeof withTextTrim>;
 // fast were exactly the eight that either never opened the database or happened to call
 // `prisma.$disconnect()` in an `after` hook.
 
+/** Prisma's adapter for PostgreSQL, told where to connect when the first query wants to know. A first query
+ *  that got no answer leaves it to the next one. */
+class AdapterFor implements Pick<PrismaPg, "provider" | "adapterName" | "connect"> {
+  readonly provider = "postgres";
+  readonly adapterName = "@prisma/adapter-pg";
+  constructor(private readonly url: () => Promise<string>) {}
+
+  async connect() {
+    return new PrismaPg({ connectionString: await this.url(), allowExitOnIdle: true, max: databasePoolSize() }).connect();
+  }
+}
+
 /** A client on the database at `url`. The app has one, below; the tests make their rows with another. */
-export const clientAt = (url: string): Db =>
-  withTextTrim(
-    new PrismaClient({ adapter: new PrismaPg({ connectionString: url, allowExitOnIdle: true, max: databasePoolSize() }) })
-  );
+export const clientAt = (url: string | (() => Promise<string>)): Db =>
+  withTextTrim(new PrismaClient({ adapter: new AdapterFor(async () => (typeof url === "string" ? url : url())) }));
 
 /** The tables that belong to the installation and to no collection or person. The same ones as in
  *  `INSTALLATION_TABLES` (`tests/fixtures/table-isolation.ts`), where each has its reason. */
@@ -99,12 +111,22 @@ export type InstallationDb = InstallationTransaction &
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: InstallationDb;
+  databaseConnection?: Promise<DatabaseConnection>;
 };
+
+/** Where this process connects, and as whom (#3475). Asked of the server once; for the client below and for
+ *  the one connection that is not Prisma's (`platform/wakeups.ts`). */
+export function databaseConnection(): Promise<DatabaseConnection> {
+  return (globalForPrisma.databaseConnection ??= chooseDatabaseConnection(process.env, ownerUrl).catch((error) => {
+    globalForPrisma.databaseConnection = undefined;
+    throw error;
+  }));
+}
 
 // One client, and so one pool, for the whole process (#3459). The build has this module three times, for
 // pages, for server actions and for what runs at the start, and each would open a pool of its own; under
 // `next dev` every reload would add one.
-export const prisma: InstallationDb = (globalForPrisma.prisma ??= clientAt(databaseUrl));
+export const prisma: InstallationDb = (globalForPrisma.prisma ??= clientAt(async () => (await databaseConnection()).url));
 
 /**
  * The client inside a handle's `$transaction(…)`: the same surface minus the calls a transaction has no

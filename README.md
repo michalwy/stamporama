@@ -173,8 +173,8 @@ before an update**, or schedule the update after your nightly backup. A schedule
 `TAG` changes nothing but the compose files.
 
 Make the backup as the database user in your `DATABASE_URL`, or as a superuser. The database keeps the
-collections apart by itself, so any other user sees no rows in a growing number of tables, and `pg_dump`
-run as one stops with an error.
+collections apart by itself, so any other user, [the app's own](#the-apps-own-database-role) included, sees
+no rows in most tables, and `pg_dump` run as one stops with an error.
 
 A migration that failed is not tried again by itself. Once its cause is gone, say so with
 `docker compose run --rm migrate pnpm exec prisma migrate resolve --rolled-back <name of the migration>`,
@@ -187,15 +187,25 @@ a network, `extra_hosts`, a `DATABASE_URL` — give the same to `migrate`.
 ### The app's own database role
 
 The user in `DATABASE_URL` owns the tables, which it has to: updates change them. The app needs much
-less, so after the migrations `migrate` also makes a second role for it, which may read and write rows and
-do nothing else, and which the database keeps to one collection at a time. **Nothing connects with it
-yet**, and you need to do nothing: a later release will use it, and until then it is only made and
-checked.
+less, so after the migrations `migrate` makes a second role for it, and **the app connects as that role**. It
+may read and write rows and do nothing else, and the database keeps it to one collection at a time, so a
+mistake in the app can neither show one collection's rows to another nor change a table. For most
+installations there is nothing to set.
 
 - **Its name** is the database's with `_app` after it, such as `stamporama_app`, or what
   `STAMPORAMA_APP_DATABASE_ROLE` in `.env` says.
 - **Its password** is worked out from the one in `DATABASE_URL`, so there is none to keep. It is never
   shown, and when you change the one in `DATABASE_URL`, the next `migrate` changes this one too.
+
+**The log says which one it is**, once, as `app` and `worker` start:
+
+```
+[database] connected as the app's own role "stamporama_app", whom the policies bind.
+```
+
+Where there is no such role, or `migrate` refused it, the app connects as the user in `DATABASE_URL`, as
+releases up to 1.58 do, and a warning in the same place says so and why. Everything works; what is missing is
+the database's own protection.
 
 **If your database user may not create roles**, `migrate` says so and the update goes on. To have the role
 anyway, make it by hand, as an administrator of the database server, in `psql`:
@@ -212,12 +222,54 @@ STAMPORAMA_APP_DATABASE_URL=postgresql://stamporama_app:its-password@host:5432/s
 ```
 
 `docker compose run --rm migrate` then gives the role its rights and checks it. It never changes the password
-of a role you made.
+of a role you made. **With this setting the app connects as that role or not at all**: if it cannot, the app is
+not ready and the log says why. `app` and `worker` then have no need of `DATABASE_URL`, which only `migrate`
+uses, so an arrangement that keeps the owner's password from them is possible.
 
 **What it refuses**: a role that is a superuser, has `BYPASSRLS`, may create roles or databases or
 replicate, owns tables, or is used by another database of the server, and a member of one that does. Such a
 role is left as it is. A role you named in one of the two settings and that cannot be used ends `migrate` with an
 error, and the version you have keeps running; if you set neither, the update goes on without the role.
+
+**To go back** to the user in `DATABASE_URL`, whatever the reason, set this in `.env` and run
+`docker compose up -d`. It changes nothing in the database, and taking it out again brings the role back.
+
+```sh
+STAMPORAMA_CONNECT_AS_OWNER=on
+```
+
+Releases up to 1.58 connect as that user anyway, so going back to one needs no setting.
+
+#### Before you update from 1.58 or older
+
+These questions only read. Ask them as the user in `DATABASE_URL`, with `psql` and that connection string:
+
+```sql
+-- 1. May this user create the app's role? If not, and the role is not there: see above.
+SELECT current_user AS "user", rolsuper OR rolcreaterole AS "may create roles",
+       EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_database() || '_app') AS "the role is there"
+FROM pg_roles WHERE rolname = current_user;
+
+-- 2. Who is connected now, and as whom? Up to 1.58 the app is the user in DATABASE_URL.
+SELECT usename AS "user", application_name AS "program", count(*) AS "connections"
+FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- 3. Which other roles may read these tables? One that is not bound sees every row, one that is sees none.
+SELECT r.rolname AS "role", r.rolcanlogin AS "may log in",
+       r.rolsuper OR r.rolbypassrls OR pg_has_role(r.oid, c.relowner, 'USAGE') AS "sees every row"
+FROM pg_roles r, pg_class c
+WHERE c.oid = 'public.collection'::regclass AND r.rolname !~ '^pg_'
+  AND has_table_privilege(r.oid, c.oid, 'SELECT')
+ORDER BY 1;
+```
+
+What to look for:
+
+- **A backup or a report that runs as a role which does not see every row.** `pg_dump` ends with an error
+  there, and a report is empty. That has been so since 1.56 and does not change now.
+- **Rules about who may connect.** A `pg_hba.conf` or a connection pooler that lists users by name has to let
+  the app's role in too. If it does not, the app goes on as the user in `DATABASE_URL` and says so.
+- **A limit on connections** for the user in `DATABASE_URL` (`CONNECTION LIMIT`) does not hold for the new role.
 
 **If the server is shared with others**, know that PostgreSQL lets every role of a server connect to every
 database of it until you take that back. `migrate` does not, because a backup or a monitoring account may
@@ -232,7 +284,8 @@ Several installations can share one server: each has its own database, and so it
 
 **A backup names the role** in the rights it holds, and a server that has no such role reports an error for
 each of them when the backup is restored there. Restore with `pg_restore --no-privileges`, or let the errors
-pass; the next `migrate` makes the role and gives it its rights again.
+pass; the next `migrate` makes the role and gives it its rights again. **Run it before the app**, as an update
+does: until it has, the app is connected as the user in `DATABASE_URL`.
 
 ### Background work in a container of its own
 
@@ -414,6 +467,10 @@ With a wrong setting the app does not start, and the log names the setting. It n
 passwords. A provider that is away is no such mistake: people who are signed in notice nothing, and
 others can sign in as soon as it is back.
 
+**The app also has to connect as [its own database role](#the-apps-own-database-role)**, whom the database
+keeps to one collection at a time. Without it, or with `STAMPORAMA_CONNECT_AS_OWNER=on`, such an installation
+never answers that it is ready, and does no background work.
+
 **Do not switch over an installation that has accounts.** They cannot be reached while the provider is
 the source, and nothing carries them over. Nothing is lost either: they are back when the setting is
 taken out again.
@@ -422,7 +479,8 @@ taken out again.
 
 `docker-compose.prod.yml` is updated for you. A compose file you wrote yourself keeps working as it
 is, `pnpm prisma:migrate:deploy && pnpm start` included, but this much is worth copying from it, with
-the image, the environment and the networks your `app` has:
+the image, the environment and the networks your `app` has. Only `pnpm migrate` makes
+[the app's own database role](#the-apps-own-database-role):
 
 ```yaml
   migrate:

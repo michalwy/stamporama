@@ -1,11 +1,10 @@
 // The role the policies bind (#3462, ADR-0095 decision 7).
 //
-// The app still connects as the owner of the tables, whom no policy binds, so a test that wants to
-// see a policy work connects as a role like the one the app will have: it reads and writes rows, owns
-// nothing and changes no table. In a database as an installation has it, the role is the one `pnpm migrate`
-// makes (#3474), so what the app can do there is what it will be able to do as that role. A database made
-// from the migrations' SQL alone has no migrating role, and there it is made by hand with the same rights.
-// One of them is easy to miss: **the right to connect to the database**. PostgreSQL gives it to everybody
+// It is the app's own: it reads and writes rows, owns nothing and changes no table. In a database as an
+// installation has it, `pnpm migrate` makes it (#3474). A database made from the migrations' SQL alone has no
+// migrating role, and there it is made by hand with the same rights, and with the name and the password the
+// app works out, so either way the app finds it by itself from the owner's `DATABASE_URL` (#3475).
+// One right is easy to miss: **the right to connect to the database**. PostgreSQL gives it to everybody
 // until an installation takes it back, so it is taken back here and given by name.
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -31,24 +30,21 @@ const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 export async function createRestrictedRole(owner: Client, databaseUrl: string): Promise<RestrictedRole> {
   const { rows } = await owner.query<{ name: string }>("select current_database() as name");
   const database = rows[0]!.name;
-  const role = `${database}_app`;
+  const { role, url, password } = appRoleAccess({ DATABASE_URL: databaseUrl });
   const name = quote(role);
-  const password = randomBytes(16).toString("hex");
   await owner.query(`create role ${name} login password '${password}' nosuperuser nobypassrls nocreatedb nocreaterole`);
   await owner.query(`revoke connect on database ${quote(database)} from public`);
   await owner.query(`grant connect on database ${quote(database)} to ${name}`);
   await owner.query(`grant usage on schema public to ${name}`);
+  // The history of the migrations, which the app looks for before it connects as the role, and which says
+  // whether it is ready. Only Prisma's own command writes one.
+  await owner.query(`create table if not exists "_prisma_migrations" ("migration_name" text, "finished_at" timestamptz, "rolled_back_at" timestamptz)`);
   await owner.query(`grant select, insert, update, delete on all tables in schema public to ${name}`);
-  // The history of the migrations is read by the address that says whether the app is ready.
-  const history = await owner.query("select to_regclass('public._prisma_migrations') is not null as there");
-  if (history.rows[0].there) await owner.query(`revoke insert, update, delete on "_prisma_migrations" from ${name}`);
+  await owner.query(`revoke insert, update, delete on "_prisma_migrations" from ${name}`);
 
-  const url = new URL(databaseUrl);
-  url.username = role;
-  url.password = password;
   return {
     name,
-    url: url.toString(),
+    url,
     async drop(server) {
       await server.query(`drop role if exists ${name}`);
     },
@@ -60,6 +56,8 @@ export interface MigratedDatabase {
   readonly client: Client;
   /** The connection string of that superuser. */
   readonly url: string;
+  /** The installation's `DATABASE_URL`: the owner's, from which the app works out its role. */
+  readonly installationUrl: string;
   readonly role: RestrictedRole;
   drop(): Promise<void>;
 }
@@ -107,6 +105,7 @@ export async function createMigratedDatabase(name: string): Promise<MigratedData
   return {
     client,
     url: url.toString(),
+    installationUrl: asAccount.toString(),
     role,
     async drop() {
       await client.end();

@@ -10,6 +10,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
+import { AS_OWNER_SETTING } from "../../../src/lib/platform/app-role";
 import { createWithCascadesInOrder } from "./cascade-order";
 import { OWNER_VARIABLE } from "./owner-variable";
 import { createRestrictedRole, type RestrictedRole } from "./restricted-role";
@@ -90,7 +91,7 @@ grant usage on sequence isolation.journal_seq_seq to ${role};`;
 
 /** Create the database, point `DATABASE_URL` at it, and journal every table unless told not to. Call
  *  it before anything that opens the app's own client is imported. Where the app is to connect as the
- *  restricted role (`restricted-run.ts`), `DATABASE_URL` is that role's. */
+ *  restricted role (`restricted-run.ts`), the database has one, and the app finds it. */
 export async function createIsolationDatabase(name: string, { journal = true } = {}): Promise<IsolationDatabase> {
   const restricted = process.env[OWNER_VARIABLE];
   const base = restricted ?? process.env.DATABASE_URL;
@@ -117,12 +118,13 @@ export async function createIsolationDatabase(name: string, { journal = true } =
   const client = new Client({ connectionString: url.toString() });
   await client.connect();
   if (journal) await client.query(JOURNAL_SQL);
+  // Made without `migrate`, so the app would wait for that to come and make the role.
+  if (!restricted) process.env[AS_OWNER_SETTING] = "on";
   let role: RestrictedRole | undefined;
   if (restricted) {
     role = await createRestrictedRole(client, url.toString());
     if (journal) await client.query(noteAs(role.name));
     process.env[OWNER_VARIABLE] = url.toString();
-    process.env.DATABASE_URL = role.url;
   }
 
   return {

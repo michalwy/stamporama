@@ -19,9 +19,12 @@ describe("copies started before the migrations have run (#3460)", () => {
     await until("both are live", async () => (await health(copies, "live")).every((status) => status === 200));
     assert.deepEqual(await health(copies, "ready"), [503, 503]);
 
+    assert.deepEqual(copies.map((copy) => copy.connectedAs()), [null, null], "the role may yet be made, so neither settles for the owner");
+
     await installation.migrate();
     assert.deepEqual(await health(copies, "ready"), [200, 200]);
     await until("the worker works", copies[1].hasTheWork);
+    await connectedAsTheRole(copies);
   });
 
   it("leave everything to the previous release until then, and work beside it afterwards", async () => {
@@ -55,8 +58,16 @@ describe("copies started before the migrations have run (#3460)", () => {
     const after = await collector.sendCard(() => [old]);
     for (const { id } of [before, after]) await installation.prepared(id);
 
+    await connectedAsTheRole([web, worker]);
+
     await old.stop();
     await pages(collector, web);
+
+    // Back to the previous release, which knows no role: it connects as the owner, as it always has.
+    await Promise.all([web.stop(), worker.stop()]);
+    const back = await installation.previousWeb("previous release again", disk);
+    await until("the previous release answers again", async () => (await back.health("ready")) === 200, 60_000);
+    await pages(collector, back);
   });
 
   it("do each job once beside the previous release's worker, and all of them when it has stopped", async () => {
@@ -93,6 +104,12 @@ describe("copies started before the migrations have run (#3460)", () => {
     await until("every run is written down", async () => (await done()).runs >= 6);
     assert.deepEqual(await done(), { sheets: 6, runs: 6, failed: 0 });
   });
+
+  /** Each says so at the next look it takes, every two seconds. */
+  async function connectedAsTheRole(copies: Copy[]): Promise<void> {
+    for (const copy of copies) await until(`${copy.name} says as whom it is connected`, () => copy.connectedAs() !== null);
+    assert.deepEqual(copies.map((copy) => copy.connectedAs()), copies.map(() => installation.role));
+  }
 
   /** The screens that read the most, each answered whole. */
   async function pages(collector: Collector, copy: Copy): Promise<void> {

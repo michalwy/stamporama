@@ -9,8 +9,7 @@ import { addPeople, fillWorld, worldOf } from "./isolation/world";
 
 // **The database keeps one collection's rows from another** (#3462, ADR-0095 decision 8). Both
 // questions are in `isolation/policies.ts`: has every table a policy or a place on a list, and does
-// each policy work for a role it binds. The app itself still connects as the owner of the tables, whom
-// no policy binds.
+// each policy work for a role it binds, as the app's own is.
 //
 // The questions are asked about made-up tables too, each with one thing wrong and all rolled back.
 // Without that, a check that finds nothing would look like a database with nothing to find.

@@ -2,10 +2,9 @@
 
 ## Status
 
-Accepted (#3442). The issues of the milestone *Collection isolation in the database* carry it out: the
+Accepted (#3442), and carried out by the issues of the milestone *Collection isolation in the database*: the
 suite at the app's edge (#3461), the handles and the direct test (#3462), every module with its tables
-(#3462 to #3473), and the step that makes the app's role (#3474) are there. The app still connects as it
-did, and the policies bind nobody but other roles, until it connects as the restricted role (#3475).
+(#3462 to #3473), the step that makes the app's role (#3474), and the app connecting as it (#3475).
 
 The owner decided on 2026-12-21 that the database itself keeps one collection's data from another
 (row-level security), that this lands module by module and the app switches to a restricted role
@@ -75,7 +74,7 @@ is also the one the planner estimates well.
 ### 2. Enabled, not forced, so it can land module by module
 
 Row-level security is enabled and not forced: it binds every role except the owner of the tables,
-and the app connects as the owner until the last step. So a module's policies can go in with an
+and the app connected as the owner until the last step. So a module's policies can go in with an
 ordinary release and change nothing for the app, while the tests of that module run as a role they do
 bind. Modules follow the layers of `src/lib/modules.ts`, lowest first, one migration each.
 
@@ -171,6 +170,19 @@ the rights too, since it is the owner's to give them.
 The app's role may read Prisma's `_prisma_migrations` and not write it: whether the app is ready is
 answered from it.
 
+**How the app chooses** (#3475). Each process settles it once, with its first query, and says it in the log:
+
+- It tries the role, with the checks of the step. One that passes is used. One that may do **more** than it
+  should is used too, with a warning, because the owner of the tables may do more still.
+- Where there is no such role, or it cannot be used, it connects as the user in `DATABASE_URL`, with a
+  warning. **A role the installation chose is not given up like that**: one named by
+  `STAMPORAMA_APP_DATABASE_URL` is used or none is, and one named by `STAMPORAMA_APP_DATABASE_ROLE` that is
+  there and cannot be used likewise. Such a process is not ready, says why, and goes on trying.
+- **It does not settle while the migration step is to come or at work.** A copy may start before the step
+  (ADR-0094 decision 3), and one that settled then would stay the owner until its next start.
+- `STAMPORAMA_CONNECT_AS_OWNER=on` returns to the user in `DATABASE_URL`, whatever else is set. It changes
+  nothing in the database.
+
 The step does not take the right to connect away from the server's other roles. That would cut off a
 backup or a monitoring account that worked yesterday; the documentation recommends it for a shared
 server.
@@ -185,7 +197,7 @@ server.
 3. The remaining modules, lowest layer first.
 4. The step that creates and checks the app's role, without using it.
 5. The app connects with that role. This is last, in a release of its own, and one setting returns to
-   the owner's connection.
+   the owner's connection (`STAMPORAMA_CONNECT_AS_OWNER`).
 
 A leak found on the way is reported to the owner privately and fixed before it is described.
 
