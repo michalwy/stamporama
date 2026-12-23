@@ -1,4 +1,4 @@
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -19,12 +19,15 @@ import { photoReadQueue } from "../../src/lib/ai-suggestions/photo-identify";
 import { ASKED_PRIORITY } from "../../src/lib/ai-suggestions/queue";
 import { suggestionQueue } from "../../src/lib/ai-suggestions/worker";
 import { prisma } from "./owner-db";
+import { delcampeCategoryWorker } from "../../src/lib/delcampe-category-worker";
 import { mailQueue } from "../../src/lib/mail/worker";
 import { offerPhotoQueue } from "../../src/lib/offer-photo-worker";
 import { createOffer } from "../../src/lib/offers/create";
 import { pictureJobQueue } from "../../src/lib/picture-job-worker";
+import type { QueueWorker } from "../../src/lib/platform/jobs";
 import { sharedQueue, type SharedQueueSpec } from "../../src/lib/platform/shared-queue";
 import { createPurchase } from "../../src/lib/purchases";
+import { QUEUE_WORKERS, sampleQueues } from "../../src/lib/queue-workers";
 import { scanUploadQueue } from "../../src/lib/scan-upload-worker";
 import { aiUser, removeAiUser, waitingTiles } from "./fixtures/ai-collection";
 import { waitingJobs } from "./fixtures/shared-queue-workers";
@@ -290,5 +293,85 @@ describe("what another worker could start (#3540)", () => {
     await prisma.lease.deleteMany({ where: { name: { startsWith: `job/${mailQueue.id}/${one}/` } } });
     delete process.env.STAMPORAMA_MAIL_PROVIDER;
     assert.deepEqual(await load(mailQueue), [0, null, 0], "none can be sent without a provider");
+  });
+});
+
+describe("the length of the queues, written down (#3509)", () => {
+  const owner = `test-user-queue-sample-${stamp}`;
+  // Moments of this file's own: whoever else samples this database does it now.
+  const at = new Date(began + 400 * 24 * 60 * 60_000);
+  const later = new Date(at.getTime() + 60_000);
+  let mine: string;
+  let queues: QueueWorker[];
+
+  before(async () => {
+    await aiUser(owner);
+    mine = (await prisma.collection.create({ data: { slug: owner, name: owner, baseCurrency: "EUR", ownerId: owner } })).id;
+    const only = <T>(spec: SharedQueueSpec<T>) => sharedQueue(spec, { collectionId: { in: [mine] } }) as QueueWorker;
+    queues = [
+      only(offerPhotoQueue),
+      only(mailQueue),
+      only(pictureJobQueue),
+      only(scanUploadQueue),
+      only(suggestionQueue),
+      only(conditionQueue),
+      only(photoReadQueue),
+      only(catalogueFillQueue),
+      only(batchRoundQueue),
+      // No collection's, so what it holds is not this file's to say.
+      delcampeCategoryWorker,
+    ];
+    const since = (seconds: number) => new Date(at.getTime() - seconds * 1000);
+    await prisma.pictureJob.createMany({
+      data: [90, 40].map((seconds) => ({ collectionId: mine, kind: "photo", input: {}, createdAt: since(seconds) })),
+    });
+    await prisma.aiCatalogueFillRun.create({ data: { collectionId: mine, model: "m", total: 1, createdAt: since(600) } });
+    await prisma.lease.create({
+      data: { name: `job/${scanUploadQueue.id}/${mine}/in-hand`, holder: "elsewhere", term: 1, endsAt: inAnHour },
+    });
+  });
+
+  after(async () => {
+    await prisma.queueDepthSample.deleteMany({ where: { sampledAt: { in: [at, later] } } });
+    await prisma.lease.deleteMany({ where: { name: { startsWith: "job/", contains: `/${mine}/` } } });
+    await removeAiUser(owner);
+  });
+
+  const written = async (sampledAt: Date) =>
+    new Map(
+      (await prisma.queueDepthSample.findMany({ where: { sampledAt } })).map((row) => [
+        row.queue,
+        [row.waiting, row.oldestWaitingSeconds, row.inHand],
+      ])
+    );
+
+  it("is one row for every queue there is, with 0 where nothing waits", async () => {
+    assert.equal(await sampleQueues(queues, at), undefined);
+    const rows = await written(at);
+    assert.deepEqual([...rows.keys()].sort(), QUEUE_WORKERS.map(({ id }) => id).sort());
+    assert.equal(await prisma.queueDepthSample.count({ where: { sampledAt: at } }), QUEUE_WORKERS.length);
+    rows.delete(delcampeCategoryWorker.id);
+    const holds: Record<string, number[]> = {
+      [pictureJobQueue.id]: [2, 90, 0],
+      [catalogueFillQueue.id]: [1, 600, 0],
+      [scanUploadQueue.id]: [0, 0, 1],
+    };
+    for (const [queue, figures] of rows) assert.deepEqual(figures, holds[queue] ?? [0, 0, 0], queue);
+  });
+
+  it("leaves out a queue that cannot be counted, writes the others and says so", async () => {
+    const error = mock.method(console, "error", () => {});
+    const broken = (worker: QueueWorker): QueueWorker => ({ ...worker, load: () => Promise.reject(new Error("away")) });
+    const answer = await sampleQueues(
+      queues.map((worker) => (worker.id === mailQueue.id ? broken(worker) : worker)),
+      later
+    );
+    error.mock.restore();
+    assert.deepEqual(answer, { failed: `Could not be counted: ${mailQueue.id}.` });
+    assert.equal(error.mock.calls.length, 1);
+    const rows = await written(later);
+    assert.equal(rows.size, QUEUE_WORKERS.length - 1);
+    assert.ok(!rows.has(mailQueue.id));
+    assert.deepEqual(rows.get(pictureJobQueue.id), [2, 150, 0]);
   });
 });

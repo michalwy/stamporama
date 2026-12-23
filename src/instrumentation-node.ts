@@ -40,7 +40,7 @@ import { databaseWakeups } from "@/lib/platform/wakeups";
 import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
 import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "@/lib/platform/shutdown";
 import { takeEventLoopReading } from "@/lib/platform/event-loop";
-import { EVENT_LOOP_SAMPLE_EVERY_MS, JOB_TIMING_RETENTION_DAYS } from "@/lib/platform/job-timing-rules";
+import { EVENT_LOOP_SAMPLE_EVERY_MS, JOB_TIMING_RETENTION_DAYS, QUEUE_SAMPLE_EVERY_MS } from "@/lib/platform/job-timing-rules";
 import { gcStaleUploads } from "@/lib/photos";
 import { sweepPictureJobs } from "@/lib/picture-jobs";
 import { gcStaleScanUploads } from "@/lib/scan-uploads";
@@ -63,7 +63,7 @@ import { describeMailConfig, readMailConfig } from "@/lib/mail/config";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
 import { allegroEventPoll, allegroLeftovers, allegroSync } from "@/lib/allegro-passes";
 import { describeDelcampeRefresh, refreshDelcampeCategoriesIfStale } from "@/lib/delcampe-category-catalog";
-import { QUEUE_WORKERS } from "@/lib/queue-workers";
+import { QUEUE_WORKERS, sampleQueues } from "@/lib/queue-workers";
 import { valueSnapshotSweep } from "@/lib/value-snapshot-sweep";
 import { auctionReminderSweep } from "@/lib/auction-reminder-sweep";
 import { freezeUnfrozenFacebookPosts } from "@/lib/facebook-auctions";
@@ -391,8 +391,19 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     },
   }),
 
-  // The job timing prune (#3315): runs and event-loop samples older than the retention period, and
-  // nothing else.
+  // How long the queues are (#3509): one row each, once for the installation. A run on record says that a
+  // job ran, so without this a queue that nobody takes from would leave no trace as it grows.
+  periodicJob({
+    id: "queue-depth-sample",
+    tag: "jobs",
+    firstRunAfterMs: 20_000,
+    everyMs: QUEUE_SAMPLE_EVERY_MS,
+    failure: "writing down the length of the queues failed",
+    run: () => sampleQueues(),
+  }),
+
+  // The job timing prune (#3315): runs, event-loop samples and queue samples older than the retention
+  // period, and nothing else.
   periodicJob({
     id: "job-timing-cleanup",
     tag: "jobs",
@@ -402,8 +413,11 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     announce: () => `job timing is kept for ${JOB_TIMING_RETENTION_DAYS} days`,
     async run() {
       const pruned = await pruneJobTiming();
-      if (pruned.runs + pruned.samples > 0) {
-        console.log(`[jobs] pruned ${pruned.runs} job run(s) and ${pruned.samples} event loop sample(s)`);
+      if (pruned.runs + pruned.samples + pruned.queueSamples > 0) {
+        console.log(
+          `[jobs] pruned ${pruned.runs} job run(s), ${pruned.samples} event loop sample(s) and ` +
+            `${pruned.queueSamples} queue sample(s)`
+        );
       }
     },
   }),

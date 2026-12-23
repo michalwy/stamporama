@@ -71,6 +71,7 @@ type InstallationModel =
   | "instanceSettings"
   | "lease"
   | "oAuthClient"
+  | "queueDepthSample"
   | "rateLimit"
   | "rateLimitWindow"
   | "session"

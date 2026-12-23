@@ -1,7 +1,7 @@
 // The rules of background job timing (#3315): how long runs are kept, the window the summary
 // counts, how much of an error is kept, and how a duration reads. Pure, for the unit suite.
 
-/** Runs and event-loop samples are kept this long, then pruned by `job-timing-cleanup`. */
+/** Runs, event-loop samples and queue samples are kept this long, then pruned by `job-timing-cleanup`. */
 export const JOB_TIMING_RETENTION_DAYS = 30;
 export const JOB_TIMING_RETENTION_MS = JOB_TIMING_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -10,6 +10,9 @@ export const JOB_TIMING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** How often the event loop is sampled: one row per window. */
 export const EVENT_LOOP_SAMPLE_EVERY_MS = 5 * 60 * 1000;
+
+/** How often the length of the queues is written down (#3509): one row per queue. */
+export const QUEUE_SAMPLE_EVERY_MS = 5 * 60 * 1000;
 
 /** What a run came to. */
 export const JOB_RUN_OUTCOMES = ["ok", "failed"] as const;

@@ -9,6 +9,7 @@ import {
   readJobTimingSummary,
   recordEventLoopReading,
   recordJobRun,
+  recordQueueFigures,
 } from "../../src/lib/platform/job-runs";
 import { bootJob, setJobRunRecorder, stopBackgroundJobsForTests } from "../../src/lib/platform/jobs";
 import { QUEUE_WORKERS } from "../../src/lib/queue-workers";
@@ -58,6 +59,7 @@ before(async () => {
 after(async () => {
   stopBackgroundJobsForTests();
   await prisma.backgroundJobRun.deleteMany({ where: { job: { startsWith: RUN } } });
+  await prisma.queueDepthSample.deleteMany({ where: { queue: { startsWith: RUN } } });
   await prisma.eventLoopSample.deleteMany({
     where: { OR: [{ sampledAt: { gte: ago(48 * HOUR) } }, { sampledAt: { lt: new Date("2000-01-02") } }] },
   });
@@ -163,9 +165,19 @@ describe("job timing", () => {
     await recordJobRun({ job: old, kind: "queue", startedAt: realNow, durationMs: 20, outcome: "ok", error: null });
     await recordEventLoopReading({ windowMs: 1, maxMs: 1, p99Ms: 1, meanMs: 1 }, new Date("2000-01-01"));
 
+    const queue = jobId("queue");
+    const figures = { queue, atOnce: 1, onPictures: false, waiting: 1, since: null, inHand: 0 };
+    await recordQueueFigures([figures], new Date(realNow.getTime() - JOB_TIMING_RETENTION_MS - HOUR));
+    const kept = new Date(realNow.getTime() - JOB_TIMING_RETENTION_MS + HOUR);
+    await recordQueueFigures([figures], kept);
+
     const pruned = await pruneJobTiming(realNow);
     assert.ok(pruned.runs >= 1);
     assert.ok(pruned.samples >= 1);
+    assert.ok(pruned.queueSamples >= 1);
+    assert.deepEqual(await prisma.queueDepthSample.findMany({ where: { queue }, select: { sampledAt: true } }), [
+      { sampledAt: kept },
+    ]);
     const left = await prisma.backgroundJobRun.findMany({ where: { job: old }, select: { durationMs: true } });
     assert.deepEqual(left, [{ durationMs: 20 }]);
     assert.equal(await prisma.eventLoopSample.count({ where: { sampledAt: { lt: new Date("2000-01-02") } } }), 0);

@@ -20,6 +20,7 @@ export const INSTALLATION_TABLES: Readonly<Record<string, string>> = {
   instance_settings: "the installation's settings",
   lease: "which processes do the background work",
   oauth_client: "the applications that have registered with the installation; no person or collection yet",
+  queue_depth_sample: "how much waited in each background queue, and not whose",
   rate_limit: "the sign-in library's request counts",
   rate_limit_window: "the app's request counts, by limit and caller",
   session: "who is signed in; found by its cookie before anyone is known",
