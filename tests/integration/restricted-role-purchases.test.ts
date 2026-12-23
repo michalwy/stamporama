@@ -15,6 +15,7 @@ runsAsTheRestrictedRole("purchases", [
   "purchase-completed.test.ts",
   "purchase-cost-to-catalog.test.ts",
   "purchase-lot-state-filter.test.ts",
+  "purchase-and-sale-paging.test.ts",
   "purchase-note.test.ts",
   "purchase-photos.test.ts",
   "purchase-return.test.ts",
