@@ -533,7 +533,8 @@ Your browser opens photos from it, so it must be reachable from there too. Blank
     [ -n "$s3_bucket" ] || die "A bucket name is required for S3 storage."
 
     ui_prompt s3_key_id "Access key ID (STAMPORAMA_S3_ACCESS_KEY_ID).
-The key must be able to read, write, delete and list objects in this bucket, and needs nothing else." \
+The key must be able to read, write, delete and list objects in this bucket and to list and abort its
+multipart uploads, and needs nothing else." \
       "$(dflt STAMPORAMA_S3_ACCESS_KEY_ID "")"
     [ -n "$s3_key_id" ] || die "An access key ID is required for S3 storage."
     s3_existing_secret="$(get_env STAMPORAMA_S3_SECRET_ACCESS_KEY || true)"
@@ -656,6 +657,7 @@ print_summary() {
     echo "Check that all of them are there:        docker compose exec app pnpm files:move --verify" >/dev/tty
   elif [ "$(get_env STAMPORAMA_STORAGE_BACKEND)" = "s3" ]; then
     echo "Uploaded photos are stored in the S3-compatible bucket $(get_env STAMPORAMA_S3_BUCKET)." >/dev/tty
+    echo "Let your browser send files straight there: give the bucket a CORS rule, see README.md." >/dev/tty
     echo "Check the backend + health probe in the logs: docker compose logs app | grep '\[storage\]'" >/dev/tty
     echo "Move files stored on disk to the bucket: docker compose exec app pnpm files:move --from filesystem --to s3" >/dev/tty
     echo "Check that all of them are there:        docker compose exec app pnpm files:move --verify" >/dev/tty

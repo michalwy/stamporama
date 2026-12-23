@@ -9,7 +9,7 @@ import {
   interruptSheetUploads,
   keepSheetUploadsAlive,
   openSheetUpload,
-  sendSheetChunks,
+  sendSheet,
   type OpenedSheetUpload,
 } from "./upload-sheet-chunks";
 
@@ -24,7 +24,7 @@ import {
  * back whenever it is drawn again. Nothing about it is the collection's, so it sits beside no
  * provider and needs none.
  *
- * **One file at a time, in the order chosen.** Each joins the server's preparation queue (#1567) the
+ * **One file at a time, in the order chosen**, a few of its parts at once (#3579). Each joins the server's preparation queue (#1567) the
  * moment its last piece arrives, so preparing the first overlaps sending the next, and the cards are
  * numbered in the order the files were picked. Sending them side by side would only split one
  * connection between them and finish all of them later.
@@ -305,7 +305,7 @@ async function pump(): Promise<void> {
 async function send(entry: Entry, upload: OpenedSheetUpload): Promise<void> {
   patch(entry.key, { state: "uploading", error: null });
   try {
-    await sendSheetChunks({
+    await sendSheet({
       collectionId: entry.collectionId,
       upload,
       file: entry.file,

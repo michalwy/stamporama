@@ -6,6 +6,9 @@ import { cacheMaxBytes, describeCacheMax } from "./cache-rules";
 import type { Storage, StorageBackend } from "./types";
 
 export type {
+  ArrivingObject,
+  HeldPart,
+  PartUploads,
   PhotoVariant,
   SheetVariant,
   Storage,

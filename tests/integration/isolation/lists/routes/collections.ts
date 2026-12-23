@@ -250,6 +250,8 @@ const calls: Record<string, RouteCall> = {
   "GET phone-identify/[readId]": { params: ({ id }) => ({ readId: id("ai_photo_read") }) },
   "POST phone-identify": { body: () => form({ photo: picture(), hint: TYPED }), refusesOwn: NO_KEY },
   "GET photos/[photoId]/[variant]": { params: ({ id }) => ({ photoId: id("photo"), variant: "full" }) },
+  "POST photos/uploads/[uploadId]/complete": { params: ({ id }) => ({ uploadId: id("photo_upload.arriving") }) },
+  "POST photos/uploads/open": { body: () => ({ mime: "image/png", totalBytes: 1000 }) },
   "POST photos/uploads": { body: picture },
   "GET picture-jobs/[jobId]": { params: ({ id }) => ({ jobId: id("picture_job") }) },
   "GET platforms/[platformId]/figures": { params: ({ id }) => ({ platformId: id("platform.plain") }) },
@@ -402,6 +404,12 @@ const calls: Record<string, RouteCall> = {
   "GET trades/[tradeId]/offerable-copies": { params: ({ id }) => ({ tradeId: id("trade") }), query: pickerFilters },
   "GET trades/[tradeId]": { params: ({ id }) => ({ tradeId: id("trade") }) },
   "GET trades": { query: ({ id }) => ({ partnerId: id("contact") }) },
+  "POST uploads/[uploadId]/addresses": { params: ({ id }) => ({ uploadId: id("scan_upload.arriving") }) },
+  "POST uploads/[uploadId]/another-way": { params: ({ id }) => ({ uploadId: id("scan_upload.arriving") }) },
+  "PUT uploads/[uploadId]/parts/[part]": {
+    params: ({ id }) => ({ uploadId: id("scan_upload.arriving"), part: "1" }),
+    body: () => new Uint8Array(1000),
+  },
 };
 
 /** The same calls under their full address, the collection's id among their parameters. */

@@ -275,6 +275,8 @@ export async function uploadSheet(
      * arriving in parts is assembled on disk and handed over as a **path**, so nothing between the
      * first chunk and `sharp` ever holds a 200 MB scan whole. */
     source: SheetSource;
+    /** Where the same bytes are in storage already (#3579), for the storage to copy from. */
+    stored?: { backend: string; key: string };
     mime: string;
     side: SheetSide;
     batchNo?: number;
@@ -380,14 +382,12 @@ export async function uploadSheet(
     // The one write in the app that is unambiguously **work** (#591): the retained original is
     // written and the very next thing that happens is detection reading it back to propose the
     // cut, then the cut itself reading it again. On a remote backend that was 200 MB up and 200 MB
-    // straight back down, seconds apart. The `view` is the editor's picture and goes up
+    // straight back down, seconds apart. A scan that is in the storage already is copied there by the
+    // storage itself (#3579), and the cut fetches it once. The `view` is the editor's picture and goes up
     // `delivery` — it is served to a browser and never operated on.
-    await storage.put(
-      sheetVariantKey(prefix, "original", mime),
-      prepared.openOriginal(),
-      mime,
-      "work"
-    );
+    const original = sheetVariantKey(prefix, "original", mime);
+    if (input.stored?.backend === storage.backend) await storage.copy(input.stored.key, original);
+    else await storage.put(original, prepared.openOriginal(), mime, "work");
     await storage.put(
       sheetVariantKey(prefix, "view", mime),
       prepared.view.buffer,

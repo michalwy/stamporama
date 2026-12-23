@@ -37,7 +37,7 @@ Uploaded photos — and the listing images generated for offers — are stored i
 The full-resolution photos of a copy that has left the collection — sold, traded away or marked no longer held — are reduced to a thumbnail and a smaller photo 90 days after it left; each collection can change or switch that off under Settings → Photos & storage, and `STAMPORAMA_DEPARTED_COPY_PHOTO_TTL_DAYS` sets the instance default.
 
 If you put the app **behind a reverse proxy** — nginx, Caddy, a Cloudflare tunnel — there is one
-thing worth knowing: a stockbook card scanned at 1200 dpi is 100–200 MB, and card scans are
+thing worth knowing: a stockbook card scanned at 1200 dpi is 100–200 MB, and photos and card scans are
 therefore uploaded in **chunks** so no single request carries the whole file. The proxy has to pass
 the **chunk** size, not the file size. A chunk is 4 MB, and 512 KB where the proxy refuses that, which
 every common default passes — so there is usually nothing to configure. Only a proxy that passes less
@@ -47,7 +47,18 @@ client's address, which the rate limits key on (see `.env.prod.example`).
 
 Alternatively, photos can be stored in **Google Cloud Storage** — the installer asks for the bucket and service-account key and sets it up for you (or configure it by hand via the GCS section of `.env.prod.example`). Photos are served via short-lived signed URLs so bytes bypass the app. Switching is safe at any time — existing files keep serving from the volume while new ones are written to GCS.
 
-Or in **any S3-compatible storage**, hosted or your own: the installer asks for its address, the bucket and an access key (by hand: the S3 section of `.env.prod.example`). The key needs to read, write, delete and list objects in that one bucket and nothing more. Photos are opened by your browser straight from the storage, through short-lived signed URLs, so its address has to be reachable from where you use the app, and over `https://` when the app is. With either bucket such a URL stays the same for four hours, so that your browser can keep the pictures; one that somebody copies works for at most that long and the configured lifetime. Files stored before keep serving from where they are.
+Or in **any S3-compatible storage**, hosted or your own: the installer asks for its address, the bucket and an access key (by hand: the S3 section of `.env.prod.example`). The key needs to read, write, delete and list objects in that one bucket, and to list and abort its multipart uploads, and nothing more. Photos are opened by your browser straight from the storage, through short-lived signed URLs, so its address has to be reachable from where you use the app, and over `https://` when the app is. With either bucket such a URL stays the same for four hours, so that your browser can keep the pictures; one that somebody copies works for at most that long and the configured lifetime. Files stored before keep serving from where they are.
+
+Your browser also **sends** photos and card scans straight to an S3-compatible storage, so no size limit of a proxy applies to them. For that the bucket has to accept requests from the app's pages. Set two things on it, in your storage's own console or with its command-line tool:
+
+- a **CORS rule** with the app's address (`https://stamps.example.com`) as the allowed origin, `PUT` as the allowed method and `content-type` as the allowed header;
+- a **lifecycle rule** that aborts incomplete multipart uploads after 1 day. The app clears up what it gives up; this catches what it could not.
+
+```json
+[{ "AllowedOrigins": ["https://stamps.example.com"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+```
+
+Without the CORS rule files go through the app, as they do with Google Cloud Storage: card scans in chunks, a photo in one request, which your proxy has to pass. The app's log says when that happens and what is missing.
 
 To retire the volume, or to change from one storage to another, move the old files across. `pnpm files:move` moves **every kind of file the app stores**, not only photos: photos, card scans, album ornaments and pictures, and the files kept with sales, conversations and feedback reports. The app can keep running meanwhile, and running the command again resumes it.
 

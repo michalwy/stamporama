@@ -24,11 +24,13 @@ import {
   newPartsBackend,
   PartsNotHereError,
   removeLeftoverDirectories,
+  PARTS_PLACE,
   removeParts,
   storePart,
   tryRemoveParts,
   type PartsPlace,
 } from "./scan-upload-parts";
+import { beginFile, completeFile, dropFile, FileUploadError, uploadedFileKey, type ArrivingFile } from "./file-uploads";
 import { chunkCount, chunkRange, fallbackUploadChunkBytes, resolveUploadChunkBytes } from "./upload-chunk-rules";
 import { isBackTurnover } from "./back-turnover";
 import { closestDuplicate, fromStoredHash } from "./perceptual-hash";
@@ -63,10 +65,10 @@ import {
  * the machine. Where another process prepares the scan they do have to, and wait in storage (#3455);
  * `scan-upload-parts.ts` is the one place that knows where they are, and the upload's row says it.
  *
- * **Direct-to-storage was the other candidate for the upload itself, and is wrong.** Signed upload
- * URLs are a GCS feature the filesystem backend has none of, so large scans would exist on one
- * backend only — the exact thing `src/lib/storage/` prevents. Chunking lives in the HTTP layer and
- * is identical whatever the backend is.
+ * **All of this is the way through the app, and the page tries another one first** (#3579, ADR-0011 §14):
+ * the browser sends the file to storage by itself, where storage has a way in, and only the row is here
+ * then (`uploadRef`). What is below is what a storage without one gets, a browser that cannot reach it,
+ * and a page from before it.
  *
  * **A retry re-sends the chunk, not the file.** At 200 MB over a home connection, losing everything
  * to one dropped request is the difference between a mechanism and a nuisance — so a chunk already
@@ -78,10 +80,8 @@ import {
  * always was and never the decode plus a 200 MB buffer. Reading the parts into an array and
  * `Buffer.concat`ing them would have made chunking a memory regression rather than a fix.
  *
- * Only the **sheet** route uploads this way. A copy photo is a few megabytes and will never approach
- * a proxy's limit, so it keeps the plain single-request path (`photos/uploads`): carrying this
- * machinery for every thumbnail would be paying the whole cost for none of the benefit. The
- * asymmetry is a decision, not an unfinished refactor.
+ * Only the **sheet** route uploads this way. A photo that goes through the app is a single request
+ * (`photos/uploads`).
  *
  * Nothing downstream knows any of this happened. The preparation hands {@link uploadSheet} the same
  * scan the single-request route used to hand it, and `prepareSheet`, the retained original, the
@@ -93,11 +93,18 @@ import {
  * timeout (Cloudflare's 524), however long it happened to take on a given day.
  */
 
-/** What the client needs to send the file: how large a piece may be, and how many there will be. */
+/** What the client needs to send the file through the app: how large a piece may be, and how many there
+ * will be. */
 export interface OpenedScanUpload {
   id: string;
   chunkBytes: number;
   chunks: number;
+}
+
+/** An upload whose parts the page asks the addresses of (`browser-uploads.ts`, #3579). */
+export interface OpenedDirectUpload {
+  id: string;
+  direct: true;
 }
 
 /** What a stored chunk is acknowledged with. `received` is the real measure of progress that exists
@@ -118,6 +125,22 @@ export function uploadChunkBytes(): number {
 
 // ── Opening ───────────────────────────────────────────────────────────────────────────────────
 
+/** What a scan is opened with. */
+export interface NewScanUpload {
+  mime: string;
+  side: SheetSide;
+  batchNo?: number;
+  label?: string | null;
+  /** The profile chosen beside the file (#1443), carried to the sheet at finalize. */
+  scanningProfileId?: string | null;
+  /** How a back's backs were made (#1555), carried to the sheet at finalize. */
+  turnover?: string | null;
+  /** A back sent together with its front (#2163): the front's upload, in place of a batch number
+   * the front does not have yet. */
+  frontUploadId?: string | null;
+  totalBytes: number;
+}
+
 /**
  * Open an upload: everything the finalize step will need is captured here, so a chunk request can
  * be bytes and an index and nothing else.
@@ -126,24 +149,21 @@ export function uploadChunkBytes(): number {
  * scan the app would refuse is refused at the open rather than after 200 MB have crossed the wire,
  * which is the failure this whole change exists to stop being expensive.
  */
+export async function openScanUpload(ownerId: string, owner: ScanOwner, input: NewScanUpload): Promise<OpenedScanUpload>;
 export async function openScanUpload(
   ownerId: string,
   owner: ScanOwner,
-  input: {
-    mime: string;
-    side: SheetSide;
-    batchNo?: number;
-    label?: string | null;
-    /** The profile chosen beside the file (#1443), carried to the sheet at finalize. */
-    scanningProfileId?: string | null;
-    /** How a back's backs were made (#1555), carried to the sheet at finalize. */
-    turnover?: string | null;
-    /** A back sent together with its front (#2163): the front's upload, in place of a batch number
-     * the front does not have yet. */
-    frontUploadId?: string | null;
-    totalBytes: number;
-  }
-): Promise<OpenedScanUpload> {
+  input: NewScanUpload,
+  /** The page can send the scan to storage by itself (#3579). One that was open when the server was
+   * updated does not say so, and sends it through the app. */
+  ways: { direct: boolean }
+): Promise<OpenedScanUpload | OpenedDirectUpload>;
+export async function openScanUpload(
+  ownerId: string,
+  owner: ScanOwner,
+  input: NewScanUpload,
+  { direct } = { direct: false }
+): Promise<OpenedScanUpload | OpenedDirectUpload> {
   // The same check the finished sheet will pass, taken once at the open: an upload is
   // staging for a `uploadSheet` call, so the two must not be able to disagree about who may write
   // where. The owner is written onto the row and handed straight back at finalize.
@@ -164,7 +184,6 @@ export async function openScanUpload(
 
   const frontUploadId = await chosenFrontUpload(owner, input);
 
-  const chunkBytes = uploadChunkBytes();
   // *Commit detected cuts* (#2164), as the switch stands now — the moment the scan is added. Read
   // here rather than sent: it is the collection's setting, and the scan keeps the answer it was
   // added with however the switch moves before it is ready.
@@ -172,25 +191,35 @@ export async function openScanUpload(
     where: { id: owner.collectionId },
     select: { commitDetectedCuts: true },
   });
-  const upload = await collectionDb(owner.collectionId).scanUpload.create({
+  const scanningProfileId = await chosenProfile(owner.collectionId, input.scanningProfileId);
+  const turnover = chosenTurnover(input.side, input.turnover);
+  const file = direct ? await beginFile({ mime: input.mime, totalBytes: input.totalBytes }) : null;
+  const chunkBytes = file?.partBytes ?? uploadChunkBytes();
+  const creating = collectionDb(owner.collectionId).scanUpload.create({
     data: {
+      ...(file && { id: file.id, uploadRef: file.uploadRef }),
       collectionId: owner.collectionId,
       purchaseId: owner.purchaseId,
       side: input.side,
       batchNo: input.batchNo ?? null,
       label: input.label ?? null,
-      scanningProfileId: await chosenProfile(owner.collectionId, input.scanningProfileId),
-      turnover: chosenTurnover(input.side, input.turnover),
+      scanningProfileId,
+      turnover,
       frontUploadId,
       commitDetectedCut: commitDetectedCuts,
       mime: input.mime,
       totalBytes: input.totalBytes,
       chunkBytes,
-      storageBackend: newPartsBackend(),
+      storageBackend: file?.storageBackend ?? newPartsBackend(),
     },
     select: { id: true },
   });
+  const upload = await creating.catch(async (err) => {
+    if (file) await dropFile(file).catch(() => {});
+    throw err;
+  });
 
+  if (file) return { id: upload.id, direct: true };
   return {
     id: upload.id,
     chunkBytes,
@@ -290,6 +319,7 @@ const UPLOAD_SELECT = {
   totalBytes: true,
   chunkBytes: true,
   storageBackend: true,
+  uploadRef: true,
   receivedChunks: true,
   receivedBytes: true,
   status: true,
@@ -329,12 +359,26 @@ export async function sendInSmallerParts(
   const chunkBytes = fallbackUploadChunkBytes(process.env.STAMPORAMA_UPLOAD_CHUNK_KB);
   if (chunkBytes != null) {
     await collectionDb(collectionId).scanUpload.updateMany({
-      where: { id: uploadId, status: "uploading", receivedChunks: 0, chunkBytes: { gt: chunkBytes } },
+      where: { id: uploadId, status: "uploading", uploadRef: null, receivedChunks: 0, chunkBytes: { gt: chunkBytes } },
       data: { chunkBytes },
     });
   }
   const now = await loadUpload(ownerId, collectionId, uploadId);
   return { id: now.id, chunkBytes: now.chunkBytes, chunks: chunkCount(now.totalBytes, now.chunkBytes) };
+}
+
+/**
+ * Have a scan that the browser cannot send to storage come through the app after all (#3579), as the same
+ * upload, so that its back still names it.
+ */
+export async function scanGoesThroughApp(collectionId: string, file: ArrivingFile): Promise<OpenedScanUpload> {
+  const chunkBytes = uploadChunkBytes();
+  await dropFile(file);
+  await collectionDb(collectionId).scanUpload.updateMany({
+    where: { id: file.id, uploadRef: file.uploadRef, status: "uploading" },
+    data: { uploadRef: null, storageBackend: newPartsBackend(), chunkBytes },
+  });
+  return { id: file.id, chunkBytes, chunks: chunkCount(file.totalBytes, chunkBytes) };
 }
 
 /**
@@ -365,6 +409,7 @@ export async function receiveScanChunk(
   const upload = await loadUpload(ownerId, collectionId, uploadId);
   const chunks = chunkCount(upload.totalBytes, upload.chunkBytes);
 
+  if (upload.uploadRef) throw new ScanValidationError("This scan is sent to storage, not through the app.");
   // Stopped because the page sending it was taken for closed (#1568): its parts are gone, so there
   // is nothing to add this one to, and acknowledging it would have the client send the same piece
   // for ever.
@@ -465,7 +510,14 @@ export async function finalizeScanUpload(
   if (status !== "uploading") return progressOf(upload);
 
   const chunks = chunkCount(upload.totalBytes, upload.chunkBytes);
-  if (upload.receivedChunks !== chunks || upload.receivedBytes !== upload.totalBytes) {
+  const { uploadRef, storageBackend } = upload;
+  if (uploadRef && storageBackend) {
+    try {
+      await completeFile({ ...upload, uploadRef, storageBackend, partBytes: upload.chunkBytes });
+    } catch (err) {
+      throw err instanceof FileUploadError ? new ScanValidationError(err.message) : err;
+    }
+  } else if (upload.receivedChunks !== chunks || upload.receivedBytes !== upload.totalBytes) {
     throw new ScanValidationError(
       `The scan is incomplete (${upload.receivedChunks} of ${chunks} parts received).`
     );
@@ -473,7 +525,13 @@ export async function finalizeScanUpload(
 
   await collectionDb(collectionId).scanUpload.updateMany({
     where: { id: upload.id, status: "uploading" },
-    data: { status: "queued", queuedAt: new Date(), error: null },
+    data: {
+      status: "queued",
+      queuedAt: new Date(),
+      error: null,
+      receivedChunks: chunks,
+      receivedBytes: upload.totalBytes,
+    },
   });
   return progressOf(await loadUpload(ownerId, collectionId, uploadId));
 }
@@ -735,6 +793,7 @@ export async function prepareScanUpload({
       { collectionId, purchaseId: upload.purchaseId },
       {
         source: { path: scan },
+        stored: upload.uploadRef ? { backend: upload.storageBackend!, key: uploadedFileKey(upload) } : undefined,
         mime: upload.mime,
         side: upload.side as SheetSide,
         batchNo: upload.batchNo ?? undefined,
@@ -856,7 +915,7 @@ async function discardUpload(upload: UploadParts & { receivedChunks: number }): 
     if (count > 0) return;
     seen = await db.scanUpload.findUnique({
       where: { id: seen.id },
-      select: { id: true, storageBackend: true, receivedChunks: true },
+      select: { ...PARTS_PLACE, receivedChunks: true },
     });
   }
 }
@@ -885,7 +944,7 @@ export async function interruptScanUploads(
   if (uploadIds.length === 0) return 0;
   const rows = await collectionDb(collectionId).scanUpload.findMany({
     where: { id: { in: [...uploadIds] }, collectionId, status: "uploading", collection: { ownerId } },
-    select: { id: true, storageBackend: true },
+    select: PARTS_PLACE,
   });
   return interrupt(collectionId, rows);
 }
@@ -911,7 +970,7 @@ export async function interruptStalledScanUploads(
       updatedAt: { lt: new Date(now - SCAN_UPLOAD_STALL_MS) },
       collection: { ownerId },
     },
-    select: { id: true, storageBackend: true },
+    select: PARTS_PLACE,
   });
   return interrupt(collectionId, rows);
 }
@@ -958,7 +1017,7 @@ async function dropInterruptedParts(collectionId: string, upload: PartsPlace): P
   if ((await tryRemoveParts(upload)) && storageBackend) {
     await collectionDb(collectionId).scanUpload.updateMany({
       where: { id, status: "interrupted" },
-      data: { storageBackend: null },
+      data: { storageBackend: null, uploadRef: null },
     });
   }
 }
@@ -1008,9 +1067,8 @@ export async function gcStaleScanUploads(
       status: { in: [...SWEEPABLE_SCAN_UPLOAD_STATUSES] },
     },
     select: {
-      id: true,
+      ...PARTS_PLACE,
       collectionId: true,
-      storageBackend: true,
       receivedChunks: true,
       receivedBytes: true,
       status: true,
@@ -1028,7 +1086,7 @@ export async function gcStaleScanUploads(
 
   const interrupted = await queue.findMany({
     where: { updatedAt: { lt: cutoff }, status: "interrupted", storageBackend: { not: null } },
-    select: { id: true, collectionId: true, storageBackend: true },
+    select: { ...PARTS_PLACE, collectionId: true },
   });
   for (const upload of interrupted) await dropInterruptedParts(upload.collectionId, upload);
   await removeLeftoverDirectories(cutoff);

@@ -16,6 +16,9 @@ import { openScanUpload } from "@/lib/scan-uploads";
  * The parts, the finalize and the abort are at `/api/collections/[collectionId]/scan-sheets/uploads/[uploadId]`
  * — a chunk is addressed by its upload and never needed the order in its path.
  *
+ * A page that can send the scan to storage by itself says `direct` (#3579), and is then answered `direct`
+ * where the storage can take it: it asks for the addresses at `uploads/[uploadId]/addresses`.
+ *
  * `side=front` with no `batchNo` opens a new batch and `side=back` names the batch its front is in,
  * exactly as the single-request route did — the questions the upload answers are unchanged, they
  * are just asked at the start instead of alongside the bytes. A back sent together with its front
@@ -48,6 +51,7 @@ export async function POST(
     turnover?: unknown;
     frontUploadId?: unknown;
     totalBytes?: unknown;
+    direct?: unknown;
   };
 
   if (input.side !== "front" && input.side !== "back") {
@@ -91,7 +95,7 @@ export async function POST(
       turnover,
       frontUploadId,
       totalBytes: input.totalBytes,
-    });
+    }, { direct: input.direct === true });
     return NextResponse.json(opened, { status: 201 });
   } catch (err) {
     if (err instanceof ScanAuthError) {

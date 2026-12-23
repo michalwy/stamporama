@@ -442,6 +442,10 @@ export const FILES: Readonly<Record<string, ModuleName>> = {
   // Every kind of work on pictures is done here (#3577), and most of it is cutting card scans.
   "picture-job-worker.ts": "intake",
   "picture-jobs.ts": "photos",
+  // A file the browser sends straight to storage (#3579): photos and card scans alike.
+  "file-uploads.ts": "photos",
+  "browser-uploads.ts": "intake",
+  "file-upload-route.ts": "intake",
 };
 
 /**

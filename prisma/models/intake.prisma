@@ -602,6 +602,11 @@ model ScanUpload {
    * the process that received them: the rule, and every upload from before the column. Decided at the
    * open and kept, so an upload is finished where it was begun. */
   storageBackend String?
+  /** What the storage calls the upload of a scan the browser sends to it by itself (#3579): then the scan is
+   * one object under `staging/<id>/` in `storageBackend`, and `chunkBytes` is the size of its parts. Which
+   * of them are there is asked of the storage, so the two counts below stay 0 until all are. Null is a scan
+   * that comes through the app, part after part. */
+  uploadRef      String?  @map("upload_ref")
   /** How many parts have been stored. Also the index of the **next** part expected: chunks arrive
    * in order, so this is both the progress the client is acknowledged with and the count the
    * sweep addresses the parts by. */

@@ -9,7 +9,9 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListMultipartUploadsCommand,
   ListObjectsV2Command,
+  ListPartsCommand,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -18,6 +20,8 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { CACHE_CONTROL, leastSeconds, signedPeriod } from "./signed-address";
 import type {
+  HeldPart,
+  PartUploads,
   ResolveResult,
   Storage,
   StorageAccess,
@@ -41,6 +45,9 @@ const PARTS_AT_ONCE = 3;
 /** The largest object the protocol takes in one request. */
 const WHOLE_MAX_BYTES = 5 * 1024 * 1024 * 1024;
 const DELETES_AT_ONCE = 16;
+/** How long a browser may send a part to the address it was given (#3579). It asks for another when that
+ * is over, so this need not outlast a slow line. */
+const PART_ADDRESS_SECONDS = 15 * 60;
 
 function setting(name: string): string {
   return process.env[`STAMPORAMA_S3_${name}`]?.trim() ?? "";
@@ -96,8 +103,63 @@ async function* inParts(input: Readable): AsyncGenerator<Buffer> {
   if (size > 0 || !any) yield Buffer.concat(held);
 }
 
+/** The upload in parts was completed or given up, by whoever did it. */
+function isNoSuchUpload(err: unknown): boolean {
+  const { name, $metadata } = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return name === "NoSuchUpload" || ($metadata?.httpStatusCode === 404 && name !== "NoSuchBucket");
+}
+
 export class S3Storage implements Storage {
   readonly backend = "s3" as const;
+
+  /** Files a browser sends in parts, straight to the store (#3579). */
+  readonly uploads: PartUploads = {
+    partBytes: () => PART_BYTES,
+    // Smaller parts are not taken by every store, and what stops these is rarely their size: it is a
+    // bucket that does not allow the app's address.
+    otherwise: () => "app",
+    begin: async (key, mime) => {
+      const { UploadId } = await this.client().send(
+        new CreateMultipartUploadCommand({ ...this.at(key), ContentType: mime, CacheControl: CACHE_CONTROL })
+      );
+      if (!UploadId) throw new Error(`The storage began no upload for ${key}.`);
+      return UploadId;
+    },
+    // The length is signed with it, so an address is good for the part it was made for and no larger file.
+    address: ({ key, ref }, PartNumber, ContentLength) =>
+      getSignedUrl(this.client(), new UploadPartCommand({ ...this.at(key), UploadId: ref, PartNumber, ContentLength }), {
+        expiresIn: PART_ADDRESS_SECONDS,
+      }),
+    held: async ({ key, ref }) => {
+      const held: HeldPart[] = [];
+      let PartNumberMarker: string | undefined;
+      try {
+        do {
+          const page = await this.client().send(
+            new ListPartsCommand({ ...this.at(key), UploadId: ref, PartNumberMarker })
+          );
+          for (const { PartNumber, Size, ETag } of page.Parts ?? []) {
+            held.push({ part: Number(PartNumber), sizeBytes: Number(Size ?? 0), tag: ETag });
+          }
+          PartNumberMarker = page.IsTruncated ? page.NextPartNumberMarker : undefined;
+        } while (PartNumberMarker);
+      } catch (err) {
+        if (isNoSuchUpload(err)) return null;
+        throw err;
+      }
+      return held;
+    },
+    complete: async ({ key, ref }, parts) => {
+      await this.client().send(
+        new CompleteMultipartUploadCommand({
+          ...this.at(key),
+          UploadId: ref,
+          MultipartUpload: { Parts: parts.map(({ part, tag }) => ({ PartNumber: part, ETag: tag })) },
+        })
+      );
+    },
+    abort: ({ key, ref }) => this.abortUpload({ ...this.at(key), UploadId: ref }),
+  };
 
   // Made on first use, so that an installation without it needs none of its settings.
   private made: S3Client | null = null;
@@ -244,6 +306,14 @@ export class S3Storage implements Storage {
     }
   }
 
+  private async abortUpload(upload: { Bucket: string; Key: string; UploadId: string }): Promise<void> {
+    await this.client()
+      .send(new AbortMultipartUploadCommand(upload))
+      .catch((err: unknown) => {
+        if (!isNoSuchUpload(err)) throw err;
+      });
+  }
+
   async stat(key: string): Promise<StorageStat> {
     const said = await this.client()
       .send(new HeadObjectCommand(this.at(key)))
@@ -320,6 +390,7 @@ export class S3Storage implements Storage {
   }
 
   async deletePrefix(prefix: string): Promise<void> {
+    await this.abortUnder(prefix);
     const failures: unknown[] = [];
     for await (const page of this.under(prefix)) {
       const queue = page.map(({ Key }) => ({ Bucket: required("BUCKET"), Key: Key! }));
@@ -334,6 +405,24 @@ export class S3Storage implements Storage {
     }
     if (failures.length > 0) {
       throw new AggregateError(failures, `${failures.length} object(s) under ${prefix} could not be deleted.`);
+    }
+  }
+
+  /** Give up what is still on its way in under a prefix (#3579). It is no object, so no listing of those
+   * shows it. Not every store tells, and there the bucket's own rule for unfinished uploads ends them. */
+  private async abortUnder(prefix: string): Promise<void> {
+    const trimmed = prefix.replace(/^\/+|\/+$/g, "");
+    if (trimmed.length === 0) return;
+    const { Bucket, Key } = this.at(trimmed);
+    try {
+      const { Uploads } = await this.client().send(
+        new ListMultipartUploadsCommand({ Bucket, Prefix: `${Key}/` })
+      );
+      for (const { Key: key, UploadId } of Uploads ?? []) {
+        if (key && UploadId) await this.abortUpload({ Bucket, Key: key, UploadId });
+      }
+    } catch {
+      // As said above.
     }
   }
 

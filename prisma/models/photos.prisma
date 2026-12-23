@@ -169,6 +169,10 @@ model PhotoUpload {
   originalWidth  Int?     @map("original_width")
   originalHeight Int?     @map("original_height")
   sizeBytes      Int
+  /** While the browser is still sending the file (#3579): what the storage calls the upload, and how large
+   * its parts are. Both empty once the file is there. `sizeBytes` is what was announced. */
+  uploadRef      String?  @map("upload_ref")
+  partBytes      Int?     @map("part_bytes")
   createdAt      DateTime @default(now())
 
   /** A photo waiting to be read by the AI is staged here too (#3452), until the read ends. */

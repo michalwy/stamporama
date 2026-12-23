@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import type { OpenedSheetUpload } from "../../src/app/c/[collectionSlug]/shared/upload-sheet-chunks";
+import type { ChunkedSheetUpload } from "../../src/app/c/[collectionSlug]/shared/upload-sheet-chunks";
 
 // A card scan behind a proxy that will not pass a part of 4 MB (#3592). The server here is the smallest
 // one that keeps to the rules of the real one; the proxy in front of it is what each test is about.
@@ -22,7 +22,7 @@ class Installation {
     readonly mayShrink = true
   ) {}
 
-  get upload(): OpenedSheetUpload {
+  get upload(): ChunkedSheetUpload {
     return { id: "u", chunkBytes: this.chunkBytes, chunks: Math.ceil(this.totalBytes / this.chunkBytes) };
   }
 
@@ -50,7 +50,7 @@ class Installation {
 const UPTO = (limit: number, otherwise: "drop" | number): Proxy => (bytes) => (bytes <= limit ? "pass" : otherwise);
 
 describe("sending a card scan in parts (#3592)", () => {
-  let send: (at: Installation, upload?: OpenedSheetUpload) => Promise<OpenedSheetUpload>;
+  let send: (at: Installation, upload?: ChunkedSheetUpload) => Promise<ChunkedSheetUpload>;
   let page = 0;
 
   beforeEach(async () => {
@@ -67,7 +67,7 @@ describe("sending a card scan in parts (#3592)", () => {
         upload,
         file,
         onProgress: () => {},
-        onResized: (resized) => (last = resized),
+        onResized: (resized) => "chunks" in resized && (last = resized),
       });
       return last;
     };
