@@ -9,7 +9,8 @@ import { loadStampThumbs } from "@/lib/photos/stamp-thumbs";
 import { getPhoneGoalMarks } from "@/lib/phone-goals";
 import { PICKER_LIMIT } from "@/lib/stamps";
 import { trimTextInput } from "@/lib/text-input";
-import { phoneHomePath, PHONE_COLLECTIONS_PATH } from "@/lib/phone";
+import { externalProvider } from "@/lib/auth-source";
+import { phoneAllCollectionsHref, phoneHomePath } from "@/lib/phone";
 import { Icon } from "@/app/icons";
 import { PhoneScreen, phoneRow } from "@/app/phone-screen";
 import { aiActionsAvailable } from "@/lib/ai-suggestions/structured-call";
@@ -39,7 +40,9 @@ export default async function PhoneHomePage({ params, searchParams }: PhoneHomeP
   if (!collection) notFound();
   // The way to another collection, offered only when there is one to go to. It is the phone's list,
   // not `/phone`, which comes straight back to the collection last opened (#2574).
-  const several = (await getCollectionsByOwner(session.user.id)).length > 1;
+  // Where the provider lists them all, it is always offered: the others may be in another installation (#3608).
+  const provider = externalProvider();
+  const others = provider?.collectionsUrl || (await getCollectionsByOwner(session.user.id)).length > 1;
   const home = phoneHomePath(collectionSlug);
   // The desk's *have I got this?* search, its stamps only: an issue is reached by browsing (#2005)
   // and a copy is read on its stamp's screen.
@@ -79,9 +82,9 @@ export default async function PhoneHomePage({ params, searchParams }: PhoneHomeP
           ))}
         </nav>
       )}
-      {several && (
+      {others && (
         <Link
-          href={PHONE_COLLECTIONS_PATH}
+          href={phoneAllCollectionsHref(provider)}
           style={{ ...phoneRow, marginTop: "auto", color: "var(--color-text-secondary)" }}
         >
           <Icon name="collections" size="lg" />

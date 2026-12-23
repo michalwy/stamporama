@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { COLLECTIONS_PATH, deskStartPath } from "@/lib/desk-collection";
+import { COLLECTIONS_PATH, allCollectionsHref, deskStartPath } from "@/lib/desk-collection";
 import { SIGN_IN_LANDING, isReturnableScreen, landingAfterSignIn } from "@/lib/sign-in-return";
 
 // #2765 — signing in opened the Collections list every time, so the collection used every day had
@@ -35,5 +35,13 @@ describe("where the desk starts (#2765)", () => {
     // Until #2765 the list was the landing itself and so never a return address; now it is a screen.
     assert.equal(isReturnableScreen(COLLECTIONS_PATH), true);
     assert.equal(landingAfterSignIn(COLLECTIONS_PATH), COLLECTIONS_PATH);
+  });
+});
+
+describe("where All collections leads (#3608)", () => {
+  it("is the app's own list unless the provider has one of all of them", () => {
+    assert.equal(allCollectionsHref(null), COLLECTIONS_PATH);
+    assert.equal(allCollectionsHref({ collectionsUrl: null }), COLLECTIONS_PATH);
+    assert.equal(allCollectionsHref({ collectionsUrl: "https://account.example.com/all" }), "https://account.example.com/all");
   });
 });

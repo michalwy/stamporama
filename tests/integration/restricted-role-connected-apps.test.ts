@@ -17,6 +17,7 @@ runsAsTheRestrictedRole("connected apps", [
   "credential-endpoint-rate-limits.test.ts",
   "external-access-tokens.test.ts",
   "external-collection-grant.test.ts",
+  "external-collections-list.test.ts",
   "external-sign-in-off.test.ts",
   "external-sign-in-unusual-provider.test.ts",
   "external-sign-in.test.ts",

@@ -18,6 +18,7 @@ export const OIDC_CLIENT_ID_SETTING = "STAMPORAMA_OIDC_CLIENT_ID";
 export const OIDC_CLIENT_SECRET_SETTING = "STAMPORAMA_OIDC_CLIENT_SECRET";
 export const OIDC_ACCOUNT_URL_SETTING = "STAMPORAMA_OIDC_ACCOUNT_URL";
 export const OIDC_NEW_COLLECTION_URL_SETTING = "STAMPORAMA_OIDC_NEW_COLLECTION_URL";
+export const OIDC_COLLECTIONS_URL_SETTING = "STAMPORAMA_OIDC_COLLECTIONS_URL";
 export const OIDC_API_AUDIENCE_SETTING = "STAMPORAMA_OIDC_API_AUDIENCE";
 
 /** The app's own address. It has to be set in external mode: the provider sends people back to it. */
@@ -36,6 +37,9 @@ export interface ExternalProvider {
   readonly accountUrl: string;
   /** Where *New collection* leads; `null` when it is not offered. */
   readonly newCollectionUrl: string | null;
+  /** Where all of a person's collections are listed, those of other installations included; `null` when
+   *  the app's own list is the whole of it. */
+  readonly collectionsUrl: string | null;
   /** One more audience accepted on access tokens. */
   readonly apiAudience: string | null;
   /** This app's own address, without a trailing slash. */
@@ -79,6 +83,8 @@ export function readIdentitySource(env: Env): ExternalProvider | null {
   webAddress(OIDC_ACCOUNT_URL_SETTING, accountUrl);
   const newCollectionUrl = optional(env, OIDC_NEW_COLLECTION_URL_SETTING);
   if (newCollectionUrl) webAddress(OIDC_NEW_COLLECTION_URL_SETTING, newCollectionUrl);
+  const collectionsUrl = optional(env, OIDC_COLLECTIONS_URL_SETTING);
+  if (collectionsUrl) webAddress(OIDC_COLLECTIONS_URL_SETTING, collectionsUrl);
 
   return {
     issuer,
@@ -86,6 +92,7 @@ export function readIdentitySource(env: Env): ExternalProvider | null {
     clientSecret: required(env, OIDC_CLIENT_SECRET_SETTING),
     accountUrl,
     newCollectionUrl,
+    collectionsUrl,
     apiAudience: optional(env, OIDC_API_AUDIENCE_SETTING),
     publicUrl,
   };

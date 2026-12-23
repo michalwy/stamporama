@@ -4,6 +4,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { externalProvider } from "@/lib/auth-source";
+import { allCollectionsHref } from "@/lib/desk-collection";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { QueryProvider } from "@/app/query-provider";
 import { feedbackEnabled } from "@/lib/feedback-setting";
@@ -85,6 +86,7 @@ export default async function CollectionLayout({
                   appVersion={getAppVersionLabel()}
                   appReleaseDate={getAppReleaseDate()}
                   accountUrl={externalProvider()?.accountUrl ?? null}
+                  allCollectionsHref={allCollectionsHref(externalProvider())}
                   feedbackEnabled={feedbackEnabled()}
                 />
               }

@@ -407,6 +407,7 @@ What goes into `.env`, beside a correct `BETTER_AUTH_URL`:
 | `STAMPORAMA_OIDC_CLIENT_ID`, `STAMPORAMA_OIDC_CLIENT_SECRET` | this app's credentials there; the second is a secret |
 | `STAMPORAMA_OIDC_ACCOUNT_URL` | where a person looks after their account; *Account* leads there |
 | `STAMPORAMA_OIDC_NEW_COLLECTION_URL` | optional: where *New collection* leads |
+| `STAMPORAMA_OIDC_COLLECTIONS_URL` | optional: where the provider's side lists all of a person's collections, for when several installations share it; *All collections* leads there in place of the app's own list ([ADR-0096, decision 8](docs/decisions/0096-accounts-from-an-external-identity-provider.md#8-what-the-screens-show)) |
 | `STAMPORAMA_OIDC_API_AUDIENCE` | optional: one more audience accepted on access tokens, for assistants and scripts that reach this installation at another address |
 
 With a wrong setting the app does not start, and the log names the setting. It never falls back to

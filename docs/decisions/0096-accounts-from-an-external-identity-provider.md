@@ -42,6 +42,7 @@ stays Better Auth.
 | `STAMPORAMA_OIDC_CLIENT_ID`, `STAMPORAMA_OIDC_CLIENT_SECRET` | the app's credentials there |
 | `STAMPORAMA_OIDC_ACCOUNT_URL` | a person's account at the provider (decision 8) |
 | `STAMPORAMA_OIDC_NEW_COLLECTION_URL` | optional: where *New collection* leads (decision 6) |
+| `STAMPORAMA_OIDC_COLLECTIONS_URL` | optional: where all of a person's collections are listed (decision 8) |
 | `STAMPORAMA_OIDC_API_AUDIENCE` | optional: one more audience accepted on access tokens (decision 7) |
 
 **A wrong configuration stops the process and never falls back to local**, which would open password
@@ -234,6 +235,20 @@ Building it (#3481) settled the rest:
 - An *Account* link beside *Sign out*, to `STAMPORAMA_OIDC_ACCOUNT_URL`.
 - *Settings → Assistant & API* keeps the extension. In place of connected apps and tokens for agents it
   says that these are managed in the person's account, with the link.
+- **Where the provider lists all of a person's collections, that list is the one shown** (#3608; the owner,
+  2026-12-23: a person sees all the collections of their account wherever a list of them is shown).
+  Several installations can share one provider, and then each holds only some of a person's collections.
+  With `STAMPORAMA_OIDC_COLLECTIONS_URL` set, *All collections*, `/collections`, and *Other collections* and
+  `/phone/collections` on the phone lead there. The rest of the app stays as it is: signing in opens
+  the collection last used here, and the list only when there is none.
+  - The app passes the browser on and reads nothing from there. Drawing the list itself would take a call
+    of its own, a credential for it and an answer for when it fails.
+  - Somebody signed out is passed on too, not asked to sign in here first: with all their collections
+    elsewhere they would be refused.
+  - From the phone the address carries `view=phone`, which asks for links to `/c/<address>/phone` in place of
+    `/c/<address>`. A page that does not know it ignores it.
+  - The app's own list is then not shown, nor the link to the administrator's panel on it: the panel is
+    at `/admin`.
 - Everything else is as it is.
 
 ### 9. Administration
@@ -312,3 +327,4 @@ Building it (#3481) settled the rest:
 | decisions 1 to 5 and 8 to 11 | #3479 |
 | decision 6, and the grant as a ground | #3480 |
 | decision 7, and what decision 8 says about Settings | #3481 |
+| the list of all of a person's collections, decision 8 | #3608 |

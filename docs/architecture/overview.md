@@ -1020,6 +1020,7 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `STAMPORAMA_OIDC_CLIENT_ID`, `STAMPORAMA_OIDC_CLIENT_SECRET` | with `external` | The app's credentials at the provider. The second is a secret |
 | `STAMPORAMA_OIDC_ACCOUNT_URL` | with `external` | Where a person looks after their account; the *Account* link |
 | `STAMPORAMA_OIDC_NEW_COLLECTION_URL` | no | Where *New collection* leads in external mode; unset, it is not offered |
+| `STAMPORAMA_OIDC_COLLECTIONS_URL` | no | Where the provider's side lists all of a person's collections; *All collections* leads there in place of the app's own list |
 | `STAMPORAMA_OIDC_API_AUDIENCE` | no | One more audience accepted on the provider's access tokens |
 | `ADMIN_EMAILS` | no | Comma-separated email addresses of the instance's administrators — who may open `/admin` and use the admin MCP tools; trimmed, case-insensitive. Unset: nobody (#2729) |
 | `STAMPORAMA_BACKGROUND_JOBS` | no | `off` keeps a process out of the background work, which another one then has to do (#3314, #3450). Unset or `on`: it takes a share of it, with every other process that does (#3538). `node build/worker.mjs` always does |

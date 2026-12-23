@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth";
 import { carriedGrant, checkGrantOf } from "@/lib/auth-grant";
 import { GRANT_REFUSALS } from "@/lib/auth-grant-rules";
 import { externalProvider } from "@/lib/auth-source";
+import { allCollectionsHref } from "@/lib/desk-collection";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { CardLink, ExternalSignInCard } from "../../sign-in/external-sign-in-card";
 import { CreateCollectionForm } from "../create-collection-form";
@@ -41,7 +42,7 @@ export default async function NewCollectionPage() {
             <CardLink href={provider.newCollectionUrl ?? provider.accountUrl} primary>
               {provider.newCollectionUrl ? "Start again" : "Your account"}
             </CardLink>
-            <CardLink href="/collections">All collections</CardLink>
+            <CardLink href={allCollectionsHref(provider)}>All collections</CardLink>
           </>
         }
       >
@@ -66,7 +67,7 @@ export default async function NewCollectionPage() {
     >
       <div style={{ width: "100%", maxWidth: "24rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
         <CreateCollectionForm granted={{ slug: checked.grant.slug, name: checked.grant.name }} />
-        <Link href="/collections" style={{ fontSize: "0.875rem", color: "var(--color-accent)", textAlign: "center" }}>
+        <Link href={allCollectionsHref(provider)} style={{ fontSize: "0.875rem", color: "var(--color-accent)", textAlign: "center" }}>
           All collections
         </Link>
       </div>

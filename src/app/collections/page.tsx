@@ -18,15 +18,19 @@ export const metadata = { title: "Collections" };
 
 export default async function CollectionsPage() {
   const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) redirect(await signInPath());
+  const provider = externalProvider();
+  if (!session) redirect(provider?.collectionsUrl ?? (await signInPath()));
 
   const collections = await getCollectionsByOwner(session.user.id);
-  // The way into the administrator's panel (#2719), shown to administrators only.
-  const admin = await isAdmin(session.user.id);
-  const provider = externalProvider();
   // Somebody with nothing here yet and a grant to create it came for that, wherever signing in put them.
   const grant = provider && collections.length === 0 ? carriedGrant(await cookies()) : null;
   if (provider && grant && (await checkGrantOf(provider, grant, session.user.id)).ok) redirect(NEW_COLLECTION_PATH);
+  // Where the provider lists all of a person's collections, that is the list: what is here may be only
+  // some of them (#3608). It asks who somebody is itself, so nobody is asked to sign in here first: this
+  // installation would refuse a person whose collections are all elsewhere.
+  if (provider?.collectionsUrl) redirect(provider.collectionsUrl);
+  // The way into the administrator's panel (#2719), shown to administrators only.
+  const admin = await isAdmin(session.user.id);
 
   return (
     <div
