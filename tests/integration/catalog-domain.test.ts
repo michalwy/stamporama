@@ -1,4 +1,4 @@
-import { describe, it, before, after } from "node:test";
+import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "./owner-db";
 import {
@@ -12,7 +12,10 @@ import {
   createCatalogEdition,
   updateCatalogEdition,
   deleteCatalogEdition,
+  getCatalogNames,
+  loadStandardCatalogs,
 } from "../../src/lib/catalog";
+import { STANDARD_CATALOGS } from "../../src/lib/standard-catalogs";
 
 async function createTestUser(suffix: string) {
   return prisma.user.create({
@@ -373,5 +376,86 @@ describe("createCatalogEdition / updateCatalogEdition / deleteCatalogEdition", (
       () => deleteCatalogEdition("wrong-user", collectionId, ed.id),
       /access denied/i
     );
+  });
+});
+
+describe("loadStandardCatalogs (#3607)", () => {
+  let userId: string;
+  let collectionId: string;
+  const michel = STANDARD_CATALOGS.find((v) => v.name === "Michel")!;
+  const shape = (tree: Awaited<ReturnType<typeof getCatalogTree>>) =>
+    tree.map((v) => [v.name, v.abbreviation, v.catalogNames.map((n) => [n.name, n.currency])]);
+
+  beforeEach(async () => {
+    const ts = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    userId = (await createTestUser(`std-${ts}`)).id;
+    collectionId = (await createTestCollection(userId, `std-${ts}`)).id;
+  });
+
+  afterEach(async () => {
+    await prisma.collection.deleteMany({ where: { ownerId: userId } });
+    await prisma.user.delete({ where: { id: userId } });
+  });
+
+  it("creates every vendor and book of the set, with no edition and no factor", async () => {
+    await loadStandardCatalogs(userId, collectionId, STANDARD_CATALOGS);
+    const tree = await getCatalogTree(userId, collectionId);
+    assert.deepEqual(
+      tree.map((v) => [v.name, v.abbreviation, v.manualFactor]),
+      STANDARD_CATALOGS.map((v) => [v.name, v.abbreviation, null])
+    );
+    for (const vendor of STANDARD_CATALOGS) {
+      const loaded = tree.find((v) => v.name === vendor.name)!;
+      assert.deepEqual(new Set(loaded.catalogNames.map((n) => n.name)), new Set(vendor.books));
+      assert.equal(loaded.catalogNames.length, vendor.books.length);
+      for (const book of loaded.catalogNames) {
+        assert.equal(book.currency, vendor.currency);
+        assert.equal(book.manualFactor, null);
+        assert.deepEqual(book.catalogEditions, []);
+      }
+    }
+  });
+
+  it("puts Europa 2 before Europa 10, in the tree and in the flat list", async () => {
+    await loadStandardCatalogs(userId, collectionId, [michel]);
+    const [vendor] = await getCatalogTree(userId, collectionId);
+    assert.deepEqual(vendor.catalogNames.map((n) => n.name), [...michel.books]);
+    assert.deepEqual((await getCatalogNames(userId, collectionId)).map((n) => n.name), [...michel.books]);
+  });
+
+  it("creates only what was chosen", async () => {
+    await loadStandardCatalogs(userId, collectionId, [{ ...michel, books: ["Deutschland"] }]);
+    assert.deepEqual(shape(await getCatalogTree(userId, collectionId)), [
+      ["Michel", "Mi", [["Deutschland", "EUR"]]],
+    ]);
+  });
+
+  it("leaves a vendor that is there as it is, found by name or by abbreviation", async () => {
+    await createCatalogVendor(userId, collectionId, { name: "michel", abbreviation: "MK" });
+    await createCatalogVendor(userId, collectionId, { name: "Scott Standard", abbreviation: "SN" });
+    const before = await getCatalogTree(userId, collectionId);
+    await loadStandardCatalogs(userId, collectionId, STANDARD_CATALOGS);
+    const after = await getCatalogTree(userId, collectionId);
+    assert.equal(after.length, STANDARD_CATALOGS.length);
+    for (const vendor of before) assert.deepEqual(after.find((v) => v.id === vendor.id), vendor);
+  });
+
+  it("creates nothing twice, one load after another or two at once", async () => {
+    await Promise.all([
+      loadStandardCatalogs(userId, collectionId, STANDARD_CATALOGS),
+      loadStandardCatalogs(userId, collectionId, STANDARD_CATALOGS),
+    ]);
+    const first = await getCatalogTree(userId, collectionId);
+    assert.equal(first.length, STANDARD_CATALOGS.length);
+    await loadStandardCatalogs(userId, collectionId, STANDARD_CATALOGS);
+    assert.deepEqual(await getCatalogTree(userId, collectionId), first);
+  });
+
+  it("refuses another user's collection", async () => {
+    await assert.rejects(
+      () => loadStandardCatalogs("wrong-user", collectionId, STANDARD_CATALOGS),
+      /access denied/i
+    );
+    assert.deepEqual(await getCatalogTree(userId, collectionId), []);
   });
 });

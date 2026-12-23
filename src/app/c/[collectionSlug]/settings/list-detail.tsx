@@ -292,10 +292,14 @@ export function AddRowAction({
   label,
   onAdd,
   disabledHint,
+  before,
 }: {
   label: string;
   onAdd: () => void;
   disabledHint?: string;
+  /** A second way to fill the list, drawn left of *Add …* as a secondary button (Catalogs' *Load
+   *  standard catalogs*, #3607). */
+  before?: ReactNode;
 }) {
   const button = (
     <DialogPrimaryButton type="button" onClick={onAdd} disabled={!!disabledHint}>
@@ -305,6 +309,7 @@ export function AddRowAction({
   );
   return (
     <SettingsPageAction>
+      {before}
       {disabledHint ? <Tooltip content={disabledHint}>{button}</Tooltip> : button}
     </SettingsPageAction>
   );
@@ -463,16 +468,25 @@ export function ListRow({
   );
 }
 
-/** A row's name: it takes the room, and yields — ellipsised — before any badge beside it does. */
-export function RowName({ children, strong }: { children: ReactNode; strong?: boolean }) {
+/** A row's name: it takes the room, and yields — ellipsised — before any badge beside it does. `wrap`
+ *  gives it a second line instead, where names differ only at their end (a catalogue's volumes). */
+export function RowName({
+  children,
+  strong,
+  wrap,
+}: {
+  children: ReactNode;
+  strong?: boolean;
+  wrap?: boolean;
+}) {
   return (
     <span
       style={{
         flex: 1,
         minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...(wrap
+          ? { overflowWrap: "anywhere" }
+          : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }),
         fontWeight: strong ? 600 : 500,
       }}
     >

@@ -151,6 +151,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "entity-translations",
       "completeness*",
       "duplicate-catalog",
+      "standard-catalogs",
       "list-area-year-filter",
       "still-valid-postage",
     ],
