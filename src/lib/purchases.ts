@@ -312,14 +312,16 @@ export async function listPurchasesPaginated(
   const offset = filters.offset ?? 0;
   const dir = filters.sortDir ?? "desc";
   const sortBy = filters.sortBy ?? "purchasedAt";
+  // The `id` comes last in every sort (#3600): purchases equal in the rest have no place of their own,
+  // so two pages could both show one, or neither.
   const orderBy: Prisma.PurchaseOrderByWithRelationInput[] =
     sortBy === "createdAt"
-      ? [{ createdAt: dir }]
+      ? [{ createdAt: dir }, { id: dir }]
       : sortBy === "statusChangedAt"
-        ? [{ statusChangedAt: dir }, { createdAt: dir }]
+        ? [{ statusChangedAt: dir }, { createdAt: dir }, { id: dir }]
         : sortBy === "toCompleteSince"
-          ? [{ toCompleteSince: dir }, { createdAt: dir }]
-          : [{ purchasedAt: dir }, { createdAt: dir }];
+          ? [{ toCompleteSince: dir }, { createdAt: dir }, { id: dir }]
+          : [{ purchasedAt: dir }, { createdAt: dir }, { id: dir }];
 
   const rows = await collectionDb(collectionId).purchase.findMany({
     where: buildPurchaseListWhere(collectionId, filters),

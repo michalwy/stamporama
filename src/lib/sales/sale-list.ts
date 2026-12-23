@@ -438,7 +438,9 @@ export async function listSalesPaginated(
 
   const rows = await collectionDb(collectionId).sale.findMany({
     where: saleListWhere(collectionId, filters),
-    orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }],
+    // The `id` comes last (#3600): sales equal in the rest have no place of their own, so two pages could
+    // both show one, or neither.
+    orderBy: [{ soldAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     take: pageSize + 1,
     skip: offset,
     select: SALE_LIST_SELECT,

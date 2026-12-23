@@ -56,6 +56,9 @@ The extended client, the generated client, PostgreSQL, hand-written migrations, 
   - **Six are ordinary pre-existing drift** that nobody has closed: an index Prisma would name differently (`allegro_category_parameter_memory`), a `DEFAULT 'EUR'` the schema does not declare (`collection.baseCurrency`), an index in the database and not in the model (`contact.defaultDelcampeListingProfileId`), a foreign key the migration wrote without `ON UPDATE CASCADE` (`issue.collectionAreaId`), and `DEFAULT ARRAY[]::text[]` on four scalar-list columns (`lot_builder_preset`, `offer_photo_entry`). Every one is expressible in the schema, so every one is closeable — by a *new* migration, never an edit.
 
   **The list above is evidence, not a lookup table.** It was taken at `7637244` (and the structural half re-derived at #744) and the second kind grows whenever a hand-written migration says something the model does not; a reader who treats it as exhaustive and finds a fifteenth table will conclude they have real drift, and a reader who treats it as a permitted-noise list will wave through their own. Neither is what it is for. **Nothing about a difference being old makes it noise** — the only question the command answers is whether *your* table is in the output, and the structural ones above are the only entries where the answer "yes, and it is fine" is structural rather than a judgement.
+- **A list read with `skip` and `take` is ordered by the row's `id` last** (#3594, #3600), or by another
+  unique column: PostgreSQL gives rows that are equal in the order no order of their own, so one may be on
+  two pages or on none.
 
 ## Expand first, contract later
 
