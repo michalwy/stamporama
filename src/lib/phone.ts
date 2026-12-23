@@ -12,6 +12,18 @@ export const PHONE_START_PATH = "/phone";
  */
 export const PHONE_COLLECTIONS_PATH = "/phone/collections";
 
+/**
+ * Where *Other collections* leads (#3608): the external provider's list of all of a person's
+ * collections when it has one, asked with `view=phone` to open them on their phone screens (ADR-0096
+ * decision 8), else the phone's own list.
+ */
+export function phoneAllCollectionsHref(provider: { readonly collectionsUrl: string | null } | null): string {
+  if (!provider?.collectionsUrl) return PHONE_COLLECTIONS_PATH;
+  const url = new URL(provider.collectionsUrl);
+  url.searchParams.set("view", "phone");
+  return url.toString();
+}
+
 /** A collection's phone start screen — the full app's link to the phone, and the icon's landing. */
 export function phoneHomePath(collectionSlug: string): string {
   return `/c/${collectionSlug}/phone`;

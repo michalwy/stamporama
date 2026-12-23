@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { PHONE_COLLECTIONS_PATH, PHONE_START_PATH, phoneHomePath, phoneSalesPath, phoneStart } from "../../src/lib/phone";
+import { PHONE_COLLECTIONS_PATH, PHONE_START_PATH, phoneAllCollectionsHref, phoneHomePath, phoneSalesPath, phoneStart } from "../../src/lib/phone";
 import { isReturnableScreen } from "../../src/lib/sign-in-return";
 
 // Where the home-screen icon lands (#2002, ADR-0072 §3): `/phone` goes straight into the collector's
@@ -56,5 +56,17 @@ describe("the phone's addresses", () => {
     assert.ok(isReturnableScreen(PHONE_START_PATH));
     assert.ok(isReturnableScreen(PHONE_COLLECTIONS_PATH));
     assert.ok(isReturnableScreen(phoneHomePath("poland")));
+  });
+});
+
+describe("where Other collections leads (#3608)", () => {
+  it("is the phone's own list unless the provider has one of all of them", () => {
+    assert.equal(phoneAllCollectionsHref(null), PHONE_COLLECTIONS_PATH);
+    assert.equal(phoneAllCollectionsHref({ collectionsUrl: null }), PHONE_COLLECTIONS_PATH);
+  });
+
+  it("asks the provider's list for phone screens, whatever its address says already", () => {
+    assert.equal(phoneAllCollectionsHref({ collectionsUrl: "https://account.example.com/all" }), "https://account.example.com/all?view=phone");
+    assert.equal(phoneAllCollectionsHref({ collectionsUrl: "https://account.example.com/?tab=all" }), "https://account.example.com/?tab=all&view=phone");
   });
 });

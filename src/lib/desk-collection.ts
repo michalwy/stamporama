@@ -9,6 +9,15 @@
 export const COLLECTIONS_PATH = "/collections";
 
 /**
+ * Where *All collections* leads (#3608): the page that lists all of a person's collections when the
+ * external provider has one, since this installation may hold only some of them, else the app's own
+ * list. `provider` is `null` in an installation that keeps its own accounts.
+ */
+export function allCollectionsHref(provider: { readonly collectionsUrl: string | null } | null): string {
+  return provider?.collectionsUrl ?? COLLECTIONS_PATH;
+}
+
+/**
  * The screen the desk starts on: the remembered collection's home when it is still one of the
  * collector's, otherwise the *Collections* list. A collection that was deleted, or that is not in
  * `collections` (someone else's), is the list rather than an error — the collector did not choose

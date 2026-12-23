@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { externalProvider } from "@/lib/auth-source";
+import { allCollectionsHref } from "@/lib/desk-collection";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { getAdminOverview, getAdminStorage, isAdmin } from "@/lib/admin";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -68,7 +69,7 @@ export default async function AdminPage() {
           <span style={{ fontWeight: 600, fontSize: "1rem", color: "var(--color-text-primary)" }}>
             Stamporama · Admin
           </span>
-          <Link href="/collections" style={{ fontSize: "0.875rem", color: "var(--color-accent)" }}>
+          <Link href={allCollectionsHref(externalProvider())} style={{ fontSize: "0.875rem", color: "var(--color-accent)" }}>
             Your collections
           </Link>
         </div>

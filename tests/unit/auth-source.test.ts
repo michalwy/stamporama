@@ -29,15 +29,18 @@ describe("where accounts come from", () => {
       clientSecret: "a-secret-nobody-prints",
       accountUrl: "https://account.example.com/me",
       newCollectionUrl: null,
+      collectionsUrl: null,
       apiAudience: null,
       publicUrl: "https://stamps.example.com",
     });
     const more = readIdentitySource({
       ...EXTERNAL,
       STAMPORAMA_OIDC_NEW_COLLECTION_URL: "https://account.example.com/new",
+      STAMPORAMA_OIDC_COLLECTIONS_URL: "https://account.example.com/collections",
       STAMPORAMA_OIDC_API_AUDIENCE: "https://api.example.com",
     });
     assert.equal(more?.newCollectionUrl, "https://account.example.com/new");
+    assert.equal(more?.collectionsUrl, "https://account.example.com/collections");
     assert.equal(more?.apiAudience, "https://api.example.com");
   });
 
@@ -62,6 +65,7 @@ describe("where accounts come from", () => {
     ["STAMPORAMA_OIDC_ACCOUNT_URL", undefined],
     ["STAMPORAMA_OIDC_ACCOUNT_URL", "javascript:alert(1)"],
     ["STAMPORAMA_OIDC_NEW_COLLECTION_URL", "account.example.com/new"],
+    ["STAMPORAMA_OIDC_COLLECTIONS_URL", "/collections"],
     ["BETTER_AUTH_URL", undefined],
     ["BETTER_AUTH_URL", "stamps.example.com"],
   ];

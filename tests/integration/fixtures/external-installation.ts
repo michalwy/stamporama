@@ -84,8 +84,10 @@ const PAGES: readonly [RegExp, string][] = [
   [/^\/collections\/new$/, "collections/new/page"],
   [/^\/admin$/, "admin/page"],
   [/^\/phone$/, "phone/page"],
+  [/^\/phone\/collections$/, "phone/collections/page"],
   [/^\/oauth\/authorize$/, "oauth/authorize/page"],
   [/^\/c\/(?<collectionSlug>[^/]+)\/settings$/, "c/[collectionSlug]/settings/page"],
+  [/^\/c\/(?<collectionSlug>[^/]+)\/phone$/, "c/[collectionSlug]/phone/page"],
   // A collection's own frame: it checks who is asking and draws the sidebar.
   [/^\/c\/(?<collectionSlug>[^/]+)/, "c/[collectionSlug]/layout"],
 ];

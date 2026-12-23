@@ -103,6 +103,10 @@ to your account and **Use another account**:
 - **Sign-in did not complete** — something went wrong on the way, or the provider could not be reached. Try
   again in a moment.
 
+**All your collections.** Your account can have collections in more than one Stamporama. Where the operator set
+it up, **All collections** in the sidebar and **Other collections** on the phone open the list in your
+account, with every one of them, whichever instance it is in.
+
 **Staying signed in** works [as everywhere](#staying-signed-in): until you sign out, or for 400 days without
 a visit. While the provider is away, you notice nothing if you are signed in; signing in works again as soon
 as it is back.

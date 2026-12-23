@@ -35,7 +35,7 @@ no good, nothing is created and the page says why:
 
 ## Viewing your collections
 
-The **Your Collections** page lists all collections you own, sorted by creation date. Click any collection name to open it. The collection you open is the one signing in takes you to next time.
+The **Your Collections** page lists all collections you own, sorted by creation date. Click any collection name to open it. The collection you open is the one signing in takes you to next time. With an account from somewhere else, the list may be [the one in your account](authentication.md#when-you-sign-in-somewhere-else) instead.
 
 ## Navigating inside a collection
 

@@ -30,7 +30,8 @@ desktop-only.
 - **`/phone`** (`src/app/phone/page.tsx`) is the manifest's `start_url` and draws nothing: it
   redirects. `phoneStart` (`src/lib/phone.ts`, pure, unit-tested) decides where: one collection → its
   phone start; several → the one **last used on the phone** (#2574), else the phone's list,
-  **`/phone/collections`** (`PHONE_COLLECTIONS_PATH`), which also says so when there are none. Signed
+  **`/phone/collections`** (`PHONE_COLLECTIONS_PATH`), which also says so when there are none, or
+  the external provider's list of them all (#3608, [`platform-auth.md`](platform-auth.md)). Signed
   out, it goes to `/sign-in?next=/phone` like any screen (#1176), so signing in on the phone lands
   back on the phone. The screen-frame test lists `/phone` as a phone redirect.
 - **The remembered collection (#2574, decided in writing the issue on 2026-11-18)** is

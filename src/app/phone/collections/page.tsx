@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { signInPath } from "@/lib/sign-in-redirect";
 import { auth } from "@/lib/auth";
 import { getCollectionsByOwner } from "@/lib/shell/collection-access";
-import { phoneHomePath } from "@/lib/phone";
+import { externalProvider } from "@/lib/auth-source";
+import { phoneAllCollectionsHref, phoneHomePath } from "@/lib/phone";
 import { Icon } from "@/app/icons";
 import { PhoneScreen, phoneRow } from "@/app/phone-screen";
 
@@ -15,6 +16,9 @@ export const metadata = { title: "Collections" };
 // collection the phone starts in next time — every phone screen of a collection remembers it.
 export default async function PhoneCollectionsPage() {
   const session = await auth.api.getSession({ headers: await headers() });
+  // As the desk's list does (`collections/page.tsx`, #3608).
+  const provider = externalProvider();
+  if (provider?.collectionsUrl) redirect(phoneAllCollectionsHref(provider));
   if (!session) redirect(await signInPath());
 
   const collections = await getCollectionsByOwner(session.user.id);

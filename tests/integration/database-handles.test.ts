@@ -299,7 +299,7 @@ describe("the code that says whom it acts for", () => {
     t.after(() => issuing.stop());
     const { issuer, clientId, clientSecret } = issuing;
     const publicUrl = "https://stamps.example.test";
-    const provider = { issuer, clientId, clientSecret, publicUrl, accountUrl: issuer, newCollectionUrl: null, apiAudience: null };
+    const provider = { issuer, clientId, clientSecret, publicUrl, accountUrl: issuer, newCollectionUrl: null, collectionsUrl: null, apiAudience: null };
     const now = { createdAt: new Date(), updatedAt: new Date() };
     await db.prisma.account.create({
       data: { id: "token", providerId: EXTERNAL_PROVIDER_ID, accountId: externalAccountKey(issuer, "43"), userId: own.userId, ...now },

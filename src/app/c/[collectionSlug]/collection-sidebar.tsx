@@ -56,6 +56,8 @@ interface CollectionSidebarProps {
   appReleaseDate: string | null;
   /** Where the person's account is, when an external provider keeps it (#3479); `null` otherwise. */
   accountUrl: string | null;
+  /** Where *All collections* leads: the app's own list, or another site's (#3608). */
+  allCollectionsHref: string;
   /** Whether this installation takes in-app feedback (#3477). */
   feedbackEnabled: boolean;
 }
@@ -598,7 +600,10 @@ function RailLink({
 }) {
   const router = useRouter();
   const [hovered, setHovered] = useState(false);
-  const warmUp = () => router.prefetch(href);
+  // Another site's page is not the router's to warm up (*All collections*, #3608).
+  const warmUp = () => {
+    if (href.startsWith("/")) router.prefetch(href);
+  };
   const activeColor = tint ? `var(--color-tag-${tint})` : "var(--color-accent)";
 
   return (
@@ -819,6 +824,7 @@ export function CollectionSidebar({
   appVersion,
   appReleaseDate,
   accountUrl,
+  allCollectionsHref,
   feedbackEnabled,
 }: CollectionSidebarProps) {
   const pathname = usePathname();
@@ -1147,7 +1153,7 @@ export function CollectionSidebar({
             }}
           >
             <RailLink
-              href="/collections"
+              href={allCollectionsHref}
               icon="collections"
               label="All collections"
               tint={null}
@@ -1322,7 +1328,7 @@ export function CollectionSidebar({
                 act, and the collections page already lists them all. Never `active` — it is not one
                 of this collection's screens. */}
             <RailLink
-              href="/collections"
+              href={allCollectionsHref}
               icon="collections"
               label="All collections"
               tint={null}
