@@ -2,11 +2,11 @@ name: Dependency audit
 
 # A signal, not a gate (#2744). This workflow is NOT one of the five required checks and must never
 # become one: an advisory published tomorrow against a dependency nobody touched would turn every
-# open pull request red. It runs weekly, on demand, and on a pull request that changes the lockfile
-# or package.json, and it is allowed to fail visibly.
+# open pull request red. It runs nightly (the owner, 2026-12-23, #3611), on demand, and on a pull
+# request that changes the lockfile or package.json, and it is allowed to fail visibly.
 on:
   schedule:
-    - cron: "17 5 * * 1"
+    - cron: "17 5 * * *"
   workflow_dispatch:
   pull_request:
     paths:

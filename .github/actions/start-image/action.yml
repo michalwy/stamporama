@@ -1,0 +1,33 @@
+name: Start the image
+description: >-
+  Starts an image that is on this machine the ways an installation does (scripts/ci/smoke-image.sh, #2761):
+  1.5.0 was published with an image that could not start. Used by a release (release.yml) and by a run
+  by hand (image.yml), so both try the same (#3611). It publishes nothing.
+
+inputs:
+  image:
+    description: "The image, as `docker run` would take it"
+    required: true
+  previous:
+    description: "The published image an update comes from"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Start it in every arrangement
+      shell: bash
+      env:
+        IMAGE_REF: ${{ inputs.image }}
+        PREVIOUS: ${{ inputs.previous }}
+      run: |
+        scripts/ci/smoke-image.sh "$IMAGE_REF"
+        # The background work in a container of its own, and the same with nowhere to write but the
+        # data directory and `.next/cache` (#3459).
+        SMOKE_WORKER=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
+        SMOKE_WORKER=1 SMOKE_READ_ONLY=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
+        # An update (#3474).
+        docker pull --quiet "$PREVIOUS"
+        SMOKE_PREVIOUS="$PREVIOUS" scripts/ci/smoke-image.sh "$IMAGE_REF"
+        # A database user that may not make the app's own role (#3475).
+        SMOKE_NO_ROLES=1 SMOKE_WORKER=1 scripts/ci/smoke-image.sh "$IMAGE_REF"

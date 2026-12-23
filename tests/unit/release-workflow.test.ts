@@ -52,11 +52,12 @@ describe("release workflow", () => {
   });
 
   it("checks the commit, builds, publishes, and only then tags and releases", () => {
-    assert.deepEqual(childrenOf("jobs"), ["gate", "checks", "build-image", "publish-image", "release"]);
+    assert.deepEqual(childrenOf("jobs"), ["gate", "checks", "build-image", "start-image", "publish-image", "release"]);
     const needs = (name: string) => job(name).find((line) => /^ {4}needs: /.test(line))?.trim();
     assert.equal(needs("checks"), "needs: [gate]");
     assert.equal(needs("build-image"), "needs: [gate, checks]");
-    assert.equal(needs("publish-image"), "needs: [build-image]");
+    assert.equal(needs("start-image"), "needs: [build-image]");
+    assert.equal(needs("publish-image"), "needs: [build-image, start-image]");
     assert.equal(needs("release"), "needs: [gate, publish-image]");
 
     const steps = (name: string) => job(name).filter((line) => /^ {6}- name: /.test(line)).map((line) => line.slice(14));
@@ -65,27 +66,46 @@ describe("release workflow", () => {
       "Publish the GitHub Release",
       "Start the extension's submission on the tag",
     ]);
-    for (const name of ["gate", "build-image", "publish-image"]) {
+    for (const name of ["gate", "build-image", "start-image", "publish-image"]) {
       assert.ok(!job(name).some((line) => /-X POST|contents: write/.test(line)), `${name} writes to the repository`);
     }
     assert.ok(!has(/latest"? ?-f sha|refs\/tags\/latest/), "no moving latest tag (#3375)");
   });
 
+  it("starts the image it built, by its digest, in a job that may only read (#3611)", () => {
+    const start = job("start-image");
+    assert.ok(!start.some((line) => /: write$/.test(line)));
+    assert.ok(start.includes("        uses: ./.github/actions/start-image"));
+    assert.ok(start.includes("          image: ${{ steps.pull.outputs.ref }}"));
+    // What the build leaves is what is started, on the same platforms.
+    const platforms = (name: string) => job(name).filter((line) => /^ {10}- platform: |^ {12}runner: /.test(line));
+    assert.deepEqual(platforms("start-image"), platforms("build-image"));
+    for (const digests of start.filter((line) => line.startsWith("            digests: "))) {
+      assert.match(digests, /digests-linux-(amd64|arm64)$/);
+    }
+    // And what gets the names is compared with it.
+    assert.ok(job("publish-image").some((line) => line.includes("scripts/ci/check-published.sh")));
+  });
+
   // A job after a skipped one runs only if its `if:` says so, and then the `if:` alone keeps an
-  // unchecked commit out: a skipped `checks` counts only beside main's own full run.
+  // unchecked commit out: a skipped `checks` counts only beside a run that tested the same files.
   it("lets nothing through on a skipped or failed check", () => {
     const condition = (name: string) => {
       const from = job(name).findIndex((line) => /^ {4}if:/.test(line));
       const rest = job(name).slice(from + 1);
       return [job(name)[from], ...rest.slice(0, rest.findIndex((line) => !/^ {6}/.test(line)))].map((line) => line.trim()).join(" ");
     };
-    assert.equal(condition("checks"), "if: needs.gate.outputs.main_run == '' && needs.gate.outputs.released != 'true'");
+    assert.equal(condition("checks"), "if: needs.gate.outputs.tested_run == '' && needs.gate.outputs.released != 'true'");
     assert.equal(
       condition("build-image"),
       "if: >- !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.released != 'true' " +
-        "&& (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.gate.outputs.main_run != ''))",
+        "&& (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.gate.outputs.tested_run != ''))",
     );
-    assert.equal(condition("publish-image"), "if: ${{ !cancelled() && needs.build-image.result == 'success' }}");
+    assert.equal(condition("start-image"), "if: ${{ !cancelled() && needs.build-image.result == 'success' }}");
+    assert.equal(
+      condition("publish-image"),
+      "if: ${{ !cancelled() && needs.build-image.result == 'success' && needs.start-image.result == 'success' }}",
+    );
     assert.equal(
       condition("release"),
       "if: >- !cancelled() && needs.gate.result == 'success' " +
@@ -106,6 +126,16 @@ describe("release workflow", () => {
       }
       if (/^\s*run: \|$/.test(line)) indent = line.search(/\S/);
     }
+  });
+});
+
+describe("a run of the image by hand (#3611)", () => {
+  const image = readFileSync(path.join(repoRoot, ".github", "workflows", "image.yml"), "utf8");
+
+  it("starts by hand only, tries what a release tries and publishes nothing", () => {
+    assert.match(image, /^on:\n {2}workflow_dispatch:\n\npermissions:\n {2}contents: read\n/m);
+    assert.match(image, /^ {8}uses: \.\/\.github\/actions\/start-image$/m);
+    assert.doesNotMatch(image, /: write$|push: true|push=true|login-action/m);
   });
 });
 

@@ -117,8 +117,8 @@ thread (or a thread started for it) merges it.
 
 ## The advisory signal (#2744)
 
-`.github/workflows/audit.yml` runs `pnpm audit --prod --audit-level moderate` weekly (Monday), on
-demand, and on a pull request that changes `package.json` or the lockfile. It is **not a required
+`.github/workflows/audit.yml` runs `pnpm audit --prod --audit-level moderate` every night (the
+owner, 2026-12-23, #3611), on demand, and on a pull request that changes `package.json` or the lockfile. It is **not a required
 check** and must not become one: a new advisory against a dependency nobody touched would turn every
 open pull request red. A red run is a prompt to refresh the lockfile — `pnpm update <package>
 --depth Infinity` for the transitive packages named in the report, no `pnpm.overrides` unless a

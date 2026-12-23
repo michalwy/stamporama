@@ -13,14 +13,15 @@ name: Release
 #
 # The procedure — and why each check is here — is `docs/agents/release-versioning.md`.
 #
-# **A commit is checked once, and no job waits for another run** (#3568, the owner, 2026-12-22).
-# `main`'s own run has checked this commit already. `Read main's run` asks whether it ran every suite;
-# if it did not, this run calls `ci.yml` and checks the commit itself. A job here follows another
-# through `needs:`, never by polling.
+# **The same files are checked once, and no job waits for another run** (#3568, #3611, the owner,
+# 2026-12-22 and 2026-12-23). `Gate` asks who ran every suite on them, `main`'s own run or the pull
+# request's; if nobody did, this run calls `ci.yml` and checks the commit itself. A job here follows
+# another through `needs:`, never by polling.
 #
 # **Nothing is tagged or published before every check is green**, the start of the very images that
 # are published included. The tag and the Release are made together, by one job, once the image is
-# there. A `v*` tag can never be deleted, so a tag made before the checks costs its number when one
+# there. The image is started by a job that may only read: what runs a built image holds nothing that
+# could publish one. A `v*` tag can never be deleted, so a tag made before the checks costs its number when one
 # fails: that is how v1.56.0 was lost.
 #
 # **A run that stopped is finished by re-running its failed jobs**, wherever it stopped. Every step
@@ -29,7 +30,7 @@ name: Release
 # **The no-downgrade guard.** This run refuses a version that is not newer than the latest published
 # release before it creates anything.
 #
-# A job after `checks` names the results it needs: `checks` is skipped when main's run is enough, and
+# A job after `checks` names the results it needs: `checks` is skipped when somebody tested the files, and
 # GitHub skips whatever follows a skipped job unless its `if:` says otherwise.
 #
 # Every value reaches a script through `env:`, never `${{ }}` inside `run:`: the notes are free text.
@@ -62,19 +63,19 @@ concurrency:
 jobs:
   # Whether this commit may be released under this version, and whether somebody checked it already.
   gate:
-    name: Read main's run
+    name: Gate
     if: github.repository == 'michalwy/stamporama' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     permissions:
       contents: read
-      # Reading main's run and what it left.
+      # Reading main's run and the pull request's.
       actions: read
 
     outputs:
-      # The run of `main` that ran every suite on this commit; empty when there is none.
-      main_run: ${{ steps.main_run.outputs.id }}
+      # The run that ran every suite on this commit's files; empty when there is none.
+      tested_run: ${{ steps.tested.outputs.id }}
       # The release before this one.
       previous: ${{ steps.version.outputs.previous }}
       # `true` when an earlier attempt of this run published the Release: nothing is built again.
@@ -135,23 +136,28 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Red or still going stops the release here. Anything less than a full check of this very
-      # commit (a documentation change skips the suites, #798) leaves the answer empty, and `checks` runs.
-      - name: Ask whether main's run ran every suite on this commit
-        id: main_run
+      # A run on `main` that is red or still going stops the release here. If nobody ran every suite on
+      # these very files (a documentation change skips them, #798), the answer is empty and `checks` runs.
+      - name: Ask who ran every suite on this commit's files
+        id: tested
         run: |
           set -euo pipefail
           id=$(scripts/ci/main-run.sh "$GITHUB_SHA")
           echo "id=$id" >> "$GITHUB_OUTPUT"
-          [ -n "$id" ] || echo "::notice::main's run did not run every suite on this commit, so this release runs them itself."
+          if [ -n "$id" ]; then
+            echo "::notice::Tested by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+          else
+            echo "::notice::Nobody ran every suite on this commit's files, so this release runs them itself."
+          fi
 
-  # Every suite of `ci.yml`, on this commit, when main's run does not stand for them.
+  # Every suite of `ci.yml`, on this commit, when no run stands for them.
   checks:
     name: Check the commit
     needs: [gate]
-    if: needs.gate.outputs.main_run == '' && needs.gate.outputs.released != 'true'
+    if: needs.gate.outputs.tested_run == '' && needs.gate.outputs.released != 'true'
     uses: ./.github/workflows/ci.yml
     permissions:
+      actions: read
       contents: read
       pull-requests: read
 
@@ -165,7 +171,7 @@ jobs:
       !cancelled()
       && needs.gate.result == 'success'
       && needs.gate.outputs.released != 'true'
-      && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.gate.outputs.main_run != ''))
+      && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.gate.outputs.tested_run != ''))
     timeout-minutes: 30
 
     permissions:
@@ -229,25 +235,6 @@ jobs:
             STAMPORAMA_BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
 
-      # Start what was just built, the way an installation does (#2761): 1.5.0 was published with
-      # an image that could not start, and the first thing to run it was the deploy. A failure here
-      # leaves this platform without a digest, so `Publish container image` never tags the release.
-      - name: Smoke-test the image
-        env:
-          IMAGE_REF: ${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
-        run: |
-          docker pull --quiet "$IMAGE_REF"
-          scripts/ci/smoke-image.sh "$IMAGE_REF"
-          # The background work in a container of its own, and the same with nowhere to write but the
-          # data directory and `.next/cache` (#3459).
-          SMOKE_WORKER=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
-          SMOKE_WORKER=1 SMOKE_READ_ONLY=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
-          # An update (#3474): `latest` is still the release before this one.
-          docker pull --quiet "$IMAGE_NAME:latest"
-          SMOKE_PREVIOUS="$IMAGE_NAME:latest" scripts/ci/smoke-image.sh "$IMAGE_REF"
-          # A database user that may not make the app's own role (#3475).
-          SMOKE_NO_ROLES=1 SMOKE_WORKER=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
-
       - name: Export digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -265,12 +252,72 @@ jobs:
           overwrite: true
           retention-days: 30
 
-  # Merge the per-architecture digests into a single multi-arch manifest and tag it.
+  # Start what was just built, the way an installation does (#2761), on each platform. **It may only
+  # read**, and when a start fails by chance it alone is run again, on the same image (#3611).
+  start-image:
+    name: Start image (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    needs: [build-image]
+    if: ${{ !cancelled() && needs.build-image.result == 'success' }}
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      packages: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            digests: digests-linux-amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            digests: digests-linux-arm64
+            runner: ubuntu-24.04-arm
+
+    env:
+      IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download this platform's digest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.digests }}
+          path: ${{ runner.temp }}/digests
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the image by its digest
+        id: pull
+        run: |
+          set -euo pipefail
+          ref="$IMAGE_NAME@sha256:$(ls "$RUNNER_TEMP/digests")"
+          docker pull --quiet "$ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      # `latest` is still the release before this one.
+      - name: Start the image
+        uses: ./.github/actions/start-image
+        with:
+          image: ${{ steps.pull.outputs.ref }}
+          previous: ${{ env.IMAGE_NAME }}:latest
+
+  # Merge the per-architecture digests into a single multi-arch manifest and tag it: the first thing
+  # anybody can see of the release.
   publish-image:
     name: Publish container image
     runs-on: ubuntu-latest
-    needs: [build-image]
-    if: ${{ !cancelled() && needs.build-image.result == 'success' }}
+    needs: [build-image, start-image]
+    if: ${{ !cancelled() && needs.build-image.result == 'success' && needs.start-image.result == 'success' }}
     timeout-minutes: 15
 
     permissions:
@@ -281,6 +328,9 @@ jobs:
       IMAGE_NAME: ghcr.io/${{ github.repository }}
 
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Download digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -316,10 +366,13 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf "$IMAGE_NAME@sha256:%s " *)
 
-      - name: Inspect published image
+      - name: Check that the version holds what was started
         env:
           VERSION: ${{ inputs.version }}
-        run: docker buildx imagetools inspect "$IMAGE_NAME:$VERSION"
+        run: |
+          set -euo pipefail
+          mapfile -t started < <(ls "$RUNNER_TEMP/digests" | sed "s|^|$IMAGE_NAME@sha256:|")
+          scripts/ci/check-published.sh "$IMAGE_NAME:$VERSION" "${started[@]}"
 
   # The tag and the Release, together: nothing that can fail a release stands between the two. Each is
   # left as it is when an earlier attempt made it.

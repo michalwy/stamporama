@@ -13,14 +13,20 @@ import { fileURLToPath } from "node:url";
 // (`./…`) and container references (`docker://…`) are not tags and are not checked.
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const ACTIONS = path.join(repoRoot, ".github", "actions");
 const WORKFLOWS = path.join(repoRoot, ".github", "workflows");
 
 const PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*$/;
 
 function usesLines(): { file: string; line: number; ref: string }[] {
   const found: { file: string; line: number; ref: string }[] = [];
-  for (const file of readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/.test(name))) {
-    readFileSync(path.join(WORKFLOWS, file), "utf8")
+  const files = [
+    ...readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/.test(name)).map((name) => path.join(WORKFLOWS, name)),
+    ...readdirSync(ACTIONS).map((name) => path.join(ACTIONS, name, "action.yml")),
+  ];
+  for (const full of files) {
+    const file = path.relative(repoRoot, full);
+    readFileSync(full, "utf8")
       .split("\n")
       .forEach((text, index) => {
         const match = /^\s*(?:-\s+)?uses:\s*(.+?)\s*$/.exec(text);

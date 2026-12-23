@@ -117,7 +117,10 @@ gh api "$R/actions/workflows/ci.yml/runs?branch=main&head_sha=<full-sha>" \
 gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
 ```
 
-Wait for it to complete (in the background, not by polling turn after turn). **A red `main` goes to
+Wait for it to complete (in the background, not by polling turn after turn). **Suites that are `skipped`
+in a green run are fine**: the change was documentation, or your pull request's run tested the very same
+files (#3611; the notice of `Detect changes` names it). A branch that was behind `main` when it merged
+is tested here. **A red `main` goes to
 the project conversation at once**, which tells the owner and files the fix-forward issue. Nobody
 reverts or patches `main` around the gate.
 

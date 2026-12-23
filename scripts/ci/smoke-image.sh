@@ -23,8 +23,8 @@
 # (#3475), or, where the role could not be made, as the user in DATABASE_URL. On a failure the containers'
 # logs are printed; they hold nothing but this throwaway instance's own output.
 #
-# The release build runs it after pushing an image by digest and before the version tag is put on
-# it. Locally: build the image (`docker build -t stamporama:local .`) and pass that name.
+# A release runs it on the image it pushed by digest, before the version tag is put on it, and
+# `image.yml` by hand (.github/actions/start-image). Locally: build the image (`docker build -t stamporama:local .`) and pass that name.
 set -euo pipefail
 
 [ $# -eq 1 ] || { echo "usage: $0 <image reference>" >&2; exit 2; }
