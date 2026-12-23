@@ -22,6 +22,7 @@ import {
   turnImage,
   UnsupportedImageError,
 } from "./photos/process";
+import { dropFile } from "./file-uploads";
 import { PICTURE_HEAD_BYTES, pictureMimeOf } from "./photos/picture-mime";
 import { photoMeasureFrame, type MeasureFrame, type PhotoPixels } from "./photo-measure-frame";
 import { normalizeRole, sortPhotos, type PhotoRole } from "./photo-order";
@@ -1424,9 +1425,14 @@ export async function discardStagedUploads(
   const where = { id: { in: [...ids] }, collectionId };
   const rows = await collectionDb(collectionId).photoUpload.findMany({
     where,
-    select: { storageBackend: true, storageKey: true, mime: true },
+    select: { id: true, storageBackend: true, storageKey: true, mime: true, uploadRef: true },
   });
-  await Promise.all(rows.map((u) => deleteVariants(u.storageBackend, u.storageKey, u.mime)));
+  await Promise.all(
+    rows.map(({ uploadRef, ...u }) =>
+      // One the browser had not finished sending (#3579) is given up at the storage as well.
+      uploadRef ? dropFile({ ...u, uploadRef }) : deleteVariants(u.storageBackend, u.storageKey, u.mime)
+    )
+  );
   return (await collectionDb(collectionId).photoUpload.deleteMany({ where })).count;
 }
 

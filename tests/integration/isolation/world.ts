@@ -304,6 +304,7 @@ export function rowsOf(world: World): Record<string, Row> {
     picture_job: { kind: "photo", status: "done", input: { json: {} }, result: { json: { id: mark } }, uploadId: null },
     scan_upload: { ...upload(), status: "failed" },
     "scan_upload.open": { ...upload(), status: "uploading" },
+    "scan_upload.arriving": { ...upload(), status: "uploading", storageBackend: "filesystem", upload_ref: "disk" },
     "scan_upload.received": { ...upload(), status: "uploading", receivedChunks: 1, receivedBytes: 1000 },
     "scan_upload.duplicate": { ...upload(), status: "duplicate" },
     ai_batch: { purpose: "catalogue", requestCount: 1, providerBatchId: mark },
@@ -580,6 +581,13 @@ export function rowsOf(world: World): Record<string, Row> {
     photo_cover: { photo_id: id("photo"), shape: "rect", style: "pixelate", strength: 3, x: 0.1, y: 0.1, width: 0.2, height: 0.2 },
 
     photo_upload: picture("photo_upload"),
+    "photo_upload.arriving": {
+      ...picture("photo_upload.arriving"),
+      storageKey: `staging/${id("photo_upload.arriving")}`,
+      sizeBytes: 1000,
+      upload_ref: "disk",
+      part_bytes: 1000,
+    },
 
     // ── The shell, connected apps ──
     list_preset: { list: "stamps", view: { json: {} }, refs: { json: [] }, labels: { json: {} } },
@@ -886,10 +894,16 @@ export async function writeWorldFiles(world: World, dataDir: string): Promise<Ma
     .withExif({ IFD0: { ImageDescription: world.mark } })
     .jpeg()
     .toBuffer();
+  // A card scan on its way, nothing of it here yet (#3579).
+  files.set(`staging/${world.id("scan_upload.arriving")}/full.jpg.arriving/file`, Buffer.alloc(0));
   for (const [name, row] of Object.entries(rowsOf(world))) {
     if (typeof row.storageKey !== "string") continue;
     const table = name.split(".")[0];
-    if (table === "photo" || table === "photo_upload") {
+    if (name === "photo_upload.arriving") {
+      // Sent whole, and not yet said to be (#3579).
+      files.set(`${row.storageKey}/full.jpg.arriving/file`, Buffer.concat([small], 1000));
+      files.set(`${row.storageKey}/full.jpg.arriving/1-1000`, Buffer.alloc(0));
+    } else if (table === "photo" || table === "photo_upload") {
       files.set(`${row.storageKey}/full.jpg`, small);
       files.set(`${row.storageKey}/thumb.jpg`, small);
     } else if (table === "scan_sheet") {

@@ -6,6 +6,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { DbTransaction } from "./db";
 import { CLOSED_TOO, collectionDb, instanceTaskDb } from "./db-handles";
+import { dropFile, uploadedFileKey } from "./file-uploads";
 import { backgroundJobsSetting } from "./platform/jobs";
 import { dataDir, getActiveStorage, getStorage, scanPartKey, stagingPrefix } from "./storage";
 import { chunkCount, chunkRange } from "./upload-chunk-rules";
@@ -22,7 +23,10 @@ import { chunkCount, chunkRange } from "./upload-chunk-rules";
  * may the one that receives the next part. They are ordinary objects under the prefix of unsaved
  * uploads.
  *
- * The upload's row says which (`storageBackend`, empty for local disk), decided once when the upload is
+ * **In storage, whole, when the browser sent it there by itself** (#3579), which is how a page does it now
+ * wherever the backend can take it. The two above are for what comes through the app.
+ *
+ * The upload's row says which (`storageBackend`, empty for local disk, and `uploadRef`), decided once when the upload is
  * opened: one begun under one arrangement is finished under it, whichever process has it in hand.
  *
  * Either way the scan is joined into **one local file, through streams**, so nothing holds it whole. It
@@ -34,7 +38,14 @@ export interface PartsPlace {
   id: string;
   /** The storage backend that holds them, or null for local disk. */
   storageBackend: string | null;
+  /** Set for a scan the browser sends to storage by itself (#3579): then it is one object there, of this
+   * type, and no parts of ours. */
+  uploadRef: string | null;
+  mime: string;
 }
+
+/** What {@link PartsPlace} is read from. */
+export const PARTS_PLACE = { id: true, storageBackend: true, uploadRef: true, mime: true } as const;
 
 /** Where an upload opened now will have its parts. */
 export function newPartsBackend(): string | null {
@@ -79,7 +90,10 @@ export async function storePart(place: PartsPlace, index: number, bytes: Buffer)
  * remote backend that cannot be reached is. */
 export async function removeParts(place: PartsPlace): Promise<void> {
   await rm(uploadDir(place.id), { recursive: true, force: true });
-  if (place.storageBackend) await getStorage(place.storageBackend).deletePrefix(stagingPrefix(place.id));
+  const { storageBackend, uploadRef } = place;
+  if (!storageBackend) return;
+  if (uploadRef) await dropFile({ ...place, storageBackend, uploadRef });
+  else await getStorage(storageBackend).deletePrefix(stagingPrefix(place.id));
 }
 
 /** The same, where the work must go on without it. Answers whether they are gone; what is left is
@@ -130,7 +144,8 @@ export async function joinParts(
 
   const joined = path.join(dir, `${JOINED}-${randomUUID()}`);
   try {
-    if (upload.storageBackend) await joinFromStorage(upload, upload.storageBackend, joined);
+    if (upload.uploadRef) await fetchWhole(upload, joined);
+    else if (upload.storageBackend) await joinFromStorage(upload, upload.storageBackend, joined);
     else await joinFromDisk(upload, joined);
   } catch (err) {
     await dropJoined(upload, joined);
@@ -144,6 +159,17 @@ export async function dropJoined(place: PartsPlace, joined: string): Promise<voi
   await rm(joined, { force: true });
   // Refused while the parts, or the file of another preparation, are in it.
   await rmdir(uploadDir(place.id)).catch(() => {});
+}
+
+/** A scan that is one object already. */
+async function fetchWhole(upload: PartsPlace, joined: string): Promise<void> {
+  try {
+    const { stream } = await getStorage(upload.storageBackend!).get(uploadedFileKey(upload), upload.mime, "delivery");
+    await pipeline(stream, createWriteStream(joined));
+  } catch (err) {
+    // On the disk of a process that keeps its files elsewhere, as below.
+    throw (err as NodeJS.ErrnoException).code === "ENOENT" ? new PartsNotHereError() : err;
+  }
 }
 
 async function joinFromDisk(
@@ -214,7 +240,7 @@ export async function scanUploadsOf(
 ): Promise<PartsPlace[]> {
   return db.scanUpload.findMany({
     where: owner,
-    select: { id: true, storageBackend: true },
+    select: PARTS_PLACE,
   });
 }
 

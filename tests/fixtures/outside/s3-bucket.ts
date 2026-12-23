@@ -9,6 +9,9 @@ const BUCKET = "stamps";
  * As much of the S3 protocol as the app uses, in memory (#3580). Strict where compatible stores are:
  * it answers 501 to a call or a header that not all of them know, and refuses bytes whose `Content-MD5`
  * is missing or wrong. It does not check signatures.
+ *
+ * A browser's part (#3579) comes to a signed address and carries no `Content-MD5`; it has to be as long as
+ * the address says, and to come from a page the bucket allows.
  */
 export class S3Bucket {
   /** `tag` is what the store says of an object that came in parts: not the MD5 of its bytes. */
@@ -19,6 +22,8 @@ export class S3Bucket {
   readonly asked: string[] = [];
   /** Asked before each request is answered: a status refuses it. */
   refuse: (method: string, key: string, url: URL) => number | undefined = () => undefined;
+  /** The pages whose requests a browser lets through, as the bucket's CORS rule has them. */
+  allows: (origin: string) => boolean = () => true;
   /** How many objects one page of a listing holds. */
   page = 1000;
 
@@ -49,6 +54,13 @@ export class S3Bucket {
   }
 
   private async serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const { origin } = request.headers;
+    if (origin && this.allows(origin)) {
+      response.setHeader("Access-Control-Allow-Origin", origin);
+      response.setHeader("Access-Control-Allow-Methods", "PUT");
+      response.setHeader("Access-Control-Allow-Headers", "content-type");
+    }
+    if (request.method === "OPTIONS") return void response.writeHead(origin && this.allows(origin) ? 200 : 403).end();
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = Buffer.concat(chunks);
@@ -76,7 +88,9 @@ export class S3Bucket {
     const query = url.searchParams;
     const uploadId = query.get("uploadId");
     const cache = request.headers["cache-control"];
+    const signedAddress = query.has("X-Amz-Signature");
     const bytesArrived = () =>
+      (signedAddress && query.get("X-Amz-SignedHeaders") === "content-length;host") ||
       request.headers["content-md5"] === createHash("md5").update(body).digest("base64");
 
     if (method === "GET" && key === "" && query.get("list-type") === "2") {
@@ -103,6 +117,14 @@ export class S3Bucket {
     if (uploadId) {
       const upload = this.uploads.get(uploadId);
       if (upload?.key !== key) return error(404, "NoSuchUpload");
+      if (method === "GET") {
+        const parts = [...upload.parts].sort(([a], [b]) => a - b);
+        const items = parts.map(
+          ([number, part]) =>
+            `<Part><PartNumber>${number}</PartNumber><ETag>${etag(part)}</ETag><Size>${part.length}</Size></Part>`
+        );
+        return xml(200, `<ListPartsResult>${items.join("")}<IsTruncated>false</IsTruncated></ListPartsResult>`);
+      }
       if (method === "PUT") {
         if (!bytesArrived()) return error(400, "BadDigest");
         upload.parts.set(Number(query.get("partNumber")), body);

@@ -77,12 +77,54 @@ export interface StorageUsage {
   objects: number;
 }
 
+/** A file on its way in, in parts: where it will be, and what the backend calls the upload. */
+export interface ArrivingObject {
+  key: string;
+  ref: string;
+}
+
+/** One part a backend holds of a file on its way in. Counted from 1. */
+export interface HeldPart {
+  part: number;
+  sizeBytes: number;
+  /** The backend's own word for it, handed back to {@link PartUploads.complete}. */
+  tag?: string;
+}
+
+/**
+ * How a backend takes a file from the browser itself, in parts and past the app where it can (#3579,
+ * ADR-0011 §14). The object is at its key once every part is in and {@link complete} was called, and not
+ * before. **Who asks does not learn who carries the bytes**: a backend that has no addresses of its own
+ * answers null for one, and is handed what arrives at the app's.
+ */
+export interface PartUploads {
+  /** How large every part but the last is, for a file whose upload begins now. */
+  partBytes(): number;
+  /** What to do where no part of `partBytes` gets through: smaller ones, or `"app"` for the way every
+   * backend has, through the app. */
+  otherwise(partBytes: number): number | "app";
+  /** Begin, and answer what the backend calls the upload. */
+  begin(key: string, mime: string): Promise<string>;
+  /** Where the browser sends one part, for a while; null where that is the app. */
+  address(file: ArrivingObject, part: number, sizeBytes: number): Promise<string | null>;
+  /** Take a part that came to the app, as it comes in. Refuses one that is not `sizeBytes` long. */
+  receive?(file: ArrivingObject, part: { part: number; start: number; sizeBytes: number }, body: Readable): Promise<void>;
+  /** The parts that are there whole, or null when there is no such upload: completed, or given up. */
+  held(file: ArrivingObject): Promise<HeldPart[] | null>;
+  /** Make the object of these parts, which are all of it and in order. */
+  complete(file: ArrivingObject, parts: readonly HeldPart[]): Promise<void>;
+  /** Give it up, and what arrived of it. One that has ended already is not an error. */
+  abort(file: ArrivingObject): Promise<void>;
+}
+
 /** A storage binding. Three implementations: filesystem, GCS (#138) and any S3-compatible store
  * (#3580); reads dispatch per-photo so they coexist, and any can be the active write backend. A
  * remote one is wrapped by the local cache (#591), which is why `backend` is the *inner* binding's identifier — that is the
  * value persisted in `storageBackend`, and a cache is not somewhere bytes live. */
 export interface Storage {
   readonly backend: StorageBackend;
+  /** How it takes a file from the browser itself. A backend without it is sent every file by the app. */
+  readonly uploads?: PartUploads;
   /** Write bytes at `key`, creating any intermediate structure. Overwrites if present. A caller that
    * knows what the bytes are says so in `known`, and a backend that would otherwise forget the MD5 of a
    * large stream keeps it (#3581). */

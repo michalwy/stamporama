@@ -1,9 +1,11 @@
 import type { ScanUploadProgress } from "@/lib/scan-uploads";
 import { FALLBACK_UPLOAD_CHUNK_BYTES } from "@/lib/upload-chunk-rules";
+import { pictureTypeOf, SendFileError, sendFile } from "./send-file";
 import { scansApiBase } from "./use-scans-query";
 
 /**
- * Send card scans in parts (#590).
+ * Send card scans (#590): to storage by itself where that can take one ({@link sendSheet}, #3579), and
+ * otherwise in parts through the app, which is what most of this file is about.
  *
  * A 1200 dpi stockbook card is 100–200 MB and never reached the app in one request: Cloudflare caps
  * a body at 100 MB and nginx defaults to 1 MB, so the upload failed with a 413 the app never saw.
@@ -69,12 +71,15 @@ function uploadsBase(collectionId: string): string {
   return `/api/collections/${collectionId}/scan-sheets/uploads`;
 }
 
-/** What the server answered an open with: how large a piece may be and how many there will be. */
-export interface OpenedSheetUpload {
+/** An upload that goes through the app: how large a piece may be and how many there will be. */
+export interface ChunkedSheetUpload {
   id: string;
   chunkBytes: number;
   chunks: number;
 }
+
+/** What the server answered an open with: that, or that the parts have addresses to ask for (#3579). */
+export type OpenedSheetUpload = ChunkedSheetUpload | { id: string; direct: true };
 
 /**
  * Open the upload of one scan, with the file's description alone.
@@ -101,11 +106,17 @@ export async function openSheetUpload(input: {
   /** A back sent together with its front (#2163): the front's upload, in place of `batchNo`. */
   frontUploadId?: string | null;
 }): Promise<OpenedSheetUpload> {
+  // By its bytes, as the server reads it once the file is there, whatever its name says.
+  const mime = await pictureTypeOf(input.file).catch((err: Error) => {
+    throw new SheetUploadError(err.message);
+  });
+  if (!mime) throw new SheetUploadError("Unsupported image type. Use JPEG, PNG, or WebP.");
   const res = await fetch(`${scansApiBase(input.collectionId, input.purchaseId)}/uploads`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      mime: input.file.type,
+      mime,
+      direct: true,
       side: input.side,
       batchNo: input.batchNo,
       label: input.label ?? null,
@@ -122,7 +133,37 @@ export async function openSheetUpload(input: {
 }
 
 /**
- * Send an opened upload's parts, in order, **from wherever the server has got to**.
+ * Send an opened upload: to storage by itself where that can take it (#3579, `send-file.ts`), and through
+ * the app otherwise. Sending one again goes on from what is there, either way.
+ */
+export async function sendSheet(input: {
+  collectionId: string;
+  upload: OpenedSheetUpload;
+  file: File;
+  onProgress: (progress: SheetUploadProgress) => void;
+  onResized: (upload: OpenedSheetUpload) => void;
+}): Promise<void> {
+  let { upload } = input;
+  if ("direct" in upload) {
+    const { collectionId, file, onProgress } = input;
+    const sent = await sendFile({
+      collectionId,
+      uploadId: upload.id,
+      file,
+      onProgress: (fraction) => onProgress({ fraction }),
+    }).catch((err: unknown) => {
+      throw err instanceof SendFileError ? new SheetUploadError(err.message) : err;
+    });
+    if (sent.done) return;
+    if (!sent.scan) throw new SheetUploadError("Failed to upload the scan.");
+    upload = sent.scan;
+    input.onResized(upload);
+  }
+  await sendSheetChunks({ ...input, upload });
+}
+
+/**
+ * Send the parts of an upload that goes through the app, in order, **from wherever the server has got to**.
  *
  * Every acknowledgement says how many parts the server holds, and the next part sent is that one —
  * so sending an upload again after a failure (#1568's *Try again*) resumes rather than starting the
@@ -133,7 +174,7 @@ export async function openSheetUpload(input: {
  */
 export async function sendSheetChunks(input: {
   collectionId: string;
-  upload: OpenedSheetUpload;
+  upload: ChunkedSheetUpload;
   file: File;
   onProgress: (progress: SheetUploadProgress) => void;
   onResized: (upload: OpenedSheetUpload) => void;
@@ -262,9 +303,9 @@ export async function discardSheetUpload(collectionId: string, uploadId: string)
 
 /** Ask for an upload to go on in smaller parts (#3592), and hear how it is to be sent. Null where there
  * was no answer, which leaves it as it was. */
-async function askForSmallerParts(url: string): Promise<OpenedSheetUpload | null> {
+async function askForSmallerParts(url: string): Promise<ChunkedSheetUpload | null> {
   const res = await fetch(url, { method: "POST" }).catch(() => null);
-  return res?.ok ? ((await res.json().catch(() => null)) as OpenedSheetUpload | null) : null;
+  return res?.ok ? ((await res.json().catch(() => null)) as ChunkedSheetUpload | null) : null;
 }
 
 /** Send one part, retrying the part alone. A chunk the server already holds is acknowledged rather

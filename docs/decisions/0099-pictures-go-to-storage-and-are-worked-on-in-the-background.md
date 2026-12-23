@@ -3,8 +3,8 @@
 ## Status
 
 Accepted. The owner accepted the way described here on 2026-12-22, after a 20 MB photo had stopped the app
-twice over (#3573). Decisions 1 to 4 are implemented in #3577, decision 5 in #3578, decision 6 is #3579. How
-each is built was chosen in those issues without the owner. Amends ADR-0011 (how an upload is processed) and
+twice over (#3573). Decisions 1 to 4 are #3577, decision 5 is #3578, decision 6 is #3579. How
+each is built was chosen in those issues without the owner. All six are implemented. Amends ADR-0011 (how an upload is processed) and
 ADR-0033 (where a card is cut).
 
 ## Context
@@ -95,7 +95,9 @@ belongs to the storage interface, and a storage that has none is sent its files 
 decision 1.
 
 This takes back what #590 decided against. Its reason was that large scans would then work on one kind of
-storage only. They work on all of them here; what differs is who carries the bytes.
+storage only. They work on all of them here; what differs is who carries the bytes. How it is built is ADR-0011
+decision 14: an S3-compatible storage and a disk have a way in, Google's has none. It is for photos and card
+scans. Files attached to a sale, a conversation or a feedback report, and album pictures, go through the app.
 
 ## Consequences
 

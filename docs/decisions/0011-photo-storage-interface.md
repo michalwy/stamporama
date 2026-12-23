@@ -4,6 +4,7 @@
 
 Accepted. [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) (#3442) amends decisions 8 and 9, each
 as its note says: where the parts of a large upload wait, and where the index of the local cache is.
+Decision 14 (#3579) takes back what decision 8 refused: the browser sends a file straight to storage.
 
 ## Context
 
@@ -146,6 +147,9 @@ anticipated — no schema change, no caller edits:
   `filesystem`); not required to enable GCS.
 
 ### 8. Large uploads chunk over HTTP; they do not upload straight to storage (#590)
+
+> Revised by decision 14 (#3579): they do now, where the storage has a way in. What is described here
+> stays as the way through the app, for a storage that has none and for a browser that cannot reach it.
 
 > Amended by [ADR-0094](0094-several-copies-and-updates-without-a-stop.md) decision 10, which answers the
 > reasoning below. Parts stay on local disk, except where a remote backend is used and the process that
@@ -317,7 +321,7 @@ change. Its settings are the general ones (`STAMPORAMA_S3_*`): an address, a reg
   a DNS entry per bucket.
 
 A direct upload from the browser (#3579) adds methods of its own to the interface, for this binding and
-the filesystem's.
+the filesystem's: decision 14.
 
 ### 12. Files move between any two backends, compared by MD5 (#3581)
 
@@ -358,6 +362,36 @@ so every visit to a list downloaded every thumbnail again.
   `private, max-age=0`, so the browser asks about each again. `pnpm files:move` writes the header at the target.
 
 Files on disk are served by the app as they were.
+
+### 14. A storage may have a way in for the browser (#3579)
+
+Accepted by the owner, 2026-12-22, as step two of
+[ADR-0099](0099-pictures-go-to-storage-and-are-worked-on-in-the-background.md). Decision 8 refused it because
+the filesystem has no address to sign, so large scans would have worked on one storage only. That reason is
+gone: **what a storage offers is a way in, and a signed address is one kind of it.**
+
+- **`Storage.uploads` is optional** (`PartUploads`). It begins a file, says where part *n* goes, says which
+  parts it holds, puts them together and gives up. The S3 binding answers with a signed address for each part.
+  The filesystem answers with none, and the part then goes to a route of the app, which writes it into its
+  place in the one file. Google Cloud Storage has no way in here, and its files go through the app as before.
+- **Nobody but the storage says which parts it holds.** The page is not believed and the row does not count
+  them, so an upload goes on where it stopped, whoever asks and whichever copy of the app answers.
+- **An address is for one part, of one length, for 15 minutes.** The length is signed with it, so nobody can
+  put more there than they said. Before the parts are put together the app compares the length of each, and
+  afterwards it reads the first bytes: a file that is not a picture goes no further.
+- **Parts are 8 MB in an S3-compatible store**, where no proxy is in the way, and
+  `STAMPORAMA_UPLOAD_CHUNK_KB` on a disk, where one may be, with the same way back to 512 KB (#3592). The
+  first goes alone until it is known to get through, then three at once.
+- **A browser that cannot reach the store is not an error.** A bucket has to be told to accept the app's
+  pages (CORS), and one that was set up before this was not. The page then sends the file through the app,
+  a photo in the one request it always was, and the log says what to set.
+- **What is given up is cleared by the app**: with the upload, by the sweep, with the collection. A bucket
+  rule that ends unfinished uploads after a day catches the rest, such as an upload begun a moment before the
+  process was killed.
+
+The address of the finished file is the one an unsaved upload always had, so everything after it, the jobs of
+ADR-0099 and the sweep included, is as it was. A card scan's original is copied inside the storage and not
+sent there a second time.
 
 ## Consequences
 

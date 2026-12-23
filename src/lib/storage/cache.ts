@@ -94,6 +94,11 @@ export class CachingStorage implements Storage {
     return this.inner.backend;
   }
 
+  /** What a browser sends goes past this cache: nothing here has read it. */
+  get uploads() {
+    return this.inner.uploads;
+  }
+
   async put(
     key: string,
     input: StorageInput,
