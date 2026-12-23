@@ -1,12 +1,11 @@
 import { describe, it, beforeEach, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { PrismaClient } from "../../src/generated/prisma/client";
 import { auth } from "../../src/lib/auth";
 import { withDigestedRateLimitKeys } from "../../src/lib/auth-rate-limit";
+import { clientAt, databaseConnection } from "../../src/lib/db";
 import { prisma, type Db } from "./owner-db";
 import { rateLimitDigest } from "../../src/lib/rate-limit";
 import { rateLimit, rateLimitLeft, resetRateLimits, storedRateLimitKey } from "../../src/lib/rate-limit-store";
@@ -17,9 +16,7 @@ import { rateLimit, rateLimitLeft, resetRateLimits, storedRateLimitKey } from ".
 // **A second client stands in for a second copy of the app**: a pool of its own and nothing shared with
 // the first but the database.
 
-const secondClient = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL, allowExitOnIdle: true }),
-});
+const secondClient = clientAt(async () => (await databaseConnection()).url);
 
 after(() => secondClient.$disconnect());
 

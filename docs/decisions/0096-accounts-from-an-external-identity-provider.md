@@ -272,9 +272,9 @@ Building it (#3481) settled the rest:
 - **A session counts only under the source it was made under** (#3479): external mode signs its sessions
   with a secret derived from `BETTER_AUTH_SECRET` and the issuer. Otherwise a browser signed in with a
   password would stay so for as long as it keeps coming back.
-- External mode requires the database's own protection: once ADR-0095's last step is there, such an
-  installation does not report ready while its connection is one the policies do not bind. In local
-  mode that stays a message in the log.
+- External mode requires the database's own protection: such an installation does not report ready while
+  its connection is one the policies do not bind (ADR-0095; from #3475 on). In local mode that stays a
+  message in the log.
 
 ### 11. The library
 

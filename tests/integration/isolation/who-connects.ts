@@ -2,12 +2,13 @@
 // restricted role and bound by the policies, and the test's own client is not.
 import { after, it } from "node:test";
 import assert from "node:assert/strict";
-import { prisma as app } from "../../../src/lib/db";
+import { databaseConnection, prisma as app } from "../../../src/lib/db";
 import { CLOSED_TOO, collectionDb, personDb } from "../../../src/lib/db-handles";
+import { appRoleAccess } from "../../../src/lib/platform/app-role";
 import { prisma, type DbTransaction } from "../owner-db";
 import { worldOf } from "./world";
 
-const role = new URL(process.env.DATABASE_URL!).username;
+const { role } = appRoleAccess(process.env);
 const [own, other] = [worldOf("bndown"), worldOf("bndoth")];
 const whoAmI = async (db: Pick<DbTransaction, "$queryRaw">) =>
   (await db.$queryRaw<{ name: string }[]>`SELECT current_user::text AS "name"`)[0]!.name;
@@ -42,6 +43,7 @@ it("connects the app as the restricted role, and the test as the owner", async (
     assert.equal(await whoAmI(tx), role);
   });
   assert.equal(await whoAmI(app), role);
+  assert.equal((await databaseConnection()).bound, true);
   assert.notEqual(await whoAmI(prisma), role);
 
   assert.deepEqual((await scoped.tag.findMany()).map(({ name }) => name), [own.mark]);

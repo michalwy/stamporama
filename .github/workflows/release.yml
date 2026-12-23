@@ -245,6 +245,8 @@ jobs:
           # An update (#3474): `latest` is still the release before this one.
           docker pull --quiet "$IMAGE_NAME:latest"
           SMOKE_PREVIOUS="$IMAGE_NAME:latest" scripts/ci/smoke-image.sh "$IMAGE_REF"
+          # A database user that may not make the app's own role (#3475).
+          SMOKE_NO_ROLES=1 SMOKE_WORKER=1 scripts/ci/smoke-image.sh "$IMAGE_REF"
 
       - name: Export digest
         env:

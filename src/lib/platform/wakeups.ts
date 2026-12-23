@@ -1,6 +1,6 @@
 import "server-only";
 import { Client } from "pg";
-import { databaseUrl, prisma } from "../db";
+import { databaseConnection, prisma } from "../db";
 import type { Wakeups } from "./jobs";
 
 // How a process that queued work wakes those that do it (#3454; ADR-0094 decision 7): a PostgreSQL
@@ -23,7 +23,7 @@ const ANSWER_WITHIN_MS = 10_000;
 
 export function databaseWakeups({
   channel = CHANNEL,
-  url = databaseUrl,
+  url,
   checkEveryMs = CHECK_EVERY_MS,
   answerWithinMs = ANSWER_WITHIN_MS,
 }: { channel?: string; url?: string; checkEveryMs?: number; answerWithinMs?: number } = {}): Wakeups {
@@ -73,13 +73,14 @@ export function databaseWakeups({
 
       const keepListening = async (): Promise<void> => {
         while (!stopped) {
-          const client = new Client({
-            connectionString: url,
-            application_name: "stamporama queue",
-            connectionTimeoutMillis: answerWithinMs,
-            query_timeout: answerWithinMs,
-          });
+          let client: Client | undefined;
           try {
+            client = new Client({
+              connectionString: url ?? (await databaseConnection()).url,
+              application_name: "stamporama queue",
+              connectionTimeoutMillis: answerWithinMs,
+              query_timeout: answerWithinMs,
+            });
             await listenOn(client);
           } catch (err) {
             if (!stopped && !saidTrouble) {
@@ -87,7 +88,7 @@ export function databaseWakeups({
               saidTrouble = true;
             }
           }
-          void client.end().catch(() => {});
+          void client?.end().catch(() => {});
           await pause(REOPEN_AFTER_MS);
         }
       };

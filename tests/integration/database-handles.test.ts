@@ -9,8 +9,8 @@ import { addPeople, fillWorld, secretOf, sha256, worldOf } from "./isolation/wor
 // so it would not notice code that forgot to say whom it acts for. Here the app's own client connects
 // as the restricted role: what is not said is not there.
 //
-// The database was made by `prisma migrate deploy` for an account that is no superuser, and nobody
-// but the two accounts may connect to it (`isolation/restricted-role.ts`).
+// The database was made by `pnpm migrate` for an account that is no superuser, and nobody but the two
+// accounts may connect to it (`isolation/restricted-role.ts`).
 
 const own = worldOf("wkjy");
 const other = worldOf("vqzx");
@@ -33,7 +33,7 @@ before(async () => {
   database = await createMigratedDatabase("handles");
   await addPeople(database.client, [own.userId, other.userId]);
   for (const world of [own, other]) await fillWorld(database.client, world);
-  process.env.DATABASE_URL = database.role.url;
+  process.env.DATABASE_URL = database.installationUrl;
   process.env.STAMPORAMA_BACKGROUND_JOBS = "off";
   db = await import("./owner-db");
   handles = await import("../../src/lib/db-handles");

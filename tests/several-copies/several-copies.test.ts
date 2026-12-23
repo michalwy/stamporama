@@ -40,6 +40,12 @@ describe("an installation of several copies (#3460)", () => {
        from background_job_run where job = 'scan-upload-worker'`
     );
 
+  it("connects as its own database role, whichever copy it is", async () => {
+    for (const copy of installation.copies) await until(`${copy.name} says as whom`, () => copy.connectedAs() !== null);
+    assert.deepEqual(new Set(installation.copies.map((copy) => copy.connectedAs())), new Set([installation.role]));
+    assert.deepEqual(await installation.accounts(), [installation.role]);
+  });
+
   it("counts a limit together", async () => {
     // Twenty a minute for one address, wherever they arrive.
     const confirm = async (copy: Copy) => {

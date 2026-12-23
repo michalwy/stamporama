@@ -101,9 +101,9 @@ The database itself keeps one collection's rows from another (#3462,
 [ADR-0095](../decisions/0095-collection-isolation-in-the-database.md)): the tables that hold a
 collection's data have row-level security, and the code of every module goes through the handles (#3463 to #3473). A
 transaction says whom it acts for, and one that has not said so reads no guarded row and writes none.
-**The app still connects as the owner of the tables, whom no policy binds**, until an installation connects
-it as the restricted role (#3475). So a mistake here breaks nothing today and shows in the tests, which run
-the app as both.
+**The app connects as a restricted role, which the policies bind** (#3475), and as the owner of the tables,
+whom no policy binds, where an installation has no such role. So a mistake here is a screen without its rows
+in one installation and nothing at all in another, and the tests run the app as both.
 
 | Code asks for (`src/lib/db-handles.ts`) | It reaches | Policy |
 | --- | --- | --- |
@@ -189,7 +189,9 @@ an archived collection, one that is to be deleted, and a deleted account with it
 
 **The app's own role** (#3474, ADR-0095 decision 7) is made and checked by `pnpm migrate`
 (`scripts/migrate/app-role.ts`), after the migrations; which role it is, and how to connect as it, is worked
-out in `src/lib/platform/app-role.ts` and nowhere else.
+out in `src/lib/platform/app-role.ts` and nowhere else. **As whom a process connects** is settled once, by its
+first query (`src/lib/platform/database-connection.ts`, #3475; `databaseConnection()` in `db.ts`), and said in
+the log as `[database] connected as …`.
 
 - **A migration does nothing for it.** A new table is the role's through the default rights the step sets,
   and a table another account made through the next run. A sequence (`serial`) is not covered, and there
@@ -200,6 +202,14 @@ out in `src/lib/platform/app-role.ts` and nowhere else.
   is reported by its message alone.
 - **A refused role stops the update only where the installation chose it** (`STAMPORAMA_APP_DATABASE_ROLE`,
   `STAMPORAMA_APP_DATABASE_URL`). One that set nothing is updated without the role.
+- **The step and the app ask the same questions** of a role, in `app-role-check.ts`. A new right goes there.
+- **Every connection of the app goes through `databaseConnection()`**, also one that is not Prisma's
+  (`wakeups.ts`). `DATABASE_URL` itself is for `migrate`, the tests and the owner's fallback.
+- **Nobody settles for the owner while `migrate` is to come or at work**: a copy may start before it
+  (ADR-0094), and would then stay the owner until its next start. The app sees it by the migrations that are
+  missing and by the connection named `stamporama migrate`, which the step keeps open for all of its work.
+- **A role that may do too much is used, with a warning**: the owner may do more still.
+- `sayWhoConnects` runs apart from the start and asks until there is an answer, so nothing waits for it.
 
 - **An app connected by signing in belongs to a person** (#3473), because one connection may reach several of
   their collections. Its token is found by its hash, says whose it is, and is used acting for that person;

@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Client } from "pg";
 import sharp from "sharp";
 import { Outside } from "../../fixtures/outside/server";
+import { appRoleAccess } from "../../../src/lib/platform/app-role";
 
 // An installation of several copies: the build of this tree, run by its own commands on a database made
 // for the test, with the outside world and the proxy in front played by the test.
@@ -80,6 +81,12 @@ export class Copy {
     return this;
   }
 
+  /** As whom it is connected to the database, in its own words, or null until it has said so (#3475). */
+  connectedAs(): string | null {
+    const said = /\[database\] connected as (?:the app's own role "([^"]+)"|the user in DATABASE_URL)/.exec(this.log);
+    return said && (said[1] ?? "the owner");
+  }
+
   /** Releases up to 1.56 say "the background work": there only one process did it. */
   hasTheWork = () => /this process does (the )?background work/.test(this.log);
 
@@ -116,7 +123,7 @@ export class Installation {
     const server = new Client({ connectionString: base });
     await server.connect();
     await server.query(`create database ${database}`);
-    const db = new Client({ connectionString: url.href });
+    const db = new Client({ connectionString: url.href, application_name: "the test" });
     await db.connect();
     return new Installation(url.href, db, await new Outside().open(), server, env);
   }
@@ -135,6 +142,19 @@ export class Installation {
       STAMPORAMA_UPLOAD_CHUNK_KB: "64",
       ...this.env,
     };
+  }
+
+  /** The app's own database role, which `migrate` makes. */
+  get role(): string {
+    return appRoleAccess({ DATABASE_URL: this.databaseUrl }).role;
+  }
+
+  /** The accounts that the processes are connected to the database with, as it sees them. */
+  async accounts(): Promise<string[]> {
+    const { rows } = await this.db.query<{ name: string }>(
+      `select distinct usename::text as name from pg_stat_activity where datname = current_database() and application_name <> 'the test' order by 1`
+    );
+    return rows.map(({ name }) => name);
   }
 
   /** `pnpm migrate`, the step before a new version starts. */
@@ -221,6 +241,7 @@ export class Installation {
     this.outside.close();
     await this.db.end();
     await this.server.query(`drop database if exists ${new URL(this.databaseUrl).pathname.slice(1)} with (force)`);
+    await this.server.query(`drop role if exists "${this.role}"`);
     await this.server.end();
     await Promise.all(this.disks.map((disk) => rm(disk, { recursive: true, force: true })));
   }

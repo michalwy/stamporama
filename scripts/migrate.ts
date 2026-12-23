@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { spawnSync } from "node:child_process";
+import { connected, MIGRATING, wordsOf } from "../src/lib/platform/app-role-check";
 import { prepareAppRole } from "./migrate/app-role";
 import { DATABASE_WITHIN_MS, waitForDatabase } from "./migrate/wait-for-database";
 
@@ -25,6 +26,12 @@ async function main(): Promise<number> {
     console.error(`[migrate] the database did not answer within ${DATABASE_WITHIN_MS / 1000} s (${reason}). Nothing was changed.`);
     return 1;
   }
+  // One connection stays open until the role is there too, so that a copy of the app that is started
+  // meanwhile can see that it has to wait (`database-connection.ts`, #3475).
+  return connected(url, migrate, MIGRATING);
+}
+
+async function migrate(): Promise<number> {
   // From `node_modules/.bin`, which `pnpm` and `node --run` both put on the PATH.
   const { status, error } = spawnSync("prisma", ["migrate", "deploy"], { stdio: "inherit" });
   if (error) console.error(`[migrate] ${error.message}`);
@@ -42,6 +49,12 @@ async function main(): Promise<number> {
   return 1;
 }
 
-void main().then((code) => {
-  process.exitCode = code;
-});
+void main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error) => {
+    console.error(`[migrate] ${wordsOf(error)}`);
+    process.exitCode = 1;
+  },
+);

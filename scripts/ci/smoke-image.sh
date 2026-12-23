@@ -9,6 +9,7 @@
 #   SMOKE_READ_ONLY=1           as an ordinary user on a read-only file system, with only the data directory
 #                               and `.next/cache` to write to
 #   SMOKE_PREVIOUS=<image>      on a database that this image, the previous release's, has migrated
+#   SMOKE_NO_ROLES=1            with a database user that may not create roles
 #
 # The image is run with docker-compose.prod.yml itself — its commands and its health check — against
 # an empty PostgreSQL in the same compose project, so what is tested is what an installation runs:
@@ -18,8 +19,9 @@
 # SMOKE_STOP_WITHIN seconds (default 10; it has nothing in hand), rather than be killed once the
 # compose file's grace period is over. With a worker both containers have to pass all of it, and the
 # background work has to be in the worker and nowhere else (#3459). The `migrate` step has to have made
-# the app's own database role and found it right (#3474). On a failure the containers' logs
-# are printed; they hold nothing but this throwaway instance's own output.
+# the app's own database role and found it right (#3474), and each container has to be connected as it
+# (#3475), or, where the role could not be made, as the user in DATABASE_URL. On a failure the containers'
+# logs are printed; they hold nothing but this throwaway instance's own output.
 #
 # The release build runs it after pushing an image by digest and before the version tag is put on
 # it. Locally: build the image (`docker build -t stamporama:local .`) and pass that name.
@@ -52,6 +54,9 @@ says_role_made='made the app'\''s own database role "stamporama_app"'
 says_role_there='the app'\''s own database role "stamporama_app" is there'
 says_role_unchanged='the app'\''s own database role "stamporama_app" is there and has all it needs'
 says_role_right='checked: it reads and writes rows, changes no table, and the policies bind it'
+says_role_not_made='the app'\''s own database role was not made'
+says_as_role='connected as the app'\''s own role "stamporama_app", whom the policies bind'
+says_as_owner='connected as the user in DATABASE_URL, who owns the tables: there is no role "stamporama_app"'
 
 services=(app)
 [ -z "${SMOKE_WORKER:-}" ] || services+=(worker)
@@ -98,6 +103,15 @@ services:
       interval: 5s
       start_period: 5s
 YAML
+# An account of its own for the installation, as a database that others look after gives one.
+if [ -n "${SMOKE_NO_ROLES:-}" ]; then
+  cat >"$work/no-roles.sql" <<'SQL'
+CREATE ROLE stamporama LOGIN PASSWORD 'stamporama';
+CREATE DATABASE stamporama OWNER stamporama;
+SQL
+  sed -i 's|POSTGRES_USER: stamporama|POSTGRES_USER: postgres|; s|POSTGRES_DB: stamporama|POSTGRES_DB: postgres|' "$work/smoke.yml"
+  sed -i 's|^    image: postgres:18-alpine$|&\n    volumes: ["./no-roles.sql:/docker-entrypoint-initdb.d/no-roles.sql:ro"]|' "$work/smoke.yml"
+fi
 # The step waits for the throwaway database. A release's file from before the step existed has none.
 if grep -q '^  migrate:$' "$file"; then
   cat >>"$work/smoke.yml" <<'YAML'
@@ -146,7 +160,7 @@ fail() {
   exit 1
 }
 
-arrangement="docker-compose.prod.yml${SMOKE_NETWORK:+, network}${SMOKE_WORKER:+, worker}${SMOKE_READ_ONLY:+, read-only}${SMOKE_PREVIOUS:+, a database from $SMOKE_PREVIOUS}"
+arrangement="docker-compose.prod.yml${SMOKE_NETWORK:+, network}${SMOKE_WORKER:+, worker}${SMOKE_READ_ONLY:+, read-only}${SMOKE_NO_ROLES:+, a user that may not create roles}${SMOKE_PREVIOUS:+, a database from $SMOKE_PREVIOUS}"
 echo "smoke: starting $image ($arrangement)"
 if [ -n "${SMOKE_PREVIOUS:-}" ]; then
   compose up -d --quiet-pull --wait db || fail "the database did not start."
@@ -183,7 +197,13 @@ done
 echo "smoke: healthy, no restarts, running as node"
 
 # The app's own database role (#3474). The step has connected as it before it says so.
-if grep -q '^  migrate:$' "$file"; then
+says_connected="$says_as_role"
+if ! grep -q '^  migrate:$' "$file"; then
+  says_connected="$says_as_owner"
+elif [ -n "${SMOKE_NO_ROLES:-}" ]; then
+  says_connected="$says_as_owner"
+  [[ "$(compose logs --no-color migrate)" == *"$says_role_not_made"* ]] || fail "the migrate step did not say: $says_role_not_made."
+else
   # A previous release that makes the role itself leaves it there; before that, this step makes it.
   role_said="$says_role_made"
   if [ -n "${SMOKE_PREVIOUS:-}" ] && grep -qF '"stamporama_app"' "$work/previous.log"; then role_said="$says_role_there"; fi
@@ -197,6 +217,12 @@ if grep -q '^  migrate:$' "$file"; then
   fi
   echo "smoke: the app's own database role is there and right"
 fi
+
+# As whom each process is connected (#3475). It says so once the database has answered it, so by now.
+for service in "${services[@]}"; do
+  [[ "$(compose logs --no-color "$service")" == *"$says_connected"* ]] || fail "the $service did not say: $says_connected."
+done
+echo "smoke: every process is $says_connected"
 
 # Which process does the background work (#3459). A compose file or an image from before the worker does it
 # in the app and is not asked.

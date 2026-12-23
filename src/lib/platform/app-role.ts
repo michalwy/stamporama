@@ -1,6 +1,7 @@
 // Which database role is the app's own, and how to connect as it (#3474; ADR-0095 decision 7). The step
-// that makes the role (`scripts/migrate/app-role.ts`) and whoever connects as it have to come to the same
-// answer from the same environment, so the answer is worked out here and nowhere else.
+// that makes the role (`scripts/migrate/app-role.ts`) and the app that connects as it
+// (`database-connection.ts`, #3475) have to come to the same answer from the same environment, so the
+// answer is worked out here and nowhere else.
 //
 // Pure on purpose: no import of the app's, no connection. **Nothing here may put a password, or an
 // address that holds one, into an error's text.**
@@ -12,6 +13,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 export const APP_ROLE_SETTING = "STAMPORAMA_APP_DATABASE_ROLE";
 /** The connection string of a role somebody made by hand. */
 export const APP_URL_SETTING = "STAMPORAMA_APP_DATABASE_URL";
+/** The way back (#3475): `on` has the app connect as the user in `DATABASE_URL`, as before it had a role. */
+export const AS_OWNER_SETTING = "STAMPORAMA_CONNECT_AS_OWNER";
 
 /** PostgreSQL cuts a longer name off without an error, and two installations could end up with one. */
 const LONGEST_NAME = 63;
@@ -27,6 +30,17 @@ export interface AppRoleAccess {
   readonly password: string | null;
   /** Whether the installation chose the role, or this is what it gets for saying nothing. */
   readonly chosen: boolean;
+}
+
+/** Whether the installation named a role, in either setting. It then gets that one or none. */
+export function choseTheRole(env: Env): boolean {
+  return !!(env[APP_URL_SETTING]?.trim() || env[APP_ROLE_SETTING]?.trim());
+}
+
+/** Whether the installation went back to the owner's connection. Only a clear yes is one: what cannot be read
+ *  leaves the policies in force. */
+export function connectsAsOwner(env: Env): boolean {
+  return ["on", "true", "1", "yes"].includes(env[AS_OWNER_SETTING]?.trim().toLowerCase() ?? "");
 }
 
 function parsed(value: string, setting: string): URL {

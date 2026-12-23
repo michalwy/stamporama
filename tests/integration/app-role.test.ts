@@ -1,11 +1,21 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { prepareAppRole } from "../../scripts/migrate/app-role";
 import { appRoleAccess } from "../../src/lib/platform/app-role";
+import {
+  AppRoleUnusableError,
+  chooseDatabaseConnection,
+  sayWhoConnects,
+  type DatabaseConnection,
+} from "../../src/lib/platform/database-connection";
+import { MIGRATING } from "../../src/lib/platform/app-role-check";
+import { shippedMigrations } from "../../src/lib/platform/migrations";
 import { smokeImageTexts } from "../fixtures/smoke-image-texts";
 
-// **The migration step makes and checks the app's own database role** (#3474, ADR-0095 decision 7).
+// **The migration step makes and checks the app's own database role, and the app connects as it** (#3474,
+// #3475; ADR-0095 decision 7).
 //
 // Each case is a small database made for an account that is no superuser: the step asks which tables there
 // are, not what they are for. That the role is enough for the app itself is tried on the whole schema in
@@ -317,5 +327,211 @@ describe("a role the app must not use is refused and left as it is", () => {
     const other = await installation();
     const name = await role(`${at.name}_astray`, `login password 'by-hand'`);
     await refused(at, /another database than the one DATABASE_URL names/, { STAMPORAMA_APP_DATABASE_URL: urlOf(other.name, name, "by-hand") });
+  });
+});
+
+// As whom the app connects (#3475). What it can do as the role is tried by the rest of the suite, which
+// runs again connected that way (`isolation/restricted-run.ts`).
+describe("the app connects", () => {
+  /** An installation whose database is at this version. */
+  async function current(options?: string): Promise<Installation> {
+    const at = await installation(options);
+    await as(at.url, `alter table "_prisma_migrations" add finished_at timestamptz default now(), add rolled_back_at timestamptz`);
+    await as(at.url, `insert into "_prisma_migrations" select unnest($1::text[])`, [await shippedMigrations()]);
+    return at;
+  }
+
+  /** What the app settles on, and what is true of whoever it is there. */
+  async function chosen(at: Installation, env: Record<string, string> = {}): Promise<DatabaseConnection & { who: string }> {
+    const connection = await chooseDatabaseConnection(env, at.url);
+    quiet(connection.said, at, env);
+    const [{ who, rows }] = await as<{ who: string; rows: number }>(
+      connection.url,
+      `select current_user::text as who, (select count(*)::int from "Stamp") as rows`,
+    );
+    assert.equal(rows, connection.bound ? 1 : 2, "what it says of the policies is so");
+    return { ...connection, who };
+  }
+  async function asTheOwner(at: Installation, says: RegExp, env: Record<string, string> = {}): Promise<void> {
+    const { who, bound, said, warns } = await chosen(at, env);
+    assert.deepEqual([who, bound, warns], [at.owner, false, true], said);
+    assert.match(said, says);
+    assert.match(said, /policies.* do not bind the app\.$/);
+  }
+  async function asNobody(at: Installation, says: RegExp, env: Record<string, string>): Promise<void> {
+    await assert.rejects(chooseDatabaseConnection(env, at.url), (error: Error) => {
+      assert.ok(error instanceof AppRoleUnusableError, String(error));
+      assert.match(error.message, says);
+      quiet(JSON.stringify(error, Object.getOwnPropertyNames(error)), at, env);
+      return true;
+    });
+  }
+
+  it("as its own role once the step has made it, and as the owner until then", async () => {
+    const at = await current();
+    await asTheOwner(at, new RegExp(`there is no role "${at.app}"\\. \`migrate\` makes it`));
+    await ready(at);
+    const { who, bound, said, warns } = await chosen(at);
+    assert.deepEqual([who, bound, warns], [at.app, true, false]);
+    assert.equal(said, `connected as the app's own role "${at.app}", whom the policies bind.`);
+  });
+
+  it("as the owner where the account may not create roles", async () => {
+    const at = await current("");
+    assert.equal((await step(at)).outcome, "not made");
+    await asTheOwner(at, /there is no role/);
+    // As the step, which lets such an update go on although the role was named.
+    await asTheOwner(at, /there is no role/, { STAMPORAMA_APP_DATABASE_ROLE: at.app });
+  });
+
+  it("as the owner again when the installation goes back, whatever became of the role", async () => {
+    const at = await current();
+    const back = { STAMPORAMA_CONNECT_AS_OWNER: " On " };
+    assert.match(await ready(at, back), /does not connect as it, because STAMPORAMA_CONNECT_AS_OWNER is on$/m);
+    await asTheOwner(at, /STAMPORAMA_CONNECT_AS_OWNER is on/, back);
+    for (const unclear of ["off", "", "onn"]) assert.equal((await chosen(at, { STAMPORAMA_CONNECT_AS_OWNER: unclear })).who, at.app);
+
+    const broken = { ...back, STAMPORAMA_APP_DATABASE_URL: urlOf(at.name, `${at.name}_gone`, "by-hand") };
+    const { outcome, stops } = await step(at, broken);
+    assert.deepEqual([outcome, stops], ["refused", false], "a role nothing connects as does not keep it from updating");
+    await asTheOwner(at, /STAMPORAMA_CONNECT_AS_OWNER is on/, broken);
+  });
+
+  it("as the role in a connection string of its own, without knowing the owner's, or not at all", async () => {
+    const at = await current("");
+    const app = await role(`${at.name}_hand`, `login password 'by-hand'`);
+    const env = { STAMPORAMA_APP_DATABASE_URL: urlOf(at.name, app, "by-hand") };
+    await asNobody(at, /cannot be used: rows cannot be read and written in/, env);
+    await ready(at, env);
+    assert.equal((await chosen(at, env)).who, app);
+    assert.equal((await chooseDatabaseConnection(env, "postgresql://nobody@nowhere.invalid/none")).url, env.STAMPORAMA_APP_DATABASE_URL);
+
+    await asNobody(at, /password authentication failed.*STAMPORAMA_APP_DATABASE_URL names it/, {
+      STAMPORAMA_APP_DATABASE_URL: urlOf(at.name, app, "mistyped"),
+    });
+    await assert.rejects(chooseDatabaseConnection({ STAMPORAMA_APP_DATABASE_URL: "postgresql://:hush@db/stamps" }, at.url), (error: Error) => {
+      assert.ok(error instanceof AppRoleUnusableError);
+      return error.message === "STAMPORAMA_APP_DATABASE_URL names no user";
+    });
+  });
+
+  it("as no role that the step refuses: as the owner, or not at all when the installation named it", async () => {
+    const at = await current();
+    await ready(at);
+    const named = { STAMPORAMA_APP_DATABASE_ROLE: at.app };
+    const boss = await role(`${at.name}_boss`, "bypassrls");
+    for (const [given, taken, says] of [
+      [`alter role ${quote(at.app)} bypassrls`, `alter role ${quote(at.app)} nobypassrls`, /is not bound by row-level security/],
+      [`alter role ${quote(at.app)} createdb`, `alter role ${quote(at.app)} nocreatedb`, /may create databases/],
+      [`grant ${quote(boss)} to ${quote(at.app)}`, `revoke ${quote(boss)} from ${quote(at.app)}`, /is a member of ".*_boss", which is not bound/],
+      [`revoke update on "Stamp" from ${quote(at.app)}`, `grant update on "Stamp" to ${quote(at.app)}`, /rows cannot be read and written in "Stamp"/],
+      [`alter role ${quote(at.app)} nologin`, `alter role ${quote(at.app)} login`, /not permitted to log in/],
+    ] as const) {
+      await asRoot(at.name, given);
+      await asTheOwner(at, says);
+      await asNobody(at, says, named);
+      await asRoot(at.name, taken);
+    }
+    assert.equal((await chosen(at, named)).who, at.app);
+  });
+
+  it("as a role that may do more than it needs, which is still less than the owner, and says so", async () => {
+    const at = await current();
+    await ready(at);
+    await asRoot(at.name, `grant create on schema public to public`);
+    assert.match((await step(at)).lines.join("\n"), /The app connects as it all the same\.$/);
+    for (const env of [{}, { STAMPORAMA_APP_DATABASE_ROLE: at.app }] as Record<string, string>[]) {
+      const { who, warns, said } = await chosen(at, env);
+      assert.deepEqual([who, warns], [at.app, true]);
+      assert.match(said, /But tables can be created\. .*REVOKE CREATE ON SCHEMA public FROM PUBLIC;$/);
+    }
+  });
+
+  it("as the owner while the role still has the password of the owner's old one", async () => {
+    const at = await current();
+    await ready(at);
+    await server.query(`alter role ${quote(at.owner)} password 'a-new-word'`);
+    const changed = { ...at, url: urlOf(at.name, at.owner, "a-new-word") };
+    await asTheOwner(changed, /password authentication failed.*`migrate` puts right what it can/);
+    await ready(changed);
+    assert.equal((await chosen(changed)).who, at.app);
+  });
+
+  it("and an operator can ask beforehand what is there, as README.md says", async () => {
+    const section = /^#### Before you update.*?^```sql\n(.*?)^```$/ms.exec(readFileSync("README.md", "utf8"))![1]!;
+    const questions = section.split(/;$/m).filter((question) => question.trim());
+    assert.equal(questions.length, 3);
+    const at = await current();
+    await as(at.url, `create table collection (id int)`);
+    const reports = await role(`${at.name}_reports`, "login");
+    await asRoot(at.name, `grant select on collection to ${quote(reports)}`);
+    const before = await state(at);
+    const ask = async () => {
+      const answers: object[][] = [];
+      for (const question of questions) answers.push(await as<object>(at.url, question));
+      return answers;
+    };
+    const [who, connected, readers] = await ask();
+    assert.deepEqual(who, [{ user: at.owner, "may create roles": true, "the role is there": false }]);
+    assert.ok(connected!.some((row) => "user" in row && row.user === at.owner));
+    const mine = (rows: object[]) => rows.filter((row) => "role" in row && String(row.role).startsWith(at.name));
+    assert.deepEqual(mine(readers!), [
+      { role: at.owner, "may log in": true, "sees every row": true },
+      { role: reports, "may log in": true, "sees every row": false },
+    ]);
+    assert.deepEqual(await state(at), before, "they only read");
+
+    await ready(at);
+    const [then, , readersThen] = await ask();
+    assert.deepEqual(then, [{ user: at.owner, "may create roles": true, "the role is there": true }]);
+    assert.ok(mine(readersThen!).some((row) => "role" in row && row.role === at.app));
+  });
+
+  it("in the words the image's smoke test waits for", async () => {
+    const words = smokeImageTexts();
+    const text = (name: string) => words(name).replace("stamporama_app", at.app);
+    const at = await current("");
+    const { lines } = await step(at);
+    assert.ok(lines.join("\n").includes(text("role_not_made")));
+    assert.ok((await chosen(at)).said.startsWith(text("as_owner")));
+    await server.query(`alter role ${quote(at.owner)} createrole`);
+    await ready(at);
+    assert.ok((await chosen(at)).said.startsWith(text("as_role")));
+  });
+
+  it("as nobody while the step is to come or at work, for it may yet make the role", async () => {
+    const updated = await current();
+    const last = (await shippedMigrations()).at(-1)!;
+    await as(updated.url, `delete from "_prisma_migrations" where migration_name = $1`, [last]);
+    await assert.rejects(chooseDatabaseConnection({}, updated.url), new RegExp(`the database lacks 1 migration\\(s\\), ${last} first`));
+    await as(updated.url, `insert into "_prisma_migrations" values ($1)`, [last]);
+
+    const working = new Client({ connectionString: updated.url, application_name: MIGRATING });
+    await working.connect();
+    await assert.rejects(chooseDatabaseConnection({}, updated.url), /`migrate` is still at work/);
+    // The owner is not needed for a role that is there, so nothing is waited for.
+    await ready(updated);
+    assert.equal((await chosen(updated)).who, updated.app);
+    await working.end();
+  });
+
+  it("only once the server answers, and says so once", async (t) => {
+    const at = await current();
+    await ready(at);
+    // Nobody listens there: that says nothing about the role, so it is not taken for a missing one.
+    await assert.rejects(chooseDatabaseConnection({}, "postgresql://u:p@127.0.0.1:1/none"), /ECONNREFUSED/);
+
+    const lines: string[] = [];
+    for (const kind of ["log", "warn", "error"] as const) t.mock.method(console, kind, (line: string) => lines.push(`${kind}: ${line}`));
+    const answers = [new Error("away"), new AppRoleUnusableError("not that one"), new AppRoleUnusableError("not that one"), null];
+    await sayWhoConnects(async () => {
+      const error = answers.shift();
+      if (error) throw error;
+      return chooseDatabaseConnection({}, at.url);
+    }, 1);
+    assert.deepEqual(lines, [
+      "error: [database] not connected: not that one.",
+      `log: [database] connected as the app's own role "${at.app}", whom the policies bind.`,
+    ]);
   });
 });

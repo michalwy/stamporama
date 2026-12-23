@@ -61,8 +61,14 @@ version that was running. A compose file whose start command migrates by itself 
 After the migrations the same step makes **the app's own database role** and checks it by connecting as it
 (#3474, ADR-0095 decision 7; `scripts/migrate/app-role.ts`): it may read and write rows, reads the history
 of the migrations, and owns and changes nothing, so the policies bind it. It is `<database>_app`, or what
-`STAMPORAMA_APP_DATABASE_ROLE` or `STAMPORAMA_APP_DATABASE_URL` names. **The app does not connect as it
-yet.** Where the database user may not create roles the step says so and succeeds.
+`STAMPORAMA_APP_DATABASE_ROLE` or `STAMPORAMA_APP_DATABASE_URL` names. Where the database user may not
+create roles the step says so and succeeds.
+
+**The app and the worker connect as that role** (#3475; `src/lib/platform/database-connection.ts`). Each
+process settles it with its first query, and says it in its log. Where there is no such role it connects as
+the user in `DATABASE_URL`, whom the policies do not bind, with a warning; a role the installation chose is
+never given up for that user, except that `STAMPORAMA_CONNECT_AS_OWNER=on` always returns to them. While
+`pnpm migrate` is still to come or at work nothing is settled, and the process is not ready.
 
 ### Health and stopping (ADR-0094)
 
@@ -70,7 +76,8 @@ Two addresses say how a process is doing; neither needs a sign-in or says more t
 (#3447). `GET /api/health/live` answers `200` while the process does and reads nothing.
 `GET /api/health/ready` answers `200` once the database answers and has every migration this build
 ships, `503` until then (`src/lib/platform/health.ts`); a migration the build does not know does not
-count against it, and file storage is not asked. The compose file's health check uses the ready
+count against it, and file storage is not asked. With accounts from an external provider it also takes a
+connection the policies bind (ADR-0096 decision 10). The compose file's health check uses the ready
 address.
 
 The server is started by `node` directly, as the image's default command and in the
@@ -272,7 +279,7 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 
 **Client singleton:** `src/lib/db.ts` — exports `prisma`, a `PrismaClient` instance initialized with the `PrismaPg` adapter and **extended** with one `query` extension over `$allModels` that removes the whitespace around every string a write carries (#1357, ADR-0055). The client is kept on `globalThis`, in production too (#3459): Next.js compiles the module separately for pages, server actions and the instrumentation, and each copy would otherwise open a pool of its own. So a process has one pool, of `STAMPORAMA_DATABASE_POOL_SIZE` connections. Because the client is extended, `PrismaClient` and `Prisma.TransactionClient` no longer name its type: the file also exports **`Db`** and **`DbTransaction`**, which is what a helper taking a client or a transaction declares. The exported `prisma` itself offers the installation's own tables only (#3473); everything that belongs to a collection or a person is reached through the handles below.
 
-**Acting for one collection** (#3462, ADR-0095): `src/lib/db-handles.ts` — `collectionDb(collectionId)`, and the ways through `personDb`, `credentialDb` and `instanceTaskDb`. Each runs its queries in a transaction that first tells the database whom it acts for, which is what the tables' row-level security compares. Every table has its policy or is the installation's own, and the app still connects as the owner of the tables, whom the policies do not bind (#3475 changes that). `docs/agents/platform-prisma.md`, *Acting for one collection*.
+**Acting for one collection** (#3462, ADR-0095): `src/lib/db-handles.ts` — `collectionDb(collectionId)`, and the ways through `personDb`, `credentialDb` and `instanceTaskDb`. Each runs its queries in a transaction that first tells the database whom it acts for, which is what the tables' row-level security compares. Every table has its policy or is the installation's own, and the app connects as a role the policies bind (#3475; *Migrating*, above). `docs/agents/platform-prisma.md`, *Acting for one collection*.
 
 **Closed collections and deleted accounts** (#3485, [ADR-0098](../decisions/0098-closing-restoring-and-deleting-collections-and-accounts.md)): dates on `collection` and `user`, which `src/lib/shell/closing.ts` sets and takes back. The handles refuse what is closed, for every caller; after thirty days the hourly job in `src/lib/admin-due-deletion.ts` deletes the rows, and then the files that `deleted_collection_files` remembers.
 
