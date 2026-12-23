@@ -300,11 +300,17 @@ on its port (3001) answers, in the format of Prometheus and for the installation
 | `stamporama_queue_oldest_waiting_seconds` | For how long the first of those has been able to start |
 | `stamporama_queue_jobs_in_hand` | How many jobs are being done, by all workers together |
 
-- **Add a worker** when the longest of these waits is more than people should have, 30 seconds say, and stays
-  so for a minute. A single high figure means little: a scan that was behind another counts its whole wait
-  in the moment before it is taken.
-- **Take one away** when nothing has waited for ten minutes or so, and keep one: the passes that come round
-  by the clock are in no queue.
+and one figure made of these, without a `queue`: **`stamporama_workers_wanted`, how many workers could be busy
+now**. It knows that one worker does several AI reads at once and different kinds of work side by side, and
+that each job on pictures has use for several cores. It is 0 when there is nothing to do.
+
+- **Add a worker** when `stamporama_workers_wanted` has been above the number you have for half a minute or so.
+  Most work is over sooner. Set a highest number too, by the cores and the memory there are: a hundred offers
+  waiting for their images could keep a hundred workers busy.
+- **Take one away** when it has been below for five minutes or so, and keep one: the passes that come round by
+  the clock are in no queue.
+- The figures of the queues say what the work is. A single high wait means little: a scan that was behind
+  another counts its whole wait in the moment before it is taken.
 - All workers say the same, so take the highest answer, never the sum. The figures are read anew every five
   seconds at most, however often you ask.
 
