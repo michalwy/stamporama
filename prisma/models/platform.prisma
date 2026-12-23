@@ -243,6 +243,24 @@ model EventLoopSample {
   @@map("event_loop_sample")
 }
 
+// How long one background queue was at one moment (#3509), written every five minutes, once for the
+// installation: a run on record says that a job ran, and a queue nobody takes from has none. The figures
+// are those a worker answers at `/metrics` (`QueueLoad`): the jobs another worker could start, for how
+// many seconds the first of them has been able to start (0 when there is none), and the jobs being done.
+// `queue` is the job's registry id. Kept for 30 days with the job runs.
+model QueueDepthSample {
+  id                   String   @id @default(cuid())
+  queue                String
+  sampledAt            DateTime
+  waiting              Int
+  oldestWaitingSeconds Int
+  inHand               Int
+
+  @@index([queue, sampledAt])
+  @@index([sampledAt])
+  @@map("queue_depth_sample")
+}
+
 // Who does a piece of work that only one process may do at a time (#3450; ADR-0097): one row per name. A
 // queued job in hand is `job/<queue>/<collection>/<job>`, a scheduled pass `pass/<id>`, whose end is when
 // it is next due, and `background-work` is what the processes that work hold together. Read and written by

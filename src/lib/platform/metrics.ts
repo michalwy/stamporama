@@ -36,6 +36,11 @@ export function workersWanted(queues: readonly QueueFigures[]): number {
   return Math.max(largest, onPictures);
 }
 
+/** For how many seconds the first of the waiting jobs has been able to start; 0 when none waits, and when
+ * the moment is another machine's, whose clock is ahead. */
+export const oldestWaitingSeconds = ({ since }: QueueLoad, now: Date): number =>
+  since ? Math.max(0, Math.round((now.getTime() - since.getTime()) / 1000)) : 0;
+
 const GAUGES: readonly { name: string; help: string; of: (figures: QueueFigures, now: Date) => number }[] = [
   {
     name: "stamporama_queue_waiting_jobs",
@@ -45,7 +50,7 @@ const GAUGES: readonly { name: string; help: string; of: (figures: QueueFigures,
   {
     name: "stamporama_queue_oldest_waiting_seconds",
     help: "How long the first of the jobs that another worker could start now has been able to start, or 0.",
-    of: ({ since }, now) => (since ? Math.max(0, Math.round((now.getTime() - since.getTime()) / 1000)) : 0),
+    of: oldestWaitingSeconds,
   },
   {
     name: "stamporama_queue_jobs_in_hand",

@@ -2,13 +2,14 @@ import "server-only";
 import { prisma } from "../db";
 import type { JobRunRecord } from "./jobs";
 import type { EventLoopReading } from "./event-loop";
+import { oldestWaitingSeconds, type QueueFigures } from "./metrics";
 import { processId } from "./process-id";
 import { clipJobError, JOB_TIMING_RETENTION_MS, JOB_TIMING_WINDOW_MS, type JobRunOutcome } from "./job-timing-rules";
 
 // Background job timing in the database (#3315): the recorder the process installs in the job
-// registry, the event-loop samples, the 30-day prune, and the per-job summary the administrator's
-// panel and the admin MCP tools show. Instance-wide: none of it belongs to a collection, and who may
-// read it is decided by the caller (`admin-job-timing.ts`), as for every admin read.
+// registry, the event-loop samples, the samples of the queues (#3509), the 30-day prune, and the per-job
+// summary the administrator's panel and the admin MCP tools show. Instance-wide: none of it belongs to a
+// collection, and who may read it is decided by the caller (`admin-job-timing.ts`), as for every admin read.
 
 /** The registry's recorder: one row per run. */
 export async function recordJobRun(run: JobRunRecord): Promise<void> {
@@ -38,12 +39,29 @@ export async function recordEventLoopReading(reading: EventLoopReading, sampledA
   });
 }
 
+/** What the queues held at one moment: one row per queue, one with nothing in it too, so that an empty
+ * queue differs from one that was not counted. */
+export async function recordQueueFigures(queues: readonly QueueFigures[], sampledAt: Date = new Date()): Promise<void> {
+  await prisma.queueDepthSample.createMany({
+    data: queues.map((figures) => ({
+      queue: figures.queue,
+      sampledAt,
+      waiting: figures.waiting,
+      oldestWaitingSeconds: oldestWaitingSeconds(figures, sampledAt),
+      inHand: figures.inHand,
+    })),
+  });
+}
+
 /** Remove runs and samples older than the retention period. Touches nothing else. */
-export async function pruneJobTiming(now: Date = new Date()): Promise<{ runs: number; samples: number }> {
+export async function pruneJobTiming(
+  now: Date = new Date()
+): Promise<{ runs: number; samples: number; queueSamples: number }> {
   const before = new Date(now.getTime() - JOB_TIMING_RETENTION_MS);
   const runs = await prisma.backgroundJobRun.deleteMany({ where: { startedAt: { lt: before } } });
   const samples = await prisma.eventLoopSample.deleteMany({ where: { sampledAt: { lt: before } } });
-  return { runs: runs.count, samples: samples.count };
+  const queueSamples = await prisma.queueDepthSample.deleteMany({ where: { sampledAt: { lt: before } } });
+  return { runs: runs.count, samples: samples.count, queueSamples: queueSamples.count };
 }
 
 /** One job's figures: its last run, and what the window (24 hours) holds. */

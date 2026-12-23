@@ -7,15 +7,16 @@ import { aiSuggestionWorker } from "./ai-suggestions/worker";
 import { delcampeCategoryWorker } from "./delcampe-category-worker";
 import { mailWorker } from "./mail/worker";
 import { offerPhotoWorker } from "./offer-photo-worker";
-import type { QueueWorker } from "./platform/jobs";
+import { recordQueueFigures } from "./platform/job-runs";
+import type { JobOutcome, QueueWorker } from "./platform/jobs";
 import { onceEvery, queueMetricsText, type QueueFigures } from "./platform/metrics";
 import { pictureJobWorker } from "./picture-job-worker";
 import { scanUploadWorker } from "./scan-upload-worker";
 
 /**
  * Every queue of the app, in the order in which they start (#3540). The job list
- * (`instrumentation-node.ts`) ends with these, the administrator's panel shows them, and the worker counts
- * them for an autoscaler, so a queue that is added here is in all three.
+ * (`instrumentation-node.ts`) ends with these, the administrator's panel shows them, the worker counts
+ * them for an autoscaler, and their length is written down, so a queue that is added here is in all four.
  */
 export const QUEUE_WORKERS: readonly QueueWorker[] = [
   // Offer photo generation (#311), then the Facebook lot photos behind it (#1861): Generate only
@@ -56,6 +57,28 @@ export async function readQueueFigures(workers: readonly QueueWorker[] = QUEUE_W
     })
   );
   return figures.flat();
+}
+
+/**
+ * Write down what every queue holds (#3509), by the same count, so that the history and `/metrics` cannot
+ * disagree. Unlike there, a queue that cannot be counted leaves the others written: it gets no row, and the
+ * run says that it failed.
+ */
+export async function sampleQueues(workers: readonly QueueWorker[] = QUEUE_WORKERS, sampledAt?: Date): Promise<JobOutcome> {
+  const failed: string[] = [];
+  const figures = await Promise.all(
+    workers.map(async (worker) => {
+      try {
+        return await readQueueFigures([worker]);
+      } catch (err) {
+        console.error(`[jobs] counting the queue of ${worker.id} failed`, err);
+        failed.push(worker.id);
+        return [];
+      }
+    })
+  );
+  await recordQueueFigures(figures.flat(), sampledAt);
+  if (failed.length > 0) return { failed: `Could not be counted: ${failed.join(", ")}.` };
 }
 
 /** Often enough to scale by, and however many ask, it is two small reads per queue. */
