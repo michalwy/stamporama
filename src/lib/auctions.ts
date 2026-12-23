@@ -1051,18 +1051,22 @@ function closingWhere(window: AuctionClosingWindow | undefined): Prisma.AuctionL
  * Since #504 the default selection is no longer mixed: with nothing chosen the list holds open lots
  * alone, so it reads as the watchlist it is. Only "Show closed" brings the mixed case back.
  */
-function lotOrderBy(filters: AuctionLotFilters): Prisma.AuctionLotOrderByWithRelationInput {
+function lotOrderBy(filters: AuctionLotFilters): Prisma.AuctionLotOrderByWithRelationInput[] {
+  // The `id` comes last in every order (#3594): a house closes a whole session at one time, and rows
+  // equal in the order have no place of their own, so two pages could both show a lot, or neither.
+  const soonestFirst = [{ endsAt: "asc" as const }, { id: "asc" as const }];
+  const latestFirst = [{ endsAt: "desc" as const }, { id: "desc" as const }];
   // A window of lots that have already closed is history, whatever became of them: most recent first.
-  if (filters.closing === "ended") return { endsAt: "desc" };
+  if (filters.closing === "ended") return latestFirst;
   // Any other window is entirely in the future, so the soonest is the one to deal with.
-  if (filters.closing) return { endsAt: "asc" };
+  if (filters.closing) return soonestFirst;
   // Won lots still to be paid for and turned into a purchase (#1812) are a backlog, and the one that
   // closed longest ago is the most overdue — so oldest first, whatever outcome is also selected.
-  if (filters.notPurchased) return { endsAt: "asc" };
-  if (filters.outcome === "pending") return { endsAt: "asc" };
-  if (filters.outcome) return { endsAt: "desc" };
-  if (!filters.includeClosed && !filters.saleId) return { endsAt: "asc" };
-  return { createdAt: "desc" };
+  if (filters.notPurchased) return soonestFirst;
+  if (filters.outcome === "pending") return soonestFirst;
+  if (filters.outcome) return latestFirst;
+  if (!filters.includeClosed && !filters.saleId) return soonestFirst;
+  return [{ createdAt: "desc" }, { id: "desc" }];
 }
 
 /** The flat list of lots across all sales — the primary auction screen (ADR-0021 §9). Offset-
