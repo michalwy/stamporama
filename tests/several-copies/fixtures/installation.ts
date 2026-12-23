@@ -174,9 +174,9 @@ export class Installation {
     return this.start(name, port, ["build/worker.mjs"], { STAMPORAMA_WORKER_PORT: String(port), ...env });
   }
 
-  /** Bring the database to what the previous release needs, with its own command. */
+  /** Bring the database to what the previous release needs, with its own step, which makes the app's role too. */
   async migrateToPrevious(): Promise<void> {
-    await run("docker", this.previous({}, "pnpm", "exec", "prisma", "migrate", "deploy"));
+    await run("docker", this.previous({}, "pnpm", "migrate"));
   }
 
   /** Start the previous release, from its own image, serving pages. */

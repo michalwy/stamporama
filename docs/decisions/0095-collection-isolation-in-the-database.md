@@ -179,7 +179,9 @@ answered from it.
   `STAMPORAMA_APP_DATABASE_URL` is used or none is, and one named by `STAMPORAMA_APP_DATABASE_ROLE` that is
   there and cannot be used likewise. Such a process is not ready, says why, and goes on trying.
 - **It does not settle while the migration step is to come or at work.** A copy may start before the step
-  (ADR-0094 decision 3), and one that settled then would stay the owner until its next start.
+  (ADR-0094 decision 3), and one that settled then would stay the owner until its next start. A step that is
+  to come is known by a migration that is missing; where none is and there is no role, there is nothing to
+  wait for, and a role made later is found at the next start.
 - `STAMPORAMA_CONNECT_AS_OWNER=on` returns to the user in `DATABASE_URL`, whatever else is set. It changes
   nothing in the database.
 
