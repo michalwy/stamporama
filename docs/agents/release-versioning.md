@@ -35,14 +35,14 @@ and every one of them comes back clean.
    batch looks wrong for one — nothing shippable, or a red `main` — report that to the project
    conversation and stop rather than deciding either way.
 3. **Read `main`'s own CI run for the commit you are about to tag — its colour *and* its job
-   conclusions.** The run must have completed and be green: **it is the release's own check, and the
-   suites are not run a second time** (#3568, the owner, 2026-12-22). Wait for one still going before you
+   conclusions.** The run must have completed and be green: **the release does not run the suites a
+   second time on files somebody has tested** (#3568, #3611, the owner, 2026-12-22 and 2026-12-23). Wait for one still going before you
    dispatch; the release does not wait, it stops, because a job that only waits holds a runner. There is always one to read: since
    dc4577f, runs on `main` and on release tags are never cancelled by a later push. Before that fix,
    7 of the last 40 runs had been cancelled and *every one of them was on `main`* — including the
    very commit v0.129.0 was tagged from. **A tag placed on a commit whose run was cancelled is a
-   release nobody has checked**, and that hazard has not gone away: the release workflow runs the
-   suites itself for such a commit (below).
+   release nobody has checked**, and that hazard has not gone away: the release workflow looks for another
+   run of the same files, or runs the suites itself (below).
 
    ```bash
    git rev-parse origin/main
@@ -75,19 +75,27 @@ and every one of them comes back clean.
 
    **Green is not the whole answer, and since #798 it is frequently not an answer at all.** When
    `Static checks`, `Unit tests`, `Integration tests` and `Extension checks` all report
-   **`skipped`**, `Detect changes` found the whole diff inside its safe list and this run exercised
-   nothing. (`Closing reference check` does not run on a push to `main` at all — it lives in its own
+   **`skipped`**, this run exercised nothing: `Detect changes` found the whole diff inside its safe list,
+   or found that the pull request's run had tested the very same files (#3611; its notice names that
+   run). (`Closing reference check` does not run on a push to `main` at all — it lives in its own
    workflow, `closing-refs.yml`, which pull requests alone trigger (#935) — so it is never part of
    this answer either way.) That is the ordinary case here rather
    than a curiosity: this project ships a great deal of process prose, so the head of `main` at
    release time is often a documentation commit. **v0.136.0 was tagged from one**, on a green run in
    which nothing ran, and this step was discharged by it.
 
-   **A skipped run does not stop the release; the release then runs the suites itself**, before anything
-   exists, in the job `Check the commit`. The same goes for a run that is missing or was cancelled. A red
-   one, or one still going, stops the release. [`scripts/ci/main-run.sh`](../../scripts/ci/main-run.sh)
-   decides it, from the job conclusions this step reads and never from the run's colour, and
-   `tests/unit/main-run.test.ts` holds it: a suite added to `ci.yml` as a job of its own is added there too.
+   **A skipped run does not stop the release.** The release then takes the pull request's green run that
+   ran every suite on the same Git tree, and when there is none **runs the suites itself**, before
+   anything exists, in the job `Check the commit`. The same goes for a run that is missing or was
+   cancelled. A red one, or one still going, stops the release, whatever a pull request's run said.
+   [`scripts/ci/main-run.sh`](../../scripts/ci/main-run.sh) decides it, from the job conclusions this step
+   reads and never from the run's colour, and `tests/unit/main-run.test.ts` holds it: a suite added to
+   `ci.yml` as a job of its own is added to `scripts/ci/ran-every-suite.sh` too.
+
+   **"The same tree" is the tree the pull request's run had checked out**, its merge with `main` at that
+   moment. The run leaves that tree's name as an artifact, `tested-tree-<tree>`, for 30 days
+   (`scripts/ci/tested-tree.sh`). Only a pull request from a branch of this repository counts, never one from
+   a fork. `Detect changes` asks the same question on `main`, so the two change together.
 
    Throughout, you are reading a run's **job conclusions** and never classifying commits. The safe
    list is the `case` glob in [`scripts/detect-changes.sh`](../../scripts/detect-changes.sh), which
@@ -113,16 +121,18 @@ and every one of them comes back clean.
    never release a head you did not check. Empty notes fall back to the generated ones. The
    workflow, in order — each step stops the release when it fails:
 
-   1. `Read main's run`: checks the inputs, that `vX.Y.Z` does not exist, and that it is **strictly
+   1. `Gate`: checks the inputs, that `vX.Y.Z` does not exist, and that it is **strictly
       newer than the latest release** — the no-downgrade guard: a release never goes backwards; then
-      reads `main`'s push run for the commit, as step 3 did;
-   2. `Check the commit`, only when that run did not run every suite: calls `ci.yml`, so all four suites
+      asks who tested these files, as step 3 did;
+   2. `Check the commit`, only when nobody ran every suite on them: calls `ci.yml`, so all four suites
       run here, on the exact tree being released (`Detect changes` finds no diff in a release and runs
       everything). Otherwise it is `skipped`;
-   3. `Build image (…)`, one per platform: builds the image, pushes it under no name, and starts it the
-      ways an installation does;
-   4. `Publish container image`: gives it its tags, `latest` included;
-   5. `Tag and publish the Release`: the annotated tag `vX.Y.Z` on the commit and at once the GitHub Release
+   3. `Build image (…)`, one per platform: builds the image and pushes it under no name;
+   4. `Start image (…)`, one per platform: starts that very image the ways an installation does. It may
+      only read, so what runs a built image cannot publish one (#3611);
+   5. `Publish container image`: gives it its tags, `latest` included, and checks that the version holds
+      exactly the images that were started (`scripts/ci/check-published.sh`);
+   6. `Tag and publish the Release`: the annotated tag `vX.Y.Z` on the commit and at once the GitHub Release
       with your notes, `make_latest=true`; then it starts a run on the tag that only submits the
       extension ([*Publishing the extension*](#publishing-the-extension)).
 
@@ -136,7 +146,7 @@ and every one of them comes back clean.
    this repository. After the Release is published, trigger the deployment as the project
    instructions say (#3362), and report what it answered.
 5. **Read the run, in the background, and report it**, and which way it took: `Check the commit` is
-   `skipped` when `main`'s run was enough. Then the extension's run on the tag, the one `ci.yml` run whose
+   `skipped` when somebody had tested the files. Then the extension's run on the tag, the one `ci.yml` run whose
    `head_branch` is the tag; every suite in it is `skipped`:
 
    ```bash
@@ -147,7 +157,7 @@ and every one of them comes back clean.
      --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.event)"'
    ```
 
-   A failed release run says which step stopped it in its job log. **If `Read main's run` refused it,
+   A failed release run says which step stopped it in its job log. **If `Gate` refused it,
    nothing exists**: put right what it names and dispatch again. **If a later job failed, re-run its failed
    jobs** once the cause is gone, within 30 days; each goes on from what the first attempt left, and no
    new version is needed:
@@ -163,8 +173,18 @@ and every one of them comes back clean.
 
 **Why never an earlier `main` run that did exercise the suites.** That run is green about a *different
 tree* — the one underneath the commits whose run skipped — so reading it as covering the release is the
-substitution this step exists to prevent, moved one commit further back. Only a run of the exact commit
-counts: `main`'s own, or the release's.
+substitution this step exists to prevent, moved one commit further back. Only a run of exactly these
+files counts: `main`'s own, the pull request's that had the same tree, or the release's.
+
+**To try the image before a release**, on any branch, without publishing anything (#3611):
+
+```bash
+gh api -X POST "$R/actions/workflows/image.yml/dispatches" -f ref=<branch>
+```
+
+It builds the image for both platforms and starts it the ways a release does. **No pull request has to run
+it before it merges; its author decides** (the owner, 2026-12-23), and says so in the pull request when
+the change is one only an image can show wrong: the `Dockerfile`, the compose files, how the app starts.
 
 **No commit, no branch, no pull request** — the whole procedure is one dispatch and reading its runs.
 

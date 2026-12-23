@@ -128,7 +128,8 @@ every time (the two commands above).
 ### When `main` turns red
 
 **`main`'s own CI run after each merge is the safety net.** The thread that merged reads `main`'s run
-for its merge commit; a red run is **reported to the project conversation at once**, which tells the
+for its merge commit (its suites are `skipped` when the pull request's run had tested the very same
+files, #3611, and that is a good run); a red run is **reported to the project conversation at once**, which tells the
 owner. It is fixed forward in an issue of its own; nobody reverts or patches `main` around the gate.
 No release is tagged from a red `main`.
 

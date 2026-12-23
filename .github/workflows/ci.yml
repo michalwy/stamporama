@@ -18,7 +18,7 @@ on:
         required: false
         type: boolean
         default: false
-  # From `release.yml`, when `main`'s own run did not run every suite on the commit it releases. A
+  # From `release.yml`, when nobody has run every suite on the files it releases. A
   # called run belongs to the caller's commit, `main`'s head, and to its event, which carries no diff:
   # `Detect changes` then runs everything.
   workflow_call:
@@ -78,8 +78,16 @@ jobs:
   # nothing. Now only an explicit `code=false` skips them; a failure, which writes no output, runs
   # them.
   #
+  # **It also keeps `main` from testing the same files twice** (#3611, the owner, 2026-12-23). A pull
+  # request's run leaves the name of the tree it tests, which is the merge with `main` at that moment, and
+  # a push to `main` whose tree a green one has tested in full answers `code=false` too. A branch
+  # that was behind `main` when it merged gives a tree nobody has seen, and `main` tests that. So does it
+  # after a pull request from a fork, and whenever GitHub does not answer. The release asks the same
+  # question (`scripts/ci/main-run.sh`), so the two must change together.
+  #
   # The tag-only job, `Publish extension (Chrome Web Store)`, is deliberately **not** gated on this
-  # job: a tag runs everything anyway. The images are not built here at all; `release.yml` builds them.
+  # job: a tag runs everything anyway. The images are not built here at all: `release.yml` builds them, and
+  # `image.yml` by hand.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -90,20 +98,25 @@ jobs:
     # silent: every documentation pull request would quietly pay for the whole suite and nothing
     # would look broken. The scope is granted here rather than at the top of the workflow, so no
     # other job gains it.
+    # `actions: read` is for asking who tested a tree.
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
-      code: ${{ steps.detect.outputs.code }}
+      code: ${{ steps.tested.outputs.code || steps.detect.outputs.code }}
 
     steps:
-      # Only the one file the decision needs. Under `pull_request` this is the merge commit, so a
+      # Only the files the decision needs. Under `pull_request` this is the merge commit, so a
       # pull request is judged by its own copy of the script — exactly as it was judged by its own
       # copy of the workflow when the logic lived inline here.
-      - name: Check out the detection script
+      - name: Check out the detection scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/detect-changes.sh
+          sparse-checkout: |
+            scripts/detect-changes.sh
+            scripts/ci/ran-every-suite.sh
+            scripts/ci/tested-tree.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -120,6 +133,41 @@ jobs:
           AFTER: ${{ github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: bash scripts/detect-changes.sh
+
+      # It only ever takes work away, and only on a clear answer: a failure here is a warning, and
+      # the suites run.
+      - name: Ask whether a pull request tested these very files
+        id: tested
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.detect.outputs.code != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! by=$(bash scripts/ci/tested-tree.sh "$(git rev-parse 'HEAD^{tree}')"); then
+            echo "::warning::could not find out whether a pull request tested this tree - running the full suite."
+          elif [ -n "$by" ]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Nothing to test: a pull request's run tested these very files ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$by)."
+          fi
+
+      # The name is what counts (scripts/ci/tested-tree.sh). It says which tree this run is about, not that
+      # its suites passed: that is read from the run. A fork's run would not be believed, so it leaves none.
+      - name: Name the tree this pull request's run tests
+        id: tree
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" > "$RUNNER_TEMP/tested-tree"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Leave that name for main and for a release
+        if: steps.tree.outputs.tree != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tested-tree
+          overwrite: true
+          retention-days: 30
+          if-no-files-found: error
 
   # Lint, typecheck and build run **concurrently inside this one job** (#881), not one after
   # another. The job keeps its name, so `main`'s ruleset is untouched and nothing had to be

@@ -100,13 +100,18 @@ describe("the Dockerfile's runner stage", () => {
 });
 
 describe("the release build", () => {
-  const release = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
+  const start = readFileSync(join(root, ".github/actions/start-image/action.yml"), "utf8");
 
-  it("starts the image it built before the digest is handed on to be tagged", () => {
-    const build = release.indexOf("- name: Build and push image by digest");
-    const smoke = release.indexOf("scripts/ci/smoke-image.sh \"$IMAGE_REF\"");
-    const digest = release.indexOf("- name: Export digest");
-    assert.ok(build !== -1 && smoke > build && digest > smoke);
+  // That a release does so before any name is given: release-workflow.test.ts.
+  it("starts the image in every arrangement", () => {
+    const runs = start.split("\n").filter((line) => line.includes("scripts/ci/smoke-image.sh \"$IMAGE_REF\""));
+    assert.deepEqual(runs.map((line) => line.trim().replace(/scripts.*/, "").trim()), [
+      "",
+      "SMOKE_WORKER=1",
+      "SMOKE_WORKER=1 SMOKE_READ_ONLY=1",
+      'SMOKE_PREVIOUS="$PREVIOUS"',
+      "SMOKE_NO_ROLES=1 SMOKE_WORKER=1",
+    ]);
   });
 
   it("leaves the image where it is, because the next smoke test of the step runs the same one (#3525)", () => {
