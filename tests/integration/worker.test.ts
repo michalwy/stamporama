@@ -161,6 +161,7 @@ describe("the worker's command (#3459)", () => {
       counted.match(/^stamporama_queue_jobs_in_hand\{.*$/gm),
       QUEUE_WORKERS.map(({ id }) => `stamporama_queue_jobs_in_hand{queue="${id}"} ${id === "mail-worker" ? 1 : 0}`)
     );
+    assert.match(counted, /^stamporama_workers_wanted 1$/m);
 
     // As the app itself answers, so one check fits both.
     assert.deepEqual(await next.ask("/api/health/live"), await answered(live()));

@@ -220,6 +220,15 @@ came free, so the age jumps for the moment before it is taken: act on an age tha
 are in hand until they are back in their queue. Where a figure cannot be read there is no answer at all, for a
 missing queue would look like an empty one. The worker reads them at most every five seconds.*
 
+*One figure to go by (#3595): `stamporama_workers_wanted`, how many workers could be busy now, and the advice is
+to follow that instead of the oldest wait. The wait is 0 as soon as every job is in hand, so it calls the
+workers that are busy too many. The plain sum of the jobs asks for too many: one worker does five reads of card
+pieces at once. So for each queue it is waiting plus in hand, divided by what one worker does at once and
+rounded up, and of the queues the largest, since a worker does them side by side. The queues that work on
+pictures are added together, because there it is the cores that are short. It may be one too low for a moment:
+one of the five places for reading pieces takes only what somebody asked for, and the figure counts it as any
+other.*
+
 The history of these figures is another matter and stays with #3509, which writes them down every five
 minutes. It reads them from the same function. An autoscaler does not read the history: it is five minutes
 old.

@@ -120,8 +120,8 @@ What that means:
 - **A process that does nothing else** is a command of the same image, `node build/worker.mjs` (#3459). It
   runs the same job list (`startBackgroundWork` in `src/instrumentation-node.ts`) without a web server,
   answers the two health addresses on a port of its own (`STAMPORAMA_WORKER_PORT`), says there at `/metrics`
-  how much waits that another worker could start (#3540), and is ready before it
-  works, so the next one can start before the last one stops. There may be any number of them. `src/worker.ts` is the
+  how much waits that another worker could start (#3540) and how many workers could be busy (#3595), and is
+  ready before it works, so the next one can start before the last one stops. There may be any number of them. `src/worker.ts` is the
   command; `scripts/build-worker.ts` bundles it as the last step of `pnpm build`.
   `docker-compose.worker.yml` runs it beside an `app` that is `off`, as many as `STAMPORAMA_WORKERS` says
   (one). By default there is one container,

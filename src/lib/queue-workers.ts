@@ -43,12 +43,16 @@ export const QUEUE_WORKERS: readonly QueueWorker[] = [
   delcampeCategoryWorker,
 ];
 
+/** Those whose jobs work on pictures, which takes several cores each: what they need of workers is added up
+ * (`workersWanted`). A new queue that decodes or draws belongs here too. */
+const ON_PICTURES: ReadonlySet<QueueWorker> = new Set<QueueWorker>([offerPhotoWorker, pictureJobWorker, scanUploadWorker]);
+
 /** What every queue holds at this moment, in all processes (ADR-0097 decision 10). */
 export async function readQueueFigures(workers: readonly QueueWorker[] = QUEUE_WORKERS): Promise<QueueFigures[]> {
   const figures = await Promise.all(
     workers.map(async (worker) => {
       const load = await worker.load();
-      return load ? [{ queue: worker.id, ...load }] : [];
+      return load ? [{ queue: worker.id, atOnce: worker.concurrency, onPictures: ON_PICTURES.has(worker), ...load }] : [];
     })
   );
   return figures.flat();
