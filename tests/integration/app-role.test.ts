@@ -458,13 +458,12 @@ describe("the app connects", () => {
   });
 
   it("and an operator can ask beforehand what is there, as README.md says", async () => {
-    const section = /^#### Before you update.*?^```sql\n(.*?)^```$/ms.exec(readFileSync("README.md", "utf8"))![1]!;
+    const section = /^#### Questions to ask before the update$.*?^```sql\n(.*?)^```$/ms.exec(readFileSync("README.md", "utf8"))![1]!;
     const questions = section.split(/;$/m).filter((question) => question.trim());
     assert.equal(questions.length, 3);
     const at = await current();
-    await as(at.url, `create table collection (id int)`);
     const reports = await role(`${at.name}_reports`, "login");
-    await asRoot(at.name, `grant select on collection to ${quote(reports)}`);
+    await asRoot(at.name, `grant select (id) on "Stamp" to ${quote(reports)}`);
     const before = await state(at);
     const ask = async () => {
       const answers: object[][] = [];
@@ -476,8 +475,8 @@ describe("the app connects", () => {
     assert.ok(connected!.some((row) => "user" in row && row.user === at.owner));
     const mine = (rows: object[]) => rows.filter((row) => "role" in row && String(row.role).startsWith(at.name));
     assert.deepEqual(mine(readers!), [
-      { role: at.owner, "may log in": true, "sees every row": true },
-      { role: reports, "may log in": true, "sees every row": false },
+      { role: at.owner, "may log in": true, tables: "2", "sees every row": true },
+      { role: reports, "may log in": true, tables: "1", "sees every row": false },
     ]);
     assert.deepEqual(await state(at), before, "they only read");
 

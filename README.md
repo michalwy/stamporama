@@ -204,8 +204,9 @@ installations there is nothing to set.
 ```
 
 Where there is no such role, or `migrate` refused it, the app connects as the user in `DATABASE_URL`, as
-releases up to 1.58 do, and a warning in the same place says so and why. Everything works; what is missing is
-the database's own protection.
+older releases do, and a warning in the same place says so and why. Everything works; what is missing is
+the database's own protection. Only with [accounts from an external provider](#accounts-from-an-external-provider)
+is the role a must: without it the app is never ready.
 
 **If your database user may not create roles**, `migrate` says so and the update goes on. To have the role
 anyway, make it by hand, as an administrator of the database server, in `psql`:
@@ -221,7 +222,11 @@ and give its connection string in `.env`: that of `DATABASE_URL` with this user 
 STAMPORAMA_APP_DATABASE_URL=postgresql://stamporama_app:its-password@host:5432/stamporama
 ```
 
-`docker compose run --rm migrate` then gives the role its rights and checks it. It never changes the password
+**`migrate`, `app` and `worker` each need this setting**, as they have it when all three read the same `.env`.
+Where you give each its own environment, or something else makes the role with a password of its own, `migrate`
+alone is not enough: the app then does not know the password, and connects as the user in `DATABASE_URL`.
+
+`docker compose run --rm migrate` gives the role its rights and checks it. It never changes the password
 of a role you made. **With this setting the app connects as that role or not at all**: if it cannot, the app is
 not ready and the log says why. `app` and `worker` then have no need of `DATABASE_URL`, which only `migrate`
 uses, so an arrangement that keeps the owner's password from them is possible.
@@ -238,9 +243,9 @@ error, and the version you have keeps running; if you set neither, the update go
 STAMPORAMA_CONNECT_AS_OWNER=on
 ```
 
-Releases up to 1.58 connect as that user anyway, so going back to one needs no setting.
+The release before the app had this role connects as that user anyway, so going back to it needs no setting.
 
-#### Before you update from 1.58 or older
+#### Questions to ask before the update
 
 These questions only read. Ask them as the user in `DATABASE_URL`, with `psql` and that connection string:
 
@@ -250,17 +255,17 @@ SELECT current_user AS "user", rolsuper OR rolcreaterole AS "may create roles",
        EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_database() || '_app') AS "the role is there"
 FROM pg_roles WHERE rolname = current_user;
 
--- 2. Who is connected now, and as whom? Up to 1.58 the app is the user in DATABASE_URL.
+-- 2. Who is connected now, and as whom? Before the update the app is the user in DATABASE_URL.
 SELECT usename AS "user", application_name AS "program", count(*) AS "connections"
 FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1, 2 ORDER BY 1, 2;
 
--- 3. Which other roles may read these tables? One that is not bound sees every row, one that is sees none.
-SELECT r.rolname AS "role", r.rolcanlogin AS "may log in",
-       r.rolsuper OR r.rolbypassrls OR pg_has_role(r.oid, c.relowner, 'USAGE') AS "sees every row"
-FROM pg_roles r, pg_class c
-WHERE c.oid = 'public.collection'::regclass AND r.rolname !~ '^pg_'
-  AND has_table_privilege(r.oid, c.oid, 'SELECT')
-ORDER BY 1;
+-- 3. Which roles may read these tables, or only some columns of them, and of how many tables?
+--    One that is not bound sees every row, one that is sees none.
+SELECT r.rolname AS "role", r.rolcanlogin AS "may log in", count(*) AS "tables",
+       bool_and(r.rolsuper OR r.rolbypassrls OR pg_has_role(r.oid, c.relowner, 'USAGE')) AS "sees every row"
+FROM pg_roles r JOIN pg_class c ON has_any_column_privilege(r.oid, c.oid, 'SELECT')
+WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND r.rolname !~ '^pg_'
+GROUP BY 1, 2 ORDER BY 1;
 ```
 
 What to look for:
