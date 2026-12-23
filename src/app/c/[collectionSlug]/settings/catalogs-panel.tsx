@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { DialogSecondaryButton, LabelWithError } from "@/app/dialog-shell";
+import { DialogPrimaryButton, DialogSecondaryButton, LabelWithError } from "@/app/dialog-shell";
 import {
   createCatalogVendorAction,
   updateCatalogVendorAction,
@@ -15,8 +16,10 @@ import {
 } from "@/app/actions/catalog";
 import type { CatalogNameData, CatalogVendorData } from "@/lib/catalog";
 import { formatCatalogueFactor, MIN_RATIO_SAMPLE } from "@/lib/realization-ratio";
+import { STANDARD_CATALOGS, hasStandardVendor } from "@/lib/standard-catalogs";
 import { Icon } from "@/app/icons";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
+import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import {
   AddRowAction,
   DetailFacts,
@@ -33,6 +36,8 @@ import {
   countLabel,
   useTreeSelection,
 } from "./list-detail";
+import { CatalogAbbreviation } from "./catalog-abbreviation";
+import { LoadStandardCatalogsDialog } from "./load-standard-catalogs-dialog";
 import { catalogNodeId, catalogNodes, catalogPane, type CatalogNode } from "./catalog-tree-model";
 
 const CURRENCIES = [
@@ -62,6 +67,14 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
   const pane = catalogPane(initialTree, sel.selection);
   const selectedId = pane.kind === "node" ? catalogNodeId(pane.node) : null;
 
+  const [loading, setLoading] = useState(false);
+  const allLoaded = STANDARD_CATALOGS.every((vendor) => hasStandardVendor(initialTree, vendor));
+  const loadButton = (
+    <DialogSecondaryButton onClick={() => setLoading(true)} disabled={allLoaded}>
+      Load standard catalogs
+    </DialogSecondaryButton>
+  );
+
   const onSaved = (isNew: boolean) => () => {
     if (isNew) sel.expectCreated();
     refresh();
@@ -73,7 +86,17 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
 
   return (
     <>
-      <AddRowAction label="Add vendor" onAdd={() => sel.startAdding()} />
+      <AddRowAction
+        label="Add vendor"
+        onAdd={() => sel.startAdding()}
+        before={
+          allLoaded ? (
+            <Tooltip content="Every standard vendor is already in your collection.">{loadButton}</Tooltip>
+          ) : (
+            loadButton
+          )
+        }
+      />
       <ListDetail
         list={
           <ListPane
@@ -95,7 +118,16 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
         }
         detail={
           pane.kind === "none" ? (
-            <DetailPlaceholder>No catalog vendors yet. Add the first — Michel, Scott, Fischer.</DetailPlaceholder>
+            <DetailPlaceholder>
+              No catalog vendors yet. Load the standard ones, such as Michel, Scott and Fischer, or add
+              your own.
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "0.5rem", marginTop: "1rem" }}>
+                <DialogPrimaryButton type="button" onClick={() => setLoading(true)}>
+                  Load standard catalogs
+                </DialogPrimaryButton>
+                <AddChildButton onClick={() => sel.startAdding()}>Add vendor</AddChildButton>
+              </div>
+            </DetailPlaceholder>
           ) : pane.kind === "new-vendor" ? (
             <DetailForm
               key="new"
@@ -219,6 +251,17 @@ export function CatalogPanel({ collectionId, initialTree }: CatalogPanelProps) {
           )
         }
       />
+      {loading && (
+        <LoadStandardCatalogsDialog
+          collectionId={collectionId}
+          existing={initialTree}
+          onClose={() => setLoading(false)}
+          onLoaded={() => {
+            setLoading(false);
+            refresh();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -238,14 +281,14 @@ function CatalogRow({
     return (
       <ListRow selected={selected} onSelect={onSelect}>
         <RowName strong>{node.vendor.name}</RowName>
-        <span style={abbrBadgeStyle}>{node.vendor.abbreviation}</span>
+        <CatalogAbbreviation>{node.vendor.abbreviation}</CatalogAbbreviation>
       </ListRow>
     );
   }
   if (node.level === "name") {
     return (
       <ListRow selected={selected} onSelect={onSelect} depth={1}>
-        <RowName>{node.name.name}</RowName>
+        <RowName wrap>{node.name.name}</RowName>
         <span style={{ flexShrink: 0, fontSize: "0.8125rem", color: "var(--color-text-muted)" }}>
           {node.name.currency}
         </span>
@@ -433,14 +476,3 @@ function EditionFields({ defaultYear, isNew }: { defaultYear?: number; isNew?: b
     </Fields>
   );
 }
-
-const abbrBadgeStyle: React.CSSProperties = {
-  flexShrink: 0,
-  fontSize: "0.8125rem",
-  color: "var(--color-text-muted)",
-  background: "var(--color-bg-page)",
-  border: "1px solid var(--color-border)",
-  borderRadius: "0.25rem",
-  padding: "0.1rem 0.4rem",
-  fontFamily: "monospace",
-};

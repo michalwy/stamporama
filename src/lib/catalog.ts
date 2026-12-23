@@ -3,6 +3,11 @@ import { assertCollectionOwner } from "./collection-owner";
 import { collectionDb } from "./db-handles";
 import { forgetRealizationRatios } from "./realization-ratio-cache";
 import { readLearnedCatalogueFactors } from "./realization-ratios";
+import { hasStandardVendor, type StandardCatalogVendor } from "./standard-catalogs";
+
+/** Books in the order a person reads their titles: *Europa 2* before *Europa 10* (#3607), which the
+ *  database's own order by text gets the other way round. */
+const BOOK_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /** Refuse a vendor that is not one of the caller's own collection. */
 async function assertVendor(ownerId: string, collectionId: string, vendorId: string): Promise<void> {
@@ -85,6 +90,12 @@ export async function getCatalogNames(
       vendor: { select: { name: true, abbreviation: true } },
     },
   });
+  // The vendors stay as the database ordered them; only the books of one vendor change places.
+  const vendorOrder = new Map([...new Set(names.map((n) => n.vendorId))].map((id, i) => [id, i]));
+  names.sort(
+    (a, b) =>
+      vendorOrder.get(a.vendorId)! - vendorOrder.get(b.vendorId)! || BOOK_COLLATOR.compare(a.name, b.name)
+  );
   return names.map((n) => ({
     id: n.id,
     name: n.name,
@@ -125,10 +136,12 @@ export async function getCatalogTree(
   return vendors.map((vendor) => ({
     ...vendor,
     manualFactor: vendor.manualFactor === null ? null : vendor.manualFactor.toFixed(2),
-    catalogNames: vendor.catalogNames.map((name) => ({
-      ...name,
-      manualFactor: name.manualFactor === null ? null : name.manualFactor.toFixed(2),
-    })),
+    catalogNames: vendor.catalogNames
+      .map((name) => ({
+        ...name,
+        manualFactor: name.manualFactor === null ? null : name.manualFactor.toFixed(2),
+      }))
+      .sort((a, b) => BOOK_COLLATOR.compare(a.name, b.name)),
   }));
 }
 
@@ -163,6 +176,41 @@ export async function createCatalogVendor(
     data: { collectionId, name: data.name, abbreviation: data.abbreviation, manualFactor: data.manualFactor ?? null },
   });
   if (data.manualFactor != null) forgetRealizationRatios();
+}
+
+/**
+ * Create standard vendors with their books (#3607), all of them or none. A vendor the collection
+ * already has — by name or abbreviation — is skipped whole, so loading again changes nothing.
+ *
+ * Nothing in the schema forbids two vendors of one name (a collector may keep two), so two loads at
+ * once would each find the vendor missing. The collection's row is locked first: the second load
+ * waits, then reads what the first one wrote.
+ */
+export async function loadStandardCatalogs(
+  ownerId: string,
+  collectionId: string,
+  vendors: readonly StandardCatalogVendor[]
+): Promise<void> {
+  await assertCollectionOwner(ownerId, collectionId);
+  await collectionDb(collectionId).$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "collection" WHERE "id" = ${collectionId} FOR NO KEY UPDATE`;
+    const existing = await tx.catalogVendor.findMany({
+      where: { collectionId },
+      select: { name: true, abbreviation: true },
+    });
+    for (const vendor of vendors) {
+      if (hasStandardVendor(existing, vendor)) continue;
+      await tx.catalogVendor.create({
+        data: {
+          collectionId,
+          name: vendor.name,
+          abbreviation: vendor.abbreviation,
+          catalogNames: { create: vendor.books.map((name) => ({ name, currency: vendor.currency })) },
+        },
+      });
+    }
+  });
+  forgetRealizationRatios();
 }
 
 export async function updateCatalogVendor(

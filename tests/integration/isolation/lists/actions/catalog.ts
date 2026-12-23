@@ -57,6 +57,7 @@ export const catalogActions: readonly ActionList[] = [
     file: "catalog",
     entries: {
       createCatalogVendorAction: ({ id }) => [id("collection"), form({ name: TYPED, abbreviation: "Ty" })],
+      loadStandardCatalogsAction: ({ id }) => [id("collection"), [{ vendor: "Yvert et Tellier", books: ["Tome 1 - Timbres de France"] }]],
       updateCatalogVendorAction: ({ id }) => [id("collection"), id("catalog_vendor"), form({ name: TYPED, abbreviation: "Ty" })],
       deleteCatalogVendorAction: ids("collection", "catalog_vendor.unused"),
       createCatalogNameAction: ({ id }) => [id("collection"), id("catalog_vendor"), form({ name: TYPED, currency: "EUR" })],

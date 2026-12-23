@@ -15,8 +15,10 @@ import {
   updateCatalogEdition,
   deleteCatalogEdition,
   getCatalogTree,
+  loadStandardCatalogs,
   type CatalogVendorData,
 } from "@/lib/catalog";
+import { resolveStandardPicks, type StandardCatalogPick } from "@/lib/standard-catalogs";
 import { parseCatalogueFactor } from "@/lib/realization-ratio";
 
 export type CatalogActionState =
@@ -49,6 +51,23 @@ export async function createCatalogVendorAction(
     return { status: "success" };
   } catch {
     return { status: "error", message: "Failed to create vendor. Please try again." };
+  }
+}
+
+/** *Load standard catalogs* (#3607): the ticked vendors and books, and only those the set holds. */
+export async function loadStandardCatalogsAction(
+  collectionId: string,
+  picks: StandardCatalogPick[]
+): Promise<CatalogActionState> {
+  const session = await getSession();
+  const vendors = resolveStandardPicks(picks);
+  if (!vendors) return { status: "error", message: "The list has changed. Close it, reload the page and try again." };
+  if (vendors.length === 0) return { status: "error", message: "Tick at least one book to load." };
+  try {
+    await loadStandardCatalogs(session.user.id, collectionId, vendors);
+    return { status: "success" };
+  } catch {
+    return { status: "error", message: "Failed to load the catalogs. Please try again." };
   }
 }
 

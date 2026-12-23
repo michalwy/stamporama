@@ -227,6 +227,20 @@ you change them in place:
   (a condition's *Abbreviation* and *Name* side by side). A blank box falls back to the text above,
   shown greyed inside it, and the translations are saved with the rest of the row.
 
+#### Loading the standard catalogs
+
+**Settings → Catalogs → Load standard catalogs** saves typing in the usual catalogues one by one. It
+offers **Fischer**, **Michel**, **Scott**, **Stanley Gibbons** and **Yvert et Tellier**, each with its
+abbreviation and its main books in the currency they are priced in — no editions and no prices, so you
+then add the years you own (**Add edition** on a book).
+
+- Everything you do not have yet is ticked. Untick a vendor to leave it out, or click its row to open
+  its books and choose among them; the foot of the window counts what is ticked. **Load** adds it.
+- **What you already have stays as it is.** A vendor whose name or abbreviation is already in your
+  collection is marked *Already in your collection* and cannot be ticked — books it lacks are added by
+  hand. Once all five are there, the button is greyed out.
+- What was loaded are ordinary vendors and books: rename them, add to them or delete them as any other.
+
 ## Filtering the Issues, Stamps, and Copies lists
 
 The **Issues**, **Stamps**, and **Copies** (inventory) lists share the same three-column layout:
