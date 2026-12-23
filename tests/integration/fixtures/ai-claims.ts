@@ -8,12 +8,14 @@ import { runSuggestion as readTile, suggestionQueue } from "../../../src/lib/ai-
 import { putJobsBack, takeJob } from "./queue-by-hand";
 
 // The AI's jobs, one at a time, taken, run and put back by hand (#3536; `queue-by-hand.ts`).
+// A test names what is to be put back: the queues are the whole database's, and other files have reads
+// running in them at the same time (#3601).
 
 const held = () => true;
 
 export const claimNextSuggestion = (now: Date, collectionId: string, askedOnly = false) =>
   takeJob(suggestionQueue, collectionId, { now, askedOnly });
-export const requeueStalledSuggestions = (only: { tileId?: string } = {}) => putJobsBack(suggestionQueue, { job: only.tileId });
+export const requeueStalledSuggestions = (only: { tileId: string }) => putJobsBack(suggestionQueue, { job: only.tileId });
 export const runSuggestion = (row: Parameters<typeof readTile>[0]) => readTile(row, held);
 
 export const claimNextConditionRead = (now: Date, collectionId: string) => takeJob(conditionQueue, collectionId, { now });

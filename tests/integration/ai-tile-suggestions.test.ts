@@ -669,7 +669,7 @@ describe("AI suggestions for card-scan tiles (#3181)", () => {
     const row = await claimNextSuggestion(new Date(), collectionId);
     assert.equal(row?.tileId, tileIds[1]);
     assert.equal((await suggestion(tileIds[1])).status, "running");
-    assert.equal(await requeueStalledSuggestions(), 1);
+    assert.equal(await requeueStalledSuggestions({ tileId: tileIds[1] }), 1);
     assert.equal((await suggestion(tileIds[1])).status, "queued");
     await prisma.scanTileSuggestion.deleteMany({ where: { tileId: tileIds[1] } });
   });
