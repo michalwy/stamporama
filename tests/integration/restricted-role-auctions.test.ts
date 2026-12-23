@@ -19,6 +19,7 @@ runsAsTheRestrictedRole("auctions", [
   "auction-lot-condition-range.test.ts",
   "auction-lot-line-holdings.test.ts",
   "auction-lot-not-stamps.test.ts",
+  "auction-lot-paging.test.ts",
   "auction-lot-tags.test.ts",
   "auction-party-facets.test.ts",
   "auction-reminder.test.ts",
