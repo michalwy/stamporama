@@ -139,10 +139,12 @@ automerge, with a positive control so it cannot pass by matching nothing; it fai
 matcher, preset or key it does not model — extending it means re-checking it against Renovate
 itself, and the script says how.
 
-**The arrangement's whole point is that nobody watches it, so it fails by going quiet.** It was
-silently impossible for eight weeks once, asking for `squash` against a repository that only allows
-rebase, and no signal anywhere said so. A backlog review sweeps for that
-([`backlog-review.md`](backlog-review.md)).
+The backlog review sweeps Renovate's pull requests
+([`backlog-review.md`](backlog-review.md)) because automerge is an arrangement whose whole point is that nobody watches it, so it
+fails by going quiet rather than by going wrong. For most of one period `renovate.json` asked
+Renovate to merge by squash, which this repository does not allow: automerge was impossible
+throughout and no signal anywhere said so — five stale pull requests, one red for eight weeks, and
+thirteen further updates rate-limited behind them, visible only on a dashboard nobody was reading.
 
 ## A broken machine
 

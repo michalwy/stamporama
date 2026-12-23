@@ -3,11 +3,11 @@
 The owner brings an idea, a remark, a complaint or a bug; the backlog manager turns it into one or
 more GitHub issues. **It writes no code and touches no branch.**
 
-Since 2026-11-22 this is one of the two roles of the **project conversation**, the single router of
-the Claude Code Project; the other is backlog review ([`backlog-review.md`](backlog-review.md),
-[`collaboration.md`](collaboration.md) § *One router*). An issue it writes is the **whole brief** of
+It is one of the two roles of the **project conversation** ([`collaboration.md`](collaboration.md) § *One
+router*); the other is [backlog review](backlog-review.md). An issue it writes is the **whole brief** of
 the cloud thread that will take it, and that thread asks the owner nothing — so what the issue does
-not settle, a thread settles on its own.
+not settle, a thread settles on its own. The project conversation has no checkout: a short thread runs
+the commands below for it.
 
 ## Before writing anything, search
 
@@ -41,18 +41,14 @@ a trade flow, pricing, marketplace behaviour — do not invent it. **Ask the own
 bounded question at a time, or propose a design session when the decision is large enough that the
 answer belongs in an ADR plus a set of child issues.
 
-This is now the only place those questions are asked (the owner, 2026-11-22). A thread that meets an
-undecided point takes the most reasonable reading and records it under *Decisions taken without the
-owner* in its pull request — fine for a naming or a layout, wrong for a domain rule. So **settle every
-domain decision before the issue is written, and record it in the issue's *Decisions*, dated and
-attributed to the owner.** The author thread reads the issue for exactly that before it merges: a
-domain choice a thread made alone is a pull request beyond its issue, and it does not merge.
+This is the only place those questions are asked (the owner, 2026-11-22). A thread's most reasonable
+reading is fine for a naming or a layout, wrong for a domain rule. So **settle every domain decision
+before the issue is written, and record it in the issue's *Decisions*, dated and attributed to the
+owner.** A domain choice a thread made alone is a pull request beyond its issue, and it does not merge.
 
-**Record the guardrail decisions too.** No thread merges a pull request that crosses a hard
-guardrail — removes or weakens tests, thresholds, strictness, required checks or rulesets; changes
-secrets handling, deployment credentials or the deploy workflow's triggers; adds a destructive Prisma
-migration; changes what is sent to or published on an external marketplace or service — **unless its
-issue records the owner's decision to do it** ([`merge-checklist.md`](merge-checklist.md) § 2). When the owner wants one of those, the issue says so in those words.
+**Record the guardrail decisions too.** When the owner wants something a hard guardrail forbids
+([`merge-checklist.md`](merge-checklist.md) § 2), the issue says so in those words; without that no
+thread merges it.
 
 ## The shape of an issue
 
@@ -81,11 +77,10 @@ closes things nobody has verified. Use `Refs #NNN`.
 
 ## Then backlog review takes it
 
-The #1985 message to a backlog-review session is gone: both roles are the project conversation's
-now, so a filed issue is already in front of the review. If it is **ready** — no open *Depends on* —
-backlog review starts a thread for it without asking the owner
-([`backlog-review.md`](backlog-review.md)). That is a reason to write *Depends on* carefully: a
-missing dependency starts a thread on work whose ground is not there yet.
+A filed issue that is **ready** — no open *Depends on* — gets a thread without asking the owner
+([`backlog-review.md`](backlog-review.md)). So write *Depends on* carefully: a missing dependency starts a
+thread on work whose ground is not there yet. **Write the issue first, and only then measure the backlog
+and decide what to start** (#1481): an issue is never written to fit a queue already decided.
 
 ## When an issue changes
 
@@ -106,10 +101,4 @@ gh api $R/issues -f title='<title>' -f body="$(cat issue.md)" \
   -f 'labels[]=backlog' -f 'labels[]=<type>' -f 'labels[]=priority:<level>'
 ```
 
-Endpoint: `POST /repos/{owner}/{repo}/issues`. An amendment is
-`PATCH /repos/{owner}/{repo}/issues/{n}` with `-f body=…`.
-
-**What comes next is backlog review's question, not this role's.** The two now live in one
-conversation, but the split still holds for the answer: write the issue first, and only then, as
-backlog review, measure the backlog and decide what to start (#1481). An issue written to fit a queue
-already decided is the two-queues problem in one head.
+An amendment is `gh api -X PATCH $R/issues/<n> -f body=…`.

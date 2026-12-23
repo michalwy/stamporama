@@ -3,6 +3,8 @@
 The collection Overview at `/c/[collectionSlug]` — the holdings, financial and progress picture
 (#397; built by #649–#651, holdings #1398).
 
+## The screen
+
 - **The screen is an entry point, never a reports area** (#397). Three sections on one screen —
   **Holdings** (how many copies, #1398), **Value** (money) and **Progress** (coverage, growth,
   gaps) — as tiles, and **every tile
@@ -46,6 +48,8 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
   never re-derived arithmetic. The tile arithmetic that is new (growth series, checklist tally,
   area rollup, purchase classification) is pure in `src/lib/overview-rules.ts`, unit-tested
   without Prisma.
+
+## Holdings and the structure screen
 
 - **Holdings is counts, and every count is the Copies list's own** (#1398). The collector wanted
   what he simply *has* — how many copies, in collection, for sale, for trade, on their way in — as
@@ -131,6 +135,8 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
     At the caption size it was hard to read on a large window. A wide table scrolls inside its own
     frame rather than shrinking the type back.
 
+## Value and profit
+
 - **One allocation pass, grouped** — `realizedProceedsByGroup` (`sales/sale-profit.ts`) exists for the
   purchase-ROI tile: the per-purchase question over every purchase at once, where calling
   `realizedProceedsForItems` per purchase would load every touched sale once per purchase (the
@@ -164,6 +170,8 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
   counted apart, never 0% or 100% — coverage is only meaningful where a checklist defines the
   denominator. An empty tile says what would fill it, not "0" (#649).
 
+## Progress
+
 - **Coverage is per collecting goal** (#3156, the owner's "Tak" of 2026-12-13, after #3146 made
   completeness a goal's only). The Progress section's first tile, *Collecting goals*, is
   `summariseGoalCoverage` (`overview-rules.ts`) over `getGoalBoard`: per goal, positions held (any
@@ -183,6 +191,8 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
   (`value-snapshots.ts`, [ADR-0053](../decisions/0053-daily-collection-value-snapshots.md)), taken
   from this screen's own Value reads at their own scopes so a snapshot and the tile read the same
   day cannot disagree. The chart over them is #653, below.
+
+## Value over time, the areas chosen, tiles
 
 - **Value over time reads stored rows only** (#653; ADR-0053). `getOverviewValueHistory`
   (`overview.ts`) returns every recorded snapshot row as written — never re-valued — through its own
