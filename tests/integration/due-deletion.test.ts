@@ -117,6 +117,7 @@ before(async () => {
   for (const one of ALL) await fillWorld(database.client, one);
   // Identifiers of this file's rows are whole ones; the second rows of a kind have a dot in theirs.
   await sql(`delete from "scan_upload" where id like '%.%'`);
+  await sql(`delete from "photo_upload" where id like '%.%'`);
   await database.forget();
   let storage: typeof import("../../src/lib/storage");
   [closing, { deleteWhatIsDue }, storage, panel, { stageUpload }] = await Promise.all([
