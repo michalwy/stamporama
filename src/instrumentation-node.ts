@@ -97,6 +97,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   bootJob({
     id: "facebook-post-freeze",
     tag: "facebook",
+    class: "background",
     failure: "freezing posted offers' text failed",
     wait: true,
     async run() {
@@ -111,6 +112,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   bootJob({
     id: "facebook-post-titles",
     tag: "facebook",
+    class: "background",
     failure: "titling posts of one offer failed",
     wait: true,
     async run() {
@@ -126,6 +128,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   bootJob({
     id: "piece-value-conversion",
     tag: "valuation",
+    class: "background",
     failure: "moving recorded piece values onto modifiers failed",
     wait: true,
     async run() {
@@ -150,6 +153,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   bootJob({
     id: "scan-hash-backfill",
     tag: "scan-hashes",
+    class: "background",
     failure: "backfilling perceptual hashes failed",
     wait: false,
     async run() {
@@ -171,6 +175,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "photo-gc",
     tag: "photo-gc",
+    class: "housekeeping",
     firstRunAfterMs: 30_000,
     everyMs: HOURLY_MS,
     failure: "scan upload sweep failed",
@@ -204,6 +209,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "closed-offer-photo-purge",
     tag: "offer-photos",
+    class: "housekeeping",
     firstRunAfterMs: 45_000,
     everyMs: HOURLY_MS,
     failure: "closed-offer purge failed",
@@ -227,6 +233,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "retained-scan-sweep",
     tag: "scan-sheets",
+    class: "housekeeping",
     firstRunAfterMs: 90_000,
     everyMs: HOURLY_MS,
     failure: "retention sweep failed",
@@ -250,6 +257,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "departed-copy-photos",
     tag: "copy-photos",
+    class: "housekeeping",
     firstRunAfterMs: 105_000,
     everyMs: HOURLY_MS,
     failure: "departed-copy reduction failed",
@@ -272,6 +280,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "share-link-visits",
     tag: "share-link",
+    class: "housekeeping",
     firstRunAfterMs: 110_000,
     everyMs: HOURLY_MS,
     failure: "visit sweep failed",
@@ -290,6 +299,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "closed-feedback-pictures",
     tag: "feedback",
+    class: "housekeeping",
     firstRunAfterMs: 115_000,
     everyMs: HOURLY_MS,
     failure: "closed-report picture purge failed",
@@ -311,6 +321,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "due-deletion",
     tag: "deletion",
+    class: "background",
     firstRunAfterMs: 117_000,
     everyMs: HOURLY_MS,
     failure: "deleting what is due failed",
@@ -329,6 +340,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "storage-cache",
     tag: "storage-cache",
+    class: "housekeeping",
     firstRunAfterMs: 120_000,
     everyMs: HOURLY_MS,
     everyProcess: true,
@@ -357,6 +369,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "delcampe-categories",
     tag: "delcampe-categories",
+    class: "housekeeping",
     firstRunAfterMs: 150_000,
     everyMs: DAILY_MS,
     failure: "refresh failed",
@@ -381,6 +394,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "event-loop-sample",
     tag: "jobs",
+    class: "housekeeping",
     firstRunAfterMs: 5_000,
     everyMs: EVENT_LOOP_SAMPLE_EVERY_MS,
     everyProcess: true,
@@ -396,6 +410,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "queue-depth-sample",
     tag: "jobs",
+    class: "housekeeping",
     firstRunAfterMs: 20_000,
     everyMs: QUEUE_SAMPLE_EVERY_MS,
     failure: "writing down the length of the queues failed",
@@ -407,6 +422,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   periodicJob({
     id: "job-timing-cleanup",
     tag: "jobs",
+    class: "housekeeping",
     firstRunAfterMs: 165_000,
     everyMs: DAILY_MS,
     failure: "job timing prune failed",

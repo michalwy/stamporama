@@ -544,9 +544,9 @@ export function useAssistantHandoff(
               }
             : current
         );
-        // A run already in flight is waited on rather than stacked — enqueueing again is a no-op
-        // anyway, and asking for one is how a strip ends up reporting a run it did not start.
-        if (!alreadyRunning) {
+        // A run already in flight is waited on rather than stacked. One that is still queued is asked for
+        // again, which starts no other but puts it ahead of what nobody is watching (#3623).
+        if (plan.status !== "running") {
           const { generateOfferPhotosAction } = await import("@/app/actions/offers");
           const queued = await generateOfferPhotosAction(collectionId, offerId);
           if (queued.status === "error") {

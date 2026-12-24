@@ -1,11 +1,13 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "../db";
 import { CLOSED_TOO, ClosedError, collectionDb, instanceTaskDb, unlessClosed } from "../db-handles";
 import { claimKeeper, type ClaimKeeper, type HeldClaim } from "./claim-keeper";
 import { queueWorker, type JobOutcome, type QueueWorker } from "./jobs";
 import { LEASE_TIMES, now, type LeaseTimes } from "./lease-keeper";
 import { processId } from "./process-id";
-import { inTurn, loadOf, most, type Hands, type Lane, type Places, type Waiting } from "./turns";
+import type { JobClass } from "./job-classes";
+import { hasRoom, inTurn, loadOf, most, type Hands, type InLine, type Lane, type Places, type Taken, type Waiting } from "./turns";
 
 // A queue that every working process takes jobs from (#3534; ADR-0097 decisions 1 to 5 and 8).
 //
@@ -21,7 +23,8 @@ import { inTurn, loadOf, most, type Hands, type Lane, type Places, type Waiting 
 // - **lanes**: at most so many jobs of a collection, or of the installation, in hand in all processes,
 //   counted in the claim's transaction, under a lock that is tried and never waited for. A job keeps its place when its claim
 //   ends, until it is back in its queue (#3535): the next one of the lane never overtakes it;
-// - **turns** (`turns.ts`): whose job is next.
+// - **classes and turns** (`job-classes.ts`, `turns.ts`): whose job is next. The holder of a claim ends in
+//   its job's class, which is how a lane knows what its places are taken by.
 //
 // **A closed collection's jobs wait** (#3485): none is found or taken. One that is running when its
 // collection is closed fails at its next question to the database, and goes back in the queue like one
@@ -37,9 +40,10 @@ export interface Narrowing {
   collectionId?: { in: string[] };
 }
 
-/** What may be taken: only what somebody asked for, when the other places are full. */
+/** What is to be taken: a job of this class and of no other. A queue whose jobs are all of one class need
+ * not look at it. */
 export interface Taking {
-  askedOnly: boolean;
+  class: JobClass;
   now: Date;
 }
 
@@ -55,7 +59,7 @@ export interface JobsOf<T> {
    * something else: an autoscaler counts these (`load`). */
   waiting(only: Narrowing): Promise<Waiting[]>;
   /**
-   * Take the collection's next job: mark it as running, on condition that it still waits, and answer
+   * Take the collection's next job of a class: mark it as running, on condition that it still waits, and answer
    * it. Null when there is none. Nobody else takes one of its lane meanwhile.
    */
   take(tx: DbTransaction, collectionId: string, taking: Taking): Promise<T | null>;
@@ -79,6 +83,8 @@ export interface SharedQueueSpec<T> extends JobsOf<T> {
   id: string;
   tag: string;
   pollEveryMs: number;
+  /** What classes its jobs may have. Which one a job has is its row's to say (`waiting`). */
+  classes: readonly JobClass[];
   /** Jobs at a time in one process. */
   slots: Places;
   /** Jobs at a time in one collection, or in the whole installation, in all processes together. Without it,
@@ -133,7 +139,12 @@ const claims = () =>
   }, times()));
 
 /** A name no other claim has or will have. */
-const newHolder = () => `${processId()}/${(globalForQueues.sharedQueueClaimNo = (globalForQueues.sharedQueueClaimNo ?? 0) + 1)}`;
+const newHolder = (jobClass: JobClass) =>
+  `${processId()}/${(globalForQueues.sharedQueueClaimNo = (globalForQueues.sharedQueueClaimNo ?? 0) + 1)}/${jobClass}`;
+
+/** Whether a claim is on a job that nobody waits for at the screen. One of a version that did not say
+ * counts as such. */
+const IS_LOW = Prisma.sql`"holder" NOT LIKE '%/interactive'`;
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -154,6 +165,13 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
   /** Whom this process has served: people and collections by their ids, each with the number of the turn. */
   const served = new Map<string, number>();
   let turn = 0;
+  /** What it raised, for `inTurn`. */
+  const raised = new Map<JobClass, number>();
+  let justRaised = false;
+
+  /** The claims this process holds on jobs that are not `interactive`, and how many it is asking for. */
+  const lowHere = new Set<string>();
+  let asking = 0;
 
   /** The collections that wait or have jobs in hand, whose they are, and how many. A closed one's still take
    * their place in the installation's lane. */
@@ -171,10 +189,11 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
 
   /** Take a job of one collection, or say why there is none: its lane is full or it has no more, or
    * somebody else is taking one there at this moment. */
-  async function takeIn(collectionId: string, askedOnly: boolean): Promise<Claimed<T> | "none" | "busy"> {
+  async function takeIn(next: InLine): Promise<Claimed<T> | "none" | "busy"> {
+    const { collectionId } = next;
     const beside = ofLane(collectionId);
     const { lastsMs } = times();
-    const holder = newHolder();
+    const holder = newHolder(next.class);
     const asked = now();
     let taken: Omit<Claimed<T>, "claim"> | "none" | "busy";
     try {
@@ -183,10 +202,11 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
           SELECT pg_try_advisory_xact_lock(hashtextextended(${beside}, 0)) AS "taken",
                  set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true)`;
         if (!lock.taken) return "busy";
-        const [{ inHand }] = await tx.$queryRaw<{ inHand: number }[]>`
-          SELECT count(*)::int AS "inHand" FROM "lease" WHERE starts_with("name", ${beside}) AND "holder" <> ${RETURNED}`;
-        if (inHand >= most(lane, true)) return "none";
-        const job = await spec.take(tx, collectionId, { askedOnly: askedOnly || inHand >= lane.any, now: new Date() });
+        const [inLane] = await tx.$queryRaw<Taken[]>`
+          SELECT count(*)::int AS "all", (count(*) FILTER (WHERE ${IS_LOW}))::int AS "low"
+          FROM "lease" WHERE starts_with("name", ${beside}) AND "holder" <> ${RETURNED}`;
+        if (!hasRoom(lane, inLane, next)) return "none";
+        const job = await spec.take(tx, collectionId, { class: next.class, now: new Date() });
         if (job === null) return "none";
         const name = ofCollection(collectionId) + spec.idOf(job);
         // A claim that still runs is one whose job was queued afresh in the middle of its run. That run
@@ -206,23 +226,42 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       if (err instanceof ClosedError) return "none";
       throw err;
     }
-    return typeof taken === "string" ? taken : { ...taken, claim: claims().keep(holder, asked) };
+    if (typeof taken === "string") return taken;
+    if (next.class !== "interactive") lowHere.add(holder);
+    return { ...taken, claim: claims().keep(holder, asked) };
   }
 
-  async function claimNext(askedOnly: boolean): Promise<Claimed<T> | null> {
+  /** `running` jobs are in hand here or being asked for, this one not counted. */
+  async function claimNext(running: number): Promise<Claimed<T> | null> {
+    asking += 1;
+    try {
+      return await lookFor(running);
+    } finally {
+      asking -= 1;
+    }
+  }
+
+  async function lookFor(running: number): Promise<Claimed<T> | null> {
+    // What is being asked for beside this may turn out to be anything, so it counts as low.
+    const roomHere = (job: InLine) => hasRoom(spec.slots, { all: running, low: lowHere.size + asking - 1 }, job);
     for (let tries = 1; ; tries += 1) {
-      const waiting = (await spec.waiting(only)).filter((row) => row.asked || !askedOnly);
+      const waiting = await spec.waiting(only);
       if (waiting.length === 0) return null;
       let busy = false;
       const holding = await hands(waiting);
       const everywhere = holding.reduce((sum, { inHand }) => sum + inHand, 0);
-      for (const next of inTurn(waiting, holding, served)) {
-        if ((lane.of === "installation" ? everywhere : next.inHand) >= most(lane, next.asked)) continue;
-        const taken = await takeIn(next.collectionId, askedOnly);
+      const raising = { justDid: justRaised, last: raised };
+      for (const next of inTurn(waiting, holding, served, raising, new Date())) {
+        // How many of a lane's jobs are low is asked in the claim; here only what is full anyway is passed over.
+        const inLane = lane.of === "installation" ? everywhere : next.inHand;
+        if (!roomHere(next) || !hasRoom(lane, { all: inLane, low: 0 }, next)) continue;
+        const taken = await takeIn(next);
         if (taken === "busy") busy = true;
         else if (taken !== "none") {
           turn += 1;
           served.set(next.person, turn).set(next.collectionId, turn);
+          justRaised = next.raised;
+          if (next.raised) raised.set(next.class, turn);
           return taken;
         }
       }
@@ -245,6 +284,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     } catch (err) {
       console.error(`[${spec.tag}] ending the claim on ${name} failed; it ends by itself`, err);
     } finally {
+      lowHere.delete(claim.holder);
       claim.drop();
     }
   }
@@ -300,14 +340,15 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
   return queueWorker<Claimed<T>>({
     id: spec.id,
     tag: spec.tag,
+    classes: spec.classes,
     pollEveryMs: spec.pollEveryMs,
-    concurrency: most(spec.slots, true),
+    concurrency: most(spec.slots, "interactive"),
     async putInOrder() {
       await putBackEnded();
       await putBackUnclaimed();
       await forgetReturned();
     },
-    claim: (running) => claimNext(running >= spec.slots.any),
+    claim: claimNext,
     async run({ job, name, claim }) {
       try {
         return await spec.run(job, claim.held);
@@ -320,6 +361,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       }
     },
     async giveBack({ job, name, claim }) {
+      lowHere.delete(claim.holder);
       await collectionDb(collectionOf(name), CLOSED_TOO).$transaction(async (tx) => {
         const own = await tx.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
         if (own === 1) await spec.putBack(tx, spec.idOf(job));

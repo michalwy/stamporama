@@ -73,6 +73,7 @@ describe("job timing", () => {
     await bootJob({
       id: jobId("boot"),
       tag: "test",
+      class: "background",
       failure: "boot failed",
       wait: true,
       async run() {

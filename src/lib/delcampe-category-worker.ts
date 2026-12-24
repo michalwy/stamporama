@@ -23,6 +23,8 @@ export const delcampeCategoryWorker = queueWorker<DelcampePass>({
   id: DELCAMPE_CATEGORY_WORKER,
   tag: "delcampe-categories",
   pollEveryMs: 15_000,
+  // Somebody pressed *Read it now*, and it takes minutes.
+  classes: ["soon"],
   giveBack: (pass) => pass.askAgain(),
   claim: () => beginDelcampePass({ onlyIfAsked: true }),
   async run(pass) {

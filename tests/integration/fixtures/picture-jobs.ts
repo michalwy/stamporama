@@ -5,7 +5,7 @@ import type { Narrowing } from "../../../src/lib/platform/shared-queue";
 
 /** Take a collection's next picture job, as a working process would. */
 export const takePictureJob = (collectionId: string, now = new Date()): Promise<ClaimedPictureJob | null> =>
-  collectionDb(collectionId).$transaction((tx) => pictureJobQueue.take(tx, collectionId, { askedOnly: false, now }));
+  collectionDb(collectionId).$transaction((tx) => pictureJobQueue.take(tx, collectionId, { class: "interactive", now }));
 
 /** Do the picture jobs that wait (#3577), one after another, and answer their ids. */
 export async function doPictureJobs(only: Narrowing = {}): Promise<string[]> {

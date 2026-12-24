@@ -3,10 +3,11 @@ import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
 import { setReadProgress } from "./progress";
-import { AI_SUGGESTION_WORKER, ASKED_PRIORITY } from "./queue";
+import { AI_SUGGESTION_WORKER } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
 import { applySuggestion } from "./apply-suggestion";
 import { ESCALATION_MODEL } from "./models";
+import { classOf, priorityWithin } from "../platform/job-classes";
 import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { together } from "../platform/turns";
 
@@ -75,12 +76,13 @@ const due = (now: Date) => ({
   OR: [{ notBefore: null }, { notBefore: { lte: now } }],
 });
 
-/** Take the collection's next tile in line: the highest priority, then the longest waiting. */
-async function takeNext(tx: DbTransaction, collectionId: string, { askedOnly, now }: Taking): Promise<ClaimedRow | null> {
+/** Take the collection's next tile of a class, the longest waiting first. */
+async function takeNext(tx: DbTransaction, collectionId: string, taking: Taking): Promise<ClaimedRow | null> {
+  const { now } = taking;
   for (;;) {
     const next = await tx.scanTileSuggestion.findFirst({
-      where: { ...due(now), collectionId, ...(askedOnly ? { priority: { gte: ASKED_PRIORITY } } : {}) },
-      orderBy: [{ priority: "desc" }, { queuedAt: "asc" }],
+      where: { ...due(now), collectionId, priority: priorityWithin(taking.class) },
+      orderBy: { queuedAt: "asc" },
       select: { tileId: true, collectionId: true, trigger: true, attempts: true, hint: true, model: true },
     });
     if (!next) return null;
@@ -303,17 +305,19 @@ export async function resumePausedSuggestions(): Promise<number> {
 }
 
 /**
- * The worker's queue. Each slot takes the next tile when its own is read. The ordinary slots take any
- * tile, the highest priority first; the one past them takes only a tile the collector asked about
- * (#3191), so a card of forty being read never keeps a press of *Suggest* waiting for a slot. The same
+ * The worker's queue. Each slot takes the next tile when its own is read. A tile the collector
+ * asked about goes first, then a card they asked for, then what is read by itself after a cut. The slot past
+ * the ordinary ones is kept for the first of these (#3191), so a card of forty being read never keeps a press of
+ * *Suggest* waiting for a slot. The same
  * numbers hold for one collection in all processes together: its key is never asked more at once.
  */
 export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
   id: AI_SUGGESTION_WORKER,
   tag: "ai-suggestions",
   pollEveryMs: POLL_INTERVAL_MS,
-  slots: { any: CONCURRENCY, asked: ASKED_SLOTS },
-  lane: { any: CONCURRENCY, asked: ASKED_SLOTS },
+  classes: ["interactive", "soon", "background"],
+  slots: { any: CONCURRENCY, interactive: ASKED_SLOTS },
+  lane: { any: CONCURRENCY, interactive: ASKED_SLOTS },
   async waiting(only) {
     const rows = await instanceTaskDb("background_work").scanTileSuggestion.groupBy({
       by: ["collectionId", "priority", "notBefore"],
@@ -325,7 +329,7 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
       rows.map(({ collectionId, priority, notBefore, _count, _min }) => ({
         collectionId,
         jobs: _count._all,
-        asked: priority >= ASKED_PRIORITY,
+        class: classOf(priority),
         since: notBefore ?? _min.queuedAt!,
       }))
     );

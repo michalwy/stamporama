@@ -13,6 +13,7 @@ import { periodicJob } from "./platform/jobs";
 export const auctionReminderSweep = periodicJob({
   id: "auction-reminder",
   tag: "auction-reminder",
+  class: "soon",
   firstRunAfterMs: 100_000,
   everyMs: 5 * 60 * 1000,
   failure: "pass failed",

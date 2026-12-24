@@ -1,5 +1,6 @@
 import "server-only";
 import { collectionDb } from "../db-handles";
+import { PRIORITY_OF, priorityBelow, type JobClass } from "../platform/job-classes";
 import { kickQueue } from "../platform/jobs";
 import {
   conditionFlags,
@@ -26,9 +27,9 @@ export const AI_PHOTO_WORKER = "ai-photo-worker";
 
 /** A tile the collector asked about goes ahead of the card's queue — and the worker keeps a slot for
  *  it, so it never waits behind a card being read (#3191). */
-export const ASKED_PRIORITY = 10;
+export const ASKED_PRIORITY = PRIORITY_OF.interactive;
 /** A card the collector asked for goes ahead of the cards read after their cut, behind a tile. */
-export const CARD_PRIORITY = 5;
+export const CARD_PRIORITY = PRIORITY_OF.soon;
 
 /** Let the worker know there is work, so a tile starts now rather than on the next poll. */
 export function kickAiSuggestions(): void {
@@ -55,7 +56,7 @@ export async function enqueueAfterCut(collectionId: string, sheetId: string): Pr
   // A millisecond apart, in reading order, so the card is read the way the strip shows it.
   const base = Date.now();
   const queued = await collectionDb(collectionId).scanTileSuggestion.createMany({
-    data: tiles.map((t, i) => ({ tileId: t.id, collectionId, trigger: "cut", queuedAt: new Date(base + i) })),
+    data: tiles.map((t, i) => ({ tileId: t.id, collectionId, trigger: "cut", priority: PRIORITY_OF.background, queuedAt: new Date(base + i) })),
     skipDuplicates: true,
   });
   kickAiSuggestions();
@@ -145,11 +146,13 @@ export const CONDITION_TILE_SELECT = {
 
 /**
  * Put in line the tiles of `where` that need a condition read now (a waiting or parked tile with a
- * front). Returns how many were queued. The scan code calls it best-effort, after its own write.
+ * front). Returns how many were queued. The scan code calls it best-effort, after its own write. `as` says
+ * who waits: one asked about while it is in line for less is raised (#3623).
  */
 export async function enqueueConditionReads(
   collectionId: string,
-  where: { tileIds?: readonly string[]; frontSheetId?: string; backSheetId?: string; purchaseId?: string; batchNo?: number }
+  where: { tileIds?: readonly string[]; frontSheetId?: string; backSheetId?: string; purchaseId?: string; batchNo?: number },
+  as: JobClass = "soon"
 ): Promise<number> {
   const settings = await conditionCheckSettings(collectionId);
   if (!settings) return 0;
@@ -166,6 +169,13 @@ export async function enqueueConditionReads(
     select: CONDITION_TILE_SELECT,
     orderBy: [{ batchNo: "asc" }, { position: "asc" }],
   });
+  const inLine = tiles.filter((tile) => tile.conditionRead?.status === "queued").map((tile) => tile.id);
+  if (inLine.length > 0) {
+    await collectionDb(collectionId).scanTileConditionRead.updateMany({
+      where: { tileId: { in: inLine }, status: "queued", priority: priorityBelow(as) },
+      data: { priority: PRIORITY_OF[as] },
+    });
+  }
   const due = tiles.filter((tile) => {
     const status = tile.conditionRead?.status;
     if (status === "queued" || status === "running") return false;
@@ -186,7 +196,15 @@ export async function enqueueConditionReads(
   if (due.length === 0) return 0;
   const base = Date.now();
   for (const [i, tile] of due.entries()) {
-    const queued = { status: "queued", blockedReason: null, error: null, notBefore: null, attempts: 0, queuedAt: new Date(base + i) };
+    const queued = {
+      status: "queued",
+      priority: PRIORITY_OF[as],
+      blockedReason: null,
+      error: null,
+      notBefore: null,
+      attempts: 0,
+      queuedAt: new Date(base + i),
+    };
     await collectionDb(collectionId).scanTileConditionRead.upsert({
       where: { tileId: tile.id },
       create: { tileId: tile.id, collectionId, ...queued },

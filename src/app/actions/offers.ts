@@ -61,6 +61,7 @@ import type { TitleFallback } from "@/lib/offer-title-template";
 import type { PlanChecklistSlot } from "@/lib/offer-photo-plan";
 import { parseOfferPhotoConfigInput, readPhotoConfigFields } from "@/lib/offer-photo-config";
 import { enqueueOfferPhotoGeneration } from "@/lib/offer-photo-generation";
+import { classOfPressFor } from "@/lib/platform/job-classes";
 import {
   createFacebookLot,
   publishOfferOrPost,
@@ -900,8 +901,8 @@ export async function updateOfferPhotoConfigAction(
 /**
  * Queue this offer's photo generation (#311). Generation is explicit and never implicit, and it does
  * **not** happen in this request: the action validates and enqueues, the background worker renders, and
- * the panel polls the resulting state. Pressing it again while a run is queued or in flight is a no-op,
- * so a double click renders once.
+ * the panel polls the resulting state. Pressing it again while a run is queued or in flight starts no
+ * other, so a double click renders once; one that is queued with many others goes ahead of them (#3623).
  */
 export async function generateOfferPhotosAction(
   collectionId: string,
@@ -909,7 +910,7 @@ export async function generateOfferPhotosAction(
 ): Promise<OfferActionState> {
   const session = await getSession();
   try {
-    await enqueueOfferPhotoGeneration(session.user.id, collectionId, offerId);
+    await enqueueOfferPhotoGeneration(session.user.id, collectionId, offerId, "interactive");
     // Best-effort nudge so rendering starts now rather than on the worker's next poll.
     kickOfferPhotoWorker();
     return { status: "success" };
@@ -950,7 +951,7 @@ export async function generateOffersPhotosAction(
   // latency-critical path — a fan-out over a forty-offer batch would only crowd the pool.
   for (const offerId of offerIds) {
     try {
-      await enqueueOfferPhotoGeneration(session.user.id, collectionId, offerId);
+      await enqueueOfferPhotoGeneration(session.user.id, collectionId, offerId, classOfPressFor(offerIds.length));
       queued += 1;
     } catch (e) {
       const outcome = fail(e, "Failed to start photo generation.");
@@ -1161,7 +1162,7 @@ export async function setOfferStateAction(
     // Ready from Preparing is *Mark ready*, which generates the photos when they are all that stands
     // in the way and lets the offer turn Ready once they are done (#1893).
     if (state === "ready" && (await readOwnOfferState(session.user.id, collectionId, offerId)) === "preparing") {
-      const outcome = await markOfferReady(session.user.id, collectionId, offerId);
+      const outcome = await markOfferReady(session.user.id, collectionId, offerId, "interactive");
       if (outcome === "ready") return { status: "success" };
       kickOfferPhotoWorker();
       return { status: "success", awaitingPhotos: true };
@@ -1265,7 +1266,7 @@ export async function markOffersReadyAction(
   const session = await getSession();
   const awaitingPhotos: string[] = [];
   const result = await runOverOffers(offerIds, "Failed to mark the offer ready.", async (offerId) => {
-    if ((await markOfferReady(session.user.id, collectionId, offerId)) === "awaiting-photos") {
+    if ((await markOfferReady(session.user.id, collectionId, offerId, classOfPressFor(offerIds.length))) === "awaiting-photos") {
       awaitingPhotos.push(offerId);
     }
   });

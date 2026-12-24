@@ -19,6 +19,7 @@ import type { Box } from "../../src/lib/scan-boxes";
 import { getAiSuggestionStatus, saveAiApiKey, updateAiSuggestionSettings } from "../../src/lib/ai-suggestions/settings";
 import { requestConditionChecks } from "../../src/lib/ai-suggestions/requests";
 import { enqueueConditionReads } from "../../src/lib/ai-suggestions/queue";
+import { classOf, PRIORITY_OF } from "../../src/lib/platform/job-classes";
 import { proposeConditionTraits } from "../../src/lib/ai-suggestions/condition-fill";
 import { getStampConditions, saveConditionExpectations } from "../../src/lib/conditions";
 import { conditionFlags, expectationsFromColumns, parseSideRead } from "../../src/lib/condition-traits";
@@ -270,6 +271,20 @@ describe("The condition mark check (#3425)", () => {
     assert.ok(parseSideRead(row?.front), "the front read is kept");
   });
 
+  it("waits as nobody's after a cut, and goes ahead once somebody asks for it (#3623)", async () => {
+    const classes = async () =>
+      (await prisma.scanTileConditionRead.findMany({ where: { collectionId, status: "queued" }, select: { priority: true } }))
+        .map(({ priority }) => classOf(priority));
+    // Those that wait were queued by the cut of the back.
+    const waiting = await classes();
+    assert.ok(waiting.length > 0);
+    assert.deepEqual(new Set(waiting), new Set(["background"]));
+    assert.equal(await enqueueConditionReads(collectionId, { purchaseId }), 0, "they are in line already");
+    assert.deepEqual(await classes(), waiting.map(() => "soon"));
+    assert.equal(await enqueueConditionReads(collectionId, { purchaseId }, "background"), 0);
+    assert.deepEqual(await classes(), waiting.map(() => "soon"), "and never fall back");
+  });
+
   it("queues nothing with the check switched off, or the back not sent", async () => {
     await prisma.scanTileConditionRead.updateMany({ where: { collectionId }, data: { status: "done", back: undefined } });
     await updateAiSuggestionSettings(userId, collectionId, { checkConditionMarks: false });
@@ -403,7 +418,7 @@ describe("The condition mark check (#3425)", () => {
     const usage = (await ledger(a)).length;
     // A front read of another picture, so both processes have something to read.
     const stale = { ...(before.front as Record<string, unknown>), picture: "another" };
-    await prisma.scanTileConditionRead.update({ where: { tileId: a }, data: { status: "queued", front: stale as object } });
+    await prisma.scanTileConditionRead.update({ where: { tileId: a }, data: { status: "queued", priority: PRIORITY_OF.soon, front: stale as object } });
     const claim = async () => (await claimNextConditionRead(new Date(), collectionId))!;
     const takeOver = async () => {
       assert.equal(await requeueStalledConditionReads({ tileId: a }), 1);

@@ -30,6 +30,7 @@ export const mailQueue: SharedQueueSpec<QueuedMail> = {
   id: "mail-worker",
   tag: "mail",
   pollEveryMs: 15_000,
+  classes: ["soon"],
   slots: { any: 1 },
   lane: { any: 1, of: "installation" },
   waiting: async (only) => (activeMailProvider() ? collectionsWithDueMail(only) : []),

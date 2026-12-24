@@ -63,6 +63,7 @@ describe("periodicJob", () => {
     const job = periodicJob({
       id: "test-periodic",
       tag: "test",
+      class: "background",
       firstRunAfterMs: 1_000,
       everyMs: 10_000,
       failure: "pass failed",
@@ -98,6 +99,7 @@ describe("periodicJob", () => {
     const job = periodicJob({
       id: "test-failing",
       tag: "test",
+      class: "background",
       firstRunAfterMs: 0,
       everyMs: 1_000,
       failure: "sweep failed",
@@ -121,6 +123,7 @@ describe("periodicJob", () => {
     const job = periodicJob({
       id: "test-once",
       tag: "test",
+      class: "background",
       firstRunAfterMs: 100,
       everyMs: 1_000,
       failure: "pass failed",
@@ -146,6 +149,7 @@ describe("queueWorker", () => {
     const worker = queueWorker<string>({
       id: `test-queue-${concurrency ?? 1}`,
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 5_000,
       concurrency,
       putInOrder: async () => {
@@ -207,6 +211,7 @@ describe("queueWorker", () => {
     const worker = queueWorker<string>({
       id: "test-kick",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 5_000,
       giveBack: async () => {},
       claim: async () => jobs.shift() ?? null,
@@ -231,6 +236,7 @@ describe("queueWorker", () => {
     const worker = queueWorker<string>({
       id: "test-kick-from-a-request",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 60_000,
       giveBack: async () => {},
       claim: async () => (woken ? (jobs.shift() ?? null) : null),
@@ -256,6 +262,7 @@ describe("queueWorker", () => {
     const worker = queueWorker<string>({
       id: "test-kick-during-claim",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 60_000,
       giveBack: async () => {},
       claim: async () => {
@@ -290,6 +297,7 @@ describe("queueWorker", () => {
     const worker = queueWorker<string>({
       id: "test-throws",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 5_000,
       putInOrder: async () => {
         throw new Error("in order");
@@ -325,6 +333,7 @@ describe("queueWorker", () => {
     const worker = queueWorker<string>({
       id: "test-onpoll",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 1_000,
       giveBack: async () => {},
       claim: async () => null,
@@ -350,15 +359,15 @@ describe("startBackgroundJobs", () => {
     const order: string[] = [];
     const gate = deferred();
     const jobs = [
-      bootJob({ id: "first", tag: "t", failure: "f", wait: true, run: async () => {
+      bootJob({ id: "first", tag: "t", class: "background", failure: "f", wait: true, run: async () => {
         await gate.promise;
         order.push("first");
       } }),
-      bootJob({ id: "background", tag: "t", failure: "f", wait: false, run: async () => {
+      bootJob({ id: "background", tag: "t", class: "background", failure: "f", wait: false, run: async () => {
         order.push("background");
         await new Promise<void>(() => {});
       } }),
-      bootJob({ id: "last", tag: "t", failure: "f", wait: true, run: async () => {
+      bootJob({ id: "last", tag: "t", class: "background", failure: "f", wait: true, run: async () => {
         order.push("last");
       } }),
     ];
@@ -378,6 +387,7 @@ describe("startBackgroundJobs", () => {
     const worker = queueWorker<string>({
       id: "test-off",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 1_000,
       giveBack: async () => {},
       claim: async () => {
@@ -387,7 +397,7 @@ describe("startBackgroundJobs", () => {
       run: async () => {},
     });
     await startBackgroundJobs([
-      bootJob({ id: "boot-off", tag: "t", failure: "f", wait: true, run: async () => {
+      bootJob({ id: "boot-off", tag: "t", class: "background", failure: "f", wait: true, run: async () => {
         booted += 1;
       } }),
       worker,
@@ -408,7 +418,7 @@ describe("startBackgroundJobs", () => {
   });
 
   it("refuses two jobs with one id", async () => {
-    const job = () => bootJob({ id: "same", tag: "t", failure: "f", wait: true, run: async () => {} });
+    const job = () => bootJob({ id: "same", tag: "t", class: "background", failure: "f", wait: true, run: async () => {} });
     await assert.rejects(startBackgroundJobs([job(), job()]), /share the id "same"/);
   });
 });
@@ -421,6 +431,7 @@ describe("stopBackgroundJobs (#3447)", () => {
     const worker = queueWorker<string>({
       id,
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 5_000,
       concurrency: options.concurrency,
       claim: async () => {
@@ -487,6 +498,7 @@ describe("stopBackgroundJobs (#3447)", () => {
     await periodicJob({
       id: "stop-periodic",
       tag: "test",
+      class: "background",
       firstRunAfterMs: 0,
       everyMs: 1_000,
       failure: "pass failed",
@@ -511,6 +523,7 @@ describe("stopBackgroundJobs (#3447)", () => {
     const worker = queueWorker<string>({
       id: "stop-database-away",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 5_000,
       claim: async () => jobs.shift() ?? null,
       giveBack: () => new Promise<void>(() => {}),
@@ -529,8 +542,8 @@ describe("stopBackgroundJobs (#3447)", () => {
     const gate = deferred();
     let second = 0;
     const starting = startBackgroundJobs([
-      bootJob({ id: "stop-boot-1", tag: "t", failure: "f", wait: true, run: () => gate.promise }),
-      bootJob({ id: "stop-boot-2", tag: "t", failure: "f", wait: true, run: async () => void (second += 1) }),
+      bootJob({ id: "stop-boot-1", tag: "t", class: "background", failure: "f", wait: true, run: () => gate.promise }),
+      bootJob({ id: "stop-boot-2", tag: "t", class: "background", failure: "f", wait: true, run: async () => void (second += 1) }),
     ]);
     await settle();
     const stopped = stopBackgroundJobs(20_000);
@@ -549,10 +562,11 @@ describe("background work that processes share (#3450, #3533, #3538)", () => {
     const did: string[] = [];
     const inHand = new Map<string, () => void>();
     const jobs = [
-      bootJob({ id: "l-boot", tag: "test", failure: "boot failed", wait: true, run: async () => void did.push("boot") }),
+      bootJob({ id: "l-boot", tag: "test", class: "background", failure: "boot failed", wait: true, run: async () => void did.push("boot") }),
       periodicJob({
         id: "l-each",
         tag: "test",
+        class: "background",
         firstRunAfterMs: 1_000,
         everyMs: 10_000,
         everyProcess: true,
@@ -562,6 +576,7 @@ describe("background work that processes share (#3450, #3533, #3538)", () => {
       periodicJob({
         id: "l-pass",
         tag: "test",
+        class: "background",
         firstRunAfterMs: 1_000,
         everyMs: 10_000,
         failure: "failed",
@@ -570,6 +585,7 @@ describe("background work that processes share (#3450, #3533, #3538)", () => {
       queueWorker<string>({
         id: "l-queue",
         tag: "test",
+        classes: ["soon"],
         pollEveryMs: 1_000,
         putInOrder: async () => void did.push("in order"),
         giveBack: async (job) => {
@@ -643,6 +659,7 @@ describe("background work that processes share (#3450, #3533, #3538)", () => {
     const worker = queueWorker<string>({
       id: "l-early",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 1_000,
       putInOrder: async () => {
         await order.promise;
@@ -652,7 +669,7 @@ describe("background work that processes share (#3450, #3533, #3538)", () => {
       claim: async () => queue.shift() ?? null,
       run: async (job) => void did.push(`run ${job}`),
     });
-    const first = bootJob({ id: "l-first", tag: "test", failure: "f", wait: true, run: () => boot.promise });
+    const first = bootJob({ id: "l-first", tag: "test", class: "background", failure: "f", wait: true, run: () => boot.promise });
     await startBackgroundJobs([first, worker], sharing(table, "me"));
     await settle();
     worker.kick();
@@ -725,6 +742,7 @@ describe("background work that processes share (#3450, #3533, #3538)", () => {
     const worker = queueWorker<string>({
       id: "l-late",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 100_000,
       giveBack: async (job) => void did.push(`back ${job}`),
       claim: async () => {
@@ -944,6 +962,7 @@ describe("a pass that any of the processes makes (#3538)", () => {
       periodicJob({
         id: `p-${by}`,
         tag: "test",
+        class: "background",
         firstRunAfterMs,
         everyMs,
         failure: "failed",
@@ -1026,7 +1045,7 @@ describe("a pass that any of the processes makes (#3538)", () => {
       if (away) throw new Error("no database");
       return passes.whenDue(...asked);
     };
-    const common = { tag: "test", firstRunAfterMs: 1_000, everyMs: 60 * MINUTE, failure: "failed" };
+    const common = { tag: "test", class: "background", firstRunAfterMs: 1_000, everyMs: 60 * MINUTE, failure: "failed" } as const;
     const jobs = [
       periodicJob({ ...common, id: "one", run: async () => void made.push("one") }),
       periodicJobForEach({ ...common, id: "each", atOnce: 1, each: async () => ["a"], run: async (one) => void made.push(one) }),
@@ -1063,11 +1082,12 @@ describe("a pass that any of the processes makes (#3538)", () => {
     const passes = new FakePasses();
     const did: string[] = [];
     const jobs = [
-      bootJob({ id: "t-waits", tag: "test", failure: "f", wait: true, run: async () => void did.push("waited for") }),
-      bootJob({ id: "t-beside", tag: "test", failure: "f", wait: false, run: async () => void did.push("beside") }),
+      bootJob({ id: "t-waits", tag: "test", class: "background", failure: "f", wait: true, run: async () => void did.push("waited for") }),
+      bootJob({ id: "t-beside", tag: "test", class: "background", failure: "f", wait: false, run: async () => void did.push("beside") }),
       queueWorker<string>({
         id: "t-queue",
         tag: "test",
+        classes: ["soon"],
         pollEveryMs: 1_000,
         putInOrder: async () => void did.push("queue"),
         giveBack: async () => {},
@@ -1111,6 +1131,7 @@ describe("a pass that is made for each of several (#3539)", () => {
       periodicJobForEach({
         id: `e-${by}`,
         tag: "test",
+        class: "background",
         firstRunAfterMs: 1_000,
         everyMs: 2 * MINUTE,
         failure: "failed",
@@ -1240,6 +1261,7 @@ describe("job timing (#3315)", () => {
     const worker = queueWorker<string>({
       id: "timed-queue",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 60_000,
       giveBack: async () => {},
       claim: async () => queue.shift() ?? null,
@@ -1252,12 +1274,13 @@ describe("job timing (#3315)", () => {
     const periodic = periodicJob({
       id: "timed-periodic",
       tag: "test",
+      class: "background",
       firstRunAfterMs: 0,
       everyMs: 60_000,
       failure: "pass failed",
       run: async () => {},
     });
-    const boot = bootJob({ id: "timed-boot", tag: "test", failure: "f", wait: true, run: async () => {} });
+    const boot = bootJob({ id: "timed-boot", tag: "test", class: "background", failure: "f", wait: true, run: async () => {} });
     await startBackgroundJobs([boot, periodic, worker]);
     mock.timers.tick(0);
     await settle();
@@ -1286,14 +1309,14 @@ describe("job timing (#3315)", () => {
     setJobRunRecorder(async () => {
       throw new Error("database down");
     });
-    await bootJob({ id: "recorder-fails", tag: "test", failure: "f", wait: true, run: async () => {
+    await bootJob({ id: "recorder-fails", tag: "test", class: "background", failure: "f", wait: true, run: async () => {
       ran += 1;
     } }).start();
     assert.equal(ran, 1);
     assert.match(String(error.mock.calls[0]?.arguments[0]), /recording a run of recorder-fails failed/);
 
     setJobRunRecorder(null);
-    await bootJob({ id: "no-recorder", tag: "test", failure: "f", wait: true, run: async () => {
+    await bootJob({ id: "no-recorder", tag: "test", class: "background", failure: "f", wait: true, run: async () => {
       ran += 1;
     } }).start();
     assert.equal(ran, 2);
@@ -1304,6 +1327,7 @@ describe("job timing (#3315)", () => {
     const worker = queueWorker<string>({
       id: "no-depth",
       tag: "test",
+      classes: ["soon"],
       pollEveryMs: 1_000,
       giveBack: async () => {},
       claim: async () => null,

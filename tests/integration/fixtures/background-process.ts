@@ -47,6 +47,7 @@ setClaimTimes(options.times);
 const begins = bootJob({
   id: "begins",
   tag: "test",
+  class: "background",
   failure: "failed",
   wait: true,
   async run() {
@@ -60,6 +61,7 @@ const pass = (options.pass ? [options.pass] : []).map(({ everyMs, takesMs }) =>
   periodicJob({
     id: "pass",
     tag: "test",
+    class: "background",
     firstRunAfterMs: 100,
     everyMs,
     failure: "failed",

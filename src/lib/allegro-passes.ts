@@ -27,6 +27,7 @@ const ACCOUNTS_AT_ONCE = 3;
 export const allegroSyncPasses: EachSpec = {
   id: "allegro-sync",
   tag: "allegro-sync",
+  class: "soon",
   firstRunAfterMs: 60_000,
   everyMs: SYNC_INTERVAL_MS,
   failure: "pass failed",
@@ -53,6 +54,7 @@ export const allegroSyncPasses: EachSpec = {
 export const allegroEventPasses: EachSpec = {
   id: "allegro-events",
   tag: "allegro-events",
+  class: "soon",
   firstRunAfterMs: 90_000,
   everyMs: EVENT_POLL_INTERVAL_MS,
   failure: "poll failed",
@@ -89,6 +91,7 @@ export async function clearAllegroLeftovers(): Promise<void> {
 export const allegroLeftovers = periodicJob({
   id: "allegro-leftovers",
   tag: "allegro",
+  class: "housekeeping",
   firstRunAfterMs: 95_000,
   everyMs: 10 * 60 * 1000,
   failure: "clearing up after connections failed",

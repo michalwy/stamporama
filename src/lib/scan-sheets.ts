@@ -178,13 +178,15 @@ export interface ScanOwner {
 /**
  * Put the tiles that may need it in line for the condition mark check (#3425): after a cut, a back
  * paired, a side turned, a mark changed. Best-effort, after the scan's own write: a scan action
- * never fails over the check, and what needs no read queues nothing.
+ * never fails over the check, and what needs no read queues nothing. After a cut or a pairing nobody waits for
+ * it; after a change to one tile whoever made it would like to see what the check says (`as`, #3623).
  */
 async function queueConditionCheck(
   collectionId: string,
-  where: Parameters<typeof enqueueConditionReads>[1]
+  where: Parameters<typeof enqueueConditionReads>[1],
+  as: "soon" | "background"
 ): Promise<void> {
-  await enqueueConditionReads(collectionId, where).catch((err) => {
+  await enqueueConditionReads(collectionId, where, as).catch((err) => {
     console.error("[ai-condition] queueing tiles for the condition check failed", err);
   });
 }
@@ -809,7 +811,7 @@ export async function commitCut(
     await enqueueAfterCut(owner.collectionId, sheetId).catch((err) => {
       console.error(`[ai-suggestions] queueing the tiles of sheet ${sheetId} failed`, err);
     });
-    await queueConditionCheck(owner.collectionId, { frontSheetId: sheetId });
+    await queueConditionCheck(owner.collectionId, { frontSheetId: sheetId }, "background");
     return report;
   }
   const backReport = await commitBackCut({
@@ -825,7 +827,7 @@ export async function commitCut(
     within,
   });
   // The backs just paired are read for gum and hinges (#3425).
-  await queueConditionCheck(owner.collectionId, { backSheetId: sheetId });
+  await queueConditionCheck(owner.collectionId, { backSheetId: sheetId }, "background");
   return backReport;
 }
 
@@ -1628,7 +1630,7 @@ export async function pairTilesManually(
     // Its photo has moved, so the cascade takes nothing with it.
     await tx.scanTile.delete({ where: { id: backTileId } });
   });
-  await queueConditionCheck(collectionId, { tileIds: [frontTileId] });
+  await queueConditionCheck(collectionId, { tileIds: [frontTileId] }, "soon");
   return { mark: paired.mark, replaced: paired.replaced };
 }
 
@@ -1789,7 +1791,7 @@ export async function setTileMarks(
   });
   // A new mark is compared with what was seen at no cost; only a side Sonnet still has to look at
   // for it puts the tile in line (#3425).
-  await queueConditionCheck(collectionId, { tileIds: tiles.map((t) => t.id) });
+  await queueConditionCheck(collectionId, { tileIds: tiles.map((t) => t.id) }, "soon");
 }
 
 /**
@@ -2281,7 +2283,7 @@ export async function setBackTurnover(
     replacedPhotos.map((p) => deletePhotoVariants(p.storageBackend, p.storageKey, p.mime))
   );
   // Backs paired anew are read for gum and hinges (#3425).
-  await queueConditionCheck(collectionId, { ...scope, batchNo });
+  await queueConditionCheck(collectionId, { ...scope, batchNo }, "background");
 
   return report;
 }
@@ -2468,7 +2470,7 @@ export async function turnTileSide(
   }
   await deletePhotoVariants(photo.storageBackend, photo.storageKey, photo.mime);
   // A turned side is a different picture, read again for the condition check (#3425).
-  await queueConditionCheck(collectionId, { tileIds: [tileId] });
+  await queueConditionCheck(collectionId, { tileIds: [tileId] }, "soon");
 }
 
 /** A stored object's whole bytes. The photo route streams; the only server-side reader of a photo is

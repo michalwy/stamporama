@@ -247,6 +247,8 @@ model FacebookLotPhoto {
   offerId String @unique
   /** `queued` | `running` | `ready` | `failed`. */
   status  String @default("queued")
+  /** Who waits for it (#3623), as `PRIORITY_OF` (`platform/job-classes.ts`) numbers the classes: higher first. */
+  priority Int @default(5)
   fingerprint String?
   /** The stored image; null until the first run succeeds, or once the closed-offer sweep took it. */
   photoId String? @unique

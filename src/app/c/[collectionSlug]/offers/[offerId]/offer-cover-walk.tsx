@@ -265,9 +265,9 @@ export function OffersCoverWalk({
         const toRegenerate = [...savedFor.current];
         if (!regenerate || toRegenerate.length === 0) return;
         startTransition(async () => {
-          const { generateOfferPhotosAction } = await import("@/app/actions/offers");
-          // One at a time, in walk order; a plan with nothing to render refuses, which says nothing here.
-          for (const offerId of toRegenerate) await generateOfferPhotosAction(collectionId, offerId);
+          const { generateOffersPhotosAction } = await import("@/app/actions/offers");
+          // In walk order; a plan with nothing to render refuses, which says nothing here.
+          await generateOffersPhotosAction(collectionId, toRegenerate);
           onChanged();
         });
       }}

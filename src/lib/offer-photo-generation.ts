@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
+import { classOf, PRIORITY_OF, priorityBelow, priorityWithin, type JobClass } from "./platform/job-classes";
 import type { Narrowing } from "./platform/shared-queue";
 import type { Waiting } from "./platform/turns";
 import {
@@ -1963,7 +1964,9 @@ export async function readOfferUploadImages(
 
 /**
  * Queue a generation run for an offer. Idempotent: a run already queued or in flight is left alone
- * rather than stacked, so pressing Generate twice renders once.
+ * rather than stacked, so pressing Generate twice renders once. `as` says who waits for it (#3623), and one
+ * that is still queued for less is raised: two hundred were asked for at once, and now somebody presses
+ * Generate on this one.
  *
  * @throws {OfferPhotoGenerationError} when the offer carries no collage numbers, or when its current
  * composition plans no images at all — queueing a job that can only produce nothing would report a
@@ -1972,7 +1975,8 @@ export async function readOfferUploadImages(
 export async function enqueueOfferPhotoGeneration(
   ownerId: string,
   collectionId: string,
-  offerId: string
+  offerId: string,
+  as: JobClass = "soon"
 ): Promise<void> {
   await assertOfferOwner(ownerId, collectionId, offerId);
   const inputs = await readInputs(collectionId, offerId);
@@ -1996,10 +2000,14 @@ export async function enqueueOfferPhotoGeneration(
     where: { offerId },
     select: { status: true },
   });
-  if (existing && (ACTIVE_STATUSES as readonly string[]).includes(existing.status)) return;
+  if (existing && (ACTIVE_STATUSES as readonly string[]).includes(existing.status)) {
+    await raiseOfferPhotoRuns(collectionId, [offerId], as);
+    return;
+  }
 
   const queued = {
     status: "queued",
+    priority: PRIORITY_OF[as],
     plannedCount: plan.images.length,
     renderedCount: 0,
     error: null,
@@ -2011,6 +2019,15 @@ export async function enqueueOfferPhotoGeneration(
     where: { offerId },
     create: { offerId, ...queued },
     update: queued,
+  });
+}
+
+/** Raise the queued runs of these offers to a class that somebody now waits in (#3623). One that is under way
+ * or of a higher class already stays as it is. */
+export async function raiseOfferPhotoRuns(collectionId: string, offerIds: readonly string[], as: JobClass): Promise<void> {
+  await collectionDb(collectionId).offerPhotoGeneration.updateMany({
+    where: { offerId: { in: [...offerIds] }, status: "queued", priority: priorityBelow(as) },
+    data: { priority: PRIORITY_OF[as] },
   });
 }
 
@@ -2046,7 +2063,8 @@ export async function regenerateCleanedUpOfferPhotos(
   let queued = 0;
   for (const { id } of offers) {
     try {
-      await enqueueOfferPhotoGeneration(ownerId, collectionId, id);
+      // What was asked for is the sale undone; the photos follow by themselves.
+      await enqueueOfferPhotoGeneration(ownerId, collectionId, id, "soon");
       queued += 1;
     } catch (e) {
       if (!(e instanceof OfferPhotoGenerationError)) throw e;
@@ -2067,6 +2085,8 @@ export interface OfferPhotoRun {
   offerId: string;
   collectionId: string;
   startedAt: Date;
+  /** Who waits for it, and so for what follows from it. */
+  class: JobClass;
 }
 
 /** What a run says that stopped every process that took it (`platform/shared-queue.ts`). */
@@ -2074,22 +2094,28 @@ export const OFFER_PHOTOS_STOPPED_THE_APP_TEXT =
   "Making the photos stopped the app more than once, so it was given up. The scans may be too large for the memory the app has.";
 
 /** The row of a run, for as long as the run is this one. */
-export const rowOfRun = ({ offerId, startedAt }: OfferPhotoRun) => ({ offerId, status: "running", startedAt });
+export const rowOfRun = ({ offerId, startedAt }: Pick<OfferPhotoRun, "offerId" | "startedAt">) => ({ offerId, status: "running", startedAt });
 
 /** The collections with runs that could start now, how many, and since when. `notNow` are offers for which
  * something else is being drawn. */
 export async function collectionsWithOfferPhotosToMake(only: Narrowing, notNow: readonly string[] = []): Promise<Waiting[]> {
   const rows = await instanceTaskDb("background_work").offerPhotoGeneration.groupBy({
-    by: ["collectionId"],
+    by: ["collectionId", "priority"],
     where: { status: "queued", offerId: { notIn: [...notNow] }, ...only },
     _count: { _all: true },
     _min: { queuedAt: true },
   });
-  return rows.map(({ collectionId, _count, _min }) => ({ collectionId, asked: false, jobs: _count._all, since: _min.queuedAt! }));
+  return rows.map(({ collectionId, priority, _count, _min }) => ({
+    collectionId,
+    class: classOf(priority),
+    jobs: _count._all,
+    since: _min.queuedAt!,
+  }));
 }
 
 /**
- * Take the collection's run that has waited longest and mark it running, or null when none can start.
+ * Take the collection's run of a class that has waited longest and mark it running, or null when none can
+ * start.
  * **What is drawn for one offer is drawn one after another** (ADR-0097 decision 3): its lot photo is made
  * of these images, so while that one is being drawn they wait.
  *
@@ -2098,16 +2124,16 @@ export async function collectionsWithOfferPhotosToMake(only: Narrowing, notNow: 
 export async function takeNextOfferPhotoRun(
   tx: DbTransaction,
   collectionId: string,
-  { offerId }: { offerId?: string } = {}
+  which: { class: JobClass } | { offerId: string }
 ): Promise<OfferPhotoRun | null> {
   const next = await tx.offerPhotoGeneration.findFirst({
     where: {
       status: "queued",
-      offerId,
+      ...("class" in which ? { priority: priorityWithin(which.class) } : which),
       offer: { collectionId, NOT: { facebookLotPhoto: { is: { status: "running" } } } },
     },
     orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-    select: { id: true, offerId: true },
+    select: { id: true, offerId: true, priority: true },
   });
   if (!next) return null;
   const startedAt = new Date();
@@ -2115,7 +2141,7 @@ export async function takeNextOfferPhotoRun(
     where: { id: next.id, status: "queued" },
     data: { status: "running", startedAt, renderedCount: 0, error: null },
   });
-  return count === 1 ? { offerId: next.offerId, collectionId, startedAt } : null;
+  return count === 1 ? { offerId: next.offerId, collectionId, startedAt, class: classOf(next.priority) } : null;
 }
 
 /** Does the row still say that this run goes on? */

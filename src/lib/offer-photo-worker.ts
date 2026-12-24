@@ -28,8 +28,8 @@ import { together } from "./platform/turns";
  *
  * Behind the offers come the captioned Facebook lot photos (#1861), jobs of a table of their own in the
  * same queue. Each is drawn from its offer's images, so the two of one offer never run beside each other
- * (ADR-0097 decision 3): each looks at the other's row as it is taken. In a collection the offers go
- * first, since a lot photo drawn from images about to be replaced would only be drawn again — and an
+ * (ADR-0097 decision 3): each looks at the other's row as it is taken. Within a class the
+ * offers of a collection go first, since a lot photo drawn from images about to be replaced would only be drawn again — and an
  * offer run that succeeds brings its post's lot photos in line, which queues them.
  *
  * Crash safety comes from the queue, not from the worker: a run left `running` by a process that went
@@ -63,7 +63,7 @@ async function makeOfferPhotos(run: OfferPhotoRun): Promise<JobOutcome> {
   }
   await settleReady(collectionId, offerId, null);
   try {
-    await (await groupPosts()).refreshLotPhotosForOffer(collectionId, offerId);
+    await (await groupPosts()).refreshLotPhotosForOffer(collectionId, offerId, run.class);
   } catch (err) {
     console.error(`[offer-photos] queueing the lot photo of offer ${offerId} failed`, err);
   }
@@ -83,6 +83,7 @@ export const offerPhotoQueue: SharedQueueSpec<OfferPhotoJob> = {
   id: "offer-photo-worker",
   tag: "offer-photos",
   pollEveryMs: 5_000,
+  classes: ["interactive", "soon"],
   slots: { any: 1 },
   async waiting(only) {
     const lots = await lotPhotos();
@@ -91,7 +92,7 @@ export const offerPhotoQueue: SharedQueueSpec<OfferPhotoJob> = {
     return together([...offers, ...behind]);
   },
   async take(tx, collectionId, taking) {
-    const offer = await takeNextOfferPhotoRun(tx, collectionId);
+    const offer = await takeNextOfferPhotoRun(tx, collectionId, taking);
     if (offer) return { kind: "offer", ...offer };
     const lot = await (await lotPhotos()).take(tx, collectionId, taking);
     return lot && { kind: "lot", ...lot };

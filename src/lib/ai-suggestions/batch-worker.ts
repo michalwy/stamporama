@@ -52,6 +52,7 @@ export const batchRoundQueue: SharedQueueSpec<{ collectionId: string }> = {
   id: AI_BATCH_WORKER,
   tag: "ai-batches",
   pollEveryMs: POLL_INTERVAL_MS,
+  classes: ["soon"],
   slots: { any: 1 },
   lane: { any: 1 },
   waiting: (only) => dueCollections(only),

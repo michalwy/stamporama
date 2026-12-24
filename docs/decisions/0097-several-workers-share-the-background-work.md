@@ -90,7 +90,7 @@ A lane is a set of jobs of one queue of which only so many may be in hand, in al
 | --- | --- | --- |
 | Listing images, Facebook lot photo | the offer | 1 |
 | Card scans | the collection | 1 |
-| AI reads of tiles | the collection | 4, and 1 more for a tile somebody asked for |
+| AI reads of tiles | the collection | 4, and 1 more for a tile somebody asked for (the class `interactive` since ADR-0100, decision 4) |
 | AI reads of conditions | the collection | 2 |
 | AI reads of phone photos | the collection | 4 |
 | Catalogue fill; rounds of a batch | the collection | 1 each |
@@ -114,7 +114,8 @@ passes over an offer whose other is running (#3534).
 
 Within a queue the next job belongs to, in this order:
 
-1. what somebody asked for, before what waits by itself (AI reads of tiles only, as today);
+1. what somebody asked for, before what waits by itself (AI reads of tiles only, as today; since
+   ADR-0100 the class of the job, in every queue, with a limit on how long that holds others back);
 2. the person with the fewest jobs of this queue in hand, in all processes;
 3. of those, the person this process has served least recently;
 4. within a person, their collections by the same two rules;
@@ -226,7 +227,7 @@ workers that are busy too many. The plain sum of the jobs asks for too many: one
 pieces at once. So for each queue it is waiting plus in hand, divided by what one worker does at once and
 rounded up, and of the queues the largest, since a worker does them side by side. The queues that work on
 pictures are added together, because there it is the cores that are short. It may be one too low for a moment:
-one of the five places for reading pieces takes only what somebody asked for, and the figure counts it as any
+one of the five places for reading pieces takes only what somebody looks at (ADR-0100), and the figure counts it as any
 other.*
 
 The history of these figures is another matter and stays with #3509, which writes them down every five
