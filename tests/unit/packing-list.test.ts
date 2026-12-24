@@ -596,6 +596,54 @@ describe("buildPackingList undivided, free extras apart, row orders (#2834)", ()
     );
   });
 
+  describe("on a sheet by set, places the sets by their first row (#3621)", () => {
+    const numbered = (number: string, over: Parameters<typeof copy>[0]) =>
+      copy({ catalogNumbers: [{ catalogVendorId: "mi", number }], ...over });
+    const early = soldSet(0);
+    const late = soldSet(1);
+    const list = buildPackingList(
+      [
+        numbered("1589", { set: early, locationId: "pudlo", locationRef: "A1", issuedYear: 1960, itemNo: 10 }),
+        numbered("1410", { set: early, locationId: "klaser", locationRef: "A9", issuedYear: 1970, itemNo: 40 }),
+        numbered("1418", { set: late, locationId: "pudlo", locationRef: "A5", issuedYear: 1955, itemNo: 30 }),
+        numbered("1409", { set: late, locationId: "klaser", locationRef: "A8", issuedYear: 1965, itemNo: 20 }),
+        numbered("1", { set: null, locationId: "pudlo", locationRef: "A0", issuedYear: 1900, itemNo: 2 }),
+        numbered("2", { freeExtra: true, locationId: "pudlo", locationRef: "A0", issuedYear: 1900, itemNo: 1 }),
+      ],
+      AREAS,
+      LOCATIONS,
+      MAPS,
+      { grouping: "set", freeExtrasApart: true }
+    );
+    const trailing = ["__none__", FREE_EXTRAS_KEY];
+
+    for (const [order, sets] of [
+      ["ref", [early.id, late.id]],
+      ["catalog", [late.id, early.id]],
+      ["issueDate", [late.id, early.id]],
+      ["itemNo", [early.id, late.id]],
+    ] as const) {
+      it(`by ${order}, sets whole, copies on no set and free extras last`, () => {
+        const sorted = sortPackingList(list, order);
+        assert.deepEqual(
+          sorted.groups.map((g) => g.key),
+          [...sets, ...trailing]
+        );
+        assert.deepEqual(
+          sorted.groups.map((g) => g.rows.length),
+          [2, 2, 1, 1]
+        );
+      });
+    }
+
+    it("leaves the sheet it was given in the sale's order", () => {
+      assert.deepEqual(
+        list.groups.map((g) => g.key),
+        [early.id, late.id, ...trailing]
+      );
+    });
+  });
+
   it("orders by issue date, year then month then day, unknown last", () => {
     const list = buildPackingList(
       [
