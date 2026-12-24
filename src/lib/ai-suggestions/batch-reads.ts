@@ -579,9 +579,9 @@ export async function dueCollections(only: Narrowing = {}, now = new Date()): Pr
     ? await instanceTaskDb("background_work").aiBatch.findMany({ where: { id: { in: ids } }, select: { id: true, collectedAt: true } })
     : [];
   const collectedAt = new Map(batches.map((batch) => [batch.id, batch.collectedAt]));
-  const reads = rows.map(({ collectionId, batchId, notBefore, _min }) => ({
+  const reads = rows.map(({ collectionId, batchId, notBefore, _min }): Waiting => ({
     collectionId,
-    asked: false,
+    class: "soon",
     jobs: 1,
     since: notBefore ?? (batchId ? collectedAt.get(batchId) : null) ?? _min.createdAt!,
   }));

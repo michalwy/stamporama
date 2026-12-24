@@ -4,13 +4,17 @@
 //
 // Pure on purpose: `shared-queue.ts` reads what is waiting and in hand, and this puts it in order and
 // counts it.
+//
+// Before whose job it is comes who waits for it (#3623; ADR-0100): a job of a higher class goes first, in
+// everybody's queues, and one that higher classes have held back for long is raised.
+
+import { JOB_CLASSES, isOverdue, type JobClass } from "./job-classes";
 
 /** Jobs of one collection that could start now, if there is room for them. */
 export interface Waiting {
   collectionId: string;
-  /** Somebody asked for them and looks on, so they go before what waits by itself. A collection has a row
-   * for these and one for the others. */
-  asked: boolean;
+  /** Who waits for them. A collection has a row for each class it has jobs of. */
+  class: JobClass;
   /** How many there are. */
   jobs: number;
   /** Since when the first of them could start: it was queued then, or became due. */
@@ -21,7 +25,7 @@ export interface Waiting {
 export function together(groups: readonly Waiting[]): Waiting[] {
   const rows = new Map<string, Waiting>();
   for (const group of groups) {
-    const key = `${group.collectionId}/${group.asked}`;
+    const key = `${group.collectionId}/${group.class}`;
     const row = rows.get(key);
     if (!row) rows.set(key, { ...group });
     else {
@@ -43,10 +47,34 @@ export interface Hands {
  * a restart costs somebody one turn. */
 export type Served = ReadonlyMap<string, number>;
 
+/** What this process remembers of the jobs it raised, in memory as `Served` is. */
+export interface Raising {
+  /** The last job it took was one, so the next is an ordinary one: raised jobs share the places with what
+   * somebody waits for at the screen, and never take them all in a row. */
+  justDid: boolean;
+  /** When it last raised one of each class, by the numbers of `Served`. */
+  last: ReadonlyMap<JobClass, number>;
+}
+
+/** Nothing raised yet, as when a process starts. */
+export const NOTHING_RAISED: Raising = { justDid: false, last: new Map() };
+
+/** Waiting jobs of a collection that is still there. */
+export type InLine<W extends Waiting = Waiting> = W &
+  Hands & {
+    /** They have waited for longer than they should have to. */
+    overdue: boolean;
+    /** And now go before higher classes that wait as well. */
+    raised: boolean;
+  };
+
+const rankOf = (jobClass: JobClass) => JOB_CLASSES.indexOf(jobClass);
+
 /**
  * The waiting collections, in the order in which their jobs should be taken:
  *
- * 1. what somebody asked for, before what waits by itself;
+ * 1. the highest class; but every other time a class whose jobs a higher one has held back for too long,
+ *    and of several such classes the one this process has raised least recently;
  * 2. the person with the fewest jobs of this queue in hand, and of those the one this process has served
  *    least recently;
  * 3. within a person, their collections by the same two rules;
@@ -54,22 +82,35 @@ export type Served = ReadonlyMap<string, number>;
  *
  * A collection that `hands` does not name is gone, and so is its job.
  */
-export function inTurn<W extends Waiting>(waiting: readonly W[], hands: readonly Hands[], served: Served): (W & Hands)[] {
+export function inTurn<W extends Waiting>(
+  waiting: readonly W[],
+  hands: readonly Hands[],
+  served: Served,
+  raising: Raising,
+  now: Date
+): InLine<W>[] {
   const byCollection = new Map(hands.map((row) => [row.collectionId, row]));
   const ofPerson = new Map<string, number>();
   for (const { person, inHand } of hands) ofPerson.set(person, (ofPerson.get(person) ?? 0) + inHand);
-  const rank = (row: W & Hands) => [
-    row.asked ? 0 : 1,
+  const here = waiting.flatMap((row) => {
+    const known = byCollection.get(row.collectionId);
+    return known ? [{ ...row, ...known }] : [];
+  });
+  const highest = Math.min(...here.map((row) => rankOf(row.class)));
+  const rank = (row: InLine<W>) => [
+    row.raised ? 0 : 1,
+    row.raised ? (raising.last.get(row.class) ?? 0) : 0,
+    rankOf(row.class),
     ofPerson.get(row.person) ?? 0,
     served.get(row.person) ?? 0,
     row.inHand,
     served.get(row.collectionId) ?? 0,
     row.since.getTime(),
   ];
-  return waiting
-    .flatMap((row) => {
-      const known = byCollection.get(row.collectionId);
-      return known ? [{ ...row, ...known }] : [];
+  return here
+    .map((row) => {
+      const overdue = isOverdue(row.class, row.since, now);
+      return { ...row, overdue, raised: overdue && !raising.justDid && rankOf(row.class) > highest };
     })
     .map((row) => ({ row, rank: rank(row) }))
     .sort((a, b) => {
@@ -79,10 +120,10 @@ export function inTurn<W extends Waiting>(waiting: readonly W[], hands: readonly
     .map(({ row }) => row);
 }
 
-/** How many jobs at a time; `asked` are more, only for what somebody asked for and looks on. */
+/** How many jobs at a time; `interactive` are more, kept for what somebody waits for at the screen. */
 export interface Places {
   any: number;
-  asked?: number;
+  interactive?: number;
 }
 
 export interface Lane extends Places {
@@ -90,8 +131,25 @@ export interface Lane extends Places {
   of?: "installation";
 }
 
-/** How many jobs there are places for, of those somebody asked for or of the others. */
-export const most = (places: Places, asked: boolean) => places.any + (asked ? (places.asked ?? 0) : 0);
+/** Jobs in the places of a process or a lane, and how many of them nobody waits for at the screen. */
+export interface Taken {
+  all: number;
+  low: number;
+}
+
+/** How many jobs there are places for, of a class. */
+export const most = (places: Places, jobClass: JobClass) =>
+  places.any + (jobClass === "interactive" ? (places.interactive ?? 0) : 0);
+
+/**
+ * Is there a place for one more job? The kept ones are for `interactive` jobs, but one that is overdue
+ * may have one while such jobs fill the others: with a stream of them no other place would ever come free. The low ones
+ * never have more than `any` between them, so as many as are kept are never far from the next press.
+ */
+export function hasRoom(places: Places, taken: Taken, job: { class: JobClass; overdue: boolean }): boolean {
+  if (job.class === "interactive") return taken.all < most(places, "interactive");
+  return taken.low < places.any && taken.all < most(places, job.overdue ? "interactive" : job.class);
+}
 
 /** A queue at one moment, in all processes together. */
 export interface QueueLoad {
@@ -104,8 +162,9 @@ export interface QueueLoad {
 }
 
 /**
- * What another process could take of the waiting jobs, by the rules by which it would take them: those
- * somebody asked for first, and no more of a lane than there is room for.
+ * What another process could take of the waiting jobs, by the rules by which it would take them: the
+ * highest class first, and no more of a lane than there is room for. That an overdue job may have a kept
+ * place is left out: it is one job, and only while the lane is full of others.
  */
 export function loadOf(waiting: readonly Waiting[], hands: readonly Hands[], lane: Lane): QueueLoad {
   const laneOf = (collectionId: string) => (lane.of === "installation" ? "" : collectionId);
@@ -118,14 +177,14 @@ export function loadOf(waiting: readonly Waiting[], hands: readonly Hands[], lan
     inHand += row.inHand;
   }
   const load: QueueLoad = { waiting: 0, since: null, inHand };
-  for (const asked of [true, false]) {
-    // Seen before any of this kind is added: the first to start may be any of them.
+  for (const jobClass of JOB_CLASSES) {
+    // Seen before any of this class is added: the first to start may be any of them.
     const before = new Map(inLane);
     for (const row of waiting) {
       const key = laneOf(row.collectionId);
-      if (row.asked !== asked || !known.has(row.collectionId) || before.get(key)! >= most(lane, asked)) continue;
+      if (row.class !== jobClass || !known.has(row.collectionId) || before.get(key)! >= most(lane, jobClass)) continue;
       if (!load.since || row.since < load.since) load.since = row.since;
-      const starts = Math.min(row.jobs, Math.max(0, most(lane, asked) - inLane.get(key)!));
+      const starts = Math.min(row.jobs, Math.max(0, most(lane, jobClass) - inLane.get(key)!));
       inLane.set(key, inLane.get(key)! + starts);
       load.waiting += starts;
     }

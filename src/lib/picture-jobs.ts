@@ -162,7 +162,7 @@ export const pictureJobRows: Omit<JobsOf<ClaimedPictureJob>, "run"> = {
     return rows.map(({ collectionId, _count, _min }) => ({
       collectionId,
       // Somebody waits for every one of them.
-      asked: true,
+      class: "interactive",
       jobs: _count._all,
       since: _min.createdAt!,
     }));

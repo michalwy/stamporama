@@ -38,6 +38,9 @@ export const scanUploadQueue: SharedQueueSpec<QueuedScan> = {
   id: "scan-upload-worker",
   tag: "scan-uploads",
   pollEveryMs: 5_000,
+  // The card it becomes is what the person who sent it waits for. Its place in the collection's line is not
+  // the class's to change.
+  classes: ["interactive"],
   slots: { any: 1 },
   lane: { any: 1 },
   waiting: collectionsWithScansToPrepare,

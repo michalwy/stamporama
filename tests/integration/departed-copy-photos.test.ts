@@ -281,4 +281,23 @@ describe("reducing the photos of a copy that has left (#2547)", () => {
     assert.equal(await exists(variantKey(row.storageKey, "full", row.mime)), true);
     await prisma.photo.deleteMany({ where: { stampId } });
   });
+
+  it("stops after so many photos, and the next pass goes on, past one that cannot be reduced (#3623)", async () => {
+    await setCollectionDepartedCopyPhotoTtl(userId, collectionId, null);
+    // What the tests before this one left due goes first.
+    await reduceDepartedCopyPhotos(new Date(), { collectionId });
+    const copies = [await copyWithPhoto(), await copyWithPhoto(), await copyWithPhoto(), await copyWithPhoto()];
+    await prisma.item.updateMany({ where: { id: { in: copies.map((c) => c.itemId) } }, data: { disposedAt: daysAgo(91) } });
+    const broken = await photoRow(copies[0].photoId);
+    await getActiveStorage().delete(variantKey(broken.storageKey, "full", broken.mime));
+    const pass = async () => (await reduceDepartedCopyPhotos(new Date(), { collectionId }, 2)).photos;
+    const left = () => prisma.photo.count({ where: { id: { in: copies.map((c) => c.photoId) }, reducedAt: null } });
+
+    assert.equal(await pass(), 2);
+    assert.equal(await left(), 2);
+    assert.equal(await pass(), 1);
+    assert.equal(await left(), 1);
+    assert.equal((await photoRow(broken.id)).reducedAt, null);
+    assert.equal(await pass(), 0);
+  });
 });

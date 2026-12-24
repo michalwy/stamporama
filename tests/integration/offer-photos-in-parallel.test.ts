@@ -15,6 +15,7 @@ import { createItem } from "../../src/lib/holdings/copies";
 import { enqueueOfferPhotoGeneration, OFFER_PHOTOS_STOPPED_THE_APP_TEXT } from "../../src/lib/offer-photo-generation";
 import { addOfferSet } from "../../src/lib/offers/sets";
 import { createOffer } from "../../src/lib/offers/create";
+import { classOf } from "../../src/lib/platform/job-classes";
 import { markOfferReady } from "../../src/lib/offers/lifecycle";
 import { updateOfferPhotoConfig } from "../../src/lib/offers/update";
 import { applyPhotoChangeSet, stageUpload } from "../../src/lib/photos";
@@ -182,6 +183,28 @@ describe("listing photos made by several processes (#3534)", () => {
     await reach(all, Array(6).fill("ready"));
     const finished = await prisma.offerPhotoGeneration.findMany({ where: { offerId: { in: all } }, orderBy: { startedAt: "asc" } });
     assert.deepEqual(finished.slice(0, 3).map((run) => run.offerId), [long.offers[0], single.offers[0], long.offers[1]]);
+  });
+
+  it("makes one offer that somebody waits for before the rest of a long list, asked for before or not (#3623)", async () => {
+    const shop = await shopOf(people[0], "press", 5);
+    const [first, second, third, last, press] = shop.offers;
+    const start = startFor("press", [shop]);
+    await ask(shop, [first, second, third, last]);
+    // Not the pressed one's: asking for it would wait for `letGo` as well.
+    await holdPhotosOf([first, second, third, last]);
+    start();
+    await reach([first], ["running"]);
+    await enqueueOfferPhotoGeneration(shop.owner, shop.collectionId, press, "interactive");
+    // One of the list, which has waited since, and one under way, which stays as it is.
+    await enqueueOfferPhotoGeneration(shop.owner, shop.collectionId, last, "interactive");
+    await enqueueOfferPhotoGeneration(shop.owner, shop.collectionId, first, "interactive");
+    // A second press for many does not put it back.
+    await enqueueOfferPhotoGeneration(shop.owner, shop.collectionId, press, "soon");
+    letGo();
+    await reach(shop.offers, Array(5).fill("ready"));
+    const finished = await prisma.offerPhotoGeneration.findMany({ where: { offerId: { in: shop.offers } }, orderBy: { startedAt: "asc" } });
+    assert.deepEqual(finished.map((run) => run.offerId), [first, last, press, second, third]);
+    assert.deepEqual(finished.map((run) => classOf(run.priority)), ["soon", "interactive", "interactive", "soon", "soon"]);
   });
 
   it("makes the photos of a killed process's offer in another, which carries on meanwhile", async () => {

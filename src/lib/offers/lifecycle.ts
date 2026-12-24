@@ -17,6 +17,7 @@ import { isPhotoReadinessBlocker } from "../offer-photo-readiness";
 import { deleteOfferPhotoBytes, enqueueOfferPhotoGeneration } from "../offer-photo-generation";
 import { readOfferCommitments } from "../trade-reservations";
 import { describeCommittedCopies } from "../trade-reservation-rules";
+import type { JobClass } from "../platform/job-classes";
 import { groupPosts, learnOfferListingCategories } from "../platform-module-registry";
 import { assertOfferOwner } from "./access";
 import { assertNotInAnotherFacebookAuction, offerItemIds } from "./copy-guards";
@@ -42,7 +43,7 @@ export async function setOfferState(
   offerId: string,
   to: OfferState
 ): Promise<void> {
-  await transitionOffer(ownerId, collectionId, offerId, to, false);
+  await transitionOffer(ownerId, collectionId, offerId, to, null);
 }
 
 /**
@@ -80,7 +81,7 @@ export async function takeFacebookOfferBackToReady(
   collectionId: string,
   offerId: string
 ): Promise<void> {
-  await transitionOffer(ownerId, collectionId, offerId, "ready", false, true);
+  await transitionOffer(ownerId, collectionId, offerId, "ready", null, true);
 }
 
 /** The state an offer is in, for a caller that routes on it — the owner's offer only. */
@@ -108,11 +109,14 @@ export type MarkReadyOutcome = "ready" | "awaiting-photos";
  *
  * Only from Preparing. `pending → ready` is the rejection of a post (#1778), which is a different act
  * with its own path, and it is never what a bulk *Mark ready* means.
+ *
+ * `as` says who waits for the photos, if it comes to them (#3623).
  */
 export async function markOfferReady(
   ownerId: string,
   collectionId: string,
-  offerId: string
+  offerId: string,
+  as: JobClass = "soon"
 ): Promise<MarkReadyOutcome> {
   const ref = await assertOfferOwner(ownerId, collectionId, offerId);
   if (ref.state !== "preparing") {
@@ -123,7 +127,7 @@ export async function markOfferReady(
         : `Only a Preparing offer can be marked ready — this one is ${ref.state}.`
     );
   }
-  return transitionOffer(ownerId, collectionId, offerId, "ready", true);
+  return transitionOffer(ownerId, collectionId, offerId, "ready", as);
 }
 
 /**
@@ -175,7 +179,7 @@ export async function settleReadyAfterPhotos(
 
 /**
  * The one lifecycle move, with the gate (#418/#311) and every other refusal in one place.
- * `generatePhotos` is {@link markOfferReady}'s: a ready gate that fails on the photos alone is not
+ * `photosAs` is {@link markOfferReady}'s, null for every other move: a ready gate that fails on the photos alone is not
  * thrown but turned into a queued generation, and every check after the gate still runs first, so a
  * missing price is refused before anything is queued. `takeDown` is
  * {@link takeFacebookOfferBackToReady}'s: the one way from a Facebook offer that is up to Ready.
@@ -185,7 +189,7 @@ async function transitionOffer(
   collectionId: string,
   offerId: string,
   to: OfferState,
-  generatePhotos: boolean,
+  photosAs: JobClass | null,
   takeDown = false
 ): Promise<MarkReadyOutcome> {
   const ref = await assertOfferOwner(ownerId, collectionId, offerId);
@@ -227,12 +231,11 @@ async function transitionOffer(
   //
   // Nor on taking a Facebook post that is up back to Ready (#1998), for the same reason: the offer was
   // ready when it went up, and the post it went up in is a mistake or gone either way.
-  let awaitingPhotos = false;
+  let photosFor: JobClass | null = null;
   if (to === "ready" && ref.state !== "pending" && !takeDown) {
     const blockers = await readReadyBlockers(collectionId, offerId);
-    awaitingPhotos =
-      generatePhotos && blockers.length > 0 && blockers.every(isPhotoReadinessBlocker);
-    if (blockers.length > 0 && !awaitingPhotos) {
+    if (blockers.length > 0 && blockers.every(isPhotoReadinessBlocker)) photosFor = photosAs;
+    if (blockers.length > 0 && !photosFor) {
       throw new OfferActionBlockedError(
         "listing-preconditions",
         `This offer is not ready to be listed yet: ${blockers.map((b) => b.message).join(" ")}`
@@ -297,8 +300,8 @@ async function transitionOffer(
   // A **repost** that waited for approval (#1779) is approved the same way, but it was listed long
   // before: its first listing date stays, and the approval is its last posting instead — the moment
   // a quick buy's refresh count starts again ({@link approvalStamp}).
-  if (awaitingPhotos) {
-    await awaitPhotosThenReady(ownerId, collectionId, offerId);
+  if (photosFor) {
+    await awaitPhotosThenReady(ownerId, collectionId, offerId, photosFor);
     return "awaiting-photos";
   }
   const publishing = (ref.state === "ready" || ref.state === "pending") && to === "active";
@@ -403,14 +406,15 @@ async function transitionOffer(
 async function awaitPhotosThenReady(
   ownerId: string,
   collectionId: string,
-  offerId: string
+  offerId: string,
+  as: JobClass
 ): Promise<void> {
   await collectionDb(collectionId).offer.update({
     where: { id: offerId, collectionId },
     data: { readyAfterPhotosAt: new Date(), readyAfterPhotosRefusal: null },
   });
   try {
-    await enqueueOfferPhotoGeneration(ownerId, collectionId, offerId);
+    await enqueueOfferPhotoGeneration(ownerId, collectionId, offerId, as);
   } catch (e) {
     await collectionDb(collectionId).offer.update({ where: { id: offerId, collectionId }, data: { readyAfterPhotosAt: null } });
     throw e;

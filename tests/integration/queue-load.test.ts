@@ -69,6 +69,10 @@ describe("what another worker could start (#3540)", () => {
   async function load<T>(queue: SharedQueueSpec<T>) {
     const said = await sharedQueue(queue, { collectionId: { in: [one, two] } }).load();
     assert.ok(said);
+    // A job of a class that its queue does not name would be taken as any other, and the list would be wrong (#3623).
+    for (const row of await queue.waiting({ collectionId: { in: [one, two] } })) {
+      assert.ok(queue.classes.includes(row.class), `${queue.id} holds a ${row.class} job`);
+    }
     return [said.waiting, said.since && Math.round((began - said.since.getTime()) / 60_000), said.inHand];
   }
 

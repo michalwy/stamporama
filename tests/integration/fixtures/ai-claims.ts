@@ -14,7 +14,7 @@ import { putJobsBack, takeJob } from "./queue-by-hand";
 const held = () => true;
 
 export const claimNextSuggestion = (now: Date, collectionId: string, askedOnly = false) =>
-  takeJob(suggestionQueue, collectionId, { now, askedOnly });
+  takeJob(suggestionQueue, collectionId, { now, ...(askedOnly ? { classes: ["interactive"] } : {}) });
 export const requeueStalledSuggestions = (only: { tileId: string }) => putJobsBack(suggestionQueue, { job: only.tileId });
 export const runSuggestion = (row: Parameters<typeof readTile>[0]) => readTile(row, held);
 

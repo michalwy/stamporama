@@ -31,6 +31,8 @@ export interface SharedQueueProcessOptions {
    * Each ends after `takesMs`, or when the test says so.
    */
   jobs?: { slots: Places; lane?: Lane; takesMs?: number };
+  /** Or the same with the tiles the AI is to read, whose rows say who waits for them (#3623). */
+  tiles?: { slots: Places; lane?: Lane; takesMs?: number };
 }
 
 export type SharedQueueProcessEvent =
@@ -56,6 +58,33 @@ process.on("message", (order: SharedQueueProcessOrder) => {
   else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, order.standStillMs);
 });
 
+/** A job is begun, and ends after its time or when the test says so. */
+async function takeTime(id: string, takesMs?: number): Promise<void> {
+  say({ event: "begun", job: id, at: Date.now() });
+  await new Promise<void>((resolve) => {
+    toEnd.set(id, resolve);
+    if (takesMs !== undefined) setTimeout(resolve, takesMs);
+  });
+}
+
+type TileRead = Parameters<(typeof suggestionQueue)["run"]>[0];
+
+const tiles = ({ slots, lane, takesMs }: NonNullable<SharedQueueProcessOptions["tiles"]>): SharedQueueSpec<TileRead> => ({
+  ...suggestionQueue,
+  onPoll: undefined,
+  slots,
+  lane,
+  async run({ tileId, collectionId, startedAt }, held) {
+    await takeTime(tileId, takesMs);
+    const at = Date.now();
+    const { count } = await collectionDb(collectionId).scanTileSuggestion.updateMany({
+      where: { tileId, status: "running", startedAt },
+      data: { status: "done", finishedAt: new Date() },
+    });
+    say({ event: "ended", job: tileId, at, held: held(), wrote: count === 1 });
+  },
+});
+
 const jobs = ({ slots, lane, takesMs }: NonNullable<SharedQueueProcessOptions["jobs"]>): SharedQueueSpec<ClaimedPhotoRead> => ({
   ...photoReadQueue,
   // A lane of the installation's would be shared with the other files' processes.
@@ -63,11 +92,7 @@ const jobs = ({ slots, lane, takesMs }: NonNullable<SharedQueueProcessOptions["j
   slots,
   lane,
   async run({ id, collectionId, startedAt }, held) {
-    say({ event: "begun", job: id, at: Date.now() });
-    await new Promise<void>((resolve) => {
-      toEnd.set(id, resolve);
-      if (takesMs !== undefined) setTimeout(resolve, takesMs);
-    });
+    await takeTime(id, takesMs);
     const at = Date.now();
     const { count } = await collectionDb(collectionId).aiPhotoRead.updateMany({
       where: { id, status: "reading", startedAt },
@@ -80,6 +105,7 @@ const jobs = ({ slots, lane, takesMs }: NonNullable<SharedQueueProcessOptions["j
 if (options.providerUrl) reachProviderAt(options.providerUrl);
 const queues = () => {
   if (options.jobs) return [sharedQueue({ ...jobs(options.jobs), pollEveryMs }, only)];
+  if (options.tiles) return [sharedQueue({ ...tiles(options.tiles), pollEveryMs }, only)];
   if (options.scans) return [sharedQueue({ ...scanUploadQueue, pollEveryMs }, only)];
   if (options.offerPhotos) return [sharedQueue({ ...offerPhotoQueue, pollEveryMs }, only)];
   return [

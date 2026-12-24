@@ -14,6 +14,7 @@ import type { FacebookKitLot, FacebookOfferKit, FacebookOfferResolution } from "
 import type { OfferPhotoRun } from "./offer-photo-generation";
 import type { OfferListingType } from "./offer-rules";
 import type { UnrecordedPlatformSale } from "./offers/needs-action";
+import type { JobClass } from "./platform/job-classes";
 import type { JobsOf } from "./platform/shared-queue";
 
 // The server-side registry of the platform modules (#3311, #3313, ADR-0093) — the half of
@@ -158,8 +159,8 @@ export interface GroupPostHandlers {
   /** Drop the lot photos of a collection's offers that are no longer a lot of any post. */
   pruneLotPhotos(collectionId: string): Promise<unknown>;
 
-  /** Queue again the lot photo an offer's new images make out of date. */
-  refreshLotPhotosForOffer(collectionId: string, offerId: string): Promise<void>;
+  /** Queue again the lot photo an offer's new images make out of date, for whoever waited for those. */
+  refreshLotPhotosForOffer(collectionId: string, offerId: string, as?: JobClass): Promise<void>;
 
   /** The lot photos waiting to be drawn, as jobs the offer photo worker takes behind the offers' own
    *  images. */

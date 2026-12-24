@@ -15,6 +15,7 @@ import {
   deleteVariants,
   OFFER_PHOTOS_STOPPED_THE_APP_TEXT,
   OfferPhotoGenerationError,
+  raiseOfferPhotoRuns,
   readFullBytes,
   readOfferUploadPlans,
   rowOfRun,
@@ -22,6 +23,7 @@ import {
   type OfferPhotoRun,
   type OfferUploadPlanImage,
 } from "./offer-photo-generation";
+import { classOf, PRIORITY_OF, priorityBelow, priorityWithin, type JobClass } from "./platform/job-classes";
 import type { JobsOf } from "./platform/shared-queue";
 import { together } from "./platform/turns";
 import { facebookPostLayout, readFacebookGroupSettings } from "./facebook-auctions";
@@ -252,14 +254,25 @@ async function postPhotoLayout(post: Pick<PostRow, "collectionId" | "layout" | "
   );
 }
 
-/** Queue a lot's photo to be drawn. A run already queued or under way is left alone. */
-async function enqueueLotPhoto(collectionId: string, offerId: string): Promise<void> {
-  const queued = { status: "queued", error: null, queuedAt: new Date(), startedAt: null, finishedAt: null };
+/** Queue a lot's photo to be drawn. */
+async function enqueueLotPhoto(collectionId: string, offerId: string, as: JobClass): Promise<void> {
+  const queued = { status: "queued", priority: PRIORITY_OF[as], error: null, queuedAt: new Date(), startedAt: null, finishedAt: null };
   await collectionDb(collectionId).facebookLotPhoto.upsert({
     where: { offerId },
     create: { offerId, ...queued },
     update: queued,
   });
+}
+
+/** Somebody at the screen waits for these lot photos now, which are still queued (#3623): each goes ahead, and
+ * so do its offer's own images, which it is drawn from. */
+async function raiseLotPhotos(collectionId: string, offerIds: readonly string[]): Promise<void> {
+  if (offerIds.length === 0) return;
+  await collectionDb(collectionId).facebookLotPhoto.updateMany({
+    where: { offerId: { in: [...offerIds] }, status: "queued", priority: priorityBelow("interactive") },
+    data: { priority: PRIORITY_OF.interactive },
+  });
+  await raiseOfferPhotoRuns(collectionId, offerIds, "interactive");
 }
 
 /** Delete these offers' lot photos — the rows, the photo rows and then the bytes. */
@@ -291,11 +304,15 @@ async function dropLotPhotos(collectionId: string, offerIds: readonly string[]):
  * `only` brings just those lots in line and answers for them alone (#2221) — what the screen asks
  * while some lots' photos are being drawn, and after one lot's row changed — since asking what each
  * lot would be drawn from is a read of its upload plan.
+ *
+ * `as` says who waits for a lot's photo (#3623): whoever has the post open is at the screen, and after a
+ * change nobody may be. One queued for less is raised.
  */
 export async function syncFacebookPostLotPhotos(
   collectionId: string,
   postId: string,
-  only?: readonly string[]
+  only?: readonly string[],
+  as: (offerId: string) => JobClass = () => "soon"
 ): Promise<FacebookPostLotPhoto[] | null> {
   const post = await readPostRow(collectionId, postId);
   if (!post) return null;
@@ -340,7 +357,9 @@ export async function syncFacebookPostLotPhotos(
       fileName: facebookLotPhotoFileName(lotNo, `${offerFileSlug(lot.name, lot.offerNo)}.jpg`),
     });
   }
-  for (const offerId of enqueue) await enqueueLotPhoto(collectionId, offerId);
+  for (const offerId of enqueue) await enqueueLotPhoto(collectionId, offerId, as(offerId));
+  const watched = lots.filter(({ lot, stored }) => stored?.status === "queued" && as(lot.id) === "interactive");
+  if (wanted) await raiseLotPhotos(collectionId, watched.map(({ lot }) => lot.id));
   await dropLotPhotos(collectionId, drop);
   return result;
 }
@@ -383,17 +402,20 @@ export async function refreshFacebookGroupLotPhotos(
 }
 
 /** An offer's own images changed (#1861): the post it is a lot of is brought in line, or its lot
- *  photo dropped when it is a lot of none. */
+ *  photo dropped when it is a lot of none. Its lot photo is waited for as those images were (`as`). */
 export async function refreshFacebookLotPhotosForOffer(
   collectionId: string,
-  offerId: string
+  offerId: string,
+  as: JobClass = "soon"
 ): Promise<void> {
   const offer = await collectionDb(collectionId).offer.findUnique({
     where: { id: offerId, collectionId },
     select: { facebookPostId: true },
   });
   if (!offer) return;
-  if (offer.facebookPostId) await syncFacebookPostLotPhotos(collectionId, offer.facebookPostId);
+  if (offer.facebookPostId) {
+    await syncFacebookPostLotPhotos(collectionId, offer.facebookPostId, undefined, (lot) => (lot === offerId ? as : "soon"));
+  }
   else await dropLotPhotos(collectionId, [offerId]);
 }
 
@@ -408,6 +430,9 @@ async function readOwnedPost(
   return post;
 }
 
+/** Whoever reads a post's photos looks at them, or waits for the file they are in. */
+const atTheScreen = (): JobClass => "interactive";
+
 /** A captioned post's lot photos as its screen shows them (#1861), owner-checked — brought in line
  *  first, so what is shown is never stale. Empty for a post laid out in its text. `only` answers for
  *  those lots alone (#2221). */
@@ -418,7 +443,7 @@ export async function readFacebookPostLotPhotos(
   only?: readonly string[]
 ): Promise<FacebookPostLotPhoto[]> {
   const post = await readOwnedPost(ownerId, collectionId, postId);
-  const lots = (await syncFacebookPostLotPhotos(collectionId, postId, only)) ?? [];
+  const lots = (await syncFacebookPostLotPhotos(collectionId, postId, only, atTheScreen)) ?? [];
   return (await postPhotoLayout(post)) === "captions" ? lots : [];
 }
 
@@ -449,7 +474,7 @@ export async function readFacebookPostPhotos(
   only?: readonly string[]
 ): Promise<FacebookPostPhotos> {
   const post = await readOwnedPost(ownerId, collectionId, postId);
-  const captioned = (await syncFacebookPostLotPhotos(collectionId, postId, only)) ?? [];
+  const captioned = (await syncFacebookPostLotPhotos(collectionId, postId, only, atTheScreen)) ?? [];
   if ((await postPhotoLayout(post)) === "captions") return { layout: "captions", lots: captioned };
   const offerIds = post.lots.map((lot) => lot.id).filter((id) => !only || only.includes(id));
   const plans = await readOfferUploadPlans(ownerId, post.collectionId, offerIds);
@@ -486,7 +511,7 @@ export async function buildFacebookPostPhotos(
   if ((await postPhotoLayout(post)) !== "captions") return buildFacebookPostPhotoArchive(ownerId, post.collectionId, postId);
   // A lot sold or withdrawn before the post went up (#2560) goes up with nothing — its photo included.
   const leftOut = new Set(post.lots.filter(isFacebookLotLeftOut).map((lot) => lot.id));
-  const lots = ((await syncFacebookPostLotPhotos(collectionId, postId)) ?? []).filter((lot) => !leftOut.has(lot.offerId));
+  const lots = ((await syncFacebookPostLotPhotos(collectionId, postId, undefined, atTheScreen)) ?? []).filter((lot) => !leftOut.has(lot.offerId));
   const notReady = lotPhotosNotReady(lots);
   if (notReady) throw new FacebookLotPhotosNotReadyError(notReady);
 
@@ -518,17 +543,21 @@ const readyToDraw = {
   offer: { NOT: { photoGeneration: { is: { status: { in: ACTIVE_STATUSES } } } } },
 } satisfies Prisma.FacebookLotPhotoWhereInput;
 
-/** Take the lot photo of the collection that has waited longest and mark it running, or null when none
- * can be drawn. `offerId` takes that offer's and no other, for a test that draws it itself. */
+/** Take the lot photo of a class that has waited longest in the collection and mark it running, or null when
+ * none can be drawn. `offerId` takes that offer's and no other, for a test that draws it itself. */
 export async function takeNextFacebookLotPhoto(
   tx: DbTransaction,
   collectionId: string,
-  { offerId }: { offerId?: string } = {}
+  which: { class: JobClass } | { offerId: string }
 ): Promise<OfferPhotoRun | null> {
   const next = await tx.facebookLotPhoto.findFirst({
-    where: { ...readyToDraw, offerId, offer: { ...readyToDraw.offer, collectionId } },
+    where: {
+      ...readyToDraw,
+      ...("class" in which ? { priority: priorityWithin(which.class) } : which),
+      offer: { ...readyToDraw.offer, collectionId },
+    },
     orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-    select: { id: true, offerId: true },
+    select: { id: true, offerId: true, priority: true },
   });
   if (!next) return null;
   const startedAt = new Date();
@@ -536,7 +565,7 @@ export async function takeNextFacebookLotPhoto(
     where: { id: next.id, status: "queued" },
     data: { status: "running", startedAt, error: null },
   });
-  return count === 1 ? { offerId: next.offerId, collectionId, startedAt } : null;
+  return count === 1 ? { offerId: next.offerId, collectionId, startedAt, class: classOf(next.priority) } : null;
 }
 
 /** The lot photos as jobs of the offer photo worker, which takes them behind the offers' own images. */
@@ -547,7 +576,7 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
     const everywhere = instanceTaskDb("background_work");
     const rows = await everywhere.facebookLotPhoto.findMany({
       where: { status: "queued", collectionId },
-      select: { offerId: true, queuedAt: true, collectionId: true },
+      select: { offerId: true, queuedAt: true, collectionId: true, priority: true },
     });
     if (rows.length === 0) return [];
     const onTheirWay = new Set(
@@ -561,10 +590,10 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
     return together(
       rows
         .filter((row) => !onTheirWay.has(row.offerId))
-        .map((row) => ({ collectionId: row.collectionId, asked: false, jobs: 1, since: row.queuedAt }))
+        .map((row) => ({ collectionId: row.collectionId, class: classOf(row.priority), jobs: 1, since: row.queuedAt }))
     );
   },
-  take: (tx, collectionId) => takeNextFacebookLotPhoto(tx, collectionId),
+  take: takeNextFacebookLotPhoto,
   idOf: ({ offerId }) => offerId,
   goesOn: async (run) => (await collectionDb(run.collectionId).facebookLotPhoto.count({ where: rowOfRun(run) })) > 0,
   async running({ collectionId }) {

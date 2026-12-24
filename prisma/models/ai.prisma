@@ -304,6 +304,8 @@ model ScanTileConditionRead {
   collectionId  String
   /** `queued`, `running`, `done`, `failed`, `paused` or `skipped` (CHECK). */
   status        String    @default("queued")
+  /** Who waits for it (#3623), as `PRIORITY_OF` (`platform/job-classes.ts`) numbers the classes: higher first. */
+  priority      Int       @default(5)
   /** Why a `paused` read waits — the tile read's reasons (`off`, `no_key`, `limit`, …). */
   blockedReason String?
   error         String?

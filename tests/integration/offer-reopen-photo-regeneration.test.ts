@@ -23,6 +23,7 @@ import {
   getOfferPhotoPlanState,
   purgeClosedOfferPhotos,
 } from "../../src/lib/offer-photo-generation";
+import { classOf } from "../../src/lib/platform/job-classes";
 import { catalogSortKeyOf } from "../../src/lib/catalog-sort-key";
 import { makeOfferPhotos } from "./fixtures/offer-photos";
 
@@ -184,6 +185,8 @@ describe("cleaned-up images made again when an offer is back on sale (#2317)", (
     const offer = await prisma.offer.findUniqueOrThrow({ where: { id: offerId }, select: { state: true } });
     assert.equal(offer.state, "active");
     assert.equal((await getOfferPhotoPlanState(userId, collectionId, offerId)).status, "queued", "no Regenerate pressed");
+    const run = await prisma.offerPhotoGeneration.findUniqueOrThrow({ where: { offerId } });
+    assert.equal(classOf(run.priority), "soon", "nobody looks on (#3623)");
 
     await render(offerId);
     const state = await getOfferPhotoPlanState(userId, collectionId, offerId);

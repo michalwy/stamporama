@@ -245,6 +245,7 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
   id: AI_PHOTO_WORKER,
   tag: "ai-photo-read",
   pollEveryMs: POLL_INTERVAL_MS,
+  classes: ["interactive"],
   slots: { any: CONCURRENCY },
   lane: { any: CONCURRENCY },
   async waiting(only) {
@@ -256,7 +257,7 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
     });
     return rows.map(({ collectionId, _count, _min }) => ({
       collectionId,
-      asked: false,
+      class: "interactive",
       jobs: _count._all,
       since: _min.createdAt!,
     }));

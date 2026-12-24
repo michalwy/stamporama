@@ -13,6 +13,10 @@
 // - a **boot job** (`bootJob`): once, when a process begins to work — a backfill a SQL migration cannot
 //   write. The jobs after it wait for it, or it is left running beside them.
 //
+// **Every job says who waits for it** (#3623; ADR-0100): its class (`job-classes.ts`), or the classes a
+// queue's jobs may have. A queue takes the higher ones first. Passes, one-time jobs and queues do not wait for
+// each other, so between them the class orders nothing; it says how long the work may be put off.
+//
 // **Every process that works does all of it** (#3538; ADR-0097): none is the one that has the work. What
 // must not run beside itself has a lease or a claim of its own: a pass, `pass/<id>` (`when-due.ts`), a
 // queued job (`shared-queue.ts`). One lease they hold together, which keeps out versions that must not
@@ -52,6 +56,7 @@
 
 import { keepLease, LEASE_TIMES, type LeaseKeeper, type LeaseStore, type LeaseTimes, type LeaseWords } from "./lease-keeper";
 import { outsideRequest } from "./outside-request";
+import type { JobClass } from "./job-classes";
 import type { QueueLoad } from "./turns";
 
 /** What a job is, as the registry and its timing (#3315) see it. */
@@ -66,6 +71,7 @@ interface JobBase {
 
 export interface PeriodicJob extends JobBase {
   readonly kind: "periodic";
+  readonly class: JobClass;
   readonly firstRunAfterMs: number;
   readonly everyMs: number;
   /** Whether it runs in every process, by its own timer and whatever the setting says. */
@@ -74,6 +80,7 @@ export interface PeriodicJob extends JobBase {
 
 export interface QueueWorker<T = unknown> extends JobBase {
   readonly kind: "queue";
+  readonly classes: readonly JobClass[];
   readonly pollEveryMs: number;
   readonly concurrency: number;
   /** Have the queue drained now rather than on the next poll, here and in the other processes that work.
@@ -92,6 +99,7 @@ export interface QueueWorker<T = unknown> extends JobBase {
 
 export interface BootJob extends JobBase {
   readonly kind: "boot";
+  readonly class: JobClass;
   /** Whether the jobs after it in the list wait for it. The start of the process never does. */
   readonly wait: boolean;
 }
@@ -326,6 +334,8 @@ const askAgainMs = () => globalForJobs.backgroundJobsTimes?.lastsMs ?? LEASE_TIM
 export function periodicJob(spec: {
   id: string;
   tag: string;
+  /** Who waits for what it does. */
+  class: JobClass;
   /** How long after its start a process first asks, so that not all passes begin at once. */
   firstRunAfterMs: number;
   /** A pass is due this long after the last one began, whichever process made it. */
@@ -376,6 +386,7 @@ export function periodicJob(spec: {
     kind: "periodic",
     id: spec.id,
     tag: spec.tag,
+    class: spec.class,
     firstRunAfterMs: spec.firstRunAfterMs,
     everyMs: spec.everyMs,
     everyProcess,
@@ -410,6 +421,8 @@ export function periodicJob(spec: {
 export interface EachSpec {
   id: string;
   tag: string;
+  /** Who waits for what it does. */
+  class: JobClass;
   firstRunAfterMs: number;
   /** Each is due this long after its last pass began, and as often the list of them is read again. */
   everyMs: number;
@@ -429,6 +442,7 @@ export function periodicJobForEach(spec: EachSpec): PeriodicJob {
     kind: "periodic",
     id: spec.id,
     tag: spec.tag,
+    class: spec.class,
     firstRunAfterMs: spec.firstRunAfterMs,
     everyMs: spec.everyMs,
     everyProcess: false,
@@ -515,6 +529,8 @@ const alwaysDue: WhenDue = async (_id, everyMs, work) => {
 export function queueWorker<T>(spec: {
   id: string;
   tag: string;
+  /** What classes its jobs may have. */
+  classes: readonly JobClass[];
   pollEveryMs: number;
   /** Jobs at a time; 1 unless the work is mostly waiting on someone else. */
   concurrency?: number;
@@ -616,6 +632,7 @@ export function queueWorker<T>(spec: {
     kind: "queue",
     id: spec.id,
     tag: spec.tag,
+    classes: spec.classes,
     pollEveryMs: spec.pollEveryMs,
     concurrency,
     kick() {
@@ -687,6 +704,8 @@ async function inTurn(spec: { id: string; tag: string }, whenDue: WhenDue, run: 
 export function bootJob(spec: {
   id: string;
   tag: string;
+  /** Who waits for what it does. */
+  class: JobClass;
   failure: string;
   /** Whether the jobs after it wait for it; a job that reads pictures does not hold them up. */
   wait: boolean;
@@ -696,6 +715,7 @@ export function bootJob(spec: {
     kind: "boot",
     id: spec.id,
     tag: spec.tag,
+    class: spec.class,
     wait: spec.wait,
     async start() {
       const state = stateOf(spec.id);

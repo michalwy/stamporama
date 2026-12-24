@@ -19,6 +19,13 @@ import { resolveDepartedCopyPhotoTtlMs } from "./departed-copy-photo-retention";
 // pass, so a copy that comes back before its period ends is simply held again and keeps its photos;
 // one that comes back later keeps the reduced photo, since nothing reduced can be restored.
 
+/**
+ * How many photos a pass reduces (#3623). Each is read, drawn smaller and written, so after a large sale a pass
+ * without an end would keep a worker busy for hours with what nobody waits for. The rest is the next hour's: a
+ * reduced photo is not found again, so the passes work through whatever there is.
+ */
+const PHOTOS_IN_A_PASS = 200;
+
 /** What one pass did, for the log line. */
 export interface DepartedCopyPhotoReduction {
   /** Photos reduced this pass. */
@@ -39,15 +46,20 @@ const REDUCED_PREFIX_SUFFIX = "-reduced";
  *
  * Resolved **per collection**, a pass per collection, like the other retention sweeps: the collections
  * are found as background work, and each is swept acting for it alone. `only` narrows
- * the pass to one copy, for test isolation; the boot path passes nothing.
+ * the pass to one copy or collection, for test isolation; the boot path passes nothing.
+ *
+ * At most `atMost` photos are reduced. One that cannot be is not counted, so what fails every hour never
+ * takes the place of what does not.
  */
 export async function reduceDepartedCopyPhotos(
   now: Date = new Date(),
-  only?: { itemId: string }
+  only?: { itemId: string } | { collectionId: string },
+  atMost = PHOTOS_IN_A_PASS
 ): Promise<DepartedCopyPhotoReduction> {
   const result: DepartedCopyPhotoReduction = { photos: 0, copies: 0, bytes: 0 };
 
   const collections = await instanceTaskDb("background_work").collection.findMany({
+    where: only && "collectionId" in only ? { id: only.collectionId } : {},
     select: { id: true, departedCopyPhotoTtlDays: true },
   });
 
@@ -60,7 +72,7 @@ export async function reduceDepartedCopyPhotos(
 
     const items = await collectionDb(collection.id).item.findMany({
       where: {
-        ...(only ? { id: only.itemId } : {}),
+        ...(only && "itemId" in only ? { id: only.itemId } : {}),
         collectionId: collection.id,
         photos: { some: { reducedAt: null } },
         OR: [{ saleLineItems: { some: {} } }, TRADED_AWAY, { disposedAt: { not: null } }],
@@ -97,6 +109,7 @@ export async function reduceDepartedCopyPhotos(
 
       let reducedAny = false;
       for (const photo of item.photos) {
+        if (result.photos >= atMost) break;
         try {
           const freed = await reducePhoto(collection.id, photo, now);
           if (freed === null) continue;
@@ -110,6 +123,7 @@ export async function reduceDepartedCopyPhotos(
         }
       }
       if (reducedAny) result.copies += 1;
+      if (result.photos >= atMost) return result;
     }
   }
 

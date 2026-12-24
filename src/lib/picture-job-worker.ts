@@ -104,6 +104,7 @@ export const pictureJobQueue: SharedQueueSpec<ClaimedPictureJob> = {
   tag: "pictures",
   // Somebody looks on while it runs, so a kick that was lost is made up for soon.
   pollEveryMs: 3_000,
+  classes: ["interactive"],
   // Two, so that a small photo does not wait for a large card. Large pictures still go one at a time in a
   // process, by the room there is to decode them (`decode-room.ts`).
   slots: { any: 2 },

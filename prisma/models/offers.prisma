@@ -778,6 +778,8 @@ model OfferPhotoGeneration {
    * the closed-offer sweep deleted once the grace period was up (#512). The row outlives them so the
    * card can say the images were cleaned up rather than never made. */
   status   String @default("queued")
+  /** Who waits for it (#3623), as `PRIORITY_OF` (`platform/job-classes.ts`) numbers the classes: higher first. */
+  priority Int    @default(5)
   fingerprint String?
   /** Progress, for the panel: images the plan asked for, and images written so far. */
   plannedCount  Int @default(0)

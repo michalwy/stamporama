@@ -447,6 +447,7 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
   id: AI_CATALOGUE_FILL_WORKER,
   tag: "ai-catalogue-fill",
   pollEveryMs: POLL_INTERVAL_MS,
+  classes: ["soon"],
   slots: { any: 1 },
   lane: { any: 1 },
   async waiting(only) {
@@ -458,7 +459,7 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
     });
     return rows.map(({ collectionId, _count, _min }) => ({
       collectionId,
-      asked: false,
+      class: "soon",
       jobs: _count._all,
       since: _min.createdAt!,
     }));

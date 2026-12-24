@@ -18,6 +18,7 @@ import {
 import type { LotGroup } from "./offer-lot-group-rules";
 import { OFFER_PHOTO_CONFIG_SELECT, offerPhotoConfigFromRow, type PlatformPhotoLimits } from "./offer-photo-config";
 import { enqueueOfferPhotoGeneration, OfferPhotoGenerationError } from "./offer-photo-generation";
+import { classOfPressFor } from "./platform/job-classes";
 import { CLOSED_OFFER_STATES, type OfferState } from "./offer-rules";
 import {
   OfferActionBlockedError,
@@ -256,7 +257,7 @@ export async function makeLotGroupPhotos(
   const made: LotGroupPhotosMade = { queued: [], skipped: [] };
   for (const offerId of targets) {
     try {
-      await enqueueOfferPhotoGeneration(ownerId, collectionId, offerId);
+      await enqueueOfferPhotoGeneration(ownerId, collectionId, offerId, classOfPressFor(targets.length));
       made.queued.push(offerId);
     } catch (e) {
       if (!(e instanceof OfferPhotoGenerationError)) throw e;

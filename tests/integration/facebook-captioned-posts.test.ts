@@ -46,6 +46,7 @@ import {
 } from "../../src/lib/facebook-lot-photos";
 import { removeFacebookLot } from "../../src/lib/facebook-posts";
 import { offerPhotoQueue, type OfferPhotoJob } from "../../src/lib/offer-photo-worker";
+import { classOf } from "../../src/lib/platform/job-classes";
 import { getStorage, variantKey } from "../../src/lib/storage";
 import { duringNextPut } from "./fixtures/during-next-put";
 import { makeOfferPhotos, putLotPhotoBack, takeLotPhoto, takeNextFor, takeOfferPhotos } from "./fixtures/offer-photos";
@@ -600,6 +601,37 @@ describe("a captioned Facebook post (#1841)", () => {
     assert.equal((await now()).length, 1);
     assert.ok(await takeOfferPhotos(collectionId, a));
     await prisma.offerPhotoGeneration.update({ where: { offerId: a }, data: { status: "ready" } });
+  });
+
+  it("puts a post's lot photos ahead while somebody looks at it, with the images they wait for (#3623)", async () => {
+    await updateFacebookGroup(userId, collectionId, groupId, groupValues());
+    const [a, b] = [await offer(), await offer()];
+    await generate(a, "both");
+    await generate(b, "both");
+    // The post is made, and nobody has it open.
+    const { postId } = await createFacebookPost(userId, collectionId, [a, b], "Test post");
+    const classes = async (offerId: string) => {
+      const row = await prisma.offer.findUniqueOrThrow({
+        where: { id: offerId },
+        select: { photoGeneration: true, facebookLotPhoto: true },
+      });
+      return [row.facebookLotPhoto, row.photoGeneration].map((job) => job?.status === "queued" && classOf(job.priority));
+    };
+    assert.deepEqual(await classes(a), ["soon", false]);
+    await queueGeneration(a, "front");
+    assert.deepEqual(await classes(a), ["soon", "soon"]);
+
+    await readFacebookPostLotPhotos(userId, collectionId, postId, [a]);
+    assert.deepEqual(await classes(a), ["interactive", "interactive"]);
+    assert.deepEqual(await classes(b), ["soon", false], "not asked for");
+
+    // What follows from images is waited for as they were, and only their own.
+    await prisma.facebookLotPhoto.deleteMany({ where: { offerId: { in: [a, b] } } });
+    const images = await takeNextFor(collectionId, a);
+    assert.deepEqual([images?.kind, images?.class], ["offer", "interactive"]);
+    assert.equal(await offerPhotoQueue.run(images!, () => true), undefined);
+    assert.deepEqual([await classes(a), await classes(b)], [["interactive", false], ["soon", false]]);
+    await drawLotPhotos(a, b);
   });
 
   it("gives up a lot photo that stops the app every time, until what it is drawn from changes (#3534)", async () => {

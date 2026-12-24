@@ -11,6 +11,7 @@ import { recordValueSnapshots } from "./value-snapshots";
 export const valueSnapshotSweep = periodicJob({
   id: "value-snapshots",
   tag: "value-snapshots",
+  class: "housekeeping",
   firstRunAfterMs: 75_000,
   everyMs: 60 * 60 * 1000,
   failure: "pass failed",

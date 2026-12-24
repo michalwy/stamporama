@@ -78,7 +78,7 @@ export async function collectionsWithDueMail(only: Narrowing): Promise<Waiting[]
   });
   return rows.map(({ collectionId, _count, _min }) => ({
     collectionId,
-    asked: false,
+    class: "soon",
     jobs: _count._all,
     since: _min.nextAttemptAt!,
   }));

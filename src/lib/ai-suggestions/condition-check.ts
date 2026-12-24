@@ -14,6 +14,7 @@ import {
   type ConditionSideRead,
   type TileSideName,
 } from "../condition-traits";
+import { classOf, priorityWithin } from "../platform/job-classes";
 import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { together } from "../platform/turns";
 import { openAiAccess } from "./access";
@@ -72,11 +73,12 @@ const due = (now: Date) => ({
   OR: [{ notBefore: null }, { notBefore: { lte: now } }],
 });
 
-/** Take the collection's next tile in line, the longest waiting first. */
-async function takeNext(tx: DbTransaction, collectionId: string, { now }: Taking): Promise<ClaimedConditionRow | null> {
+/** Take the collection's next tile of a class, the longest waiting first. */
+async function takeNext(tx: DbTransaction, collectionId: string, taking: Taking): Promise<ClaimedConditionRow | null> {
+  const { now } = taking;
   for (;;) {
     const next = await tx.scanTileConditionRead.findFirst({
-      where: { ...due(now), collectionId },
+      where: { ...due(now), collectionId, priority: priorityWithin(taking.class) },
       orderBy: { queuedAt: "asc" },
       select: { tileId: true, collectionId: true, attempts: true },
     });
@@ -302,19 +304,20 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
   id: AI_CONDITION_WORKER,
   tag: "ai-condition",
   pollEveryMs: POLL_INTERVAL_MS,
+  classes: ["soon", "background"],
   slots: { any: CONCURRENCY },
   lane: { any: CONCURRENCY },
   async waiting(only) {
     const rows = await instanceTaskDb("background_work").scanTileConditionRead.groupBy({
-      by: ["collectionId", "notBefore"],
+      by: ["collectionId", "priority", "notBefore"],
       where: { ...due(new Date()), ...only },
       _count: { _all: true },
       _min: { queuedAt: true },
     });
     return together(
-      rows.map(({ collectionId, notBefore, _count, _min }) => ({
+      rows.map(({ collectionId, priority, notBefore, _count, _min }) => ({
         collectionId,
-        asked: false,
+        class: classOf(priority),
         jobs: _count._all,
         since: notBefore ?? _min.queuedAt!,
       }))

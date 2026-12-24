@@ -627,7 +627,7 @@ export async function collectionsWithScansToPrepare(only: Narrowing): Promise<Wa
   });
   return rows.map(({ collectionId, _count, _min }) => ({
     collectionId,
-    asked: false,
+    class: "interactive",
     jobs: _count._all,
     since: _min.queuedAt!,
   }));
