@@ -9,7 +9,8 @@ import { normalizeRole, sortPhotos } from "../photo-order";
 import { loadStampLabels } from "../agent-api/operations/stamp-refs";
 import { kickQueue, type JobOutcome } from "../platform/jobs";
 import { latestValueWriter } from "../platform/latest-value-writer";
-import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
+import { PRIORITY_OF } from "../platform/job-classes";
+import { sharedQueue, type Asked, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { monthSpendMicroUsd, openAiAccess } from "./access";
 import { LOOKING_TEXT } from "./batch-send-rules";
 import { AI_BLOCKED_TEXT, structuredAnswerText } from "./structured-call";
@@ -328,18 +329,18 @@ async function takeNext(
   tx: DbTransaction,
   collectionId: string,
   { now }: Taking
-): Promise<ClaimedCatalogueRun | null> {
+): Promise<(ClaimedCatalogueRun & Asked) | null> {
   const next = await tx.aiCatalogueFillRun.findFirst({
     where: { ...waitingToBePrepared, collectionId },
     orderBy: { createdAt: "asc" },
-    select: { id: true, collectionId: true },
+    select: { id: true, collectionId: true, createdAt: true },
   });
   if (!next) return null;
   const { count } = await tx.aiCatalogueFillRun.updateMany({
     where: { id: next.id, status: "preparing", startedAt: null },
     data: { startedAt: now },
   });
-  return count === 1 ? { ...next, startedAt: now } : null;
+  return count === 1 ? { id: next.id, collectionId, startedAt: now, queuedAt: next.createdAt } : null;
 }
 
 /** End a run while it is still this process's: all sent, or stopped short and saying why. */
@@ -464,6 +465,13 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
       since: _min.createdAt!,
     }));
   },
+  // On hold while it is not known what became of a batch of it.
+  standing: () => Prisma.sql`
+    SELECT r."collectionId", r."id", ${PRIORITY_OF.soon}::int AS "priority", 0 AS "behind", r."createdAt" AS "turn",
+           r."createdAt" AS "queuedAt", r."createdAt" AS "since", NULL::int AS "attempts",
+           EXISTS (SELECT 1 FROM "ai_batch" b WHERE b."runId" = r."id" AND b."status" = 'sending') AS "later",
+           NULL::timestamp AS "until"
+    FROM "ai_catalogue_fill_run" r WHERE r."status" = 'preparing' AND r."startedAt" IS NULL`,
   take: takeNext,
   idOf: ({ id }) => id,
   goesOn: async (run) => (await collectionDb(run.collectionId).aiCatalogueFillRun.count({ where: stillOurs(run) })) > 0,

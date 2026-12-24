@@ -3,11 +3,25 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "../db";
 import { CLOSED_TOO, ClosedError, collectionDb, instanceTaskDb, unlessClosed } from "../db-handles";
 import { claimKeeper, type ClaimKeeper, type HeldClaim } from "./claim-keeper";
-import { queueWorker, type JobOutcome, type QueueWorker } from "./jobs";
+import { queueWorker, type JobOutcome, type QueueWorker, type TakenJob } from "./jobs";
 import { LEASE_TIMES, now, type LeaseTimes } from "./lease-keeper";
 import { processId } from "./process-id";
-import type { JobClass } from "./job-classes";
-import { hasRoom, inTurn, loadOf, most, type Hands, type InLine, type Lane, type Places, type Taken, type Waiting } from "./turns";
+import { classOf, type JobClass } from "./job-classes";
+import {
+  firstInLine,
+  hasRoom,
+  inTurn,
+  loadOf,
+  most,
+  type Hands,
+  type InLine,
+  type InQueue,
+  type Lane,
+  type Places,
+  type QueueLine,
+  type Taken,
+  type Waiting,
+} from "./turns";
 
 // A queue that every working process takes jobs from (#3534; ADR-0097 decisions 1 to 5 and 8).
 //
@@ -53,16 +67,31 @@ export interface RunningJob {
   collectionId: string;
 }
 
+/** What a job that is taken says beside itself, for the picture of what runs (#3636). */
+export interface Asked {
+  /** When it was asked for. */
+  queuedAt: Date;
+  /** How often it has been tried, this time counted, where its table keeps that. */
+  attempts?: number;
+}
+
 /** The jobs of one table, by the queries that say what is waiting and move a job on. */
 export interface JobsOf<T> {
   /** The jobs that could start now, by collection. Not what is not due yet, and not what waits for
    * something else: an autoscaler counts these (`load`). */
   waiting(only: Narrowing): Promise<Waiting[]>;
   /**
+   * The query for every job that stands in the queue, for the picture of what comes next (#3636): a row each,
+   * with the columns of `STANDING`. Those that are not `later` are the ones `waiting` counts. A job that was
+   * asked for ahead of time is in it only once its time has come. **It names nothing else of a job**: `id` is
+   * the one of `idOf`, and is not passed on.
+   */
+  standing(now: Date): Prisma.Sql | Promise<Prisma.Sql>;
+  /**
    * Take the collection's next job of a class: mark it as running, on condition that it still waits, and answer
    * it. Null when there is none. Nobody else takes one of its lane meanwhile.
    */
-  take(tx: DbTransaction, collectionId: string, taking: Taking): Promise<T | null>;
+  take(tx: DbTransaction, collectionId: string, taking: Taking): Promise<(T & Asked) | null>;
   /** The job's id, which is the last part of its claim's name. */
   idOf(job: T): string;
   /** Does the job's row still say that this run of it goes on? */
@@ -94,11 +123,34 @@ export interface SharedQueueSpec<T> extends JobsOf<T> {
   onPoll?: () => Promise<void>;
 }
 
+/** The columns of `standing`:
+ *
+ * - `collectionId`, `id` and `priority`, the number of its class;
+ * - `behind`: 0, or more for jobs that their collection's others of the class go before;
+ * - `turn`: the time by which `take` orders them, before `id`;
+ * - `queuedAt`, when it was asked for, and `since`, when it could start;
+ * - `attempts`: how often it was tried, or null where the table does not count;
+ * - `later`: it cannot start now, and `until`: when it can, or null when it waits for something else.
+ */
+const STANDING = Prisma.sql`"collectionId", "id", "priority", "behind", "turn", "queuedAt", "since", "attempts", "later", "until"`;
+
+interface StandingRow {
+  collectionId: string;
+  priority: number;
+  queuedAt: Date;
+  since: Date;
+  attempts: number;
+  later: boolean;
+  until: Date | null;
+  all: number;
+}
+
 /** A job and the claim on it. */
 interface Claimed<T> {
   job: T;
   name: string;
   claim: HeldClaim;
+  taken: TakenJob;
 }
 
 /** Taken this often without ending, a job is given up: it stops whatever process takes it. */
@@ -211,14 +263,15 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
         const name = ofCollection(collectionId) + spec.idOf(job);
         // A claim that still runs is one whose job was queued afresh in the middle of its run. That run
         // finds its row changed and writes nothing, and it did not die, so the count begins anew.
-        await tx.$executeRaw`
+        const [{ term }] = await tx.$queryRaw<{ term: number }[]>`
           INSERT INTO "lease" AS l ("name", "holder", "term", "endsAt")
           VALUES (${name}, ${holder}, 1, now() + ${lastsMs}::double precision * interval '1 millisecond')
           ON CONFLICT ("name") DO UPDATE SET
             "holder" = EXCLUDED."holder",
             "term"   = CASE WHEN l."holder" = ${RETURNED} THEN l."term" + 1 ELSE 1 END,
-            "endsAt" = EXCLUDED."endsAt"`;
-        return { job, name };
+            "endsAt" = EXCLUDED."endsAt"
+          RETURNING l."term"`;
+        return { job, name, taken: { class: next.class, queuedAt: job.queuedAt, attempt: job.attempts ?? term } };
       }, CLAIM_LIMITS);
     } catch (err) {
       if (rowIsLocked(err)) return "busy";
@@ -273,7 +326,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
 
   /** The job has ended, or its run is over without an outcome: then its claim ends as a dead process's
    * does, and the job goes back, or is given up when that happens every time. */
-  async function finish({ job, name, claim }: Claimed<T>): Promise<void> {
+  async function finish({ job, name, claim }: Omit<Claimed<T>, "taken">): Promise<void> {
     try {
       // Of a closed collection it cannot be asked, and then it has not ended: whatever ends it asks too.
       if ((await unlessClosed(() => spec.goesOn(job))) ?? true) {
@@ -337,6 +390,50 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
     DELETE FROM "lease"
     WHERE starts_with("name", ${ofQueue}) AND "holder" = ${RETURNED} AND "endsAt" < now() - interval '1 day'`;
 
+  /** The queue job by job (#3636). Which jobs come first is asked for each collection and class, as many as
+   * are wanted of all; whose turn it is among them is then `firstInLine`'s to say. A closed collection's jobs are
+   * left out, as they are not taken. */
+  async function lineOf(atMost: number): Promise<QueueLine> {
+    const at = new Date();
+    const rows = await instanceTaskDb("background_work", CLOSED_TOO).$queryRaw<StandingRow[]>`
+      WITH "standing" AS (SELECT ${STANDING} FROM (${await spec.standing(at)}) AS "of_queue"),
+      "ranked" AS (
+        SELECT *, (count(*) OVER (PARTITION BY "later"))::int AS "all",
+               row_number() OVER (
+                 PARTITION BY "later", CASE WHEN NOT "later" THEN "collectionId" END, CASE WHEN NOT "later" THEN "priority" END
+                 ORDER BY "until" NULLS LAST, "behind", "turn", "id"
+               ) AS "nth"
+        FROM "standing"
+        WHERE "collectionId" NOT IN (SELECT "id" FROM "closed_collection")
+          ${only.collectionId ? Prisma.sql`AND "collectionId" = ANY(${only.collectionId.in})` : Prisma.empty}
+      )
+      SELECT r."collectionId", r."priority", r."queuedAt", r."since", r."later", r."until", r."all",
+             COALESCE(r."attempts", l."term", 0) AS "attempts"
+      FROM "ranked" r
+      LEFT JOIN "lease" l ON l."name" = ${ofQueue} || r."collectionId" || '/' || r."id" AND l."holder" = ${RETURNED}
+      WHERE r."nth" <= ${atMost}
+      ORDER BY r."until" NULLS LAST, r."behind", r."turn", r."id"`;
+    const jobs = rows.map((row) => ({
+      later: row.later,
+      until: row.until,
+      collectionId: row.collectionId,
+      class: classOf(row.priority),
+      queuedAt: row.queuedAt,
+      since: row.since,
+      attempt: row.attempts + 1,
+    }));
+    const waiting: InQueue[] = jobs.filter((job) => !job.later);
+    const count = (later: boolean) => rows.find((row) => row.later === later)?.all ?? 0;
+    const holding = await hands(waiting.map((job) => ({ ...job, jobs: 1 })));
+    const said = ({ class: jobClass, queuedAt, attempt }: InQueue) => ({ class: jobClass, queuedAt, attempt });
+    return {
+      waiting: count(false),
+      next: firstInLine(waiting, holding, atMost, at).map(said),
+      later: count(true),
+      putOff: jobs.filter((job) => job.later).map((job) => ({ ...said(job), until: job.until })),
+    };
+  }
+
   return queueWorker<Claimed<T>>({
     id: spec.id,
     tag: spec.tag,
@@ -349,6 +446,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       await forgetReturned();
     },
     claim: claimNext,
+    taken: ({ taken }) => taken,
     async run({ job, name, claim }) {
       try {
         return await spec.run(job, claim.held);
@@ -374,6 +472,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       const holding = await hands(waiting);
       return loadOf(waiting, holding.filter((row) => looksIn(row.collectionId)), lane);
     },
+    line: lineOf,
     async onPoll() {
       await putBackEnded();
       await spec.onPoll?.();

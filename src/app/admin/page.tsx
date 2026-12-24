@@ -14,7 +14,7 @@ import type { Closing } from "@/lib/shell/closing-rules";
 import { AdminPanel, type PanelClosing } from "./admin-panel";
 import { FeedbackSection } from "./feedback-section";
 import { JobTimingSection } from "./job-timing-section";
-import { getJobTimingSummary } from "@/lib/admin-job-timing";
+import { getJobsNow, getJobTimingSummary } from "@/lib/admin-job-timing";
 
 export const metadata = { title: "Admin" };
 
@@ -44,7 +44,7 @@ export default async function AdminPage() {
     ? await listFeedbackReports(session.user.id, { limit: FEEDBACK_SHOWN, offset: 0 })
     : null;
   // Background job timing (#3315): the database's figures, read when the page is opened.
-  const jobTiming = await getJobTimingSummary(session.user.id);
+  const [jobTiming, jobsNow] = await Promise.all([getJobTimingSummary(session.user.id), getJobsNow(session.user.id)]);
 
   return (
     <div
@@ -104,7 +104,7 @@ export default async function AdminPage() {
               }))}
             />
           )}
-          <JobTimingSection summary={jobTiming} />
+          <JobTimingSection summary={jobTiming} now={jobsNow} />
         </AdminPanel>
       </main>
     </div>

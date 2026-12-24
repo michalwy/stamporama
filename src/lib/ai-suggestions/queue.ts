@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import { collectionDb } from "../db-handles";
 import { PRIORITY_OF, priorityBelow, type JobClass } from "../platform/job-classes";
 import { kickQueue } from "../platform/jobs";
@@ -30,6 +31,16 @@ export const AI_PHOTO_WORKER = "ai-photo-worker";
 export const ASKED_PRIORITY = PRIORITY_OF.interactive;
 /** A card the collector asked for goes ahead of the cards read after their cut, behind a tile. */
 export const CARD_PRIORITY = PRIORITY_OF.soon;
+
+/** The tiles that wait in one of the two queues of reads, as jobs that stand in it
+ * (`platform/shared-queue.ts`): put off after an attempt, or on hold while the collection's settings, key or
+ * limit do not let them be read. */
+export const standingTiles = (table: "scan_tile_suggestion" | "scan_tile_condition_read", now: Date) => Prisma.sql`
+  SELECT "collectionId", "tileId" AS "id", "priority", 0 AS "behind", "queuedAt" AS "turn", "queuedAt",
+         COALESCE("notBefore", "queuedAt") AS "since", "attempts",
+         "status" = 'paused' OR COALESCE("notBefore" > ${now}, false) AS "later",
+         CASE WHEN "status" = 'queued' AND "notBefore" > ${now} THEN "notBefore" END AS "until"
+  FROM ${Prisma.raw(`"${table}"`)} WHERE "status" IN ('queued', 'paused')`;
 
 /** Let the worker know there is work, so a tile starts now rather than on the next poll. */
 export function kickAiSuggestions(): void {

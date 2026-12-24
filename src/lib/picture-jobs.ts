@@ -1,5 +1,5 @@
 import "server-only";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
 import {
@@ -10,6 +10,7 @@ import {
   type StagedUpload,
 } from "./photos";
 import { kickQueue } from "./platform/jobs";
+import { PRIORITY_OF } from "./platform/job-classes";
 import type { JobsOf } from "./platform/shared-queue";
 
 // Work on pictures that a request asks for and does not do itself (#3577; ADR-0099).
@@ -167,19 +168,27 @@ export const pictureJobRows: Omit<JobsOf<ClaimedPictureJob>, "run"> = {
       since: _min.createdAt!,
     }));
   },
+  standing: () => Prisma.sql`
+    SELECT "collectionId", "id", ${PRIORITY_OF.interactive}::int AS "priority", 0 AS "behind", "createdAt" AS "turn",
+           "createdAt" AS "queuedAt", "createdAt" AS "since", NULL::int AS "attempts", false AS "later",
+           NULL::timestamp AS "until"
+    FROM "picture_job" WHERE "status" = 'queued'`,
   async take(tx, collectionId, { now }) {
     for (;;) {
       const next = await tx.pictureJob.findFirst({
         where: { collectionId, status: "queued" },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, collectionId: true, kind: true, input: true, uploadId: true },
+        select: { id: true, collectionId: true, kind: true, input: true, uploadId: true, createdAt: true },
       });
       if (!next) return null;
       const { count } = await tx.pictureJob.updateMany({
         where: { id: next.id, status: "queued" },
         data: { status: "running", startedAt: now },
       });
-      if (count === 1) return { ...next, startedAt: now };
+      if (count === 1) {
+        const { createdAt: queuedAt, ...job } = next;
+        return { ...job, startedAt: now, queuedAt };
+      }
     }
   },
   idOf: ({ id }) => id,

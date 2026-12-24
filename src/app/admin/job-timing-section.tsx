@@ -1,11 +1,13 @@
 import type { CSSProperties } from "react";
 import type { AdminJobTimingSummary } from "@/lib/admin-job-timing";
+import type { JobNow, JobsNow } from "@/lib/platform/jobs-now-rules";
 import { formatJobDuration } from "@/lib/platform/job-timing-rules";
 
 // Background job timing on the administrator's panel (#3315): one row per job of the registry —
 // its last run, how long it took, the last 24 hours' average and longest, failures with the last
 // error, and what a queue holds — how many processes do the work, and how long the event loop was
-// blocked. Read when the page is opened; nothing here changes anything.
+// blocked; and before the runs, which jobs run now and which come next (#3636). Read when the page is
+// opened; nothing here changes anything.
 
 const card: CSSProperties = {
   background: "var(--color-bg-elevated)",
@@ -51,7 +53,78 @@ function kindLabel(kind: string): string {
   return kind;
 }
 
-export function JobTimingSection({ summary }: { summary: AdminJobTimingSummary }) {
+const CLASS_MEANS = {
+  interactive: "a person looks at the screen until it is done",
+  soon: "a person wants the result, but does not look at the screen for it",
+  background: "nobody waits",
+  housekeeping: "nobody would miss it for a day",
+} as const;
+
+function stateOf(job: JobNow): string {
+  if (job.state !== "later") return job.state;
+  return job.until ? `later, not before ${when(job.until)}` : "later, on hold";
+}
+
+/** What runs at this moment, what waits and in what order (#3636). Ages count from when it was read. */
+function JobsNowTable({ now }: { now: JobsNow }) {
+  const { readAt, jobs } = now;
+  if (!readAt) return <p style={{ margin: "0 0 1.25rem", fontSize: "0.875rem", ...muted }}>No process has said yet what runs now.</p>;
+  const age = (since: Date | null) => (since ? formatJobDuration(Math.max(0, readAt.getTime() - since.getTime())) : "—");
+  const unlisted = now.waiting + now.later - jobs.filter((job) => job.state !== "running").length;
+  return (
+    <div data-testid="jobs-now" style={{ marginBottom: "1.25rem" }}>
+      <p style={{ margin: "0 0 0.5rem", fontSize: "0.875rem", color: "var(--color-text-primary)" }}>
+        <strong>
+          {now.running} running, {now.waiting} waiting, {now.later} later
+        </strong>{" "}
+        <span style={muted}>as of {when(readAt)}</span>
+      </p>
+      {jobs.length > 0 && (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr>
+                <th style={th}>Job</th>
+                <th style={th}>State</th>
+                <th style={{ ...th, textAlign: "right" }}>Place</th>
+                <th style={th}>Class</th>
+                <th style={{ ...th, textAlign: "right" }}>Queued for</th>
+                <th style={{ ...th, textAlign: "right" }}>Running for</th>
+                <th style={{ ...th, textAlign: "right" }}>Attempt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {jobs.map((job, i) => (
+                <tr key={i}>
+                  <td style={td}>
+                    <span style={{ fontWeight: 600 }}>{job.job}</span>{" "}
+                    <span style={{ fontSize: "0.75rem", ...muted }}>{kindLabel(job.kind)}</span>
+                  </td>
+                  <td style={td}>{stateOf(job)}</td>
+                  <td style={{ ...td, ...numeric }}>{job.place === 1 ? "next" : (job.place ?? "—")}</td>
+                  <td style={td} title={CLASS_MEANS[job.class]}>
+                    {job.class}
+                  </td>
+                  <td style={{ ...td, ...numeric }}>{age(job.queuedAt)}</td>
+                  <td style={{ ...td, ...numeric }}>{age(job.startedAt)}</td>
+                  <td style={{ ...td, ...numeric }}>{job.attempt}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p style={{ margin: "0.5rem 0 0", fontSize: "0.8125rem", ...muted }}>
+        {jobs.length === 0 && "Nothing runs or waits now. "}
+        {unlisted > 0 && `${unlisted} more are not listed: only the first of each queue are. `}
+        The place is what would be taken next if nothing new came. A job that has waited too long can come before a
+        higher class, or take turns with it.
+      </p>
+    </div>
+  );
+}
+
+export function JobTimingSection({ summary, now }: { summary: AdminJobTimingSummary; now: JobsNow }) {
   const { eventLoop, processes } = summary;
   return (
     <section style={card} aria-labelledby="job-timing-title" data-testid="job-timing">
@@ -92,6 +165,8 @@ export function JobTimingSection({ summary }: { summary: AdminJobTimingSummary }
           <span style={muted}>no sample yet.</span>
         )}
       </p>
+
+      <JobsNowTable now={now} />
 
       {summary.jobs.length === 0 ? (
         <p style={{ margin: 0, fontSize: "0.875rem", ...muted }}>No job has run yet.</p>

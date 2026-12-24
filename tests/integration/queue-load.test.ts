@@ -76,6 +76,23 @@ describe("what another worker could start (#3540)", () => {
     return [said.waiting, said.since && Math.round((began - said.since.getTime()) / 60_000), said.inHand];
   }
 
+  /** The same queue job by job (#3636): what waits, and what is put off, each by its class, for how many
+   * minutes it has been asked for, and which attempt it is; and for how many minutes yet it is put off. */
+  async function line<T>(queue: SharedQueueSpec<T>) {
+    const only = { collectionId: { in: [one, two] } };
+    const said = await sharedQueue(queue, only).line(10);
+    assert.ok(said);
+    const minutes = (time: Date) => Math.round((began - time.getTime()) / 60_000);
+    const counted = (await queue.waiting(only)).reduce((sum, row) => sum + row.jobs, 0);
+    assert.equal(said.waiting, counted, "it counts what the queue says is waiting, lanes or not");
+    assert.equal(said.next.length, said.waiting);
+    assert.equal(said.putOff.length, said.later);
+    return {
+      next: said.next.map((job) => [job.class, minutes(job.queuedAt), job.attempt]),
+      putOff: said.putOff.map((job) => [job.class, minutes(job.queuedAt), job.attempt, job.until && -minutes(job.until)]),
+    };
+  }
+
   /** A process somewhere has this many jobs of the collection in hand. */
   async function take(queue: { id: string }, collectionId: string, count: number): Promise<void> {
     await prisma.lease.createMany({
@@ -103,6 +120,19 @@ describe("what another worker could start (#3540)", () => {
       ],
     });
     assert.deepEqual(await load(suggestionQueue), [4, 9, 0]);
+    await prisma.scanTileSuggestion.updateMany({ where: { tileId: { in: [tiles[2], tiles[4]] } }, data: { attempts: 1 } });
+    assert.deepEqual(await line(suggestionQueue), {
+      next: [
+        ["interactive", 2, 1],
+        ["background", 50, 2],
+        ["background", 9, 1],
+        ["background", 5, 1],
+      ],
+      putOff: [
+        ["background", 50, 2, 60],
+        ["background", 50, 1, null],
+      ],
+    });
     await prisma.scanTileSuggestion.updateMany({ where: { tileId: tiles[0] }, data: { status: "done" } });
     assert.deepEqual(await load(suggestionQueue), [3, 5, 0]);
     await prisma.scanTileSuggestion.updateMany({ where: { tileId: tiles[1] }, data: { status: "done" } });
@@ -126,6 +156,16 @@ describe("what another worker could start (#3540)", () => {
       ],
     });
     assert.deepEqual(await load(conditionQueue), [2, 8, 0]);
+    assert.deepEqual(await line(conditionQueue), {
+      next: [
+        ["soon", 50, 1],
+        ["soon", 8, 1],
+      ],
+      putOff: [
+        ["soon", 50, 1, 60],
+        ["soon", 50, 1, null],
+      ],
+    });
     await prisma.scanTileConditionRead.updateMany({ where: { tileId: tiles[0] }, data: { status: "done" } });
     assert.deepEqual(await load(conditionQueue), [1, 3, 0]);
     await take(conditionQueue, one, conditionQueue.lane!.any);
@@ -138,6 +178,7 @@ describe("what another worker could start (#3540)", () => {
     await waitingJobs(one, 1, { startedAt: new Date() });
     await prisma.aiPhotoRead.create({ data: { collectionId: one, createdAt: minutesAgo(30) } });
     assert.deepEqual(await load(photoReadQueue), [1, 6, 0]);
+    assert.deepEqual(await line(photoReadQueue), { next: [["interactive", 6, 1]], putOff: [] });
     await take(photoReadQueue, one, photoReadQueue.lane!.any);
     assert.deepEqual(await load(photoReadQueue), [0, null, photoReadQueue.lane!.any]);
   });
@@ -152,6 +193,17 @@ describe("what another worker could start (#3540)", () => {
       ],
     });
     assert.deepEqual(await load(catalogueFillQueue), [2, 7, 0]);
+    const next = [
+      ["soon", 7, 1],
+      ["soon", 2, 1],
+    ];
+    assert.deepEqual(await line(catalogueFillQueue), { next, putOff: [] });
+    const { id: runId } = await prisma.aiCatalogueFillRun.findFirstOrThrow({ where: { collectionId: two, status: "preparing" } });
+    const sending = await prisma.aiBatch.create({
+      data: { collectionId: two, purpose: "catalogue", model: "m", status: "sending", requestCount: 1, runId },
+    });
+    assert.deepEqual(await line(catalogueFillQueue), { next: next.slice(0, 1), putOff: [["soon", 2, 1, null]] });
+    await prisma.aiBatch.delete({ where: { id: sending.id } });
     await take(catalogueFillQueue, one, 1);
     assert.deepEqual(await load(catalogueFillQueue), [1, 2, 1]);
     await prisma.aiCatalogueFillRun.updateMany({ where: { collectionId: two }, data: { startedAt: new Date() } });
@@ -186,14 +238,20 @@ describe("what another worker could start (#3540)", () => {
       ],
     });
     assert.deepEqual(await load(batchRoundQueue), [0, null, 0]);
+    assert.deepEqual(await line(batchRoundQueue), { next: [], putOff: [["soon", 600, 1, 60]] });
     await prisma.aiBatchRead.createMany({
       data: [read(3, { status: "answered", batchId: batch.id }), read(4, { status: "answered", batchId: batch.id })],
     });
     assert.deepEqual(await load(batchRoundQueue), [1, 3, 0]);
     await prisma.aiBatchRead.create({ data: read(5, { notBefore: minutesAgo(5) }) });
     assert.deepEqual(await load(batchRoundQueue), [1, 5, 0]);
+    assert.deepEqual(await line(batchRoundQueue), { next: [["soon", 600, 1]], putOff: [] }, "one round for all of them");
     await take(batchRoundQueue, one, 1);
     assert.deepEqual(await load(batchRoundQueue), [0, null, 1]);
+    // The round itself is in hand, though its reads say nothing of it.
+    const round = { name: `job/${batchRoundQueue.id}/${one}/${one}`, holder: "elsewhere/round", term: 1, endsAt: inAnHour };
+    await prisma.lease.create({ data: round });
+    assert.equal((await sharedQueue(batchRoundQueue, { collectionId: { in: [one] } }).line(10))?.waiting, 0);
   });
 
   it("work on pictures: what waits, within the collection's lane", async () => {
@@ -210,6 +268,8 @@ describe("what another worker could start (#3540)", () => {
     });
     const { any } = pictureJobQueue.lane!;
     assert.deepEqual(await load(pictureJobQueue), [any + 1, 3, 0]);
+    const next = [3, 1, 2, 1].map((minutes) => ["interactive", minutes, 1]);
+    assert.deepEqual(await line(pictureJobQueue), { next, putOff: [] }, "a person's collections take turns");
     await take(pictureJobQueue, one, any);
     assert.deepEqual(await load(pictureJobQueue), [1, 1, any]);
   });
@@ -238,6 +298,14 @@ describe("what another worker could start (#3540)", () => {
     await scan(one, { status: "queued", queuedAt: minutesAgo(9) });
     await scan(two, { status: "queued", queuedAt: minutesAgo(4) });
     assert.deepEqual(await load(scanUploadQueue), [2, 10, 0]);
+    assert.deepEqual(await line(scanUploadQueue), {
+      next: [
+        ["interactive", 10, 1],
+        ["interactive", 4, 1],
+        ["interactive", 9, 1],
+      ],
+      putOff: [["interactive", 20, 1, null]],
+    });
     await take(scanUploadQueue, one, 1);
     assert.deepEqual(await load(scanUploadQueue), [1, 4, 1], "one collection's long queue behind its scan in hand");
     await prisma.scanUpload.update({ where: { id: front.id }, data: { status: "done" } });
@@ -275,6 +343,19 @@ describe("what another worker could start (#3540)", () => {
         { offerId: offers[4], queuedAt: minutesAgo(7) },
       ],
     });
+    assert.deepEqual(await line(offerPhotoQueue), {
+      // The offers go before the lot photos of their class, however long those have waited.
+      next: [
+        ["soon", 6, 1],
+        ["soon", 8, 1],
+        ["soon", 7, 1],
+      ],
+      putOff: [
+        ["soon", 12, 1, null],
+        ["soon", 30, 1, null],
+        ["soon", 30, 1, null],
+      ],
+    });
     await take(offerPhotoQueue, one, 2);
     assert.deepEqual(await load(offerPhotoQueue), [3, 8, 2], "however many are in hand");
   });
@@ -288,15 +369,30 @@ describe("what another worker could start (#3540)", () => {
       ],
     });
     assert.deepEqual(await load(mailQueue), [0, null, 0]);
+    assert.deepEqual(await line(mailQueue), { next: [], putOff: [] }, "one queued for a time that has not come is not there yet");
+    await prisma.mailMessage.updateMany({ where: { collectionId: one, status: "queued" }, data: { attempts: 2 } });
+    const createdAt = minutesAgo(12);
     await prisma.mailMessage.createMany({
-      data: [message(one, { nextAttemptAt: minutesAgo(2) }), message(two, { nextAttemptAt: minutesAgo(11) })],
+      data: [
+        message(one, { nextAttemptAt: minutesAgo(2), createdAt }),
+        message(two, { nextAttemptAt: minutesAgo(11), createdAt, attempts: 1 }),
+      ],
     });
     assert.deepEqual(await load(mailQueue), [1, 11, 0]);
+    assert.deepEqual(await line(mailQueue), {
+      next: [
+        ["soon", 12, 2],
+        ["soon", 12, 1],
+      ],
+      putOff: [["soon", 60, 3, 60]],
+    });
     await take(mailQueue, one, 1);
     assert.deepEqual(await load(mailQueue), [0, null, 1], "the other collection's waits for it as well");
     await prisma.lease.deleteMany({ where: { name: { startsWith: `job/${mailQueue.id}/${one}/` } } });
     delete process.env.STAMPORAMA_MAIL_PROVIDER;
     assert.deepEqual(await load(mailQueue), [0, null, 0], "none can be sent without a provider");
+    const { next, putOff } = await line(mailQueue);
+    assert.deepEqual([next.length, putOff.map((job) => job[3])], [0, [60, null, null]], "and they are on hold");
   });
 });
 

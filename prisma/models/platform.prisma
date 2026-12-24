@@ -292,6 +292,21 @@ model QueueDepthSample {
   @@map("queue_depth_sample")
 }
 
+// What the background jobs do at this moment (#3636; ADR-0101), renewed every ten seconds and never kept: a row
+// per process that works, `source` its id, with the runs it has in hand, and the row `queues`, with the first
+// jobs of every queue and how many there are. `picture` is one of the two shapes of
+// `src/lib/platform/jobs-now-rules.ts`, and **says nothing of what a job is about**: no name of a person or a
+// thing, no text, no parameter, no identifier. A program beside the app may read this table, and it is the only
+// one that is for that. `readAt` is when it was read; past `endsAt` a process is gone, and its runs with it.
+model BackgroundJobsNow {
+  source  String    @id
+  readAt  DateTime  @db.Timestamptz(6)
+  endsAt  DateTime? @db.Timestamptz(6)
+  picture Json
+
+  @@map("background_jobs_now")
+}
+
 // Who does a piece of work that only one process may do at a time (#3450; ADR-0097): one row per name. A
 // queued job in hand is `job/<queue>/<collection>/<job>`, a scheduled pass `pass/<id>`, whose end is when
 // it is next due, and `background-work` is what the processes that work hold together. Read and written by

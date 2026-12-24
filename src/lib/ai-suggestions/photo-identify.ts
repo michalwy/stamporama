@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import sharp from "sharp";
 import { PictureNeedsTooMuchMemoryError, withDecodeRoomFor } from "../photos/decode-room";
 import { assertCollectionOwner } from "../collection-owner";
@@ -6,7 +7,8 @@ import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
 import { discardStagedUploads, readWorkPicture, stageWorkPicture } from "../photos";
 import { kickQueue, type JobOutcome } from "../platform/jobs";
-import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
+import { PRIORITY_OF } from "../platform/job-classes";
+import { sharedQueue, type Asked, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { getStampListItem } from "../shell/stamp-reads";
 import { makeCatalogLabeller } from "../collection-search";
 import { loadStampThumbs } from "../photos/stamp-thumbs";
@@ -125,19 +127,22 @@ const WAITING = { status: "reading", startedAt: null, uploadId: { not: null } } 
 const UNDER_WAY = { status: "reading", startedAt: { not: null }, uploadId: { not: null } } as const;
 
 /** Take the collection's read that has waited longest. */
-async function takeNext(tx: DbTransaction, collectionId: string, { now }: Taking): Promise<ClaimedPhotoRead | null> {
+async function takeNext(tx: DbTransaction, collectionId: string, { now }: Taking): Promise<(ClaimedPhotoRead & Asked) | null> {
   for (;;) {
     const next = await tx.aiPhotoRead.findFirst({
       where: { ...WAITING, collectionId },
       orderBy: { createdAt: "asc" },
-      select: { id: true, collectionId: true, uploadId: true, hint: true, model: true, attempts: true },
+      select: { id: true, collectionId: true, uploadId: true, hint: true, model: true, attempts: true, createdAt: true },
     });
     if (!next?.uploadId) return null;
     const won = await tx.aiPhotoRead.updateMany({
       where: { id: next.id, ...WAITING },
       data: { startedAt: now, attempts: { increment: 1 } },
     });
-    if (won.count === 1) return { ...next, uploadId: next.uploadId, attempts: next.attempts + 1, startedAt: now };
+    if (won.count === 1) {
+      const { createdAt: queuedAt, ...read } = next;
+      return { ...read, uploadId: next.uploadId, attempts: next.attempts + 1, startedAt: now, queuedAt };
+    }
   }
 }
 
@@ -262,6 +267,10 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
       since: _min.createdAt!,
     }));
   },
+  standing: () => Prisma.sql`
+    SELECT "collectionId", "id", ${PRIORITY_OF.interactive}::int AS "priority", 0 AS "behind", "createdAt" AS "turn",
+           "createdAt" AS "queuedAt", "createdAt" AS "since", "attempts", false AS "later", NULL::timestamp AS "until"
+    FROM "ai_photo_read" WHERE "status" = 'reading' AND "startedAt" IS NULL AND "uploadId" IS NOT NULL`,
   take: takeNext,
   idOf: ({ id }) => id,
   goesOn: async (claimed) => (await collectionDb(claimed.collectionId).aiPhotoRead.count({ where: stillOurs(claimed) })) > 0,

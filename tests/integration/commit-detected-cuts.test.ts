@@ -24,7 +24,7 @@ import {
   receiveScanChunk,
 } from "../../src/lib/scan-uploads";
 import { scanUploadQueue } from "../../src/lib/scan-upload-worker";
-import { putJobsBack, takeJob } from "./fixtures/queue-by-hand";
+import { jobAlone, putJobsBack, takeJob } from "./fixtures/queue-by-hand";
 import type { Box } from "../../src/lib/scan-boxes";
 
 const DATA_DIR = mkdtempSync(path.join(tmpdir(), "stamporama-quick-cut-"));
@@ -166,7 +166,7 @@ describe("commit detected cuts (#2164)", () => {
     // of the last one (#3273) is proved in `scan-duplicates.test.ts`, not here.
     await prisma.scanUpload.updateMany({ where: { id: uploadId }, data: { allowDuplicate: true } });
     await finalizeScanUpload(userId, collectionId, uploadId);
-    assert.deepEqual(await takeJob(scanUploadQueue, collectionId), { id: uploadId, collectionId });
+    assert.deepEqual(jobAlone(await takeJob(scanUploadQueue, collectionId)), { id: uploadId, collectionId });
     try {
       return await prepareScanUpload({ id: uploadId, collectionId });
     } catch (err) {

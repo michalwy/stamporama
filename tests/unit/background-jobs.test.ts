@@ -8,6 +8,7 @@ import {
   periodicJob,
   periodicJobForEach,
   queueWorker,
+  runsHere,
   setJobRunRecorder,
   startBackgroundJobs,
   stopBackgroundJobs,
@@ -1321,6 +1322,48 @@ describe("job timing (#3315)", () => {
     } }).start();
     assert.equal(ran, 2);
     assert.equal(error.mock.calls.length, 1);
+  });
+
+  it("says which runs are in hand, and neither records nor lists a pass that is unrecorded (#3636)", async () => {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const recorded: string[] = [];
+    setJobRunRecorder(async (run) => void recorded.push(run.job));
+    const gates = { pass: deferred(), quiet: deferred(), job: deferred() };
+    const queuedAt = new Date(2026, 11, 24);
+    const every = { tag: "test", class: "background", firstRunAfterMs: 10, everyMs: 10_000, failure: "failed" } as const;
+    const jobs = [
+      periodicJob({ ...every, id: "a-pass", run: () => gates.pass.promise }),
+      periodicJob({ ...every, id: "a-quiet-one", unrecorded: true, run: () => gates.quiet.promise }),
+    ];
+    let left = 1;
+    const queue = queueWorker<string>({
+      id: "a-queue",
+      tag: "test",
+      classes: ["interactive", "soon"],
+      pollEveryMs: 1_000,
+      claim: async () => (left-- > 0 ? "job" : null),
+      run: () => gates.job.promise,
+      taken: () => ({ class: "soon", queuedAt, attempt: 3 }),
+      giveBack: async () => {},
+    });
+    for (const job of [...jobs, queue]) await job.start();
+    mock.timers.tick(10);
+    await settle();
+    const listed = runsHere().map(({ startedAt, ...run }) => {
+      assert.ok(startedAt instanceof Date);
+      return run;
+    });
+    assert.deepEqual(
+      listed.sort((a, b) => a.job.localeCompare(b.job)),
+      [
+        { job: "a-pass", kind: "periodic", class: "background", queuedAt: null, attempt: 1 },
+        { job: "a-queue", kind: "queue", class: "soon", queuedAt, attempt: 3 },
+      ]
+    );
+    for (const gate of Object.values(gates)) gate.resolve();
+    await settle();
+    assert.deepEqual(runsHere(), []);
+    assert.deepEqual(recorded.sort(), ["a-pass", "a-queue"]);
   });
 
   it("answers null for the depth of a worker that cannot say", async () => {

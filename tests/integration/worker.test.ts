@@ -163,6 +163,19 @@ describe("the worker's command (#3459)", () => {
     );
     assert.match(counted, /^stamporama_workers_wanted 1$/m);
 
+    // Each says what it has in hand, and one of them what stands in the queues (#3636).
+    const now = async () => (await db.query("select source, picture from background_jobs_now")).rows;
+    await until("both say what they do", async () => (await now()).length === 3, 20_000);
+    const said = await now();
+    const inHand = said.flatMap(({ picture }) => picture.running ?? []).filter(({ kind }) => kind === "queue");
+    assert.deepEqual(inHand.map(({ job, class: jobClass, attempt }) => [job, jobClass, attempt]), [["mail-worker", "soon", 1]]);
+    const queues = said.find(({ source }) => source === "queues").picture.queues;
+    assert.equal(queues.length, QUEUE_WORKERS.length);
+    await until("the second message is next", async () => {
+      const { picture } = (await now()).find(({ source }) => source === "queues");
+      return picture.queues.find(({ job }: { job: string }) => job === "mail-worker").waiting === 1;
+    }, 20_000);
+
     // As the app itself answers, so one check fits both.
     assert.deepEqual(await next.ask("/api/health/live"), await answered(live()));
     assert.deepEqual(await next.ask("/api/health/ready"), await answered(await ready()));
@@ -185,6 +198,7 @@ describe("the worker's command (#3459)", () => {
       `select name from lease where (name like 'background-work%' or name like 'job/%') and "endsAt" > now()`
     );
     assert.deepEqual(rows, [], "the lease is given back, and nobody is written down as there or at a job");
+    assert.deepEqual((await now()).map(({ source }) => source), ["queues"], "nor as having one in hand (#3636)");
   });
 
   it("is not ready on a database that lacks a migration it ships, and leaves the work alone", async () => {

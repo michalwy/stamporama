@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import {
   collectionsWithOfferPhotosToMake,
   countQueuedOfferPhotoRuns,
@@ -9,6 +10,7 @@ import {
   offerPhotosBeingMade,
   putOfferPhotoRunBack,
   runOfferPhotoGeneration,
+  standingOfferPhotoRuns,
   takeNextOfferPhotoRun,
   type OfferPhotoRun,
 } from "./offer-photo-generation";
@@ -91,6 +93,11 @@ export const offerPhotoQueue: SharedQueueSpec<OfferPhotoJob> = {
     const [offers, behind] = await Promise.all([collectionsWithOfferPhotosToMake(only, drawn), lots.waiting(only)]);
     return together([...offers, ...behind]);
   },
+  // Told apart as `idOf` does.
+  standing: async (now) => Prisma.sql`
+    ${standingOfferPhotoRuns()} UNION ALL
+    SELECT "collectionId", ${LOT} || "id", "priority", "behind", "turn", "queuedAt", "since", "attempts", "later", "until"
+    FROM (${await (await lotPhotos()).standing(now)}) AS "lot"`,
   async take(tx, collectionId, taking) {
     const offer = await takeNextOfferPhotoRun(tx, collectionId, taking);
     if (offer) return { kind: "offer", ...offer };

@@ -3,12 +3,12 @@ import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
 import { noteAiFailure, noteAiKeyWorked, openAiAccess, recordAiUsage } from "./access";
 import { setReadProgress } from "./progress";
-import { AI_SUGGESTION_WORKER } from "./queue";
+import { AI_SUGGESTION_WORKER, standingTiles } from "./queue";
 import { readTile, type TileRead } from "./read-tile";
 import { applySuggestion } from "./apply-suggestion";
 import { ESCALATION_MODEL } from "./models";
 import { classOf, priorityWithin } from "../platform/job-classes";
-import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
+import { sharedQueue, type Asked, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { together } from "../platform/turns";
 
 export { applySuggestion };
@@ -77,13 +77,13 @@ const due = (now: Date) => ({
 });
 
 /** Take the collection's next tile of a class, the longest waiting first. */
-async function takeNext(tx: DbTransaction, collectionId: string, taking: Taking): Promise<ClaimedRow | null> {
+async function takeNext(tx: DbTransaction, collectionId: string, taking: Taking): Promise<(ClaimedRow & Asked) | null> {
   const { now } = taking;
   for (;;) {
     const next = await tx.scanTileSuggestion.findFirst({
       where: { ...due(now), collectionId, priority: priorityWithin(taking.class) },
       orderBy: { queuedAt: "asc" },
-      select: { tileId: true, collectionId: true, trigger: true, attempts: true, hint: true, model: true },
+      select: { tileId: true, collectionId: true, trigger: true, attempts: true, hint: true, model: true, queuedAt: true },
     });
     if (!next) return null;
     // Conditional: the tile may have been identified, or asked for anew, since it was read here.
@@ -334,6 +334,7 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
       }))
     );
   },
+  standing: (now) => standingTiles("scan_tile_suggestion", now),
   take: takeNext,
   idOf: ({ tileId }) => tileId,
   goesOn: async (row) => (await collectionDb(row.collectionId).scanTileSuggestion.count({ where: stillOurs(row) })) > 0,

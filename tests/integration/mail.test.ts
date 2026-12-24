@@ -13,7 +13,7 @@ import { mailQueue } from "../../src/lib/mail/worker";
 import { MailSendError, type MailProvider, type OutgoingMail } from "../../src/lib/mail/provider";
 import { MAIL_MAX_ATTEMPTS } from "../../src/lib/mail/retry-rules";
 import { NO_ADDRESS_MESSAGE, placeholderAddress } from "../../src/lib/auth-placeholder-address";
-import { putJobsBack, takeJob } from "./fixtures/queue-by-hand";
+import { jobAlone, putJobsBack, takeJob } from "./fixtures/queue-by-hand";
 
 // Mail to the collector (#1372): the queue, its retries and the notification the last failure
 // raises. The provider is a stand-in that records what it was handed — the Resend transport has its
@@ -216,7 +216,7 @@ describe("mail to the collector (#1372)", () => {
 
   it("puts back the message a stopping process had in hand, and leaves one already sent (#3447)", async () => {
     const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" }))!;
-    assert.deepEqual(await take(), { id, collectionId });
+    assert.deepEqual(jobAlone(await take()), { id, collectionId });
     assert.equal(await mailQueue.goesOn({ id, collectionId }), true);
     assert.equal(await putBack(id), 1);
     const row = await prisma.mailMessage.findUniqueOrThrow({ where: { id } });
@@ -247,7 +247,7 @@ describe("mail to the collector (#1372)", () => {
 
   it("repeats an attempt a restart interrupted under the same name", async () => {
     const id = await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" });
-    assert.deepEqual(await take(), { id, collectionId });
+    assert.deepEqual(jobAlone(await take()), { id, collectionId });
     assert.equal(await putBack(), 1);
     const row = await prisma.mailMessage.findUniqueOrThrow({ where: { id: id! } });
     assert.equal(row.status, "queued");
@@ -261,7 +261,7 @@ describe("mail to the collector (#1372)", () => {
     /** The second process: it finds the message left mid-send, and attempts it. */
     async function takeOver(id: string, provider: MailProvider, now = new Date()) {
       assert.equal(await putBack(id), 1);
-      assert.deepEqual(await take(now), { id, collectionId });
+      assert.deepEqual(jobAlone(await take(now)), { id, collectionId });
       return attemptMail({ id, collectionId }, provider, () => now);
     }
     /** A provider that answers `outcome` once `meanwhile` is over. */
@@ -273,7 +273,7 @@ describe("mail to the collector (#1372)", () => {
 
     it("does not send it again", async () => {
       const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" }))!;
-      assert.deepEqual(await take(), { id, collectionId });
+      assert.deepEqual(jobAlone(await take()), { id, collectionId });
       const second = fakeProvider(["ok"]);
       assert.equal(await takeOver(id, second), "sent");
       const stalled = fakeProvider(["ok"]);
@@ -283,7 +283,7 @@ describe("mail to the collector (#1372)", () => {
 
     it("leaves a message that went out as sent when its own attempt fails late", async () => {
       const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" }))!;
-      assert.deepEqual(await take(), { id, collectionId });
+      assert.deepEqual(jobAlone(await take()), { id, collectionId });
       const second = fakeProvider(["ok"]);
       const stalled = slowProvider("fail", () => takeOver(id, second));
       assert.equal(await attemptMail({ id, collectionId }, stalled), "superseded");
@@ -294,7 +294,7 @@ describe("mail to the collector (#1372)", () => {
 
     it("records that its own attempt went out, though the other process gave up on the message", async () => {
       const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" }))!;
-      assert.deepEqual(await take(), { id, collectionId });
+      assert.deepEqual(jobAlone(await take()), { id, collectionId });
       const stalled = slowProvider("ok", () => takeOver(id, fakeProvider(["fail"])));
       assert.equal(await attemptMail({ id, collectionId }, stalled), "sent");
       assert.equal((await read(id)).status, "sent");

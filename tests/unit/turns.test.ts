@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { JobClass } from "../../src/lib/platform/job-classes";
 import {
+  firstInLine,
   hasRoom,
   inTurn,
   loadOf,
@@ -204,6 +205,38 @@ describe("loadOf (#3540)", () => {
 
   it("leaves out a collection that is gone", () => {
     assert.deepEqual(load([waiting("gone", 1), waiting("a1", 2)], inHand(0, 0, 0), { any: 1 }), [1, 2, 0]);
+  });
+});
+
+describe("firstInLine (#3636)", () => {
+  const job = (collectionId: string, minute: number, jobClass: JobClass = "soon") => ({
+    collectionId,
+    class: jobClass,
+    since: at(minute),
+    queuedAt: at(minute),
+    attempt: 1,
+  });
+  const line = (jobs: ReturnType<typeof job>[], all: Hands[], atMost = 10, now = at(1)) =>
+    firstInLine(jobs, all, atMost, now).map((one) => `${one.collectionId}${one.queuedAt.getMinutes()}`);
+
+  it("serves people in turn, and a class above another first, as they will be taken", () => {
+    const all = [hands("a", "ann"), hands("b", "ben")];
+    assert.deepEqual(line([job("a", 10), job("a", 11), job("a", 12), job("b", 13)], all), ["a10", "b13", "a11", "a12"]);
+    assert.deepEqual(line([job("a", 10), job("a", 11), job("b", 13, "background")], all), ["a10", "a11", "b13"]);
+  });
+
+  it("counts what is in hand now", () => {
+    assert.deepEqual(line([job("a", 10), job("b", 13)], [hands("a", "ann", 1), hands("b", "ben")]), ["b13", "a10"]);
+  });
+
+  it("puts a job that has waited too long before a higher class, every other time", () => {
+    const jobs = [job("a", 10, "interactive"), job("a", 11, "interactive"), job("a", 1), job("a", 2)];
+    assert.deepEqual(line(jobs, [hands("a", "ann")], 10, at(12)), ["a1", "a10", "a2", "a11"]);
+  });
+
+  it("stops at as many as were asked for, and leaves out a collection that is gone", () => {
+    assert.deepEqual(line([job("a", 10), job("a", 11), job("a", 12)], [hands("a", "ann")], 2), ["a10", "a11"]);
+    assert.deepEqual(line([job("gone", 10)], []), []);
   });
 });
 

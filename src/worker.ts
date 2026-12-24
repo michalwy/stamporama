@@ -11,10 +11,10 @@
 
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { startBackgroundWork } from "./instrumentation-node";
+import { startBackgroundWork, stopBackgroundWork } from "./instrumentation-node";
 import { isReady } from "./lib/platform/health";
 import { healthServer } from "./lib/platform/health-server";
-import { BACKGROUND_JOBS_ENV, stopBackgroundJobs } from "./lib/platform/jobs";
+import { BACKGROUND_JOBS_ENV } from "./lib/platform/jobs";
 import { workerPort } from "./lib/platform/process-settings";
 import { STOP_WORKER_JOBS_WITHIN_MS } from "./lib/platform/shutdown";
 import { queueMetrics } from "./lib/queue-workers";
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
     if (stopping) return;
     stopping = true;
     console.log(`[worker] stopping on ${signal}`);
-    await stopBackgroundJobs(STOP_WORKER_JOBS_WITHIN_MS);
+    await stopBackgroundWork(STOP_WORKER_JOBS_WITHIN_MS);
     process.exit(0);
   };
   process.on("SIGTERM", stop);

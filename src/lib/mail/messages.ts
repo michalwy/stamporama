@@ -1,9 +1,11 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import { NO_ADDRESS_MESSAGE, isPlaceholderAddress } from "../auth-placeholder-address";
 import { assertCollectionOwner } from "../collection-owner";
 import { prisma, type DbTransaction } from "../db";
 import { CLOSED_TOO, collectionDb, instanceTaskDb } from "../db-handles";
-import type { Narrowing } from "../platform/shared-queue";
+import { PRIORITY_OF } from "../platform/job-classes";
+import type { Asked, Narrowing } from "../platform/shared-queue";
 import type { Waiting } from "../platform/turns";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./config";
 import { TYPE_OF_A_MESSAGE_WITHOUT_ONE, type MailType } from "./attempt-rules";
@@ -93,19 +95,31 @@ export async function collectionsWithDueMail(only: Narrowing): Promise<Waiting[]
   }));
 }
 
+/** The messages that wait, as jobs that stand in the queue (`platform/shared-queue.ts`). One that was tried is
+ * put off until its next attempt; without a provider all of them are on hold. One queued for a time that has
+ * not come is not there yet. */
+export const standingMail = (now: Date) => Prisma.sql`
+  SELECT "collectionId", "id", ${PRIORITY_OF.soon}::int AS "priority", 0 AS "behind", "nextAttemptAt" AS "turn",
+         "createdAt" AS "queuedAt", "nextAttemptAt" AS "since", "attempts",
+         ${activeMailProvider() === null} OR "nextAttemptAt" > ${now} AS "later",
+         CASE WHEN "nextAttemptAt" > ${now} THEN "nextAttemptAt" END AS "until"
+  FROM "mail_message"
+  WHERE "status" = 'queued' AND ("nextAttemptAt" <= ${now} OR "attempts" > 0)`;
+
 /** Take the collection's message that has been due longest for one attempt, or null when none is due. */
-export async function takeNextMail(tx: DbTransaction, collectionId: string, now: Date): Promise<QueuedMail | null> {
+export async function takeNextMail(tx: DbTransaction, collectionId: string, now: Date): Promise<(QueuedMail & Asked) | null> {
   const next = await tx.mailMessage.findFirst({
     where: { collectionId, status: "queued", nextAttemptAt: { lte: now } },
     orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }],
-    select: { id: true, collectionId: true },
+    select: { id: true, collectionId: true, createdAt: true, attempts: true },
   });
   if (!next) return null;
   const { count } = await tx.mailMessage.updateMany({
     where: { id: next.id, status: "queued" },
     data: { status: "sending", attempts: { increment: 1 } },
   });
-  return count === 1 ? next : null;
+  const { createdAt: queuedAt, attempts, ...mail } = next;
+  return count === 1 ? { ...mail, queuedAt, attempts: attempts + 1 } : null;
 }
 
 /** The messages that say they are being sent. */
