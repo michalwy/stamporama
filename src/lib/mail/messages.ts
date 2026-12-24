@@ -6,7 +6,9 @@ import { CLOSED_TOO, collectionDb, instanceTaskDb } from "../db-handles";
 import type { Narrowing } from "../platform/shared-queue";
 import type { Waiting } from "../platform/turns";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./config";
-import { MailSendError, mailErrorMessage, type MailProvider, type OutgoingMail } from "./provider";
+import { TYPE_OF_A_MESSAGE_WITHOUT_ONE, type MailType } from "./attempt-rules";
+import { recordMailAttempt } from "./attempts";
+import { NoAddressError, failureOf, mailErrorMessage, type AcceptedMail, type MailProvider, type OutgoingMail } from "./provider";
 import { nextMailAttemptAt } from "./retry-rules";
 import { mailProviderFor } from "./select";
 
@@ -25,8 +27,8 @@ import { mailProviderFor } from "./select";
  * fails with the reason, like mail a provider refused, and is tried again on the same schedule: the
  * address is back once its person signs in.
  */
-async function sendToOwner(provider: MailProvider, mail: OutgoingMail): Promise<{ id: string | null }> {
-  if (isPlaceholderAddress(mail.to)) throw new MailSendError(NO_ADDRESS_MESSAGE, null);
+async function sendToOwner(provider: MailProvider, mail: OutgoingMail): Promise<AcceptedMail> {
+  if (isPlaceholderAddress(mail.to)) throw new NoAddressError(NO_ADDRESS_MESSAGE);
   return provider.send(mail);
 }
 
@@ -34,6 +36,13 @@ async function sendToOwner(provider: MailProvider, mail: OutgoingMail): Promise<
 export interface QueuedMail {
   id: string;
   collectionId: string;
+}
+
+/** What a feature hands over to be sent. */
+export interface MailToQueue {
+  type: MailType;
+  subject: string;
+  text: string;
 }
 
 /** The provider this instance was deployed with, or null when it sends no mail. */
@@ -57,12 +66,12 @@ export function isMailConfigured(): boolean {
  */
 export async function enqueueMail(
   collectionId: string,
-  message: { subject: string; text: string },
+  message: MailToQueue,
   db: DbTransaction = collectionDb(collectionId)
 ): Promise<string | null> {
   if (!isMailConfigured()) return null;
   const row = await db.mailMessage.create({
-    data: { collectionId, subject: message.subject, text: message.text },
+    data: { collectionId, type: message.type, subject: message.subject, text: message.text },
     select: { id: true },
   });
   return row.id;
@@ -147,6 +156,9 @@ export async function giveUpMail(tx: DbTransaction, id: string): Promise<boolean
  *
  * Nothing is sent for a closed collection (#3485). What became of a message that was on its way when the
  * collection was closed is recorded all the same, or it would go out again after a restore.
+ *
+ * Each attempt the provider was asked about leaves a line (#3628), **after** the outcome is stored and apart
+ * from it: a failure to store the outcome puts the message back, and one to write the line must not.
  */
 export async function attemptMail(
   { id, collectionId }: QueuedMail,
@@ -158,6 +170,7 @@ export async function attemptMail(
     where: { id },
     select: {
       status: true,
+      type: true,
       subject: true,
       text: true,
       attempts: true,
@@ -168,9 +181,10 @@ export async function attemptMail(
   const to = row.collection.owner.email;
 
   const record = collectionDb(collectionId, CLOSED_TOO);
-  let providerMessageId: string | null;
+  const line = { collectionId, type: row.type ?? TYPE_OF_A_MESSAGE_WITHOUT_ONE };
+  let accepted: AcceptedMail;
   try {
-    ({ id: providerMessageId } = await sendToOwner(provider, {
+    accepted = await sendToOwner(provider, {
       to,
       subject: row.subject,
       text: row.text,
@@ -178,7 +192,7 @@ export async function attemptMail(
       // a retry after the operator fixed the sender must be a new request. An attempt that
       // was cut off hands its number back (`putMailBack`), so it is repeated under the same name.
       idempotencyKey: `mail-${id}-${row.attempts}`,
-    }));
+    });
   } catch (err) {
     const lastError = mailErrorMessage(err);
     const at = now();
@@ -189,15 +203,23 @@ export async function attemptMail(
         ? { status: "queued", nextAttemptAt: next, lastError }
         : { status: "failed", failedAt: at, lastError },
     });
+    const failure = failureOf(err);
+    if (failure) {
+      const { reason, usedToday } = failure;
+      // Another process has the message: its attempt is the one that follows, or has followed.
+      const anotherAttempt = count === 0 || next !== null;
+      await recordMailAttempt({ ...line, at, failure: { reason, anotherAttempt }, usedToday });
+    }
     if (count === 0) return "superseded";
     return next ? "retry" : "failed";
   }
 
   // It went out, whatever another process has made of the row meanwhile.
+  const sentAt = now();
   try {
     await record.mailMessage.update({
       where: { id },
-      data: { status: "sent", sentAt: now(), sentTo: to, providerMessageId, failedAt: null },
+      data: { status: "sent", sentAt, sentTo: to, providerMessageId: accepted.id, failedAt: null },
     });
   } catch (err) {
     // Not a failed attempt: repeated under the same key, which the provider answers without a
@@ -205,12 +227,14 @@ export async function attemptMail(
     await putMailBack(record, id);
     throw err;
   }
+  await recordMailAttempt({ ...line, at: sentAt, failure: null, usedToday: accepted.usedToday ?? null });
   return "sent";
 }
 
 /**
  * Send the test message now, not through the queue, so its result — delivered, or the provider's
- * own error — is the answer to the button that asked for it.
+ * own error — is the answer to the button that asked for it. It is never repeated, and leaves a line like
+ * every attempt (#3628).
  */
 export async function sendTestMail(
   ownerId: string,
@@ -221,8 +245,10 @@ export async function sendTestMail(
   if (!provider) return { status: "error", message: "Mail is not set up on this instance." };
 
   const owner = await prisma.user.findUniqueOrThrow({ where: { id: ownerId }, select: { email: true } });
+  const line = { collectionId, type: "test-message" satisfies MailType };
+  let accepted: AcceptedMail;
   try {
-    await sendToOwner(provider, {
+    accepted = await sendToOwner(provider, {
       to: owner.email,
       subject: "Stamporama test message",
       text:
@@ -230,10 +256,16 @@ export async function sendTestMail(
         `It was sent through ${provider.label} from ${provider.from}. If it reached you, mail from ` +
         "this instance arrives here.\n",
     });
-    return { status: "sent", to: owner.email };
   } catch (err) {
+    const failure = failureOf(err);
+    if (failure) {
+      const { reason, usedToday } = failure;
+      await recordMailAttempt({ ...line, at: new Date(), failure: { reason, anotherAttempt: false }, usedToday });
+    }
     return { status: "error", message: mailErrorMessage(err) };
   }
+  await recordMailAttempt({ ...line, at: new Date(), failure: null, usedToday: accepted.usedToday ?? null });
+  return { status: "sent", to: owner.email };
 }
 
 /** A message on Settings → Email that has not arrived: still being retried, or given up on. */

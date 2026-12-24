@@ -59,6 +59,8 @@ import { RESTORABLE_DAYS } from "@/lib/shell/closing-rules";
 import { sweepShareLinkVisits } from "@/lib/share-link-visits";
 import { purgeClosedFeedbackPictures } from "@/lib/feedback";
 import { CLOSED_FEEDBACK_PICTURE_DAYS } from "@/lib/feedback-attachment-rules";
+import { MAIL_ATTEMPT_RETENTION_DAYS } from "@/lib/mail/attempt-rules";
+import { pruneMailAttempts } from "@/lib/mail/attempts";
 import { describeMailConfig, readMailConfig } from "@/lib/mail/config";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
 import { allegroEventPoll, allegroLeftovers, allegroSync } from "@/lib/allegro-passes";
@@ -418,7 +420,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   }),
 
   // The job timing prune (#3315): runs, event-loop samples and queue samples older than the retention
-  // period, and nothing else.
+  // period, and the lines about attempts to send a mail (#3628), kept as long. Nothing else.
   periodicJob({
     id: "job-timing-cleanup",
     tag: "jobs",
@@ -426,7 +428,8 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     firstRunAfterMs: 165_000,
     everyMs: DAILY_MS,
     failure: "job timing prune failed",
-    announce: () => `job timing is kept for ${JOB_TIMING_RETENTION_DAYS} days`,
+    announce: () =>
+      `job timing is kept for ${JOB_TIMING_RETENTION_DAYS} days, lines about sent mail for ${MAIL_ATTEMPT_RETENTION_DAYS}`,
     async run() {
       const pruned = await pruneJobTiming();
       if (pruned.runs + pruned.samples + pruned.queueSamples > 0) {
@@ -435,6 +438,8 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
             `${pruned.queueSamples} queue sample(s)`
         );
       }
+      const mailAttempts = await pruneMailAttempts();
+      if (mailAttempts > 0) console.log(`[jobs] pruned ${mailAttempts} line(s) about sent mail`);
     },
   }),
 ];

@@ -589,6 +589,9 @@ export function rowsOf(world: World): Record<string, Row> {
       part_bytes: 1000,
     },
 
+    // ── Mail ──
+    mail_attempt: { at: day("2026-12-24"), type: "auction-reminder", outcome: "sent", reason: null, anotherAttempt: null, usedToday: 1 },
+
     // ── The shell, connected apps ──
     list_preset: { list: "stamps", view: { json: {} }, refs: { json: [] }, labels: { json: {} } },
     sidebar_pin: { kind: "sale", target: id("sale"), href: `/c/${mark}-slug/sales/${id("sale")}`, position: 0 },

@@ -325,6 +325,7 @@ type BackgroundWork = Reads<
   | "allegroDeviceFlow"
   | "collection"
   | "facebookLotPhoto"
+  | "mailAttempt"
   | "mailMessage"
   | "offerPhotoGeneration"
   | "pictureJob"

@@ -48,3 +48,10 @@ delivered**, with the provider's reason. It leads to Settings → Email, which l
 - messages **given up on** in the last 30 days, with the last reason.
 
 Opening that page clears the notification; the list stays.
+
+## What is written down about sent mail
+
+For each attempt to send a message, the test message included, the instance's database keeps a line for
+**30 days**, so that whoever runs the instance can count them: the minute, the type of message, the
+collection, whether the provider accepted it and, if not, why. The line does not name the recipient and
+holds nothing of the message. No screen shows these lines yet.

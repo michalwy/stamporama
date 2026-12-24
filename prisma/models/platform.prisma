@@ -180,6 +180,8 @@ model MailMessage {
   collectionId String
   /** `queued` | `sending` | `sent` | `failed`. */
   status       String   @default("queued")
+  /** What kind of mail it is, one of `MAIL_TYPES` (#3628). Null on a message from before that. */
+  type         String?
   subject      String
   /** Plain text: nothing sent yet needs markup, and plain text reads the same in every client. */
   text         String
@@ -203,6 +205,35 @@ model MailMessage {
   @@index([status, nextAttemptAt])
   @@index([collectionId, status])
   @@map("mail_message")
+}
+
+// One attempt to hand a mail to the provider (#3628; ADR-0060), queued mail and the test message alike,
+// written once the outcome is stored. **It does not name the recipient**, and nothing that does may be
+// added: no address, name, account, language, subject, text or link, no identifier of the message or of the
+// provider's, not the provider's own words, and no hash of any of them. Kept for 30 days, pruned by the
+// `job-timing-cleanup` job.
+model MailAttempt {
+  /** Random, made for the line and used nowhere else. */
+  id             String   @id @default(uuid())
+  /** Cut to the minute. */
+  at             DateTime
+  /** One of `MAIL_TYPES` (`mail/attempt-rules.ts`). */
+  type           String
+  collectionId   String
+  /** `sent` (the provider accepted it) | `failed`. */
+  outcome        String
+  /** Of a failed one, one of `MAIL_FAILURES`: `limit-day` | `limit-month` | `refused` | `no-answer`. */
+  reason         String?
+  /** Of a failed one: whether another attempt follows. */
+  anotherAttempt Boolean?
+  /** How much of the day's allowance the provider said is used, where its answer said it. */
+  usedToday      Int?
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@index([at])
+  @@index([collectionId, at])
+  @@map("mail_attempt")
 }
 
 // One run of one background job (#3315): what the job registry (`src/lib/platform/jobs.ts`) hands

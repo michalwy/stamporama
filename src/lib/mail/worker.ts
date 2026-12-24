@@ -11,6 +11,7 @@ import {
   mailBeingSent,
   putMailBack,
   takeNextMail,
+  type MailToQueue,
   type QueuedMail,
 } from "./messages";
 
@@ -68,7 +69,7 @@ export function kickMailWorker(): void {
  */
 export async function queueMail(
   collectionId: string,
-  message: { subject: string; text: string }
+  message: MailToQueue
 ): Promise<string | null> {
   const id = await enqueueMail(collectionId, message);
   if (id) kickMailWorker();
