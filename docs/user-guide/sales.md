@@ -1021,7 +1021,8 @@ set, below), **Set, no headings** (the same order without the set headings, [bel
 location that section prints each line's **Location** beside its **Ref**, since its heading names
 no shelf.
 
-**Sort by** chooses the order of the lines inside every section:
+**Sort by** chooses the order of the lines inside every section — and, on a sheet by set, the
+[order of the sets](#grouping-by-sold-set) too:
 
 - **Ref** (the default) — by location, then ref, as described above: the walk along your shelves.
 - **Catalog no.** — by catalogue number, then condition, then copy number.
@@ -1045,8 +1046,10 @@ the sheet into **one section per sold set** instead:
   copies under it say the rest. A set with a name of its own keeps it after the title. Two sets of
   the same offer in one sale print two headings that read alike, each over its own copies. Each
   section carries its **price** at the far end, so a packed set can be matched to the buyer's order.
-- The sections follow the order of the sale's lines, except that **sets sold through one offer sit
-  one after another**.
+- The sets follow **Sort by** too: each is placed by its **first stamp** in the order you picked. With
+  **Catalog no.**, a set starting at 1413 comes before one starting at 1582; with **Ref**, the set
+  whose first stamp is nearest the start of your walk comes first. A set always stays whole, even when
+  its numbers overlap another's, and the [free extras](#free-extras) stay last.
 - Inside a set, the copies are in **location, then ref** order (with **Sort by → Ref**), so a set
   is still picked down the shelf. Since the heading no longer says where a copy is, every line prints its **Location** — its
   code — beside
@@ -1058,7 +1061,7 @@ the sheet into **one section per sold set** instead:
 
 A set's heading and its own column header take room, and a parcel of many small sets prints pages of
 them. **Group by → Set, no headings** keeps the copies in exactly the order of the sheet by set — each
-set's copies together, the sets in the sale's order — but in **one table under one column header**:
+set's copies together, the sets placed by **Sort by** — but in **one table under one column header**:
 a **darker grey line** opens each set after the first, and nothing else is printed between them. The set's
 title, numbers and price are not printed; the **Offer no.** column, if you keep it on, says which
 listing a line came from. **Location** and **Ref** stay on, as on the sheet by set, and the free

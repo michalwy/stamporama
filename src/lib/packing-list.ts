@@ -119,7 +119,8 @@ export interface PackingSet {
   freeExtra: boolean;
   /** The line's price as printed (`25.00 PLN`). */
   price: string;
-  /** Where the set's section sits on the sheet — the caller's order (see {@link packingSetOrder}). */
+  /** Where the set's section sits on the sheet as built — the caller's order (see
+   *  {@link packingSetOrder}), which {@link sortPackingList} replaces with the collector's. */
   position: number;
 }
 
@@ -355,11 +356,18 @@ export function packingRowComparator(order: PackingRowOrder): (a: PackingListRow
   }
 }
 
-/** The same sheet with every division's rows read in `order` (#2838) — divisions, tallies and their
- *  order untouched. Pure, so a sheet re-orders on screen without a round trip. */
+/**
+ * The same sheet with every division's rows read in `order` (#2838). On a sheet divided by sold set the
+ * sets follow it too (#3621): each is placed by its first row in that order and stays whole, and the
+ * divisions that are no set (copies on none, the free extras) trail as they did. Any other division
+ * keeps its place, and the tallies are untouched. Pure, so a sheet re-orders on screen without a round
+ * trip.
+ */
 export function sortPackingList(list: PackingListData, order: PackingRowOrder): PackingListData {
   const compare = packingRowComparator(order);
-  return { ...list, groups: list.groups.map((g) => ({ ...g, rows: [...g.rows].sort(compare) })) };
+  const groups = list.groups.map((g) => ({ ...g, rows: [...g.rows].sort(compare) }));
+  const sets = groups.filter((g) => g.set).sort((a, b) => compare(a.rows[0], b.rows[0]) || compareSets(a, b));
+  return { ...list, groups: [...sets, ...groups.filter((g) => !g.set)] };
 }
 
 /** One line of a sheet's location legend (#2192): a code beside the path it stands for. */

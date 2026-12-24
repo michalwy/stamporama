@@ -93,7 +93,7 @@ const GROUP_BY_OPTIONS: { value: GroupBy; label: string }[] = [
   { value: "none", label: "None" },
 ];
 
-// The order inside each section (#2838), remembered the same way. `ref` is the walk the sheet always
+// The order inside each section (#2838), and of the sets themselves (#3621), remembered the same way. `ref` is the walk the sheet always
 // read in — by location, then ref — so nobody's sheet changes until they pick another.
 const SORT_BY_KEY = "stamporama:packingList:sortBy:v1";
 // Ref is location then ref, Issue date and Series fall back to the catalogue number — the user guide
@@ -170,7 +170,7 @@ export function SalePackingSheet({
             onChange={setSortBy}
             options={SORT_BY_OPTIONS}
           />
-          <SheetHint>Within each section.</SheetHint>
+          <SheetHint>{set ? "Within each set, and the sets by their first stamp." : "Within each section."}</SheetHint>
         </>
       ),
     },
