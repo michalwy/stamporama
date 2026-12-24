@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import { readYearFilter } from "@/lib/list-area-year-filter";
 import { listStampAreaFacets } from "@/lib/shell/stamp-reads";
 import { stampAttributeFiltersFromParams } from "@/lib/stamp-attribute-kinds";
+import { GAP_PARAM, readGapFilter } from "@/lib/collecting-goal-gap-rules";
 import { readGoalFilterParams } from "@/lib/collecting-goal-mark-rules";
 import { tagFilterFromParams } from "@/lib/tag-filter";
 import { parseSearchFields, readListSearchParams, SEARCH_FIELDS_PARAM } from "@/lib/search-fields";
@@ -50,6 +51,8 @@ export async function GET(
       ...tagFilterFromParams(sp),
       // The Goal filter (#3128), beside the rail's area and years.
       goal: readGoalFilterParams(sp),
+      // The stamps of a goal's scope on no counted checklist (#3619).
+      gap: readGapFilter(sp.get(GAP_PARAM)),
     });
     return NextResponse.json({ areas });
   } catch {

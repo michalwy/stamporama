@@ -58,6 +58,7 @@ import {
   type ScopeStamp,
 } from "./collecting-goal-scope-rules";
 import { GOAL_SELECT, goalLadderRows, goalScope } from "./collecting-goals";
+import type { GapFilter } from "./collecting-goal-gap-rules";
 import { goalAlbumStampIds } from "./album-goal";
 import { presetRanking } from "./condition-presets";
 import { COUNTING_CHECKLIST_MEMBER, COUNTS_TOWARDS_SERIES_STAMP } from "./issue-format-series";
@@ -1443,6 +1444,82 @@ export interface GoalScopeCounters {
 /** Ids a query is asked about at once — well inside the database's limit on bound values. */
 const ASKED_AT_ONCE = 5000;
 
+/** The areas a scope is resolved against. */
+function areaTreeRows(collectionId: string) {
+  return collectionDb(collectionId).collectionArea.findMany({
+    where: { collectionId },
+    select: { id: true, parentId: true },
+  });
+}
+
+/**
+ * **The gap of a scope**: every stamp any of its lines reaches (*except* lines too, for their *no
+ * year* figure) and, of those, the **uncounted** — inside the scope, counting towards a series
+ * (#2470), and answering no position. The counters count it and the Stamps list opened from them
+ * lists it (#3619), so the figure and the list are one reading.
+ */
+async function readScopeGap(
+  collectionId: string,
+  resolved: ResolvedGoalScope
+): Promise<{ stamps: Map<string, ScopeStamp>; uncounted: Set<string> }> {
+  const uncounted = new Set<string>();
+  const reached = new Set<string>();
+  for (const line of resolved.lines) for (const id of line.subtree) reached.add(id);
+  if (reached.size === 0) return { stamps: new Map(), uncounted };
+
+  const rows = await collectionDb(collectionId).stamp.findMany({
+    where: {
+      AND: [
+        COUNTS_TOWARDS_SERIES_STAMP,
+        { collectionId, stampAreaLinks: { some: { collectionAreaId: { in: [...reached] } } } },
+      ],
+    },
+    select: {
+      id: true,
+      issuedYear: true,
+      stampAreaLinks: { select: { collectionAreaId: true } },
+    },
+  });
+  const stamps = new Map<string, ScopeStamp>(
+    rows.map((r) => [
+      r.id,
+      { areaIds: r.stampAreaLinks.map((l) => l.collectionAreaId), issuedYear: r.issuedYear },
+    ])
+  );
+
+  const inScope = [...stamps].filter(([, stamp]) => stampInScope(resolved, stamp)).map(([id]) => id);
+  const goal: ScopedGoal = { id: "scope", scope: resolved };
+  for (let at = 0; at < inScope.length; at += ASKED_AT_ONCE) {
+    const asked = inScope.slice(at, at + ASKED_AT_ONCE);
+    const answers = await loadAnswers(collectionId, [goal], asked);
+    for (const id of asked) if (answers.positions(goal.id, id).length === 0) uncounted.add(id);
+  }
+  return { stamps, uncounted };
+}
+
+/** Whether an uncounted stamp is one of this line's — an *except* line has none of its own. */
+function inLineGap(line: ResolvedGoalScope["lines"][number], stamp: ScopeStamp): boolean {
+  return !line.except && lineHolds(line, stamp);
+}
+
+/**
+ * **The stamps a gap filter keeps** (#3619): the uncounted of the scope it carries, or of its one
+ * line — as many as {@link getGoalScopeCounters} says of the same scope. Ownership is the caller's to
+ * assert, as with the Goal filter; an area of another collection reaches nothing.
+ */
+export async function scopeGapStampIds(collectionId: string, filter: GapFilter): Promise<string[]> {
+  const scope: GoalScope = {
+    checklistKinds: normalizeChecklistKinds(filter.checklistKinds),
+    lines: filter.lines.map((line) => normalizeScopeLine(line)),
+    formats: null,
+  };
+  const resolved = resolveGoalScope(scope, await areaTreeRows(collectionId));
+  const { stamps, uncounted } = await readScopeGap(collectionId, resolved);
+  if (filter.line === null) return [...uncounted];
+  const line = resolved.lines[filter.line];
+  return line ? [...uncounted].filter((id) => inLineGap(line, stamps.get(id)!)) : [];
+}
+
 /**
  * **The counters of a scope** — saved or not: the editor asks about the lines it is holding, so the
  * figures move as a line is typed and say what *Save* would make.
@@ -1494,58 +1571,12 @@ export async function getGoalScopeCounters(
     ),
     formats,
   };
-  const areas = await collectionDb(collectionId).collectionArea.findMany({
-    where: { collectionId },
-    select: { id: true, parentId: true },
-  });
-  const resolved = resolveGoalScope(scope, areas);
+  const resolved = resolveGoalScope(scope, await areaTreeRows(collectionId));
 
-  // Every stamp any line reaches — the *except* lines too, for their *no year* figure.
-  const reached = new Set<string>();
-  for (const line of resolved.lines) for (const id of line.subtree) reached.add(id);
-  if (reached.size === 0) {
-    return {
-      positions: 0,
-      stamps: 0,
-      uncounted: 0,
-      lines: resolved.lines.map((line) => ({
-        uncounted: 0,
-        noYear: line.yearFrom === null && line.yearTo === null ? null : 0,
-      })),
-    };
-  }
-
-  const [positions, rows] = await Promise.all([
+  const [positions, { stamps, uncounted }] = await Promise.all([
     loadGoalPositions(collectionId, resolved),
-    collectionDb(collectionId).stamp.findMany({
-      where: {
-        AND: [
-          COUNTS_TOWARDS_SERIES_STAMP,
-          { collectionId, stampAreaLinks: { some: { collectionAreaId: { in: [...reached] } } } },
-        ],
-      },
-      select: {
-        id: true,
-        issuedYear: true,
-        stampAreaLinks: { select: { collectionAreaId: true } },
-      },
-    }),
+    readScopeGap(collectionId, resolved),
   ]);
-  const stamps = new Map<string, ScopeStamp>(
-    rows.map((r) => [
-      r.id,
-      { areaIds: r.stampAreaLinks.map((l) => l.collectionAreaId), issuedYear: r.issuedYear },
-    ])
-  );
-
-  const inScope = [...stamps].filter(([, stamp]) => stampInScope(resolved, stamp)).map(([id]) => id);
-  const uncounted = new Set<string>();
-  const goal: ScopedGoal = { id: "scope", scope: resolved };
-  for (let at = 0; at < inScope.length; at += ASKED_AT_ONCE) {
-    const asked = inScope.slice(at, at + ASKED_AT_ONCE);
-    const answers = await loadAnswers(collectionId, [goal], asked);
-    for (const id of asked) if (answers.positions(goal.id, id).length === 0) uncounted.add(id);
-  }
 
   let positionCount = 0;
   for (const { rows: positionRows } of positions.values()) positionCount += positionRows.length;
@@ -1558,7 +1589,7 @@ export async function getGoalScopeCounters(
       let noYear = 0;
       const everyYear = { ...line, yearFrom: null, yearTo: null };
       for (const [id, stamp] of stamps) {
-        if (!line.except && uncounted.has(id) && lineHolds(line, stamp)) lineUncounted += 1;
+        if (uncounted.has(id) && inLineGap(line, stamp)) lineUncounted += 1;
         if (stamp.issuedYear === null && lineHolds(everyYear, stamp)) noYear += 1;
       }
       return {

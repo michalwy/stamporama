@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import type { GapFilter } from "./collecting-goal-gap-rules";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 
 // The Goal filter as the lists' `where` builders take it (#3128): a goal and a status resolved to
@@ -22,6 +23,17 @@ export async function goalFilterStampIds(
   if (!goal) return undefined;
   const { goalFilterPositions } = await import("./collecting-goal-reads");
   return [...new Set((await goalFilterPositions(collectionId, goal)).map((p) => p.stampId))];
+}
+
+/** The stamps a gap filter keeps (#3619) — those of the scope it carries that no counted checklist
+ *  names — or undefined for no filter. What the Stamps list narrows by. */
+export async function gapFilterStampIds(
+  collectionId: string,
+  gap: GapFilter | undefined
+): Promise<string[] | undefined> {
+  if (!gap) return undefined;
+  const { scopeGapStampIds } = await import("./collecting-goal-reads");
+  return scopeGapStampIds(collectionId, gap);
 }
 
 /** The **copies** a Goal filter keeps — of the positions and the variants under them that fill

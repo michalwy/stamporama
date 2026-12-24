@@ -21,6 +21,7 @@ import {
   scopeLineSummary,
 } from "@/lib/collecting-goal-summaries";
 import { scopeYearsLabel } from "@/lib/collecting-goal-scope-rules";
+import { gapListHref } from "@/lib/collecting-goal-gap-rules";
 import { GOAL_PARAM } from "@/lib/collecting-goal-mark-rules";
 import { COMPLETENESS_LINE_PARAM } from "@/lib/completeness-screen-rules";
 import {
@@ -30,7 +31,6 @@ import {
   type FormatId,
 } from "@/lib/collecting-goal-format-rules";
 import type { ConditionPresetData } from "@/lib/condition-presets";
-import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
 import {
   DETAIL_BUTTON,
   DetailCard,
@@ -365,15 +365,12 @@ function ScopeCard({
   // Included lines first, the *except* ones after them, as the goal reads.
   const lines = [...goal.lines.filter((l) => !l.except), ...goal.lines.filter((l) => l.except)];
   const uncounted = counters.data?.uncounted ?? 0;
-  // The Stamps list of the goal's first area, as the dialog's per-line link does — a goal's whole
-  // scope has no single list filter.
-  const first = lines.find((l) => !l.except);
-  const uncountedHref = first
-    ? `/c/${collectionSlug}/stamps?${new URLSearchParams({
-        [AREA_FILTER_PARAM]: first.areaId,
-        [YEAR_FILTER_PARAM]: "all",
-      }).toString()}`
-    : null;
+  // Exactly those stamps, of the whole scope (#3619).
+  const uncountedHref = gapListHref(`/c/${collectionSlug}/stamps`, {
+    checklistKinds: goal.checklistKinds,
+    lines: goal.lines,
+    line: null,
+  });
 
   return (
     <DetailCard title="Scope" count={`${goal.lines.length} ${goal.lines.length === 1 ? "line" : "lines"}`}>
@@ -436,15 +433,10 @@ function ScopeCard({
           {uncounted > 0 && (
             <p style={{ ...MUTED, margin: "0.75rem 0 0" }}>
               {uncounted} {uncounted === 1 ? "stamp in scope is" : "stamps in scope are"} named on no counted
-              checklist and so {uncounted === 1 ? "is" : "are"} not a position.
-              {uncountedHref && (
-                <>
-                  {" "}
-                  <Link href={uncountedHref} style={{ color: "var(--color-accent)" }}>
-                    Open the Stamps list
-                  </Link>
-                </>
-              )}
+              checklist and so {uncounted === 1 ? "is" : "are"} not a position.{" "}
+              <Link href={uncountedHref} style={{ color: "var(--color-accent)" }}>
+                Show them in the Stamps list
+              </Link>
             </p>
           )}
         </>
