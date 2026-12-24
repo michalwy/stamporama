@@ -2,7 +2,8 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
-import type { Narrowing } from "./platform/shared-queue";
+import { PRIORITY_OF } from "./platform/job-classes";
+import type { Asked, Narrowing } from "./platform/shared-queue";
 import type { Waiting } from "./platform/turns";
 import { assertCollectionProfile, ScanningProfileError } from "./catalog/stamp-size-profile";
 import { isAcceptedMime, MAX_UPLOAD_BYTES } from "./photos/process";
@@ -633,20 +634,32 @@ export async function collectionsWithScansToPrepare(only: Narrowing): Promise<Wa
   }));
 }
 
+/** The scans that wait, as jobs that stand in the queue (`platform/shared-queue.ts`). A back whose front is on
+ * its way is on hold. */
+export const standingScanUploads = () => Prisma.sql`
+  SELECT s."collectionId", s."id", ${PRIORITY_OF.interactive}::int AS "priority", 0 AS "behind", s."queuedAt" AS "turn",
+         s."queuedAt", s."queuedAt" AS "since", NULL::int AS "attempts",
+         COALESCE(f."status" IN (${Prisma.join([...SCAN_UPLOAD_ON_ITS_WAY])}), false) AS "later", NULL::timestamp AS "until"
+  FROM "scan_upload" s LEFT JOIN "scan_upload" f ON f."id" = s."frontUploadId"
+  WHERE s."status" = 'queued'`;
+
 /** Take the collection's scan that has waited longest and mark it being prepared, or null when none is
  * waiting. */
-export async function takeNextScanUpload(tx: DbTransaction, collectionId: string): Promise<QueuedScan | null> {
+export async function takeNextScanUpload(
+  tx: DbTransaction,
+  collectionId: string
+): Promise<(QueuedScan & Asked) | null> {
   const next = await tx.scanUpload.findFirst({
     where: { ...readyToPrepare, collectionId },
     orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-    select: { id: true, collectionId: true },
+    select: { id: true, collectionId: true, queuedAt: true },
   });
   if (!next) return null;
   const { count } = await tx.scanUpload.updateMany({
     where: { id: next.id, status: "queued" },
     data: { status: "preparing" },
   });
-  return count === 1 ? next : null;
+  return count === 1 ? { ...next, queuedAt: next.queuedAt! } : null;
 }
 
 /** The scans that say they are being prepared. */

@@ -5,6 +5,7 @@ import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
 import { kickQueue } from "../platform/jobs";
+import { PRIORITY_OF } from "../platform/job-classes";
 import type { Narrowing } from "../platform/shared-queue";
 import { together, type Waiting } from "../platform/turns";
 import type { OperationContext } from "../agent-api/types";
@@ -586,6 +587,31 @@ export async function dueCollections(only: Narrowing = {}, now = new Date()): Pr
     since: notBefore ?? (batchId ? collectedAt.get(batchId) : null) ?? _min.createdAt!,
   }));
   return together(reads).map((row) => ({ ...row, jobs: 1 }));
+}
+
+/** The rounds that wait, one of a collection, as jobs that stand in the queue (`platform/shared-queue.ts`):
+ * for all of its reads that need something done, or, when none can go on yet, put off until the first can. One
+ * that is being done is left out, because its reads say nothing of it. */
+export const standingRounds = (now: Date) => Prisma.sql`
+  SELECT "collectionId", "collectionId" AS "id", ${PRIORITY_OF.soon}::int AS "priority", 0 AS "behind",
+         min("since") AS "turn", min("createdAt") AS "queuedAt", min("since") AS "since", NULL::int AS "attempts",
+         "later", CASE WHEN "later" THEN min("notBefore") END AS "until"
+  FROM (
+    SELECT r."collectionId", r."createdAt", r."notBefore", COALESCE(r."notBefore" > ${now}, false) AS "later",
+           bool_and(COALESCE(r."notBefore" > ${now}, false)) OVER (PARTITION BY r."collectionId") AS "allLater",
+           COALESCE(r."notBefore", b."collectedAt", r."createdAt") AS "since"
+    FROM "ai_batch_read" r LEFT JOIN "ai_batch" b ON b."id" = r."batchId"
+    WHERE r."status" IN ('answered', 'waiting') AND NOT EXISTS (
+      SELECT 1 FROM "lease" l
+      WHERE l."name" = 'job/' || ${AI_BATCH_WORKER} || '/' || r."collectionId" || '/' || r."collectionId" AND l."endsAt" > now()
+    )
+  ) AS "read"
+  WHERE "later" = "allLater" GROUP BY "collectionId", "later"`;
+
+/** Since when the collection's round has been asked for, or null when there is none to do. */
+export async function roundAskedAt(db: DbTransaction, collectionId: string, now: Date): Promise<Date | null> {
+  const { _min } = await db.aiBatchRead.aggregate({ where: { ...due(now), collectionId }, _min: { createdAt: true } });
+  return _min.createdAt;
 }
 
 /** Is there a round to do in this collection? */

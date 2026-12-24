@@ -57,7 +57,7 @@
 import { keepLease, LEASE_TIMES, type LeaseKeeper, type LeaseStore, type LeaseTimes, type LeaseWords } from "./lease-keeper";
 import { outsideRequest } from "./outside-request";
 import type { JobClass } from "./job-classes";
-import type { QueueLoad } from "./turns";
+import type { QueueLine, QueueLoad } from "./turns";
 
 /** What a job is, as the registry and its timing (#3315) see it. */
 interface JobBase {
@@ -95,6 +95,9 @@ export interface QueueWorker<T = unknown> extends JobBase {
   queueDepth(): Promise<number | null>;
   /** How much of it another process could start now (#3540), or null when the worker cannot say. */
   load(): Promise<QueueLoad | null>;
+  /** The first `atMost` jobs that wait and that are put off, and how many there are (#3636), or null when
+   * the worker cannot say. */
+  line(atMost: number): Promise<QueueLine | null>;
 }
 
 export interface BootJob extends JobBase {
@@ -138,6 +141,41 @@ export function setJobRunRecorder(recorder: JobRunRecorder | null): void {
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message || err.name : String(err);
 }
+
+// ── What runs now (#3636) ──
+
+/** What a queue says of a job it has taken. */
+export interface TakenJob {
+  class: JobClass;
+  /** When it was asked for; null where the queue does not keep it. */
+  queuedAt: Date | null;
+  /** Which attempt this is, from 1. */
+  attempt: number;
+}
+
+/** A run of a job that has not ended. */
+export interface RunNow extends TakenJob {
+  job: string;
+  kind: BackgroundJob["kind"];
+  startedAt: Date;
+}
+
+/** Every run this process has in hand, but for the passes that say they are `unrecorded`. */
+export function runsHere(): RunNow[] {
+  return [...inHand()].flatMap(({ run }) => run ?? []);
+}
+
+/** Which run of what it is, for the record and for `runsHere`. */
+type RunOf = Omit<RunNow, "startedAt">;
+
+/** A run that stands in no queue. */
+const passOf = (kind: "periodic" | "boot", { id, class: jobClass }: { id: string; class: JobClass }): RunOf => ({
+  job: id,
+  kind,
+  class: jobClass,
+  queuedAt: null,
+  attempt: 1,
+});
 
 // ── The setting ──
 
@@ -194,6 +232,8 @@ interface InHand {
   /** Puts its job back in the queue; absent for what has no queue to go back to. */
   giveBack?: () => Promise<void>;
   tag: string;
+  /** Absent for a claim. */
+  run?: RunNow;
 }
 
 interface JobState {
@@ -276,11 +316,12 @@ function runGuarded(
   tag: string,
   failure: string,
   work: () => Promise<JobOutcome | unknown>,
-  timed?: { id: string; kind: BackgroundJob["kind"] },
+  timed?: RunOf,
   giveBack?: () => Promise<void>
 ): Promise<void> {
-  const done = runAndRecord(tag, failure, work, timed);
-  if (timed) hold({ done, giveBack, tag });
+  const startedAt = new Date();
+  const done = runAndRecord(tag, failure, work, startedAt, timed);
+  if (timed) hold({ done, giveBack, tag, run: { ...timed, startedAt } });
   return done;
 }
 
@@ -288,9 +329,9 @@ async function runAndRecord(
   tag: string,
   failure: string,
   work: () => Promise<JobOutcome | unknown>,
-  timed?: { id: string; kind: BackgroundJob["kind"] }
+  startedAt: Date,
+  timed?: RunOf
 ): Promise<void> {
-  const startedAt = new Date();
   const started = performance.now();
   let outcome: "ok" | "failed" = "ok";
   let error: string | null = null;
@@ -310,9 +351,9 @@ async function runAndRecord(
   if (!timed || !recorder) return;
   const durationMs = Math.max(0, Math.round(performance.now() - started));
   try {
-    await recorder({ job: timed.id, kind: timed.kind, startedAt, durationMs, outcome, error });
+    await recorder({ job: timed.job, kind: timed.kind, startedAt, durationMs, outcome, error });
   } catch (err) {
-    console.error(`[jobs] recording a run of ${timed.id} failed`, err);
+    console.error(`[jobs] recording a run of ${timed.job} failed`, err);
   }
 }
 
@@ -349,10 +390,15 @@ export function periodicJob(spec: {
    * process it runs in, such as the files on its own disk (#3450).
    */
   everyProcess?: boolean;
+  /**
+   * A pass of a moment, every few seconds, that says what the others do (#3636): it leaves no run on record,
+   * is not among `runsHere`, and a stop does not wait for it.
+   */
+  unrecorded?: boolean;
   run: () => Promise<JobOutcome>;
 }): PeriodicJob {
   const everyProcess = spec.everyProcess ?? false;
-  const run = () => runGuarded(spec.tag, spec.failure, spec.run, { id: spec.id, kind: "periodic" });
+  const run = () => runGuarded(spec.tag, spec.failure, spec.run, spec.unrecorded ? undefined : passOf("periodic", spec));
 
   /** A pass by this process's own timer. */
   const tick = async () => {
@@ -436,7 +482,7 @@ export interface EachSpec {
 
 export function periodicJobForEach(spec: EachSpec): PeriodicJob {
   const passFor = (one: string) => () =>
-    runGuarded(spec.tag, spec.failure, () => spec.run(one), { id: spec.id, kind: "periodic" });
+    runGuarded(spec.tag, spec.failure, () => spec.run(one), passOf("periodic", spec));
 
   return {
     kind: "periodic",
@@ -552,15 +598,20 @@ export function queueWorker<T>(spec: {
    * that records its own failure answers `{ failed }` so its timing counts it (#3315).
    */
   run: (job: T) => Promise<JobOutcome>;
+  /** What is known of a job it took (#3636). Without it, a job is of the queue's first class. */
+  taken?: (job: T) => TakenJob;
   /** How many jobs wait in the queue now, for the timing table (#3315). */
   queueDepth?: () => Promise<number>;
   /** How much another process could start now, and how much is in hand (#3540). Every queue of the app
    * says so. */
   load?: () => Promise<QueueLoad>;
+  /** The first jobs that wait and that are put off (#3636). Every queue of the app says so too. */
+  line?: (atMost: number) => Promise<QueueLine>;
   /** Called on every poll before the queue is drained (not on a kick): work the poll also owns. */
   onPoll?: () => Promise<void>;
 }): QueueWorker<T> {
   const concurrency = spec.concurrency ?? 1;
+  const taken = spec.taken ?? (() => ({ class: spec.classes[0], queuedAt: null, attempt: 1 }));
 
   /** Put a job back that this process will not do, for the others, which are waiting for no poll. */
   const handBack = async (job: T): Promise<void> => {
@@ -614,7 +665,7 @@ export function queueWorker<T>(spec: {
         return;
       }
       const claimed = job;
-      const timed = { id: spec.id, kind: "queue" } as const;
+      const timed: RunOf = { job: spec.id, kind: "queue", ...taken(claimed) };
       void runGuarded(spec.tag, "job failed", () => runClaimed(claimed), timed, () => handBack(claimed)).finally(() => {
         state.running -= 1;
         void drain();
@@ -646,6 +697,9 @@ export function queueWorker<T>(spec: {
     },
     async load() {
       return spec.load ? spec.load() : null;
+    },
+    async line(atMost) {
+      return spec.line ? spec.line(atMost) : null;
     },
     async start() {
       const state = stateOf(spec.id);
@@ -721,7 +775,7 @@ export function bootJob(spec: {
       const state = stateOf(spec.id);
       if (state.started) return;
       state.started = true;
-      const run = () => runGuarded(spec.tag, spec.failure, spec.run, { id: spec.id, kind: "boot" });
+      const run = () => runGuarded(spec.tag, spec.failure, spec.run, passOf("boot", spec));
       const whenDue = globalForJobs.backgroundJobsWhenDue;
       const done = whenDue ? inTurn(spec, whenDue, run) : run();
       if (spec.wait) await done;

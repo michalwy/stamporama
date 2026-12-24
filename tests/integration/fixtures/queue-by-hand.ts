@@ -1,6 +1,7 @@
+import assert from "node:assert/strict";
 import { collectionDb } from "../../../src/lib/db-handles";
 import { JOB_CLASSES, type JobClass } from "../../../src/lib/platform/job-classes";
-import type { SharedQueueSpec } from "../../../src/lib/platform/shared-queue";
+import type { Asked, SharedQueueSpec } from "../../../src/lib/platform/shared-queue";
 
 // One job at a time, taken and put back by hand (#3536): what a queue of `shared-queue.ts` does with a
 // job, without a process and without its claim. How several processes claim is `shared-queue.test.ts`'s.
@@ -16,6 +17,15 @@ export async function takeJob<T>(
     if (job !== null) return job;
   }
   return null;
+}
+
+/** The job by itself, without what the picture of the running jobs wants of it (`Asked`), which has to be there. */
+export function jobAlone<T extends object>(job: T | null): Omit<T, keyof Asked> | null {
+  if (job === null) return null;
+  const { queuedAt, attempts, ...alone } = job as T & Asked;
+  assert.ok(queuedAt instanceof Date, "a job says since when it waited");
+  assert.ok(attempts === undefined || attempts > 0, "the first attempt is number 1");
+  return alone;
 }
 
 /** Put the jobs that say they are running back in the queue, as when their processes are gone. */

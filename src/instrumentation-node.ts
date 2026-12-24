@@ -24,6 +24,7 @@
 
 import { raiseDefaultMaxListeners } from "@/lib/max-listeners-rules";
 import {
+  backgroundJobsSetting,
   bootJob,
   periodicJob,
   setJobRunRecorder,
@@ -37,6 +38,8 @@ import { isReady, sayDatabaseConnection } from "@/lib/platform/health";
 import { backgroundWorkLease } from "@/lib/platform/leases";
 import { whenDue } from "@/lib/platform/when-due";
 import { databaseWakeups } from "@/lib/platform/wakeups";
+import { sayNothingRuns, sayQueues, sayRunning } from "@/lib/platform/jobs-now";
+import { JOBS_NOW_EVERY_MS } from "@/lib/platform/jobs-now-rules";
 import { pruneJobTiming, recordEventLoopReading, recordJobRun } from "@/lib/platform/job-runs";
 import { STOP_JOBS_WITHIN_MS, stopBeforeExit } from "@/lib/platform/shutdown";
 import { takeEventLoopReading } from "@/lib/platform/event-loop";
@@ -420,6 +423,31 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     run: () => sampleQueues(),
   }),
 
+  // Which jobs run now, which wait and in what order (#3636; ADR-0101): each process says what it has in hand,
+  // and one of them reads the queues. Every ten seconds, so neither is a run on record or in the picture.
+  periodicJob({
+    id: "jobs-running-now",
+    tag: "jobs",
+    class: "housekeeping",
+    firstRunAfterMs: 2_000,
+    everyMs: JOBS_NOW_EVERY_MS,
+    everyProcess: true,
+    unrecorded: true,
+    failure: "saying which jobs run failed",
+    // One that does no background work has nothing to say.
+    run: async () => (backgroundJobsSetting().enabled ? sayRunning() : undefined),
+  }),
+  periodicJob({
+    id: "jobs-waiting-now",
+    tag: "jobs",
+    class: "housekeeping",
+    firstRunAfterMs: 3_000,
+    everyMs: JOBS_NOW_EVERY_MS,
+    unrecorded: true,
+    failure: "saying which jobs wait failed",
+    run: () => sayQueues(QUEUE_WORKERS),
+  }),
+
   // The job timing prune (#3315): runs, event-loop samples and queue samples older than the retention
   // period, and the lines about attempts to send a mail (#3628), kept as long. Nothing else.
   periodicJob({
@@ -479,6 +507,12 @@ export async function startBackgroundWork(): Promise<void> {
   });
 }
 
+/** Stop it (`stopBackgroundJobs`), and say that nothing runs here any more (#3636). Never rejects. */
+export async function stopBackgroundWork(limitMs: number): Promise<void> {
+  await stopBackgroundJobs(limitMs);
+  await sayNothingRuns().catch((err) => console.warn("[jobs] saying that nothing runs here failed; it is forgotten soon", err));
+}
+
 let started = false;
 
 /** What Next.js runs as the server starts (`instrumentation.ts`). */
@@ -490,7 +524,7 @@ export async function start(): Promise<void> {
   // lease back. Not under `next dev`, which stops and starts its server over and over: there the lease
   // ends by itself, so a restarted dev server begins its background work up to 30 seconds later.
   if (process.env.NODE_ENV === "production") {
-    stopBeforeExit("SIGTERM", () => stopBackgroundJobs(STOP_JOBS_WITHIN_MS));
+    stopBeforeExit("SIGTERM", () => stopBackgroundWork(STOP_JOBS_WITHIN_MS));
   }
   // Said by the process that serves the screens, which is where the links are made (#3632).
   const linksProblem = clientLinksProblem();

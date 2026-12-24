@@ -9,7 +9,9 @@ import {
   finishRuns,
   giveUpRound,
   holdReads,
+  roundAskedAt,
   roundIsDue,
+  standingRounds,
 } from "./batch-reads";
 import { BATCH_POLL_INTERVAL_MS, pollAiBatches, type AiBatchHandlers } from "./batches";
 import { CATALOGUE_BATCH_HANDLER } from "./catalogue-fill";
@@ -56,7 +58,11 @@ export const batchRoundQueue: SharedQueueSpec<{ collectionId: string }> = {
   slots: { any: 1 },
   lane: { any: 1 },
   waiting: (only) => dueCollections(only),
-  take: async (tx, collectionId, { now }) => ((await roundIsDue(tx, collectionId, now)) ? { collectionId } : null),
+  standing: standingRounds,
+  async take(tx, collectionId, { now }) {
+    const queuedAt = await roundAskedAt(tx, collectionId, now);
+    return queuedAt && { collectionId, queuedAt };
+  },
   idOf: ({ collectionId }) => collectionId,
   // No row says that a round goes on: until it is recorded its reads simply still wait, and from then on
   // the batch's own row says how far it got. So a round is over whenever its run is, and one that was cut

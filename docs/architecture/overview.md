@@ -106,6 +106,9 @@ the registry that runs the jobs.
   Different collections' AI reads (#3536) and card scans are worked on side by side, and different offers'
   listing images; one AI key is never asked more at once than one process asked it, and mail goes out one
   message at a time.
+- **What runs now, what waits and in what order is written down every ten seconds** (`jobs-now.ts`, #3636,
+  ADR-0101), the latest picture only and nothing of what a job is about, for the administrator's panel and for a
+  program beside the app.
 - **A scheduled pass has a lease** (`when-due.ts`) that is held while the pass goes on and then left to end
   when the pass is next due. Every process asks, and the first to ask when it has ended makes the pass, so it
   runs once per interval however many processes there are. The one-time passes at a process's start take

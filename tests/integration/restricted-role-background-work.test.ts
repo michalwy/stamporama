@@ -6,6 +6,7 @@ runsAsTheRestrictedRole("background work", [
   "background-lease.test.ts",
   "job-classes.test.ts",
   "job-timing.test.ts",
+  "jobs-now.test.ts",
   "queue-load.test.ts",
   "queue-wakeups.test.ts",
   "shared-queue.test.ts",

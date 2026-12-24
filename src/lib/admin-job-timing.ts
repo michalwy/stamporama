@@ -9,6 +9,8 @@ import {
   type JobTimingSummary,
 } from "./platform/job-runs";
 import type { QueueWorker } from "./platform/jobs";
+import { readJobsNow } from "./platform/jobs-now";
+import type { JobsNow } from "./platform/jobs-now-rules";
 import { countProcessesAtWork } from "./platform/leases";
 import type { QueueLoad } from "./platform/turns";
 import { QUEUE_WORKERS } from "./queue-workers";
@@ -71,6 +73,12 @@ export async function getJobTimingSummary(actingUserId: string, now: Date = new 
   }
   jobs.sort((a, b) => a.job.localeCompare(b.job));
   return { ...summary, jobs, processes };
+}
+
+/** Which jobs run now, which wait and in what order (#3636), as it was said last. */
+export async function getJobsNow(actingUserId: string): Promise<JobsNow> {
+  await assertAdmin(actingUserId);
+  return readJobsNow();
 }
 
 /** The recorded runs for an administrator, newest first (#3316). */

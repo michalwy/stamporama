@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import sharp, { type OverlayOptions } from "sharp";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
 import { getActiveStorage, permanentPrefix, variantKey } from "./storage";
@@ -24,7 +24,7 @@ import {
   type OfferUploadPlanImage,
 } from "./offer-photo-generation";
 import { classOf, PRIORITY_OF, priorityBelow, priorityWithin, type JobClass } from "./platform/job-classes";
-import type { JobsOf } from "./platform/shared-queue";
+import type { Asked, JobsOf } from "./platform/shared-queue";
 import { together } from "./platform/turns";
 import { facebookPostLayout, readFacebookGroupSettings } from "./facebook-auctions";
 import {
@@ -549,7 +549,7 @@ export async function takeNextFacebookLotPhoto(
   tx: DbTransaction,
   collectionId: string,
   which: { class: JobClass } | { offerId: string }
-): Promise<OfferPhotoRun | null> {
+): Promise<(OfferPhotoRun & Asked) | null> {
   const next = await tx.facebookLotPhoto.findFirst({
     where: {
       ...readyToDraw,
@@ -557,7 +557,7 @@ export async function takeNextFacebookLotPhoto(
       offer: { ...readyToDraw.offer, collectionId },
     },
     orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-    select: { id: true, offerId: true, priority: true },
+    select: { id: true, offerId: true, priority: true, queuedAt: true },
   });
   if (!next) return null;
   const startedAt = new Date();
@@ -565,7 +565,8 @@ export async function takeNextFacebookLotPhoto(
     where: { id: next.id, status: "queued" },
     data: { status: "running", startedAt, error: null },
   });
-  return count === 1 ? { offerId: next.offerId, collectionId, startedAt, class: classOf(next.priority) } : null;
+  const { offerId, queuedAt } = next;
+  return count === 1 ? { offerId, collectionId, startedAt, queuedAt, class: classOf(next.priority) } : null;
 }
 
 /** The lot photos as jobs of the offer photo worker, which takes them behind the offers' own images. */
@@ -593,6 +594,16 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
         .map((row) => ({ collectionId: row.collectionId, class: classOf(row.priority), jobs: 1, since: row.queuedAt }))
     );
   },
+  /** Behind the offers' own images; on hold while those of its offer are on their way. */
+  standing: () => Prisma.sql`
+    SELECT l."collectionId", l."offerId" AS "id", l."priority", 1 AS "behind", l."queuedAt" AS "turn", l."queuedAt",
+           l."queuedAt" AS "since", NULL::int AS "attempts",
+           EXISTS (
+             SELECT 1 FROM "offer_photo_generation" g
+             WHERE g."offerId" = l."offerId" AND g."status" IN (${Prisma.join(ACTIVE_STATUSES)})
+           ) AS "later",
+           NULL::timestamp AS "until"
+    FROM "facebook_lot_photo" l WHERE l."status" = 'queued'`,
   take: takeNextFacebookLotPhoto,
   idOf: ({ offerId }) => offerId,
   goesOn: async (run) => (await collectionDb(run.collectionId).facebookLotPhoto.count({ where: rowOfRun(run) })) > 0,

@@ -1,9 +1,10 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import { randomUUID } from "node:crypto";
 import type { DbTransaction } from "./db";
 import { collectionDb, instanceTaskDb } from "./db-handles";
 import { classOf, PRIORITY_OF, priorityBelow, priorityWithin, type JobClass } from "./platform/job-classes";
-import type { Narrowing } from "./platform/shared-queue";
+import type { Asked, Narrowing } from "./platform/shared-queue";
 import type { Waiting } from "./platform/turns";
 import {
   extForMime,
@@ -2113,6 +2114,15 @@ export async function collectionsWithOfferPhotosToMake(only: Narrowing, notNow: 
   }));
 }
 
+/** The runs that wait, as jobs that stand in the queue (`platform/shared-queue.ts`). One is on hold while its
+ * offer's lot photo is being drawn. */
+export const standingOfferPhotoRuns = () => Prisma.sql`
+  SELECT g."collectionId", g."offerId" AS "id", g."priority", 0 AS "behind", g."queuedAt" AS "turn", g."queuedAt",
+         g."queuedAt" AS "since", NULL::int AS "attempts",
+         EXISTS (SELECT 1 FROM "facebook_lot_photo" l WHERE l."offerId" = g."offerId" AND l."status" = 'running') AS "later",
+         NULL::timestamp AS "until"
+  FROM "offer_photo_generation" g WHERE g."status" = 'queued'`;
+
 /**
  * Take the collection's run of a class that has waited longest and mark it running, or null when none can
  * start.
@@ -2125,7 +2135,7 @@ export async function takeNextOfferPhotoRun(
   tx: DbTransaction,
   collectionId: string,
   which: { class: JobClass } | { offerId: string }
-): Promise<OfferPhotoRun | null> {
+): Promise<(OfferPhotoRun & Asked) | null> {
   const next = await tx.offerPhotoGeneration.findFirst({
     where: {
       status: "queued",
@@ -2133,7 +2143,7 @@ export async function takeNextOfferPhotoRun(
       offer: { collectionId, NOT: { facebookLotPhoto: { is: { status: "running" } } } },
     },
     orderBy: [{ queuedAt: "asc" }, { id: "asc" }],
-    select: { id: true, offerId: true, priority: true },
+    select: { id: true, offerId: true, priority: true, queuedAt: true },
   });
   if (!next) return null;
   const startedAt = new Date();
@@ -2141,7 +2151,8 @@ export async function takeNextOfferPhotoRun(
     where: { id: next.id, status: "queued" },
     data: { status: "running", startedAt, renderedCount: 0, error: null },
   });
-  return count === 1 ? { offerId: next.offerId, collectionId, startedAt, class: classOf(next.priority) } : null;
+  const { offerId, queuedAt } = next;
+  return count === 1 ? { offerId, collectionId, startedAt, queuedAt, class: classOf(next.priority) } : null;
 }
 
 /** Does the row still say that this run goes on? */

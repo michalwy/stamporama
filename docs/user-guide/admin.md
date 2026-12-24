@@ -108,9 +108,23 @@ feedback is on.
 
 ## Background jobs
 
-At the bottom of the panel is a table of the work the server does by itself — photo generation,
-mail, card scan preparation, uploaded photos and cuts, AI suggestions, the hourly sweeps, the Allegro and Delcampe passes. One
-row per job:
+At the bottom of the panel is the work the server does by itself: photo generation, mail, card scan
+preparation, uploaded photos and cuts, AI suggestions, the hourly sweeps, the Allegro and Delcampe passes.
+
+First comes **what it does now**, renewed about every ten seconds: how many jobs run, wait and are put off,
+and one row for each that runs and for the first ten of every queue.
+
+- **State** — *running*; *waiting*, when it starts as soon as there is room for it; *later*, when it was
+  tried and is tried again at the time shown, or is *on hold* because something else has to change first: an AI
+  read while the month's limit is reached, the back of a card whose front is still being sent;
+- **Place** — where it stands in its own queue. Queues do not wait for each other;
+- **Class** — who waits for it: *interactive* is somebody looking at the screen, *soon* somebody who wants the
+  result later, *background* and *housekeeping* nobody;
+- **Queued for**, **Running for** and which **Attempt** it is.
+
+A row does not say whose job it is or what it is about. A pass that is not running is not listed.
+
+Below it is a table of the runs, with one row per job:
 
 - **Last run** and its **duration**, marked *failed* when it failed;
 - **Runs 24 h**, **Average** and **Longest** — the runs of the last 24 hours. The two jobs that read
@@ -122,7 +136,7 @@ row per job:
   yet or wait for their turn, and another worker would not help them;
 - **In hand** — how many are being done now.
 
-Above the table, **At work** says how many processes share this work now: one for an installation in one
+Above both, **At work** says how many processes share this work now: one for an installation in one
 container, and one for each worker where there are [several](../../README.md#more-than-one-worker). One
 that was killed counts for up to half a minute more. None means that nothing in the table is being done:
 start a worker, or take `STAMPORAMA_BACKGROUND_JOBS=off` away from `app`.

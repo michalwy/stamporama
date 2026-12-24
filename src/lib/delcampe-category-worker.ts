@@ -33,4 +33,8 @@ export const delcampeCategoryWorker = queueWorker<DelcampePass>({
   },
   queueDepth: async () => (await delcampePassLoad()).waiting,
   load: delcampePassLoad,
+  async line() {
+    const { waiting, since } = await delcampePassLoad();
+    return { waiting, next: since ? [{ class: "soon", queuedAt: since, attempt: 1 }] : [], later: 0, putOff: [] };
+  },
 });

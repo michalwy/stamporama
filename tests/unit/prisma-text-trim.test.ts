@@ -149,6 +149,9 @@ describe("the schema this rule was reasoned about", () => {
     // `front`, `frontSecond`, `back` and `backSecond`: what the AI saw on a scan tile's side (#3425),
     // built by `sideReadsOf` from closed vocabularies and a few words it already trimmed; their
     // top-level keys (`model`, `at`, `picture`, `traits`, `overprint`) are no operator's.
+    // `picture`: what the background jobs do now (#3636), names of jobs, classes and times out of the app's own
+    // code. It is written with `$executeRaw`, which this rule never sees, and its keys (`running`, `queues`)
+    // are no operator's.
     assert.deepEqual(found, [
       "allegroCategoryParameters",
       "back",
@@ -163,6 +166,7 @@ describe("the schema this rule was reasoned about", () => {
       "frontSecond",
       "input",
       "labels",
+      "picture",
       "rates",
       "refs",
       "response",

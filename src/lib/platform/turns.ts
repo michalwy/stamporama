@@ -191,3 +191,80 @@ export function loadOf(waiting: readonly Waiting[], hands: readonly Hands[], lan
   }
   return load;
 }
+
+// ── Who stands in the queue ──
+
+/** A job that stands in a queue, as the picture of what runs and comes next has it (#3636; `jobs-now.ts`).
+ * Nothing in it says which job it is, or whose. */
+export interface StandingJob {
+  class: JobClass;
+  /** When it was asked for. */
+  queuedAt: Date;
+  /** Which attempt its next run is, from 1. */
+  attempt: number;
+}
+
+/** One that cannot start now: put off after an attempt until a time, or on hold while it waits for something
+ * else, which has no time. */
+export interface PutOffJob extends StandingJob {
+  until: Date | null;
+}
+
+/** A queue job by job: the first of each kind, and how many there are. */
+export interface QueueLine {
+  /** Jobs that could start as soon as a process has a place for them. */
+  waiting: number;
+  /** The first of them, in the order in which they are taken. */
+  next: StandingJob[];
+  later: number;
+  putOff: PutOffJob[];
+}
+
+/** A waiting job, with what decides its turn. */
+export interface InQueue extends StandingJob {
+  collectionId: string;
+  /** Since when it could start. */
+  since: Date;
+}
+
+/**
+ * The first `atMost` jobs in the order in which they will be taken if nothing new comes: `inTurn`, asked
+ * again after each. `jobs` are in their collection's own order within a class. What a process remembers of
+ * those it has served is its own, so this begins with nothing, and it takes every place as free again once a
+ * job has been taken: with full lanes, or several processes, the real order can differ by a turn.
+ */
+export function firstInLine<J extends InQueue>(jobs: readonly J[], hands: readonly Hands[], atMost: number, now: Date): J[] {
+  const groups = new Map<string, J[]>();
+  for (const job of jobs) {
+    const key = `${job.collectionId}/${job.class}`;
+    groups.set(key, [...(groups.get(key) ?? []), job]);
+  }
+  const holding = hands.map((row) => ({ ...row }));
+  const served = new Map<string, number>();
+  const last = new Map<JobClass, number>();
+  let justDid = false;
+  const line: J[] = [];
+  while (line.length < atMost) {
+    const waiting = [...groups].flatMap(([key, [first, ...rest]]) =>
+      first
+        ? [
+            {
+              key,
+              collectionId: first.collectionId,
+              class: first.class,
+              jobs: rest.length + 1,
+              since: rest.reduce((since, job) => (job.since < since ? job.since : since), first.since),
+            },
+          ]
+        : []
+    );
+    const next: InLine<Waiting & { key: string }> | undefined = inTurn(waiting, holding, served, { justDid, last }, now)[0];
+    if (!next) break;
+    line.push(groups.get(next.key)!.shift()!);
+    served.set(next.person, line.length).set(next.collectionId, line.length);
+    holding.find((row) => row.collectionId === next.collectionId)!.inHand += 1;
+    justDid = next.raised;
+    if (next.raised) last.set(next.class, line.length);
+  }
+  return line;
+}

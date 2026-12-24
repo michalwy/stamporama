@@ -15,7 +15,7 @@ import {
   type TileSideName,
 } from "../condition-traits";
 import { classOf, priorityWithin } from "../platform/job-classes";
-import { sharedQueue, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
+import { sharedQueue, type Asked, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
 import { together } from "../platform/turns";
 import { openAiAccess } from "./access";
 import {
@@ -27,7 +27,7 @@ import {
   type RawConditionAnswer,
 } from "./condition-read-rules";
 import { DEFAULT_AI_MODEL, ESCALATION_MODEL } from "./models";
-import { AI_CONDITION_WORKER, CONDITION_TILE_SELECT, conditionCheckSettings } from "./queue";
+import { AI_CONDITION_WORKER, CONDITION_TILE_SELECT, conditionCheckSettings, standingTiles } from "./queue";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS, STOPPED_THE_APP_TEXT, type AiBlockedReason } from "./shortlist-rules";
 import { callStructured } from "./structured-call";
 
@@ -74,13 +74,13 @@ const due = (now: Date) => ({
 });
 
 /** Take the collection's next tile of a class, the longest waiting first. */
-async function takeNext(tx: DbTransaction, collectionId: string, taking: Taking): Promise<ClaimedConditionRow | null> {
+async function takeNext(tx: DbTransaction, collectionId: string, taking: Taking): Promise<(ClaimedConditionRow & Asked) | null> {
   const { now } = taking;
   for (;;) {
     const next = await tx.scanTileConditionRead.findFirst({
       where: { ...due(now), collectionId, priority: priorityWithin(taking.class) },
       orderBy: { queuedAt: "asc" },
-      select: { tileId: true, collectionId: true, attempts: true },
+      select: { tileId: true, collectionId: true, attempts: true, queuedAt: true },
     });
     if (!next) return null;
     const won = await tx.scanTileConditionRead.updateMany({
@@ -323,6 +323,7 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
       }))
     );
   },
+  standing: (now) => standingTiles("scan_tile_condition_read", now),
   take: takeNext,
   idOf: ({ tileId }) => tileId,
   goesOn: async (row) => (await collectionDb(row.collectionId).scanTileConditionRead.count({ where: stillOurs(row) })) > 0,
