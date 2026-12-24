@@ -123,6 +123,8 @@ operational dashboard*; read the ADR before changing what the screen is.
   already does beside *Won*, and the group's link names `outcome=won` beside it, which also keeps a
   remembered outcome from emptying the list. It reads oldest first and is a chip on the lots toolbar
   labelled `NOT_PURCHASED_LABEL`, the group's own title. Every row opens the lot in its sale.
+  Lots are read here and in the bell through `listAuctionLotHeads` (#3634): the lots list's own
+  selection, order and names, without the valuation and bid recommendations no row shows.
 
 - **Trades** (#1813): *To send* and *Waiting for the partner* — the `TradeShippingStage` of an
   `agreed` trade (`trade-rules.ts`); an agreed trade with both parcels in is in neither. Read

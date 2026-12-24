@@ -8,6 +8,7 @@ import {
   deleteAuctionLotLine,
   getAuctionLotComposition,
   getAuctionSaleDetail,
+  listAuctionLotHeads,
   listAuctionLots,
   resolveAuctionLineStamps,
   updateAuctionLotLine,
@@ -325,6 +326,92 @@ describe("auction lot composition (#353)", () => {
 
     await deleteAuctionLotLine(userId, collectionId, blockLine);
     await deleteAuctionLotLine(userId, collectionId, pairLine);
+  });
+
+  it("names a lot for the bell and the Dashboard as the list names it (#3634)", async () => {
+    // Prefixed numbers, a line of several, a second issue-less stamp and a lot with nothing in it:
+    // the light rows must be the list's own, in its order, down to the derived name.
+    const vendor = await prisma.catalogVendor.create({
+      data: { collectionId, name: "Second catalogue", abbreviation: "Sc" },
+    });
+    const other = await prisma.catalogVendor.create({
+      data: { collectionId, name: "Third catalogue", abbreviation: "Tc" },
+    });
+    await prisma.collectionArea.update({ where: { id: areaId }, data: { primaryCatalogVendorId: other.id } });
+    const numbered: string[] = [];
+    for (const number of ["11", "12"]) {
+      const { id } = await prisma.stamp.create({
+        data: {
+          collectionId,
+          name: `Numbered ${number}`,
+          catalogNumbers: {
+            create: [
+              { catalogVendorId: vendor.id, number: `9${number}` },
+              { catalogVendorId: other.id, number },
+            ],
+          },
+          stampAreaLinks: { create: [{ collectionAreaId: areaId, isPrimary: true }] },
+          issueMemberships: { create: [{ issueId, sortOrder: 90 }] },
+        },
+      });
+      numbered.push(id);
+    }
+    const lot = async (title: string | null, lotNo: string | null, stampIds: string[]) => {
+      const id = await createAuctionLot(userId, collectionId, {
+        auctionSaleId: saleId,
+        lotNo,
+        url: null,
+        title,
+        endsAt: new Date(Date.now() + 60 * 60 * 1000),
+        startingPrice: null,
+        currentBid: null,
+        myBid: null,
+        maxBid: null,
+        notes: null,
+      });
+      for (const stampId of stampIds) {
+        await createAuctionLotLine(userId, collectionId, id, {
+          stampId,
+          conditionId,
+          certificateStatusId: null,
+          formatId: null,
+          quantity: 1,
+        });
+      }
+      return id;
+    };
+    const described = await lot(null, "1", numbered);
+    const added = [described, await lot("Titled", "2", [numbered[0]]), await lot(null, "3", []), await lot(null, null, [])];
+
+    const filters = { outcome: "pending" as const };
+    const { items } = await listAuctionLots(userId, collectionId, filters);
+    const heads = await listAuctionLotHeads(userId, collectionId, filters, 50);
+    for (const id of added) assert.ok(heads.some((h) => h.id === id));
+    assert.match(heads.find((h) => h.id === described)?.derivedTitle ?? "", /11-12/);
+    assert.deepEqual(
+      heads.map(({ title, derivedTitle, ...head }) => ({ ...head, name: title || derivedTitle })),
+      items.map(({ id, saleId, saleName, sellerName, lotNo, endsAt, title, derivedTitle }) => ({
+        id,
+        saleId,
+        saleName,
+        sellerName,
+        lotNo,
+        endsAt,
+        name: title || derivedTitle,
+      }))
+    );
+    // The limit takes the list's first, and a filter that admits nothing answers nothing.
+    assert.deepEqual(
+      (await listAuctionLotHeads(userId, collectionId, filters, 2)).map((h) => h.id),
+      items.slice(0, 2).map((l) => l.id)
+    );
+    assert.deepEqual(await listAuctionLotHeads(userId, collectionId, { duplicate: true }, 5), []);
+    await assert.rejects(listAuctionLotHeads("someone-else", collectionId, filters, 5), /not found/i);
+
+    await prisma.auctionLot.deleteMany({ where: { id: { in: added } } });
+    await prisma.stamp.deleteMany({ where: { id: { in: numbered } } });
+    await prisma.collectionArea.update({ where: { id: areaId }, data: { primaryCatalogVendorId: null } });
+    await prisma.catalogVendor.deleteMany({ where: { id: { in: [vendor.id, other.id] } } });
   });
 
   it("carries the value onto the lot row and into the parcel total", async () => {

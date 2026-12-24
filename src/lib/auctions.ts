@@ -24,7 +24,9 @@ import {
 import { resolveLotRecommendations } from "./bid-recommendations";
 import type { BidRecommendation } from "./bid-recommendation";
 import {
+  auctionLotLabelLine,
   emptyComposition,
+  readAuctionLotLabelLines,
   valuateAuctionLotLines,
   type AuctionLotComposition,
   type AuctionLotLineInput,
@@ -563,18 +565,7 @@ function toLotListItem(
     status,
     wonTie: row.wonTie,
     outcome,
-    derivedTitle: deriveAuctionLotLabel(
-      (composition?.lines ?? []).map((line) => ({
-        // Prefix-formatted (`Mi·PL 12`): `1-12` alone does not say which catalogue it is 1–12 of,
-        // and the collapsing works on it unchanged — the prefix is just a longer numbering family.
-        catalogNumbers: line.catalogLabel ? [line.catalogLabel] : [],
-        stampName: line.stampName,
-        issueId: line.issueId,
-        issueName: line.issueName,
-        issueYear: line.issueYear,
-        quantity: line.quantity,
-      }))
-    ),
+    derivedTitle: deriveAuctionLotLabel((composition?.lines ?? []).map(auctionLotLabelLine)),
     notes: row.notes,
     allIn: allInValue,
     standing: bidStanding(money(row.myBid), money(row.currentBid)),
@@ -1069,6 +1060,17 @@ function lotOrderBy(filters: AuctionLotFilters): Prisma.AuctionLotOrderByWithRel
   return [{ createdAt: "desc" }, { id: "desc" }];
 }
 
+/** Which lots a selection holds, in which order: the one `where` and `orderBy` every reader of the
+ * list's rows takes, so none of them can show another set. Null when a derived filter admits none.
+ *
+ * A derived filter is resolved to ids first and then paginated as an ordinary `where`, so a page
+ * never costs more than the lots it shows. */
+async function lotSelection(collectionId: string, filters: AuctionLotFilters) {
+  const derivedIds = await resolveDerivedIds(collectionId, filters);
+  if (derivedIds?.length === 0) return null;
+  return { where: lotListWhere(collectionId, filters, derivedIds), orderBy: lotOrderBy(filters) };
+}
+
 /** The flat list of lots across all sales — the primary auction screen (ADR-0021 §9). Offset-
  * paginated for the shared infinite scroll, exactly like the offers list. */
 export async function listAuctionLots(
@@ -1080,14 +1082,11 @@ export async function listAuctionLots(
   const pageSize = filters.pageSize ?? 50;
   const offset = filters.offset ?? 0;
 
-  // A derived filter is resolved to ids first and then paginated as an ordinary `where`, so a page
-  // never costs more than the lots it shows.
-  const derivedIds = await resolveDerivedIds(collectionId, filters);
-  if (derivedIds?.length === 0) return { items: [], nextCursor: null };
+  const selection = await lotSelection(collectionId, filters);
+  if (!selection) return { items: [], nextCursor: null };
 
   const rows = await collectionDb(collectionId).auctionLot.findMany({
-    where: lotListWhere(collectionId, filters, derivedIds),
-    orderBy: lotOrderBy(filters),
+    ...selection,
     take: pageSize + 1,
     skip: offset,
     select: LOT_SELECT,
@@ -1105,6 +1104,53 @@ export async function listAuctionLots(
     items,
     nextCursor: hasMore ? String(offset + pageSize) : null,
   };
+}
+
+/** A lot as a row that only **names it and opens it** draws it: the notification centre's and the
+ * Dashboard's. The fields are {@link AuctionLotListItem}'s own. */
+export type AuctionLotHead = Pick<
+  AuctionLotListItem,
+  "id" | "saleId" | "saleName" | "sellerName" | "lotNo" | "title" | "derivedTitle" | "endsAt"
+>;
+
+/**
+ * The first `limit` lots of a selection as {@link AuctionLotHead}s (#3634) — {@link listAuctionLots}'
+ * own lots in its own order, called what it calls them, **without** the valuation, the bid
+ * recommendations and the rates behind its figures. Those are most of what a page of the list costs,
+ * and the notification centre is read on every screen.
+ */
+export async function listAuctionLotHeads(
+  ownerId: string,
+  collectionId: string,
+  filters: Omit<AuctionLotFilters, "offset" | "pageSize">,
+  limit: number
+): Promise<AuctionLotHead[]> {
+  await assertCollectionOwner(ownerId, collectionId);
+  const selection = await lotSelection(collectionId, filters);
+  if (!selection) return [];
+  const rows = await collectionDb(collectionId).auctionLot.findMany({
+    ...selection,
+    take: limit,
+    select: {
+      id: true,
+      lotNo: true,
+      title: true,
+      endsAt: true,
+      auctionSale: { select: { id: true, name: true, seller: { select: { name: true } } } },
+      _count: { select: { lines: true } },
+    },
+  });
+  const derived = await lotTitlesFor(collectionId, rows);
+  return rows.map((row) => ({
+    id: row.id,
+    saleId: row.auctionSale.id,
+    saleName: row.auctionSale.name,
+    sellerName: row.auctionSale.seller.name,
+    lotNo: row.lotNo,
+    title: row.title,
+    derivedTitle: derived.get(row.id) ?? null,
+    endsAt: row.endsAt,
+  }));
 }
 
 /**
@@ -2884,7 +2930,7 @@ export async function findLotsForListings(
   }
   if (resolved.size === 0) return [];
 
-  // Derived names for the matched lots the collector never titled, one valuation pass for the batch
+  // Derived names for the matched lots the collector never titled, one read for the batch
   // — the labeller the offer-side lookup builds only when some offer needs it (#466).
   const matched = [...new Set([...resolved.values()].map((entry) => entry.lot))];
   const derived = await lotTitlesFor(collectionId, matched);
@@ -4810,27 +4856,17 @@ export async function settleAuctionSale(
   });
 }
 
-/** Derived names for the lots being settled, for the ones the collector never titled. One valuation
- * pass for the whole parcel, mirroring how the lists build `derivedTitle`. */
+/** Derived names for the given lots, for the ones the collector never titled: what the lists build
+ * `derivedTitle` from, read once for all of them and without valuing a line. */
 async function lotTitlesFor(
   collectionId: string,
   lots: { id: string; title: string | null; _count: { lines: number } }[]
 ): Promise<Map<string, string>> {
   const needed = lots.filter((lot) => !lot.title && lot._count.lines > 0).map((lot) => lot.id);
   if (needed.length === 0) return new Map();
-  const compositions = await valuateAuctionLotLines(collectionId, needed);
   const labels = new Map<string, string>();
-  for (const id of needed) {
-    const label = deriveAuctionLotLabel(
-      (compositions.get(id)?.lines ?? []).map((line) => ({
-        catalogNumbers: line.catalogLabel ? [line.catalogLabel] : [],
-        stampName: line.stampName,
-        issueId: line.issueId,
-        issueName: line.issueName,
-        issueYear: line.issueYear,
-        quantity: line.quantity,
-      }))
-    );
+  for (const [id, lines] of await readAuctionLotLabelLines(collectionId, needed)) {
+    const label = deriveAuctionLotLabel(lines);
     if (label) labels.set(id, label);
   }
   return labels;

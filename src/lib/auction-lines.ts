@@ -17,6 +17,7 @@ import type { PhotoSummary } from "./photos";
 import { getCollectionBaseCurrency } from "./pricing";
 import { readCollectionAreas } from "./areas";
 import { buildAreaVendorMaps, formatStampCN } from "./area-vendor";
+import type { AuctionLotLabelLine } from "./auction-rules";
 import { countHeldCopyRowsByStamp } from "./copy-counts";
 import { summarizeLineHoldings, type LineHoldings } from "./lot-line-holdings";
 import { makeFormatFactorLookup } from "./format-pricing";
@@ -232,6 +233,18 @@ export interface AuctionLotLineInput {
   quantity: number;
 }
 
+/** What names a line's stamp: its name, its numbers, the area that says which of them leads, and
+ * its issue. */
+const LINE_NAME_SELECT = {
+  name: true,
+  catalogNumbers: { select: { catalogVendorId: true, number: true } },
+  stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
+  issueMemberships: {
+    select: { issueId: true, issue: { select: { name: true, year: true } } },
+    take: 1,
+  },
+} satisfies Prisma.StampSelect;
+
 const LINE_SELECT = {
   id: true,
   auctionLotId: true,
@@ -245,18 +258,12 @@ const LINE_SELECT = {
   format: { select: { name: true, abbreviation: true } },
   stamp: {
     select: {
-      name: true,
+      ...LINE_NAME_SELECT,
       colnectId: true,
       issueFormatId: true,
       issuedDay: true,
       issuedMonth: true,
       issuedYear: true,
-      catalogNumbers: { select: { catalogVendorId: true, number: true } },
-      stampAreaLinks: { select: { collectionAreaId: true, isPrimary: true } },
-      issueMemberships: {
-        select: { issueId: true, issue: { select: { name: true, year: true } } },
-        take: 1,
-      },
       photos: { select: { id: true, role: true, title: true, sortOrder: true } },
       variants: { select: VARIANT_FLAG_SELECT },
       ...VARIANT_FLAG_SELECT,
@@ -264,6 +271,88 @@ const LINE_SELECT = {
   },
   auctionLot: { select: { auctionSale: { select: { currency: true } } } },
 } satisfies Prisma.AuctionLotLineSelect;
+
+/**
+ * How a line's stamp is named: its area, its numbers with the area's primary vendor's first, and the
+ * leading one under its own vendor's prefix there — the primary vendor's when the stamp has one, else
+ * whichever came first, since naming *some* catalogue beats naming none.
+ */
+function nameLineStamp(
+  stamp: Prisma.StampGetPayload<{ select: typeof LINE_NAME_SELECT }>,
+  { primaryVendorByArea, vendorMapFor }: ReturnType<typeof buildAreaVendorMaps>
+) {
+  const link = stamp.stampAreaLinks.find((l) => l.isPrimary) ?? stamp.stampAreaLinks[0];
+  const areaId = link?.collectionAreaId ?? null;
+  const primaryVendorId = areaId ? (primaryVendorByArea.get(areaId) ?? null) : null;
+  const catalogNumbers = primaryVendorId
+    ? [
+        ...stamp.catalogNumbers.filter((cn) => cn.catalogVendorId === primaryVendorId),
+        ...stamp.catalogNumbers.filter((cn) => cn.catalogVendorId !== primaryVendorId),
+      ]
+    : stamp.catalogNumbers;
+  const leading = catalogNumbers[0] ?? null;
+  const membership = stamp.issueMemberships[0] ?? null;
+  const vendorMap = vendorMapFor(areaId, membership?.issueId ?? null);
+  return {
+    areaId,
+    catalogNumbers,
+    catalogLabel: leading
+      ? formatStampCN(leading.number, vendorMap.get(leading.catalogVendorId))
+      : null,
+    stampName: stamp.name,
+    issueId: membership?.issueId ?? null,
+    issueName: membership?.issue.name ?? null,
+    issueYear: membership?.issue.year ?? null,
+  };
+}
+
+/**
+ * The composition of every given lot **as its derived name reads it** (`deriveAuctionLotLabel`), and
+ * nothing valued: {@link valuateAuctionLotLines}'s own lines, in its order, for a caller that only
+ * has to call a lot something (#3634). Lots with no lines are absent, as they are there.
+ */
+export async function readAuctionLotLabelLines(
+  collectionId: string,
+  lotIds: string[]
+): Promise<Map<string, AuctionLotLabelLine[]>> {
+  if (lotIds.length === 0) return new Map();
+  const [rows, areas, issuePrefixes] = await Promise.all([
+    collectionDb(collectionId).auctionLotLine.findMany({
+      where: { auctionLotId: { in: lotIds }, auctionLot: { auctionSale: { collectionId } } },
+      orderBy: { id: "asc" },
+      select: { auctionLotId: true, quantity: true, stamp: { select: LINE_NAME_SELECT } },
+    }),
+    readCollectionAreas(collectionId),
+    loadIssuePrefixMap(collectionId),
+  ]);
+  const vendors = buildAreaVendorMaps(areas, issuePrefixes);
+  const byLot = new Map<string, AuctionLotLabelLine[]>();
+  for (const row of rows) {
+    const lines = byLot.get(row.auctionLotId) ?? [];
+    lines.push(auctionLotLabelLine({ ...nameLineStamp(row.stamp, vendors), quantity: row.quantity }));
+    byLot.set(row.auctionLotId, lines);
+  }
+  return byLot;
+}
+
+/** A line as the derived lot name reads it. Its number is **prefix-formatted** (`Mi·PL 12`): `1-12`
+ * alone does not say which catalogue it is 1–12 of, and the collapsing works on it unchanged — the
+ * prefix is just a longer numbering family. */
+export function auctionLotLabelLine(
+  line: Pick<
+    AuctionLotLineItem,
+    "catalogLabel" | "stampName" | "issueId" | "issueName" | "issueYear" | "quantity"
+  >
+): AuctionLotLabelLine {
+  return {
+    catalogNumbers: line.catalogLabel ? [line.catalogLabel] : [],
+    stampName: line.stampName,
+    issueId: line.issueId,
+    issueName: line.issueName,
+    issueYear: line.issueYear,
+    quantity: line.quantity,
+  };
+}
 
 /** Photo roles a stamp uses (#137): the single `main` slot, plus the two a copy scan carries. */
 function toPhotoSummary(p: { id: string; role: string | null; title: string | null; sortOrder: number }): PhotoSummary {
@@ -480,7 +569,7 @@ export async function valuateAuctionLotLines(
     // for the page, through the counting set every *have I got this* figure uses.
     countHeldCopyRowsByStamp(collectionId, rows.map((r) => r.stampId)),
   ]);
-  const { primaryVendorByArea, vendorMapFor } = buildAreaVendorMaps(areas, issuePrefixes);
+  const vendors = buildAreaVendorMaps(areas, issuePrefixes);
   const currencyByLine = new Map(rows.map((row) => [row.id, row.auctionLot.auctionSale.currency]));
   // One batched valuation over every line of every lot, at each condition it may be in — the point
   // of the whole module.
@@ -513,40 +602,18 @@ export async function valuateAuctionLotLines(
     const { unpriced, unconvertible, unitValue } = value;
     const unitValueHigh = value.unitValueHigh ?? unitValue;
 
-    const link = row.stamp.stampAreaLinks.find((l) => l.isPrimary) ?? row.stamp.stampAreaLinks[0];
-    const areaId = link?.collectionAreaId ?? null;
-    const primaryVendorId = areaId ? (primaryVendorByArea.get(areaId) ?? null) : null;
-    const catalogNumbers = primaryVendorId
-      ? [
-          ...row.stamp.catalogNumbers.filter((cn) => cn.catalogVendorId === primaryVendorId),
-          ...row.stamp.catalogNumbers.filter((cn) => cn.catalogVendorId !== primaryVendorId),
-        ]
-      : row.stamp.catalogNumbers;
-    // The leading number under its own vendor's prefix for this area — the primary vendor's when
-    // the stamp has one, else whichever came first, since naming *some* catalogue beats naming none.
-    const leading = catalogNumbers[0] ?? null;
-    const membership = row.stamp.issueMemberships[0] ?? null;
-    const vendorMap = vendorMapFor(areaId, membership?.issueId ?? null);
-    const catalogLabel = leading
-      ? formatStampCN(leading.number, vendorMap.get(leading.catalogVendorId))
-      : null;
+    const named = nameLineStamp(row.stamp, vendors);
 
     const entry = byLot.get(row.auctionLotId) ?? { currency, lines: [], values: [] };
     entry.lines.push({
       id: row.id,
       auctionLotId: row.auctionLotId,
       stampId: row.stampId,
-      stampName: row.stamp.name,
-      catalogNumbers,
-      catalogLabel,
-      issueId: membership?.issueId ?? null,
-      issueName: membership?.issue.name ?? null,
-      issueYear: membership?.issue.year ?? null,
+      ...named,
       issuedDay: row.stamp.issuedDay,
       issuedMonth: row.stamp.issuedMonth,
       issuedYear: row.stamp.issuedYear,
       colnectId: row.stamp.colnectId,
-      areaId,
       subtype: subtypeLabel(row.stamp),
       issueFormatId: row.stamp.issueFormatId,
       photos: row.stamp.photos.map(toPhotoSummary).sort((a, b) => a.sortOrder - b.sortOrder),
@@ -582,7 +649,7 @@ export async function valuateAuctionLotLines(
       formatFactor:
         row.conditionId === null
           ? null
-          : factorOf(row.formatId, areaId, membership?.issueId ?? null, row.conditionId),
+          : factorOf(row.formatId, named.areaId, named.issueId, row.conditionId),
       conditionUnsettled: value.conditionUnsettled ?? false,
       unpricedConditions: value.unpricedConditions ?? 0,
     });

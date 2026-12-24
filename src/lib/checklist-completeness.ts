@@ -13,7 +13,7 @@ import {
   type CompletenessCount,
   type ChecklistCompletenessGrid,
 } from "./checklist-completeness-rules";
-import { loadChecklistVariantRollup, rollUpCounts } from "./checklist-variant-rollup";
+import { countsByStamp, loadChecklistVariantRollup, rollUpCounts } from "./checklist-variant-rollup";
 import { asChecklistKind, shownChecklistWhere, type ChecklistKind } from "./checklist-kind";
 
 // The I/O half of #519's completeness card, per checklist since #531: one `groupBy` over every
@@ -135,15 +135,17 @@ async function completenessOf(
           _count: { _all: true },
         });
 
-  const counts: CompletenessCount[] = rows.map((r) => ({
-    stampId: r.stampId,
-    conditionId: r.conditionId,
-    formatId: r.formatId,
-    inCollection: r.inCollection,
-    forSale: r.forSale,
-    forTrade: r.forTrade,
-    count: r._count._all,
-  }));
+  const counts = countsByStamp<CompletenessCount>(
+    rows.map((r) => ({
+      stampId: r.stampId,
+      conditionId: r.conditionId,
+      formatId: r.formatId,
+      inCollection: r.inCollection,
+      forSale: r.forSale,
+      forTrade: r.forTrade,
+      count: r._count._all,
+    }))
+  );
   const conditionIds = conditions.map((c) => c.id);
   const formatIds = formats.map((f) => f.id);
 

@@ -1764,6 +1764,41 @@ describe("collecting goals — the board, the Goal filter and the mark (#3128)",
     await assert.rejects(() => getGoalBoard("someone-else", d.collectionId), DENIED);
   });
 
+  it("reads each goal of the board over its own areas, kinds and years, as if it were alone (#3634)", async () => {
+    const line = (areaId: string, over = {}) => ({
+      areaId,
+      yearFrom: null,
+      yearTo: null,
+      except: false,
+      checklistKinds: null,
+      ...over,
+    });
+    const goal = (name: string, over: Partial<CollectingGoalInput>) =>
+      createCollectingGoal(userId, d.collectionId, goalInput(d, { name, presetId, ...over }));
+    // Together they reach every area and both kinds, which is what the one query reads.
+    const wanted = new Map([
+      [goalId, [p1, p1x, p2, p3, p4, p5]],
+      [await goal("Germany", { lines: [line(d.germany)] }), [g1]],
+      [await goal("Papers", { checklistKinds: ["specialised"], lines: [line(d.poland)] }), [p1x]],
+      [await goal("Poland after 1945", { lines: [line(d.poland, { yearFrom: 1945 })] }), [p4]],
+      [
+        await goal("Europe but Poland", { lines: [line(d.europe), line(d.poland, { except: true })] }),
+        [g1],
+      ],
+    ]);
+    const board = await getGoalBoard(userId, d.collectionId);
+    assert.equal(board.length, wanted.size);
+    for (const row of board) {
+      const { positions } = await readGoal(userId, d.collectionId, row.goalId);
+      assert.deepEqual(sorted(positions.map((p) => p.stampId)), sorted(wanted.get(row.goalId)!));
+      assert.equal(row.positions, positions.length);
+      for (const status of ["fine", "below_line", "without_certificate", "missing"] as const) {
+        assert.equal(row.counts[status], positions.filter((p) => p.status === status).length, status);
+      }
+    }
+    await prisma.collectingGoal.deleteMany({ where: { id: { in: [...wanted.keys()].filter((id) => id !== goalId) } } });
+  });
+
   it("lists under a goal and a status exactly the stamps the board counts — Stamps, Issues, Copies", async () => {
     const reading = await readGoal(userId, d.collectionId, goalId);
     const [row] = await getGoalBoard(userId, d.collectionId);

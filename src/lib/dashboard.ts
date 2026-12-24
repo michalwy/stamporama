@@ -1,6 +1,6 @@
 import "server-only";
 import { auctionLotWindows, platformSaleGroup } from "./action-items";
-import { countAuctionLots, listAuctionLots, type AuctionLotListItem } from "./auctions";
+import { countAuctionLots, listAuctionLotHeads, type AuctionLotHead } from "./auctions";
 import { auctionLotName, NOT_PURCHASED_LABEL } from "./auction-rules";
 import { salesDashboardGroups } from "./dashboard-sales-rules";
 import { listSalesAwaitingFulfilment } from "./sales/sale-list";
@@ -77,7 +77,7 @@ type DashboardProvider = (ctx: DashboardContext) => Promise<DashboardGroup[]>;
  * a win settled into its purchase. Named as the bell names a lot (`action-items.ts`), its title or
  * its derived name and else its sale's.
  */
-function auctionLotRow(lot: AuctionLotListItem): DashboardItem {
+function auctionLotRow(lot: AuctionLotHead): DashboardItem {
   const label = auctionLotName(lot) ?? lot.saleName;
   return {
     key: lot.id,
@@ -106,8 +106,8 @@ const auctionWindowsProvider: DashboardProvider = async ({ ownerId, collectionId
  */
 const wonNotPurchasedProvider: DashboardProvider = async ({ ownerId, collectionId }) => {
   const filters = { outcome: "won" as const, notPurchased: true };
-  const [page, count] = await Promise.all([
-    listAuctionLots(ownerId, collectionId, { ...filters, pageSize: DASHBOARD_ROW_LIMIT }),
+  const [lots, count] = await Promise.all([
+    listAuctionLotHeads(ownerId, collectionId, filters, DASHBOARD_ROW_LIMIT),
     countAuctionLots(ownerId, collectionId, filters),
   ]);
   return [
@@ -115,7 +115,7 @@ const wonNotPurchasedProvider: DashboardProvider = async ({ ownerId, collectionI
       id: "auction-won-not-purchased",
       title: NOT_PURCHASED_LABEL,
       count,
-      items: page.items.map(auctionLotRow),
+      items: lots.map(auctionLotRow),
       href: "auctions?outcome=won&notPurchased=1",
     },
   ];

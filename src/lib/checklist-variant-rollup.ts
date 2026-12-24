@@ -34,11 +34,18 @@ export interface ChecklistVariantRollup {
    * built over both at once could only pick one of those answers.
    */
   memberFor(stampId: string, members: ReadonlySet<string>): string | null;
+  /**
+   * Every stamp whose copies can satisfy one of **these** members, each once: `countingStampIds`
+   * narrowed to one checklist. Where {@link rollUpCounts} starts, so that a checklist costs what it
+   * names and not what the collection holds (#3634).
+   */
+  stampIdsUnder(members: ReadonlySet<string>): Iterable<string>;
 }
 
 const EMPTY_ROLLUP: ChecklistVariantRollup = {
   countingStampIds: [],
   memberFor: () => null,
+  stampIdsUnder: () => [],
 };
 
 /**
@@ -90,11 +97,22 @@ export async function loadChecklistVariantRollup(
     chains.set(row.id, chain);
   }
 
+  // The chains read the other way: under each member, the stamps whose chain passes through it.
+  const under = new Map<string, string[]>();
+  for (const id of ids) {
+    for (const ancestor of chains.get(id) ?? [id]) {
+      if (!memberIds.has(ancestor)) continue;
+      const stampIds = under.get(ancestor);
+      if (stampIds) stampIds.push(id);
+      else under.set(ancestor, [id]);
+    }
+  }
+
   return {
-    countingStampIds: [...ids].filter((id) =>
-      (chains.get(id) ?? [id]).some((ancestor) => memberIds.has(ancestor))
-    ),
+    countingStampIds: [...new Set([...under.values()].flat())],
     memberFor: (stampId, members) => satisfiedMember(chains.get(stampId) ?? [stampId], members),
+    // A set, because a checklist naming both `226` and `226yw` reaches the second under each.
+    stampIdsUnder: (members) => new Set([...members].flatMap((id) => under.get(id) ?? [])),
   };
 }
 
@@ -153,6 +171,20 @@ export async function loadVariantChains(
   return chains;
 }
 
+/** Copy tallies filed by the stamp the copies are on — what {@link rollUpCounts} looks a checklist's
+ *  own up in. Filed **once per read**, outside the loop over its checklists. */
+export type CountsByStamp<T> = ReadonlyMap<string, readonly T[]>;
+
+export function countsByStamp<T extends { stampId: string }>(counts: readonly T[]): CountsByStamp<T> {
+  const byStamp = new Map<string, T[]>();
+  for (const count of counts) {
+    const filed = byStamp.get(count.stampId);
+    if (filed) filed.push(count);
+    else byStamp.set(count.stampId, [count]);
+  }
+  return byStamp;
+}
+
 /**
  * One checklist's copy tallies, re-stamped onto the members they satisfy — rows answering for no
  * member dropped.
@@ -162,28 +194,38 @@ export async function loadVariantChains(
  * the rewrite — a `226xw` and a `226yw` in the same condition both become `226` — and that is
  * correct rather than tolerated: every reading downstream sums per stamp, and two variant copies of
  * one listed stamp *are* two copies of it.
+ *
+ * **Walks the checklist's own stamps, never the counts** (#3634): a reader over a whole collection
+ * asks this of thousands of checklists, and passing every held stamp for each of them kept the
+ * process busy for seconds, during which it answered nobody else.
  */
 export function rollUpCounts<T extends { stampId: string }>(
-  counts: readonly T[],
+  counts: CountsByStamp<T>,
   rollup: ChecklistVariantRollup,
   members: ReadonlySet<string>
 ): T[] {
-  return counts.flatMap((count) => {
-    const member = rollup.memberFor(count.stampId, members);
-    return member === null ? [] : [{ ...count, stampId: member }];
-  });
+  const rolled: T[] = [];
+  for (const stampId of rollup.stampIdsUnder(members)) {
+    const filed = counts.get(stampId);
+    if (!filed) continue;
+    const member = rollup.memberFor(stampId, members);
+    if (member === null) continue;
+    for (const count of filed) rolled.push({ ...count, stampId: member });
+  }
+  return rolled;
 }
 
-/** The same rewrite over a plain list of stamp ids — the shape {@link ChecklistVariantRollup}'s
+/** The same rewrite over a set of stamp ids — the shape {@link ChecklistVariantRollup}'s
  *  for-sale reader hands its two sets in (#563). Duplicates are the caller's to ignore: both sides
  *  of that reading are sets. */
 export function rollUpStampIds(
-  stampIds: Iterable<string>,
+  stampIds: ReadonlySet<string>,
   rollup: ChecklistVariantRollup,
   members: ReadonlySet<string>
 ): string[] {
   const rolled: string[] = [];
-  for (const stampId of stampIds) {
+  for (const stampId of rollup.stampIdsUnder(members)) {
+    if (!stampIds.has(stampId)) continue;
     const member = rollup.memberFor(stampId, members);
     if (member !== null) rolled.push(member);
   }

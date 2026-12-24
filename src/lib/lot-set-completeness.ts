@@ -111,9 +111,9 @@ function forSaleStockWhere(collectionId: string, stampIds: string[]) {
 async function stampsWithStock(
   collectionId: string,
   where: ReturnType<typeof forSaleStockWhere>
-): Promise<string[]> {
+): Promise<Set<string>> {
   const rows = await collectionDb(collectionId).item.groupBy({ by: ["stampId"], where });
-  return rows.map((r) => r.stampId);
+  return new Set(rows.map((r) => r.stampId));
 }
 
 /**

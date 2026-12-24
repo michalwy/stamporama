@@ -181,6 +181,11 @@ The collection Overview at `/c/[collectionSlug]` — the holdings, financial and
   replaced (`rollUpAreaCoverage`, #651/#1330) is gone, with its tests; areas no goal covers have no
   completeness here either.
 
+- **The Checklists tile asks every checklist of the collection** (#3634), through the Copies list's
+  `listIssueGroupCompleteness`. `rollUpCounts` / `rollUpStampIds` (`checklist-variant-rollup.ts`) walk
+  the stamps under **one checklist's** members, never the copies counted: walking those per checklist
+  was seconds of processor time, in which the process answered no other request.
+
 - **The *Open wants* tile is gone** (#3133; ADR-0088), with the want list. Nothing replaced it: what
   a goal is still missing is read on the Goals screen.
 

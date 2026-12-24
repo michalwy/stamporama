@@ -7,6 +7,12 @@ import { listIssueGroupCompleteness } from "../../src/lib/holdings/copy-list-gro
 import { getLotSetCompleteness } from "../../src/lib/lot-set-completeness";
 import { createPurchase } from "../../src/lib/purchases";
 import { getIssueChecklistGaps } from "../../src/lib/checklist-gaps";
+import {
+  countsByStamp,
+  loadChecklistVariantRollup,
+  rollUpCounts,
+  rollUpStampIds,
+} from "../../src/lib/checklist-variant-rollup";
 import { createLot } from "../../src/lib/lots";
 
 // Copies filed under a variant child count toward the umbrella the checklist names (#661).
@@ -265,6 +271,43 @@ describe("checklist completeness rolls variant children up (#661)", () => {
     assert.deepEqual(gap(specializedId).missingStampIds, [base]);
     // A distinct-entry child is not a copy of its parent, so `228` is still missing.
     assert.deepEqual(gap(distinctId).missingStampIds, [distinctBase]);
+  });
+
+  it("looks up a checklist's own stamps, never every stamp counted (#3634)", async () => {
+    // The union of every checklist on screen, as the readers load it: the roll-up of one checklist
+    // must not depend on how many others there are, or a whole collection costs one times the other.
+    const rollup = await loadChecklistVariantRollup(collectionId, [base, second, leaf, error, distinctBase]);
+    assert.deepEqual([...rollup.stampIdsUnder(new Set([base, second]))].sort(), [base, mid, leaf, second].sort());
+    // Named beside its own variant, a stamp is still looked up once.
+    assert.deepEqual([...rollup.stampIdsUnder(new Set([base, leaf]))].sort(), [base, mid, leaf].sort());
+
+    let lookedUp = 0;
+    const counts = countsByStamp([
+      { stampId: leaf, conditionId, count: 2 },
+      { stampId: leaf, conditionId: "other", count: 1 },
+      { stampId: second, conditionId, count: 1 },
+      { stampId: error, conditionId, count: 1 },
+      ...Array.from({ length: 500 }, (_, i) => ({ stampId: `elsewhere-${i}`, conditionId, count: 1 })),
+    ]);
+    const watched = {
+      get: (stampId: string) => {
+        lookedUp += 1;
+        return counts.get(stampId);
+      },
+    } as typeof counts;
+    const basic = new Set([base, second]);
+    const byKey = (rows: { stampId: string; count: number }[]) =>
+      rows.map((r) => [r.stampId, r.count]).sort((a, b) => String(a).localeCompare(String(b)));
+    assert.deepEqual(
+      byKey(rollUpCounts(watched, rollup, basic)),
+      byKey([
+        { stampId: base, count: 2 },
+        { stampId: base, count: 1 },
+        { stampId: second, count: 1 },
+      ])
+    );
+    assert.equal(lookedUp, 4);
+    assert.deepEqual(rollUpStampIds(new Set([leaf, error, "elsewhere"]), rollup, basic), [base]);
   });
 
   it("rolls up on a lot's for-sale set header too (#563)", async () => {
