@@ -82,11 +82,50 @@ attempt goes; `sentTo` records where it went.
 ### 6. The test message skips the queue
 
 **Send a test message** is sent at once through the same provider, so its answer — delivered to the
-address shown, or the provider's own error — appears beside the button. It writes no row.
+address shown, or the provider's own error — appears beside the button. It writes no `mail_message` row.
+
+### 7. One line for each attempt, without its recipient (#3628)
+
+Whoever runs an installation could not say how many mails went out, of which type, and how many the
+provider refused: `mail_message` has a row for each message, not for each attempt, keeps a refusal only
+as a sentence, and the test message left nothing. So **each attempt to hand a mail to the provider
+leaves a row in `mail_attempt`**, the test message's too:
+
+| Column | What |
+| --- | --- |
+| `id` | random, made for the row and used nowhere else |
+| `at` | the time, cut to the minute |
+| `type` | the type of mail, from a closed list (`MAIL_TYPES`): `auction-reminder`, `test-message` |
+| `collectionId` | the collection |
+| `outcome` | `sent` (the provider accepted it) or `failed` |
+| `reason` | of a failure: `limit-day`, `limit-month`, `refused` (everything else the provider answers, too many calls at once included), `no-answer` |
+| `anotherAttempt` | of a failure: whether another attempt follows |
+| `usedToday` | how much of the day's allowance the provider says is used, where it says so |
+
+- **Never in it**: an address, a name, an account, a language, the subject, the text, a link, the message's
+  or the provider's identifier, the provider's own words, or a hash of any of these. What is said about it
+  is that **a row does not name the recipient**. *No personal data* would be wrong: a collection has one
+  owner, and the mail goes to them.
+- **Kept for 30 days and then deleted** (the owner, 2026-12-24), by the pass that removes job timing. It
+  goes with its collection, like everything of a collection's.
+- **Written after the outcome of the message is stored, and apart from it.** A failure to store the outcome
+  puts the message back in the queue; a failure to write this row is an error in the log and nothing more.
+- **No row where the provider was never asked**: an account without an address, an instance without a
+  provider.
+- `mail_message` keeps the type as well, so that a retry knows it. It is empty on a message from before
+  this, which can only be the auction reminder.
+- The reason comes from the provider's side of the seam as a word beside the sentence (`MailSendError`).
+  Resend names the two limits (`daily_quota_exceeded`, `monthly_quota_exceeded`) and says the used part of
+  the day's allowance in `x-resend-daily-quota`, on its free plan only.
+
+**Accepted gaps, all rare.** Two rows `sent` for one mail, when two processes had it in hand, or one stopped
+before it stored the outcome and the attempt was repeated under the same key; no row, when a process
+stopped between the two writes; and a failure that says another attempt follows, when the next one finds
+nothing to send. `no-answer` does not say that the mail did not go out.
 
 ## Consequences
 
-- A feature that sends mail calls `queueMail(collectionId, { subject, text })`, which returns null and
+- A feature that sends mail calls `queueMail(collectionId, { type, subject, text })`, which returns null and
   queues nothing on an instance without a provider. It asks `isMailConfigured()` first and says so
   where it is switched on, rather than being switchable and then doing nothing.
 - Mail is plain text. HTML is a field to add to `OutgoingMail` when something needs it.

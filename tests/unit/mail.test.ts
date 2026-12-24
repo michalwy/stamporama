@@ -8,7 +8,8 @@ import {
 } from "../../src/lib/mail/config";
 import { MAIL_MAX_ATTEMPTS, nextMailAttemptAt } from "../../src/lib/mail/retry-rules";
 import { createResendProvider, RESEND_ENDPOINT, resendError } from "../../src/lib/mail/resend";
-import { MailSendError, mailErrorMessage } from "../../src/lib/mail/provider";
+import { MAIL_TYPES, toTheMinute } from "../../src/lib/mail/attempt-rules";
+import { MailSendError, NoAddressError, failureOf, mailErrorMessage } from "../../src/lib/mail/provider";
 import { mailProviderFor } from "../../src/lib/mail/select";
 
 // Mail to the collector (#1372; ADR-0060): the deployment-time configuration, the retry schedule and
@@ -92,7 +93,7 @@ describe("nextMailAttemptAt", () => {
   });
 });
 
-type Answer = { status: number; body?: unknown } | Error;
+type Answer = { status: number; body?: unknown; headers?: Record<string, string> } | Error;
 
 function stubFetch(answer: Answer): { requests: { url: string; init: RequestInit }[] } {
   const requests: { url: string; init: RequestInit }[] = [];
@@ -101,7 +102,7 @@ function stubFetch(answer: Answer): { requests: { url: string; init: RequestInit
     if (answer instanceof Error) throw answer;
     return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), {
       status: answer.status,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...answer.headers },
     });
   }) as unknown as typeof fetch;
   return { requests };
@@ -123,7 +124,7 @@ describe("the Resend provider", () => {
       text: "Body",
       idempotencyKey: "mail-x-1",
     });
-    assert.deepEqual(result, { id: "msg-1" });
+    assert.deepEqual(result, { id: "msg-1", usedToday: null });
     assert.equal(requests[0].url, RESEND_ENDPOINT);
     assert.equal(requests[0].init.method, "POST");
     const headers = requests[0].init.headers as Record<string, string>;
@@ -163,6 +164,67 @@ describe("the Resend provider", () => {
     assert.equal(resendError(401, { name: "missing_api_key" }), "missing_api_key (HTTP 401).");
     assert.equal(resendError(500, null), "HTTP 500.");
     assert.equal(resendError(429, { message: "Too many requests." }), "Too many requests.");
+  });
+});
+
+describe("what the Resend provider says of an attempt (#3628)", () => {
+  const provider = createResendProvider({ apiKey: "re_secret", from: "stamps@example.com" });
+  const send = () => provider.send({ to: "a@example.com", subject: "s", text: "t" });
+  const quota = (value: string) => ({ "x-resend-daily-quota": value });
+  async function failure(answer: Answer) {
+    stubFetch(answer);
+    const err = await send().then(
+      () => assert.fail("it was sent"),
+      (reason: unknown) => reason
+    );
+    return failureOf(err);
+  }
+
+  it("names each reason", async () => {
+    const cases: [Answer, string][] = [
+      [{ status: 429, body: { name: "daily_quota_exceeded", message: "You have reached your daily quota." } }, "limit-day"],
+      [{ status: 429, body: { name: "monthly_quota_exceeded", message: "You have reached your monthly quota." } }, "limit-month"],
+      [{ status: 429, body: { name: "rate_limit_exceeded", message: "Too many requests." } }, "refused"],
+      [{ status: 403, body: { name: "validation_error", message: "The domain is not verified." } }, "refused"],
+      [{ status: 500 }, "refused"],
+      [new TypeError("fetch failed"), "no-answer"],
+      [new DOMException("The operation was aborted due to timeout", "TimeoutError"), "no-answer"],
+    ];
+    for (const [answer, reason] of cases) assert.deepEqual(await failure(answer), { reason, usedToday: null });
+  });
+
+  it("reads the used allowance from the header, of an accepted mail and of a refused one", async () => {
+    stubFetch({ status: 200, body: { id: "m" }, headers: quota("62") });
+    assert.deepEqual(await send(), { id: "m", usedToday: 62 });
+    stubFetch({ status: 200, body: { id: "m" }, headers: quota("0") });
+    assert.equal((await send()).usedToday, 0);
+    assert.deepEqual(await failure({ status: 429, body: { name: "daily_quota_exceeded" }, headers: quota("100") }), {
+      reason: "limit-day",
+      usedToday: 100,
+    });
+  });
+
+  it("leaves it out when it is no whole number", async () => {
+    for (const value of ["", "many", "12.5", "-1", "1e3", "62/100", "99999999999"]) {
+      stubFetch({ status: 200, body: { id: "m" }, headers: quota(value) });
+      assert.equal((await send()).usedToday, null, value);
+    }
+  });
+
+  it("has nothing to say when the provider was never asked, and does not know after an unforeseen error", () => {
+    assert.equal(failureOf(new NoAddressError("No address.")), null);
+    assert.deepEqual(failureOf(new Error("boom")), { reason: "no-answer", usedToday: null });
+  });
+});
+
+describe("a line about an attempt (#3628)", () => {
+  it("says the minute and no more", () => {
+    assert.equal(toTheMinute(new Date("2026-12-24T07:01:59.999Z")).toISOString(), "2026-12-24T07:01:00.000Z");
+    assert.equal(toTheMinute(new Date("2026-12-24T07:01:00.000Z")).toISOString(), "2026-12-24T07:01:00.000Z");
+  });
+
+  it("names types the table takes", () => {
+    for (const type of MAIL_TYPES) assert.match(type, /^(?=.{1,60}$)[a-z0-9]+(-[a-z0-9]+)*$/);
   });
 });
 

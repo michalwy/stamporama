@@ -227,7 +227,7 @@ export async function runAuctionReminderFor(
     });
     if (!message) return { status: "empty", day } as const;
 
-    const mailId = await enqueueMail(collectionId, message, tx);
+    const mailId = await enqueueMail(collectionId, { type: "auction-reminder", ...message }, tx);
     // `isMailConfigured` was true above; a null here means it changed mid-pass. Throwing rolls the
     // claim back, so the day is tried again on the next pass rather than lost.
     if (!mailId) throw new Error("Mail stopped being configured while the reminder was queued.");

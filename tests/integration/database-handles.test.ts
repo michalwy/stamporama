@@ -347,7 +347,7 @@ describe("the code that says whom it acts for", () => {
     Object.assign(process.env, { STAMPORAMA_MAIL_PROVIDER: "resend", STAMPORAMA_RESEND_API_KEY: "re_test", STAMPORAMA_RESEND_FROM: "stamps@example.com" });
     const mail = await import("../../src/lib/mail/messages");
     await database.client.query("delete from mail_message");
-    for (const collectionId of [mine, theirs]) await mail.enqueueMail(collectionId, { subject: "Subject", text: "Text" });
+    for (const collectionId of [mine, theirs]) await mail.enqueueMail(collectionId, { type: "auction-reminder", subject: "Subject", text: "Text" });
     const sent: string[] = [];
     const provider: MailProvider = {
       label: "Fake",
@@ -368,7 +368,7 @@ describe("the code that says whom it acts for", () => {
     }
     assert.deepEqual(sent.sort(), [other, own].map(({ userId }) => `${userId}@example.com`));
 
-    const failed = await mail.enqueueMail(mine, { subject: "Subject", text: "Text" });
+    const failed = await mail.enqueueMail(mine, { type: "auction-reminder", subject: "Subject", text: "Text" });
     await database.client.query(`update mail_message set status = 'failed', "failedAt" = now() where id = $1`, [failed]);
     assert.equal((await mail.getMailSettings(own.userId, mine)).unseenFailures, 1);
     assert.equal((await mail.unseenFailedMail(own.userId, mine, 5)).total, 1);

@@ -104,7 +104,7 @@ describe("mail to the collector (#1372)", () => {
 
   it("queues nothing on an instance without a provider", async () => {
     delete process.env.STAMPORAMA_MAIL_PROVIDER;
-    const id = await enqueueMail(collectionId, { subject: "Closing today", text: "…" });
+    const id = await enqueueMail(collectionId, { type: "auction-reminder", subject: "Closing today", text: "…" });
     assert.equal(id, null);
     assert.equal(await prisma.mailMessage.count({ where: { collectionId } }), 0);
     const settings = await getMailSettings(userId, collectionId);
@@ -112,7 +112,7 @@ describe("mail to the collector (#1372)", () => {
   });
 
   it("sends to the owner's own address and raises nothing", async () => {
-    const id = await enqueueMail(collectionId, { subject: "Closing today", text: "Three lots." });
+    const id = await enqueueMail(collectionId, { type: "auction-reminder", subject: "Closing today", text: "Three lots." });
     assert.ok(id);
     const provider = fakeProvider(["ok"]);
     assert.deepEqual(await pass(provider, new Date()), ["sent"]);
@@ -127,7 +127,7 @@ describe("mail to the collector (#1372)", () => {
   it("sends nothing to an account whose address has passed to somebody else, and says why (#3479)", async () => {
     await prisma.user.update({ where: { id: userId }, data: { email: placeholderAddress(userId) } });
     try {
-      const id = await enqueueMail(collectionId, { subject: "Closing today", text: "Three lots." });
+      const id = await enqueueMail(collectionId, { type: "auction-reminder", subject: "Closing today", text: "Three lots." });
       const provider = fakeProvider(["ok"]);
       const t0 = new Date();
       assert.deepEqual(await pass(provider, t0), ["retry"]);
@@ -148,7 +148,7 @@ describe("mail to the collector (#1372)", () => {
   });
 
   it("retries a failure later, and a success on a retry raises no notification", async () => {
-    const id = await enqueueMail(collectionId, { subject: "Closing today", text: "…" });
+    const id = await enqueueMail(collectionId, { type: "auction-reminder", subject: "Closing today", text: "…" });
     const provider = fakeProvider(["fail", "ok"]);
     const t0 = new Date();
     assert.deepEqual(await pass(provider, t0), ["retry"]);
@@ -179,7 +179,7 @@ describe("mail to the collector (#1372)", () => {
   });
 
   it("gives up after the last attempt and reports it until Settings → Email is opened", async () => {
-    const id = await enqueueMail(collectionId, { subject: "Closing today", text: "…" });
+    const id = await enqueueMail(collectionId, { type: "auction-reminder", subject: "Closing today", text: "…" });
     const provider = fakeProvider(["fail"]);
     let now = new Date();
     const outcomes: string[] = [];
@@ -215,7 +215,7 @@ describe("mail to the collector (#1372)", () => {
   });
 
   it("puts back the message a stopping process had in hand, and leaves one already sent (#3447)", async () => {
-    const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
+    const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" }))!;
     assert.deepEqual(await take(), { id, collectionId });
     assert.equal(await mailQueue.goesOn({ id, collectionId }), true);
     assert.equal(await putBack(id), 1);
@@ -229,7 +229,7 @@ describe("mail to the collector (#1372)", () => {
   });
 
   it("gives up a message that stopped every process that sent it, and says so (#3538)", async () => {
-    const id = (await enqueueMail(collectionId, { subject: "Closing today", text: "t" }))!;
+    const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "Closing today", text: "t" }))!;
     assert.equal(await prisma.$transaction((tx) => mailQueue.giveUp(tx, id)), false, "not one that waits");
     await take();
     assert.equal(await prisma.$transaction((tx) => mailQueue.giveUp(tx, id)), true);
@@ -238,7 +238,7 @@ describe("mail to the collector (#1372)", () => {
   });
 
   it("takes nothing in a process with no provider, and the message waits (#3538)", async () => {
-    await enqueueMail(collectionId, { subject: "s", text: "t" });
+    await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" });
     const only = { collectionId: { in: [collectionId] } };
     assert.equal((await mailQueue.waiting(only)).length, 1);
     delete process.env.STAMPORAMA_MAIL_PROVIDER;
@@ -246,7 +246,7 @@ describe("mail to the collector (#1372)", () => {
   });
 
   it("repeats an attempt a restart interrupted under the same name", async () => {
-    const id = await enqueueMail(collectionId, { subject: "s", text: "t" });
+    const id = await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" });
     assert.deepEqual(await take(), { id, collectionId });
     assert.equal(await putBack(), 1);
     const row = await prisma.mailMessage.findUniqueOrThrow({ where: { id: id! } });
@@ -272,7 +272,7 @@ describe("mail to the collector (#1372)", () => {
     const read = (id: string) => prisma.mailMessage.findUniqueOrThrow({ where: { id } });
 
     it("does not send it again", async () => {
-      const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
+      const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" }))!;
       assert.deepEqual(await take(), { id, collectionId });
       const second = fakeProvider(["ok"]);
       assert.equal(await takeOver(id, second), "sent");
@@ -282,7 +282,7 @@ describe("mail to the collector (#1372)", () => {
     });
 
     it("leaves a message that went out as sent when its own attempt fails late", async () => {
-      const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
+      const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" }))!;
       assert.deepEqual(await take(), { id, collectionId });
       const second = fakeProvider(["ok"]);
       const stalled = slowProvider("fail", () => takeOver(id, second));
@@ -293,7 +293,7 @@ describe("mail to the collector (#1372)", () => {
     });
 
     it("records that its own attempt went out, though the other process gave up on the message", async () => {
-      const id = (await enqueueMail(collectionId, { subject: "s", text: "t" }))!;
+      const id = (await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" }))!;
       assert.deepEqual(await take(), { id, collectionId });
       const stalled = slowProvider("ok", () => takeOver(id, fakeProvider(["fail"])));
       assert.equal(await attemptMail({ id, collectionId }, stalled), "sent");
@@ -303,7 +303,7 @@ describe("mail to the collector (#1372)", () => {
   });
 
   it("follows a changed account address", async () => {
-    const id = await enqueueMail(collectionId, { subject: "s", text: "t" });
+    const id = await enqueueMail(collectionId, { type: "auction-reminder", subject: "s", text: "t" });
     const changed = `changed-${email}`;
     await prisma.user.update({ where: { id: userId }, data: { email: changed } });
     try {

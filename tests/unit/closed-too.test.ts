@@ -21,6 +21,7 @@ const REACHES_WHAT_IS_CLOSED: Record<string, string> = {
   "src/lib/allegro-pending-flows.ts": "its statement leaves the closed ones out by itself, with the view",
   "src/lib/auth-grant.ts": "the address of a closed collection stays taken",
   "src/lib/db-handles.ts": "makes the handles",
+  "src/lib/mail/attempts.ts": "writes down an attempt that was already on its way, and deletes the old lines of every collection",
   "src/lib/mail/messages.ts": "writes down what became of a message that was already on its way",
   "src/lib/oauth-server.ts": "tells a grant whose collections are gone from one whose collections are closed, and lets an app give up its own",
   "src/lib/platform/shared-queue.ts": "puts back a job that was being done when its collection was closed, and counts what is in hand",

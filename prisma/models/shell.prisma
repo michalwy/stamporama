@@ -262,6 +262,8 @@ model Collection {
   valueSnapshots  CollectionValueSnapshot[]
   // Mail sent to the collector on this collection's behalf (#1372).
   mailMessages    MailMessage[]
+  // One line for each attempt to send one, without its recipient (#3628).
+  mailAttempts    MailAttempt[]
   overviewAreas   CollectionOverviewArea[]
   // Every copy's moves between locations (#2277).
   itemLocationMoves ItemLocationMove[]

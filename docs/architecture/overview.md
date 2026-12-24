@@ -925,7 +925,9 @@ entered in Settings. A feature queues a `MailMessage`; the in-process mail worke
 offer photo worker, ADR-0018) sends it, and a failed attempt goes back into the queue on a schedule of
 about an hour (attempts at 0, 1, 5, 15, 30 and 60 minutes). Only the last failure makes the row
 `failed`, which the notification centre reports until Settings → Email is opened. The test message on
-that tab is sent at once rather than queued, so its answer is the provider's own. Outbound traffic:
+that tab is sent at once rather than queued, so its answer is the provider's own. Every attempt, the
+test message's too, leaves a row in `MailAttempt` (#3628): when to the minute, which type, for which
+collection, whether the provider took it and if not why, **never to whom**; deleted after 30 days. Outbound traffic:
 `POST https://api.resend.com/emails`, and only when a provider is configured.
 
 **The morning auction reminder** (#1373, `src/lib/auction-reminder.ts` + the pure
