@@ -852,6 +852,10 @@ scans** — or drag them from your desktop onto the **Card scans** section — a
   upload**, **Uploading…** with its percentage, then **Waiting its turn to be prepared**, **Preparing
   the scan…** — and then it leaves the panel and is the batch itself in the **Card scans** section,
   ready to cut. The section shows no upload cards.
+- **What is being worked on stays at the top of the panel**: the file uploading and the scan being
+  prepared, then files that failed or were not accepted, then those waiting to upload. A scan that is
+  uploaded and only waits its turn to be prepared moves to the bottom. This is only how the panel
+  lists them; your cards keep the order you chose the files in.
 - **The panel folds to one line** — *Uploading 3 of 12 · Preparing 1* — with its heading. Folded
   once, it stays folded: the next batch, after a reload and on another screen it appears folded until
   you unfold it, and unfolded the other way round. It **closes by itself** when nothing is left in

@@ -245,6 +245,35 @@ export function scanCardTitle(scan: {
   return scan.label ? `New card · ${scan.label}` : "New card";
 }
 
+/** Where a row of the panel of scans being added is: a file the tab is sending, or a scan in the
+ * server's hands. */
+export type ScanPanelRowState =
+  | "opening"
+  | "waiting"
+  | "uploading"
+  | "failed"
+  | "refused"
+  | "queued"
+  | "preparing";
+
+/** The panel's groups from the top (#3626): what is being worked on, what needs the collector, what is
+ * still to upload, and what is uploaded and only waits its turn to be prepared. */
+const SCAN_PANEL_RANK: Record<ScanPanelRowState, number> = {
+  uploading: 0,
+  preparing: 0,
+  failed: 1,
+  refused: 1,
+  opening: 2,
+  waiting: 2,
+  queued: 3,
+};
+
+/** The panel's rows as it lists them (#3626): by group, each group in the order given. For the screen
+ * only — the order the scans are sent and prepared in is the queues' own. */
+export function scanPanelOrder<T extends { state: ScanPanelRowState }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => SCAN_PANEL_RANK[a.state] - SCAN_PANEL_RANK[b.state]);
+}
+
 /** What the panel of scans being added says when it is folded (#2099). */
 export interface ScanProgressCounts {
   /** The file being sent now, counted among the files of this round of sending: the third of twelve.

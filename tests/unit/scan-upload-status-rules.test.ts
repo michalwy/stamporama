@@ -12,6 +12,7 @@ import {
   newlyPreparedSheets,
   queueAhead,
   scanCardTitle,
+  scanPanelOrder,
   scanProgressSummary,
 } from "../../src/lib/scan-upload-status-rules";
 
@@ -107,6 +108,27 @@ describe("the panel of scans being added (#2099)", () => {
     // A back sent with its front (#2163) has no batch until the front is a card.
     assert.equal(scanCardTitle({ side: "back", batchNo: null, label: null }), "Back of a new card");
     assert.equal(scanCardTitle({ side: "front", batchNo: null, label: null }), "New card");
+  });
+
+  it("keeps what is in progress at the top and what is uploaded at the bottom (#3626)", () => {
+    const rows = [
+      { id: "sent-1", state: "queued" },
+      { id: "sent-2", state: "queued" },
+      { id: "prepared-now", state: "preparing" },
+      { id: "refused", state: "refused" },
+      { id: "waits-1", state: "waiting" },
+      { id: "failed", state: "failed" },
+      { id: "going-up", state: "uploading" },
+      { id: "opens", state: "opening" },
+      { id: "waits-2", state: "waiting" },
+    ] as const;
+    const given = rows.map((r) => r.id);
+    assert.deepEqual(
+      scanPanelOrder(rows).map((r) => r.id),
+      ["prepared-now", "going-up", "refused", "failed", "waits-1", "opens", "waits-2", "sent-1", "sent-2"]
+    );
+    // The list handed in is the queue's and is not reordered.
+    assert.deepEqual(rows.map((r) => r.id), given);
   });
 
   it("folds to one line, each part only when it counts", () => {
