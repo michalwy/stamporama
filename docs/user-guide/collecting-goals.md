@@ -165,9 +165,9 @@ you save:
   the listed stamp's position, as on the Completeness screen.
 - **Stamps named on no counted checklist** — stamps that are in scope but are no part of the goal,
   because no checklist of a counted kind names them or a stamp they are a variant of. It is how a gap
-  in the checklists shows. The figure is given for the goal and under each line; the line's figure
-  opens the **Stamps** list on that line's area and years. (The Stamps list has no filter for *on no
-  checklist* yet, so the list shows the whole area and years.)
+  in the checklists shows. The figure is given for the goal and under each line, and each opens
+  the **Stamps** list on exactly those stamps, before the goal is saved too. The list says **On no
+  counted checklist** above its rows; press it to take the filter off.
 - **Stamps with no year** — under a line that names years: how many stamps of its area have no year
   and therefore fall outside the line.
 

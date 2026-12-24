@@ -69,9 +69,13 @@ import { listReplaceableCopies, recordReplacement } from "../../src/lib/replacem
 import {
   countStamps,
   getQuickCatalogPriceContext,
+  listStampAreaFacets,
   listStampsPaginated,
+  listStampYearFacets,
 } from "../../src/lib/shell/stamp-reads";
 import { quickSetCatalogPrices } from "../../src/lib/stamps";
+import type { ChecklistKind } from "../../src/lib/checklist-kind";
+import { gapFilterValue, readGapFilter } from "../../src/lib/collecting-goal-gap-rules";
 import type { GoalFilterStatus } from "../../src/lib/collecting-goal-mark-rules";
 import { getPhoneGoalMarks, getPhoneStampGoals } from "../../src/lib/phone-goals";
 import { loadSearchStampGoals } from "../../src/lib/collection-search-goals";
@@ -846,8 +850,30 @@ describe("collecting goals — the reads (#3124)", () => {
       checklistKinds: null,
       ...over,
     });
-    const count = (checklistKinds: string[], lines: CollectingGoalInput["lines"]) =>
-      getGoalScopeCounters(userId, collectionId, { checklistKinds, lines });
+    const count = async (checklistKinds: ChecklistKind[], lines: CollectingGoalInput["lines"]) => {
+      const counters = await getGoalScopeCounters(userId, collectionId, { checklistKinds, lines });
+      // A scope of no lines has no figure, so no list to open.
+      if (lines.length === 0) return counters;
+      // The Stamps list opened from a figure holds as many stamps as the figure says (#3619): of the
+      // whole scope and of each line, for every scope counted here.
+      const listed = (at: number | null) =>
+        countStamps(userId, collectionId, { gap: gapOf(checklistKinds, lines, at) });
+      assert.equal(await listed(null), counters.uncounted);
+      for (const [i, one] of counters.lines.entries()) assert.equal(await listed(i), one.uncounted, `line ${i}`);
+      return counters;
+    };
+    // Through the address, as the link carries it.
+    const gapOf = (checklistKinds: ChecklistKind[], lines: CollectingGoalInput["lines"], at: number | null) => {
+      const gap = readGapFilter(
+        gapFilterValue({
+          checklistKinds,
+          lines: lines.map((l) => ({ ...l, checklistKinds: l.checklistKinds as ChecklistKind[] | null })),
+          line: at,
+        })
+      );
+      assert.ok(gap);
+      return gap;
+    };
 
     try {
       // Standard checklists over all of Poland: 226, 227 and 300 are positions. The variants answer
@@ -863,6 +889,19 @@ describe("collecting goals — the reads (#3124)", () => {
       const saved = await createCollectingGoal(userId, collectionId, goalInput(d, { name: "Counted", lines: [line()] }));
       assert.equal((await getGoalPositions(userId, collectionId, saved)).length, 3);
       await deleteCollectingGoal(userId, collectionId, saved);
+
+      // And they are those stamps, on the list and on both of its facet rails; a scope of another
+      // collection's area keeps nothing.
+      const gap = gapOf(["standard"], [line()], null);
+      const listed = await listStampsPaginated(userId, collectionId, { gap, pageSize: 50 });
+      const listedIds = listed.items.map((s) => s.id);
+      assert.equal(listedIds.length, 2);
+      assert.ok(listedIds.includes(undated));
+      assert.ok(![s226, s226x, s226y, s227, s300].some((id) => listedIds.includes(id)));
+      const total = (rows: { count: number }[]) => rows.reduce((sum, row) => sum + row.count, 0);
+      assert.equal(total(await listStampYearFacets(userId, collectionId, { gap })), 2);
+      assert.equal(total(await listStampAreaFacets(userId, collectionId, { gap })), 2);
+      assert.equal(await countStamps(userId, collectionId, { gap: gapOf(["standard"], [line({ areaId: "elsewhere" })], 0) }), 0);
 
       // Specialised checklists, 1925 only: the two variants and 227. The umbrella 226 is named on
       // no specialised checklist, nor is the stray stamp; the undated stamp falls outside the years.

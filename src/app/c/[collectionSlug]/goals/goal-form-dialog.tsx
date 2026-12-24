@@ -40,9 +40,9 @@ import {
   type GoalDraftLine,
 } from "@/lib/collecting-goal-draft";
 import { formatRowName, SINGLE_FORMAT_NAME, type FormatId } from "@/lib/collecting-goal-format-rules";
+import { gapListHref } from "@/lib/collecting-goal-gap-rules";
 import type { GoalScopeCounters } from "@/lib/collecting-goal-reads";
 import type { ConditionPresetData } from "@/lib/condition-presets";
-import { AREA_FILTER_PARAM, YEAR_FILTER_PARAM } from "@/lib/list-area-year-filter";
 import { InfoHint } from "@/app/c/[collectionSlug]/shared/info-hint";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { certificatePresetsKey, useCertificatePresets } from "@/app/c/[collectionSlug]/shared/use-collecting-goals";
@@ -182,15 +182,6 @@ function showWhole(el: HTMLElement | null) {
 /** What *unsaved* is measured against: the name and the draft's canonical form. */
 function fingerprint(name: string, draft: GoalDraft): string {
   return `${name.trim()}\u0000${draftFingerprint(draft)}`;
-}
-
-/** The Stamps list narrowed to a line's area and — where it reads as the list's own year filter —
- *  its years. */
-function stampsHref(collectionSlug: string, line: GoalDraftLine): string {
-  const params = new URLSearchParams({ [AREA_FILTER_PARAM]: line.areaId });
-  const years = line.years.trim().replace(/\s*[–—-]\s*/, "-");
-  params.set(YEAR_FILTER_PARAM, years === "" ? "all" : years);
-  return `/c/${collectionSlug}/stamps?${params.toString()}`;
 }
 
 function countLabel(n: number, one: string, many: string): string {
@@ -359,6 +350,19 @@ export function GoalFormDialog({
     finished.forEach((line, i) => map.set(line.key, counters.data!.lines[i]));
     return map;
   }, [counters.data, draft.lines]);
+
+  /** The Stamps list of the stamps on no counted checklist (#3619): of one line, or of the whole
+   *  scope. It carries the scope as it stands here, so a goal not saved yet opens them too. */
+  function gapHref(lineKey: string | null): string | null {
+    if (!scope.ok) return null;
+    const line = lineKey === null ? null : draft.lines.filter((l) => l.areaId).findIndex((l) => l.key === lineKey);
+    if (line === -1) return null;
+    return gapListHref(`/c/${collectionSlug}/stamps`, {
+      checklistKinds: scope.value.checklistKinds,
+      lines: scope.value.lines,
+      line,
+    });
+  }
 
   const copyable = otherGoals.filter((g) => g.ladder.length > 0);
 
@@ -850,8 +854,14 @@ export function GoalFormDialog({
                       </strong>
                       {counters.data.stamps !== counters.data.positions &&
                         ` · ${countLabel(counters.data.stamps, "stamp", "stamps")}`}
-                      {counters.data.uncounted > 0 &&
-                        ` · ${countLabel(counters.data.uncounted, "stamp", "stamps")} on no counted checklist`}
+                      {counters.data.uncounted > 0 && (
+                        <>
+                          {" · "}
+                          <Link href={gapHref(null) ?? ""} target="_blank" style={{ color: "var(--color-accent)" }}>
+                            {countLabel(counters.data.uncounted, "stamp", "stamps")} on no counted checklist
+                          </Link>
+                        </>
+                      )}
                     </>
                   )}
                 </div>
@@ -874,6 +884,7 @@ export function GoalFormDialog({
                   const own = lineCounters.get(line.key);
                   const counts = ownCounts(line);
                   const open = !line.except && openCounts.has(line.key);
+                  const lineGapHref = gapHref(line.key);
                   return (
                     <div key={line.key} style={LINE_ROW}>
                       <div style={LINE_GRID}>
@@ -1001,14 +1012,14 @@ export function GoalFormDialog({
                       )}
                       {own && (own.uncounted > 0 || (own.noYear ?? 0) > 0) && (
                         <div style={{ ...MUTED, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
-                          {own.uncounted > 0 && (
+                          {own.uncounted > 0 && lineGapHref && (
                             <Link
-                              href={stampsHref(collectionSlug, line)}
+                              href={lineGapHref}
                               target="_blank"
                               style={{ color: "var(--color-accent)" }}
                             >
                               {countLabel(own.uncounted, "stamp here is", "stamps here are")} named on no
-                              counted checklist — open the Stamps list
+                              counted checklist — show them in the Stamps list
                             </Link>
                           )}
                           {(own.noYear ?? 0) > 0 && (

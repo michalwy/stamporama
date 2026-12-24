@@ -1,4 +1,5 @@
 import "server-only";
+import type { GapFilter } from "./collecting-goal-gap-rules";
 import type { GoalFilter } from "./collecting-goal-mark-rules";
 import { foldedSearchFilter, foldedSearchMatches, nameSearchClauses } from "./search-fold";
 import type { Decimal } from "@prisma/client/runtime/client";
@@ -456,6 +457,11 @@ export interface StampListFilterOpts {
   goal?: GoalFilter;
   /** The stamps {@link goal} keeps — set by the reads themselves, never by a caller. */
   goalStampIds?: string[];
+  /** The gap filter (#3619): only the stamps of a goal's scope that no counted checklist names.
+   *  Resolved inside each read, as {@link goal} is. */
+  gap?: GapFilter;
+  /** The stamps {@link gap} keeps — set by the reads themselves, never by a caller. */
+  gapStampIds?: string[];
 }
 
 // ── Stamp picker search (inventory item dialog, #104) ──────────────────────

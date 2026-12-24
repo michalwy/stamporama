@@ -5,7 +5,7 @@
 // writes and the reads that need only the catalogue.
 
 import "server-only";
-import { goalFilterStampIds } from "../collecting-goal-filter";
+import { gapFilterStampIds, goalFilterStampIds } from "../collecting-goal-filter";
 import { speakingGoalScopes, stampInGoalScopeWhere } from "../collecting-goal-facet-where";
 import { searchTextFilter } from "../search-fields";
 import { nameSearchClauses } from "../search-fold";
@@ -306,13 +306,17 @@ async function buildStampListItems(
 }
 
 
-/** The filters with the Goal filter (#3128) resolved to the stamps it keeps; untouched without one. */
-async function withGoalStamps<T extends Pick<StampListFilterOpts, "goal" | "goalStampIds">>(
-  collectionId: string,
-  opts: T
-): Promise<T> {
-  if (!opts.goal) return opts;
-  return { ...opts, goalStampIds: await goalFilterStampIds(collectionId, opts.goal) };
+/** The filters with the Goal filter (#3128) and the gap filter (#3619) resolved to the stamps they
+ *  keep; untouched without either. */
+async function withGoalStamps<
+  T extends Pick<StampListFilterOpts, "goal" | "goalStampIds" | "gap" | "gapStampIds">,
+>(collectionId: string, opts: T): Promise<T> {
+  if (!opts.goal && !opts.gap) return opts;
+  const [goalStampIds, gapStampIds] = await Promise.all([
+    goalFilterStampIds(collectionId, opts.goal),
+    gapFilterStampIds(collectionId, opts.gap),
+  ]);
+  return { ...opts, goalStampIds, gapStampIds };
 }
 
 /** Build the Prisma `where` for the stamp list from the active filters.
@@ -333,6 +337,10 @@ function buildStampListWhere(collectionId: string, opts: StampListFilterOpts): a
 
   if (opts.goalStampIds) {
     conditions.push({ id: { in: opts.goalStampIds } });
+  }
+
+  if (opts.gapStampIds) {
+    conditions.push({ id: { in: opts.gapStampIds } });
   }
 
   if (opts.search) {

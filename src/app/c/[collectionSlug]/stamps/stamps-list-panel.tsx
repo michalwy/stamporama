@@ -8,6 +8,7 @@ import type { CollectionAreaData } from "@/lib/areas";
 import type { StampListItem, StampSortBy } from "@/lib/stamps";
 import { ListFilterSidebar } from "@/app/c/[collectionSlug]/shared/list-filter-sidebar";
 import { useListAreaYearFilter } from "@/app/c/[collectionSlug]/shared/use-list-area-year-filter";
+import { GAP_PARAM, readGapFilter } from "@/lib/collecting-goal-gap-rules";
 import { useGoalFilter } from "@/app/c/[collectionSlug]/goals/goal-filter-control";
 import { InfiniteScrollSentinel } from "@/app/c/[collectionSlug]/shared/infinite-scroll-sentinel";
 import { ListToolbar, type SortOption } from "@/app/c/[collectionSlug]/shared/list-toolbar";
@@ -33,6 +34,8 @@ import {
   type StampYearFacetFilters,
   type StampAreaFacetFilters,
 } from "./use-stamps-query";
+import { filterTriggerStyle } from "@/app/c/[collectionSlug]/shared/filter-popover";
+import { Icon } from "@/app/icons";
 import { IssueFormatFilter } from "@/app/c/[collectionSlug]/shared/issue-format-filter";
 import { MultiSelectFilter } from "@/app/c/[collectionSlug]/shared/multi-select-filter";
 import { TagFilterControl } from "@/app/c/[collectionSlug]/shared/tag-filter-control";
@@ -85,6 +88,10 @@ export function StampsListPanel({
   const { filterAreaId, year } = useListAreaYearFilter(collectionId, areas);
   // The Goal filter (#3128): in the address beside area and year, never remembered.
   const { goal } = useGoalFilter(collectionId);
+  // The stamps of a goal's scope on no counted checklist (#3619): in force only when the list was
+  // opened from that figure, and dropped where the address does not state it whole.
+  const gapParam = searchParams.get(GAP_PARAM);
+  const gap = gapParam && readGapFilter(gapParam) ? gapParam : undefined;
 
   // Whether a selected area brings its sub-areas with it is the collector's choice (#385); the
   // toggle lives in the area sidebar and the resolution is shared so every list agrees.
@@ -163,13 +170,14 @@ export function StampsListPanel({
       ...attributeFilters,
       ...tagFilter,
       goal,
+      gap,
       year: year || undefined,
       displayConditionId: displayConditionId || undefined,
       displayFormatId: displayFormatId || undefined,
       sortBy,
       sortDir,
     }),
-    [goal, filterAreaIds, search, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, issueId, attributeFilters, tagFilter, year, displayConditionId, displayFormatId, sortBy, sortDir]
+    [goal, gap, filterAreaIds, search, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, issueId, attributeFilters, tagFilter, year, displayConditionId, displayFormatId, sortBy, sortDir]
   );
 
   const yearFacetFilters: StampYearFacetFilters = useMemo(
@@ -184,8 +192,9 @@ export function StampsListPanel({
       ...attributeFilters,
       ...tagFilter,
       goal,
+      gap,
     }),
-    [goal, filterAreaIds, search, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, issueId, attributeFilters, tagFilter]
+    [goal, gap, filterAreaIds, search, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, issueId, attributeFilters, tagFilter]
   );
 
   const { data: yearFacets, isLoading: yearsLoading } = useStampYears(
@@ -207,8 +216,9 @@ export function StampsListPanel({
       ...attributeFilters,
       ...tagFilter,
       goal,
+      gap,
     }),
-    [goal, search, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, issueId, year, attributeFilters, tagFilter]
+    [goal, gap, search, narrowedSearchFields, effectiveCatalogVendorId, effectiveCatalogNumber, sentCatalogScope, issueId, year, attributeFilters, tagFilter]
   );
 
   const { data: areaFacets } = useStampAreaFacets(collectionId, areaFacetFilters);
@@ -272,6 +282,7 @@ export function StampsListPanel({
     search ||
     catalogNumber ||
     issueId ||
+    gap ||
     year ||
     Object.keys(attributeFilters).length > 0 ||
     (tagFilter.tagIds?.length ?? 0) > 0
@@ -343,6 +354,17 @@ export function StampsListPanel({
               flex: 1,
             }}
           >
+            {gap && (
+              <button
+                type="button"
+                aria-label="Remove the filter: on no counted checklist"
+                onClick={() => updateParams({ [GAP_PARAM]: "" })}
+                style={filterTriggerStyle({ active: true })}
+              >
+                On no counted checklist
+                <Icon name="close" size="xs" />
+              </button>
+            )}
             <IssueFilterAutocomplete
               collectionId={collectionId}
               areaIds={filterAreaIds}

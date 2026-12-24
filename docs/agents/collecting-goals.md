@@ -165,6 +165,11 @@ Paused goals are left out of the first two unless `includePaused` is passed.
   the in-scope stamps, asked `ASKED_AT_ONCE` at a time), and per line with years the stamps of its
   area with no year. Only stamps that count towards a series are counted (#2470). Do not count a
   scope any other way.
+- **The uncounted figure opens the Stamps list on exactly those stamps** (#3619, the owner,
+  2026-12-24): the *gap filter* (`noChecklist=…`, `collecting-goal-gap-rules.ts`) carries the scope
+  itself, saved or not, and the line asked about. The figure and the list are one read
+  (`readScopeGap`); never narrow one without the other. Like the Goal filter it is neither
+  remembered nor in a saved preset.
 - **Deleting says what goes with it.** A preset in use is refused before the click (`disabledHint`
   naming the goals) and again by the server. The delete dialogs of an area, a condition and a
   certificate status add `areaDeleteNote` / `conditionDeleteNote` / `certificateStatusDeleteNote`,
