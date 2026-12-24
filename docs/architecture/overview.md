@@ -218,6 +218,25 @@ names a header the proxy sets itself, replacing whatever the client sent; Better
 the app takes the **last** entry of `X-Forwarded-For` — what the nearest proxy appended — and never
 the first, which is whatever the client chose to send (`clientAddress`, `src/lib/rate-limit.ts`).
 
+The third is optional: **an address of its own for the links sent to clients** (#3632). A sale's copy
+choice, a proposal, an exchange, a specification and a post's preview are opened by people without an
+account, and `STAMPORAMA_CLIENT_LINKS_URL` makes those links with another address than the one the
+collector works at (`src/lib/client-links-setting.ts`, `useClientLink`). The app serves the same pages
+whichever address they are asked at, so a link sent earlier keeps working; whatever is in front has to pass that
+address on to the app. It may pass everything, or only what a client's page is made of:
+
+| Method | Path | What |
+|---|---|---|
+| `GET` | `/s/…`, `/p/…`, `/t/…`, `/spec/…`, `/fb/…` | the pages |
+| `GET` | `/api/s/…`, `/api/p/…`, `/api/t/…`, `/api/spec/…`, `/api/fb/…` | their photos |
+| `POST` | `/api/s/…`, `/api/p/…`, `/api/t/…` | the client's answers |
+| `POST` | `/api/feedback` | *Report a problem*, up to 51 MB with its pictures; only where the installation takes reports |
+| `GET` | `/_next/static/…`, `/icon.svg`, `/apple-icon.png`, `/favicon.ico` | scripts, styles and icons |
+
+The request headers `RSC` and `Next-*` have to get through: moving around inside an open page is told from
+a new visit by them. A report names the page it is sent from in `X-Feedback-Shared-Page` (its path, with the
+link's token), so what is in front can tell which link it belongs to without reading the body.
+
 **Rate limits are counted in the database** (#3449; ADR-0094 §9), so several copies of the app count
 together and a restart forgets nothing. The app's own fixed windows are rows of `rate_limit_window`,
 counted by one statement with the database's clock (`src/lib/rate-limit-store.ts`); Better Auth counts
@@ -1024,6 +1043,7 @@ A second, **versioned** HTTP surface beside the screen API, for an agentic AI cl
 | `BETTER_AUTH_SECRET` | yes | Random secret for auth session signing (generate with `openssl rand -base64 32`) |
 | `BETTER_AUTH_URL` | yes | Public base URL of the app (e.g. `http://localhost:3000`). Also the base of every absolute link the app writes to itself: the `{offerUrl}` listing-template token (#415/#416), the one-time file links (#3107) and the photo and attachment links the assistant reads (#3498) |
 | `STAMPORAMA_ALLOW_REGISTRATION` | no | `true` lets anyone who reaches the instance create an account. Off by default: only the first account can be created (#2713). Since #2719 it is the **default** only — once an administrator has used the switch at `/admin`, that setting decides |
+| `STAMPORAMA_CLIENT_LINKS_URL` | no | What the links sent to buyers and partners start with (#3632), for example `https://links.example.com`, with no path. Unset, or not such an address (said in the log at the start): the address the collector has open. See *Behind a reverse proxy* |
 | `STAMPORAMA_FEEDBACK` | no | `on` lets people send in-app feedback, stored in this installation and read by its administrators (#3477). Off by default: the app links to the project's issue page instead |
 | `FEEDBACK_NOTIFY_URL`, `FEEDBACK_NOTIFY_TOKEN` | no | A claude.ai routine's API trigger and its token: fired with an empty `{}` body after a feedback report is stored, at most once per 30 s, never blocking the report (#2721). Both or nothing |
 | `STAMPORAMA_IDENTITY_SOURCE` | no | Where accounts come from (#3479; [ADR-0096](../decisions/0096-accounts-from-an-external-identity-provider.md)): `local`, or unset, for accounts of its own; `external` for one OpenID Connect provider, for an installation that belongs to a larger setup. The next five are read only then, and a wrong one stops the start |

@@ -17,6 +17,8 @@ import { SpecialisedChecklistsProvider } from "./shared/specialised-checklists";
 import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference";
 import { listSearchableCatalogVendors } from "@/lib/areas";
 import { CatalogSearchScopeProvider } from "./shared/catalog-search-scope";
+import { ClientLinksProvider } from "./shared/client-links";
+import { clientLinksOrigin } from "@/lib/client-links-setting";
 
 interface CollectionLayoutProps {
   children: React.ReactNode;
@@ -92,7 +94,7 @@ export default async function CollectionLayout({
               }
               corner={<ScanUploadsPanel collectionId={collection.id} collectionSlug={collectionSlug} />}
             >
-              {children}
+              <ClientLinksProvider origin={clientLinksOrigin()}>{children}</ClientLinksProvider>
             </CollectionFrame>
           </CatalogSearchScopeProvider>
         </UmbrellaPricesQuestionProvider>

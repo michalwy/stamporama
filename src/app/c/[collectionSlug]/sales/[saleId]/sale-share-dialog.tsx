@@ -25,6 +25,7 @@ import {
   fromLocalInputValue,
   toLocalInputValue,
 } from "@/app/c/[collectionSlug]/auctions/auction-format";
+import { useClientLink } from "@/app/c/[collectionSlug]/shared/client-links";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 import { languageLabel, normalizeLanguage } from "@/lib/languages";
 import { hasSaleShareLabels, SALE_SHARE_LANGUAGES } from "@/lib/sale-share-labels";
@@ -267,9 +268,10 @@ export function SaleShareDialog({
    *  minted an address and is about to copy it. */
   onChanged: () => void;
 }) {
-  // The URL of a link minted in this session. Kept apart from the one read off the sale only so the
+  // The path of a link minted in this session. Kept apart from the one read off the sale only so the
   // address is on screen the instant it is minted, ahead of the refetch behind the dialog.
   const [minted, setMinted] = useState<string | null>(null);
+  const clientLink = useClientLink();
   // The expiry a link minted in this session was given, for the invitation's `{expires}` ahead of the
   // refetch, as `minted` is for its address.
   const [mintedExpiry, setMintedExpiry] = useState<string | null>(null);
@@ -319,7 +321,7 @@ export function SaleShareDialog({
       if (mint) {
         const result = await createSaleShareLinkAction(collectionId, saleId, expiresAt, language);
         if (result.status === "success") {
-          setMinted(`${window.location.origin}/s/${result.token}`);
+          setMinted(`/s/${result.token}`);
           setMintedExpiry(expiresAt || null);
           setConfirmRegenerate(false);
           setCopied(false);
@@ -335,11 +337,11 @@ export function SaleShareDialog({
     });
   }
 
-  // The address as the buyer would type it, built from the origin the seller is already looking at —
-  // by construction the right one — and from the token the sale carries, so it survives this dialog
-  // being closed and reopened. `minted` leads only because it lands a moment sooner.
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const link = minted ?? (share?.address.readable ? `${origin}/s/${share.address.token}` : null);
+  // The address as the buyer would type it (`useClientLink`), built from the token the sale carries, so
+  // it survives this dialog being closed and reopened. `minted` leads only because it lands a moment
+  // sooner.
+  const path = minted ?? (share?.address.readable ? `/s/${share.address.token}` : null);
+  const link = path && clientLink(path);
   const unreadable = !link && share && !share.address.readable ? share.address.reason : null;
 
   const savedExpiry = minted ? mintedExpiry : (share?.expiresAt ?? null);
@@ -443,7 +445,7 @@ export function SaleShareDialog({
                       type="button"
                       style={LINK_BUTTON}
                       title="Open the page as the buyer sees it, in a new tab"
-                      onClick={() => window.open(link, "_blank", "noopener,noreferrer")}
+                      onClick={() => path && window.open(path, "_blank", "noopener,noreferrer")}
                     >
                       <Icon name="externalLink" size="sm" />
                       Open as buyer

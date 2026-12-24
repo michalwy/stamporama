@@ -28,6 +28,7 @@ import {
   ProposalStatusChip,
   proposalTotalText,
 } from "@/app/c/[collectionSlug]/offers/proposals/proposal-parts";
+import { useClientLink } from "@/app/c/[collectionSlug]/shared/client-links";
 import { useHydrated } from "@/app/c/[collectionSlug]/shared/lot-view-prefs";
 import { PhoneProposalMoves } from "./phone-proposal-moves";
 
@@ -182,6 +183,7 @@ function PhoneProposalHandover({
   const [error, setError] = useState<string | undefined>();
   // A link made here, in use before the page is read again.
   const [minted, setMinted] = useState<string | null>(null);
+  const clientLink = useClientLink();
 
   const token = minted ?? (proposal.link && "token" in proposal.link ? proposal.link.token : null);
   const unreadable = !token && proposal.link !== null;
@@ -197,7 +199,7 @@ function PhoneProposalHandover({
   /** The live link's address — made now when the proposal has none. Null, with the reason said, when
    *  there is none to hand over. */
   async function linkAddress(): Promise<string | null> {
-    if (token) return `${window.location.origin}${proposalSharePath(token)}`;
+    if (token) return clientLink(proposalSharePath(token));
     if (unreadable) {
       setError("The link's address cannot be read here. Make a new link at the desk — Print or share… → New link.");
       return null;
@@ -209,7 +211,7 @@ function PhoneProposalHandover({
       return null;
     }
     setMinted(result.token);
-    return `${window.location.origin}${proposalSharePath(result.token)}`;
+    return clientLink(proposalSharePath(result.token));
   }
 
   async function markSent(): Promise<string | null> {

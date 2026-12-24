@@ -124,8 +124,11 @@ export function FeedbackDialog({
       ...collectFeedbackContext(),
     };
     let body: BodyInit;
-    // A shared page's dialog says so up front, so the server can refuse anyone else unread (#2746).
-    const headers: Record<string, string> = anonymous ? { [FEEDBACK_SHARED_PAGE_HEADER]: "1" } : {};
+    // A shared page's dialog says so up front, so the server can refuse anyone else unread (#2746), and
+    // which page it is, so whatever is in front of the server can tell without the body too (#3632).
+    const headers: Record<string, string> = anonymous
+      ? { [FEEDBACK_SHARED_PAGE_HEADER]: window.location.pathname }
+      : {};
     if (pictures.length > 0) {
       const form = new FormData();
       form.append("report", JSON.stringify(report));

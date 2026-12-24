@@ -57,6 +57,7 @@ import { instanceDepartedCopyPhotoTtlMs } from "@/lib/departed-copy-photo-retent
 import { deleteWhatIsDue } from "@/lib/admin-due-deletion";
 import { RESTORABLE_DAYS } from "@/lib/shell/closing-rules";
 import { sweepShareLinkVisits } from "@/lib/share-link-visits";
+import { clientLinksProblem } from "@/lib/client-links-setting";
 import { purgeClosedFeedbackPictures } from "@/lib/feedback";
 import { CLOSED_FEEDBACK_PICTURE_DAYS } from "@/lib/feedback-attachment-rules";
 import { MAIL_ATTEMPT_RETENTION_DAYS } from "@/lib/mail/attempt-rules";
@@ -491,5 +492,8 @@ export async function start(): Promise<void> {
   if (process.env.NODE_ENV === "production") {
     stopBeforeExit("SIGTERM", () => stopBackgroundJobs(STOP_JOBS_WITHIN_MS));
   }
+  // Said by the process that serves the screens, which is where the links are made (#3632).
+  const linksProblem = clientLinksProblem();
+  if (linksProblem) console.warn(`[share-link] ${linksProblem}`);
   await startBackgroundWork();
 }

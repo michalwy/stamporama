@@ -23,6 +23,7 @@ import {
   revokeOfferSpecificationShareLinkAction,
 } from "@/app/actions/offers";
 import { formControl, multiLineFormControl } from "@/app/control-style";
+import { useClientLink } from "@/app/c/[collectionSlug]/shared/client-links";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 
 // The collector's end of the specification link (#1760) — the sale buyer link's dialog (#699) with
@@ -111,18 +112,17 @@ export function SpecificationShareDialog({
   const language = chosen ?? share?.language ?? data?.offerLanguage ?? null;
   const newLanguage = !!share && language !== share.language;
 
-  // The address of a link minted in this dialog, on screen before the refetch lands.
+  // The path of a link minted in this dialog, on screen before the refetch lands.
   const [minted, setMinted] = useState<string | null>(null);
+  const clientLink = useClientLink();
   const [copied, setCopied] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
   const shownError = error ?? (isError ? "Could not read the link. Please try again." : undefined);
 
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const link =
-    minted ??
-    (share?.address.readable ? `${origin}${offerSpecificationSharePath(share.address.token)}` : null);
+  const path = minted ?? (share?.address.readable ? offerSpecificationSharePath(share.address.token) : null);
+  const link = path && clientLink(path);
   const unreadable = !link && share && !share.address.readable ? share.address.reason : null;
 
   function mint() {
@@ -130,7 +130,7 @@ export function SpecificationShareDialog({
     startTransition(async () => {
       const result = await createOfferSpecificationShareLinkAction(collectionId, offerId, language);
       if (result.status === "success") {
-        setMinted(`${window.location.origin}${offerSpecificationSharePath(result.token)}`);
+        setMinted(offerSpecificationSharePath(result.token));
         setConfirmRegenerate(false);
         setCopied(false);
         await queryClient.invalidateQueries({ queryKey: shareLinkKey(offerId) });
@@ -195,7 +195,7 @@ export function SpecificationShareDialog({
                 </DialogSecondaryButton>
                 <DialogSecondaryButton
                   type="button"
-                  onClick={() => window.open(link, "_blank", "noopener,noreferrer")}
+                  onClick={() => path && window.open(path, "_blank", "noopener,noreferrer")}
                 >
                   Open as the buyer sees it
                 </DialogSecondaryButton>

@@ -69,6 +69,8 @@ services:
       # quiet log is occasionally what a local session actually wants. Production reads it from .env,
       # where it ships commented out.
       STAMPORAMA_ALLEGRO_DEBUG: ${STAMPORAMA_ALLEGRO_DEBUG:-1}
+      # The address of client links (#3632), the one the app is open at unless it is set.
+      STAMPORAMA_CLIENT_LINKS_URL: ${STAMPORAMA_CLIENT_LINKS_URL:-}
       # In-app feedback (#3477), off as everywhere; `on` in the environment shows the other state.
       STAMPORAMA_FEEDBACK: ${STAMPORAMA_FEEDBACK:-}
       # Mail to the collector (#1372), off unless the developer's environment names a provider.

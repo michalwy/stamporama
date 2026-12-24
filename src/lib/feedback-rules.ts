@@ -214,6 +214,7 @@ export const ANONYMOUS_WINDOW_MS = 60 * 60 * 1000;
  * The request header the shared pages' dialog sends (#2746), so `POST /api/feedback` can tell a
  * visitor of a shared page from any other caller without a session **before it reads the body**:
  * an anonymous request without it is refused unread. It decides nothing alone — the body's own
- * address must still be a shared page — it only lets the refusal come first.
+ * address must still be a shared page — it only lets the refusal come first. Its value is the page's
+ * path (#3632), for a proxy that has to know which link a report belongs to; the app does not read it.
  */
 export const FEEDBACK_SHARED_PAGE_HEADER = "x-feedback-shared-page";
