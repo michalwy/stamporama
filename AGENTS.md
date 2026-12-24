@@ -111,7 +111,8 @@ part (#2979):
   project instructions say (#3016, #3362). → [`release-versioning.md`](docs/agents/release-versioning.md)
 - **Deployment and infrastructure are managed outside this repository**; if a change needs infrastructure
   work (ports, environment variables, secrets, domains), describe it in the pull request and ask the
-  maintainer (#3152).
+  maintainer (#3152). A request to the platform is an issue in `michalwy/infra-requests`, labelled
+  `infra-request`.
 
 ## Topic Map
 

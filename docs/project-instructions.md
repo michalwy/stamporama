@@ -95,7 +95,8 @@ which holds for every thread:
 Deployment and infrastructure are managed outside this repository, and nothing in it — code, docs,
 issues, pull requests, comments — describes them. A thread whose change needs infrastructure work
 (ports, environment variables, secrets, domains) describes the need in its pull request, reports it
-to you to take to the owner, and carries on with what it can do without it.
+to you to take to the owner, and carries on with what it can do without it. A request to the platform
+is an issue in `michalwy/infra-requests`, labelled `infra-request`.
 
 ## Merges
 
