@@ -106,11 +106,11 @@ sidebar.
 
 ### The goal editor
 
-The editor is a large window, nearly the size of the browser, in two columns: on the left, the
-wider one, what you collect (name, checklists, scope, the count of positions), on the right to what
-standard (condition priorities, certificate requirements). The scope lines and the requirement rows each scroll in their own box, so a goal of
-many lines keeps the window's size. The ⓘ beside a heading explains it. Closing the window with
-changes not saved asks first; **Delete** and **Pause** / **Resume** are at its foot.
+The editor is a wide window in two columns: on the left the goal's settings (name, checklists,
+formats, condition priorities, certificate requirements), on the right its **Scope**, with the count
+of positions beside the heading. A goal of many lines keeps the window's size: the lines scroll, and
+**Add line** stays under them. The ⓘ beside a heading explains it, and **Edit in Settings** opens the
+screen where the sets a field offers are kept. Closing the window with changes not saved asks first; **Delete** and **Pause** / **Resume** are at its foot.
 
 - **Name.**
 - **Condition priorities** — one of your sets, or **Collected, no condition preference**: every
@@ -118,21 +118,22 @@ changes not saved asks first; **Delete** and **Pause** / **Resume** are at its f
 - **Checklists** — **Standard**, **Specialised** or both; at least one, and Standard alone on a new
   goal. The goal's positions are the stamps these checklists name. This is the goal's own setting:
   it does not follow the **Show specialised checklists** switch.
-- **Scope** — one or more lines. A line is an **area**, picked from the area tree (search it, or
+- **Scope** — one or more lines, a row each. **Add line**, under the last one, puts the next line
+  where the button was, ready for its area. A line is an **area**, picked from the area tree (search it, or
   open a branch to go deeper), which covers every area under it, and
   optionally **years** written the way the lists' year filter takes them: a year (`1928`), a decade
   (`1920s`) or a span with either end open (`1918-1939`, `1944-`, `-1918`). Leave the years empty
   for all years. A stamp belongs to the goal when it is inside at least one line and inside no
   **Except** line; the order of the lines means nothing. A line can count other checklists than the
-  goal does: press **Checklists: as the goal. Change for this line…** and tick its own; **As the
-  goal** puts it back.
+  goal does: press **As the goal** in its **Counts** column and tick its own under the line. The
+  column then names them, and **As the goal** under the line puts it back.
 - **Formats** — **Any format** (every goal's default): a stamp held in any format is held, once.
   **In these formats**: a list of format rows, and **each row is a position of its own for every
   stamp** — *Single* and *Horizontal pair or Vertical pair* make each stamp two positions. A row
   may hold several formats that count alike (**+ or…**); any of them fills it. A format can be in
   one row only, and covers and pieces are not offered. A copy fills a row only when its format is
   in it: a block of four fills neither a single nor a pair row. With two rows or more, a line can
-  collect only some of them: **Formats: as the goal. Change for this line…**. The certificate
+  collect only some of them, ticked in the same place as its checklists (**Counts**). The certificate
   requirements read a pair's or a block's value as the single's. A format a goal collects cannot be
   deleted until the goal no longer names it.
 - **Certificate requirements** — choose **No certificate asked for**, one of your sets (its rows
@@ -155,7 +156,7 @@ changes not saved asks first; **Delete** and **Pause** / **Resume** are at its f
 
 ### What the editor tells you about the scope
 
-Under the scope the editor counts what the lines, as they stand in the editor, would make — before
+In the Scope heading and under the lines the editor counts what the lines, as they stand in the editor, would make — before
 you save:
 
 - **Positions** — how many stamps the goal consists of: the stamps in scope that a counted

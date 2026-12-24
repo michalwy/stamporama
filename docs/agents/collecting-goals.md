@@ -139,8 +139,13 @@ Paused goals are left out of the first two unless `includePaused` is passed.
   the ladder). It reads through the list's own queries (`useCollectingGoals`, `useGoalBoard`), so a
   save in the dialog shows at once.
 - **The editor is `GoalFormDialog`** (`goal-form-dialog.tsx`), opened by *Add goal*, the row's
-  *Edit* and the page's *Edit*: `FORM_DIALOG_COLUMNS_WIDTH`, **fixed height**, two columns (*what
-  you collect* / *to what standard*); the scope lines and the ladder each scroll in their own box.
+  *Edit* and the page's *Edit*: at most 100rem wide (#3257), **fixed height** of at most 48rem, the
+  goal's single settings in a narrow left column and **the scope alone on the right** (#3617, the
+  owner, 2026-12-24: a box the height of the window put *+ Add line* a screen away from the lines).
+  A line is one row; what it counts apart from the goal opens under it from its *Counts* column.
+  **The button that adds a row stands where the row will appear** (`AddRowButton`), the new row takes
+  the focus, and when the lines overflow only they scroll, the button staying under them. The
+  certificate rows take their own height, with no box.
   Explanations are `InfoHint`s. *Certificate requirements* is a picker (#3171): *No certificate
   asked for*, the sets (shown read-only), *Own for this goal…* (the rows editor, seeded from the set
   it leaves, with *Save as a set…* creating a set and picking it); the draft keeps `certSource` so

@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, useTransition, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ConfirmDialog,
-  DIALOG_MAX_HEIGHT,
   DIALOG_MAX_WIDTH,
   DialogActions,
   DialogDestructiveButton,
@@ -14,6 +13,7 @@ import {
   LabelWithError,
 } from "@/app/dialog-shell";
 import { Icon } from "@/app/icons";
+import { baseBtn } from "@/app/button-style";
 import { formControl } from "@/app/control-style";
 import { AreaTreeSelect, buildAreaTree } from "@/app/area-tree-select";
 import {
@@ -53,22 +53,21 @@ import { useCollectionFormats } from "@/app/c/[collectionSlug]/shared/use-displa
 // list's `⋮`, its *Add goal* button and the goal page's *Edit* — never from a click on a row, which
 // opens the goal's page (the owner, 2026-12-13).
 //
-// Two columns (#1931): on the left *what you collect* — the name, the kinds of checklist, the scope
-// lines and the live count of positions; on the right *to what standard* — the condition priorities
-// and the certificate requirements. The height is fixed and the two lists that grow (scope lines,
-// requirements) scroll inside their own boxes, so a goal with many lines never grows the window (the
-// owner's standing UI preference, 2026-12-12).
+// Two columns (#3617): the goal's single settings on the left — name, checklists, formats, condition
+// priorities, certificate requirements — and on the right the scope alone, the one list that may grow
+// long. The height is fixed; the scope lines scroll between their headings and *Add line*, and the
+// left column scrolls by itself in the rare case it is the taller one.
 //
-// Not the 64rem form width: setting scopes in it was cramped (#3257, the owner 2026-12-15) — the area
-// path of a line was cut off and its list was a small inner box. The dialog takes the window less its
-// margin (capped so a line stays readable on a very wide screen) and the whole window's height, and
-// the left column, where the scope lines are, gets three fifths of the width.
+// The dialog keeps the width #3257 gave it, so a line shows its area's whole path, but not the whole
+// window's height: a goal has one to a few lines, and a box the height of the window put *Add line* a
+// screen away from the line above it (the owner, 2026-12-24). The button stands where the next line
+// will appear.
 //
 // The goal is saved whole, as before: the draft lives in state (`collecting-goal-draft.ts`) and
 // *unsaved* is the draft's canonical fingerprint against the one the dialog opened with.
 
-/** The dialog's fixed height: the whole window less its margin (#3257). */
-const DIALOG_HEIGHT = DIALOG_MAX_HEIGHT;
+/** The dialog's fixed height (#3617): about ten scope lines, or the window less its margin. */
+const DIALOG_HEIGHT = "min(100vh - 4rem, 48rem)";
 
 /** The dialog's width: the window less its margin, at most 100rem (#3257). */
 const DIALOG_WIDTH = `min(${DIALOG_MAX_WIDTH.replace(/^calc\((.*)\)$/, "$1")}, 100rem)`;
@@ -84,40 +83,55 @@ const INPUT: CSSProperties = {
   background: "var(--color-bg-elevated)",
 };
 
-const COLUMN_HEADING: CSSProperties = {
-  margin: 0,
-  fontSize: "0.75rem",
-  fontWeight: 700,
-  letterSpacing: "0.06em",
+const MUTED: CSSProperties = { fontSize: "0.8125rem", color: "var(--color-text-muted)" };
+
+/** The columns a scope line and the list's headings share: area, years, counts, except, delete. */
+const LINE_GRID: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) clamp(7rem, 12vw, 12rem) clamp(7.5rem, 10vw, 10rem) 5rem 1rem",
+  columnGap: "0.625rem",
+  alignItems: "center",
+};
+
+const LINE_HEADINGS: CSSProperties = {
+  ...LINE_GRID,
+  position: "sticky",
+  top: 0,
+  zIndex: 1,
+  padding: "0 0.625rem 0.375rem",
+  borderBottom: "1px solid var(--color-border)",
+  background: "var(--color-bg-elevated)",
+  fontSize: "0.6875rem",
+  fontWeight: 600,
+  letterSpacing: "0.05em",
   textTransform: "uppercase",
   color: "var(--color-text-muted)",
 };
 
-const MUTED: CSSProperties = { fontSize: "0.8125rem", color: "var(--color-text-muted)" };
-
-/** A list that scrolls inside its own box: the column gives it what height is left. */
-const SCROLL_BOX: CSSProperties = {
-  flex: "1 1 10rem",
-  minHeight: "8rem",
-  overflowY: "auto",
-  display: "flex",
-  flexDirection: "column",
-  gap: "0.5rem",
-  padding: "0.5rem",
-  border: "1px solid var(--color-border)",
-  borderRadius: "0.5rem",
-  background: "var(--color-bg-subtle)",
-};
-
-const ROW_BOX: CSSProperties = {
-  border: "1px solid var(--color-border)",
-  borderRadius: "0.375rem",
-  padding: "0.5rem 0.625rem",
+/** One scope line: a row of the list, with what is said about it underneath. */
+const LINE_ROW: CSSProperties = {
+  padding: "0.4375rem 0.625rem",
+  borderBottom: "1px solid var(--color-border)",
   display: "flex",
   flexDirection: "column",
   gap: "0.375rem",
-  background: "var(--color-bg-elevated)",
-  flexShrink: 0,
+};
+
+/** *Counts* on a line: quiet until it is open or the line differs from the goal. */
+const COUNTS_BUTTON: CSSProperties = {
+  ...formControl,
+  width: "100%",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "0.375rem",
+  padding: "0 0.5rem",
+  border: "1px solid transparent",
+  borderRadius: "0.375rem",
+  background: "transparent",
+  fontSize: "0.8125rem",
+  textAlign: "left",
+  cursor: "pointer",
 };
 
 const LINK_BUTTON: CSSProperties = {
@@ -158,6 +172,11 @@ function useDebounced<T>(value: T, ms: number): T {
 
 function blankLine(): GoalDraftLine {
   return { key: newKey("line"), areaId: "", years: "", except: false, kinds: null, formatRows: null };
+}
+
+/** A ref for something just opened in a list that scrolls: brought into view once, as it mounts. */
+function showWhole(el: HTMLElement | null) {
+  el?.scrollIntoView({ block: "nearest" });
 }
 
 /** What *unsaved* is measured against: the name and the draft's canonical form. */
@@ -224,6 +243,44 @@ export function GoalFormDialog({
   const [isPending, startTransition] = useTransition();
   const [asking, setAsking] = useState<"none" | "discard" | "delete">("none");
 
+  /** The lines whose own checklists and formats are open under them. */
+  const [openCounts, setOpenCounts] = useState<ReadonlySet<string>>(new Set());
+  function showCounts(key: string, open: boolean) {
+    setOpenCounts((keys) => {
+      const next = new Set(keys);
+      if (open) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+
+  // A row just added takes the focus, so the next thing typed or clicked is that row's own field.
+  const linesRef = useRef<HTMLDivElement>(null);
+  const ladderRef = useRef<HTMLDivElement>(null);
+  const [added, setAdded] = useState<{ list: "line" | "step"; key: string } | null>(null);
+  useEffect(() => {
+    if (!added) return;
+    const list = added.list === "line" ? linesRef.current : ladderRef.current;
+    const fields = list?.querySelectorAll<HTMLElement>(
+      added.list === "line" ? 'button[aria-haspopup="listbox"]' : 'input[aria-label="From value"]'
+    );
+    const field = fields?.[fields.length - 1];
+    field?.focus({ preventScroll: true });
+    // The end of the list, not only the field: the row stands whole above the button that added it.
+    list?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [added]);
+
+  function addLine() {
+    const line = blankLine();
+    setDraft((d) => ({ ...d, lines: [...d.lines, line] }));
+    setAdded({ list: "line", key: line.key });
+  }
+  function addStep() {
+    const step = blankLadderStep();
+    setDraft((d) => ({ ...d, ladder: [...d.ladder, step] }));
+    setAdded({ list: "step", key: step.key });
+  }
+
   const areaTree = useMemo(() => buildAreaTree(areas), [areas]);
 
   // The formats a row may hold (#3173): the single and every format that is not a piece — a cover
@@ -261,6 +318,21 @@ export function GoalFormDialog({
   }
   function toggleKind(kinds: ChecklistKind[], kind: ChecklistKind, on: boolean): ChecklistKind[] {
     return CHECKLIST_KINDS.filter((k) => (k === kind ? on : kinds.includes(k)));
+  }
+
+  /** A line may choose among the goal's format rows only where there are two or more. */
+  const choosesFormats = draft.formats !== null && draft.formats.length > 1;
+  /** What a line counts where it differs from the goal; null while it counts as the goal does. */
+  function ownCounts(line: GoalDraftLine): string | null {
+    const parts: string[] = [];
+    if (line.kinds !== null) {
+      parts.push(line.kinds.map((kind) => CHECKLIST_KIND_LABELS[kind]).join(", ") || "No checklist");
+    }
+    if (choosesFormats && line.formatRows !== null) {
+      const rows = (draft.formats ?? []).filter((row) => line.formatRows?.includes(row.key));
+      parts.push(rows.map(rowName).join(", ") || "No format");
+    }
+    return parts.length > 0 ? parts.join(" · ") : null;
   }
 
   // The counters are asked about the scope as it stands in the editor, once typing pauses.
@@ -416,15 +488,23 @@ export function GoalFormDialog({
             style={{
               flex: 1,
               minHeight: 0,
-              padding: "1.25rem 1.5rem",
               display: "grid",
-              gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)",
-              columnGap: "2rem",
+              gridTemplateColumns: "clamp(20rem, 26vw, 26rem) minmax(0, 1fr)",
             }}
           >
-            {/* ── What you collect ── */}
-            <Column>
-              <h3 style={COLUMN_HEADING}>What you collect</h3>
+            {/* ── The goal's settings ── */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "1.125rem",
+                minWidth: 0,
+                minHeight: 0,
+                overflowY: "auto",
+                padding: "1.25rem 1.5rem",
+                borderRight: "1px solid var(--color-border)",
+              }}
+            >
               <div>
                 <LabelWithError htmlFor={`${ids}-name`}>Name</LabelWithError>
                 <TextInput
@@ -476,7 +556,7 @@ export function GoalFormDialog({
                 >
                   Formats
                 </FieldLabel>
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem 1.25rem" }}>
                   <label style={CHECK_LABEL}>
                     <input
                       type="radio"
@@ -499,7 +579,6 @@ export function GoalFormDialog({
                       }
                     />
                     In these formats
-                    <span style={MUTED}>— each row is a position of its own</span>
                   </label>
                 </div>
                 {draft.formats !== null && (
@@ -599,229 +678,11 @@ export function GoalFormDialog({
                   </div>
                 )}
               </div>
-              <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-                <FieldLabel
-                  hint={
-                    <>
-                      A stamp belongs to the goal when it is inside at least one line and inside no
-                      except line. A line covers its area with every area under it; years are
-                      optional — a year (1928), a decade (1920s) or a span (1918-1939, 1944-, -1918).
-                    </>
-                  }
-                >
-                  Scope
-                </FieldLabel>
-                <div style={SCROLL_BOX} data-testid="goal-scope-lines">
-                  {draft.lines.length === 0 && <span style={MUTED}>No scope lines yet.</span>}
-                  {draft.lines.map((line) => {
-                    const own = lineCounters.get(line.key);
-                    return (
-                      <div key={line.key} style={ROW_BOX}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                          {/* The area tree-select (#3167). No `onlyAssignableSelectable`: a line
-                              covers its area and everything under it, so a grouping-only area is a
-                              fine choice. */}
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <AreaTreeSelect
-                              areas={areas}
-                              areaTree={areaTree}
-                              name={`goal-line-${line.key}-area`}
-                              selectedId={line.areaId}
-                              onSelectedIdChange={(areaId) => setLine(line.key, { areaId })}
-                              noneOptionLabel={areas.length === 0 ? "— No areas yet —" : "Choose an area…"}
-                            />
-                          </div>
-                          <TextInput
-                            aria-label="Years"
-                            value={line.years}
-                            onChange={(e) => setLine(line.key, { years: e.currentTarget.value })}
-                            placeholder="All years"
-                            style={{ ...INPUT, width: "12rem", flexShrink: 0 }}
-                          />
-                          <label style={CHECK_LABEL}>
-                            <input
-                              type="checkbox"
-                              checked={line.except}
-                              onChange={(e) =>
-                                setLine(line.key, {
-                                  except: e.target.checked,
-                                  ...(e.target.checked ? { kinds: null } : {}),
-                                })
-                              }
-                            />
-                            Except
-                          </label>
-                          <button
-                            type="button"
-                            aria-label="Remove this line"
-                            onClick={() =>
-                              setDraft((d) => ({ ...d, lines: d.lines.filter((l) => l.key !== line.key) }))
-                            }
-                            style={{ ...LINK_BUTTON, color: "var(--color-text-muted)", display: "inline-flex" }}
-                          >
-                            <Icon name="delete" size="sm" />
-                          </button>
-                        </div>
-                        {!line.except &&
-                          (line.kinds === null ? (
-                            <div>
-                              <button
-                                type="button"
-                                onClick={() => setLine(line.key, { kinds: [...draft.kinds] })}
-                                style={{ ...LINK_BUTTON, color: "var(--color-text-muted)" }}
-                              >
-                                Checklists: as the goal. Change for this line…
-                              </button>
-                            </div>
-                          ) : (
-                            <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-                              <span style={MUTED}>This line counts:</span>
-                              {CHECKLIST_KINDS.map((kind) => (
-                                <label key={kind} style={CHECK_LABEL}>
-                                  <input
-                                    type="checkbox"
-                                    checked={line.kinds?.includes(kind) ?? false}
-                                    onChange={(e) =>
-                                      setLine(line.key, {
-                                        kinds: toggleKind(line.kinds ?? [], kind, e.target.checked),
-                                      })
-                                    }
-                                  />
-                                  {CHECKLIST_KIND_LABELS[kind]}
-                                </label>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => setLine(line.key, { kinds: null })}
-                                style={LINK_BUTTON}
-                              >
-                                As the goal
-                              </button>
-                            </div>
-                          ))}
-                        {!line.except &&
-                          draft.formats !== null &&
-                          draft.formats.length > 1 &&
-                          (line.formatRows === null ? (
-                            <div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setLine(line.key, { formatRows: (draft.formats ?? []).map((r) => r.key) })
-                                }
-                                style={{ ...LINK_BUTTON, color: "var(--color-text-muted)" }}
-                              >
-                                Formats: as the goal. Change for this line…
-                              </button>
-                            </div>
-                          ) : (
-                            <div
-                              data-testid="goal-line-formats"
-                              style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}
-                            >
-                              <span style={MUTED}>Formats for this line:</span>
-                              {draft.formats.map((row) => (
-                                <label key={row.key} style={{ ...CHECK_LABEL, whiteSpace: "normal" }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={line.formatRows?.includes(row.key) ?? false}
-                                    onChange={(e) =>
-                                      setLine(line.key, {
-                                        formatRows: (draft.formats ?? [])
-                                          .map((r) => r.key)
-                                          .filter((k) =>
-                                            k === row.key ? e.target.checked : (line.formatRows ?? []).includes(k)
-                                          ),
-                                      })
-                                    }
-                                  />
-                                  {rowName(row)}
-                                </label>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => setLine(line.key, { formatRows: null })}
-                                style={LINK_BUTTON}
-                              >
-                                As the goal
-                              </button>
-                            </div>
-                          ))}
-                        {own && (own.uncounted > 0 || (own.noYear ?? 0) > 0) && (
-                          <div style={{ ...MUTED, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
-                            {own.uncounted > 0 && (
-                              <Link
-                                href={stampsHref(collectionSlug, line)}
-                                target="_blank"
-                                style={{ color: "var(--color-accent)" }}
-                              >
-                                {countLabel(own.uncounted, "stamp here is", "stamps here are")} named on no
-                                counted checklist — open the Stamps list
-                              </Link>
-                            )}
-                            {(own.noYear ?? 0) > 0 && (
-                              <span>
-                                {countLabel(own.noYear ?? 0, "stamp of this area has", "stamps of this area have")}{" "}
-                                no year and so {own.noYear === 1 ? "falls" : "fall"} outside this line
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div style={{ marginTop: "0.5rem" }}>
-                  <button
-                    type="button"
-                    onClick={() => setDraft((d) => ({ ...d, lines: [...d.lines, blankLine()] }))}
-                    style={LINK_BUTTON}
-                  >
-                    + Add line
-                  </button>
-                </div>
-              </div>
-              <div
-                aria-live="polite"
-                data-testid="goal-positions"
-                style={{
-                  padding: "0.625rem 0.75rem",
-                  borderRadius: "0.5rem",
-                  border: "1px solid var(--color-border)",
-                  fontSize: "0.875rem",
-                  color: "var(--color-text-primary)",
-                  opacity: counters.isFetching ? 0.6 : 1,
-                  flexShrink: 0,
-                }}
-              >
-                {!scope.ok ? (
-                  <span style={MUTED}>{scope.message}</span>
-                ) : !counters.data ? (
-                  <span style={MUTED}>Counting…</span>
-                ) : (
-                  <>
-                    <strong>{countLabel(counters.data.positions, "position", "positions")}</strong>
-                    <span style={MUTED}>
-                      {" "}
-                      {draft.formats === null
-                        ? "— the stamps in this scope that a counted checklist names."
-                        : `— ${countLabel(counters.data.stamps, "stamp", "stamps")} a counted checklist names, once in each format row it is collected in.`}
-                      {counters.data.uncounted > 0
-                        ? ` ${countLabel(counters.data.uncounted, "stamp in scope is", "stamps in scope are")} named on no counted checklist.`
-                        : ""}
-                    </span>
-                  </>
-                )}
-              </div>
-            </Column>
-
-            {/* ── To what standard ── */}
-            <Column>
-              <h3 style={COLUMN_HEADING}>To what standard</h3>
               <div>
                 <FieldLabel
                   htmlFor={`${ids}-preset`}
                   hint="Which conditions count and in what order of preference."
+                  settingsHref={`/c/${collectionSlug}/settings?tab=condition-priorities`}
                 >
                   Condition priorities
                 </FieldLabel>
@@ -838,21 +699,11 @@ export function GoalFormDialog({
                     </option>
                   ))}
                 </select>
-                <p style={{ ...MUTED, margin: "0.25rem 0 0" }}>
-                  Sets of priorities live in{" "}
-                  <Link
-                    href={`/c/${collectionSlug}/settings?tab=condition-priorities`}
-                    target="_blank"
-                    style={{ color: "var(--color-accent)" }}
-                  >
-                    Settings → Condition priorities
-                  </Link>
-                  .
-                </p>
               </div>
-              <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+              <div>
                 <FieldLabel
                   htmlFor={`${ids}-cert`}
+                  settingsHref={`/c/${collectionSlug}/settings?tab=certificate-requirements`}
                   hint={
                     <>
                       From a catalogue value up, a copy needs one of the certificate statuses named. A
@@ -878,19 +729,8 @@ export function GoalFormDialog({
                   ))}
                   <option value="own">Own for this goal…</option>
                 </select>
-                <p style={{ ...MUTED, margin: "0.25rem 0 0.5rem" }}>
-                  Sets of requirements live in{" "}
-                  <Link
-                    href={`/c/${collectionSlug}/settings?tab=certificate-requirements`}
-                    target="_blank"
-                    style={{ color: "var(--color-accent)" }}
-                  >
-                    Settings → Certificate requirements
-                  </Link>
-                  .
-                </p>
                 {draft.certSource === "set" && (
-                  <div style={SCROLL_BOX} data-testid="goal-ladder">
+                  <div style={{ marginTop: "0.625rem" }} data-testid="goal-ladder">
                     <CertificateLadderTable
                       ladder={pickedSet?.ladder ?? []}
                       statusName={statusName}
@@ -900,7 +740,11 @@ export function GoalFormDialog({
                 )}
                 {draft.certSource === "own" && (
                   <>
-                    <div style={SCROLL_BOX} data-testid="goal-ladder">
+                    <div
+                      ref={ladderRef}
+                      data-testid="goal-ladder"
+                      style={{ display: "flex", flexDirection: "column", gap: "0.5rem", margin: "0.625rem 0 0.5rem" }}
+                    >
                       {draft.ladder.length === 0 && <span style={MUTED}>No certificate is asked for yet.</span>}
                       <CertificateLadderRows
                         steps={draft.ladder}
@@ -909,6 +753,7 @@ export function GoalFormDialog({
                         baseCurrency={baseCurrency}
                       />
                     </div>
+                    <AddRowButton onClick={addStep}>Add requirement</AddRowButton>
                     <div
                       style={{
                         display: "flex",
@@ -918,13 +763,6 @@ export function GoalFormDialog({
                         marginTop: "0.5rem",
                       }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setDraft((d) => ({ ...d, ladder: [...d.ladder, blankLadderStep()] }))}
-                        style={LINK_BUTTON}
-                      >
-                        + Add requirement
-                      </button>
                       {copyable.length > 0 && (
                         <select
                           aria-label="Copy requirements from another goal"
@@ -976,7 +814,219 @@ export function GoalFormDialog({
                   </>
                 )}
               </div>
-            </Column>
+            </div>
+
+            {/* ── Scope ── */}
+            <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, padding: "1.25rem 1.5rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", marginBottom: "0.625rem" }}>
+                <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 600, color: "var(--color-text-primary)" }}>
+                  Scope
+                </h3>
+                <InfoHint>
+                  A stamp belongs to the goal when it is inside at least one line and inside no except
+                  line. A line covers its area with every area under it; years are optional — a year
+                  (1928), a decade (1920s) or a span (1918-1939, 1944-, -1918). The positions are the
+                  stamps in this scope that a counted checklist names, once in each format row they are
+                  collected in.
+                </InfoHint>
+                <div
+                  aria-live="polite"
+                  data-testid="goal-positions"
+                  style={{
+                    ...MUTED,
+                    marginLeft: "auto",
+                    textAlign: "right",
+                    opacity: counters.isFetching ? 0.6 : 1,
+                  }}
+                >
+                  {!scope.ok ? (
+                    scope.message
+                  ) : !counters.data ? (
+                    "Counting…"
+                  ) : (
+                    <>
+                      <strong style={{ fontSize: "0.9375rem", color: "var(--color-text-primary)" }}>
+                        {countLabel(counters.data.positions, "position", "positions")}
+                      </strong>
+                      {counters.data.stamps !== counters.data.positions &&
+                        ` · ${countLabel(counters.data.stamps, "stamp", "stamps")}`}
+                      {counters.data.uncounted > 0 &&
+                        ` · ${countLabel(counters.data.uncounted, "stamp", "stamps")} on no counted checklist`}
+                    </>
+                  )}
+                </div>
+              </div>
+              {/* The headings scroll with the list and stick to its top, so a scrollbar narrows both alike. */}
+              <div
+                ref={linesRef}
+                data-testid="goal-scope-lines"
+                style={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto" }}
+              >
+                <div style={LINE_HEADINGS} aria-hidden="true">
+                  <span>Area</span>
+                  <span>Years</span>
+                  <span>Counts</span>
+                </div>
+                {draft.lines.length === 0 && (
+                  <div style={{ ...MUTED, padding: "0.625rem" }}>No scope lines yet.</div>
+                )}
+                {draft.lines.map((line) => {
+                  const own = lineCounters.get(line.key);
+                  const counts = ownCounts(line);
+                  const open = !line.except && openCounts.has(line.key);
+                  return (
+                    <div key={line.key} style={LINE_ROW}>
+                      <div style={LINE_GRID}>
+                        {/* The area tree-select (#3167). No `onlyAssignableSelectable`: a line
+                            covers its area and everything under it, so a grouping-only area is a
+                            fine choice. */}
+                        <AreaTreeSelect
+                          areas={areas}
+                          areaTree={areaTree}
+                          name={`goal-line-${line.key}-area`}
+                          selectedId={line.areaId}
+                          onSelectedIdChange={(areaId) => setLine(line.key, { areaId })}
+                          noneOptionLabel={areas.length === 0 ? "— No areas yet —" : "Choose an area…"}
+                        />
+                        <TextInput
+                          aria-label="Years"
+                          value={line.years}
+                          onChange={(e) => setLine(line.key, { years: e.currentTarget.value })}
+                          placeholder="All years"
+                          style={INPUT}
+                        />
+                        {line.except ? (
+                          <span style={{ ...MUTED, padding: "0 0.5rem" }}>—</span>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`This line counts: ${counts ?? "as the goal"}`}
+                            aria-expanded={open}
+                            onClick={() => showCounts(line.key, !open)}
+                            className="hover:!border-[var(--color-border-hover)]"
+                            style={{
+                              ...COUNTS_BUTTON,
+                              ...(open ? { borderColor: "var(--color-border-strong)" } : {}),
+                              color: counts ? "var(--color-text-primary)" : "var(--color-text-muted)",
+                            }}
+                          >
+                            <span className="truncate">{counts ?? "As the goal"}</span>
+                            <Icon name="caret" size="xs" />
+                          </button>
+                        )}
+                        <label style={CHECK_LABEL}>
+                          <input
+                            type="checkbox"
+                            checked={line.except}
+                            onChange={(e) =>
+                              setLine(line.key, {
+                                except: e.target.checked,
+                                ...(e.target.checked ? { kinds: null } : {}),
+                              })
+                            }
+                          />
+                          Except
+                        </label>
+                        <button
+                          type="button"
+                          aria-label="Remove this line"
+                          onClick={() =>
+                            setDraft((d) => ({ ...d, lines: d.lines.filter((l) => l.key !== line.key) }))
+                          }
+                          style={{ ...LINK_BUTTON, color: "var(--color-text-muted)", display: "inline-flex" }}
+                        >
+                          <Icon name="delete" size="sm" />
+                        </button>
+                      </div>
+                      {open && (
+                        <div
+                          ref={showWhole}
+                          style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.375rem 1rem" }}
+                        >
+                          <span style={MUTED}>Checklists for this line:</span>
+                          {CHECKLIST_KINDS.map((kind) => (
+                            <label key={kind} style={CHECK_LABEL}>
+                              <input
+                                type="checkbox"
+                                checked={(line.kinds ?? draft.kinds).includes(kind)}
+                                onChange={(e) =>
+                                  setLine(line.key, {
+                                    kinds: toggleKind(line.kinds ?? draft.kinds, kind, e.target.checked),
+                                  })
+                                }
+                              />
+                              {CHECKLIST_KIND_LABELS[kind]}
+                            </label>
+                          ))}
+                          {choosesFormats && (
+                            <span
+                              data-testid="goal-line-formats"
+                              style={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "0.375rem 1rem" }}
+                            >
+                              <span style={MUTED}>Formats for this line:</span>
+                              {(draft.formats ?? []).map((row, _, rows) => {
+                                const picked = line.formatRows ?? rows.map((r) => r.key);
+                                return (
+                                  <label key={row.key} style={{ ...CHECK_LABEL, whiteSpace: "normal" }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={picked.includes(row.key)}
+                                      onChange={(e) =>
+                                        setLine(line.key, {
+                                          formatRows: rows
+                                            .map((r) => r.key)
+                                            .filter((k) => (k === row.key ? e.target.checked : picked.includes(k))),
+                                        })
+                                      }
+                                    />
+                                    {rowName(row)}
+                                  </label>
+                                );
+                              })}
+                            </span>
+                          )}
+                          {counts !== null && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLine(line.key, { kinds: null, ...(choosesFormats ? { formatRows: null } : {}) });
+                                showCounts(line.key, false);
+                              }}
+                              style={LINK_BUTTON}
+                            >
+                              As the goal
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {own && (own.uncounted > 0 || (own.noYear ?? 0) > 0) && (
+                        <div style={{ ...MUTED, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+                          {own.uncounted > 0 && (
+                            <Link
+                              href={stampsHref(collectionSlug, line)}
+                              target="_blank"
+                              style={{ color: "var(--color-accent)" }}
+                            >
+                              {countLabel(own.uncounted, "stamp here is", "stamps here are")} named on no
+                              counted checklist — open the Stamps list
+                            </Link>
+                          )}
+                          {(own.noYear ?? 0) > 0 && (
+                            <span>
+                              {countLabel(own.noYear ?? 0, "stamp of this area has", "stamps of this area have")}{" "}
+                              no year and so {own.noYear === 1 ? "falls" : "fall"} outside this line
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ marginTop: "0.5rem", flexShrink: 0 }}>
+                <AddRowButton onClick={addLine}>Add line</AddRowButton>
+              </div>
+            </div>
           </div>
           <DialogActions
             actionLabel={isPending ? "Saving…" : goal ? "Save" : "Add goal"}
@@ -1117,17 +1167,43 @@ function FormatPicker({
   );
 }
 
-/** One column of the dialog: its sections stacked, the growing list taking what height is left. */
-function Column({ children }: { children: ReactNode }) {
+/** Adds a row to the list above it, standing where the row will appear (#3617). */
+function AddRowButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1rem", minHeight: 0, minWidth: 0, overflowY: "auto" }}>
+    <button
+      type="button"
+      onClick={onClick}
+      className="bg-[var(--color-accent-soft)] transition hover:bg-[var(--color-accent-border)]"
+      style={{
+        ...baseBtn,
+        width: "100%",
+        justifyContent: "flex-start",
+        gap: "0.375rem",
+        padding: "0.375rem 0.625rem",
+        border: "1px dashed var(--color-accent)",
+        fontWeight: 600,
+        color: "var(--color-accent)",
+      }}
+    >
+      <Icon name="add" size="sm" />
       {children}
-    </div>
+    </button>
   );
 }
 
 /** A field's label with its explanation behind an ⓘ — one line of hint at most (AGENTS.md). */
-function FieldLabel({ htmlFor, hint, children }: { htmlFor?: string; hint: ReactNode; children: ReactNode }) {
+function FieldLabel({
+  htmlFor,
+  hint,
+  settingsHref,
+  children,
+}: {
+  htmlFor?: string;
+  hint: ReactNode;
+  /** Where in Settings the choices of this field are kept; opened in a new tab. */
+  settingsHref?: string;
+  children: ReactNode;
+}) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", marginBottom: "0.375rem" }}>
       <label
@@ -1137,6 +1213,15 @@ function FieldLabel({ htmlFor, hint, children }: { htmlFor?: string; hint: React
         {children}
       </label>
       <InfoHint>{hint}</InfoHint>
+      {settingsHref && (
+        <Link
+          href={settingsHref}
+          target="_blank"
+          style={{ marginLeft: "auto", fontSize: "0.8125rem", color: "var(--color-accent)" }}
+        >
+          Edit in Settings
+        </Link>
+      )}
     </div>
   );
 }
