@@ -88,7 +88,7 @@ async function checklistGapsIn(
           distinct: ["stampId"],
           select: { stampId: true },
         });
-  const heldStampIds = held.map((row) => row.stampId);
+  const heldStampIds = new Set(held.map((row) => row.stampId));
 
   return checklists.map((checklist) => {
     const members = checklist.stamps.map((s) => s.stampId);

@@ -1,5 +1,5 @@
 import "server-only";
-import { countAuctionLots, listAuctionLots, type AuctionLotListItem } from "./auctions";
+import { countAuctionLots, listAuctionLotHeads, type AuctionLotHead } from "./auctions";
 import { auctionLotName } from "./auction-rules";
 import {
   offersNeedingAction,
@@ -195,13 +195,13 @@ interface ActionItemProvider {
 
 /** What a lot is called when the collector never titled it — the same fallback chain the lot list
  * makes, derived name included (#353). */
-function lotLabel(lot: AuctionLotListItem): string {
+function lotLabel(lot: AuctionLotHead): string {
   return auctionLotName(lot) ?? lot.saleName;
 }
 
 /** A lot row: named, attributed to its seller, and pointing at the parcel it settles in with the
  * lot itself marked (#374) — which is where a bid is refreshed and an outcome recorded. */
-function lotItem(lot: AuctionLotListItem): ActionItem {
+function lotItem(lot: AuctionLotHead): ActionItem {
   return {
     key: lot.id,
     label: lotLabel(lot),
@@ -228,8 +228,8 @@ function plural(n: number, one: string, many: string): string {
 const duplicateProvider: ActionItemProvider = {
   async load({ ownerId, collectionId, limit }) {
     const filters = { duplicate: true as const };
-    const [page, count] = await Promise.all([
-      listAuctionLots(ownerId, collectionId, { ...filters, pageSize: limit }),
+    const [lots, count] = await Promise.all([
+      listAuctionLotHeads(ownerId, collectionId, filters, limit),
       countAuctionLots(ownerId, collectionId, filters),
     ]);
     return [
@@ -238,7 +238,7 @@ const duplicateProvider: ActionItemProvider = {
         title: "Winning the same stamp twice",
         severity: "warning" as const,
         count,
-        items: page.items.map(lotItem),
+        items: lots.map(lotItem),
         // The lot list's own chip, so "see all" is the same set counted here rather than an
         // approximation of it.
         href: "auctions?duplicate=1",
@@ -276,8 +276,8 @@ export async function auctionLotWindows(ownerId: string, collectionId: string, l
   return Promise.all(
     windows.map(async ({ id, title, severity, closing }) => {
       const filters = { outcome: "pending" as const, closing };
-      const [page, count] = await Promise.all([
-        listAuctionLots(ownerId, collectionId, { ...filters, pageSize: limit }),
+      const [lots, count] = await Promise.all([
+        listAuctionLotHeads(ownerId, collectionId, filters, limit),
         countAuctionLots(ownerId, collectionId, filters),
       ]);
       return {
@@ -285,7 +285,7 @@ export async function auctionLotWindows(ownerId: string, collectionId: string, l
         title,
         severity,
         count,
-        lots: page.items,
+        lots,
         href: `auctions?outcome=pending&closing=${closing}`,
       };
     })

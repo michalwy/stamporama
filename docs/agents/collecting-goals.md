@@ -239,7 +239,8 @@ One reading three ways: all three are `positionStatus` over the same copies file
 rule (`readGoalsWhole` / `readGoalsForStamps`), so a figure and the list it opens agree **by
 construction**. Do not compute a status anywhere else.
 
-- **The board** — `getGoalBoard` (every goal, paused included, the copies read once for all):
+- **The board** — `getGoalBoard` (every goal, paused included; the positions, #3634, and the copies
+  each read once for all, `loadPositionsOfScopes`):
   positions and the four figures (`boardCounts`). Drawn on each row of the Goals screen
   (`GoalBoardFigures`, `goals/goal-board-figures.tsx`) and as tiles on the goal's page; a figure links to the Stamps list with
   `goalListHref`, which sets area and year to `all` outright — the lists remember the last area

@@ -99,7 +99,7 @@ import {
   computeConditionCompleteness,
   type ConditionCompletenessCount,
 } from "../checklist-completeness-rules";
-import { loadChecklistVariantRollup, rollUpCounts } from "../checklist-variant-rollup";
+import { countsByStamp, loadChecklistVariantRollup, rollUpCounts } from "../checklist-variant-rollup";
 import { issueMatchesCompleteness, type CompletenessFilter } from "../completeness-filter";
 import { heldStackKeys, inHeldStack, type HeldFilter } from "../held-filter";
 import { CHECKLIST_STAMP_ORDER } from "../checklists";
@@ -2304,11 +2304,13 @@ export async function readIssueGroupCompleteness(
     }),
   ]);
 
-  const counts: ConditionCompletenessCount[] = rows.map((r) => ({
-    stampId: r.stampId,
-    conditionId: r.conditionId,
-    count: r._count._all,
-  }));
+  const counts = countsByStamp<ConditionCompletenessCount>(
+    rows.map((r) => ({
+      stampId: r.stampId,
+      conditionId: r.conditionId,
+      count: r._count._all,
+    }))
+  );
   const conditionIds = conditions.map((c) => c.id);
   const conditionById = new Map(conditions.map((c) => [c.id, c]));
 

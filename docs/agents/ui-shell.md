@@ -54,7 +54,7 @@ you are about to change one of these rules, or one of them looks wrong.
 
 ## The notification centre
 
-- **The notification centre** (#367) is a bell with a count bubble **in the sidebar's top row** — never a nav entry. It **reports nothing of its own**: every group is an existing derivation through the screen's own exported function (`listAuctionLots`, the needs-action SQL, ADR-0013 §4).
+- **The notification centre** (#367) is a bell with a count bubble **in the sidebar's top row** — never a nav entry. It **reports nothing of its own**: every group is an existing derivation through the screen's own exported function (`listAuctionLotHeads`, the needs-action SQL, ADR-0013 §4).
 - **Sources are providers in `PROVIDERS`** (`src/lib/action-items.ts`), each returning one or more groups (two offer groups from one read, #167/#215, #379). `NeedsActionRow` carries `soldCount`/`biddingCount` beside `deadCount`; the badge total counts **rows**.
 - **Severity by consequence** (`critical` / `warning` / `info`): possible double sale = critical; a deadline still meetable = warning; bookkeeping = info. Provider order only breaks ties. The badge tint is the **worst** severity (`ActionItemsResult.severity`), resolved **server-side**. The panel tints headings, not rows.
 - **Instants travel as ISO, formatted in the client** (`formatRelative`); hrefs are **collection-relative**.

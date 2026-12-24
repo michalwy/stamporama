@@ -1123,18 +1123,37 @@ interface PositionEntry {
 
 /**
  * The positions of one goal: every stamp inside its scope that a checklist of a kind applying to it
- * names — each once, with the checklists naming it and the format rows applying to it. One query,
- * narrowed in the database to the areas the goal's lines reach; the years and the *except* lines
- * are the rules' to apply.
+ * names — each once, with the checklists naming it and the format rows applying to it.
  */
 async function loadGoalPositions(
   collectionId: string,
   scope: ResolvedGoalScope
 ): Promise<Map<string, PositionEntry>> {
-  const kinds = scopeChecklistKinds(scope);
-  const areaIds = scopeAreaIds(scope);
-  if (kinds.length === 0 || areaIds.length === 0) return new Map();
+  const [positions] = await loadPositionsOfScopes(collectionId, [scope]);
+  return positions;
+}
 
+/**
+ * {@link loadGoalPositions} for several scopes at once, in the order given. **One query for all of
+ * them** (#3634), narrowed in the database to the areas and the kinds any of their lines reach —
+ * goals of one collection reach much the same stamps, and each reading them for itself was most of
+ * what a board of goals cost. A scope then keeps the memberships of its own areas and kinds; the
+ * years and the *except* lines are the rules' to apply.
+ */
+async function loadPositionsOfScopes(
+  collectionId: string,
+  scopes: readonly ResolvedGoalScope[]
+): Promise<Map<string, PositionEntry>[]> {
+  const reaches = scopes.map((scope) => ({
+    scope,
+    kinds: new Set<string>(scopeChecklistKinds(scope)),
+    areaIds: new Set(scopeAreaIds(scope)),
+  }));
+  const asked = reaches.filter((reach) => reach.kinds.size > 0 && reach.areaIds.size > 0);
+  if (asked.length === 0) return scopes.map(() => new Map());
+
+  const kinds = [...new Set(asked.flatMap((reach) => [...reach.kinds]))];
+  const areaIds = [...new Set(asked.flatMap((reach) => [...reach.areaIds]))];
   const memberships = await collectionDb(collectionId).checklistStamp.findMany({
     where: {
       checklist: { collectionId, kind: { in: kinds } },
@@ -1155,7 +1174,31 @@ async function loadGoalPositions(
     },
     orderBy: [{ checklistId: "asc" }, { sortOrder: "asc" }, { stampId: "asc" }],
   });
+  return reaches.map(({ scope, kinds, areaIds }) =>
+    positionsOfScope(
+      scope,
+      memberships.filter(
+        (m) =>
+          kinds.has(m.checklist.kind) &&
+          m.stamp.stampAreaLinks.some((link) => areaIds.has(link.collectionAreaId))
+      )
+    )
+  );
+}
 
+/** One checklist naming one stamp, with what a goal's scope reads of both. */
+interface ScopeMembership {
+  checklistId: string;
+  stampId: string;
+  checklist: { kind: string };
+  stamp: { issuedYear: number | null; stampAreaLinks: { collectionAreaId: string }[] };
+}
+
+/** The positions of one scope, out of the memberships its areas and kinds reach. */
+function positionsOfScope(
+  scope: ResolvedGoalScope,
+  memberships: readonly ScopeMembership[]
+): Map<string, PositionEntry> {
   const stamps = new Map<string, ScopeStamp>();
   const checklists = new Map<string, { id: string; kind: ChecklistKind; members: Set<string> }>();
   for (const m of memberships) {
@@ -1225,19 +1268,20 @@ export async function readGoal(
 }
 
 /**
- * **Every position of each goal given, read at once** — the copies held in the collection are read
- * once for all of them, so a board of ten goals costs what one goal costs plus a positions query
- * each.
+ * **Every position of each goal given, read at once** — the positions and the copies held in the
+ * collection are each read once for all of them, so a board of ten goals costs little more than one
+ * goal does.
  */
 async function readGoalsWhole(
   ownerId: string,
   collectionId: string,
   goals: readonly LoadedGoal[]
 ): Promise<Map<string, GoalPositionReading[]>> {
-  const positions = new Map<string, Map<string, PositionEntry>>();
-  for (const goal of goals) {
-    positions.set(goal.id, await loadGoalPositions(collectionId, goal.scope));
-  }
+  const byGoal = await loadPositionsOfScopes(
+    collectionId,
+    goals.map((goal) => goal.scope)
+  );
+  const positions = new Map(goals.map((goal, index) => [goal.id, byGoal[index]]));
   const out = new Map<string, GoalPositionReading[]>();
   const read = goals.filter((goal) => positions.get(goal.id)!.size > 0);
   if (read.length > 0) {
