@@ -9,6 +9,7 @@ import { IndeterminateBar, ProgressBar } from "@/app/progress-bar";
 import type { ScanInPreparation } from "@/lib/scan-notices";
 import {
   scanCardTitle,
+  scanPanelOrder,
   scanProgressSummary,
   scanUploadStatusText,
 } from "@/lib/scan-upload-status-rules";
@@ -35,8 +36,10 @@ import { usePersistedFlag } from "./shared/use-persisted-flag";
  * Two sources, one list. **The files this tab is still sending** — waiting, uploading with the bar,
  * failed with *Try again* / *Discard*, refused with *Dismiss* — and **the collection's scans in the
  * server's hands**, waiting their turn to be prepared or being prepared, read from the server so a
- * reload or another tab still shows them. Server rows come first: they are older, and a sent file
- * joins their queue behind them.
+ * reload or another tab still shows them. **What is in progress stays at the top**
+ * (#3626, `scanPanelOrder`): uploading and being prepared, then failed and refused, then waiting to
+ * upload, then uploaded and waiting to be prepared. Within a group server rows come first: they are
+ * older, and a sent file joins their queue behind them.
  *
  * **What leaves it.** A scan ready to cut is a batch card in the Card scans section, and the editor
  * opens on it there as before; a scan that could not be prepared, or that a closed page never sent,
@@ -127,6 +130,10 @@ export function ScanUploadsPanel({
     notUploaded: queued.filter((q) => q.state === "failed" || q.state === "refused").length,
     preparing: preparing.length,
   });
+  const rows = scanPanelOrder([
+    ...preparing.map((scan) => ({ source: "server" as const, state: scan.status, scan })),
+    ...queued.map((scan) => ({ source: "tab" as const, state: scan.state, scan })),
+  ]);
   const documentHref = (purchaseId: string) => `/c/${collectionSlug}/purchases/${purchaseId}`;
 
   return (
@@ -186,27 +193,42 @@ export function ScanUploadsPanel({
             borderTop: "1px solid var(--color-border)",
           }}
         >
-          {preparing.map((scan) => (
-            <PanelRow
-              key={scan.id}
-              title={scan.title}
-              fileName={sentScanFileName(scan.id)}
-              documentName={scan.documentName}
-              href={documentHref(scan.purchaseId)}
-              stage={`${scanUploadStatusText(scan.status)}${
-                scan.status === "queued" && scan.ahead != null && scan.ahead > 0
-                  ? ` · ${scan.ahead} ${scan.ahead === 1 ? "scan" : "scans"} ahead`
-                  : ""
-              }`}
-              bar={scan.status === "preparing" ? <IndeterminateBar /> : null}
-            />
-          ))}
-          {queued.map((scan) => (
-            <QueuedRow key={scan.key} scan={scan} href={documentHref(scan.purchaseId)} />
-          ))}
+          {rows.map((row) =>
+            row.source === "server" ? (
+              <PreparingRow
+                key={row.scan.id}
+                scan={row.scan}
+                href={documentHref(row.scan.purchaseId)}
+              />
+            ) : (
+              <QueuedRow
+                key={row.scan.key}
+                scan={row.scan}
+                href={documentHref(row.scan.purchaseId)}
+              />
+            )
+          )}
         </ul>
       )}
     </div>
+  );
+}
+
+/** A scan in the server's hands: being prepared, or waiting its turn with how many are ahead of it. */
+function PreparingRow({ scan, href }: { scan: ScanInPreparation; href: string }) {
+  const ahead =
+    scan.status === "queued" && scan.ahead != null && scan.ahead > 0
+      ? ` · ${scan.ahead} ${scan.ahead === 1 ? "scan" : "scans"} ahead`
+      : "";
+  return (
+    <PanelRow
+      title={scan.title}
+      fileName={sentScanFileName(scan.id)}
+      documentName={scan.documentName}
+      href={href}
+      stage={`${scanUploadStatusText(scan.status)}${ahead}`}
+      bar={scan.status === "preparing" ? <IndeterminateBar /> : null}
+    />
   );
 }
 
