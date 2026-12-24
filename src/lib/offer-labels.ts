@@ -1,7 +1,7 @@
 import "server-only";
 import { candidateSetLabel } from "./candidate-set-rules";
 import { readCollectionAreas } from "./areas";
-import { buildAreaVendorMaps, formatStampCN } from "./area-vendor";
+import { buildAreaVendorMaps, formatStampCN, type AreaVendorMaps } from "./area-vendor";
 import { loadIssuePrefixMap } from "./issue-prefix";
 import { joinCatalogPrefix } from "./catalog-number";
 import { deriveOfferLabel, deriveSetLabel } from "./offer-set-rules";
@@ -121,8 +121,11 @@ export async function makeOfferLabeller(collectionId: string): Promise<OfferLabe
     readCollectionAreas(collectionId),
     loadIssuePrefixMap(collectionId),
   ]);
-  const { primaryVendorByArea, vendorMapFor } = buildAreaVendorMaps(areas, issuePrefixes);
+  return offerLabellerOf(buildAreaVendorMaps(areas, issuePrefixes));
+}
 
+/** {@link makeOfferLabeller} for a caller that has the collection's area tree in hand already. */
+export function offerLabellerOf({ primaryVendorByArea, vendorMapFor }: AreaVendorMaps): OfferLabeller {
   /** Where a stamp's numbers are read from: its area (primary link, else the first), that area's
    * leading vendor, and the vendor map the area's — or its issue's (#377) — prefixes come from. */
   function vendorContext(stamp: StampLabelRow) {

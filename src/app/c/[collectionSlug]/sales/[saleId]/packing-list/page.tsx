@@ -5,14 +5,9 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { auth } from "@/lib/auth";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
-import { getSaleDetail, listSaleCopies } from "@/lib/sales/sale-core";
-import { packingLookAlikes } from "@/lib/sales/packing-look-alikes";
-import { getCollectionAreas } from "@/lib/areas";
-import { getLocations } from "@/lib/locations";
+import { readSalePacking, readSaleTitle } from "@/lib/sales/sale-packing";
 import { getStampFormats } from "@/lib/stamp-formats";
 import { getStampIssueFormats } from "@/lib/stamp-issue-formats";
-import { buildAreaVendorMaps } from "@/lib/area-vendor";
-import { loadIssuePrefixMap } from "@/lib/issue-prefix";
 import {
   buildPackingList,
   packingFormatSummary,
@@ -41,7 +36,7 @@ export async function generateMetadata({ params }: PackingListPageProps): Promis
   if (!session) return {};
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) return {};
-  const sale = await getSaleDetail(session.user.id, collection.id, saleId);
+  const sale = await readSaleTitle(session.user.id, collection.id, saleId);
   if (!sale) return {};
   return { title: `Packing list ${formatEntityNo(sale.saleNo)} — ${sale.platformName}` };
 }
@@ -77,22 +72,14 @@ export default async function PackingListPage({ params }: PackingListPageProps) 
   const collection = await getCollectionBySlug(session.user.id, collectionSlug);
   if (!collection) notFound();
 
-  const sale = await getSaleDetail(session.user.id, collection.id, saleId);
-  if (!sale) notFound();
-
-  const [areas, issuePrefixes, locations, saleCopies, issueFormats, formats] = await Promise.all([
-    getCollectionAreas(session.user.id, collection.id),
-    loadIssuePrefixMap(collection.id),
-    getLocations(session.user.id, collection.id),
-    listSaleCopies(session.user.id, collection.id, saleId),
+  const [sale, issueFormats, formats] = await Promise.all([
+    readSalePacking(session.user.id, collection.id, saleId),
     getStampIssueFormats(session.user.id, collection.id),
     getStampFormats(session.user.id, collection.id),
   ]);
+  if (!sale) notFound();
 
-  const maps = buildAreaVendorMaps(areas, issuePrefixes);
-  // Other copies of the same stamp left on a copy's ref (#3383): the pieces not to pull by mistake.
-  const lookAlikes = await packingLookAlikes(collection.id, saleCopies);
-  const copies = saleCopies.map((c) => ({ ...c, lookAlikes: lookAlikes.get(c.id) ?? [] }));
+  const { copies, areas, maps, locations } = sale;
   // The free extras (#2408) are a section of their own on every division (#2838), printed last.
   const list = buildPackingList(copies, areas, locations, maps, { locationLabel: "code", freeExtrasApart: true });
   const undivided = buildPackingList(copies, areas, locations, maps, {

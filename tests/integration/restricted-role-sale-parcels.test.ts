@@ -17,6 +17,7 @@ runsAsTheRestrictedRole("sale parcels", [
   "sale-free-extras-series.test.ts",
   "sale-line-set-choice.test.ts",
   "sale-order-summary.test.ts",
+  "sale-packing.test.ts",
   "sale-sent-as.test.ts",
   "sale-share.test.ts",
   "sale-supplies.test.ts",
