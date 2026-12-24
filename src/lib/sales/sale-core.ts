@@ -24,9 +24,9 @@ import { freeExtrasBreakASet, type FreeExtraPoolCopy } from "../free-extra-rules
 import { orderedPoolChecklists } from "../lot-builder";
 import { loadVariantChains } from "../checklist-variant-rollup";
 import type { LotChecklist } from "../lot-builder-rules";
-import { copiesAsLabelSet, makeOfferLabeller, STAMP_LABEL_SELECT } from "../offer-labels";
-import { offerDisplayLabel } from "../offer-set-rules";
-import { offerSetOrdinal, saleLineName, type SaleLineName } from "../sale-line-name";
+import { makeOfferLabeller, STAMP_LABEL_SELECT } from "../offer-labels";
+import type { SaleLineName } from "../sale-line-name";
+import { nameSaleLines } from "./sale-line-names";
 import { offerSaleRefusal } from "../sale-rules";
 import { distributeSaleShared, type SaleLineInput, type SaleLineNet } from "../sale-allocation";
 import {
@@ -2841,41 +2841,19 @@ export async function getSaleDetail(
   );
   const refsOf = (ids: readonly string[]): SaleCopyRef[] =>
     ids.map((itemId) => ({ itemId, label: copyLabelById.get(itemId) ?? "" }));
-  // How many of each offer's sets this sale took: a line says which set it is only when not all.
-  const soldHereByOffer = new Map<string, number>();
-  for (const l of sale.lines) {
-    if (l.offerId) soldHereByOffer.set(l.offerId, (soldHereByOffer.get(l.offerId) ?? 0) + 1);
-  }
+  const names = nameSaleLines(sale.lines, labeller);
   const lines: SaleDetailLine[] = sale.lines.map((l) => {
-    const labelSet = l.offerSet ?? copiesAsLabelSet(l.items);
-    const setLbl = labeller.set(labelSet);
+    const { setLabel, name } = names.get(l.id)!;
     const net = resolved.netOf(l.id);
-    const ordinal =
-      l.offer && l.offerId && l.offerSetId
-        ? offerSetOrdinal(
-            l.offer.sets.map((s) => s.id),
-            l.offerSetId,
-            soldHereByOffer.get(l.offerId) ?? 0
-          )
-        : null;
     return {
       id: l.id,
       offerSetId: l.offerSetId,
-      setLabel: setLbl,
+      setLabel,
       offerId: l.offerId,
       offerNo: l.offer?.offerNo ?? null,
       fromPlatformName:
         l.offer && l.offer.platformId !== sale.platformId ? l.offer.platform.name : null,
-      name: saleLineName({
-        setLabel: setLbl,
-        setNumbers: labeller.set({ ...labelSet, title: null }),
-        freeExtra: l.freeExtra,
-        offer: l.offer && {
-          offerNo: l.offer.offerNo,
-          title: offerDisplayLabel(l.offer.name, l.offer.sets, labeller),
-          set: ordinal && { ...ordinal, ownName: l.offerSet?.title?.trim() || null },
-        },
-      }),
+      name,
       price: Number(l.price).toFixed(2),
       priceBase:
         sale.currency === baseCurrency || sale.fxRateToBase == null
@@ -3457,7 +3435,7 @@ export interface SaleMergeCandidateLine {
 
 /**
  * The sold sets of `saleId`, for the merge dialog's expanded row (#2565) — read only when a row is
- * opened, so listing the candidates stays light. Each is named by {@link saleLineName}, the rule the
+ * opened, so listing the candidates stays light. Each is named by {@link nameSaleLines}, the rule the
  * sale's screen and packing list use, so a set reads the same in all three.
  */
 export async function listSaleMergeCandidateLines(
@@ -3497,33 +3475,10 @@ export async function listSaleMergeCandidateLines(
   if (!sale || sale.collection.ownerId !== ownerId) {
     throw new Error("Sale not found or access denied.");
   }
-  const labeller = await makeOfferLabeller(collectionId);
-  const soldHereByOffer = new Map<string, number>();
-  for (const l of sale.lines) {
-    if (l.offerId) soldHereByOffer.set(l.offerId, (soldHereByOffer.get(l.offerId) ?? 0) + 1);
-  }
+  const names = nameSaleLines(sale.lines, await makeOfferLabeller(collectionId));
   return sale.lines.map((l) => {
-    const labelSet = l.offerSet ?? copiesAsLabelSet(l.items);
-    const setLabel = labeller.set(labelSet);
-    const ordinal =
-      l.offer && l.offerId && l.offerSetId
-        ? offerSetOrdinal(
-            l.offer.sets.map((s) => s.id),
-            l.offerSetId,
-            soldHereByOffer.get(l.offerId) ?? 0
-          )
-        : null;
-    const name = saleLineName({
-      setLabel,
-      setNumbers: labeller.set({ ...labelSet, title: null }),
-      freeExtra: l.freeExtra,
-      offer: l.offer && {
-        offerNo: l.offer.offerNo,
-        title: offerDisplayLabel(l.offer.name, l.offer.sets, labeller),
-        set: ordinal && { ...ordinal, ownName: l.offerSet?.title?.trim() || null },
-      },
-    });
-    return { id: l.id, offerNo: name.offerNo, title: name.title, price: Number(l.price).toFixed(2) };
+    const { offerNo, title } = names.get(l.id)!.name;
+    return { id: l.id, offerNo, title, price: Number(l.price).toFixed(2) };
   });
 }
 
