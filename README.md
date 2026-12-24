@@ -43,7 +43,8 @@ the **chunk** size, not the file size. A chunk is 4 MB, and 512 KB where the pro
 every common default passes — so there is usually nothing to configure. Only a proxy that passes less
 than 512 KB needs anything: set `STAMPORAMA_UPLOAD_CHUNK_KB` to match it.
 Worth setting too: `STAMPORAMA_CLIENT_IP_HEADER`, naming the header your proxy sets to the
-client's address, which the rate limits key on (see `.env.prod.example`).
+client's address, which the rate limits key on (see `.env.prod.example`). And if the buyers you send links
+to should get another address than the one you work at, set `STAMPORAMA_CLIENT_LINKS_URL` to it.
 
 Alternatively, photos can be stored in **Google Cloud Storage** — the installer asks for the bucket and service-account key and sets it up for you (or configure it by hand via the GCS section of `.env.prod.example`). Photos are served via short-lived signed URLs so bytes bypass the app. Switching is safe at any time — existing files keep serving from the volume while new ones are written to GCS.
 

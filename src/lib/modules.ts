@@ -277,6 +277,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "free-extra-*",
       "conversation-*",
       "share-*",
+      "client-links-*",
       "profit-and-loss*",
     ],
   },

@@ -42,7 +42,8 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   then read from the stream by `readBoundedBody` (`bounded-body.ts`) with a hard cap of the declared
   length, so a body that sends more than it said is cut off at `413`, not buffered; never
   `request.json()` or `request.formData()` on the raw request. The header decides nothing alone:
-  the body's route must still be a shared page. The address the limits key on is `clientAddress`'s
+  the body's route must still be a shared page. Its value is the page's path (#3632), for a proxy that has
+  to tell which link a report belongs to; the route here only asks whether it is there. The address the limits key on is `clientAddress`'s
   (`STAMPORAMA_CLIENT_IP_HEADER`, #2747; `docs/architecture/overview.md` § *Behind a reverse proxy*).
 - **A picture is decoded with a pixel ceiling** (#3342): `prepareConversationAttachment` — the reader
   of feedback, conversation and sale attachments — passes `limitInputPixels:

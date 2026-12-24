@@ -47,6 +47,17 @@ hidden again. A link that only you have opened says so instead of showing an emp
 
 The buyer's page does not change and says nothing about visits being recorded.
 
+## Which address the links have
+
+A link starts with the address you have Stamporama open at. Whoever runs the installation can give the
+links an address of their own (`STAMPORAMA_CLIENT_LINKS_URL` in its `.env`, for example
+`https://links.example.com`). Every link you copy, share from the phone or put into a Colnect message
+then starts with it, those made earlier included. A link you have already sent keeps working at the
+address it was sent with.
+
+**Open as the buyer sees it** still opens the page at the address you work at, because you are signed
+in there and your own look is counted apart. The page itself is the same at both addresses.
+
 ## How long visits are kept
 
 **90 days.** An IP address is a buyer's personal data, so each visit is removed 90 days after it

@@ -17,6 +17,7 @@ import { languageLabel } from "@/lib/languages";
 import { createProposalShareLinkAction, revokeProposalShareLinkAction } from "@/app/actions/proposals";
 import { formControl, multiLineFormControl } from "@/app/control-style";
 import { proposalKeys } from "../use-proposals-query";
+import { useClientLink } from "@/app/c/[collectionSlug]/shared/client-links";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 
 // **Document…** (#2288) — the collector's end of a proposal's document: the page to print or save as a
@@ -86,17 +87,17 @@ export function ProposalDocumentDialog({
   const share = data?.link ?? null;
   const language = data?.language ?? null;
 
-  // The address of a link minted in this dialog, on screen before the refetch lands.
+  // The path of a link minted in this dialog, on screen before the refetch lands.
   const [minted, setMinted] = useState<string | null>(null);
+  const clientLink = useClientLink();
   const [copied, setCopied] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | undefined>();
   const shownError = error ?? (isError ? "Could not read the link. Please try again." : undefined);
 
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const link =
-    minted ?? (share?.address.readable ? `${origin}${proposalSharePath(share.address.token)}` : null);
+  const path = minted ?? (share?.address.readable ? proposalSharePath(share.address.token) : null);
+  const link = path && clientLink(path);
   const unreadable = !link && share && !share.address.readable ? share.address.reason : null;
 
   function mint() {
@@ -104,7 +105,7 @@ export function ProposalDocumentDialog({
     startTransition(async () => {
       const result = await createProposalShareLinkAction(collectionId, proposalId);
       if (result.status === "success") {
-        setMinted(`${window.location.origin}${proposalSharePath(result.token)}`);
+        setMinted(proposalSharePath(result.token));
         setConfirmRegenerate(false);
         setCopied(false);
         await queryClient.invalidateQueries({ queryKey: linkKey });
@@ -168,7 +169,7 @@ export function ProposalDocumentDialog({
                 </DialogSecondaryButton>
                 <DialogSecondaryButton
                   type="button"
-                  onClick={() => window.open(link, "_blank", "noopener,noreferrer")}
+                  onClick={() => path && window.open(path, "_blank", "noopener,noreferrer")}
                 >
                   Open as the buyer sees it
                 </DialogSecondaryButton>

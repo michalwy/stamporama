@@ -20,6 +20,7 @@ import {
   setTradeShareOptionsAction,
 } from "@/app/actions/trades";
 import { formControl, multiLineFormControl } from "@/app/control-style";
+import { useClientLink } from "@/app/c/[collectionSlug]/shared/client-links";
 import { ShareLinkVisitsLine } from "@/app/c/[collectionSlug]/shared/share-link-visits";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { useToast } from "@/app/toast-provider";
@@ -181,9 +182,10 @@ export function TradeShareDialog({
    *  minted an address and is about to copy it. */
   onChanged: () => void;
 }) {
-  // The URL of a link minted in this session. Kept apart from the one read off the trade only so the
+  // The path of a link minted in this session. Kept apart from the one read off the trade only so the
   // address is on screen the instant it is minted, ahead of the refetch behind the dialog.
   const [minted, setMinted] = useState<string | null>(null);
+  const clientLink = useClientLink();
   const [copied, setCopied] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -200,7 +202,7 @@ export function TradeShareDialog({
       if (mint) {
         const result = await createTradeShareLinkAction(collectionId, tradeId, formData);
         if (result.status === "success") {
-          setMinted(`${window.location.origin}/t/${result.token}`);
+          setMinted(`/t/${result.token}`);
           setConfirmRegenerate(false);
           setCopied(false);
           onChanged();
@@ -215,12 +217,11 @@ export function TradeShareDialog({
     });
   }
 
-  // The address as the partner would type it, built from the origin the collector is already looking
-  // at — by construction the right one — and from the token the trade carries, so it survives this
-  // dialog being closed and reopened. `minted` leads only because it lands a moment sooner.
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const link =
-    minted ?? (share?.address.readable ? `${origin}/t/${share.address.token}` : null);
+  // The address as the partner would type it (`useClientLink`), built from the token the trade carries,
+  // so it survives this dialog being closed and reopened. `minted` leads only because it lands a moment
+  // sooner.
+  const path = minted ?? (share?.address.readable ? `/t/${share.address.token}` : null);
+  const link = path && clientLink(path);
   const unreadable = !link && share && !share.address.readable ? share.address.reason : null;
 
   function revoke() {
@@ -269,7 +270,7 @@ export function TradeShareDialog({
                       they are working on. */}
                   <DialogSecondaryButton
                     type="button"
-                    onClick={() => window.open(link, "_blank", "noopener,noreferrer")}
+                    onClick={() => path && window.open(path, "_blank", "noopener,noreferrer")}
                   >
                     Open as your partner sees it
                   </DialogSecondaryButton>
