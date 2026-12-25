@@ -1,6 +1,8 @@
 FROM node:26.15.0-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
+# A self-hosted app does not call out on its own: the Prisma CLI is not to ask for updates.
+ENV CHECKPOINT_DISABLE=1
 # Node 25 and later no longer bundle corepack, so it is installed from npm, pinned. 0.36.0 is the
 # corepack Node 24.22 shipped and this image used until Node 26; pnpm 12 needs 0.35 or later (#1050).
 RUN npm install -g corepack@0.36.0 && corepack enable
