@@ -17,6 +17,13 @@ export async function register(): Promise<void> {
       console.error(`[auth] Stamporama cannot start: ${error.message}`);
       process.exit(1);
     }
+    // The same for an address of the privacy policy or the terms that no page could link to (#3654).
+    const { policyLinksProblem } = await import("./lib/policy-links");
+    const policyProblem = policyLinksProblem();
+    if (policyProblem) {
+      console.error(`[policy] Stamporama cannot start: ${policyProblem}`);
+      process.exit(1);
+    }
     const { start } = await import("./instrumentation-node");
     await start();
   }

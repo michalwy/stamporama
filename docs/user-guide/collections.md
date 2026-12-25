@@ -80,7 +80,7 @@ Once inside a collection at `/c/[slug]`, the left sidebar shows:
   [sign in somewhere else](authentication.md#when-you-sign-in-somewhere-else). Hover an icon for its name. There is no quick-switch
   dropdown for collections: changing collection is a rare enough act that it does not need a
   permanent control in the sidebar's most prominent row
-- The running app version, shown in muted text at the bottom of the sidebar (and again at the foot of the Settings navigation). Where the build was stamped with one, the **release date** follows it — `v0.68.0 · 2026-08-07` — and hovering the date gives the full time in your own time zone. A build made outside the release process (a local development run) shows the version alone. Beside it, **Source code** opens the program's source in a new tab
+- The running app version, shown in muted text at the bottom of the sidebar (and again at the foot of the Settings navigation). Where the build was stamped with one, the **release date** follows it — `v0.68.0 · 2026-08-07` — and hovering the date gives the full time in your own time zone. A build made outside the release process (a local development run) shows the version alone. Beside it, **Source code** opens the program's source in a new tab, followed by the installation's [privacy policy and terms](share-links.md#privacy-policy-and-terms) where it has them
 
 ### Pinned
 

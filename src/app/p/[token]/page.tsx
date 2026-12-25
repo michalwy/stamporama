@@ -15,6 +15,8 @@ import { ProposalPicksDocument } from "./proposal-picks";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 import { sharedPageFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
+import { policyLinks } from "@/lib/policy-links";
+import { PolicyFooter } from "@/app/policy-links";
 
 // **A proposal's document, for its buyer with a link** (#2288): the collector's printable page's
 // contents, addressed by a secret link, for somebody with no account and no session.
@@ -91,7 +93,11 @@ export default async function ProposalSharePage({ params }: SharePageProps) {
         document={document}
         photoSrc={proposalDocumentPhotoSrcs(document, (photoId) => proposalSharePhotoPath(token, photoId, "full"))}
       />
-      <SharedPageFeedback language={document.language} adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null} />
+      <SharedPageFeedback
+        language={document.language}
+        adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null}
+        policies={policyLinks(document.language)}
+      />
     </main>
   );
 }
@@ -111,6 +117,7 @@ function Notice({ message, heading = "Offer", lang = "en" }: { message: string; 
     <main style={PAGE} lang={lang}>
       <h1 style={{ margin: 0, fontSize: "1.375rem", fontWeight: 700, color: "var(--color-text-primary)" }}>{heading}</h1>
       <p style={{ marginTop: "0.75rem", fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>{message}</p>
+      <PolicyFooter links={policyLinks(lang)} />
     </main>
   );
 }

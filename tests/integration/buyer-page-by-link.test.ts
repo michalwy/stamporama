@@ -25,6 +25,9 @@ import { wordsOf } from "./isolation/words";
 // shows that the link alone finds its row, and that everything after it is done for that row's collection.
 // `restricted-role-sale-parcels` runs the file again as the restricted role.
 
+// The policy of the installation (#3654), which a page opened from a link shows, a refusal too.
+process.env.STAMPORAMA_PRIVACY_POLICY_URL = "https://example.com/{language}/privacy";
+
 const RUN = `buyer-page-${Date.now()}`;
 const userId = `test-user-${RUN}`;
 const BROWSER = { "x-forwarded-for": "203.0.113.77", "user-agent": "Buyer's browser" };
@@ -105,9 +108,11 @@ describe("a buyer's page, from the link alone", () => {
     ]);
     const { id: lineId } = await prisma.saleLine.findFirstOrThrow({ where: { saleId }, select: { id: true } });
     const replaced = (await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null })).token;
-    const token = (await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null })).token;
+    const token = (await createSaleShareToken(userId, collectionId, saleId, { expiresAt: null, language: "pl" })).token;
 
-    assert.match(await open("s/[token]/page", token), /Lighthouse/);
+    const page = await open("s/[token]/page", token);
+    assert.match(page, /Lighthouse/);
+    assert.match(page, /Polityka prywatności href https:\/\/example\.com\/pl\/privacy/);
     const chosen = await postChoice(post({ lineId, offerSetId: setIds[1] }), at(token));
     assert.equal(chosen.status, 200, await chosen.clone().text());
     assert.equal((await postConfirm(post(), at(token))).status, 200);
@@ -123,7 +128,9 @@ describe("a buyer's page, from the link alone", () => {
     assert.ok(choiceConfirmedAt);
 
     // The address it replaced shows nothing and saves nothing, and its opening is still a visit.
-    assert.doesNotMatch(await open("s/[token]/page", replaced), /Lighthouse/);
+    const refusal = await open("s/[token]/page", replaced);
+    assert.doesNotMatch(refusal, /Lighthouse/);
+    assert.match(refusal, /https:\/\/example\.com\/en\/privacy/);
     assert.equal((await postChoice(post({ lineId, offerSetId: setIds[0] }), at(replaced))).status, 404);
     const { links } = await readShareLinkHistory(userId, collectionId, "sale", saleId);
     assert.deepEqual(
@@ -141,7 +148,10 @@ describe("a buyer's page, from the link alone", () => {
     await addProposalLots(userId, collectionId, proposalId, [offerId]);
     const { token } = await createProposalShareToken(userId, collectionId, proposalId);
 
-    assert.match(await open("p/[token]/page", token), /lotNo 1 .*pickable true picked false/);
+    const page = await open("p/[token]/page", token);
+    assert.match(page, /lotNo 1 .*pickable true picked false/);
+    assert.match(page, /Privacy policy href https:\/\/example\.com\/en\/privacy/);
+    assert.match(await open("p/[token]/page", "no-such-link"), /https:\/\/example\.com\/en\/privacy/);
     const picked = await postPick(post({ lotNo: 1, picked: true }), at(token));
     assert.equal(picked.status, 200, await picked.clone().text());
     assert.match(await open("p/[token]/page", token), /lotNo 1 .*pickable true picked true/);

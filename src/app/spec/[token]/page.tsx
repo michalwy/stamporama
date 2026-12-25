@@ -20,6 +20,8 @@ import {
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 import { sharedPageFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
+import { policyLinks } from "@/lib/policy-links";
+import { PolicyFooter } from "@/app/policy-links";
 
 // **An offer's specification, for a buyer with a link** (#1760): the printable page's contents
 // (#1758), addressed by a secret link, for somebody with no account and no session.
@@ -106,7 +108,11 @@ export default async function OfferSpecificationSharePage({ params }: SharePageP
           offerSpecificationSharePhotoPath(token, photoId)
         )}
       />
-      <SharedPageFeedback language={spec.language} adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null} />
+      <SharedPageFeedback
+        language={spec.language}
+        adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null}
+        policies={policyLinks(spec.language)}
+      />
     </main>
   );
 }
@@ -138,6 +144,7 @@ function Refusal({
       <p style={{ marginTop: "0.75rem", fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
         {message}
       </p>
+      <PolicyFooter links={policyLinks(lang)} />
     </main>
   );
 }

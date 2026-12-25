@@ -36,6 +36,9 @@ import { wordsOf } from "./isolation/words";
 // withdrawn or deleted; a new link or a withdrawal ends the old address; and the photos it serves are
 // the post's lots' generated images and nothing else.
 
+// The policy of the installation (#3654), which a page opened from a link shows, a refusal too.
+process.env.STAMPORAMA_PRIVACY_POLICY_URL = "https://example.com/{language}/privacy";
+
 describe("a Facebook post's preview for a buyer (#2212)", () => {
   let userId: string;
   let otherUserId: string;
@@ -225,7 +228,10 @@ describe("a Facebook post's preview for a buyer (#2212)", () => {
       const page = await open(token);
       assert.match(page, /Lighthouses/);
       assert.match(page, /Lighthouse 2/);
-      assert.doesNotMatch(await open(replaced), /Lighthouse/);
+      assert.match(page, /Polityka prywatności href https:\/\/example\.com\/pl\/privacy/);
+      const refusal = await open(replaced);
+      assert.doesNotMatch(refusal, /Lighthouse/);
+      assert.match(refusal, /https:\/\/example\.com\/en\/privacy/);
     } finally {
       Object.assign(nextHeaders, { headers: asked });
     }

@@ -33,6 +33,8 @@ import { PartnerFeedbackProvider, TradeNoteFeedback } from "./feedback-controls"
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 import { sharedPageFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
+import { policyLinks } from "@/lib/policy-links";
+import { PolicyFooter } from "@/app/policy-links";
 
 // **The partner's copy of the trade** (#640; ADR-0039 §9): a read-only page addressed by a secret
 // link, for someone with no account and no session.
@@ -213,7 +215,11 @@ export default async function TradeSharePage({ params, searchParams }: SharePage
             collectorName={view.collectorName}
           />
         </PartnerFeedbackProvider>
-        <SharedPageFeedback language={view.language} adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null} />
+        <SharedPageFeedback
+          language={view.language}
+          adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null}
+          policies={policyLinks(view.language)}
+        />
       </main>
     </>
   );
@@ -373,6 +379,7 @@ function Refusal({ message }: { message: string }) {
           <h1 className="ts-title">Exchange list</h1>
           <p className="ts-note">{message}</p>
         </div>
+        <PolicyFooter links={policyLinks("en")} />
       </main>
     </>
   );

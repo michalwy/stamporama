@@ -112,6 +112,7 @@ export const MODULES: readonly ModuleDefinition[] = [
       "text-input",
       "upload-chunk-rules",
       "source-code",
+      "policy-links",
       "version",
       "modules",
       "row-click-rule",

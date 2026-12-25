@@ -16,6 +16,8 @@ import { useAnchoredPlacement } from "@/app/use-anchored-placement";
 import { useSidebarFold } from "./shared/use-sidebar-fold";
 import { isSidebarFoldShortcut } from "./sidebar-fold";
 import { countBubbleStyle, footerButtonSizeFor, railIconButtonStyle } from "./sidebar-rail-style";
+import type { PolicyLink } from "@/lib/policy-links";
+import { PolicyLinks } from "@/app/policy-links";
 import { SourceCodeLink } from "@/app/source-code-link";
 import {
   SECTION_ICONS,
@@ -61,6 +63,8 @@ interface CollectionSidebarProps {
   allCollectionsHref: string;
   /** What the server adds to a feedback report, or null where the installation takes none (#3477). */
   feedback: FeedbackServerAdds | null;
+  /** The installation's privacy policy and terms, where it has them (#3654). */
+  policies: readonly PolicyLink[];
 }
 
 /** The tint in force, so a group's guide line, an entry's icon and an active row draw themselves in
@@ -833,6 +837,7 @@ export function CollectionSidebar({
   accountUrl,
   allCollectionsHref,
   feedback,
+  policies,
 }: CollectionSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -1412,6 +1417,7 @@ export function CollectionSidebar({
             <AppVersionLabel version={appVersion} releaseDate={appReleaseDate} />
             {" · "}
             <SourceCodeLink />
+            <PolicyLinks links={policies} />
           </p>
         </div>
       </div>
