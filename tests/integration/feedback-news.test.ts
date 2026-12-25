@@ -171,8 +171,26 @@ describe("mail about the reports somebody sent (#3643)", () => {
 
   it("never tells anything twice when two passes run at once", async () => {
     await support(await report(), 0);
-    const queued = await Promise.all([pass(20), pass(20), pass(20)]);
-    assert.deepEqual(queued.sort(), [0, 0, 1]);
+    // Held until all three have found the news and wait for the account, so that they do meet.
+    const queued = await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
+        const passes = [pass(20), pass(20), pass(20)];
+        // Outside this transaction, which would go on seeing its first answer.
+        const waiting = () =>
+          prisma.$queryRaw<unknown[]>`
+            SELECT 1 FROM pg_stat_activity
+            WHERE "datname" = current_database() AND "wait_event_type" = 'Lock' AND "query" LIKE '%"feedbackMail" FROM "user"%'`;
+        const deadline = Date.now() + 10_000;
+        while ((await waiting()).length < 3) {
+          assert.ok(Date.now() < deadline, "the passes do not wait for the account's row");
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return passes;
+      },
+      { timeout: 15_000 }
+    );
+    assert.deepEqual((await Promise.all(queued)).sort(), [0, 0, 1]);
     assert.equal((await queue()).length, 1);
   });
 
