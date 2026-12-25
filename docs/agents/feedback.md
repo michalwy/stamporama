@@ -129,7 +129,8 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
     (`MAX_MCP_FEEDBACK_BYTES`), so that a call fits into 8 MiB. One refused refuses the report.
   - **One's own reports are those sent signed in**, whichever way. Another's id, an administrator's call
     included, is answered as an unknown one. A connection that reaches some
-    collections sees all of them. The issue, the note and the collection are never in an answer.
+    collections sees all of them, and with an external provider so does one that names none here (#3670), which
+    has these five tools and nothing else → [`agent-api.md`](agent-api.md). The issue, the note and the collection are never in an answer.
   - **The sender is told a status in other words** (`reporterStatus`, `feedback-lifecycle.ts`): `new`, `accepted`,
     `in_progress`, `waiting`, `fix_ready`, `done`, `closed`; and who wrote an entry as `you` or `support`,
     never which administrator, which is not even kept.

@@ -23,7 +23,7 @@ export interface TokenPerson {
   readonly mayWrite: boolean;
   /** Whether it is for every collection of the person, later ones included. */
   readonly all: boolean;
-  /** The collections it reaches at this moment, oldest first. Never none. */
+  /** The collections it reaches at this moment, oldest first. None only where the caller lets that in. */
   readonly collections: readonly { readonly id: string; readonly slug: string; readonly name: string }[];
 }
 
@@ -33,12 +33,17 @@ export interface TokenPerson {
  * row**: somebody who has none has no collection either, and a token brings no other ground to be let in
  * (ADR-0096 decision 4).
  *
+ * **A token that names none of its person's collections here is not good either**, unless the caller says
+ * `noneNamed`, for what is the account's own and no collection's (#3670). Then it answers the person with no
+ * collections, and still `null` for one who has none here at all.
+ *
  * Throws `ProviderKeysError` when the provider's keys cannot be had, which says nothing about the token.
  */
 export async function personOfToken(
   provider: ExternalProvider,
   token: string,
-  surface: TokenSurface
+  surface: TokenSurface,
+  { noneNamed = false }: { readonly noneNamed?: boolean } = {}
 ): Promise<TokenPerson | null> {
   if (token.length > LONGEST_ACCESS_TOKEN) return null;
   const verified = await verifySigned(provider, token, {
@@ -56,10 +61,15 @@ export async function personOfToken(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, slug: true, name: true },
   });
-  if (collections.length === 0) return null;
+  if (collections.length === 0 && !(noneNamed && !all && (await hasCollection(row.userId)))) return null;
 
   await followProvider(access, row);
   return { userId: row.userId, mayWrite: access.mayWrite, all, collections };
+}
+
+/** Whether this person has a collection here that is not closed. */
+async function hasCollection(userId: string): Promise<boolean> {
+  return (await personDb(userId).collection.findFirst({ where: { ownerId: userId }, select: { id: true } })) !== null;
 }
 
 /**

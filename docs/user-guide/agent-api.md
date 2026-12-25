@@ -147,6 +147,11 @@ and not with a password of its own. There, that account says what may reach your
 
 What an assistant can do and what it cannot is the same in both.
 
+**If you gave it none of your collections in this Stamporama**, it can still do one thing here, where in-app
+feedback is turned on: [send feedback and read your own reports](#sending-feedback-about-stamporama-itself).
+They belong to you and not to a collection. It sees nothing of your collections, not even their names; to let
+it work with one, give it that collection in your account.
+
 ## Checking that it worked
 
 Ask the assistant to **list its tools**. You should see Stamporama's, each with a sentence saying

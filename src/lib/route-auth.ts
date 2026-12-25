@@ -5,7 +5,7 @@ import { auth } from "./auth";
 import { ProviderKeysError } from "./auth-provider-keys";
 import { externalProvider, type ExternalProvider } from "./auth-source";
 import type { TokenSurface } from "./auth-token-rules";
-import { personOfToken } from "./auth-tokens";
+import { personOfToken, type TokenPerson } from "./auth-tokens";
 import { ownedCollection } from "./collection-owner";
 import { recordAssistantTokenUse, verifyAssistantToken } from "./api-tokens";
 import { findReachableCollection, verifyOAuthAccessToken } from "./oauth-server";
@@ -17,6 +17,7 @@ import { COLLECTION_HEADER, resolveHeaderCollection } from "./agent-api/collecti
 import { unavailable } from "./agent-api/errors";
 import { assertOperationScope, type ScopedOperation } from "./agent-api/scope";
 import { scopeAllowsWrite, type AssistantTokenScope } from "./assistant-token-scope";
+import { feedbackEnabled } from "./feedback-setting";
 import { logError } from "./platform/server-log";
 
 // Shared authorization for collection API routes that both a signed-in user (Better Auth session)
@@ -177,12 +178,19 @@ export async function resolveAgentApiAccess(request: NextRequest): Promise<McpCa
   if (!token) return null;
   // One kind or the other, never both (ADR-0096 decision 7).
   const provider = externalProvider();
-  return provider ? providerCaller(provider, token, "api") : assistantCaller(token);
+  return provider ? reachingCaller(await providerPerson(provider, token, "api")) : assistantCaller(token);
 }
 
-/** How a request to `/api/mcp` stood with its credential: accepted, absent, or sent and refused. */
+/**
+ * How a request to `/api/mcp` stood with its credential: accepted, accepted for the account's own feedback
+ * reports alone (#3670), absent, or sent and refused.
+ *
+ * `reporter` is a kind of its own, and carries no reach, so that nothing written for a `caller` can be
+ * handed one by mistake.
+ */
 export type McpCallerResolution =
   | { readonly kind: "caller"; readonly caller: McpCaller }
+  | { readonly kind: "reporter"; readonly caller: Omit<McpCaller, "reach"> }
   | { readonly kind: "missing" }
   | { readonly kind: "refused" };
 
@@ -202,6 +210,11 @@ export type McpCallerResolution =
  * endpoint, and a token honoured somewhere it was not issued for is the thing audience binding
  * exists to prevent. A provider's token says in its `aud` which of the two it is for.
  *
+ * **An external provider's token that names none of its person's collections here is a `reporter`**
+ * (#3670; the owner, 2026-12-25), where the installation takes feedback: a report is the account's, so
+ * which collections a connection was given says nothing about it. A person without a collection here is
+ * refused as before.
+ *
  * A credential that was sent and refused is told apart from one that was never sent, because the
  * `401` says so: `invalid_token` is what makes a client refresh instead of giving up. **Why** it was
  * refused is not said. Throws an `ApiError` when the external provider's keys cannot be had.
@@ -210,10 +223,16 @@ export async function resolveMcpCaller(request: NextRequest): Promise<McpCallerR
   const token = bearerToken(request.headers.get("authorization"));
   if (!token) return { kind: "missing" };
   const provider = externalProvider();
-  const caller = provider
-    ? await providerCaller(provider, token, "mcp")
-    : ((await assistantCaller(token)) ?? (await connectedAppCaller(token)));
-  return caller ? { kind: "caller", caller } : { kind: "refused" };
+  if (!provider) {
+    const caller = (await assistantCaller(token)) ?? (await connectedAppCaller(token));
+    return caller ? { kind: "caller", caller } : { kind: "refused" };
+  }
+  const person = await providerPerson(provider, token, "mcp", { noneNamed: feedbackEnabled() });
+  if (!person) return { kind: "refused" };
+  const caller = reachingCaller(person);
+  return caller
+    ? { kind: "caller", caller }
+    : { kind: "reporter", caller: { ownerId: person.userId, scope: scopeOf(person) } };
 }
 
 /** The token a request was sent with, good or not. */
@@ -237,17 +256,26 @@ async function connectedAppCaller(token: string): Promise<McpCaller | null> {
   return { ownerId, scope, reach: { all: allCollections, collections } };
 }
 
-/** An external provider's access token for this surface: what it says, among what its person owns. */
-async function providerCaller(
+/** A provider's token as a caller: what it says, among what its person owns. `null` when that is nothing. */
+function reachingCaller(person: TokenPerson | null): McpCaller | null {
+  if (!person || person.collections.length === 0) return null;
+  const { userId, all, collections } = person;
+  return { ownerId: userId, scope: scopeOf(person), reach: { all, collections } };
+}
+
+function scopeOf({ mayWrite }: TokenPerson): AssistantTokenScope {
+  return mayWrite ? "read_write" : "read";
+}
+
+/** The person behind an external provider's access token for this surface. */
+async function providerPerson(
   provider: ExternalProvider,
   token: string,
-  surface: TokenSurface
-): Promise<McpCaller | null> {
+  surface: TokenSurface,
+  lets?: { readonly noneNamed: boolean }
+): Promise<TokenPerson | null> {
   try {
-    const person = await personOfToken(provider, token.trim(), surface);
-    if (!person) return null;
-    const { userId, mayWrite, all, collections } = person;
-    return { ownerId: userId, scope: mayWrite ? "read_write" : "read", reach: { all, collections } };
+    return await personOfToken(provider, token.trim(), surface, lets);
   } catch (error) {
     if (!(error instanceof ProviderKeysError)) throw error;
     // Not a refusal: a client told its token is no good throws away one that is.

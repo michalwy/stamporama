@@ -6,7 +6,7 @@ import { OidcProvider, newKey, type Person } from "./fixtures/oidc-provider";
 
 // The external provider's access tokens on `/api/mcp` and `/api/v1` (#3481; ADR-0096 decision 7),
 // through the routes themselves and against the suites' own provider: what a token reaches and may do,
-// how a call names its collection, every token that is refused, the provider's keys changing or not to
+// how a call names its collection, the feedback tools of one that names none here (#3670), every token that is refused, the provider's keys changing or not to
 // be had, and what of the app's own is off in this mode or goes on working.
 
 const RUN = `external-tokens-${Date.now()}`;
@@ -185,7 +185,7 @@ describe("what a token reaches", () => {
     assert.deepEqual(names(await tool(token, "list_collections")), una.slugs);
   });
 
-  it("is nothing when it names none of theirs", async () => {
+  it("is nothing when it names none of theirs, where the installation takes no feedback", async () => {
     const cat = await known("cat", "one");
     for (const stamporama_collections of [[], ["ann-one"]]) {
       const token = await tokenFor(cat, { stamporama_collections });
@@ -217,6 +217,142 @@ describe("what a token reaches", () => {
     }
     assert.deepEqual(await read(one), ["Contact of dan-one"], "with one reachable it may be left out");
     assert.deepEqual(await read(one, "dan-one"), ["Contact of dan-one"]);
+  });
+});
+
+describe("a token that names none of its person's collections here (#3670)", () => {
+  const FIVE = ["send_feedback", "list_my_feedback", "get_my_feedback", "comment_on_my_feedback", "reopen_my_feedback"];
+  const { STAMPORAMA_FEEDBACK, ADMIN_EMAILS } = process.env;
+  const set = (name: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
+  before(() => set("STAMPORAMA_FEEDBACK", "on"));
+  after(async () => {
+    set("STAMPORAMA_FEEDBACK", STAMPORAMA_FEEDBACK);
+    set("ADMIN_EMAILS", ADMIN_EMAILS);
+    await app.prisma.feedbackReport.deleteMany({ where: { userId: { contains: RUN } } });
+  });
+
+  /** The tools a token is offered, and the whole answer. */
+  async function offered(token: string) {
+    const response = await mcp(token, "tools/list");
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    return { text, tools: (JSON.parse(text) as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name) };
+  }
+
+  it("has the five tools about the person's own reports, a read-only one too", async () => {
+    const [zoe, other] = [await known("zoe", "one", "two"), await known("other", "one")];
+    const [, two] = await app.prisma.collection.findMany({ where: { ownerId: zoe.id }, orderBy: { slug: "asc" } });
+    const sent = await app.prisma.feedbackReport.create({
+      data: { kind: "problem", message: "Sent in the app", source: "app", route: `/c/${two.slug}/stamps`, userId: zoe.id, collectionId: two.id, appVersion: "1.0.0" },
+    });
+    const foreign = await app.prisma.feedbackReport.create({
+      data: { kind: "problem", message: "Somebody else's", source: "app", route: "/c/other-one/stamps", userId: other.id, appVersion: "1.0.0" },
+    });
+
+    const answers: unknown[] = [];
+    const ask = async (token: string, name: string, args: Wrong = {}) => {
+      const answer = await tool(token, name, args);
+      answers.push(answer);
+      return answer as Wrong;
+    };
+    for (const [stamporama_access, stamporama_collections] of [["read-only", []], ["read-write", ["zoe-nine", "other-one"]]]) {
+      const token = await tokenFor(zoe, { stamporama_access, stamporama_collections });
+      const connecting = await mcp(token, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+      assert.equal(connecting.status, 200);
+      const connected = (await connecting.json()) as { result: { instructions: string; capabilities: object } };
+      assert.match(connected.result.instructions, /none of the collector's collections/);
+      assert.deepEqual(Object.keys(connected.result.capabilities), ["tools"], "no views");
+      const { tools, text } = await offered(token);
+      assert.deepEqual(tools.sort(), [...FIVE].sort());
+      answers.push(connected, text);
+
+      const { id } = await ask(token, "send_feedback", { kind: "idea", message: `Sent ${stamporama_access}` });
+      const mine = await app.prisma.feedbackReport.findUniqueOrThrow({ where: { id: String(id) } });
+      assert.deepEqual([mine.userId, mine.collectionId, mine.source], [zoe.id, null, "mcp"]);
+      const list = (await ask(token, "list_my_feedback")) as { items: { id: string }[]; total: number };
+      assert.ok([id, sent.id].every((one) => list.items.some((row) => row.id === one)), "those sent in a collection as well");
+      assert.ok(!list.items.some((row) => row.id === foreign.id));
+      assert.equal((await ask(token, "get_my_feedback", { feedback_id: sent.id })).message, "Sent in the app");
+      assert.match(String(await tool(token, "get_my_feedback", { feedback_id: foreign.id })), /has sent no report with that id/);
+      const commented = await ask(token, "comment_on_my_feedback", { feedback_id: id, message: "One thing more" });
+      assert.deepEqual((commented.comments as { by: string; message: string }[]).map(({ by, message }) => [by, message]), [["you", "One thing more"]]);
+      await app.prisma.feedbackReport.update({ where: { id: String(id) }, data: { status: "resolved", doneAt: new Date() } });
+      assert.equal((await ask(token, "reopen_my_feedback", { feedback_id: id, reason: "Still there" })).status, "new");
+    }
+    const said = JSON.stringify(answers);
+    for (const { id, slug, name } of await app.prisma.collection.findMany({ where: { ownerId: zoe.id } })) {
+      for (const word of [id, slug, name]) assert.ok(!said.includes(word), `says ${word}`);
+    }
+  });
+
+  it("is refused every other tool as a bad token is, an administrator's too, and all of `/api/v1`", async () => {
+    const roy = await known("roy", "one");
+    set("ADMIN_EMAILS", roy.email);
+    const token = await tokenFor(roy, { stamporama_access: "read-write", stamporama_collections: [] });
+    const { resetRateLimits } = await import("../../src/lib/rate-limit-store");
+    const { ADMIN_OPERATIONS } = await import("../../src/lib/agent-api/admin-registry");
+
+    // With a collection the same person has them all, so what is refused below is there to be refused.
+    const { tools: all } = await offered(await tokenFor(roy, { stamporama_access: "read-write", stamporama_collections: roy.slugs }));
+    for (const { name } of ADMIN_OPERATIONS) assert.ok(all.includes(name), name);
+    const others = [...all.filter((name) => !FIVE.includes(name)), "no_such_tool", undefined];
+    assert.equal(others.length, all.length - FIVE.length + 2);
+    assert.ok(others.includes("list_collections"));
+
+    const bad = JSON.stringify(await seen(await mcp(await tokenFor(roy, {}, { forged: true }), "tools/list")));
+    assert.match(bad, /^\{"status":401,/);
+    const rows = () => app.prisma.contact.count({ where: { collection: { ownerId: roy.id } } });
+    const contacts = await rows();
+    const refusedOf = async (name: string | undefined) => {
+      const answer = await seen(await mcp(token, "tools/call", { name, arguments: { collection: roy.slugs[0], name: "New one" } }));
+      assert.equal(JSON.stringify(answer), bad, name);
+    };
+    for (let from = 0; from < others.length; from += 10) {
+      if (from % 200 === 0) resetRateLimits();
+      await Promise.all(others.slice(from, from + 10).map(refusedOf));
+    }
+    resetRateLimits();
+    assert.equal(await rows(), contacts);
+    assert.deepEqual((await offered(token)).tools.sort(), [...FIVE].sort(), "an administrator is offered no more");
+    for (const path of ["/contacts", "/my-feedback"]) assert.equal((await api(token, path)).status, 401, path);
+    const document = await app.openapi(new NextRequest(`${API}/openapi.json`, { headers: { authorization: `Bearer ${token}` } }));
+    assert.equal(document.status, 401);
+  });
+
+  it("counts a call to another tool for the address, as any that is refused", async () => {
+    const sam = await known("sam", "one");
+    const token = await tokenFor(sam, { stamporama_collections: [] });
+    const { resetRateLimits, rateLimitLeft } = await import("../../src/lib/rate-limit-store");
+    const { clientAddress } = await import("../../src/lib/rate-limit");
+    const left = async () => (await rateLimitLeft(`mcp:address:${clientAddress(new Headers())}`, 1)).ok;
+    resetRateLimits();
+    await offered(token);
+    assert.equal(await left(), true);
+    assert.equal((await mcp(token, "tools/call", { name: "list_collections" })).status, 401);
+    assert.equal(await left(), false);
+    resetRateLimits();
+  });
+
+  it("is no good for whoever has no collection here, with the same answer as any bad token", async () => {
+    const [tom, bareToo, gone] = [await known("tom", "one"), await known("bare-too"), await known("gone", "one")];
+    await app.prisma.collection.updateMany({ where: { ownerId: tom.id }, data: { archivedAt: new Date() } });
+    await app.prisma.user.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
+    const bad = await seen(await mcp(await tokenFor(tom, {}, { forged: true }), "tools/list"));
+    assert.equal(bad.status, 401);
+    for (const who of [tom, bareToo, gone, { sub: `${RUN}-nobody` }]) {
+      for (const stamporama_collections of [[], ["ann-one"], ["tom-one"], "*"]) {
+        const token = await tokenFor(who, { stamporama_collections });
+        assert.deepEqual(await seen(await mcp(token, "tools/list")), bad, who.sub);
+        assert.deepEqual(await seen(await mcp(token, "tools/call", { name: "list_my_feedback" })), bad, who.sub);
+      }
+    }
+
+    // Closed is not gone: opened again, it is a collection here once more.
+    await app.prisma.collection.updateMany({ where: { ownerId: tom.id }, data: { archivedAt: null } });
+    assert.equal((await offered(await tokenFor(tom, { stamporama_collections: [] }))).tools.length, FIVE.length);
   });
 });
 
