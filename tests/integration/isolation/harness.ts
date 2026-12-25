@@ -187,7 +187,7 @@ export async function openIsolation(name: string): Promise<Isolation> {
     for (const [key, bytes] of files) {
       const file = path.join(dataDir, "photos", key);
       if (statSync(file, { throwIfNoEntry: false })?.size === bytes.length) continue;
-      if (key.startsWith(world.mark)) touched.push(key);
+      if (key.includes(world.mark)) touched.push(key);
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, bytes);
     }
