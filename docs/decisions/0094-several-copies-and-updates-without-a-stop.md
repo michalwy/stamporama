@@ -239,6 +239,10 @@ reloads by itself, and a save is never sent again by itself, since it may have r
 is renewed after a save, an older page loads in full, and shows the new version. The first version with this
 still refuses the pages opened before it, and so does going back to a version without it.
 
+**Amended by #3666: no button of such a page takes away what another part of it holds**, a value shown
+only once or text typed somewhere else. The button does its work, the page is not renewed, and the
+message says that it has to be reloaded. With nothing to lose it loads the new version, as above.
+
 ### 15. Tested together
 
 Each part has tests of its own. That they hold together is tested on the built app, in processes started

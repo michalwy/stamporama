@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { SHOWN_ONCE_ATTRIBUTE } from "@/app/keep-what-is-there";
 
 // **What is shown only once is not taken off the screen by the app itself** (#3659).
 //
@@ -16,6 +17,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const ACTIONS = "src/app/actions";
 
 const ASSISTANT_PANEL = {
+  value: "token",
   screen: "src/app/c/[collectionSlug]/settings/assistant-panel.tsx",
   // `closeShownToken`: the collector closed the window with a new token. `onDone`: a token was
   // revoked. `readVerdict`: the extension has used the code and said so.
@@ -24,7 +26,7 @@ const ASSISTANT_PANEL = {
 
 /** Actions whose answer is the only time its secret can be read, the one screen that calls them, and
  *  the functions there that may refresh the page. */
-const SHOWN_ONCE: Record<string, { screen: string; refreshes: string[] }> = {
+const SHOWN_ONCE: Record<string, { screen: string; value: string; refreshes: string[] }> = {
   createAssistantRegistrationAction: ASSISTANT_PANEL,
   createAssistantTokenAction: ASSISTANT_PANEL,
 };
@@ -100,7 +102,7 @@ describe("what is shown only once (#3659)", () => {
     }
   });
 
-  for (const [action, { screen, refreshes }] of Object.entries(SHOWN_ONCE)) {
+  for (const [action, { screen, value, refreshes }] of Object.entries(SHOWN_ONCE)) {
     it(`${action} renews nothing itself`, () => {
       const file = answering.get(action);
       assert.ok(file);
@@ -125,6 +127,16 @@ describe("what is shown only once (#3659)", () => {
         if (/^router\.\w+$|\breload$/.test(node.expression.getText())) found.push(enclosingFunction(node));
       });
       assert.deepEqual(found.sort(), refreshes);
+    });
+
+    it(`${action}: the value is marked, so that nothing else on the page takes it away either (#3666)`, () => {
+      const marked: string[] = [];
+      walk(parse(screen), (node) => {
+        if (!ts.isJsxElement(node)) return;
+        const has = node.openingElement.attributes.properties.some((one) => one.name?.getText() === SHOWN_ONCE_ATTRIBUTE);
+        if (has) marked.push(node.children.map((child) => child.getText().trim()).join(""));
+      });
+      assert.deepEqual(marked, [`{${value}}`]);
     });
   }
 });

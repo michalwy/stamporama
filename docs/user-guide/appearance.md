@@ -82,6 +82,11 @@ old page asks for. Then a message at the top says:
 Nothing was saved by that press, and nothing reloads until you press **Reload**: what you typed stays
 on the screen, so copy anything long before you do. The message is the same on the phone's screens.
 
+The same message comes when the page would load again while it still holds something you would lose:
+a token that is shown only once, or text you typed somewhere else on the page. Then what you pressed
+**was** done, and the page waits so that you can copy or save the rest. If you are not sure which of the
+two it was, look again after **Reload**.
+
 ## Scrolling in dialogs
 
 **While a dialog is open, the page behind it stays where it is.** Scroll a list or a form in a

@@ -26,7 +26,7 @@ export function subscribeToStalePage(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-function markPageStale(): void {
+export function markPageStale(): void {
   if (stale) return;
   stale = true;
   for (const listener of listeners) listener();

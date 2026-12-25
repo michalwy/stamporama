@@ -628,6 +628,7 @@ function ShowTokenDialog({ token, onClose }: { token: string; onClose: () => voi
           generate a new one.
         </p>
         <code
+          data-shown-once
           style={{
             display: "block",
             padding: "0.75rem",
