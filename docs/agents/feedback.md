@@ -87,6 +87,10 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   `viewport`, `language`, `timeZone`, `theme`, `recentErrors` (the page's last five script errors,
   remembered by `feedback-context.ts` from the moment a screen carrying the entry point is drawn). A
   `Json` column would also have to be added to the list `tests/unit/prisma-text-trim.test.ts` pins.
+- **The dialog names everything that rides along** (#3641): `attached` in `feedback-labels.ts`, one
+  sentence for a signed-in sender and one for a visitor of a shared page, who is not told of an account
+  or a collection. A field added to `feedback-context.ts` or to `createFeedbackReport` goes into both,
+  in all three languages, and into the user guide; `tests/unit/feedback-rules.test.ts` holds it.
 - **The collection is resolved from the slug for the sender's own account**, so a report cannot be
   attached to somebody else's collection. `userId` and `collectionId` go null when either is deleted:
   a report outlives both.

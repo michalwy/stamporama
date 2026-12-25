@@ -12,8 +12,9 @@ export interface FeedbackLabels {
   messagePlaceholder: string;
   contact: string;
   contactPlaceholder: string;
-  /** One line under the form saying what rides along. */
-  attached: string;
+  /** Under the form: everything that rides along, and a word about pictures (#3641). A visitor of a
+   *  shared page is not told of an account or a collection, which their report does not carry. */
+  attached: { signedIn: string; visitor: string };
   /** The button that picks pictures (#2727). */
   attach: string;
   /** The one line beside it: pasting works, and the limits. */
@@ -39,7 +40,12 @@ const LABELS: Record<string, FeedbackLabels> = {
     messagePlaceholder: "What you did, what you expected and what happened",
     contact: "How to reach you (optional)",
     contactPlaceholder: "Email address",
-    attached: "The page's address, your browser and window size are sent with it.",
+    attached: {
+      signedIn:
+        "Sent with it: your account, the collection you are in, the page's address, the app's version, your browser, window size, language, time zone, theme (light or dark) and the page's last script errors. Check that your pictures show nothing private.",
+      visitor:
+        "Sent with it: the page's address, the app's version, your browser, window size, language, time zone, theme (light or dark) and the page's last script errors. Check that your pictures show nothing private.",
+    },
     attach: "Add pictures",
     attachHint: "Or paste a screenshot. Up to 5 pictures (PNG, JPEG, WebP), 10 MB each.",
     removePicture: "Remove",
@@ -60,7 +66,12 @@ const LABELS: Record<string, FeedbackLabels> = {
     messagePlaceholder: "Co zostało zrobione, czego się spodziewano i co się stało",
     contact: "Kontakt do Ciebie (opcjonalnie)",
     contactPlaceholder: "Adres e-mail",
-    attached: "Razem ze zgłoszeniem wysyłany jest adres strony, przeglądarka i rozmiar okna.",
+    attached: {
+      signedIn:
+        "Razem ze zgłoszeniem wysyłamy: Twoje konto, kolekcję, w której jesteś, adres strony, wersję aplikacji, przeglądarkę, rozmiar okna, język, strefę czasową, motyw (jasny lub ciemny) i ostatnie błędy skryptów na stronie. Sprawdź, czy na obrazach nie widać nic prywatnego.",
+      visitor:
+        "Razem ze zgłoszeniem wysyłamy: adres strony, wersję aplikacji, przeglądarkę, rozmiar okna, język, strefę czasową, motyw (jasny lub ciemny) i ostatnie błędy skryptów na stronie. Sprawdź, czy na obrazach nie widać nic prywatnego.",
+    },
     attach: "Dodaj obrazy",
     attachHint: "Albo wklej zrzut ekranu. Do 5 obrazów (PNG, JPEG, WebP), po 10 MB.",
     removePicture: "Usuń",
@@ -81,7 +92,12 @@ const LABELS: Record<string, FeedbackLabels> = {
     messagePlaceholder: "Was Sie getan haben, was Sie erwartet haben und was passiert ist",
     contact: "Wie wir Sie erreichen (optional)",
     contactPlaceholder: "E-Mail-Adresse",
-    attached: "Die Adresse der Seite, Ihr Browser und die Fenstergröße werden mitgesendet.",
+    attached: {
+      signedIn:
+        "Mitgesendet werden: Ihr Konto, die geöffnete Sammlung, die Adresse der Seite, die Version der App, Ihr Browser, Fenstergröße, Sprache, Zeitzone, Farbschema (hell oder dunkel) und die letzten Skriptfehler der Seite. Bitte prüfen Sie, dass auf Ihren Bildern nichts Privates zu sehen ist.",
+      visitor:
+        "Mitgesendet werden: die Adresse der Seite, die Version der App, Ihr Browser, Fenstergröße, Sprache, Zeitzone, Farbschema (hell oder dunkel) und die letzten Skriptfehler der Seite. Bitte prüfen Sie, dass auf Ihren Bildern nichts Privates zu sehen ist.",
+    },
     attach: "Bilder hinzufügen",
     attachHint: "Oder fügen Sie einen Screenshot ein. Bis zu 5 Bilder (PNG, JPEG, WebP), je 10 MB.",
     removePicture: "Entfernen",

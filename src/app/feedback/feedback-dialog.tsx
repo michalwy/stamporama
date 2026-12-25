@@ -262,7 +262,9 @@ export function FeedbackDialog({
             />
           </div>
 
-          <p style={{ margin: "0.75rem 0 0", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>{labels.attached}</p>
+          <p style={{ margin: "0.75rem 0 0", fontSize: "0.75rem", lineHeight: 1.5, color: "var(--color-text-muted)" }}>
+            {anonymous ? labels.attached.visitor : labels.attached.signedIn}
+          </p>
         </DialogBody>
         <DialogActions
           actionLabel={pending ? labels.sending : labels.send}
