@@ -228,6 +228,13 @@ export const MCP_CACHE_HINTS = { ttlMs: 0, cacheScope: "private" } as const;
 /** The server's own identity in the handshake. */
 export const MCP_SERVER_NAME = "stamporama";
 
+/** How every tool answers, for both of the instructions below. */
+const MCP_ANSWER_INSTRUCTIONS = [
+  "A list result states the full `total` alongside its rows, so a trimmed page is visible as one; send the `nextCursor` back as `cursor` for the rest.",
+  "",
+  "A tool that fails answers with `isError` and one sentence saying what to do next, plus the accepted values where a value was rejected against a closed set. Read it rather than retrying the same call.",
+] as const;
+
 /**
  * What the agent is told once, at connect time, instead of on every turn.
  *
@@ -241,9 +248,17 @@ export const MCP_INSTRUCTIONS = [
   "",
   "Call `get_collection_vocabulary` once for each collection you work in and keep the answer. Conditions, formats, areas, locations, catalogs and platforms are per-collection and id-keyed, and every tool that takes one also accepts the name from that answer.",
   "",
-  "A list result states the full `total` alongside its rows, so a trimmed page is visible as one; send the `nextCursor` back as `cursor` for the rest.",
+  ...MCP_ANSWER_INSTRUCTIONS,
+].join("\n");
+
+/**
+ * The same for a connection that reaches no collection here (#3670), so that the agent can say why it
+ * finds no stamps instead of looking for them.
+ */
+export const MCP_INSTRUCTIONS_WITHOUT_COLLECTION = [
+  "This connection was given none of the collector's collections in this Stamporama, so it can read and change nothing in one. Its tools are about the collector's own feedback reports on the app, which belong to the account. For anything about stamps, ask the collector to give this connection a collection, in the account where they connected it.",
   "",
-  "A tool that fails answers with `isError` and one sentence saying what to do next, plus the accepted values where a value was rejected against a closed set. Read it rather than retrying the same call.",
+  ...MCP_ANSWER_INSTRUCTIONS,
 ].join("\n");
 
 /** JSON-RPC 2.0 ids: a string, a number, or absent on a notification. */
@@ -339,8 +354,11 @@ export interface McpDispatchOptions {
    * The collections the credential reaches (#2728). Which one a call acts on is the caller's to say
    * — the `collection` argument — **only among these**: `resolveReachCollection` looks nowhere else,
    * so the authorization is still the credential's and never the argument's.
+   *
+   * **`null` is a connection that reaches none here and is let in for the account's own tools** (#3670),
+   * which are then all of `operations`: there is no `list_collections`, and the instructions say why.
    */
-  readonly reach: McpReach;
+  readonly reach: McpReach | null;
   /**
    * The scope check, supplied by the route as `assertAgentApiScope` bound to the caller.
    *
@@ -388,6 +406,9 @@ const COLLECTION_ARGUMENT_SCHEMA = {
   description:
     "The collection to act on: its id or name from `list_collections`. Omit it when this connection reaches exactly one collection.",
 } as const;
+
+/** What a connection without a collection reaches, should a collection tool ever be handed to it. */
+const NO_REACH: McpReach = { all: false, collections: [] };
 
 function collectionNames(reach: McpReach): string[] {
   return reach.collections.map((collection) => collection.name);
@@ -468,6 +489,16 @@ export function listCollectionsResult(reach: McpReach): Record<string, unknown> 
     total: reach.collections.length,
     collections: reach.collections.map(({ id, name }) => ({ id, name })),
   };
+}
+
+/**
+ * Whether a message calls a tool that is not one of these. The route asks it for a connection that
+ * reaches no collection here (#3670), and refuses such a call as it refuses a token that is no good.
+ */
+export function callsToolOutside(operations: readonly Operation[], message: unknown): boolean {
+  if (!isRecord(message) || message.method !== "tools/call") return false;
+  const name = isRecord(message.params) ? message.params.name : undefined;
+  return !operations.some((operation) => operation.name === name);
 }
 
 /** Every parameter a tool accepts: the operation's own, plus the shared window on a list. */
@@ -714,13 +745,14 @@ export async function callOperationTool(
       'A tools/call needs a "name". Send the name of a tool from tools/list.'
     );
   }
-  const isListCollections = toolName === LIST_COLLECTIONS_TOOL;
+  const { reach } = options;
+  const isListCollections = reach !== null && toolName === LIST_COLLECTIONS_TOOL;
   const operation = options.operations.find((candidate) => candidate.name === toolName);
   if (!operation && !isListCollections) {
     throw new ProtocolError(
       JSON_RPC.invalidParams,
       `This instance has no tool named "${toolName}". Call tools/list for the tools it offers.`,
-      { accepted: [...options.operations.map((candidate) => candidate.name), LIST_COLLECTIONS_TOOL] }
+      { accepted: [...options.operations.map(({ name }) => name), ...(reach ? [LIST_COLLECTIONS_TOOL] : [])] }
     );
   }
   if (rawArguments !== undefined && (typeof rawArguments !== "object" || Array.isArray(rawArguments))) {
@@ -732,7 +764,7 @@ export async function callOperationTool(
   if (!operation) {
     // Reads nothing but the credential's own reach, so there is no scope to refuse it on and no
     // parameter to parse — an argument sent to it is ignored rather than argued with.
-    return toolResult(listCollectionsResult(options.reach));
+    return toolResult(listCollectionsResult(reach ?? NO_REACH));
   }
 
   try {
@@ -745,7 +777,7 @@ export async function callOperationTool(
     const { [COLLECTION_ARGUMENT]: collection, ...own } = sent;
     const context: OperationContext = {
       ownerId: options.ownerId,
-      collectionId: operation.instance ? "" : resolveReachCollection(options.reach, collection).id,
+      collectionId: operation.instance ? "" : resolveReachCollection(reach ?? NO_REACH, collection).id,
     };
     const raw = splitArguments(specs, operation.instance ? sent : own);
     const params = parseParameters(specs, {
@@ -875,7 +907,7 @@ function buildServer(options: McpDispatchOptions, defects: unknown[]): McpServer
         tools: { listChanged: false },
         ...(views.length > 0 ? { resources: { listChanged: false } } : {}),
       },
-      instructions: MCP_INSTRUCTIONS,
+      instructions: options.reach ? MCP_INSTRUCTIONS : MCP_INSTRUCTIONS_WITHOUT_COLLECTION,
       supportedProtocolVersions: [...SUPPORTED_MCP_PROTOCOL_VERSIONS],
       cacheHints: {
         "server/discover": MCP_CACHE_HINTS,
@@ -907,7 +939,9 @@ function buildServer(options: McpDispatchOptions, defects: unknown[]): McpServer
   // `nextCursor` knows it has the whole list.
   product.server.setRequestHandler("tools/list", () =>
     guarded(defects, () => ({
-      tools: buildCallerToolList(options.operations) as unknown as ListToolsResult["tools"],
+      tools: (options.reach ? buildCallerToolList : buildToolList)(
+        options.operations
+      ) as unknown as ListToolsResult["tools"],
     }))
   );
   product.server.setRequestHandler("tools/call", (request) =>

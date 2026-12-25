@@ -203,8 +203,8 @@ Building it (#3481) settled the rest:
 
 - **What does not say a token is bad is not answered as one.** While the provider's keys cannot be read, a
   call is answered `503` with `Retry-After`: a client that is told `401` throws away a token that is good.
-- **A token that names no collection of its person's is refused** like any other that is not valid. One
-  that names some is good for those.
+- **A token that names no collection of its person's is refused** like any other that is not valid, but for
+  the feedback tools below (#3670). One that names some is good for those.
 - **The name and the address in a token are followed as at sign-in, with one difference.** An address that is
   not reported as verified, or that an account of the installation's own holds, changes nothing, and the call
   goes on. Refusing is for signing in, where a person is there to read why.
@@ -219,6 +219,24 @@ Building it (#3481) settled the rest:
   one has it answered there.
 - **An agent's token from the time the installation kept its own accounts** is refused everywhere, the
   screens' routes included, and Settings does not list it. It is not deleted (decision 10).
+
+**The feedback tools of a token that names none of its person's collections here** (#3670; the owner,
+2026-12-25: a connection given only some collections still sees all of the person's own feedback reports).
+A report belongs to the account and says nothing of a collection, so which collections a connection was
+given must not decide whether its person sees what they sent. This changes the answer to such a token, which
+#3481 refused altogether:
+
+- **`/api/mcp` lets it in for the five tools about the person's own reports** (`send_feedback`,
+  `list_my_feedback`, `get_my_feedback`, `comment_on_my_feedback`, `reopen_my_feedback`), whether it may write
+  or only read. It is offered these and no others, and is told when it connects that it reaches no collection.
+- **Any other tool is answered with the same `401` as before**: one that acts in a collection,
+  `list_collections`, an administrator's, also to an administrator, and one that does not exist. Nothing it is
+  answered holds a collection's data, name, address or id. That the `401` tells an app to get a new
+  token is accepted: the app was never offered that tool, and it is what it was told until now.
+- **Nobody new is let in.** The person needs a collection here that is not closed, as for everything else
+  (decision 4), and the token has to be valid in every other way. Whoever has none is refused with the answer
+  of any bad token, and so is a token that names none where the installation takes no feedback.
+- `/api/v1` has no feedback tools, and refuses such a token as before.
 
 **What stays the app's own in external mode:**
 
@@ -328,3 +346,4 @@ Building it (#3481) settled the rest:
 | decision 6, and the grant as a ground | #3480 |
 | decision 7, and what decision 8 says about Settings | #3481 |
 | the list of all of a person's collections, decision 8 | #3608 |
+| the feedback tools of a token that names no collection here, decision 7 | #3670 |

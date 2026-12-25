@@ -18,12 +18,14 @@ import {
   LEGACY_MCP_PROTOCOL_VERSIONS,
   LIST_COLLECTIONS_TOOL,
   MCP_INSTRUCTIONS,
+  MCP_INSTRUCTIONS_WITHOUT_COLLECTION,
   MCP_META,
   MCP_PROTOCOL_VERSION,
   MODERN_MCP_PROTOCOL_VERSIONS,
   SUPPORTED_MCP_PROTOCOL_VERSIONS,
   buildCallerToolList,
   buildToolList,
+  callsToolOutside,
   handleMcpMessage,
   isModernProtocolVersion,
   isSupportedProtocolVersion,
@@ -141,13 +143,13 @@ function options(overrides: {
   operations?: readonly Operation[];
   assertScope?: (operation: { name: string; writes: boolean }) => void;
   appVersion?: string;
-  reach?: McpReach;
+  reach?: McpReach | null;
 } = {}) {
   return {
     operations: overrides.operations ?? [READING, WRITING],
     appVersion: overrides.appVersion ?? "1.2.3",
     ownerId: CONTEXT.ownerId,
-    reach: overrides.reach ?? PINNED,
+    reach: overrides.reach === undefined ? PINNED : overrides.reach,
     assertScope: overrides.assertScope ?? (() => {}),
   };
 }
@@ -1110,6 +1112,50 @@ describe("which collection a call acts on (#2728)", () => {
     assert.match(MCP_INSTRUCTIONS, /optional `collection`/);
     assert.match(MCP_INSTRUCTIONS, /except one without a `collection` argument/);
     assert.doesNotMatch(MCP_INSTRUCTIONS, /No tool takes a collection id/);
+  });
+});
+
+describe("a connection that reaches no collection here (#3670)", () => {
+  const ACCOUNTS_OWN: Operation = { ...READING, name: "list_my_feedback", instance: true };
+  const without = (operations: readonly Operation[] = [ACCOUNTS_OWN]) => options({ operations, reach: null });
+
+  it("is offered the tools it is handed, and no list of collections", async () => {
+    assert.deepEqual((await resultOf(request("tools/list"), without())).tools, buildToolList([ACCOUNTS_OWN]));
+    assert.equal((await resultOf(request("tools/call", { name: ACCOUNTS_OWN.name }), without())).isError, undefined);
+    const error = await errorOf(request("tools/call", { name: LIST_COLLECTIONS_TOOL }), without());
+    assert.equal(error.code, JSON_RPC.invalidParams);
+    assert.deepEqual(error.data, { accepted: [ACCOUNTS_OWN.name] });
+  });
+
+  it("acts in none, should a tool that does ever be handed to it", async () => {
+    let ran = false;
+    const reading: Operation = { ...READING, handler: async () => ((ran = true), {}) };
+    for (const args of [{}, { collection: "collection-1" }]) {
+      const result = await resultOf(request("tools/call", { name: READING.name, arguments: args }), without([reading]));
+      assert.equal(result.isError, true);
+      assert.match(toolText(result), /no longer reaches any collection/);
+    }
+    assert.equal(ran, false);
+  });
+
+  it("is told so when it connects, in place of how to choose a collection", async () => {
+    const connect = (opts: ReturnType<typeof options>) =>
+      resultOf(request("initialize", { protocolVersion: LATEST_LEGACY_MCP_PROTOCOL_VERSION }), opts);
+    const { instructions } = await connect(without());
+    assert.equal(instructions, MCP_INSTRUCTIONS_WITHOUT_COLLECTION);
+    assert.doesNotMatch(MCP_INSTRUCTIONS_WITHOUT_COLLECTION, /list_collections|get_collection_vocabulary/);
+    assert.equal((await connect(options())).instructions, MCP_INSTRUCTIONS);
+  });
+
+  it("has every call told apart that is for another tool than its own", () => {
+    const outside = (message: unknown) => callsToolOutside([ACCOUNTS_OWN], message);
+    for (const params of [{ name: READING.name }, { name: LIST_COLLECTIONS_TOOL }, { name: 7 }, {}, undefined]) {
+      assert.equal(outside(request("tools/call", params)), true, JSON.stringify(params));
+    }
+    assert.equal(outside(request("tools/call", { name: ACCOUNTS_OWN.name })), false);
+    for (const message of [request("tools/list"), request("initialize"), request("ping"), null, "tools/call"]) {
+      assert.equal(outside(message), false, JSON.stringify(message));
+    }
   });
 });
 

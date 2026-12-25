@@ -9,11 +9,12 @@ import { apiErrorResponse } from "@/lib/agent-api/http";
 import {
   JSON_RPC,
   SUPPORTED_MCP_PROTOCOL_VERSIONS,
+  callsToolOutside,
   handleMcpMessage,
   jsonRpcErrorResponse,
   readRequestId,
 } from "@/lib/agent-api/mcp";
-import { operationsForMcpCaller } from "@/lib/agent-api/admin-registry";
+import { REPORTER_OPERATIONS, operationsForMcpCaller } from "@/lib/agent-api/admin-registry";
 import { MCP_VIEWS } from "@/lib/agent-api/view-registry";
 import { getAppVersion } from "@/lib/version";
 import { credentialCalls } from "@/lib/credential-rate-limit";
@@ -31,6 +32,10 @@ import { logError, logWarning } from "@/lib/platform/server-log";
 // **Since #2715 a connected app's access token is accepted beside it, and since #2728 a credential
 // may reach several collections** — `resolveMcpCaller` says which, and a call names one of them with
 // the wrapper's `collection` argument (`agent-api.md` § *Which collection a call acts on*).
+//
+// **And since #3670 one that reaches none here may still be let in, for the five tools about the
+// account's own feedback reports** (a `reporter`; ADR-0096 decision 7). It is handed those operations
+// and no others, no views and no reach, and a call to any other tool gets the `401` it always got.
 //
 // **This file is the HTTP edge and nothing else.** The protocol is the official MCP SDK's since
 // #3235 (ADR-0090), and it is reached through the pure `src/lib/agent-api/mcp.ts` — the tool
@@ -110,11 +115,12 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
     if (isApiError(error)) return apiErrorResponse(error, request, "api/mcp");
     throw error;
   }
-  if (resolved.kind !== "caller") {
+  const refuse = async (credentialRefused: boolean) => {
     const counted = await calls.countAddress();
     if (!counted.ok) return tooManyRequests(counted.retryAfter);
-    return unauthenticated(request, resolved.kind === "refused");
-  }
+    return unauthenticated(request, credentialRefused);
+  };
+  if (resolved.kind === "missing" || resolved.kind === "refused") return refuse(resolved.kind === "refused");
   const caller = resolved.caller;
 
   // The person's own count, whatever address or token the call came with (#3524).
@@ -134,6 +140,10 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
     );
   }
 
+  // Its token is good for its reports alone, so for any other tool it is refused as one that is no good
+  // (#3670). What it is handed below holds none of them either.
+  if (resolved.kind === "reporter" && callsToolOutside(REPORTER_OPERATIONS, message)) return refuse(true);
+
   try {
     // The headers 2026-07-28 mirrors out of the body. Reading them is the transport's job; what
     // they must say, and which era a request is in, is the SDK's to decide, behind the pure module
@@ -145,15 +155,17 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
     };
     const outcome = await handleMcpMessage(message, {
       // The registry and the view-only operations (#3237), plus the administrator's tools when this
-      // credential's account is one (#2720).
-      operations: await operationsForMcpCaller(caller.ownerId),
+      // credential's account is one (#2720). A `reporter` gets its five and nothing else, an
+      // administrator's too (#3670).
+      operations:
+        resolved.kind === "reporter" ? REPORTER_OPERATIONS : await operationsForMcpCaller(caller.ownerId),
       // The views a tool's result may be drawn in, built into this deploy (#3237, ADR-0091).
-      views: MCP_VIEWS,
+      views: resolved.kind === "reporter" ? [] : MCP_VIEWS,
       appVersion: getAppVersion(),
       ownerId: caller.ownerId,
       // What the credential reaches: an Assistant token's one collection, or a connected app's
       // several or all (#2728). A call's `collection` argument chooses among these and no others.
-      reach: caller.reach,
+      reach: resolved.kind === "reporter" ? null : resolved.caller.reach,
       // #707's enforcement point, bound to this caller. The wrapper reuses it rather than deriving
       // a scope of its own — one place decides what a token may do, and this is not it.
       //
