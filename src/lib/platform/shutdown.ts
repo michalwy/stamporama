@@ -14,6 +14,8 @@
 //
 // Pure on purpose, like `jobs.ts`: the process is a parameter so the unit suite can hand it another.
 
+import { logError } from "./server-log";
+
 /**
  * How long a stop gives the jobs in hand. The compose files allow the container 30 seconds
  * (`stop_grace_period`), and giving unfinished jobs back needs a few of them.
@@ -33,7 +35,7 @@ export function stopBeforeExit(
 ): void {
   proc.once(signal, () => {
     const exit = proc.exit;
-    const done = work().catch((err) => console.error(`[jobs] stopping on ${signal} failed`, err));
+    const done = work().catch((err) => logError(`[jobs] stopping on ${signal} failed`, err));
     const exitWhenDone = (code?: Parameters<NodeJS.Process["exit"]>[0]) => {
       void done.then(() => exit.call(proc, code));
     };

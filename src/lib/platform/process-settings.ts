@@ -2,7 +2,9 @@
 // operator's, from the environment, and one that cannot be used is answered with one that can and a line
 // in the log: a typo must not keep the app from starting.
 //
-// Pure on purpose, no imports: `db.ts` reads the first before there is anything else.
+// Pure on purpose, and imports only the log: `db.ts` reads the first before there is anything else.
+
+import { logWarning } from "./server-log";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -11,7 +13,7 @@ function wholeNumber(env: Env, name: string, fallback: number, least: number, mo
   if (!raw) return fallback;
   const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (value >= least && value <= most) return value;
-  console.warn(`[settings] ${name}=${raw} is not a whole number from ${least} to ${most}; using ${fallback}`);
+  logWarning(`[settings] ${name}=${raw} is not a whole number from ${least} to ${most}; using ${fallback}`);
   return fallback;
 }
 

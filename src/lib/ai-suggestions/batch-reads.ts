@@ -42,6 +42,7 @@ import {
 import { readOutcome, type AiOutcome } from "./shortlist-rules";
 import { AI_BLOCKED_TEXT } from "./structured-call";
 import { applySuggestion } from "./apply-suggestion";
+import { logError } from "../platform/server-log";
 
 // Tile reads through the Batch API (#3271; ADR-0089 §15), at half price, for work nobody waits on:
 //
@@ -184,7 +185,7 @@ export async function cancelCompareRun(ownerId: string, collectionId: string, ru
   });
   for (const { batchId } of sent) {
     await cancelAiBatch(collectionId, batchId!).catch((err) =>
-      console.error(`[ai-batch-reads] stopping batch ${batchId} failed`, err)
+      logError(`[ai-batch-reads] stopping batch ${batchId} failed`, err)
     );
   }
   // A read cancelled with turns already paid for still goes on the ledger.
@@ -682,7 +683,7 @@ async function takeAnsweredReads(collectionId: string): Promise<void> {
         },
       });
     } catch (err) {
-      console.error(`[ai-batch-reads] read ${read.id} failed`, err);
+      logError(`[ai-batch-reads] read ${read.id} failed`, err);
       await closeRead(read, { kind: "failed", error: "The AI read failed." });
     }
   }
@@ -757,7 +758,7 @@ async function sendWaitingReads(collectionId: string, now: Date, held: () => boo
           }
           prepared.push({ read, params: tileReadParams(model, setup), kept: keep(setup) });
         } catch (err) {
-          console.error(`[ai-batch-reads] preparing read ${read.id} failed`, err);
+          logError(`[ai-batch-reads] preparing read ${read.id} failed`, err);
           await closeRead(read, { kind: "failed", error: "The tile's picture could not be read." });
         }
       }

@@ -10,6 +10,7 @@ import { dropFile, uploadedFileKey } from "./file-uploads";
 import { backgroundJobsSetting } from "./platform/jobs";
 import { dataDir, getActiveStorage, getStorage, scanPartKey, stagingPrefix } from "./storage";
 import { chunkCount, chunkRange } from "./upload-chunk-rules";
+import { logError } from "./platform/server-log";
 
 /**
  * Where the parts of a card scan wait until the scan is prepared (#590, #3455; ADR-0094 §10).
@@ -103,7 +104,7 @@ export async function tryRemoveParts(place: PartsPlace): Promise<boolean> {
     await removeParts(place);
     return true;
   } catch (err) {
-    console.error(`[scan-uploads] could not delete the parts of scan ${place.id}`, err);
+    logError(`[scan-uploads] could not delete the parts of scan ${place.id}`, err);
     return false;
   }
 }

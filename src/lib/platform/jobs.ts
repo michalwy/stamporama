@@ -58,6 +58,7 @@ import { keepLease, LEASE_TIMES, type LeaseKeeper, type LeaseStore, type LeaseTi
 import { outsideRequest } from "./outside-request";
 import type { JobClass } from "./job-classes";
 import type { QueueLine, QueueLoad } from "./turns";
+import { logError, logInfo, logWarning } from "./server-log";
 
 /** What a job is, as the registry and its timing (#3315) see it. */
 interface JobBase {
@@ -345,7 +346,7 @@ async function runAndRecord(
   } catch (err) {
     outcome = "failed";
     error = errorText(err);
-    console.error(`[${tag}] ${failure}`, err);
+    logError(`[${tag}] ${failure}`, err);
   }
   const recorder = globalForRecorder.backgroundJobRecorder;
   if (!timed || !recorder) return;
@@ -353,7 +354,7 @@ async function runAndRecord(
   try {
     await recorder({ job: timed.job, kind: timed.kind, startedAt, durationMs, outcome, error });
   } catch (err) {
-    console.error(`[jobs] recording a run of ${timed.job} failed`, err);
+    logError(`[jobs] recording a run of ${timed.job} failed`, err);
   }
 }
 
@@ -422,7 +423,7 @@ export function periodicJob(spec: {
       const answer = await whenDue(spec.id, spec.everyMs, unlessStopping(run));
       return answer === "done" ? 0 : Math.min(answer.heldForMs, spec.everyMs);
     } catch (err) {
-      console.error(`[${spec.tag}] asking whether ${spec.id} is due failed; asking again`, err);
+      logError(`[${spec.tag}] asking whether ${spec.id} is due failed; asking again`, err);
       return askAgainMs();
     } finally {
       state.running = 0;
@@ -440,7 +441,7 @@ export function periodicJob(spec: {
       const state = stateOf(spec.id);
       if (state.started) return;
       state.started = true;
-      if (spec.announce) console.log(`[${spec.tag}] ${spec.announce()}`);
+      if (spec.announce) logInfo(`[${spec.tag}] ${spec.announce()}`);
       const whenDue = everyProcess ? undefined : globalForJobs.backgroundJobsWhenDue;
       if (!whenDue) {
         state.timers.push(
@@ -530,7 +531,7 @@ export function periodicJobForEach(spec: EachSpec): PeriodicJob {
             againInMs = answer === "done" ? 0 : Math.min(answer.heldForMs, spec.everyMs);
           }
         } catch (err) {
-          console.error(`[${spec.tag}] asking whether ${spec.id} is due failed; asking again`, err);
+          logError(`[${spec.tag}] asking whether ${spec.id} is due failed; asking again`, err);
         } finally {
           state.running -= 1;
         }
@@ -547,7 +548,7 @@ export function periodicJobForEach(spec: EachSpec): PeriodicJob {
         try {
           listed = new Set(await spec.each());
         } catch (err) {
-          console.error(`[${spec.tag}] listing what ${spec.id} is for failed; trying again`, err);
+          logError(`[${spec.tag}] listing what ${spec.id} is for failed; trying again`, err);
           againInMs = Math.min(askAgainMs(), spec.everyMs);
         }
         for (const one of listed) {
@@ -656,7 +657,7 @@ export function queueWorker<T>(spec: {
       } catch (err) {
         // Claiming itself failed (a database hiccup): the next poll retries.
         state.running -= 1;
-        console.error(`[${spec.tag}] worker pass failed`, err);
+        logError(`[${spec.tag}] worker pass failed`, err);
         return;
       }
       if (job === null) {
@@ -728,7 +729,7 @@ async function wakeOthers(id: string): Promise<void> {
   try {
     await globalForJobs.backgroundJobsWakeups?.send(id);
   } catch (err) {
-    console.warn(`[jobs] waking the processes that work ${id} failed; their polls find the work`, err);
+    logWarning(`[jobs] waking the processes that work ${id} failed; their polls find the work`, err);
   }
 }
 
@@ -749,7 +750,7 @@ async function inTurn(spec: { id: string; tag: string }, whenDue: WhenDue, run: 
       if (answer === "done") return;
       waitMs = Math.min(waitMs, answer.heldForMs);
     } catch (err) {
-      console.error(`[${spec.tag}] asking for ${spec.id} failed; asking again`, err);
+      logError(`[${spec.tag}] asking for ${spec.id} failed; asking again`, err);
     }
     await new Promise<void>((resolve) => unref(setTimeout(resolve, waitMs)));
   }
@@ -871,11 +872,11 @@ export async function startBackgroundJobs(
   const leased = jobs.filter((job) => !ofEveryProcess(job));
   const setting = backgroundJobsSetting();
   if (!setting.enabled) {
-    console.log(`[jobs] background work is off in this process (${BACKGROUND_JOBS_ENV}=off)`);
+    logInfo(`[jobs] background work is off in this process (${BACKGROUND_JOBS_ENV}=off)`);
     return;
   }
   if (setting.unrecognised !== null) {
-    console.warn(
+    logWarning(
       `[jobs] ${BACKGROUND_JOBS_ENV}=${setting.unrecognised} is neither "on" nor "off"; background work runs`
     );
   }
@@ -943,7 +944,7 @@ export async function stopBackgroundJobs(limitMs: number): Promise<{ finished: n
 async function finishOrGiveBack(limitMs: number): Promise<{ finished: number; givenBack: number }> {
   const held = [...inHand()];
   if (held.length === 0) return { finished: 0, givenBack: 0 };
-  console.log(`[jobs] stopping: ${held.length} in hand, up to ${Math.round(limitMs / 1000)} s to finish`);
+  logInfo(`[jobs] stopping: ${held.length} in hand, up to ${Math.round(limitMs / 1000)} s to finish`);
   await within(limitMs, Promise.allSettled(held.map((entry) => entry.done)));
 
   const unfinished = held.filter((entry) => inHand().has(entry));
@@ -957,13 +958,13 @@ async function finishOrGiveBack(limitMs: number): Promise<{ finished: number; gi
           await giveBack();
           givenBack += 1;
         } catch (err) {
-          console.error(`[${tag}] giving a job back failed; it goes back once its claim has ended`, err);
+          logError(`[${tag}] giving a job back failed; it goes back once its claim has ended`, err);
         }
       })
     )
   );
   const finished = held.length - unfinished.length;
-  console.log(`[jobs] stopped: ${finished} finished, ${givenBack} put back in the queue`);
+  logInfo(`[jobs] stopped: ${finished} finished, ${givenBack} put back in the queue`);
   return { finished, givenBack };
 }
 

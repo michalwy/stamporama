@@ -14,6 +14,7 @@ import type { JobsNow } from "./platform/jobs-now-rules";
 import { countProcessesAtWork } from "./platform/leases";
 import type { QueueLoad } from "./platform/turns";
 import { QUEUE_WORKERS } from "./queue-workers";
+import { logError } from "./platform/server-log";
 
 // Background job timing for the instance's administrators (#3315): the administrator's panel
 // shows it, and the admin MCP tools (#3316) answer with the same figures. Every read asserts the
@@ -41,7 +42,7 @@ async function askQueue(worker: QueueWorker): Promise<QueueSays> {
     const [queueDepth, load] = await Promise.all([worker.queueDepth(), worker.load()]);
     return { queueDepth, load };
   } catch (err) {
-    console.error(`[jobs] counting the queue of ${worker.id} failed`, err);
+    logError(`[jobs] counting the queue of ${worker.id} failed`, err);
     return NOTHING;
   }
 }

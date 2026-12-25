@@ -553,6 +553,12 @@ than its status:
 | `/api/health/live` | the server answers | no answer |
 | `/api/health/ready` | the database answers and has every migration of this version | `503`; the reason is in the server's log |
 
+**The server's log names no names.** What people typed is left out of it: an error is written with its type, its
+code and its place in the program, and a collection, a copy or an account by its identifier. What a library
+prints is written without its text, as a line that begins with `[library]`. So a log can be shown to somebody
+who looks into a problem. Two things to look through first: the output of the `migrate` container after a
+failed update, and a log written with `STAMPORAMA_ALLEGRO_DEBUG=1`, which holds whole listings.
+
 There is no built-in auto-updater any more: Watchtower, which the `autoupdate` profile used to
 start, is unmaintained (its repository was archived in December 2025), and it was removed in #2690 —
 [ADR-0083](docs/decisions/0083-self-hosters-update-without-watchtower.md) records why. An `.env` that still says

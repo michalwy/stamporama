@@ -18,6 +18,7 @@ import {
   type ConversationAttachmentKind,
   type ConversationAttachmentType,
 } from "./conversation-attachment-rules";
+import { logWarning } from "./platform/server-log";
 
 // Attachments on conversation log entries (#2150, ADR-0073 §7): the files a buyer's message came
 // with — a payment confirmation, a photo of a damaged stamp, a certificate — kept with the entry.
@@ -255,7 +256,7 @@ export async function deleteConversationAttachmentBytes(refs: readonly Conversat
           ? [
               getStorage(ref.storageBackend)
                 .delete(key)
-                .catch((err: unknown) => console.warn(`[conversation-attachments] could not delete ${key}: ${String(err)}`)),
+                .catch((err: unknown) => logWarning(`[conversation-attachments] could not delete ${key}`, err)),
             ]
           : []
       )

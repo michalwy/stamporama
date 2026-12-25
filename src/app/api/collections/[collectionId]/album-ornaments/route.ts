@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveCollectionOwner } from "@/lib/route-auth";
 import { AlbumOrnamentError, uploadAlbumOrnament } from "@/lib/album-ornament-store";
 import { MAX_ORNAMENT_SVG_BYTES } from "@/lib/album-ornament-svg";
+import { logError } from "@/lib/platform/server-log";
 
 // **Uploading a corner ornament** for the album page frame (#1427), from the album template's frame
 // field and from Settings → Corner ornaments.
@@ -47,7 +48,7 @@ export async function POST(
     if (err instanceof AlbumOrnamentError) {
       return NextResponse.json({ error: err.message }, { status: 422 });
     }
-    console.error("[album-ornaments] upload failed:", err);
+    logError("[album-ornaments] upload failed", err);
     return NextResponse.json({ error: "The ornament could not be saved. Please try again." }, { status: 500 });
   }
 }

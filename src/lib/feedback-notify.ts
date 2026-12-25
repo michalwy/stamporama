@@ -20,6 +20,8 @@
 //
 // No Prisma, no `server-only`: `pnpm test:unit` drives it with a fake `fetch` and a fake clock.
 
+import { logWarning } from "./platform/server-log";
+
 export const FEEDBACK_NOTIFY_DEBOUNCE_MS = 5 * 60_000;
 export const FEEDBACK_NOTIFY_TIMEOUT_MS = 5_000;
 
@@ -52,7 +54,7 @@ function configured(env: Record<string, string | undefined>): { url: string; tok
  * happened and **never rejects**.
  */
 export async function notifyNewFeedback(deps: NotifyDeps = {}): Promise<NotifyOutcome> {
-  const log = deps.log ?? ((line: string) => console.warn(line));
+  const log = deps.log ?? ((line: string) => logWarning(line));
   try {
     const config = configured(deps.env ?? process.env);
     if (!config) return { sent: false, reason: "not_configured" };

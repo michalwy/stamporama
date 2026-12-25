@@ -17,6 +17,7 @@ import { COLLECTION_HEADER, resolveHeaderCollection } from "./agent-api/collecti
 import { unavailable } from "./agent-api/errors";
 import { assertOperationScope, type ScopedOperation } from "./agent-api/scope";
 import { scopeAllowsWrite, type AssistantTokenScope } from "./assistant-token-scope";
+import { logError } from "./platform/server-log";
 
 // Shared authorization for collection API routes that both a signed-in user (Better Auth session)
 // and the Stamporama Assistant extension (bearer token, #253) may call. The extension runs
@@ -109,7 +110,7 @@ async function recordTokenUseQuietly(rawToken: string, collectionId: string): Pr
   try {
     await recordAssistantTokenUse(rawToken, collectionId);
   } catch (error) {
-    console.error("route-auth: could not record an Assistant token's use", error);
+    logError("route-auth: could not record an Assistant token's use", error);
   }
 }
 
@@ -250,7 +251,7 @@ async function providerCaller(
   } catch (error) {
     if (!(error instanceof ProviderKeysError)) throw error;
     // Not a refusal: a client told its token is no good throws away one that is.
-    console.error(`[auth] ${error.message}`);
+    logError("[auth] an access token could not be checked", error);
     throw unavailable(
       "Stamporama cannot check this token at the moment, because the sign-in provider does not answer. Wait half a minute and send the same call again."
     );

@@ -8,6 +8,7 @@ import {
 } from "./allegro-sync";
 import { EVENT_POLL_INTERVAL_MS, SYNC_INTERVAL_MS } from "./allegro-sync-rules";
 import { periodicJob, periodicJobForEach, type EachSpec } from "./platform/jobs";
+import { logInfo } from "./platform/server-log";
 
 // What is read from Allegro in the background (#467, #481), **each connected account by itself** (#3539;
 // ADR-0097 decision 6): it is due when its own interval is over, any process takes it, and one with a
@@ -35,10 +36,8 @@ export const allegroSyncPasses: EachSpec = {
   each: collectionsReadOnAllegro,
   async run(collectionId) {
     const outcome = await syncAllegroInBackground(collectionId);
-    if (outcome?.status === "failed") {
-      console.log(`[allegro-sync] collection ${collectionId}: failed, ${outcome.message}`);
-    } else if (outcome && outcome.linesWritten + outcome.rematched > 0) {
-      console.log(
+    if (outcome && outcome.linesWritten + outcome.rematched > 0) {
+      logInfo(
         `[allegro-sync] collection ${collectionId}: ${outcome.linesWritten} order line(s), ${outcome.rematched} rematched`
       );
     }
@@ -62,10 +61,8 @@ export const allegroEventPasses: EachSpec = {
   each: collectionsReadOnAllegro,
   async run(collectionId) {
     const outcome = await pollAllegroEventsInBackground(collectionId);
-    if (outcome?.status === "failed") {
-      console.log(`[allegro-events] collection ${collectionId}: failed, ${outcome.message}`);
-    } else if (outcome && outcome.biddingFlagged + outcome.bidsRefreshed + outcome.linesWritten > 0) {
-      console.log(
+    if (outcome && outcome.biddingFlagged + outcome.bidsRefreshed + outcome.linesWritten > 0) {
+      logInfo(
         `[allegro-events] collection ${collectionId}: ${outcome.biddingFlagged} auction(s) marked in bidding, ` +
           `${outcome.bidsRefreshed} bid(s) refreshed, ${outcome.linesWritten} order line(s)`
       );

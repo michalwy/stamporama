@@ -31,6 +31,7 @@ import { isPurchaseStatus, statusChangeStamp, type PurchaseStatus } from "./purc
 import { settleSupplies } from "./supply-settlement";
 import { normalizePurchaseNote } from "./purchase-note";
 import type { PhonePurchaseInput } from "./phone-purchase-rules";
+import { logError } from "./platform/server-log";
 
 // Server-side domain logic for purchase records (ADR-0009, #120). A `Purchase` is one
 // acquisition event: an optional supplier (`Contact`), a date, a single transaction
@@ -707,7 +708,7 @@ export async function startPurchaseOnPhone(
   try {
     await addPurchasePhotos(ownerId, collectionId, created.id, input.photoUploadIds);
   } catch (err) {
-    console.error("Attaching the phone's photos to a purchase failed", err);
+    logError("Attaching the phone's photos to a purchase failed", err);
     photoError = "The purchase was saved, but its photos were not — take them again on its screen";
   }
   return { id: created.id, photoError };

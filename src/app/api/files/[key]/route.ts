@@ -27,6 +27,7 @@ import { readBoundedBody } from "@/lib/bounded-body";
 import { AGENT_FILE_LINK_LIMIT } from "@/lib/endpoint-rate-limits";
 import { clientAddress } from "@/lib/rate-limit";
 import { rateLimit } from "@/lib/rate-limit-store";
+import { logError } from "@/lib/platform/server-log";
 
 // Where a one-time file link is followed (#3107, #3108).
 //
@@ -101,7 +102,7 @@ function textStream(chunks: AsyncGenerator<string>): ReadableStream<Uint8Array> 
       } catch (error) {
         // The headers are gone by now, so the only honest signal left is a broken stream: the
         // reader sees a download that did not finish, and the counts it was given say how short.
-        console.error("[api/files] file failed mid-way", error);
+        logError("[api/files] file failed mid-way", error);
         controller.error(error);
       }
     },

@@ -20,6 +20,7 @@ import {
   shouldEscalate,
   type AiBlockedReason,
 } from "./shortlist-rules";
+import { logError, logInfo, logWarning } from "../platform/server-log";
 
 /**
  * In-process worker reading queued tiles with the collection's AI model (#3181; ADR-0089, ADR-0018).
@@ -102,7 +103,7 @@ const stillOurs = ({ tileId, startedAt }: ClaimedRow) => ({ tileId, status: "run
  *  again. What a read writes is conditional anyway; this is asked before what costs money. */
 async function takenOver(row: ClaimedRow, held: () => boolean): Promise<boolean> {
   const ours = held() ? await collectionDb(row.collectionId).scanTileSuggestion.count({ where: stillOurs(row) }).catch(() => 1) : 0;
-  if (ours === 0) console.warn(`[ai-suggestions] the read of tile ${row.tileId} was taken over; this one stops`);
+  if (ours === 0) logWarning(`[ai-suggestions] the read of tile ${row.tileId} was taken over; this one stops`);
   return ours === 0;
 }
 
@@ -167,13 +168,13 @@ async function readAndLog(
       goOn: async () => !(stopped = await takenOver(row, input.held)),
     });
   } catch (err) {
-    console.error(`[ai-suggestions] reading tile ${row.tileId} failed`, err);
+    logError(`[ai-suggestions] reading tile ${row.tileId} failed`, err);
     return null;
   }
   // How long the read took, from its first request to its answer, and in how many requests (#3191):
   // on the ledger, so Settings can say what a read typically takes, and in the log.
   const durationMs = Date.now() - started;
-  console.log(
+  logInfo(
     `[ai-suggestions] tile ${row.tileId}${input.purpose === "escalate" ? " (second read)" : ""}: ${read.result.kind}, ${read.turns} ${read.turns === 1 ? "turn" : "turns"}, ${(durationMs / 1000).toFixed(1)} s`
   );
   if (read.turns > 0) {
@@ -280,7 +281,7 @@ export async function runSuggestion(row: ClaimedRow, held: () => boolean): Promi
   } else if (failure.kind === "unavailable" && row.attempts < MAX_ATTEMPTS) {
     await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) }, spent);
   } else {
-    console.error(`[ai-suggestions] tile ${row.tileId}: ${failure.message}`);
+    logError(`[ai-suggestions] the read of tile ${row.tileId} failed`, result.error);
     await finish(row, { status: "failed", error: failure.message }, spent);
   }
 }
@@ -363,7 +364,7 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
     try {
       await runSuggestion(claimed, held);
     } catch (err) {
-      console.error(`[ai-suggestions] tile ${claimed.tileId} failed`, err);
+      logError(`[ai-suggestions] tile ${claimed.tileId} failed`, err);
       await finish(claimed, { status: "failed", error: "The AI read failed." }).catch(() => {});
       return { failed: err instanceof Error ? err.message : String(err) };
     }
@@ -382,7 +383,7 @@ async function poll(): Promise<void> {
     try {
       await resumePausedSuggestions();
     } catch (err) {
-      console.error("[ai-suggestions] resuming paused tiles failed", err);
+      logError("[ai-suggestions] resuming paused tiles failed", err);
     }
   }
 }

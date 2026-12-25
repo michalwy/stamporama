@@ -4,6 +4,7 @@ import { clientAddress } from "@/lib/rate-limit";
 import { rateLimit } from "@/lib/rate-limit-store";
 import { verifyTradeShareToken } from "@/lib/trade-share";
 import { saveTradeCopyProposal } from "@/lib/trade-proposals";
+import { logError } from "@/lib/platform/server-log";
 
 // Which copy the partner would rather have, on its way in (#658).
 //
@@ -69,7 +70,7 @@ export async function POST(
     // Only a sentence written for the visitor is shown as it is (#3343); anything else could carry a
     // database's or the runtime's own wording, so it is logged and answered with a fixed sentence.
     const message = visitorMessage(error);
-    if (message === null) console.error("[trade-share proposal] could not save", error);
+    if (message === null) logError("[trade-share proposal] could not save", error);
     return NextResponse.json({ error: message ?? VISITOR_FALLBACK_MESSAGE }, { status: message === null ? 500 : 400 });
   }
 }

@@ -5,6 +5,7 @@ import {
   MAX_ALBUM_PICTURE_BYTES,
   uploadAlbumPicture,
 } from "@/lib/album-pictures";
+import { logError } from "@/lib/platform/server-log";
 
 // **Uploading a picture** into the collection's library for the album's free pages (#1429), from the
 // page editor.
@@ -51,7 +52,7 @@ export async function POST(
     if (err instanceof AlbumPictureError) {
       return NextResponse.json({ error: err.message }, { status: 422 });
     }
-    console.error("[album-pictures] upload failed:", err);
+    logError("[album-pictures] upload failed", err);
     return NextResponse.json({ error: "The picture could not be saved. Please try again." }, { status: 500 });
   }
 }

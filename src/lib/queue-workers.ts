@@ -12,6 +12,7 @@ import type { JobOutcome, QueueWorker } from "./platform/jobs";
 import { onceEvery, queueMetricsText, type QueueFigures } from "./platform/metrics";
 import { pictureJobWorker } from "./picture-job-worker";
 import { scanUploadWorker } from "./scan-upload-worker";
+import { logError } from "./platform/server-log";
 
 /**
  * Every queue of the app, in the order in which they start (#3540). The job list
@@ -71,7 +72,7 @@ export async function sampleQueues(workers: readonly QueueWorker[] = QUEUE_WORKE
       try {
         return await readQueueFigures([worker]);
       } catch (err) {
-        console.error(`[jobs] counting the queue of ${worker.id} failed`, err);
+        logError(`[jobs] counting the queue of ${worker.id} failed`, err);
         failed.push(worker.id);
         return [];
       }

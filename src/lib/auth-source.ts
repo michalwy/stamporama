@@ -12,6 +12,8 @@
 //
 // Pure: no database and no request, so the unit suite can hold it.
 
+import { LoggableError } from "./platform/error-text";
+
 export const IDENTITY_SOURCE_SETTING = "STAMPORAMA_IDENTITY_SOURCE";
 export const OIDC_ISSUER_SETTING = "STAMPORAMA_OIDC_ISSUER";
 export const OIDC_CLIENT_ID_SETTING = "STAMPORAMA_OIDC_CLIENT_ID";
@@ -47,7 +49,7 @@ export interface ExternalProvider {
 }
 
 /** A setting the process must not start with. The message names it and says what it should be. */
-export class IdentitySourceError extends Error {
+export class IdentitySourceError extends LoggableError {
   constructor(message: string) {
     super(message);
     this.name = "IdentitySourceError";

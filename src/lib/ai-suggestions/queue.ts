@@ -10,6 +10,7 @@ import {
   storedConditionReads,
   tilePictures,
 } from "../condition-traits";
+import { logError } from "../platform/server-log";
 
 // The front of the AI suggestion queue (#3181; ADR-0089, ADR-0018): what puts a tile in line. The
 // queue is the `scan_tile_suggestion` table, one row per tile; `worker.ts` works it.
@@ -256,6 +257,6 @@ export async function noteConditionOutcome(
     if (!ledger || ledger.outcome) return;
     await collectionDb(collectionId).aiUsage.update({ where: { id: ledger.id }, data: { outcome } });
   } catch (err) {
-    console.error(`[ai-suggestions] noting the condition outcome of tile ${tileId} failed`, err);
+    logError(`[ai-suggestions] noting the condition outcome of tile ${tileId} failed`, err);
   }
 }

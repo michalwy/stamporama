@@ -15,6 +15,7 @@ import {
 import { DuplicateScanError } from "./scan-sheets";
 import { sharedQueue, type SharedQueueSpec } from "./platform/shared-queue";
 import { instanceTaskDb } from "./db-handles";
+import { logError, logInfo, logWarning } from "./platform/server-log";
 
 /**
  * Preparing uploaded card scans (#1567; ADR-0018): the queue is `scan_upload`, and every process that does
@@ -60,14 +61,14 @@ export const scanUploadQueue: SharedQueueSpec<QueuedScan> = {
     } catch (err) {
       // Held as a lookalike (#3273): the row already says so and waits for the collector.
       if (err instanceof DuplicateScanError) {
-        console.log(`[scan-uploads] scan ${scan.id} looks like one already uploaded; held`);
+        logInfo(`[scan-uploads] scan ${scan.id} looks like one already uploaded; held`);
         return;
       }
       if (err instanceof ScanTakenOverError) {
-        console.warn(`[scan-uploads] scan ${scan.id} was taken over while it was prepared; dropped here`);
+        logWarning(`[scan-uploads] scan ${scan.id} was taken over while it was prepared; dropped here`);
         return;
       }
-      console.error(`[scan-uploads] preparing scan ${scan.id} failed`, err);
+      logError(`[scan-uploads] preparing scan ${scan.id} failed`, err);
       await failScanUpload(scan, err);
       return { failed: err instanceof Error ? err.message : String(err) };
     }

@@ -3,7 +3,9 @@ import { Prisma } from "@/generated/prisma/client";
 import { externalProvider } from "../auth-source";
 import { databaseConnection, prisma, type Db } from "../db";
 import { sayWhoConnects } from "./database-connection";
+import { errorText, LoggableError } from "./error-text";
 import { APPLIED_MIGRATIONS, shippedMigrations, whatIsMissing } from "./migrations";
+import { logInfo, logWarning } from "./server-log";
 
 // Is this process ready to serve? (#3447; ADR-0094 decision 3.) Yes once the database answers and has
 // every migration this build ships. A migration the build does not know does not count against it:
@@ -38,7 +40,7 @@ export async function checkReadiness({
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`no answer within ${withinMs} ms`)), withinMs);
+      timer = setTimeout(() => reject(new LoggableError(`no answer within ${withinMs} ms`)), withinMs);
     });
     const ships = shipped ?? (await shippedMigrations());
     const applied = await Promise.race([db.$queryRaw<{ name: string }[]>(Prisma.raw(APPLIED_MIGRATIONS)), late]);
@@ -47,7 +49,7 @@ export async function checkReadiness({
     if (external && !(await connection()).bound) return { ready: false, reason: NOT_BOUND };
     return { ready: true };
   } catch (err) {
-    return { ready: false, reason: `the database: ${err instanceof Error ? err.message : String(err)}` };
+    return { ready: false, reason: `the database: ${errorText(err)}` };
   } finally {
     clearTimeout(timer);
   }
@@ -68,8 +70,8 @@ export function isReady(): Promise<boolean> {
   asking ??= checkReadiness()
     .then((readiness) => {
       const reason = readiness.ready ? null : readiness.reason;
-      if (reason !== null && lastReason === null) console.warn(`[health] not ready: ${reason}`);
-      if (reason === null && lastReason !== null) console.log("[health] ready again");
+      if (reason !== null && lastReason === null) logWarning(`[health] not ready: ${reason}`);
+      if (reason === null && lastReason !== null) logInfo("[health] ready again");
       lastReason = reason;
       return readiness.ready;
     })

@@ -30,6 +30,7 @@ import { DEFAULT_AI_MODEL, ESCALATION_MODEL } from "./models";
 import { AI_CONDITION_WORKER, CONDITION_TILE_SELECT, conditionCheckSettings, standingTiles } from "./queue";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS, STOPPED_THE_APP_TEXT, type AiBlockedReason } from "./shortlist-rules";
 import { callStructured } from "./structured-call";
+import { logError, logWarning } from "../platform/server-log";
 
 /**
  * The condition mark check's worker (#3425; ADR-0089 §17): reads what is seen on a tile and keeps it.
@@ -98,7 +99,7 @@ const stillOurs = ({ tileId, startedAt }: ClaimedConditionRow) => ({ tileId, sta
  *  again. What a read writes is conditional anyway; this is asked before what costs money. */
 async function takenOver(row: ClaimedConditionRow, held: () => boolean): Promise<boolean> {
   const ours = held() ? await collectionDb(row.collectionId).scanTileConditionRead.count({ where: stillOurs(row) }).catch(() => 1) : 0;
-  if (ours === 0) console.warn(`[ai-condition] the read of tile ${row.tileId} was taken over; this one stops`);
+  if (ours === 0) logWarning(`[ai-condition] the read of tile ${row.tileId} was taken over; this one stops`);
   return ours === 0;
 }
 
@@ -245,7 +246,9 @@ export async function runConditionRead(row: ClaimedConditionRow, held: () => boo
         await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
         return;
       } else {
-        console.error(`[ai-condition] tile ${row.tileId}: the second read failed: ${result.message}`);
+        // One of our own sentences, not the provider's.
+        const { message } = result;
+        logError(`[ai-condition] tile ${row.tileId}: the second read failed: ${message}`);
       }
     }
   }
@@ -278,8 +281,10 @@ async function failed(
     await finish(row, { status: "queued", notBefore: new Date(Date.now() + RETRY_AFTER_MS * row.attempts) });
     return;
   }
-  console.error(`[ai-condition] tile ${row.tileId}: ${result.message}`);
-  await finish(row, { status: "failed", error: result.message });
+  // One of our own sentences, not the provider's.
+  const { message } = result;
+  logError(`[ai-condition] tile ${row.tileId}: ${message}`);
+  await finish(row, { status: "failed", error: message });
 }
 
 /** Queue again what waits on something that has since changed: the switch, a key, a new month. */
@@ -352,7 +357,7 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
     try {
       await runConditionRead(claimed, held);
     } catch (err) {
-      console.error(`[ai-condition] tile ${claimed.tileId} failed`, err);
+      logError(`[ai-condition] tile ${claimed.tileId} failed`, err);
       await finish(claimed, { status: "failed", error: "The AI read failed." }).catch(() => {});
       return { failed: err instanceof Error ? err.message : String(err) };
     }
@@ -365,7 +370,7 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
     try {
       await resumePausedConditionReads();
     } catch (err) {
-      console.error("[ai-condition] resuming paused tiles failed", err);
+      logError("[ai-condition] resuming paused tiles failed", err);
     }
   },
 };

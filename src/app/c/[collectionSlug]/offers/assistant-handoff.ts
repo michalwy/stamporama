@@ -417,6 +417,7 @@ export function useAssistantHandoff(
         await markOfferListingSyncedAction(collectionId, offerId);
         onUpdated?.(offerId);
       } catch (e) {
+        // eslint-disable-next-line no-console -- the browser's console, which the collector reads
         console.warn("[listing] could not mark the listing as up to date", e);
       }
     })();

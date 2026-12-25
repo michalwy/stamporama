@@ -5,6 +5,7 @@ import { auth } from "./auth";
 import { FileUploadError, NoSuchFileUploadError } from "./file-uploads";
 import { PhotoAuthError, PhotoValidationError } from "./photos";
 import { ScanAuthError, ScanValidationError } from "./scan-sheets";
+import { logError } from "./platform/server-log";
 
 /** What the routes of a file a browser sends by itself (#3579) have in common: who asks, and what a refusal
  * looks like. */
@@ -21,7 +22,7 @@ export async function answerFileUpload(work: (userId: string) => Promise<NextRes
     if (err instanceof FileUploadError || err instanceof PhotoValidationError || err instanceof ScanValidationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
-    console.error("[uploads] a file on its way to storage failed", err);
+    logError("[uploads] a file on its way to storage failed", err);
     return NextResponse.json({ error: "Upload failed." }, { status: 500 });
   }
 }

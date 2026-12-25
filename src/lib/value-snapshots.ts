@@ -5,6 +5,7 @@ import { offersSummary } from "./offers/summary";
 import { auctionLotExposure } from "./auctions";
 import { readSnapshot as readRateSnapshot } from "./exchange-rates";
 import { holdingsSnapshotFields, ratesIntoBase, snapshotDay } from "./value-snapshot-rules";
+import { logError } from "./platform/server-log";
 
 /**
  * Daily collection value snapshots (#652; ADR-0053): the one thing the Overview cannot compute after
@@ -132,7 +133,7 @@ export async function recordValueSnapshots(
       pass.areaRows += outcome.areaCount;
     } catch (err) {
       pass.failed++;
-      console.error(`[value-snapshots] collection ${id} failed`, err);
+      logError(`[value-snapshots] collection ${id} failed`, err);
     }
   }
   return pass;

@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { CLOSED_TOO, collectionDb, instanceTaskDb } from "../db-handles";
 import { MAIL_ATTEMPT_RETENTION_MS, toTheMinute, type MailFailure } from "./attempt-rules";
+import { logError } from "../platform/server-log";
 
 /**
  * One line for each attempt to hand a mail to the provider (#3628; ADR-0060): how many mails of which type a
@@ -47,7 +48,7 @@ export async function recordMailAttempt({ collectionId, type, at, failure, usedT
       LIMITS
     );
   } catch (err) {
-    console.error("[mail] an attempt could not be written down; the mail itself is not affected:", err);
+    logError("[mail] an attempt could not be written down; the mail itself is not affected", err);
   }
 }
 

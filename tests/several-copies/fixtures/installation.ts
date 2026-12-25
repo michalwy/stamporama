@@ -149,10 +149,11 @@ export class Installation {
     return appRoleAccess({ DATABASE_URL: this.databaseUrl }).role;
   }
 
-  /** The accounts that the processes are connected to the database with, as it sees them. */
+  /** The accounts that the processes are connected to the database with, as it sees them. The server's own
+   *  processes, such as an autovacuum passing through, have none. */
   async accounts(): Promise<string[]> {
     const { rows } = await this.db.query<{ name: string }>(
-      `select distinct usename::text as name from pg_stat_activity where datname = current_database() and application_name <> 'the test' order by 1`
+      `select distinct usename::text as name from pg_stat_activity where datname = current_database() and backend_type = 'client backend' and application_name <> 'the test' order by 1`
     );
     return rows.map(({ name }) => name);
   }

@@ -7,6 +7,7 @@ import {
   delcampePassLoad,
 } from "./delcampe-category-pass";
 import { queueWorker } from "./platform/jobs";
+import { logInfo } from "./platform/server-log";
 
 /**
  * Makes the pass that *Read it now* asks for (#3453; ADR-0094 decision 8): minutes of walking somebody
@@ -29,7 +30,7 @@ export const delcampeCategoryWorker = queueWorker<DelcampePass>({
   claim: () => beginDelcampePass({ onlyIfAsked: true }),
   async run(pass) {
     const result = await refreshDelcampeCategories(pass);
-    if (result) console.log(`[delcampe-categories] asked for: ${describeDelcampeRefresh(result)}`);
+    if (result) logInfo(`[delcampe-categories] asked for: ${describeDelcampeRefresh(result)}`);
   },
   queueDepth: async () => (await delcampePassLoad()).waiting,
   load: delcampePassLoad,

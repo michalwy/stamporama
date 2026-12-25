@@ -54,6 +54,12 @@ if ! pnpm exec tsx scripts/build-mcp-views.ts; then
   exit 1
 fi
 
+# And the words of our own errors (#3653), `src/lib/platform/generated-error-texts.ts`, for the same reason.
+if ! pnpm exec tsx scripts/build-error-texts.ts; then
+  echo "::error title=error-texts::collecting the words of the errors failed"
+  exit 1
+fi
+
 # `next typegen` writes `.next/types/` and `next-env.d.ts`. Doing it here, alone, means the build
 # below finds `next-env.d.ts` already correct and leaves it alone — Next rewrites that file only
 # when its content would change.

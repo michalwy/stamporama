@@ -79,6 +79,7 @@ import { freezeUnfrozenFacebookPosts } from "@/lib/facebook-auctions";
 import { syncEveryFollowingPostTitle } from "@/lib/offers/one-lot-post";
 import { convertRecordedPieceValues } from "@/lib/piece-value-conversion";
 import { backfillScanHashes } from "@/lib/scan-hash-backfill";
+import { logError, logInfo, logWarning } from "./lib/platform/server-log";
 
 const HOURLY_MS = 60 * 60 * 1000;
 const DAILY_MS = 24 * 60 * 60 * 1000;
@@ -93,7 +94,7 @@ const PER_COLLECTION = "collections may set their own period in Settings";
 /** The feedback reports whose fix the running build has (#3639). Its sender reads "Fix ready" until then. */
 async function markFixesDelivered(): Promise<void> {
   const done = await markDeliveredFixes();
-  if (done > 0) console.log(`[feedback] ${done} resolved report(s) are done: this version has their fix`);
+  if (done > 0) logInfo(`[feedback] ${done} resolved report(s) are done: this version has their fix`);
 }
 
 /** Everything but the queues, which are a list of their own: whatever counts them goes through that one. */
@@ -117,7 +118,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     wait: true,
     async run() {
       const frozen = await freezeUnfrozenFacebookPosts();
-      if (frozen > 0) console.log(`[facebook] froze the post text of ${frozen} offer(s) already up`);
+      if (frozen > 0) logInfo(`[facebook] froze the post text of ${frozen} offer(s) already up`);
     },
   }),
 
@@ -132,7 +133,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     wait: true,
     async run() {
       const titled = await syncEveryFollowingPostTitle();
-      if (titled > 0) console.log(`[facebook] brought ${titled} post(s) of one offer in step with the offer's title`);
+      if (titled > 0) logInfo(`[facebook] brought ${titled} post(s) of one offer in step with the offer's title`);
     },
   }),
 
@@ -149,12 +150,12 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const conversion = await convertRecordedPieceValues();
       if (conversion.moved + conversion.cleared > 0) {
-        console.log(
+        logInfo(
           `[valuation] moved ${conversion.moved} recorded piece value(s) onto modifiers, cleared ${conversion.cleared} unread one(s)`
         );
       }
       for (const { collectionId, itemNos } of conversion.kept) {
-        console.log(
+        logInfo(
           `[valuation] kept the recorded value of ${itemNos.length} piece(s) in collection ${collectionId} (#${itemNos.join(", #")}): the method prices nothing on them, or their currency has no rate`
         );
       }
@@ -174,7 +175,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const { sheets, tiles, unreadable } = await backfillScanHashes();
       if (sheets + tiles + unreadable > 0) {
-        console.log(
+        logInfo(
           `[scan-hashes] hashed ${sheets} scan(s) and ${tiles} tile(s); ${unreadable} picture(s) could not be read`
         );
       }
@@ -208,18 +209,18 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       try {
         const swept = await gcStaleUploads();
-        if (swept > 0) console.log(`[photo-gc] swept ${swept} stale staging upload(s)`);
+        if (swept > 0) logInfo(`[photo-gc] swept ${swept} stale staging upload(s)`);
       } catch (err) {
-        console.error("[photo-gc] sweep failed", err);
+        logError("[photo-gc] sweep failed", err);
       }
       try {
         await sweepPictureJobs();
       } catch (err) {
-        console.error("[photo-gc] sweep of finished picture jobs failed", err);
+        logError("[photo-gc] sweep of finished picture jobs failed", err);
       }
       const scans = await gcStaleScanUploads();
       if (scans.uploads > 0) {
-        console.log(
+        logInfo(
           `[photo-gc] swept ${scans.uploads} abandoned card scan upload(s), ` +
             `freeing ${formatBytes(scans.bytes)}`
         );
@@ -244,7 +245,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const freed = await purgeClosedOfferPhotos();
       if (freed.offers > 0) {
-        console.log(
+        logInfo(
           `[offer-photos] purged ${freed.photos} generated image(s) from ${freed.offers} closed ` +
             `offer(s), freeing ${formatBytes(freed.bytes)}`
         );
@@ -268,7 +269,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const freed = await purgeFinishedScanSheets();
       if (freed.sheets > 0) {
-        console.log(
+        logInfo(
           `[scan-sheets] purged ${freed.sheets} retained scan(s) from finished batches, ` +
             `freeing ${formatBytes(freed.bytes)}`
         );
@@ -292,7 +293,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const reduced = await reduceDepartedCopyPhotos();
       if (reduced.photos > 0) {
-        console.log(
+        logInfo(
           `[copy-photos] reduced ${reduced.photos} photo(s) of ${reduced.copies} copy(ies) that have left, ` +
             `freeing ${formatBytes(reduced.bytes)}`
         );
@@ -313,7 +314,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const swept = await sweepShareLinkVisits();
       if (swept.visits > 0 || swept.links > 0) {
-        console.log(`[share-link] removed ${swept.visits} visit(s) past 90 days and ${swept.links} ended link(s)`);
+        logInfo(`[share-link] removed ${swept.visits} visit(s) past 90 days and ${swept.links} ended link(s)`);
       }
     },
   }),
@@ -345,7 +346,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const purged = await purgeClosedFeedbackPictures();
       if (purged.pictures > 0) {
-        console.log(
+        logInfo(
           `[feedback] deleted ${purged.pictures} picture(s) of ${purged.reports} closed report(s), ` +
             `freeing ${formatBytes(purged.bytes)}`
         );
@@ -386,7 +387,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const freed = await sweepStorageCache();
       if (freed.files > 0) {
-        console.log(`[storage-cache] swept ${freed.files} cached object(s), freeing ${formatBytes(freed.bytes)}`);
+        logInfo(`[storage-cache] swept ${freed.files} cached object(s), freeing ${formatBytes(freed.bytes)}`);
       }
     },
   }),
@@ -414,10 +415,10 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const tick = await refreshDelcampeCategoriesIfStale();
       if (tick.status === "skipped") {
-        console.log(`[delcampe-categories] skipped — ${tick.reason}`);
+        logInfo(`[delcampe-categories] skipped — ${tick.reason}`);
         return;
       }
-      console.log(`[delcampe-categories] ${describeDelcampeRefresh(tick)}`);
+      logInfo(`[delcampe-categories] ${describeDelcampeRefresh(tick)}`);
     },
   }),
 
@@ -497,13 +498,13 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     async run() {
       const pruned = await pruneJobTiming();
       if (pruned.runs + pruned.samples + pruned.queueSamples > 0) {
-        console.log(
+        logInfo(
           `[jobs] pruned ${pruned.runs} job run(s), ${pruned.samples} event loop sample(s) and ` +
             `${pruned.queueSamples} queue sample(s)`
         );
       }
       const mailAttempts = await pruneMailAttempts();
-      if (mailAttempts > 0) console.log(`[jobs] pruned ${mailAttempts} line(s) about sent mail`);
+      if (mailAttempts > 0) logInfo(`[jobs] pruned ${mailAttempts} line(s) about sent mail`);
     },
   }),
 ];
@@ -529,7 +530,7 @@ export async function startBackgroundWork(): Promise<void> {
   // Report the configured photo-storage backend and probe it once at boot, so a misconfigured
   // volume or bucket surfaces in the logs immediately rather than on the first upload (#138).
   await logStorageStartup();
-  console.log(`[mail] ${describeMailConfig(readMailConfig())}`);
+  logInfo(`[mail] ${describeMailConfig(readMailConfig())}`);
 
   // Every run of every job is written down (#3315): the registry times it, this records it.
   setJobRunRecorder(recordJobRun);
@@ -547,7 +548,7 @@ export async function startBackgroundWork(): Promise<void> {
 /** Stop it (`stopBackgroundJobs`), and say that nothing runs here any more (#3636). Never rejects. */
 export async function stopBackgroundWork(limitMs: number): Promise<void> {
   await stopBackgroundJobs(limitMs);
-  await sayNothingRuns().catch((err) => console.warn("[jobs] saying that nothing runs here failed; it is forgotten soon", err));
+  await sayNothingRuns().catch((err) => logWarning("[jobs] saying that nothing runs here failed; it is forgotten soon", err));
 }
 
 let started = false;
@@ -565,6 +566,6 @@ export async function start(): Promise<void> {
   }
   // Said by the process that serves the screens, which is where the links are made (#3632).
   const linksProblem = clientLinksProblem();
-  if (linksProblem) console.warn(`[share-link] ${linksProblem}`);
+  if (linksProblem) logWarning(`[share-link] ${linksProblem}`);
   await startBackgroundWork();
 }

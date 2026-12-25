@@ -15,6 +15,7 @@ import {
   albumOrnamentName,
   isAlbumUploadedOrnamentId,
 } from "./album-ornaments";
+import { logWarning } from "./platform/server-log";
 
 // The collector's own corner ornaments (#1427), and the one resolver from a preset's
 // `frameOrnament` to the drawing a sheet prints.
@@ -150,7 +151,7 @@ export async function deleteAlbumOrnament(
   try {
     if (row.storageKey) await getStorage(row.storageBackend).delete(row.storageKey);
   } catch (err) {
-    console.warn(`[album-ornaments] could not delete ${row.storageKey}: ${String(err)}`);
+    logWarning(`[album-ornaments] could not delete ${row.storageKey}`, err);
   }
 }
 

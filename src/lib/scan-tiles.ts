@@ -38,6 +38,7 @@ import {
   type RunStampPhoto,
   type RunCopyDetails,
 } from "./issue-run";
+import { logError } from "./platform/server-log";
 
 export type { IssueRunIdentification } from "./issue-run";
 
@@ -1393,7 +1394,7 @@ async function giveStampTilePhoto(
   photoId: string
 ): Promise<void> {
   await makeCopyPhotoStampMain(ownerId, collectionId, photoId).catch((err) => {
-    console.error("Tile front → stamp main failed", err);
+    logError("Tile front → stamp main failed", err);
   });
 }
 
@@ -1411,7 +1412,7 @@ async function seedStampImage(
   });
   if (!front) return;
   await autoSeedStampMainFromFront(ownerId, collectionId, itemId, front.id).catch((err) => {
-    console.error("Auto-promote tile front → stamp main failed", err);
+    logError("Auto-promote tile front → stamp main failed", err);
   });
 }
 

@@ -166,6 +166,7 @@ import { readTranslationLanguage, readTranslationTexts, restoreTranslationText, 
 import { checkImportedIssueRevert, deleteRevertedIssue } from "./issue-tree";
 import { deleteImportedStamps, importedStampsHeldMessage } from "./variant-tree";
 import type { Operation, OperationContext, ParsedParams } from "../types";
+import { logError } from "../../platform/server-log";
 
 // Thousands of changes sent as a file (#3108): `create_import`, `preview_import`, `apply_import`.
 //
@@ -400,7 +401,7 @@ const STAMP_GONE: Applied = {
  *  logged — a sentence the agent can act on. Earlier rows are already written, so the call goes on. */
 function failedWrite(err: unknown, tool: string): Applied {
   if (isApiError(err)) return { outcome: "refused", reason: err.message };
-  console.error(`[api/v1] apply_import ${tool} row failed`, err);
+  logError(`[api/v1] apply_import ${tool} row failed`, err);
   return {
     outcome: "refused",
     reason: `It failed inside Stamporama and nothing of it was written. Send it alone with \`${tool}\`; if that fails too, report it.`,
@@ -740,7 +741,7 @@ async function applyPrice(context: OperationContext, payload: PricePayload | nul
   } catch (err) {
     // The grid's write throws plain errors for an axis that is gone; the tool says only that the
     // cell could not be saved, and so does a row.
-    if (!isApiError(err)) console.error("[api/v1] apply_import set_catalog_prices row failed", err);
+    if (!isApiError(err)) logError("[api/v1] apply_import set_catalog_prices row failed", err);
     return { outcome: "refused", reason: "The price could not be saved. Nothing changed in this cell." };
   }
 }
@@ -1466,7 +1467,7 @@ const STAMP_GONE_SINCE: Reverted = {
 /** A write's failure as the row's revert outcome, as {@link failedWrite} is the apply's. */
 function failedRevert(err: unknown, tool: string): Reverted {
   if (isApiError(err)) return { outcome: "refused", reason: err.message };
-  console.error(`[api/v1] revert_import ${tool} row failed`, err);
+  logError(`[api/v1] revert_import ${tool} row failed`, err);
   return {
     outcome: "refused",
     reason: `Putting it back failed inside Stamporama and nothing of it was changed. Change it back with \`${tool}\`; if that fails too, report it.`,
@@ -1557,7 +1558,7 @@ async function revertPrice(context: OperationContext, payload: PricePayload | nu
     });
     return { outcome: "reverted" };
   } catch (err) {
-    if (!isApiError(err)) console.error("[api/v1] revert_import set_catalog_prices row failed", err);
+    if (!isApiError(err)) logError("[api/v1] revert_import set_catalog_prices row failed", err);
     return { outcome: "refused", reason: "The price could not be put back. Nothing changed in this cell." };
   }
 }

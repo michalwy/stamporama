@@ -9,6 +9,7 @@ import {
 } from "@/lib/oauth-http";
 import { OAuthTokenError, isMcpResource, mcpResourceUrl, tokenResponse } from "@/lib/oauth-rules";
 import { exchangeAuthorizationCode, refreshOAuthTokens } from "@/lib/oauth-server";
+import { logError } from "@/lib/platform/server-log";
 
 // `POST /api/oauth/token` (#2715, ADR-0084) — the two grants this server gives: an authorization code
 // with its PKCE verifier, and a refresh token, which is rotated on every use. Every client is a
@@ -67,7 +68,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error instanceof OAuthTokenError) {
       return oauthError(error.error, error.description, error.status);
     }
-    console.error("[api/oauth/token] unhandled", error);
+    logError("[api/oauth/token] unhandled", error);
     return oauthError("server_error", "The request failed inside Stamporama.", 500);
   }
 }

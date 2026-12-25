@@ -18,6 +18,7 @@ import { feedbackEnabled } from "./feedback-setting";
 import type { MailType } from "./mail/attempt-rules";
 import type { MailKeeper } from "./mail/keepers";
 import { enqueueMail, isMailConfigured, type QueuedMail } from "./mail/messages";
+import { logError } from "./platform/server-log";
 
 // Mail about the reports somebody sent (#3643; ADR-0060): when they are written to, and when a report is done.
 //
@@ -196,7 +197,7 @@ export async function tellFeedbackNews(now: Date = new Date(), people?: readonly
     } catch (err) {
       // By the account's identifier, as every pass names what it failed at.
       result.failed += 1;
-      console.error(`[feedback] telling account ${userId} about their reports failed`, err);
+      logError(`[feedback] telling account ${userId} about their reports failed`, err);
     }
   }
   return result;
@@ -350,7 +351,7 @@ export const feedbackNewsKeeper: MailKeeper = {
         if (mail) await settleEnded(tx, mail, actFor, now);
       });
     } catch (err) {
-      console.error("[feedback] what became of a mail could not be written down; the next pass does it", err);
+      logError("[feedback] what became of a mail could not be written down; the next pass does it", err);
     }
   },
 };

@@ -22,6 +22,7 @@ import {
   type Taken,
   type Waiting,
 } from "./turns";
+import { logError, logInfo } from "./server-log";
 
 // A queue that every working process takes jobs from (#3534; ADR-0097 decisions 1 to 5 and 8).
 //
@@ -335,7 +336,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
         await prisma.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name} AND "holder" = ${claim.holder}`;
       }
     } catch (err) {
-      console.error(`[${spec.tag}] ending the claim on ${name} failed; it ends by itself`, err);
+      logError(`[${spec.tag}] ending the claim on ${name} failed; it ends by itself`, err);
     } finally {
       lowHere.delete(claim.holder);
       claim.drop();
@@ -363,8 +364,8 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
         await tx.$executeRaw`DELETE FROM "lease" WHERE "name" = ${name}`;
         return givenUp ? "given up" : null;
       }, CLAIM_LIMITS);
-      if (what === "put back") console.log(`[${spec.tag}] ${job} is back in the queue: the process that had it is gone`);
-      if (what === "given up") console.error(`[${spec.tag}] ${job} is given up: it stopped ${term} processes`);
+      if (what === "put back") logInfo(`[${spec.tag}] ${job} is back in the queue: the process that had it is gone`);
+      if (what === "given up") logError(`[${spec.tag}] ${job} is given up: it stopped ${term} processes`);
     }
   }
 
@@ -379,7 +380,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
         if (await claimOn(tx, name)) throw new Error(`${name} was taken in the meantime.`);
         return true;
       }, CLAIM_LIMITS);
-      if (back) console.log(`[${spec.tag}] ${job} is back in the queue: a version that claims nothing left it running`);
+      if (back) logInfo(`[${spec.tag}] ${job} is back in the queue: a version that claims nothing left it running`);
     }
   }
 
@@ -452,7 +453,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
         return await spec.run(job, claim.held);
       } catch (err) {
         if (!(err instanceof ClosedError)) throw err;
-        console.log(`[${spec.tag}] ${spec.idOf(job)} stopped: its collection has been closed`);
+        logInfo(`[${spec.tag}] ${spec.idOf(job)} stopped: its collection has been closed`);
         return { failed: "Its collection has been closed." };
       } finally {
         await finish({ job, name, claim });

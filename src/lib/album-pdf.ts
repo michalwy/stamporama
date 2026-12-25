@@ -61,6 +61,7 @@ import {
 } from "./album-print-rules";
 import type { AlbumPlanResult } from "./album-plan";
 import type { AlbumData } from "./albums";
+import { logWarning } from "./platform/server-log";
 
 // The album as a PDF (#768): the plan (#767) drawn at true millimetres.
 //
@@ -712,7 +713,7 @@ async function loadImages(
       // like anyway: refusing the whole sheet over one unreadable file would cost the collector the
       // other forty boxes on it. Logged rather than swallowed, though — a page quietly losing its
       // pictures is exactly the kind of failure nobody reports and nobody can reproduce.
-      console.warn(`[album-pdf] no picture for ${key}: ${String(err)}`);
+      logWarning(`[album-pdf] no picture for ${key}`, err);
     }
   }
   return out;

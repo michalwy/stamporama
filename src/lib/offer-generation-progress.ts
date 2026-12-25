@@ -7,6 +7,7 @@ import {
   type GenerationStepReport,
 } from "./offer-generation-progress-rules";
 import { latestValueWriter } from "./platform/latest-value-writer";
+import { logError } from "./platform/server-log";
 
 // Where a running offer-generation pass keeps its progress (#3394), for the dialog to read while
 // `generateOffersAction` runs.
@@ -38,7 +39,7 @@ export interface GenerationProgress {
 /** The progress of one pass, for the process that runs it. */
 export function followGeneration(ownerId: string, collectionId: string, runId: string): GenerationProgress {
   const onError = (error: unknown) =>
-    console.error("[offers] the progress of a generation pass could not be kept", error);
+    logError("[offers] the progress of a generation pass could not be kept", error);
   const writer = latestValueWriter<GenerationStepReport>({
     write: (report) => storeReport(ownerId, collectionId, runId, report),
     everyMs: WRITE_EVERY_MS,

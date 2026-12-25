@@ -5,6 +5,7 @@ import { CLOSED_TOO, collectionDb, instanceTaskDb } from "./db-handles";
 import { scanUploadsOf, uploadDir } from "./scan-upload-parts";
 import { isWholeIdentifier } from "./shell/closing-rules";
 import { getConfiguredStorages, stagingPrefix } from "./storage";
+import { logError } from "./platform/server-log";
 
 // The files of a collection that is deleted (#3485, #3571; ADR-0098). They go after its rows, because they
 // cannot be rolled back, and a row in `deleted_collection_files` remembers them until they are gone from every
@@ -62,7 +63,7 @@ export async function filesAtOnce(whose: string, remove: () => Promise<void>): P
     await remove();
     return true;
   } catch (error) {
-    console.error(`[admin] not every file of ${whose} could be deleted; the next hourly deletion tries again`, error);
+    logError(`[admin] not every file of ${whose} could be deleted; the next hourly deletion tries again`, error);
     return false;
   }
 }

@@ -12,6 +12,7 @@ import {
 } from "./album-ornament-svg";
 import { albumOrnamentName } from "./album-ornaments";
 import { albumPictureAspect } from "./album-free-page";
+import { logWarning } from "./platform/server-log";
 
 // The collection's picture library for free pages (#1429) — a coat of arms, a map, an emblem,
 // uploaded once and placed on as many pages, in as many albums, as the collector wants. Decided with
@@ -371,7 +372,7 @@ export async function deleteAlbumPicture(
     try {
       await getStorage(row.storageBackend).delete(key);
     } catch (err) {
-      console.warn(`[album-pictures] could not delete ${key}: ${String(err)}`);
+      logWarning(`[album-pictures] could not delete ${key}`, err);
     }
   }
 }

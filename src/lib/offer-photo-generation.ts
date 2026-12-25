@@ -67,6 +67,7 @@ import {
 import { renderTitleTemplate } from "./offer-title-template";
 import { makeTitleCopyMapper, TITLE_COPY_SELECT, type TitleCopyRow } from "./title-copy";
 import type { PlanCopy, PlanSet } from "./offer-photo-plan";
+import { logWarning } from "./platform/server-log";
 
 /**
  * Persisted generated offer images (#311) — the server side that turns the pure plan (#309) and the
@@ -2511,7 +2512,7 @@ async function renderTileBytes(
   if (rendered.exceedsFileSizeLimit) {
     // The renderer returns its best attempt rather than throwing (#310). Worth a log line, not a
     // failed run: the collector can lower the collage size or accept a bigger file.
-    console.warn(
+    logWarning(
       `[offer-photos] image ${index} of ${inputs.logLabel} is ${rendered.buffer.byteLength} B, over the platform's limit`
     );
   }

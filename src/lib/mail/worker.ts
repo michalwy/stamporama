@@ -16,6 +16,7 @@ import {
   type MailToQueue,
   type QueuedMail,
 } from "./messages";
+import { logError } from "../platform/server-log";
 
 /**
  * Sending queued mail (#1372; ADR-0018, ADR-0060): the queue is `mail_message`, and every process that
@@ -51,7 +52,7 @@ export const mailQueue: SharedQueueSpec<QueuedMail> = {
     if (!provider || !held()) return;
     const outcome = await attemptMail(mail, provider);
     if (outcome === "failed") {
-      console.error(`[mail] message ${mail.id} could not be delivered; giving up`);
+      logError(`[mail] message ${mail.id} could not be delivered; giving up`);
       return { failed: "Not delivered; the retries ran out." };
     }
     if (outcome === "retry") return { failed: "Not delivered; will try again." };

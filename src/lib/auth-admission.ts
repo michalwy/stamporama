@@ -5,6 +5,7 @@ import { decideAdmission, type Admission, type Arrival } from "./auth-admission-
 import type { GrantRefusal } from "./auth-grant-rules";
 import { isPlaceholderAddress, placeholderAddress } from "./auth-placeholder-address";
 import { EXTERNAL_PROVIDER_ID, externalAccountKey } from "./auth-source";
+import { logError } from "./platform/server-log";
 
 // The admission rule of external mode with the database behind it (#3479; ADR-0096 decisions 3 and
 // 4). It runs at every sign-in, before a row or a session is made, and **a refusal writes nothing**.
@@ -86,13 +87,13 @@ export async function releaseAddress(
   });
   if (!holder || holder.id === ownRow?.userId) return true;
   if (holder.deletedAt || holder.deletionStartedAt) {
-    console.error(
+    logError(
       `[auth] a person of the external provider has the address of account ${holder.id}, which is deleted. They cannot sign in until that account is gone or restored.`
     );
     return false;
   }
   if (holder.accounts.length === 0) {
-    console.error(
+    logError(
       `[auth] a person of the external provider has the address of account ${holder.id}, which this installation made itself. They cannot sign in while that account holds it.`
     );
     return false;

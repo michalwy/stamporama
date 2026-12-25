@@ -23,6 +23,7 @@ import { getModulePlatform } from "./module-platform";
 import { ALLEGRO_PLATFORM_MODULE } from "./platform-modules";
 import { recordObservedBidding } from "./offers/marketplace-writes";
 import type { HeldLease, LeaseTimes } from "./platform/lease-keeper";
+import { logWarning } from "./platform/server-log";
 import {
   ACTIVE_PUBLICATION_STATUSES,
   BID_DETAIL_BATCH,
@@ -183,6 +184,7 @@ export async function runAllegroSync(
     return { status: "ok", message: null, ...orders, ...listings, rematched };
   } catch (err) {
     if (err instanceof AllegroClaimLostError) return { status: "skipped", message: err.message, ...EMPTY };
+    logWarning(`[allegro-sync] collection ${collectionId}: failed`, err);
     const message = describeSyncError(err);
     // A 401 during a background pass is the grant having been withdrawn, and the fix is the same
     // reconnection every other unusable state points at (ADR-0023) — so it latches there rather than
@@ -406,6 +408,7 @@ export async function runAllegroEventPoll(
     if (err instanceof AllegroClaimLostError) {
       return { status: "skipped", message: err.message, ...NOTHING_POLLED };
     }
+    logWarning(`[allegro-events] collection ${collectionId}: failed`, err);
     const message = describeSyncError(err);
     if (err instanceof AllegroApiError && err.unauthorized) {
       await markAllegroConnectionRejected(collectionId, token.accessToken, message);

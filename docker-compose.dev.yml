@@ -16,7 +16,7 @@ services:
     # Run the dev server on webpack, NOT the default Turbopack: Turbopack's dev/HMR leaks memory
     # until this container OOMs (an open, idle browser tab grows the server heap unbounded). Under
     # webpack the heap plateaus. See issue #161; `package.json`'s `dev` script carries the same pin.
-    command: sh -c "pnpm install && pnpm exec prisma migrate deploy && pnpm exec prisma generate && pnpm exec tsx scripts/build-mcp-views.ts && pnpm exec next dev --webpack"
+    command: sh -c "pnpm install && pnpm exec prisma migrate deploy && pnpm exec prisma generate && pnpm exec tsx scripts/build-mcp-views.ts && pnpm exec tsx scripts/build-error-texts.ts && pnpm exec next dev --webpack"
     # Must stay character-for-character the same as docker-compose.yml's entry: Compose merges
     # the two port lists and only drops the duplicate when they are identical — a different
     # published port here would be *added*, publishing the app twice (#781).

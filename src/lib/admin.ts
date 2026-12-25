@@ -20,6 +20,7 @@ import {
   INSTANCE_SETTINGS_ID,
   type RegistrationSwitch,
 } from "./registration-server";
+import { logError } from "./platform/server-log";
 
 // The administrator's panel (#2719): who may open it, what it lists, and what it does — delete a
 // collection, delete an account, restore either while it waits to be deleted (#3485), and switch
@@ -87,7 +88,7 @@ export async function collectionStorage(collectionId: string): Promise<StorageFi
   const figures = await Promise.all(
     getConfiguredStorages().map((storage) =>
       storage.usage(collectionId).catch((error) => {
-        console.error(`[admin] could not measure ${collectionId} on ${storage.backend}`, error);
+        logError(`[admin] could not measure ${collectionId} on ${storage.backend}`, error);
         return { bytes: 0, objects: 0 };
       })
     )

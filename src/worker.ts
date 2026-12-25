@@ -16,6 +16,7 @@ import { isReady } from "./lib/platform/health";
 import { healthServer } from "./lib/platform/health-server";
 import { BACKGROUND_JOBS_ENV } from "./lib/platform/jobs";
 import { workerPort } from "./lib/platform/process-settings";
+import { logError, logInfo, takeOverConsole } from "./lib/platform/server-log";
 import { STOP_WORKER_JOBS_WITHIN_MS } from "./lib/platform/shutdown";
 import { queueMetrics } from "./lib/queue-workers";
 
@@ -24,15 +25,16 @@ async function main(): Promise<void> {
   // the processes that serve, and there it is `off`.
   process.env[BACKGROUND_JOBS_ENV] = "on";
 
+  takeOverConsole();
   // As in the server, where Next.js does it: a stray rejection in one job is logged, and the others go on.
-  process.on("uncaughtException", (err) => console.error("[worker] uncaught exception", err));
-  process.on("unhandledRejection", (err) => console.error("[worker] unhandled rejection", err));
+  process.on("uncaughtException", (err) => logError("[worker] uncaught exception", err));
+  process.on("unhandledRejection", (err) => logError("[worker] unhandled rejection", err));
 
   let stopping = false;
   const stop = async (signal: NodeJS.Signals) => {
     if (stopping) return;
     stopping = true;
-    console.log(`[worker] stopping on ${signal}`);
+    logInfo(`[worker] stopping on ${signal}`);
     await stopBackgroundWork(STOP_WORKER_JOBS_WITHIN_MS);
     process.exit(0);
   };
@@ -41,12 +43,12 @@ async function main(): Promise<void> {
 
   const server = healthServer(isReady, queueMetrics).listen(workerPort());
   await once(server, "listening"); // or throws: the port may be taken
-  console.log(`[worker] health addresses on port ${(server.address() as AddressInfo).port}`);
+  logInfo(`[worker] health addresses on port ${(server.address() as AddressInfo).port}`);
 
   await startBackgroundWork();
 }
 
 main().catch((err) => {
-  console.error("[worker] could not start", err);
+  logError("[worker] could not start", err);
   process.exit(1);
 });

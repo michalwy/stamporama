@@ -11,6 +11,7 @@
 // a database.
 
 import { allegroApiBase, allegroUploadBase } from "./allegro-oauth";
+import { logWarning } from "./platform/server-log";
 
 /** Allegro versions its API through the `Accept` header rather than the path — and takes the same
  *  media type as the `Content-Type` of a JSON write (#485), which is why one constant serves both. */
@@ -237,7 +238,7 @@ interface DebugRequest {
  */
 function logAllegroFailure(request: DebugRequest, status: number, raw: string | null): void {
   if (process.env.STAMPORAMA_ALLEGRO_DEBUG?.trim() !== "1") return;
-  console.warn(
+  logWarning(
     `[allegro] ${request.method} ${request.url} → HTTP ${status}\n` +
       `[allegro] request: ${typeof request.body === "string" ? request.body : `<${request.body ? "binary" : "no"} body>`}\n` +
       `[allegro] response: ${raw ?? "<unreadable>"}`

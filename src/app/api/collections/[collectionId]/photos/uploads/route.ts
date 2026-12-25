@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { PhotoAuthError, PhotoValidationError } from "@/lib/photos";
 import { takeUploadedPhoto } from "@/lib/picture-jobs";
 import { MAX_UPLOAD_BYTES } from "@/lib/photos/process";
+import { logError } from "@/lib/platform/server-log";
 
 // Eager, pre-Save photo upload (#112): the file is the body, whatever its size, and goes to storage as it
 // comes in; the photo is made of it in the background (#3577). A route handler and not a server action, as
@@ -43,7 +44,7 @@ export async function POST(
     if (err instanceof PhotoValidationError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
-    console.error("[pictures] taking an uploaded photo failed", err);
+    logError("[pictures] taking an uploaded photo failed", err);
     return NextResponse.json({ error: "Failed to process image." }, { status: 500 });
   }
 }

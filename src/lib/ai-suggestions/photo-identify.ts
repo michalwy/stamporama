@@ -30,6 +30,7 @@ import {
   photoReadStatus,
   type PhotoReadStatus,
 } from "./photo-identify-rules";
+import { logError } from "../platform/server-log";
 
 // **"What stamp is this?"** on the phone (#3267; ADR-0089 §13): a photo the collector takes is read
 // by the tile read itself (`readTile`, a *loose* read — a picture, not a card-scan tile) into a
@@ -163,7 +164,7 @@ async function endPhotoRead(
   });
   if (!ours) return;
   await discardStagedUploads(claimed.collectionId, [claimed.uploadId]).catch((err) =>
-    console.error(`[ai-photo-read] deleting the picture of read ${claimed.id} failed; the sweep does it`, err)
+    logError(`[ai-photo-read] deleting the picture of read ${claimed.id} failed; the sweep does it`, err)
   );
 }
 
@@ -202,7 +203,7 @@ export async function runPhotoRead(claimed: ClaimedPhotoRead, held: () => boolea
         !(takenOver = !held() || (await collectionDb(collectionId).aiPhotoRead.count({ where: stillOurs(claimed) }).catch(() => 1)) === 0),
     });
   } catch (err) {
-    console.error(`[ai-photo-read] read ${claimed.id} could not start`, err);
+    logError(`[ai-photo-read] read ${claimed.id} could not start`, err);
     await endPhotoRead(claimed, { status: "failed", message: "The photo could not be read." });
     return { failed: err instanceof Error ? err.message : String(err) };
   }
@@ -297,7 +298,7 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
     try {
       return await runPhotoRead(claimed, held);
     } catch (err) {
-      console.error(`[ai-photo-read] read ${claimed.id} failed`, err);
+      logError(`[ai-photo-read] read ${claimed.id} failed`, err);
       await endPhotoRead(claimed, { status: "failed", message: "The photo could not be read." }).catch(() => {});
       return { failed: err instanceof Error ? err.message : String(err) };
     }

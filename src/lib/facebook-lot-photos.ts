@@ -42,6 +42,7 @@ import {
   isFacebookLotLeftOut,
   readFacebookFrozenLot,
 } from "./facebook-post-rules";
+import { logError } from "./platform/server-log";
 
 // The photos of a captioned Facebook post (#1841; ADR-0061 §2 as amended): **one photo per lot**,
 // its caption the lot's text. A lot whose upload set is one image contributes it as it is; a lot of
@@ -641,7 +642,7 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
         data: { status: "failed", error: message.slice(0, 500), finishedAt: new Date() },
       });
       if (count === 0) return;
-      console.error(`[offer-photos] the Facebook lot photo of offer ${run.offerId} failed`, err);
+      logError(`[offer-photos] the Facebook lot photo of offer ${run.offerId} failed`, err);
       return { failed: `Facebook lot photo: ${message}` };
     }
   },
