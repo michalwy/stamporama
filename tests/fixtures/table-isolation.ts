@@ -17,6 +17,7 @@ export const INSTALLATION_TABLES: Readonly<Record<string, string>> = {
   background_jobs_now: "which background jobs run and come next, and not whose or what about",
   delcampe_category: "Delcampe's own category tree, the same for everybody",
   deleted_collection_files: "whose files are still to be deleted; a row is there only once the collection is not",
+  deleted_feedback_files: "whose pictures are still to be deleted; a row is there only once the report is not",
   event_loop_sample: "how busy the process was",
   instance_settings: "the installation's settings",
   lease: "which processes do the background work",
@@ -48,7 +49,7 @@ export const COMMANDS_WITHOUT_A_POLICY: Readonly<Record<string, Partial<Record<C
 export const TABLES_OF_THE_ADMINISTRATION: Readonly<Record<string, string>> = {
   feedback_attachment: "the pictures sent with a report",
   feedback_comment: "what is written about a report, by its sender or by the administration",
-  feedback_report: "what people say about the app; most are signed in, and a report outlives its sender",
+  feedback_report: "what people say about the app; most are signed in, and one from a visitor has no sender to belong to",
 };
 
 /**

@@ -1319,7 +1319,8 @@ with [Send feedback](feedback.md), and are there only where
 - `list_feedback` — everybody's reports, newest first, optionally only those in one status, each with where
   it came from: the app, a shared page, or an assistant (`mcp`), and who wrote last about it;
 - `get_feedback` — one report with everything sent with it, including a list of the pictures
-  attached to it and the conversation with its sender;
+  attached to it and the conversation with its sender, and, when the sender has deleted their account, from when
+  the report is deleted with it;
 - `get_feedback_attachment` — one of those pictures, handed to the assistant as an image so it can
   look at the screenshot (a large one reduced to 1568 pixels on its longest edge);
 - `update_feedback` — set its status, the GitHub issue it became, the commit that fixes it and a note (needs a

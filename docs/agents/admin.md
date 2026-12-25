@@ -62,6 +62,8 @@ registration switch. Read this before touching `src/lib/admin*.ts`, `src/app/adm
   constraints and fails when a migration makes another ring. It also holds that no other delete depends
   on the order of the cascades, which is the order of the triggers' names: a number of the server's own
   counter, different after a dump and restore, compared as text.
+- **An account's feedback reports go with it** (#3652), in the same transaction, with their conversations and
+  pictures → [`feedback.md`](feedback.md) § *Deleting a report*.
 - **Rows first, bytes after the commit.** Bytes cannot be rolled back, so `deletePrefix` runs only
   once nothing refers to them. If it fails the rows are still gone, the action's answer says so
   (`bytesDeleted: false`), the log names the collection, and the hourly deletion tries again.

@@ -2,8 +2,9 @@ import "server-only";
 import { prisma, type DbTransaction } from "./db";
 import { CLOSED_TOO, collectionDb, instanceTaskDb, inTurnFor } from "./db-handles";
 import { AdminError, assertAdmin } from "./admin-access";
-import { deleteFilesLeft, noteFilesLeft } from "./admin-deleted-files";
+import { deleteFilesLeft, filesAtOnce, noteFilesLeft } from "./admin-deleted-files";
 import { externalProvider } from "./auth-source";
+import { deleteReportFilesAtOnce, deleteReportRows } from "./feedback-deletion";
 import { restoreAccount, restoreCollection } from "./shell/closing";
 import { accountClosing, collectionClosing, type Closing } from "./shell/closing-rules";
 import { getConfiguredStorages } from "./storage";
@@ -300,17 +301,9 @@ export async function emptyCollectionTableByTable(
   return { passes, left: remaining.map((entry) => entry.table) };
 }
 
-/** Delete the files of a collection that is gone. Reports instead of throwing: so are its rows, and the hourly
- *  deletion tries again (`admin-due-deletion.ts`). */
-async function deleteFilesAtOnce(collectionId: string, stagedIds: readonly string[]): Promise<boolean> {
-  try {
-    await deleteFilesLeft(collectionId, stagedIds);
-    return true;
-  } catch (error) {
-    console.error(`[admin] not every file of ${collectionId} could be deleted; the next hourly deletion tries again`, error);
-    return false;
-  }
-}
+/** Delete the files of a collection that is gone: whether all of them are. */
+const deleteFilesAtOnce = (collectionId: string, stagedIds: readonly string[]) =>
+  filesAtOnce(collectionId, () => deleteFilesLeft(collectionId, stagedIds));
 
 export interface AdminDeletion {
   /** How many collections went. */
@@ -339,8 +332,9 @@ export async function deleteCollectionAsAdmin(adminId: string, collectionId: str
 }
 
 /**
- * Delete an account entirely: every collection it owns, as above, and then the account with its
- * sessions, sign-in methods, tokens and connected apps. **An administrator cannot delete their own
+ * Delete an account entirely: every collection it owns, as above, the feedback reports it sent with their
+ * conversations and pictures (#3652), and then the account with its sessions, sign-in methods, tokens and
+ * connected apps. **An administrator cannot delete their own
  * account here** — the panel would be left with nobody able to open it.
  */
 export async function deleteAccountAsAdmin(adminId: string, userId: string): Promise<AdminDeletion> {
@@ -354,20 +348,24 @@ export async function deleteAccountAsAdmin(adminId: string, userId: string): Pro
   const collections = await administration.collection.findMany({ where: { ownerId: userId }, select: { id: true } });
   const collectionIds = collections.map((collection) => collection.id);
   const deleted = await inTurnFor(
-    async (tx, actFor) => {
+    async (tx, actFor, administer) => {
       const gone: { collectionId: string; stagedIds: string[] }[] = [];
       for (const collectionId of collectionIds) {
         await actFor(collectionId);
         gone.push({ collectionId, stagedIds: await deleteCollectionRows(tx, collectionId) });
       }
+      await administer();
+      // Held until the account is gone, so that no report of its arrives in between.
+      await tx.$executeRaw`SELECT 1 FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
+      const reports = await deleteReportRows(tx, { userId });
       await tx.user.delete({ where: { id: userId } });
-      return gone;
+      return { gone, reportFiles: reports.files };
     },
     { timeout: DELETE_TRANSACTION_TIMEOUT_MS }
   );
 
-  let bytesDeleted = true;
-  for (const { collectionId, stagedIds } of deleted) {
+  let bytesDeleted = await deleteReportFilesAtOnce(deleted.reportFiles);
+  for (const { collectionId, stagedIds } of deleted.gone) {
     if (!(await deleteFilesAtOnce(collectionId, stagedIds))) bytesDeleted = false;
   }
   return { collections: collectionIds.length, bytesDeleted };

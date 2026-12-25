@@ -42,7 +42,8 @@ collection's name (or the account's email) to confirm.
 - **Deleting a collection** removes everything in it — stamps, copies, offers, sales, purchases,
   albums — and its stored files. The account stays.
 - **Deleting an account** removes every collection it owns the same way, and the account itself with
-  its sign-in, its Assistant tokens and its connected apps.
+  its sign-in, its Assistant tokens and its connected apps. The [feedback reports](#feedback-reports) it sent go
+  too, each with its conversation and its pictures.
 
 Photos and card scans that were dropped there and not saved yet go too. If a stored file cannot be deleted
 just then, the panel says so, and the instance tries again every hour.
@@ -64,7 +65,8 @@ it was. An account comes back with its collections; its person signs in again an
 again.
 
 After 30 days the instance deletes it by itself, with everything in it and its stored files, and writes to
-its log what it has deleted. A row that says *Being deleted for good* can no longer be restored.
+its log what it has deleted. An account takes the [feedback reports](#feedback-reports) it sent along; until then
+they are kept, and *Restore* brings them back as they were. A row that says *Being deleted for good* can no longer be restored.
 
 **Delete collection…** and **Delete account…** above do not wait: they delete at once, closed or not.
 
@@ -101,11 +103,20 @@ one to open it at full size in a new tab. There you set:
   neither;
 - a **note** of your own, never shown to the sender.
 
+**To delete a report for good**, open the `⋮` menu on its row and choose **Delete report…**. Its conversation and
+its pictures go with it, and it cannot be undone. Use it when a visitor asks for their report to be removed: a report
+sent without an account stays until you delete it.
+
+**A report is deleted with the account that sent it.** When that account has been deleted and can still be restored,
+the report says *Will be deleted with its account on* and the day, in the list and when you open it. Keep what you
+still need of it in an issue. Reports of accounts that an older version deleted no longer say who sent them: they show
+*Deleted account* and stay until you delete them.
+
 **To write to the sender**, fill in *Comment for the sender* and save. The status then changes to *Waiting on the
 sender*, unless you choose another, and their answer gives the report back the status it had. They read your
 comment as an answer from *Support*, without your name. When you accept a report, say what happens next; when you
 dismiss one, say why. The conversation is shown under the report. Only a report sent signed in has one: nobody can
-be asked about one from a visitor of a shared page, or from an account that was deleted.
+be asked about one from a visitor of a shared page, or from an account that no longer exists.
 
 **A resolved report with a fix** is told to its sender as *fix ready* until your installation runs a version that has
 that commit, and as *done* from then on. *Fix* among the details says which it is. One resolved without a fix, or in an

@@ -41,6 +41,7 @@ import {
   type FeedbackMove,
   type FeedbackStanding,
 } from "./feedback-lifecycle";
+import type { AccountMarks } from "./shell/closing-rules";
 import { getAppCommitDate, getAppVersion } from "./version";
 
 // In-app feedback, stored and read (#2720). Sending is open to a signed-in collector and to an
@@ -251,7 +252,7 @@ const REPORT_SELECT = {
   timeZone: true,
   theme: true,
   recentErrors: true,
-  user: { select: { name: true, email: true } },
+  user: { select: { name: true, email: true, deletedAt: true, deletionStartedAt: true } },
   collection: { select: { name: true, slug: true } },
   attachments: {
     select: { id: true, fileName: true, contentType: true, sizeBytes: true, widthPx: true, heightPx: true },
@@ -290,7 +291,8 @@ export interface FeedbackReportView extends FeedbackStanding {
   timeZone: string | null;
   theme: string | null;
   recentErrors: string | null;
-  user: { name: string; email: string } | null;
+  /** With what `accountClosing` reads: a report goes with its account (#3652). */
+  user: ({ name: string; email: string } & AccountMarks) | null;
   collection: { name: string; slug: string } | null;
   attachments: FeedbackAttachmentView[];
   /** Oldest first. One sent without signing in, or whose account is gone, can get none. */
