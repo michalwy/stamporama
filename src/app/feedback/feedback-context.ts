@@ -3,7 +3,8 @@
 import { FEEDBACK_ERRORS_MAX } from "@/lib/feedback-rules";
 
 // What rides along with a report (#2720): gathered in the browser at the moment of sending, so the
-// person reporting does not have to describe their own machine.
+// person reporting does not have to describe their own machine. The dialog names every field here
+// (`attached` in `feedback-labels.ts`, #3641): a new one is added to that sentence and the user guide.
 
 /** The page's last few script errors. Kept from the moment this module loads — which is when a
  *  screen carrying the entry point is first drawn — so an error that happened before the dialog was

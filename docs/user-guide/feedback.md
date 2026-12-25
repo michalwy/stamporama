@@ -28,10 +28,16 @@ it. Older versions ignore the setting, so it can be there early.
 Choose **Report a problem** — the speech-bubble icon in the row at the bottom of the sidebar. Pick what it is — a **problem**, an **idea** or a **question** — and write what you did,
 what you expected and what happened.
 
-Sent with your words, so you do not have to describe your own machine: the address of the screen
-you are on, the app's version, your browser, the window size, your language and time zone, the
-theme, and the last few script errors the page ran into, if any. Nothing from your collection is
-attached.
+Sent with your words, so you do not have to describe your own machine:
+
+- your account, so the administrator sees your name and email address, and the collection you are in;
+- the address of the screen you are on, with its filters and search;
+- the app's version;
+- your browser, the window size, your language and time zone, and the theme (light or dark);
+- the last few script errors the page ran into, if any.
+
+The dialog lists the same things above its buttons. None of the stamps, prices or photos in your
+collection are attached; only what you write and the pictures you add.
 
 ## Adding pictures
 
@@ -56,8 +62,13 @@ choice of copies, a trade — carry a small **Report a problem** link at the bot
 language, with a **Source code** link to the program's source beside it. Reporting needs no account. You may leave an email address if you want an answer; it is
 optional. You may add pictures the same way as inside the app (above).
 
-The link in your address bar is private to you, so it is **not** stored with the report: only which
-kind of page it was.
+The same details go with the report as from inside the app, **without an account or a collection**: the
+page's address, the app's version, your browser, window size, language, time zone, theme and the page's
+last script errors. The one exception is a person who is signed in to Stamporama in the same browser:
+their account goes with the report here too.
+
+The link in your address bar is private to you, so it is **not** stored with the report: the address is
+kept without its secret part, which leaves only which kind of page it was.
 
 ## Where reports go
 

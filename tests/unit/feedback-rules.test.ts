@@ -7,6 +7,7 @@ import {
   parseIssueUrl,
   redactRoute,
 } from "../../src/lib/feedback-rules";
+import type { FeedbackContext } from "../../src/app/feedback/feedback-context";
 import { FEEDBACK_LABEL_LANGUAGES, feedbackLabels } from "../../src/lib/feedback-labels";
 
 // The pure half of in-app feedback (#2720): what is accepted from a browser, and that a share
@@ -161,6 +162,62 @@ describe("feedbackLabels", () => {
       assert.deepEqual(Object.keys(labels.kind).sort(), ["idea", "problem", "question"], language);
       for (const [key, value] of Object.entries(labels)) {
         if (typeof value === "string") assert.ok(value.trim().length > 0, `${language}.${key}`);
+      }
+    }
+  });
+
+  // Keyed by what the browser gathers and what the server adds, so a new field does not compile here
+  // until the sentence names it (#3641).
+  const RIDES_ALONG: Record<string, Record<keyof FeedbackContext | "appVersion", string>> = {
+    en: {
+      route: "the page's address",
+      appVersion: "the app's version",
+      userAgent: "your browser",
+      viewport: "window size",
+      language: "language",
+      timeZone: "time zone",
+      theme: "theme",
+      recentErrors: "script errors",
+    },
+    pl: {
+      route: "adres strony",
+      appVersion: "wersję aplikacji",
+      userAgent: "przeglądarkę",
+      viewport: "rozmiar okna",
+      language: "język",
+      timeZone: "strefę czasową",
+      theme: "motyw",
+      recentErrors: "błędy skryptów",
+    },
+    de: {
+      route: "die Adresse der Seite",
+      appVersion: "die Version der App",
+      userAgent: "Ihr Browser",
+      viewport: "Fenstergröße",
+      language: "Sprache",
+      timeZone: "Zeitzone",
+      theme: "Farbschema",
+      recentErrors: "Skriptfehler",
+    },
+  };
+  const SIGNED_IN_ONLY: Record<string, string[]> = {
+    en: ["your account", "collection"],
+    pl: ["Twoje konto", "kolekcję"],
+    de: ["Ihr Konto", "Sammlung"],
+  };
+  const PICTURES: Record<string, string> = { en: "nothing private", pl: "nic prywatnego", de: "nichts Privates" };
+
+  it("names everything that is sent along, for a signed-in sender and for a visitor", () => {
+    assert.deepEqual(Object.keys(RIDES_ALONG).sort(), FEEDBACK_LABEL_LANGUAGES);
+    for (const language of FEEDBACK_LABEL_LANGUAGES) {
+      const { signedIn, visitor } = feedbackLabels(language).attached;
+      for (const words of [...Object.values(RIDES_ALONG[language]), PICTURES[language]]) {
+        assert.ok(signedIn.includes(words), `${language} signed in: ${words}`);
+        assert.ok(visitor.includes(words), `${language} visitor: ${words}`);
+      }
+      for (const words of SIGNED_IN_ONLY[language]) {
+        assert.ok(signedIn.includes(words), `${language} signed in: ${words}`);
+        assert.ok(!visitor.includes(words), `${language} visitor must not name: ${words}`);
       }
     }
   });
