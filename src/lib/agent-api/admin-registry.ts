@@ -8,6 +8,7 @@ import {
   listFeedbackOperation,
   updateFeedbackOperation,
 } from "./operations/feedback";
+import { getMyFeedbackOperation, listMyFeedbackOperation, sendFeedbackOperation } from "./operations/my-feedback";
 import { getJobTimingOperation, listJobRunsOperation } from "./operations/job-timing";
 import type { Operation } from "./types";
 import { VIEW_ONLY_OPERATIONS } from "./view-registry";
@@ -30,6 +31,17 @@ const FEEDBACK_OPERATIONS: readonly Operation[] = [
   updateFeedbackOperation,
 ];
 
+/**
+ * A collector's own reports about the app (#3638): sending one, and reading those they have sent. Another
+ * short list, for the reasons above — they are about the installation and take no collection — but offered
+ * to every account, wherever the installation takes feedback.
+ */
+export const REPORTER_OPERATIONS: readonly Operation[] = [
+  sendFeedbackOperation,
+  listMyFeedbackOperation,
+  getMyFeedbackOperation,
+];
+
 export const ADMIN_OPERATIONS: readonly Operation[] = [
   ...FEEDBACK_OPERATIONS,
   getJobTimingOperation,
@@ -37,15 +49,16 @@ export const ADMIN_OPERATIONS: readonly Operation[] = [
 ];
 
 /**
- * The tools one MCP caller may be offered: the registry and the view-only operations (#3237), plus
- * the administrator's when it is one — without the feedback tools where in-app feedback is off
- * (#3477), and a call to one of those by name is then a call to a tool that does not exist. Which of them a *request* is offered is narrowed once more in
+ * The tools one MCP caller may be offered: the registry, the view-only operations (#3237) and the
+ * collector's own reports (#3638), plus the administrator's when it is one — without any of the feedback
+ * tools where in-app feedback is off (#3477), and a call to one of those by name is then a call to a tool that does not exist. Which of them a *request* is offered is narrowed once more in
  * `mcp.ts`: the view-only ones go only to a request that declares the MCP Apps extension.
  */
 export async function operationsForMcpCaller(ownerId: string): Promise<readonly Operation[]> {
-  const offered = [...OPERATIONS, ...VIEW_ONLY_OPERATIONS];
+  const takesFeedback = feedbackEnabled();
+  const offered = [...OPERATIONS, ...VIEW_ONLY_OPERATIONS, ...(takesFeedback ? REPORTER_OPERATIONS : [])];
   if (!(await isAdmin(ownerId))) return offered;
-  const forAdmin = feedbackEnabled()
+  const forAdmin = takesFeedback
     ? ADMIN_OPERATIONS
     : ADMIN_OPERATIONS.filter((operation) => !FEEDBACK_OPERATIONS.includes(operation));
   return [...offered, ...forAdmin];

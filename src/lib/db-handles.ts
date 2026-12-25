@@ -259,8 +259,9 @@ type WayThrough<Model extends keyof Db> = Reads<Model> & ByHand & Transactional<
 
 /** The policies called `person_scope`. The apps a person has connected are the person's and not a
  *  collection's, so these are written here too; the app's own registration, the account and its sessions
- *  are the installation's. */
-export type PersonTransaction = Reads<"collection"> &
+ *  are the installation's. The reports a person has sent about the app are read here and written nowhere:
+ *  sending is the task `feedback` (#3638). */
+export type PersonTransaction = Reads<"collection" | "feedbackAttachment" | "feedbackReport"> &
   Pick<
     DbTransaction,
     "oAuthAuthorizationCode" | "oAuthClient" | "oAuthGrant" | "oAuthGrantCollection" | "session" | "user"
@@ -269,7 +270,8 @@ export type PersonTransaction = Reads<"collection"> &
 export type PersonDb = PersonTransaction & Transactional<PersonTransaction>;
 
 /** Reads what is one person's own before a collection is chosen: the rows of their collections, and
- *  nothing inside them. And the connections they have given to apps, which it also writes. Their closed
+ *  nothing inside them. The reports they have sent about the app. And the connections they have given to
+ *  apps, which it also writes. Their closed
  *  collections are not among them, and a deleted person has nothing: a {@link ClosedError}. */
 export function personDb(
   userId: string,

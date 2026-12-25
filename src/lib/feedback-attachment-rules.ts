@@ -29,6 +29,13 @@ export const MAX_FEEDBACK_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 export const MAX_FEEDBACK_REQUEST_BYTES = MAX_FEEDBACK_ATTACHMENTS * MAX_FEEDBACK_ATTACHMENT_BYTES + 1024 * 1024;
 
 /**
+ * The most a report sent through MCP may carry in pictures, together (#3638): 6,000,000 bytes, counted
+ * before base64, which makes 8,000,000 of them and so still fits into a call of 8 MiB. One picture alone
+ * may be as large as that. The dialog sends the bytes as they are and has no limit of this kind.
+ */
+export const MAX_MCP_FEEDBACK_BYTES = 6_000_000;
+
+/**
  * How long a closed report keeps its pictures (#3365; the owner, 2026-12-17): **90 days after it was
  * closed**. A picture is often a screenshot of somebody's collection or of a page shared with a
  * buyer; once the report is resolved or dismissed it has done its job. The report itself stays. A

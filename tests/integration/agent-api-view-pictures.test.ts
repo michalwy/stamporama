@@ -12,7 +12,7 @@ import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createItem } from "../../src/lib/holdings/copies";
 import { createOffer } from "../../src/lib/offers/create";
 import { applyPhotoChangeSet, applyStampPhotoChangeSet, stageUpload } from "../../src/lib/photos";
-import { ADMIN_OPERATIONS } from "../../src/lib/agent-api/admin-registry";
+import { ADMIN_OPERATIONS, REPORTER_OPERATIONS } from "../../src/lib/agent-api/admin-registry";
 import { JSON_RPC, MCP_META, MCP_PROTOCOL_VERSION, buildCallerToolList } from "../../src/lib/agent-api/mcp";
 import { buildOpenApiDocument } from "../../src/lib/agent-api/openapi";
 import { OPERATIONS } from "../../src/lib/agent-api/registry";
@@ -290,7 +290,7 @@ describe("get_view_pictures and the view-only list (#3237)", () => {
     }
     // What the route hands the wrapper, for an administrator too: every view a tool names is built,
     // no name is taken twice, and the tool list generates.
-    const everything = [...OPERATIONS, ...VIEW_ONLY_OPERATIONS, ...ADMIN_OPERATIONS];
+    const everything = [...OPERATIONS, ...VIEW_ONLY_OPERATIONS, ...REPORTER_OPERATIONS, ...ADMIN_OPERATIONS];
     assert.doesNotThrow(() => validateViews(everything, MCP_VIEWS));
     assert.doesNotThrow(() => buildCallerToolList(everything));
     assert.deepEqual(

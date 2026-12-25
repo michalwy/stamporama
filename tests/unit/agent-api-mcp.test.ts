@@ -1108,6 +1108,7 @@ describe("which collection a call acts on (#2728)", () => {
   it("tells the model about the choice in the instructions", () => {
     assert.match(MCP_INSTRUCTIONS, /list_collections/);
     assert.match(MCP_INSTRUCTIONS, /optional `collection`/);
+    assert.match(MCP_INSTRUCTIONS, /except one without a `collection` argument/);
     assert.doesNotMatch(MCP_INSTRUCTIONS, /No tool takes a collection id/);
   });
 });

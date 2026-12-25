@@ -10,8 +10,9 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   is a plain link to the project's new-issue page (`SidebarFeedback`, `NEW_ISSUE_URL`), with nothing
   filled in; the shared pages keep their *Source code* link and show nothing in the entry's place;
   `POST /api/feedback` answers `403` before it reads anything, the session included; the panel leaves
-  its section out; and the four feedback tools are not in an administrator's list
-  (`operationsForMcpCaller`). **Nothing is deleted by turning it off**, and the picture sweep goes on.
+  its section out; and no feedback tool is offered through MCP, neither the administrator's four
+  nor a collector's own three (`operationsForMcpCaller`). **Nothing is deleted by turning it off**, and
+  the picture sweep goes on.
   Everything below is about an installation that has it on. A new way in asks the setting, which
   `tests/unit/feedback-setting.test.ts` holds.
 - **Two entry points, one dialog.** Inside a collection it is the sidebar's *Report a problem* (a
@@ -94,7 +95,7 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
 - **The collection is resolved from the slug for the sender's own account**, so a report cannot be
   attached to somebody else's collection. `userId` and `collectionId` go null when either is deleted:
   a report outlives both.
-- **Reading and updating are an administrator's, checked in `feedback.ts`** whichever surface asks —
+- **Reading everybody's and updating are an administrator's, checked in `feedback.ts`** whichever surface asks —
   the panel's server action or the MCP tools. Status is `new` / `triaged` / `resolved` / `dismissed`;
   `issueUrl` must be `https://github.com/<owner>/<repo>/issues/<n>`.
 - **The admin MCP tools are a second list, `ADMIN_OPERATIONS`, not part of `OPERATIONS`**
@@ -106,8 +107,27 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   call by name answers as any unknown tool does. The scope check is the ordinary one: a `read`
   credential is refused on `update_feedback`. `get_feedback` returns ids, never a name or an address,
   and says only `contactGiven` — the persona works towards public issues.
-- **One thing leaves the instance, and it carries nothing** (#2721). After a report is stored the
-  route calls `fireFeedbackNotification()` (`src/lib/feedback-notify.ts`): `POST FEEDBACK_NOTIFY_URL`
+- **A collector's assistant sends reports and reads the collector's own** (#3638): `send_feedback`,
+  `list_my_feedback` and `get_my_feedback` (`operations/my-feedback.ts`, a list of their own,
+  `REPORTER_OPERATIONS`), for every account, on `/api/mcp` only and with no `collection`.
+  - **Sending is the dialog's own way in**: `sendFeedbackReport` stores and notifies, and
+    `countSignedInFeedback` is one count for both. What both need goes in `feedback.ts`, never in the route.
+  - **The mark is the server's**: `source` `mcp`, from `FeedbackSender.through`, never from the call. Such a
+    report has `route` `MCP_FEEDBACK_ROUTE`, no collection and no browser data; the panel says *Sent by an
+    assistant (MCP)*.
+  - **Pictures**: the dialog's rules, and 6,000,000 bytes together before base64
+    (`MAX_MCP_FEEDBACK_BYTES`), so that a call fits into 8 MiB. One refused refuses the report.
+  - **One's own reports are those sent signed in**, whichever way. Another's id, an administrator's call
+    included, is answered as an unknown one. A connection that reaches some
+    collections sees all of them. The issue, the note and the collection are never in an answer.
+  - **The sender is told a status in other words** (`reporterStatus`): `new`, `accepted`, `done`, `closed`.
+    `done` means settled; no text says that a change is in the version in use, which the app cannot know.
+  - `comments`, `canComment`, `canReopen`, `reopenUntil` and `lastCommentBy` stand empty until #3639.
+  - **A `read` connection can use all three, sending included** (the owner, 2026-12-25): the collector talks
+    to whoever runs the app and changes nothing in a collection. `send_feedback` still says `writes: true`,
+    so `readOnlyHint` is false and a client can ask first; `readScopeSuffices` is what lets it through.
+- **One thing leaves the instance, and it carries nothing** (#2721). After a report is stored,
+  `sendFeedbackReport` calls `fireFeedbackNotification()` (`src/lib/feedback-notify.ts`): `POST FEEDBACK_NOTIFY_URL`
   with `authorization: Bearer FEEDBACK_NOTIFY_TOKEN`, `anthropic-version: 2023-06-01`,
   `content-type: application/json` and the body **exactly `{}`** — a claude.ai routine's API trigger,
   which refuses a body with a `text` field (403 *this project is paused*). The routine answers

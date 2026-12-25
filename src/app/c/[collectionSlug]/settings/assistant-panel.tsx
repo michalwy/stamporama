@@ -121,7 +121,7 @@ const DEFAULT_TOKEN_KIND: AssistantTokenKind = "agent";
 
 /** What each scope actually permits, in one sentence, on hover. */
 const SCOPE_HINTS: Record<AssistantTokenScope, string> = {
-  read: "May read this collection through the agent API. Anything that would change something is refused.",
+  read: "May read this collection through the agent API. Anything that would change it is refused. All it can send is a report about Stamporama itself, where this installation takes them.",
   read_write: "May read and change this collection, and write to Colnect through the extension.",
 };
 
@@ -581,8 +581,9 @@ function NewTokenFields({ extensionOnly }: { extensionOnly: boolean }) {
             What may it do?
             <InfoHint>
               Read only is the one to hand to something you are still trying out: it can look at
-              this collection and nothing more, and anything that would change something is refused.
-              Read and write is what the extension needs.
+              this collection, and anything that would change it is refused. All it can send is a
+              report about Stamporama itself, where this installation takes them. Read and write is
+              what the extension needs.
             </InfoHint>
           </span>
         </LabelWithError>

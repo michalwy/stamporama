@@ -55,6 +55,20 @@ administrator to read before you attach it.
 Pictures are not kept for ever: **90 days after a report is closed** (resolved or dismissed), its
 pictures are deleted. The report itself stays.
 
+## Through your assistant
+
+Where in-app feedback is on, an [assistant you connected](agent-api.md#reporting-a-problem-with-stamporama-itself)
+can send the report for you, for example when one of its own tools fails. It is sent in your name, as if you
+had written it here, and is marked as sent by an assistant. There is no screen to describe, so besides
+your account and the app's version nothing is sent but the words and the pictures. Pictures sent this way
+may be at most 6,000,000 bytes (6 MB) together; larger ones can be sent from the app. Reports sent here and
+by the assistant count together: at most 30 an hour.
+
+The assistant can also list the reports you have sent, from the app or through it, and say where each one
+stands: **new**, **accepted**, **done** or **closed**. *Done* means that the report is settled, not that a
+change is already in the version you use. Reports sent from a shared page without signing in are nobody's
+and are not in the list.
+
 ## From a page shared with you
 
 The pages a seller shares by link — an offer's specification, a proposal, a post's preview, a

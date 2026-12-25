@@ -37,7 +37,8 @@ interface AgentFeedbackRow {
   readonly createdAt: string;
   readonly kind: string;
   readonly status: string;
-  /** `app` — a signed-in collector; `shared` — a visitor of a page shared with a customer. */
+  /** `app` — a signed-in collector; `shared` — a visitor of a page shared with a customer; `mcp` — a
+   *  collector's assistant (#3638). */
   readonly source: string;
   readonly excerpt: string;
   readonly issueUrl?: string;
@@ -119,7 +120,7 @@ export const listFeedbackOperation: Operation = {
   result: {
     kind: "list",
     description:
-      "One row per report: its id, when it was sent, its kind (problem, idea, question), status, source, the start of the message, and the issue URL once it has one. Read a report in full with get_feedback.",
+      "One row per report: its id, when it was sent, its kind (problem, idea, question), status, source (`app` — a collector in the app; `shared` — a visitor of a shared page; `mcp` — a collector's assistant, through MCP), the start of the message, and the issue URL once it has one. Read a report in full with get_feedback.",
   },
   handler: async (context: OperationContext, params) => {
     const status = optionalString(params, "status");
@@ -154,7 +155,7 @@ export const getFeedbackOperation: Operation = {
   result: {
     kind: "object",
     description:
-      "The report. `accountId` and `collectionId` are internal ids — never copy them, or anything else that identifies a person, into a public issue. `contactGiven` says only that an anonymous visitor left a way to reach them; the administrator reads it in the admin panel.",
+      "The report. One whose `source` is `mcp` was sent by a collector's assistant: it has no screen, browser or script errors, and its `route` is a fixed value. `accountId` and `collectionId` are internal ids — never copy them, or anything else that identifies a person, into a public issue. `contactGiven` says only that an anonymous visitor left a way to reach them; the administrator reads it in the admin panel.",
   },
   handler: async (context: OperationContext, params) =>
     toDetail(await asAdmin(() => getFeedbackReport(context.ownerId, requiredString(params, "feedback_id")))),
