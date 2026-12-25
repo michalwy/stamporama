@@ -189,17 +189,39 @@ describe("the handles", () => {
     assert.equal(await person.sidebarPin.count(), 0);
   });
 
-  it("read the reports a person has sent about the app, and change none (#3638)", async () => {
+  it("read the reports a person has sent about the app, and remove none (#3638)", async () => {
     const person = handles.personDb(own.userId);
     const reports = await person.feedbackReport.findMany({ include: { attachments: true } });
     assert.deepEqual(reports.map(({ userId }) => userId), [own.userId]);
     assert.equal(reports[0].attachments.length, 1);
     assert.equal(await person.feedbackAttachment.count(), 1);
     assert.equal(await value("select count(*)::int from feedback_report"), 2);
-    // @ts-expect-error -- a report is read here and changed by the administration alone
-    assert.equal((await person.feedbackReport.updateMany({ data: { status: "resolved" } })).count, 0);
-    // @ts-expect-error -- nor is one removed
+    // @ts-expect-error -- a report is never removed here
     assert.equal((await person.feedbackReport.deleteMany()).count, 0);
+  });
+
+  it("add to the conversation about a person's own reports, in their own name (#3639)", async () => {
+    const person = handles.personDb(own.userId);
+    const [report] = await person.feedbackReport.findMany({ select: { id: true } });
+    const other = await value<string>("select id from feedback_report where \"userId\" <> $1", [own.userId]);
+    const added = (feedbackReportId: string, author: string) =>
+      person.feedbackComment.createMany({ data: { feedbackReportId, author, message: "Added" } });
+
+    assert.equal(await person.feedbackComment.count(), 1);
+    await added(report.id, "reporter");
+    assert.equal(await person.feedbackComment.count(), 2);
+    await assert.rejects(added(report.id, "support"), /row-level security/, "as the administration");
+    await assert.rejects(added(other, "reporter"), /row-level security/, "about somebody else's report");
+    assert.equal(await value("select count(*)::int from feedback_comment"), 3);
+    // @ts-expect-error -- what was written stays
+    assert.equal((await person.feedbackComment.updateMany({ data: { message: "x" } })).count, 0);
+    // @ts-expect-error -- and is not removed
+    assert.equal((await person.feedbackComment.deleteMany()).count, 0);
+
+    // What an answer does to the report, and to theirs alone.
+    assert.equal((await person.feedbackReport.updateMany({ data: { status: "triaged" } })).count, 1);
+    assert.equal(await value("select status from feedback_report where id = $1", [other]), "new");
+    await assert.rejects(person.feedbackReport.updateMany({ data: { userId: null } }), /row-level security/, "given away");
   });
 
   it("read across collections for a named task, and write nothing", async () => {

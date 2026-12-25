@@ -6,6 +6,8 @@ import {
   listOwnFeedbackReports,
   sendFeedbackReport,
 } from "../../feedback";
+import { commentOnOwnReport, reopenOwnReport, type OwnReportWrite } from "../../feedback-conversation";
+import { FEEDBACK_REOPEN_DAYS, reporterStatus } from "../../feedback-lifecycle";
 import { MAX_FEEDBACK_ATTACHMENTS, MAX_MCP_FEEDBACK_BYTES } from "../../feedback-attachment-rules";
 import {
   FEEDBACK_KINDS,
@@ -13,16 +15,15 @@ import {
   MCP_FEEDBACK_ROUTE,
   SIGNED_IN_LIMIT,
   parseFeedbackSubmission,
-  reporterStatus,
 } from "../../feedback-rules";
-import { ApiError, notFound } from "../errors";
+import { ApiError, invalidRequest, notFound } from "../errors";
 import { listResponse, parseListWindow } from "../list";
 import { agentOwnReportDetail, agentOwnReportRow, readFeedbackPictures, reportRefused } from "../my-feedback-reads";
 import { requiredString, stringList } from "../params";
 import type { Operation } from "../types";
 
 // A collector's own reports about the app, through MCP (#3638): sending one as *Send feedback* does,
-// and reading those they have sent. They are about the installation and not about a collection, so they
+// reading those they have sent, and the conversation about one (#3639). They are about the installation and not about a collection, so they
 // are **not** in `OPERATIONS` (`admin-registry.ts`, `REPORTER_OPERATIONS`) and read no collection.
 //
 // **It is the dialog's own way in**: the same checks, the same hourly count, the same notification. What
@@ -35,7 +36,53 @@ import type { Operation } from "../types";
 // sees every report the account has sent, because a report is about the app and not about a collection.
 
 const STATUS_WORDS =
-  "`status` is `new` (nobody has read it yet), `accepted` (read and taken up), `done` (settled; it does not say whether a change is in the version this installation runs) or `closed` (nothing will be done)";
+  "`status` is `new` (nobody has read it yet), `accepted` (read and taken up), `in_progress` (somebody is working on it), `waiting` (there is a question for the collector: answer it with comment_on_my_feedback), `fix_ready` (the fix is made and comes with the next update of this installation), `done` (settled; where a fix was named, the version in use has it) or `closed` (closed without a change)";
+
+const FEEDBACK_ID = {
+  name: "feedback_id",
+  in: "path",
+  type: "string",
+  required: true,
+  description: "The report's id, from send_feedback or list_my_feedback.",
+} as const;
+
+const noSuchReport = () => notFound("This account has sent no report with that id. Call list_my_feedback for those it has sent.");
+
+function tooMany(retryAfter: number, notDone: string): ApiError {
+  const minutes = Math.ceil(retryAfter / 60);
+  return new ApiError(
+    "rate_limited",
+    `This account has sent ${SIGNED_IN_LIMIT} reports within an hour, comments on them counted, which is the most it may. ${notDone}: wait ${minutes} ${minutes === 1 ? "minute" : "minutes"} and send it again.`,
+    undefined,
+    retryAfter
+  );
+}
+
+/** The report after a comment or a reopening, or why there was none. */
+function answerOf(result: OwnReportWrite) {
+  switch (result.outcome) {
+    case "written":
+      return agentOwnReportDetail(result.report, new Date());
+    case "refused":
+      throw invalidRequest(`${result.message} Nothing was sent.`);
+    case "not_found":
+      throw noSuchReport();
+    case "closed":
+      throw invalidRequest(
+        result.reopenUntil
+          ? `This report is closed, so it takes no comment. Reopen it with reopen_my_feedback and the collector's reason, until ${result.reopenUntil.toISOString()}.`
+          : TOO_LATE
+      );
+    case "open":
+      throw invalidRequest("This report is open, so there is nothing to reopen. Write to it with comment_on_my_feedback.");
+    case "too_late":
+      throw invalidRequest(TOO_LATE);
+    case "rate_limited":
+      throw tooMany(result.retryAfter, "The comment was not sent");
+  }
+}
+
+const TOO_LATE = `This report is closed, and a report can be reopened with reopen_my_feedback only within ${FEEDBACK_REOPEN_DAYS} days. Send a new one with send_feedback that names this one's id.`;
 
 export const sendFeedbackOperation: Operation = {
   name: "send_feedback",
@@ -84,18 +131,10 @@ export const sendFeedbackOperation: Operation = {
     const files = readFeedbackPictures(stringList(params, "attachments"));
 
     const counted = await countSignedInFeedback(context.ownerId);
-    if (!counted.ok) {
-      const minutes = Math.ceil(counted.retryAfter / 60);
-      throw new ApiError(
-        "rate_limited",
-        `This account has sent ${SIGNED_IN_LIMIT} reports within an hour, which is the most it may. The report was not sent: wait ${minutes} ${minutes === 1 ? "minute" : "minutes"} and send it again.`,
-        undefined,
-        counted.retryAfter
-      );
-    }
+    if (!counted.ok) throw tooMany(counted.retryAfter, "The report was not sent");
     try {
       const { id } = await sendFeedbackReport({ userId: context.ownerId, through: "mcp" }, parsed.submission, files);
-      return { id, status: reporterStatus("new") };
+      return { id, status: reporterStatus({ status: "new", fixCommittedAt: null, doneAt: null }) };
     } catch (error) {
       if (error instanceof FeedbackAttachmentError) throw reportRefused(error.message);
       throw error;
@@ -114,7 +153,7 @@ export const listMyFeedbackOperation: Operation = {
   parameters: [],
   result: {
     kind: "list",
-    description: `Each report's \`id\`, \`kind\`, the start of its message (\`excerpt\`), \`status\`, when it was sent (\`createdAt\`) and last changed (\`updatedAt\`), and \`lastCommentBy\`, null while nobody has written in it. Read a report in full with get_my_feedback. ${STATUS_WORDS}.`,
+    description: `Each report's \`id\`, \`kind\`, the start of its message (\`excerpt\`), \`status\`, when it was sent (\`createdAt\`) and last changed (\`updatedAt\`), and who wrote last in its conversation (\`lastCommentBy\`: \`you\` is the collector, \`support\` whoever runs the installation; null while nobody has). Read a report in full with get_my_feedback. ${STATUS_WORDS}.`,
   },
   handler: async (context, params) => {
     const window = parseListWindow(params);
@@ -127,25 +166,74 @@ export const getMyFeedbackOperation: Operation = {
   name: "get_my_feedback",
   method: "GET",
   path: "/my-feedback/{feedback_id}",
-  description: "Read one of the reports about Stamporama this account has sent, and where it stands.",
+  description:
+    "Read one of the reports about Stamporama this account has sent: where it stands, and the conversation about it with whoever runs this installation.",
   writes: false,
   instance: true,
+  parameters: [FEEDBACK_ID],
+  result: {
+    kind: "object",
+    description: `The report with its whole \`message\`, its pictures (\`attachments\`: \`name\`, \`type\`, \`bytes\`; a closed report loses them after 90 days), its \`comments\`, oldest first (\`by\`: \`you\` is the collector, \`support\` whoever runs the installation, whose answers an AI assistant may have written; \`createdAt\`; \`message\`; \`reopened\` on the reason for a reopening), and whether it can be commented on (\`canComment\`) or reopened (\`canReopen\`, \`reopenUntil\`). ${STATUS_WORDS}.`,
+  },
+  handler: async (context, params) => {
+    const report = await getOwnFeedbackReport(context.ownerId, requiredString(params, "feedback_id"));
+    if (!report) throw noSuchReport();
+    return agentOwnReportDetail(report, new Date());
+  },
+};
+
+const IN_THEIR_NAME =
+  "It goes to whoever runs this installation, in the collector's name. Leave out names, addresses and other details of buyers, sellers and other contacts, unless the collector wants them in. Afterwards tell the collector what you wrote.";
+
+export const commentOnMyFeedbackOperation: Operation = {
+  name: "comment_on_my_feedback",
+  method: "POST",
+  path: "/my-feedback/{feedback_id}/comments",
+  description: `Answer a question asked in one of this account's reports about Stamporama, or add something to it, while the report is open. ${IN_THEIR_NAME}`,
+  writes: true,
+  readScopeSuffices: true,
+  instance: true,
   parameters: [
+    FEEDBACK_ID,
     {
-      name: "feedback_id",
-      in: "path",
+      name: "message",
+      in: "body",
       type: "string",
       required: true,
-      description: "The report's id, from send_feedback or list_my_feedback.",
+      description: `The comment, up to ${FEEDBACK_MESSAGE_MAX.toLocaleString("en-US")} characters of text. An answer says what the collector said, not what you suppose.`,
     },
   ],
   result: {
     kind: "object",
-    description: `The report with its whole \`message\`, its pictures (\`attachments\`: \`name\`, \`type\`, \`bytes\`; a closed report loses them after 90 days), its \`comments\`, and whether it can be commented on (\`canComment\`) or reopened (\`canReopen\`, \`reopenUntil\`). ${STATUS_WORDS}.`,
+    description:
+      "The report as get_my_feedback gives it, with the comment in it. An answer to a question gives the report back the status it had before. A closed report takes no comment: reopen it with reopen_my_feedback.",
   },
-  handler: async (context, params) => {
-    const report = await getOwnFeedbackReport(context.ownerId, requiredString(params, "feedback_id"));
-    if (!report) throw notFound("This account has sent no report with that id. Call list_my_feedback for those it has sent.");
-    return agentOwnReportDetail(report);
+  handler: async (context, params) =>
+    answerOf(await commentOnOwnReport(context.ownerId, requiredString(params, "feedback_id"), requiredString(params, "message"))),
+};
+
+export const reopenMyFeedbackOperation: Operation = {
+  name: "reopen_my_feedback",
+  method: "POST",
+  path: "/my-feedback/{feedback_id}/reopen",
+  description: `Reopen one of this account's reports about Stamporama that is \`done\` or \`closed\`, with the reason, within ${FEEDBACK_REOPEN_DAYS} days: when the problem is still there, or the collector does not agree. ${IN_THEIR_NAME}`,
+  writes: true,
+  readScopeSuffices: true,
+  instance: true,
+  parameters: [
+    FEEDBACK_ID,
+    {
+      name: "reason",
+      in: "body",
+      type: "string",
+      required: true,
+      description: `Why it is not settled, up to ${FEEDBACK_MESSAGE_MAX.toLocaleString("en-US")} characters: what still happens, or what was missed.`,
+    },
+  ],
+  result: {
+    kind: "object",
+    description: "The report as get_my_feedback gives it: `new` again, with the reason as the last of its comments.",
   },
+  handler: async (context, params) =>
+    answerOf(await reopenOwnReport(context.ownerId, requiredString(params, "feedback_id"), requiredString(params, "reason"))),
 };

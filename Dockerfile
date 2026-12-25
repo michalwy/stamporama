@@ -64,6 +64,10 @@ ENV STAMPORAMA_VERSION=$STAMPORAMA_VERSION
 # nothing rather than claiming a date, exactly as an unset version reads as "dev".
 ARG STAMPORAMA_BUILD_DATE=
 ENV STAMPORAMA_BUILD_DATE=$STAMPORAMA_BUILD_DATE
+# The committer time of the commit it was built from (#3639), which says whether a fix is in it. Empty by
+# default: a build that does not know it claims nothing about fixes. Only here: no page is built with it.
+ARG STAMPORAMA_COMMIT_DATE=
+ENV STAMPORAMA_COMMIT_DATE=$STAMPORAMA_COMMIT_DATE
 # The app runs as the base image's unprivileged `node` user (#2745); the entrypoint below hands it
 # the data directory and drops to it with su-exec. `/data` is created here, owned by `node`, so a
 # fresh named volume mounted over it starts out as `node`'s too.

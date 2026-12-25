@@ -9,6 +9,7 @@ import { TextArea, TextInput } from "@/app/c/[collectionSlug]/shared/text-input"
 import {
   FEEDBACK_ISSUE_URL_MAX,
   FEEDBACK_KIND_LABELS,
+  FEEDBACK_MESSAGE_MAX,
   FEEDBACK_NOTE_MAX,
   FEEDBACK_STATUSES,
   FEEDBACK_STATUS_LABELS,
@@ -22,8 +23,8 @@ import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { formatAttachmentSize } from "@/lib/conversation-attachment-rules";
 
 // The reports sent with "Send feedback", in the administrator's panel (#2720): the list, narrowed
-// by status, and one report opened with everything sent with it and the three things an
-// administrator sets — its status, the issue it became, a note.
+// by status, and one report opened with everything sent with it, the conversation with its sender (#3639),
+// and what an administrator sets — its status, the issue it became, the commit that fixes it, a note.
 
 export interface PanelReport {
   id: string;
@@ -45,10 +46,17 @@ export interface PanelReport {
   timeZone: string | null;
   theme: string | null;
   recentErrors: string | null;
+  /** When it was closed, when its fix was committed and when it became done here (#3639). */
+  closedAt: string | null;
+  fixCommitSha: string | null;
+  fixCommittedAt: string | null;
+  doneAt: string | null;
   user: { name: string; email: string } | null;
   collection: { name: string; slug: string } | null;
   /** The pictures sent with it (#2727), oldest first. */
   attachments: { id: string; fileName: string; sizeBytes: number }[];
+  /** The conversation about it (#3639), oldest first. */
+  comments: { author: string; createdAt: string; message: string; reopened: boolean }[];
 }
 
 const card: CSSProperties = {
@@ -108,6 +116,12 @@ function kindLabel(kind: string): string {
   return isFeedbackKind(kind) ? FEEDBACK_KIND_LABELS[kind] : kind;
 }
 
+/** A resolved report's fix, when one was named: whether this installation runs it yet. */
+function fixState(report: PanelReport): string | null {
+  if (report.status !== "resolved" || !report.fixCommittedAt) return null;
+  return report.doneAt ? `In this version since ${when(report.doneAt)}` : "Not in this version yet";
+}
+
 function sender(report: PanelReport): string {
   if (report.user) return report.user.email;
   if (report.contact) return `${report.contact} (visitor)`;
@@ -145,7 +159,7 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
         Feedback reports
       </h2>
       <div role="radiogroup" aria-label="Status" style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
-        {(["new", "triaged", "resolved", "dismissed"] as const).map((option) => (
+        {FEEDBACK_STATUSES.map((option) => (
           <button
             key={option}
             type="button"
@@ -168,7 +182,7 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
       )}
       {shown.length === 0 ? (
         <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-muted)" }}>
-          {status === "all" ? "No reports yet." : `No ${FEEDBACK_STATUS_LABELS[status].toLowerCase()} reports.`}
+          {status === "all" ? "No reports yet." : `No reports in “${FEEDBACK_STATUS_LABELS[status]}”.`}
         </p>
       ) : (
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
@@ -207,7 +221,12 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
                 </td>
                 <td style={td}>{sender(report)}</td>
                 <td style={{ ...td, color: "var(--color-text-muted)", wordBreak: "break-all" }}>{sentFrom(report)}</td>
-                <td style={{ ...td, whiteSpace: "nowrap" }}>{statusLabel(report.status)}</td>
+                <td style={{ ...td, whiteSpace: "nowrap" }}>
+                  {statusLabel(report.status)}
+                  {report.comments.at(-1)?.author === "reporter" && (
+                    <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>The sender wrote last</div>
+                  )}
+                </td>
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
                   {report.issueUrl ? (
                     <a href={report.issueUrl} target="_blank" rel="noreferrer" style={{ color: "var(--color-accent)" }}>
@@ -276,23 +295,81 @@ function Pictures({ attachments }: { attachments: PanelReport["attachments"] }) 
   );
 }
 
+/** What was written about a report (#3639), oldest first. */
+function Conversation({ comments }: { comments: PanelReport["comments"] }) {
+  return (
+    <div style={{ marginBottom: "1rem" }}>
+      <span style={label}>Conversation</span>
+      <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "0.5rem" }}>
+        {comments.map((comment, index) => (
+          <li
+            key={index}
+            style={{
+              padding: "0.5rem 0.75rem",
+              border: "1px solid var(--color-border)",
+              borderRadius: "0.375rem",
+              background: comment.author === "support" ? "var(--color-bg-muted)" : "transparent",
+            }}
+          >
+            <div style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
+              {comment.author === "support" ? "Support" : "Sender"} · {when(comment.createdAt)}
+              {comment.reopened && " · reopened the report"}
+            </div>
+            <div style={{ fontSize: "0.875rem", lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-word", color: "var(--color-text-primary)" }}>
+              {comment.message}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const textArea: CSSProperties = {
+  ...field,
+  ...multiLineFormControl,
+  padding: "0.5rem 0.625rem",
+  minHeight: "7rem",
+  resize: "vertical",
+  fontFamily: "inherit",
+  lineHeight: 1.5,
+};
+
 function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () => void }) {
   const { toast } = useToast();
-  const [status, setStatus] = useState(report.status);
+  // Null until one is picked: a comment then has the report wait for its sender, and shows that it will.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [comment, setComment] = useState("");
   const [issueUrl, setIssueUrl] = useState(report.issueUrl ?? "");
   const [adminNote, setAdminNote] = useState(report.adminNote ?? "");
+  const [fixCommitSha, setFixCommitSha] = useState(report.fixCommitSha ?? "");
+  const [fixCommittedAt, setFixCommittedAt] = useState(report.fixCommittedAt ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  // Somebody who sent it signed in, and whose account is still there, can be written to.
+  const conversation = report.user !== null;
+  const writes = conversation && comment.trim().length > 0;
+  const status = picked ?? (writes ? "waiting" : report.status);
 
   function save() {
     setError(null);
     startTransition(async () => {
-      const result = await updateFeedbackReportAction(report.id, { status, issueUrl, adminNote });
+      // The status and the fix go along only when they are meant to change: the sender may have answered or
+      // reopened the report since the panel was drawn.
+      const refixed = fixCommitSha !== (report.fixCommitSha ?? "") || fixCommittedAt !== (report.fixCommittedAt ?? "");
+      const result = await updateFeedbackReportAction(report.id, {
+        issueUrl,
+        adminNote,
+        ...(writes || status !== report.status ? { status } : {}),
+        ...(refixed ? { fixCommitSha, fixCommittedAt } : {}),
+        ...(writes ? { comment } : {}),
+      });
       if (result.status === "error") {
         setError(result.message);
         return;
       }
-      toast({ message: "Report updated" });
+      toast({ message: writes ? "Comment sent" : "Report updated" });
       onClose();
     });
   }
@@ -318,6 +395,7 @@ function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () =>
                 {report.message}
               </p>
               {report.attachments.length > 0 && <Pictures attachments={report.attachments} />}
+              {report.comments.length > 0 && <Conversation comments={report.comments} />}
               <span style={label}>Sent with it</span>
               <dl
                 style={{
@@ -341,19 +419,37 @@ function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () =>
                 <Fact name="Time zone" value={report.timeZone} />
                 <Fact name="Theme" value={report.theme} />
                 <Fact name="Recent errors" value={report.recentErrors} />
+                <Fact name="Closed" value={report.closedAt ? when(report.closedAt) : null} />
+                <Fact name="Fix" value={fixState(report)} />
               </dl>
             </div>
             <div>
+              {conversation && (
+                <>
+                  <label htmlFor="feedback-comment" style={label}>
+                    Comment for the sender
+                  </label>
+                  <TextArea
+                    id="feedback-comment"
+                    value={comment}
+                    onChange={(event) => setComment(event.target.value)}
+                    maxLength={FEEDBACK_MESSAGE_MAX}
+                    rows={4}
+                    placeholder="They read it as an answer from support"
+                    style={{ ...textArea, marginBottom: "1rem" }}
+                  />
+                </>
+              )}
               <label htmlFor="feedback-status" style={label}>
                 Status
               </label>
               <select
                 id="feedback-status"
                 value={status}
-                onChange={(event) => setStatus(event.target.value)}
+                onChange={(event) => setPicked(event.target.value)}
                 style={{ ...field, marginBottom: "1rem" }}
               >
-                {FEEDBACK_STATUSES.map((option) => (
+                {FEEDBACK_STATUSES.filter((option) => option !== "waiting" || conversation || report.status === "waiting").map((option) => (
                   <option key={option} value={option}>
                     {FEEDBACK_STATUS_LABELS[option]}
                   </option>
@@ -371,6 +467,25 @@ function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () =>
                 maxLength={FEEDBACK_ISSUE_URL_MAX}
                 style={{ ...field, marginBottom: "1rem" }}
               />
+              <label htmlFor="feedback-fix" style={label}>
+                Fixed by commit
+              </label>
+              <TextInput
+                id="feedback-fix"
+                value={fixCommitSha}
+                onChange={(event) => setFixCommitSha(event.target.value)}
+                placeholder="SHA of the commit on main"
+                maxLength={40}
+                style={{ ...field, marginBottom: "0.5rem" }}
+              />
+              <TextInput
+                aria-label="When it was committed"
+                value={fixCommittedAt}
+                onChange={(event) => setFixCommittedAt(event.target.value)}
+                placeholder="Its committer time, 2026-12-25T10:20:16+01:00"
+                maxLength={40}
+                style={{ ...field, marginBottom: "1rem" }}
+              />
               <label htmlFor="feedback-note" style={label}>
                 Note
               </label>
@@ -380,15 +495,7 @@ function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () =>
                 onChange={(event) => setAdminNote(event.target.value)}
                 maxLength={FEEDBACK_NOTE_MAX}
                 rows={5}
-                style={{
-                  ...field,
-                  ...multiLineFormControl,
-                  padding: "0.5rem 0.625rem",
-                  minHeight: "7rem",
-                  resize: "vertical",
-                  fontFamily: "inherit",
-                  lineHeight: 1.5,
-                }}
+                style={textArea}
               />
             </div>
           </DialogFormColumns>

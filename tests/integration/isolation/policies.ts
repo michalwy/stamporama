@@ -135,6 +135,9 @@ interface Way {
   readonly label: string;
   /** The policy that lets it read anything at all. */
   readonly policy?: string;
+  /** Policies of its own for what else it may do, in a table whose `policy` is for reading alone. What they let
+   *  it do to the other's rows is asked as of any way; what to its own, `database-handles.test.ts` (#3639). */
+  readonly besides?: readonly string[];
   readonly settings: Settings;
   /** Whether `shown` is right for a table that has the policy. */
   readonly right?: (shown: readonly string[], rows: Rows) => boolean;
@@ -180,6 +183,7 @@ function waysFor(own: World, rows: Rows): Way[] {
     {
       label: "for a person",
       policy: "person_scope",
+      besides: ["person_adds", "person_changes"],
       settings: { "stamporama.person_id": own.userId },
       right: (shown, { own: owned }) => shown.length > 0 && shown.every((row) => owned.includes(row)),
     },
@@ -244,7 +248,7 @@ export async function tableProblems(client: Client, role: string, table: string,
   const has = new Set(policies.rows.map((policy) => policy.name));
   const ways = waysFor(own, rows);
   for (const policy of has) {
-    if (!ways.some((way) => way.policy === policy)) {
+    if (!ways.some((way) => way.policy === policy || way.besides?.includes(policy))) {
       problems.push(`${table}: nothing here tries what its policy ${policy} lets through: add the way to waysFor (tests/integration/isolation/policies.ts)`);
     }
   }

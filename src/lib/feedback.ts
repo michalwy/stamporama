@@ -33,12 +33,21 @@ import {
   type FeedbackStatus,
   type FeedbackSubmission,
 } from "./feedback-rules";
-import { getAppVersion } from "./version";
+import {
+  parseFeedbackComment,
+  parseFeedbackFix,
+  standingAfter,
+  type FeedbackCommentAuthor,
+  type FeedbackMove,
+  type FeedbackStanding,
+} from "./feedback-lifecycle";
+import { getAppCommitDate, getAppVersion } from "./version";
 
 // In-app feedback, stored and read (#2720). Sending is open to a signed-in collector and to an
 // anonymous visitor of a shared page; **reading and updating are an administrator's**, checked here
 // whichever surface asks — the admin panel's actions or the admin MCP tools. A collector reads the
-// reports they sent themselves, and only those (#3638).
+// reports they sent themselves, and only those (#3638); what they write about one is
+// `feedback-conversation.ts` (#3639).
 
 /** What reads the reports and keeps what became of them. */
 const administration = instanceTaskDb("administration");
@@ -50,7 +59,7 @@ export interface FeedbackSender {
   through?: "mcp";
 }
 
-/** Count one report against a signed-in sender's hour, whichever way it is sent. */
+/** Count one report, or one comment on one, against a signed-in sender's hour, whichever way it is sent. */
 export function countSignedInFeedback(userId: string): Promise<RateLimitResult> {
   return rateLimit(`feedback:user:${userId}`, SIGNED_IN_LIMIT, FEEDBACK_WINDOW_MS);
 }
@@ -204,14 +213,30 @@ async function storeReport(
 /** A report's pictures in the order they were sent. */
 const ATTACHMENT_ORDER: Prisma.FeedbackAttachmentOrderByWithRelationInput[] = [{ createdAt: "asc" }, { id: "asc" }];
 
+/** The columns that say where a report stands (`feedback-lifecycle.ts`). */
+export const STANDING_SELECT = {
+  status: true,
+  statusBeforeWaiting: true,
+  closedAt: true,
+  fixCommitSha: true,
+  fixCommittedAt: true,
+  doneAt: true,
+} as const satisfies Prisma.FeedbackReportSelect;
+
+/** A report's conversation, in the order it was written. */
+const COMMENTS = {
+  select: { author: true, createdAt: true, message: true, reopened: true },
+  orderBy: [{ createdAt: "asc" }, { id: "asc" }] as Prisma.FeedbackCommentOrderByWithRelationInput[],
+};
+
 const REPORT_SELECT = {
+  ...STANDING_SELECT,
   id: true,
   createdAt: true,
   updatedAt: true,
   source: true,
   kind: true,
   message: true,
-  status: true,
   issueUrl: true,
   adminNote: true,
   contact: true,
@@ -232,16 +257,25 @@ const REPORT_SELECT = {
     select: { id: true, fileName: true, contentType: true, sizeBytes: true, widthPx: true, heightPx: true },
     orderBy: ATTACHMENT_ORDER,
   },
+  comments: COMMENTS,
 } as const;
 
-export interface FeedbackReportView {
+/** One entry of a report's conversation (#3639). `author` is one of `FEEDBACK_COMMENT_AUTHORS`. */
+export interface FeedbackCommentView {
+  author: string;
+  createdAt: Date;
+  message: string;
+  /** It is the sender's reason for reopening the report. */
+  reopened: boolean;
+}
+
+export interface FeedbackReportView extends FeedbackStanding {
   id: string;
   createdAt: Date;
   updatedAt: Date;
   source: string;
   kind: string;
   message: string;
-  status: string;
   issueUrl: string | null;
   adminNote: string | null;
   contact: string | null;
@@ -259,6 +293,8 @@ export interface FeedbackReportView {
   user: { name: string; email: string } | null;
   collection: { name: string; slug: string } | null;
   attachments: FeedbackAttachmentView[];
+  /** Oldest first. One sent without signing in, or whose account is gone, can get none. */
+  comments: FeedbackCommentView[];
 }
 
 /** A picture sent with a report, as the panel and the admin tools list it — never its bytes. */
@@ -314,26 +350,32 @@ export async function getFeedbackReport(adminId: string, id: string): Promise<Fe
 // ── A collector's own reports (#3638) ─────────────────────────────────────────
 
 const OWN_REPORT_SELECT = {
+  ...STANDING_SELECT,
   id: true,
   createdAt: true,
   updatedAt: true,
   kind: true,
   message: true,
-  status: true,
 } as const;
 
-/** A report as its own sender may see it: never the issue, the administrator's note or the collection. */
-export interface OwnFeedbackReport {
+/** A report as its own sender may see it: never the issue, the administrator's note or the collection. Where
+ *  it stands is told in the sender's words, by `reporterStatus` and `reporterMoves`. */
+interface OwnFeedbackReportBase extends FeedbackStanding {
   id: string;
   createdAt: Date;
   updatedAt: Date;
   kind: string;
   message: string;
-  status: string;
 }
 
-export interface OwnFeedbackReportDetail extends OwnFeedbackReport {
+export interface OwnFeedbackReport extends OwnFeedbackReportBase {
+  /** Who wrote last in its conversation (#3639), one of `FEEDBACK_COMMENT_AUTHORS`; null while nobody has. */
+  lastCommentBy: string | null;
+}
+
+export interface OwnFeedbackReportDetail extends OwnFeedbackReportBase {
   attachments: { fileName: string; contentType: string; sizeBytes: number }[];
+  comments: FeedbackCommentView[];
 }
 
 /** The reports a person sent signed in, the one that changed last first, with the count of them all. */
@@ -341,16 +383,20 @@ export async function listOwnFeedbackReports(
   userId: string,
   options: { limit: number; offset: number }
 ): Promise<{ reports: OwnFeedbackReport[]; total: number }> {
-  return personDb(userId).$transaction(async (tx) => ({
-    reports: await tx.feedbackReport.findMany({
+  const { rows, total } = await personDb(userId).$transaction(async (tx) => ({
+    rows: await tx.feedbackReport.findMany({
       where: { userId },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       skip: options.offset,
       take: options.limit,
-      select: OWN_REPORT_SELECT,
+      select: {
+        ...OWN_REPORT_SELECT,
+        comments: { select: { author: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
+      },
     }),
     total: await tx.feedbackReport.count({ where: { userId } }),
   }));
+  return { reports: rows.map(({ comments, ...report }) => ({ ...report, lastCommentBy: comments[0]?.author ?? null })), total };
 }
 
 /** One of the reports a person sent signed in, or null: another's is not told from one that is not there. */
@@ -360,6 +406,7 @@ export async function getOwnFeedbackReport(userId: string, id: string): Promise<
     select: {
       ...OWN_REPORT_SELECT,
       attachments: { select: { fileName: true, contentType: true, sizeBytes: true }, orderBy: ATTACHMENT_ORDER },
+      comments: COMMENTS,
     },
   });
 }
@@ -370,11 +417,42 @@ export interface FeedbackUpdate {
   issueUrl?: string;
   /** An empty string clears it. */
   adminNote?: string;
+  /** The commit on `main` that fixes it, and its committer time (#3639): both, or both empty to clear it. */
+  fixCommitSha?: string;
+  fixCommittedAt?: string;
+  /** A comment for the sender (#3639). Without a `status` beside it the report then waits on them. */
+  comment?: string;
 }
 
+const NO_CONVERSATION =
+  "This report has no conversation: it was sent without signing in, or its account is gone, so nobody can be asked.";
+
+/** How often a write is tried when the report changes under it. */
+const WRITE_ATTEMPTS = 3;
+
 /**
- * Change a report's status, the issue it became, and the administrator's note. A field left out
- * keeps its value; an empty string clears the URL or the note. Administrators only.
+ * Do `work` until it says that it wrote: it answers null when the report was changed between its reading and
+ * its writing, and then reads it again.
+ */
+export async function untilWritten<T>(work: () => Promise<T | null>): Promise<T> {
+  for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+    const done = await work();
+    if (done !== null) return done;
+  }
+  throw new Error("The report kept changing while it was written.");
+}
+
+/** The row as it was read: what it says is written only onto that. */
+export const asRead = (report: { id: string; status: string; updatedAt: Date }) => ({
+  id: report.id,
+  status: report.status,
+  updatedAt: report.updatedAt,
+});
+
+/**
+ * Change a report's status, the issue it became, its fix and the administrator's note, and write to its
+ * sender. A field left out keeps its value; an empty string clears the URL, the fix or the note. What the
+ * status and the fix do to one another is `standingAfter`. Administrators only.
  */
 export async function updateFeedbackReport(
   adminId: string,
@@ -382,10 +460,11 @@ export async function updateFeedbackReport(
   update: FeedbackUpdate
 ): Promise<FeedbackReportView> {
   await assertAdmin(adminId);
-  const data: { status?: string; issueUrl?: string | null; adminNote?: string | null } = {};
+  const data: { issueUrl?: string | null; adminNote?: string | null } = {};
+  let status: FeedbackStatus | undefined;
   if (update.status !== undefined) {
     if (!isFeedbackStatus(update.status)) throw new AdminError("refused", "That is not a status a report can have.");
-    data.status = update.status;
+    status = update.status;
   }
   if (update.issueUrl !== undefined) {
     const parsed = parseIssueUrl(update.issueUrl);
@@ -401,9 +480,49 @@ export async function updateFeedbackReport(
     }
     data.adminNote = note.length > 0 ? note : null;
   }
-  const existing = await administration.feedbackReport.findUnique({ where: { id }, select: { id: true } });
-  if (!existing) throw new AdminError("not_found", "That report no longer exists.");
-  return administration.feedbackReport.update({ where: { id }, data, select: REPORT_SELECT });
+  const fix = parseFeedbackFix(update.fixCommitSha, update.fixCommittedAt, new Date());
+  if (!fix.ok) throw new AdminError("refused", fix.message);
+  let comment: string | undefined;
+  if (update.comment !== undefined) {
+    const parsed = parseFeedbackComment(update.comment);
+    if (!parsed.ok) throw new AdminError("refused", parsed.message);
+    comment = parsed.text;
+    status ??= "waiting";
+  }
+  const move: FeedbackMove = { status, fix: fix.fix };
+
+  return untilWritten(() =>
+    administration.$transaction(async (tx) => {
+      const before = await tx.feedbackReport.findUnique({
+        where: { id },
+        select: { ...STANDING_SELECT, id: true, updatedAt: true, userId: true },
+      });
+      if (!before) throw new AdminError("not_found", "That report no longer exists.");
+      const asks = comment !== undefined || (status === "waiting" && before.status !== "waiting");
+      if (asks && !before.userId) throw new AdminError("refused", NO_CONVERSATION);
+      const standing = standingAfter(before, move, { now: new Date(), buildCommittedAt: getAppCommitDate() });
+      const { count } = await tx.feedbackReport.updateMany({ where: asRead(before), data: { ...data, ...standing } });
+      if (count === 0) return null;
+      if (comment !== undefined) {
+        const author: FeedbackCommentAuthor = "support";
+        await tx.feedbackComment.createMany({ data: { feedbackReportId: id, author, message: comment } });
+      }
+      return tx.feedbackReport.findUniqueOrThrow({ where: { id }, select: REPORT_SELECT });
+    })
+  );
+}
+
+/**
+ * Mark the resolved reports whose fix the running build has as done, and answer how many (#3639). Run once
+ * when a process begins to work, which is when a new build does, and regularly after that.
+ */
+export async function markDeliveredFixes(now: Date = new Date()): Promise<number> {
+  const build = getAppCommitDate();
+  const { count } = await administration.feedbackReport.updateMany({
+    where: { status: "resolved", doneAt: null, fixCommittedAt: build ? { lte: build } : { not: null } },
+    data: { doneAt: now },
+  });
+  return count;
 }
 
 /** Where a report's picture is, for the panel's serving route. Administrators only. */

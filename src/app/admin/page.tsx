@@ -101,6 +101,10 @@ export default async function AdminPage() {
                 ...report,
                 createdAt: report.createdAt.toISOString(),
                 updatedAt: report.updatedAt.toISOString(),
+                closedAt: report.closedAt?.toISOString() ?? null,
+                fixCommittedAt: report.fixCommittedAt?.toISOString() ?? null,
+                doneAt: report.doneAt?.toISOString() ?? null,
+                comments: report.comments.map((comment) => ({ ...comment, createdAt: comment.createdAt.toISOString() })),
               }))}
             />
           )}

@@ -31,8 +31,18 @@ model FeedbackReport {
   /** `problem`, `idea` or `question`, from `FEEDBACK_KINDS`. */
   kind         String
   message      String
-  /** `new`, `triaged`, `resolved` or `dismissed`, from `FEEDBACK_STATUSES`. */
+  /** `new`, `triaged`, `in_progress`, `waiting`, `resolved` or `dismissed`, from `FEEDBACK_STATUSES`. */
   status       String   @default("new")
+  /** While `waiting`: the status the question interrupted, which the sender's answer gives back (#3639). */
+  statusBeforeWaiting String?
+  /** When it was resolved or dismissed; null while it is open, and for one closed before #3639. */
+  closedAt     DateTime?
+  /** The commit on `main` that fixes it, and its committer time: both or neither (#3639). */
+  fixCommitSha   String?
+  fixCommittedAt DateTime?
+  /** When a resolved report became done here: its fix is in the build this installation runs, or it has
+   *  none. Null while the fix waits for a release, when the sender is told `fix_ready`. */
+  doneAt       DateTime?
   /** The GitHub issue the report became, when it became one. */
   issueUrl     String?
   /** The administrator's own note; never shown to the sender. */
@@ -56,11 +66,31 @@ model FeedbackReport {
   user        User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
   collection  Collection?          @relation(fields: [collectionId], references: [id], onDelete: SetNull)
   attachments FeedbackAttachment[]
+  comments    FeedbackComment[]
 
   @@index([status, createdAt])
   @@index([userId])
   @@index([collectionId])
   @@map("feedback_report")
+}
+
+// One entry of the conversation about a report sent signed in (#3639): the sender's, or an
+// administrator's. Which administrator is not kept, because the sender is never told. Entries are added
+// and never changed; they go with their report.
+model FeedbackComment {
+  id               String   @id @default(cuid())
+  feedbackReportId String
+  createdAt        DateTime @default(now())
+  /** `reporter` or `support`, from `FEEDBACK_COMMENT_AUTHORS`. */
+  author           String
+  message          String
+  /** The sender's reason for reopening a closed report. */
+  reopened         Boolean  @default(false)
+
+  report FeedbackReport @relation(fields: [feedbackReportId], references: [id], onDelete: Cascade)
+
+  @@index([feedbackReportId, createdAt])
+  @@map("feedback_comment")
 }
 
 // A picture sent with a feedback report (#2727) — a screenshot, most often pasted. Images only (PNG,

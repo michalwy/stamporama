@@ -88,9 +88,12 @@ export const openOperations: OpenList = {
   get_feedback: ADMINISTRATOR,
   get_feedback_attachment: ADMINISTRATOR,
   update_feedback: ADMINISTRATOR,
+  comment_feedback: ADMINISTRATOR,
   get_job_timing: ADMINISTRATOR,
   list_job_runs: ADMINISTRATOR,
   send_feedback: REPORTER,
   list_my_feedback: REPORTER,
   get_my_feedback: REPORTER,
+  comment_on_my_feedback: REPORTER,
+  reopen_my_feedback: REPORTER,
 };

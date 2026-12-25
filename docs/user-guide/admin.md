@@ -85,7 +85,8 @@ This section is shown only where [in-app feedback is turned on](feedback.md#turn
 
 Under the accounts is the list of reports sent with [Send feedback](feedback.md) — from inside
 the app and from pages shared with customers. It opens on the **new** ones; the chips above the list
-switch to *Triaged*, *Resolved*, *Dismissed* or *All*.
+switch to *Triaged*, *In progress*, *Waiting on the sender*, *Resolved*, *Dismissed* or *All*. Under a status, *The
+sender wrote last* says that there is something new to read.
 
 Click a report to read it in full, with everything that was sent with it (the screen's address, the
 version, the browser, the window, any script errors) and who sent it — the account, or the contact a
@@ -93,18 +94,32 @@ visitor chose to leave. One that [a collector's assistant sent](feedback.md#thro
 *Sent by an assistant (MCP)* in place of the page. **Pictures** sent with it are shown as thumbnails above those details; click
 one to open it at full size in a new tab. There you set:
 
-- its **status** — *New*, *Triaged* (it has an issue or an answer), *Resolved* (done) or *Dismissed*;
+- its **status** — *New*, *Triaged* (it has an issue or an answer), *In progress*, *Waiting on the sender*,
+  *Resolved* (done) or *Dismissed*;
 - the **GitHub issue** it became, as a link;
+- the **commit that fixes it**, with the commit's time (`git show -s --format=%cI <commit>` prints it): both or
+  neither;
 - a **note** of your own, never shown to the sender.
+
+**To write to the sender**, fill in *Comment for the sender* and save. The status then changes to *Waiting on the
+sender*, unless you choose another, and their answer gives the report back the status it had. They read your
+comment as an answer from *Support*, without your name. When you accept a report, say what happens next; when you
+dismiss one, say why. The conversation is shown under the report. Only a report sent signed in has one: nobody can
+be asked about one from a visitor of a shared page, or from an account that was deleted.
+
+**A resolved report with a fix** is told to its sender as *fix ready* until your installation runs a version that has
+that commit, and as *done* from then on. *Fix* among the details says which it is. One resolved without a fix, or in an
+installation built without the time of its own commit, is done at once. The sender can reopen a done or
+dismissed report within 30 days, with a reason. It is then *New* again, and its fix is forgotten.
 
 A report you close — *Resolved* or *Dismissed* — **keeps its pictures for 90 days** and then loses
 them; the report, its status, link and note stay. The clock runs from the last change to the report,
-so editing its note or link later starts it again. A report that is *New* or *Triaged* keeps its
+so editing its note or link later starts it again. A report that is still open keeps its
 pictures however old it is.
 
 An agent connected to the instance as an administrator can do the same through the admin tools
 `list_feedback`, `get_feedback`, `get_feedback_attachment` (one of a report's pictures, which the
-agent sees as a picture) and `update_feedback` ([Agent API](agent-api.md)), offered while in-app
+agent sees as a picture), `update_feedback` and `comment_feedback` ([Agent API](agent-api.md)), offered while in-app
 feedback is on.
 
 ## Background jobs

@@ -61,7 +61,7 @@ import { deleteWhatIsDue } from "@/lib/admin-due-deletion";
 import { RESTORABLE_DAYS } from "@/lib/shell/closing-rules";
 import { sweepShareLinkVisits } from "@/lib/share-link-visits";
 import { clientLinksProblem } from "@/lib/client-links-setting";
-import { purgeClosedFeedbackPictures } from "@/lib/feedback";
+import { markDeliveredFixes, purgeClosedFeedbackPictures } from "@/lib/feedback";
 import { CLOSED_FEEDBACK_PICTURE_DAYS } from "@/lib/feedback-attachment-rules";
 import { MAIL_ATTEMPT_RETENTION_DAYS } from "@/lib/mail/attempt-rules";
 import { pruneMailAttempts } from "@/lib/mail/attempts";
@@ -86,6 +86,12 @@ const DAILY_MS = 24 * 60 * 60 * 1000;
 // Since #577 a collection may set its own period and a sweep resolves one per collection, so the
 // line says exactly that rather than one line per collection that would go stale.
 const PER_COLLECTION = "collections may set their own period in Settings";
+
+/** The feedback reports whose fix the running build has (#3639). Its sender reads "Fix ready" until then. */
+async function markFixesDelivered(): Promise<void> {
+  const done = await markDeliveredFixes();
+  if (done > 0) console.log(`[feedback] ${done} resolved report(s) are done: this version has their fix`);
+}
 
 /** Everything but the queues, which are a list of their own: whatever counts them goes through that one. */
 const PASSES: readonly (BootJob | PeriodicJob)[] = [
@@ -170,6 +176,17 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
         );
       }
     },
+  }),
+
+  // The fixes this build brings (#3639): a new version is there from the start of its first process, and
+  // the pass below may have been made by the last one a moment ago.
+  bootJob({
+    id: "feedback-fixes-at-start",
+    tag: "feedback",
+    class: "background",
+    failure: "marking the reports this version fixes failed",
+    wait: false,
+    run: markFixesDelivered,
   }),
 
   // ── Periodic ──
@@ -296,6 +313,18 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
         console.log(`[share-link] removed ${swept.visits} visit(s) past 90 days and ${swept.links} ended link(s)`);
       }
     },
+  }),
+
+  // The same fixes again: the start's pass may have failed, or have run before a report was resolved by a
+  // process of the version before.
+  periodicJob({
+    id: "feedback-fixes",
+    tag: "feedback",
+    class: "housekeeping",
+    firstRunAfterMs: 120_000,
+    everyMs: HOURLY_MS,
+    failure: "marking the reports this version fixes failed",
+    run: markFixesDelivered,
   }),
 
   // The closed-report picture purge (#3365): the pictures sent with a feedback report that was
