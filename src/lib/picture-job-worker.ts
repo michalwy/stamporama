@@ -92,7 +92,7 @@ async function runPictureJob(job: ClaimedPictureJob): Promise<JobOutcome> {
     await failPictureJob(job, isRefusal(err) ? err.message : null);
     if (!isRefusal(err)) {
       logError(`[pictures] job ${id} (${kind}) failed`, err);
-      outcome = { failed: err instanceof Error ? err.message : String(err) };
+      outcome = { failedBy: err };
     }
   }
   await dropJobPicture(job);

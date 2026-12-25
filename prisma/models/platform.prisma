@@ -253,10 +253,10 @@ model MailAttempt {
 
 // One run of one background job (#3315): what the job registry (`src/lib/platform/jobs.ts`) hands
 // its recorder once a periodic pass, a queue job or a boot job ends. `job` is the job's registry id,
-// `kind` its shape (`periodic` | `queue` | `boot`). `outcome` is `ok` or `failed`; `error` is the
-// failure's message, cut to `JOB_ERROR_MAX` characters. Instance-wide, not a collection's: the
-// administrator's panel and the admin MCP tools read it. Kept for 30 days, pruned by the
-// `job-timing-cleanup` job.
+// `kind` its shape (`periodic` | `queue` | `boot`). `outcome` is `ok` or `failed`; `error` is what
+// the log says of the error (`error-text.ts`), cut to `JOB_ERROR_MAX` characters: **nothing that somebody
+// typed** (#3667). Instance-wide, not a collection's: the administrator's panel and the admin MCP tools
+// read it. Kept for 30 days, pruned by the `job-timing-cleanup` job.
 model BackgroundJobRun {
   id         String   @id @default(cuid())
   job        String

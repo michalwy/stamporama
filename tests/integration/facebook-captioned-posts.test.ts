@@ -715,7 +715,7 @@ describe("a captioned Facebook post (#1841)", () => {
     const again = await next();
     isLot(again);
     const outcome = await draw(again);
-    assert.match((outcome as { failed: string }).failed, /^Facebook lot photo: /);
+    assert.ok(outcome && outcome.failedBy instanceof Error);
     const failed = await prisma.facebookLotPhoto.findUniqueOrThrow({ where: { offerId: a } });
     assert.equal(failed.status, "failed");
     assert.ok(failed.error);

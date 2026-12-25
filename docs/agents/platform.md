@@ -107,8 +107,10 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
   own source, with "…" for each value, or in a short list of fixed sentences of PostgreSQL, its driver and
   Node.js. So `throw new Error("…")` needs nothing special. The list of our own words is
   `src/lib/platform/generated-error-texts.ts`, made by `scripts/build-error-texts.ts` where the MCP views are built.
-- **`LoggableError` lets a whole message through, values too.** Only for one made of the installation's settings
-  or of the build's own facts, such as the name of a missing migration.
+- **The record of background jobs keeps the same of an error and no more** (#3667): a job hands over the error it
+  caught, `{ failedBy: err }`, never `err.message` ([`storage-and-jobs.md`](storage-and-jobs.md)).
+- **`LoggableError` lets a whole message through, values too.** Only for one made of fixed words, a count, the
+  installation's settings or the build's own facts, such as the name of a missing migration.
 - **What the libraries print** goes through `takeOverConsole`, first thing in `src/instrumentation.ts` and
   `src/worker.ts`: an error that nobody caught, which Next.js prints with its message, and Better Auth's lines.
   Their text is left out, but for the beginnings in `KNOWN_OUTPUT`, and the line says where it was written.

@@ -16,6 +16,7 @@ import {
   type MailToQueue,
   type QueuedMail,
 } from "./messages";
+import { LoggableError } from "../platform/error-text";
 import { logError } from "../platform/server-log";
 
 /**
@@ -53,9 +54,9 @@ export const mailQueue: SharedQueueSpec<QueuedMail> = {
     const outcome = await attemptMail(mail, provider);
     if (outcome === "failed") {
       logError(`[mail] message ${mail.id} could not be delivered; giving up`);
-      return { failed: "Not delivered; the retries ran out." };
+      return { failedBy: new LoggableError("Not delivered; the retries ran out.") };
     }
-    if (outcome === "retry") return { failed: "Not delivered; will try again." };
+    if (outcome === "retry") return { failedBy: new LoggableError("Not delivered; will try again.") };
   },
   queueDepth: () => instanceTaskDb("background_work").mailMessage.count({ where: { status: "queued" } }),
 };

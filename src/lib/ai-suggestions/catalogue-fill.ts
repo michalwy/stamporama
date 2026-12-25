@@ -7,6 +7,7 @@ import { collectionDb, instanceTaskDb } from "../db-handles";
 import { readPhotoForAgent, type StoredPhotoRef } from "../agent-pictures";
 import { normalizeRole, sortPhotos } from "../photo-order";
 import { loadStampLabels } from "../agent-api/operations/stamp-refs";
+import { LoggableError } from "../platform/error-text";
 import { kickQueue, type JobOutcome } from "../platform/jobs";
 import { latestValueWriter } from "../platform/latest-value-writer";
 import { PRIORITY_OF } from "../platform/job-classes";
@@ -344,13 +345,14 @@ async function takeNext(
   return count === 1 ? { id: next.id, collectionId, startedAt: now, queuedAt: next.createdAt } : null;
 }
 
-/** End a run while it is still this process's: all sent, or stopped short and saying why. */
-async function endRun(run: ClaimedCatalogueRun, error: string | null): Promise<JobOutcome> {
+/** End a run while it is still this process's: all sent, or stopped short and saying why. `recorded` is what
+ *  the record of jobs says instead, where `error` holds figures of the collection. */
+async function endRun(run: ClaimedCatalogueRun, error: string | null, recorded?: string): Promise<JobOutcome> {
   await collectionDb(run.collectionId).aiCatalogueFillRun.updateMany({
     where: stillOurs(run),
     data: { status: error === null ? "sent" : "failed", error, stampIds: [], finishedAt: new Date() },
   });
-  if (error !== null) return { failed: error };
+  if (error !== null) return { failedBy: new LoggableError(recorded ?? error) };
 }
 
 /**
@@ -390,7 +392,7 @@ export async function prepareCatalogueRun(
         run.model,
         run.stampIds.length + (out._sum.requestCount ?? 0)
       );
-      if (refusal) return await endRun(claimed, refusal);
+      if (refusal) return await endRun(claimed, refusal, "What is left of the month's limit does not cover the run.");
 
       const chunk = run.stampIds.slice(0, stampsPerBatch);
       const rest = run.stampIds.slice(stampsPerBatch);
@@ -414,7 +416,7 @@ export async function prepareCatalogueRun(
       if (sent.outcome === "unclear") {
         // Back in line, where it waits until the batch has been looked for.
         await collectionDb(collectionId).aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: { startedAt: null, error: LOOKING_TEXT } });
-        return { failed: "The answer to sending a batch never came." };
+        return { failedBy: new LoggableError("The answer to sending a batch never came.") };
       }
     }
   } finally {
@@ -503,7 +505,7 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
     } catch (err) {
       logError(`[ai-catalogue-fill] preparing run ${claimed.id} failed`, err);
       await endRun(claimed, "The run could not be prepared. Start it again.").catch(() => {});
-      return { failed: err instanceof Error ? err.message : String(err) };
+      return { failedBy: err };
     }
   },
   queueDepth: () => instanceTaskDb("background_work").aiCatalogueFillRun.count({ where: { status: "preparing", startedAt: null } }),

@@ -11,8 +11,10 @@ import {
   recordJobRun,
   recordQueueFigures,
 } from "../../src/lib/platform/job-runs";
-import { bootJob, setJobRunRecorder, stopBackgroundJobsForTests } from "../../src/lib/platform/jobs";
+import { LoggableError } from "../../src/lib/platform/error-text";
+import { bootJob, setJobRunRecorder, stopBackgroundJobsForTests, type JobOutcome } from "../../src/lib/platform/jobs";
 import { QUEUE_WORKERS } from "../../src/lib/queue-workers";
+import { FAILURES, TYPED_ANYWHERE, type FailureName } from "./fixtures/loud-failures";
 import { JOB_ERROR_MAX, JOB_TIMING_RETENTION_MS } from "../../src/lib/platform/job-timing-rules";
 
 // Background job timing end to end (#3315): the registry's runs written by the recorder the process
@@ -77,7 +79,7 @@ describe("job timing", () => {
       failure: "boot failed",
       wait: true,
       async run() {
-        throw new Error("x".repeat(JOB_ERROR_MAX + 10));
+        throw new LoggableError("x".repeat(JOB_ERROR_MAX + 10));
       },
     }).start();
     setJobRunRecorder(null);
@@ -90,6 +92,42 @@ describe("job timing", () => {
     assert.equal(rows[0].outcome, "failed");
     assert.equal(rows[0].error?.length, JOB_ERROR_MAX);
     assert.ok(rows[0].durationMs >= 0);
+  });
+
+  it("keeps nothing that somebody typed of a run that failed, thrown or answered (#3667)", async () => {
+    mock.method(console, "error", () => {});
+    setJobRunRecorder(recordJobRun);
+    const { id: collectionId } = await prisma.collection.create({
+      data: { name: `Test ${RUN}`, slug: RUN, baseCurrency: "EUR", ownerId: otherId },
+    });
+    for (const [name, fail] of Object.entries(FAILURES)) {
+      const failing = (how: string, run: () => Promise<JobOutcome>) =>
+        bootJob({ id: jobId(`${how}-${name}`), tag: "test", class: "background", failure: "failed", wait: true, run }).start();
+      await failing("thrown", async () => void (await fail(prisma, collectionId)));
+      await failing("answered", async () => {
+        try {
+          await fail(prisma, collectionId);
+        } catch (failedBy) {
+          return { failedBy };
+        }
+      });
+    }
+    setJobRunRecorder(null);
+    mock.restoreAll();
+    await prisma.collection.delete({ where: { id: collectionId } });
+
+    const said = async (name: FailureName) => {
+      const rows = await prisma.backgroundJobRun.findMany({
+        where: { job: { in: [jobId(`thrown-${name}`), jobId(`answered-${name}`)] }, outcome: "failed" },
+      });
+      assert.equal(rows.length, 2, name);
+      for (const { error } of rows) assert.doesNotMatch(error ?? "", TYPED_ANYWHERE);
+      return rows.map(({ error }) => error ?? "");
+    };
+    for (const error of await said("validation")) assert.match(error, /^PrismaClientValidationError at /);
+    for (const error of await said("unique")) assert.match(error, /^PrismaClientKnownRequestError P2002 \(model Contact, /);
+    for (const error of await said("raw")) assert.match(error, /22P02/);
+    for (const error of await said("own")) assert.match(error, /^Error: A contact named "…" already exists in this collection\. at /);
   });
 
   it("sums the last 24 hours per job and keeps the last run and the last error", async () => {

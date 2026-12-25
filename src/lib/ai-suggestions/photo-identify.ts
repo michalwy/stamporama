@@ -6,6 +6,7 @@ import { assertCollectionOwner } from "../collection-owner";
 import type { DbTransaction } from "../db";
 import { collectionDb, instanceTaskDb } from "../db-handles";
 import { discardStagedUploads, readWorkPicture, stageWorkPicture } from "../photos";
+import { LoggableError } from "../platform/error-text";
 import { kickQueue, type JobOutcome } from "../platform/jobs";
 import { PRIORITY_OF } from "../platform/job-classes";
 import { sharedQueue, type Asked, type SharedQueueSpec, type Taking } from "../platform/shared-queue";
@@ -179,7 +180,7 @@ async function endPhotoRead(
 export async function runPhotoRead(claimed: ClaimedPhotoRead, held: () => boolean): Promise<JobOutcome> {
   if (claimed.attempts > MAX_PHOTO_READ_ATTEMPTS) {
     await endPhotoRead(claimed, { status: "failed", message: PHOTO_CUT_OFF_TEXT });
-    return { failed: "The read was cut off every time." };
+    return { failedBy: new LoggableError("The read was cut off every time.") };
   }
   const { collectionId } = claimed;
   const access = await openAiAccess(collectionId, "suggest");
@@ -205,7 +206,7 @@ export async function runPhotoRead(claimed: ClaimedPhotoRead, held: () => boolea
   } catch (err) {
     logError(`[ai-photo-read] read ${claimed.id} could not start`, err);
     await endPhotoRead(claimed, { status: "failed", message: "The photo could not be read." });
-    return { failed: err instanceof Error ? err.message : String(err) };
+    return { failedBy: err };
   }
   const { result, costMicroUsd } = read;
   if (read.turns > 0) {
@@ -222,7 +223,7 @@ export async function runPhotoRead(claimed: ClaimedPhotoRead, held: () => boolea
   if (result.kind === "error") {
     const failure = await noteAiFailure(collectionId, result.error);
     await endPhotoRead(claimed, { status: "failed", message: failure.message, costMicroUsd });
-    return { failed: failure.message };
+    return { failedBy: result.error };
   }
   await noteAiKeyWorked(collectionId);
   if (result.kind === "no_answer") {
@@ -300,7 +301,7 @@ export const photoReadQueue: SharedQueueSpec<ClaimedPhotoRead> = {
     } catch (err) {
       logError(`[ai-photo-read] read ${claimed.id} failed`, err);
       await endPhotoRead(claimed, { status: "failed", message: "The photo could not be read." }).catch(() => {});
-      return { failed: err instanceof Error ? err.message : String(err) };
+      return { failedBy: err };
     }
   },
   queueDepth: () => instanceTaskDb("background_work").aiPhotoRead.count({ where: WAITING }),

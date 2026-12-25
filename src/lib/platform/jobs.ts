@@ -58,6 +58,7 @@ import { keepLease, LEASE_TIMES, type LeaseKeeper, type LeaseStore, type LeaseTi
 import { outsideRequest } from "./outside-request";
 import type { JobClass } from "./job-classes";
 import type { QueueLine, QueueLoad } from "./turns";
+import { errorText } from "./error-text";
 import { logError, logInfo, logWarning } from "./server-log";
 
 /** What a job is, as the registry and its timing (#3315) see it. */
@@ -113,9 +114,11 @@ export type BackgroundJob = PeriodicJob | QueueWorker | BootJob;
 /**
  * What a run may answer besides returning or throwing (#3315): a queue job that records its own
  * failure on its row and returns, rather than throw, says here that it failed, so its timing counts
- * the run as failed. Returning nothing is success.
+ * the run as failed. Returning nothing is success. It hands over **the error it caught, never a text made
+ * of it**: what of an error may be recorded is decided in one place (#3667). In words of its own it is a
+ * `LoggableError`.
  */
-export type JobOutcome = { failed: string } | void;
+export type JobOutcome = { failedBy: unknown } | void;
 
 // ── Timing (#3315) ──
 
@@ -126,7 +129,8 @@ export interface JobRunRecord {
   startedAt: Date;
   durationMs: number;
   outcome: "ok" | "failed";
-  /** The error's message, or what the run said when it answered `{ failed }`; null when it went well. */
+  /** What of the error may be kept (`errorText`), as in the log: nothing that somebody typed (#3667). Null when
+   *  the run went well. */
   error: string | null;
 }
 
@@ -137,10 +141,6 @@ const globalForRecorder = globalThis as unknown as { backgroundJobRecorder?: Job
 /** Install what records each run, or null for nothing. The process installs one before its jobs start. */
 export function setJobRunRecorder(recorder: JobRunRecorder | null): void {
   globalForRecorder.backgroundJobRecorder = recorder;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message || err.name : String(err);
 }
 
 // ── What runs now (#3636) ──
@@ -339,9 +339,9 @@ async function runAndRecord(
   try {
     // A queue is woken from a request, which this work is no part of (`outside-request.ts`).
     const answer = await outsideRequest(work);
-    if (answer && typeof answer === "object" && "failed" in answer && typeof answer.failed === "string") {
+    if (answer && typeof answer === "object" && "failedBy" in answer) {
       outcome = "failed";
-      error = answer.failed;
+      error = errorText(answer.failedBy);
     }
   } catch (err) {
     outcome = "failed";

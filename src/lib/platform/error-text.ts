@@ -1,4 +1,4 @@
-// What of an error may stand in the server's log (#3653). Its message may not: Prisma prints every field of
+// What of an error may stand in the server's log (#3653) and in the record of background jobs (#3667). Its message may not: Prisma prints every field of
 // a refused call, a database quotes the value it refuses, and with them what somebody typed. So a line gets
 // the error's type, its code, the names of the database's own things, the places in the code, and the
 // message only where it is known to hold no such value.
@@ -9,7 +9,7 @@ import { ERROR_TEXTS } from "./generated-error-texts";
 
 const loggable = Symbol.for("stamporama.loggable-error");
 
-/** An error whose message may be logged as it is: fixed words, and values from the installation's own
+/** An error whose message may be logged as it is: fixed words, counts, and values from the installation's own
  *  settings or the build itself. Never one that came from a person, a request or a collector's row. */
 export class LoggableError extends Error {
   // Not `instanceof`: Next.js bundles this module more than once.
@@ -84,7 +84,7 @@ const fieldsOf = (value: unknown): Record<string, unknown> => (typeof value === 
 /** Beyond this an error's causes are no longer followed. */
 const CAUSES_SHOWN = 3;
 
-/** An error for a log line, on one line and without what somebody may have typed. */
+/** An error for a line of the log or of the record of jobs, on one line and without what somebody may have typed. */
 export function errorText(error: unknown): string {
   const texts: string[] = [];
   for (let current = error; texts.length <= CAUSES_SHOWN; current = current.cause) {
@@ -106,13 +106,15 @@ function oneError(error: Error): string {
   // A database and Node.js give a `code`, Allegro, the AI's provider and the sign-in library a `status`, S3 this.
   const code = [fields.code, fields.status, fieldsOf(fields.$metadata).httpStatusCode].find(isSaid);
   const whole = loggable in error;
+  // One that says itself what is the matter needs no "Error" before it.
+  const kind = whole && error.name === "Error" ? "" : logWord(error.name);
   const words = typeof error.message !== "string" ? null : whole ? error.message : knownWords(error.message);
   // A message about a setting says all there is to do about it.
   const place = whole ? "" : placeText(placesIn(callsOf(error)));
   return [
-    logWord(error.name),
+    kind,
     code === undefined ? "" : ` ${logWord(code)}`,
-    words ? `: ${words.replace(/\s+/g, " ")}` : "",
+    words ? `${kind && ": "}${words.replace(/\s+/g, " ")}` : "",
     databaseNames(fields),
     place,
   ].join("");
