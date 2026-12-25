@@ -7,6 +7,7 @@ import { ROW_OPEN_STYLE, RowTitleLink, useRowOpen } from "@/app/c/[collectionSlu
 import { FEEDBACK_KIND_LABELS, isFeedbackKind } from "@/lib/feedback-rules";
 import type { FeedbackServerAdds } from "@/lib/feedback-sent-along";
 import { formatInstant } from "../auctions/auction-format";
+import { FeedbackMailSwitch } from "./feedback-mail-switch";
 import { ReporterStatusChip } from "./reporter-status-chip";
 import { SendFeedbackButton } from "./send-feedback-button";
 import { useMyFeedbackInfinite } from "./use-my-feedback-query";
@@ -37,10 +38,13 @@ const NOTE: CSSProperties = { padding: "2rem", fontSize: "0.9375rem", color: "va
 export function MyFeedbackList({
   adds,
   sentFromHere,
+  mail,
 }: {
   adds: FeedbackServerAdds;
   /** The person may have reports at other addresses too, so the screen says which these are. */
   sentFromHere: boolean;
+  /** Whether they want mail about them; null where the installation sends none. */
+  mail: boolean | null;
 }) {
   const { data, isLoading, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useMyFeedbackInfinite();
   const reports = data?.pages.flatMap((page) => page.items) ?? [];
@@ -57,7 +61,10 @@ export function MyFeedbackList({
             </p>
           )}
         </div>
-        <SendFeedbackButton adds={adds}>Send feedback</SendFeedbackButton>
+        <div style={{ display: "flex", alignItems: "center", gap: "1.25rem", flexShrink: 0 }}>
+          {mail !== null && <FeedbackMailSwitch initial={mail} />}
+          <SendFeedbackButton adds={adds}>Send feedback</SendFeedbackButton>
+        </div>
       </div>
 
       <div

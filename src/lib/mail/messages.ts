@@ -4,12 +4,13 @@ import { NO_ADDRESS_MESSAGE, isPlaceholderAddress } from "../auth-placeholder-ad
 import { assertCollectionOwner } from "../collection-owner";
 import { prisma, type DbTransaction } from "../db";
 import { CLOSED_TOO, collectionDb, instanceTaskDb } from "../db-handles";
-import { PRIORITY_OF } from "../platform/job-classes";
-import type { Asked, Narrowing } from "../platform/shared-queue";
-import type { Waiting } from "../platform/turns";
+import { PRIORITY_OF, type JobClass } from "../platform/job-classes";
+import type { Asked, Narrowing, Taking } from "../platform/shared-queue";
+import { together, type Waiting } from "../platform/turns";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./config";
-import { TYPE_OF_A_MESSAGE_WITHOUT_ONE, type MailType } from "./attempt-rules";
+import { LAST_IN_LINE, TYPE_OF_A_MESSAGE_WITHOUT_ONE, type MailType } from "./attempt-rules";
 import { recordMailAttempt } from "./attempts";
+import { keeperOf } from "./keepers";
 import { NoAddressError, failureOf, mailErrorMessage, type AcceptedMail, type MailProvider, type OutgoingMail } from "./provider";
 import { nextMailAttemptAt } from "./retry-rules";
 import { mailProviderFor } from "./select";
@@ -79,37 +80,59 @@ export async function enqueueMail(
   return row.id;
 }
 
-/** The collections with messages due, how many, and since when. */
+/**
+ * What class the messages of a type have. All of them go through one account, whose allowance for a day can run
+ * out, so mail about feedback is taken after whatever else is due (#3643). A class that is held back for half a
+ * day is raised, as in every queue; nothing else is.
+ */
+const classOfType = (type: string | null): JobClass => (type === LAST_IN_LINE ? "housekeeping" : "soon");
+export const MAIL_CLASSES: readonly JobClass[] = ["soon", "housekeeping"];
+
+/** The messages of a class. One without a type is a reminder. */
+const ofClass = (jobClass: JobClass): Prisma.MailMessageWhereInput =>
+  jobClass === classOfType(LAST_IN_LINE) ? { type: LAST_IN_LINE } : { OR: [{ type: null }, { type: { not: LAST_IN_LINE } }] };
+
+/** The collections with messages due, how many of which class, and since when. */
 export async function collectionsWithDueMail(only: Narrowing): Promise<Waiting[]> {
   const rows = await instanceTaskDb("background_work").mailMessage.groupBy({
-    by: ["collectionId"],
+    by: ["collectionId", "type"],
     where: { status: "queued", nextAttemptAt: { lte: new Date() }, ...only },
     _count: { _all: true },
     _min: { nextAttemptAt: true },
   });
-  return rows.map(({ collectionId, _count, _min }) => ({
-    collectionId,
-    class: "soon",
-    jobs: _count._all,
-    since: _min.nextAttemptAt!,
-  }));
+  return together(
+    rows.map(({ collectionId, type, _count, _min }) => ({
+      collectionId,
+      class: classOfType(type),
+      jobs: _count._all,
+      since: _min.nextAttemptAt!,
+    }))
+  );
 }
 
 /** The messages that wait, as jobs that stand in the queue (`platform/shared-queue.ts`). One that was tried is
  * put off until its next attempt; without a provider all of them are on hold. One queued for a time that has
  * not come is not there yet. */
 export const standingMail = (now: Date) => Prisma.sql`
-  SELECT "collectionId", "id", ${PRIORITY_OF.soon}::int AS "priority", 0 AS "behind", "nextAttemptAt" AS "turn",
+  SELECT "collectionId", "id",
+         CASE WHEN "type" = ${LAST_IN_LINE} THEN ${PRIORITY_OF[classOfType(LAST_IN_LINE)]}::int
+              ELSE ${PRIORITY_OF.soon}::int END AS "priority",
+         0 AS "behind", "nextAttemptAt" AS "turn",
          "createdAt" AS "queuedAt", "nextAttemptAt" AS "since", "attempts",
          ${activeMailProvider() === null} OR "nextAttemptAt" > ${now} AS "later",
          CASE WHEN "nextAttemptAt" > ${now} THEN "nextAttemptAt" END AS "until"
   FROM "mail_message"
   WHERE "status" = 'queued' AND ("nextAttemptAt" <= ${now} OR "attempts" > 0)`;
 
-/** Take the collection's message that has been due longest for one attempt, or null when none is due. */
-export async function takeNextMail(tx: DbTransaction, collectionId: string, now: Date): Promise<(QueuedMail & Asked) | null> {
+/** Take the collection's message of a class that has been due longest for one attempt, or null when none is due. */
+export async function takeNextMail(
+  tx: DbTransaction,
+  collectionId: string,
+  { class: jobClass, now }: Taking
+): Promise<(QueuedMail & Asked) | null> {
+  if (!MAIL_CLASSES.includes(jobClass)) return null;
   const next = await tx.mailMessage.findFirst({
-    where: { collectionId, status: "queued", nextAttemptAt: { lte: now } },
+    where: { collectionId, status: "queued", nextAttemptAt: { lte: now }, ...ofClass(jobClass) },
     orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }],
     select: { id: true, collectionId: true, createdAt: true, attempts: true },
   });
@@ -148,11 +171,12 @@ export async function putMailBack(db: Pick<DbTransaction, "mailMessage">, id: st
 export const MAIL_STOPPED_THE_APP_TEXT =
   "Sending this message stopped the app more than once, so it is not tried again.";
 
-/** End a message that stopped every process that sent it, which the notification centre reports. */
+/** End a message that stopped every process that sent it, which the notification centre reports. It may have gone
+ * out all the same, as when the provider does not answer. */
 export async function giveUpMail(tx: DbTransaction, id: string): Promise<boolean> {
   const { count } = await tx.mailMessage.updateMany({
     where: { id, status: "sending" },
-    data: { status: "failed", failedAt: new Date(), lastError: MAIL_STOPPED_THE_APP_TEXT },
+    data: { status: "failed", failedAt: new Date(), lastError: MAIL_STOPPED_THE_APP_TEXT, lastFailure: "no-answer" },
   });
   return count === 1;
 }
@@ -173,12 +197,15 @@ export async function giveUpMail(tx: DbTransaction, id: string): Promise<boolean
  *
  * Each attempt the provider was asked about leaves a line (#3628), **after** the outcome is stored and apart
  * from it: a failure to store the outcome puts the message back, and one to write the line must not.
+ *
+ * A type that has a keeper (`keepers.ts`) asks it before the provider is, and tells it once the message has
+ * ended. What the keeper took back is `withdrawn`: it has gone from the queue, and nobody was asked.
  */
 export async function attemptMail(
   { id, collectionId }: QueuedMail,
   provider: MailProvider,
   now: () => Date = () => new Date()
-): Promise<"sent" | "retry" | "failed" | "superseded"> {
+): Promise<"sent" | "retry" | "failed" | "superseded" | "withdrawn"> {
   const db = collectionDb(collectionId);
   const row = await db.mailMessage.findUniqueOrThrow({
     where: { id },
@@ -192,6 +219,8 @@ export async function attemptMail(
     },
   });
   if (row.status !== "sending") return "superseded";
+  const keeper = keeperOf(row.type);
+  if (keeper && !(await keeper.mayGo({ id, collectionId }, now()))) return "withdrawn";
   const to = row.collection.owner.email;
 
   const record = collectionDb(collectionId, CLOSED_TOO);
@@ -211,13 +240,12 @@ export async function attemptMail(
     const lastError = mailErrorMessage(err);
     const at = now();
     const next = nextMailAttemptAt(row.attempts, at);
+    const failure = failureOf(err);
+    const why = { lastError, lastFailure: failure?.reason ?? null };
     const { count } = await record.mailMessage.updateMany({
       where: { id, status: "sending" },
-      data: next
-        ? { status: "queued", nextAttemptAt: next, lastError }
-        : { status: "failed", failedAt: at, lastError },
+      data: next ? { status: "queued", nextAttemptAt: next, ...why } : { status: "failed", failedAt: at, ...why },
     });
-    const failure = failureOf(err);
     if (failure) {
       const { reason, usedToday } = failure;
       // Another process has the message: its attempt is the one that follows, or has followed.
@@ -225,7 +253,9 @@ export async function attemptMail(
       await recordMailAttempt({ ...line, at, failure: { reason, anotherAttempt }, usedToday });
     }
     if (count === 0) return "superseded";
-    return next ? "retry" : "failed";
+    if (next) return "retry";
+    await keeper?.ended({ id, collectionId }, at);
+    return "failed";
   }
 
   // It went out, whatever another process has made of the row meanwhile.
@@ -242,6 +272,7 @@ export async function attemptMail(
     throw err;
   }
   await recordMailAttempt({ ...line, at: sentAt, failure: null, usedToday: accepted.usedToday ?? null });
+  await keeper?.ended({ id, collectionId }, sentAt);
   return "sent";
 }
 

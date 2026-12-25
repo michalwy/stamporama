@@ -19,6 +19,7 @@ runsAsTheRestrictedRole("the shell", [
   "contact-writes.test.ts",
   "demo-seeder.test.ts",
   "due-deletion.test.ts",
+  "feedback-news.test.ts",
   "feedback.test.ts",
   "health.test.ts",
   "list-presets.test.ts",

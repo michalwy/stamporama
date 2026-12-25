@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { Screen } from "@/app/screen";
 import { auth } from "@/lib/auth";
 import { externalProvider } from "@/lib/auth-source";
+import { getFeedbackMailSetting } from "@/lib/feedback-news";
 import { collectionFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
@@ -27,6 +28,7 @@ export default async function MyFeedbackPage({ params }: { params: Promise<{ col
         adds={collectionFeedbackAdds(session.user, { name: collection.name, slug: collectionSlug })}
         // A provider's accounts may be used in several installations, each with its own reports.
         sentFromHere={externalProvider() !== null}
+        mail={await getFeedbackMailSetting(session.user.id)}
       />
     </Screen>
   );

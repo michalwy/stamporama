@@ -490,12 +490,14 @@ describe("in-app feedback", () => {
           // What the sender typed or chose, and what only the administrator's side keeps.
           id: storedId, kind, message, contact, status, issueUrl, adminNote, createdAt, updatedAt,
           statusBeforeWaiting, closedAt, fixCommitSha, fixCommittedAt, doneAt,
+          doneToldAt, newsMail, newsMailAt, newsMailReason, newsMailId,
           source, sharedPage, userId, collectionId: storedCollection,
           ...rest
         } = await prisma.feedbackReport.findUniqueOrThrow({ where: { id } });
         assert.ok(storedId && kind && message && status && createdAt && updatedAt);
         assert.deepEqual([contact, issueUrl, adminNote], [null, null, null]);
         assert.deepEqual([statusBeforeWaiting, closedAt, fixCommitSha, fixCommittedAt, doneAt], [null, null, null, null, null]);
+        assert.deepEqual([doneToldAt, newsMail, newsMailAt, newsMailReason, newsMailId], [null, null, null, null, null]);
         assert.equal(userId, collectorId, "the account goes with a report from a shared page too");
         assert.equal(storedCollection, inApp ? collectionId : null);
         assert.equal(values.source, sharedPage ? `${source} (${sharedPage})` : source);

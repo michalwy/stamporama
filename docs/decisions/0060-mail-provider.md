@@ -95,7 +95,7 @@ leaves a row in `mail_attempt`**, the test message's too:
 | --- | --- |
 | `id` | random, made for the row and used nowhere else |
 | `at` | the time, cut to the minute |
-| `type` | the type of mail, from a closed list (`MAIL_TYPES`): `auction-reminder`, `test-message` |
+| `type` | the type of mail, from a closed list (`MAIL_TYPES`): `auction-reminder`, `test-message`, `feedback-news` |
 | `collectionId` | the collection |
 | `outcome` | `sent` (the provider accepted it) or `failed` |
 | `reason` | of a failure: `limit-day`, `limit-month`, `refused` (everything else the provider answers, too many calls at once included), `no-answer` |
@@ -123,6 +123,33 @@ before it stored the outcome and the attempt was repeated under the same key; no
 stopped between the two writes; and a failure that says another attempt follows, when the next one finds
 nothing to send. `no-answer` does not say that the mail did not go out.
 
+### 8. Mail about a report goes last, says nothing of it, and is asked about once more (#3643)
+
+Somebody who sent a report about the app gets a mail when they are written to and when it is done (the owner,
+2026-12-25). It is the first mail that is about a person and not about a collection, and the first that others
+must not wait for.
+
+- **It is derived from the rows.** A pass finds who has news that nobody told them and queues one mail for all of
+  it, 15 minutes after the oldest. What was told is marked in the same transaction. Rejected: queuing it where a
+  comment is written, since a comment or a status can come into the database another way.
+- **It has no word of the report or of the answer**, in the subject neither. It links to *My feedback*, which asks
+  for signing in.
+- **The queue stays a collection's.** The mail is queued for the report's collection while it is the sender's and
+  open, otherwise for the first one they have. Somebody without one gets none: rejected was a second queue, or one
+  without a collection, for a case that hardly occurs.
+- **Other mail goes first**: these have the class `housekeeping` in the queue and all others `soon`. All mail goes
+  through one account at the provider, whose allowance for a day can run out, so at most 20 of them go out in a
+  day (UTC), and none for the rest of it once the provider has refused any mail with `limit-day`.
+- **A type may have a keeper** (`mail/keepers.ts`), which is asked before the provider is and told when the message
+  has ended. This one takes the mail back when there is nothing left to tell, when the person gets no mails, or
+  when the day has no room; then its row is deleted, and in the last case what it told is news again and goes with
+  the next one. Rejected: leaving it in the queue until the next day, where it would grow old beside newer news.
+- **What became of the newest news is kept on the report**, and nothing else is: due, sent, not sent and why, or not
+  known, and when. That somebody turned the mails off, has no address or has no collection is **one word**,
+  `no-mails`. `mail_message."lastFailure"` keeps the reason of the last failure as a word for this, beside the
+  provider's sentence. It is about the moment it was decided, it is in no log and no metric, and it goes with the
+  report.
+
 ## Consequences
 
 - A feature that sends mail calls `queueMail(collectionId, { type, subject, text })`, which returns null and
@@ -133,6 +160,7 @@ nothing to send. `no-answer` does not say that the mail did not go out.
   account's own address. The installer, `.env.prod.example` and the README say so, and a wrong sender
   shows Resend's own refusal on the test button.
 - Settings → Email is an entry of the *System* group (ADR-0059, #1469), beside Assistant & API.
-- The first feature to send mail is the morning auction reminder (#1373). It queues through
+- The features that send mail are the morning auction reminder (#1373) and the mail about somebody's reports
+  (#3643, §8). The reminder was the first. It queues through
   `enqueueMail` inside its own transaction (the optional `db` argument), so the claim that makes it
   once a day and the message it queues are written together or not at all.
