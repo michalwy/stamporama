@@ -70,6 +70,11 @@ import {
 // Attributes rather than an event or text: the extension's world is isolated and this node is
 // React-owned, so attributes are the one channel that neither clones badly nor gets clobbered on the
 // next render.
+//
+// **Nothing refreshes this page while something shown only once is on it** (#3659): a page left open
+// across an update answers a refresh by loading in full, and the value is gone with it. So the list is
+// refreshed when the window with a new token is closed, and once the extension says it is connected.
+// `tests/unit/shown-once.test.ts` holds it.
 
 /** The element id the extension looks for. Part of the contract — see `extension/src/core/registration.ts`. */
 const PAYLOAD_ELEMENT_ID = "stamporama-assistant-registration";
@@ -191,19 +196,26 @@ export function AssistantPanel({
   useEffect(() => {
     const el = payloadRef.current;
     if (!el || !payload) return;
-    const read = () => {
+    let connected = false;
+    const readVerdict = () => {
       const state = el.getAttribute("data-registration-state");
       if (state !== "ok" && state !== "error") return;
       setExtStatus({ state, message: el.getAttribute("data-registration-message") ?? "" });
+      // The code is used and the extension has its token, which belongs in the list below. Once: the
+      // state and its message arrive as two changes.
+      if (state === "ok" && !connected) {
+        connected = true;
+        router.refresh();
+      }
     };
-    const observer = new MutationObserver(read);
+    const observer = new MutationObserver(readVerdict);
     observer.observe(el, {
       attributes: true,
       attributeFilter: ["data-registration-state", "data-registration-message"],
     });
-    read(); // the extension may have been faster than this effect
+    readVerdict(); // the extension may have been faster than this effect
     return () => observer.disconnect();
-  }, [payload]);
+  }, [payload, router]);
 
   function startRegistration() {
     setExtStatus(null);
@@ -221,8 +233,6 @@ export function AssistantPanel({
           regCode: result.regCode,
           expiresAt: result.expiresAt,
         });
-        // The token the extension is about to mint shows up in the list below.
-        router.refresh();
       } else if (result.status === "error") {
         setRegError(result.message);
       }
@@ -237,6 +247,12 @@ export function AssistantPanel({
     }
     if (result.status === "error") return result;
     return { status: "error", message: "Failed to generate token. Please try again." };
+  }
+
+  /** The value has been read, so the page may change: only now does the new token join the list. */
+  function closeShownToken() {
+    setShownToken(null);
+    router.refresh();
   }
 
   return (
@@ -417,10 +433,7 @@ export function AssistantPanel({
                 saveLabel="Generate"
                 savingLabel="Generating…"
                 onSave={generate}
-                onSaved={() => {
-                  sel.expectCreated();
-                  router.refresh();
-                }}
+                onSaved={sel.expectCreated}
                 onCancelNew={sel.cancelAdding}
               >
                 <NewTokenFields extensionOnly={accountUrl !== null} />
@@ -524,7 +537,7 @@ export function AssistantPanel({
         </section>
       )}
 
-      {shownToken && <ShowTokenDialog token={shownToken} onClose={() => setShownToken(null)} />}
+      {shownToken && <ShowTokenDialog token={shownToken} onClose={closeShownToken} />}
     </>
   );
 }
