@@ -43,3 +43,10 @@ export function auctionLotScreenUrl(
     `${encodeURIComponent(auctionSaleId)}?lot=${encodeURIComponent(auctionLotId)}`
   );
 }
+
+/** The absolute address of *My feedback*, or null when {@link appBaseUrl} is unset: what the mail about one's
+ * reports links to (#3643). It names no report. */
+export function myFeedbackUrl(collectionSlug: string): string | null {
+  const base = appBaseUrl();
+  return base && `${base}/c/${encodeURIComponent(collectionSlug)}/feedback`;
+}

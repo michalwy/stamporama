@@ -355,7 +355,8 @@ export type InstanceTask = keyof InstanceTasks;
  * One transaction that acts for several collections, one after another, so that what it does to them goes
  * together or not at all: an account deleted with its collections, closed ones too. It acts for none until
  * `actFor` is called, and for the administration once `administer` is: the reports an account sent about the
- * app go with it too, and belong to no collection (#3652).
+ * app go with it too, and belong to no collection (#3652). A mail about such reports is queued for a collection
+ * together with what is written on them (#3643).
  */
 export function inTurnFor<T>(
   work: (tx: DbTransaction, actFor: (collectionId: string) => Promise<void>, administer: () => Promise<void>) => Promise<T>,

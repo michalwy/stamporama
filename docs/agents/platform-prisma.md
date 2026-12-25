@@ -127,7 +127,7 @@ in one installation and nothing at all in another, and the tests run the app as 
 | `instanceTaskDb("background_work")` | the rows that wait for the background work, in every collection; reading | `background_work` |
 | `instanceTaskDb("administration")` | every collection's row, reading; and what people report about the app, to read and to write | `administration` |
 | `instanceTaskDb("feedback")` | nothing; it adds a report, which anybody may send | `feedback` |
-| `inTurnFor(work)` | one collection after another in one transaction: an account deleted with all its collections | `collection_scope` |
+| `inTurnFor(work)` | one collection after another in one transaction: an account deleted with all its collections; a mail queued for a collection with what it writes on somebody's reports (#3643) | `collection_scope` |
 | `prisma` | the installation's own tables, and its type offers no others | none |
 
 - **The caller names the collection, always.** Never take it from an ambient context: Prisma joins the

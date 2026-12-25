@@ -1,8 +1,11 @@
 # Email
 
-Your instance can send you email — so far the [morning auction reminder](auctions.md#a-morning-email-of-todays-lots),
-with more reminders and reports as features arrive that use it. Mail only
-ever goes to **your own account's address**. There is no separate *send to* address and no other
+Your instance can send you email:
+
+- the [morning auction reminder](auctions.md#a-morning-email-of-todays-lots), once you turn it on;
+- a mail when [feedback you sent](feedback.md#mail-about-your-reports) is answered or done, unless you turn it off.
+
+Mail only ever goes to **your own account's address**. There is no separate *send to* address and no other
 recipients; to get mail somewhere else, change your account's address.
 
 ## Setting it up
@@ -55,3 +58,8 @@ For each attempt to send a message, the test message included, the instance's da
 **30 days**, so that whoever runs the instance can count them: the minute, the type of message, the
 collection, whether the provider accepted it and, if not, why. The line does not name the recipient and
 holds nothing of the message. No screen shows these lines yet.
+
+With a report you sent, the instance keeps what became of the **newest** mail about it: when it is due, when it was sent,
+that it was not sent and why, or that this is not known. If you get no such mails, it says only that, and not whether you
+turned them off or have no address. It holds no address and nothing of the mail, and it is deleted with the report. No
+screen shows it yet.

@@ -45,6 +45,19 @@ model FeedbackReport {
   /** When a resolved report became done here: its fix is in the build this installation runs, or it has
    *  none. Null while the fix waits for a release, when the sender is told `fix_ready`. */
   doneAt       DateTime?
+  /** When its sender was told that it is done, or it was settled that they are not (#3643). Told once it is
+   *  no earlier than `doneAt`: a report can be done again. */
+  doneToldAt   DateTime?
+  /** What became of the newest news about it (#3643), one of `NEWS_MAIL_STATES`: `due`, `sent`, `not_sent` or
+   *  `unknown`; null while there was none. No history, and nothing of the mail or of whom it goes to. */
+  newsMail       String?
+  /** When it is due, went out, or was settled. */
+  newsMailAt     DateTime?
+  /** Of `not_sent`, one of `NEWS_NOT_SENT`. */
+  newsMailReason String?
+  /** While it is `due` and in the queue: the mail that tells it. `newsMailAt` is then the moment that is
+   *  written on everything the mail tells. */
+  newsMailId     String?
   /** The GitHub issue the report became, when it became one. */
   issueUrl     String?
   /** The administrator's own note; never shown to the sender. */
@@ -88,6 +101,8 @@ model FeedbackComment {
   message          String
   /** The sender's reason for reopening a closed report. */
   reopened         Boolean  @default(false)
+  /** Of an administrator's: when its reader was told of it by mail, or it was settled that they are not (#3643). */
+  toldAt           DateTime?
 
   report FeedbackReport @relation(fields: [feedbackReportId], references: [id], onDelete: Cascade)
 

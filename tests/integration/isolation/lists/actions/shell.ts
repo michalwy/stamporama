@@ -36,6 +36,7 @@ export const shellActions: readonly ActionList[] = [
       commentOnMyFeedbackAction: { args: ({ id }) => [id("feedback_report"), TYPED], reachesClosed: OWN_REPORTS },
       reopenMyFeedbackAction: { args: ({ id }) => [id("feedback_report"), TYPED], refusesOwn: "the report is open" },
     },
+    open: { setFeedbackMailAction: "is about the caller's own account: it names nobody and no collection" },
   },
   {
     file: "ai-suggestions",

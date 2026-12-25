@@ -36,6 +36,8 @@ model User {
   // Since when its rows are being deleted for good. Nothing takes this back.
   deletionStartedAt DateTime? @db.Timestamptz(3)
   feedbackReports FeedbackReport[]
+  // Whether they want mail about the reports they sent (#3643), in whichever collection.
+  feedbackMail  Boolean      @default(true)
 
   @@map("user")
 }
@@ -202,6 +204,8 @@ model MailMessage {
   nextAttemptAt DateTime @default(now())
   /** The provider's own words about the last failed attempt; kept once sent, as a record. */
   lastError    String?
+  /** The reason of that failure as a word, one of `MAIL_FAILURES` (#3643). Null where the provider was never asked. */
+  lastFailure  String?
   providerMessageId String?
   sentTo       String?
   createdAt    DateTime @default(now())

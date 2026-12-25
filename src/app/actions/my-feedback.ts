@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { commentOnOwnReport, reopenOwnReport, type OwnReportWrite } from "@/lib/feedback-conversation";
 import { FEEDBACK_REOPEN_DAYS } from "@/lib/feedback-lifecycle";
+import { setFeedbackMail } from "@/lib/feedback-news";
 import { SIGNED_IN_LIMIT } from "@/lib/feedback-rules";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 import { signInPath } from "@/lib/sign-in-redirect";
@@ -15,6 +16,7 @@ import { signInPath } from "@/lib/sign-in-redirect";
 
 export type MyFeedbackActionState = { status: "success" } | { status: "error"; message: string };
 
+const NO_REPORTS = "This installation does not take reports.";
 const TOO_LATE = `A report can be reopened within ${FEEDBACK_REOPEN_DAYS} days after it was closed, and this one was closed earlier. Send a new one.`;
 
 function refusal(result: Exclude<OwnReportWrite, { outcome: "written" }>): string {
@@ -37,7 +39,7 @@ function refusal(result: Exclude<OwnReportWrite, { outcome: "written" }>): strin
 }
 
 async function write(work: (userId: string) => Promise<OwnReportWrite>): Promise<MyFeedbackActionState> {
-  if (!feedbackEnabled()) return { status: "error", message: "This installation does not take reports." };
+  if (!feedbackEnabled()) return { status: "error", message: NO_REPORTS };
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect(await signInPath());
   try {
@@ -55,4 +57,18 @@ export async function commentOnMyFeedbackAction(reportId: string, message: strin
 
 export async function reopenMyFeedbackAction(reportId: string, reason: string): Promise<MyFeedbackActionState> {
   return write((userId) => reopenOwnReport(userId, String(reportId), String(reason)));
+}
+
+/** Whether the person is told by mail when a report of theirs is answered or done (#3643). */
+export async function setFeedbackMailAction(on: boolean): Promise<MyFeedbackActionState> {
+  if (!feedbackEnabled()) return { status: "error", message: NO_REPORTS };
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) redirect(await signInPath());
+  try {
+    await setFeedbackMail(session.user.id, on === true);
+    return { status: "success" };
+  } catch (error) {
+    console.error("[feedback] could not save whether to send mail", error);
+    return { status: "error", message: "That could not be saved. Try again in a moment." };
+  }
 }

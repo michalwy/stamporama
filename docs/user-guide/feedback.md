@@ -90,6 +90,20 @@ Open a report to see all you wrote, the names of the pictures you added, its sta
 many wait, and the bell lists them under [Question about your feedback](action-items.md#what-it-reports). Both
 go away with your answer.
 
+## Mail about your reports
+
+Where your installation [sends mail](email.md), you get one when *Support* has written to you about a report, and one when
+a report is **Done**. It goes to your account's address, 15 to 20 minutes later, so several things in a short time make
+one mail. If you have answered by then, none is sent.
+
+The mail **holds nothing of what you or Support wrote**: only that there is an answer or that a report is done, and a link
+to *My feedback*, where you may have to sign in. No other change of status sends one. On a day with many mails it can
+come the next day.
+
+To get none, turn off **Email me about my feedback** at the top of *My feedback*. It holds for all your collections. The
+switch is not there if the installation sends no mail. Nobody gets mail about a report sent without signing in, even if
+they left an address.
+
 ## What becomes of a report
 
 A report you sent signed in has one of these statuses:

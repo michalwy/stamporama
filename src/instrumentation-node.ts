@@ -63,9 +63,12 @@ import { sweepShareLinkVisits } from "@/lib/share-link-visits";
 import { clientLinksProblem } from "@/lib/client-links-setting";
 import { markDeliveredFixes, purgeClosedFeedbackPictures } from "@/lib/feedback";
 import { CLOSED_FEEDBACK_PICTURE_DAYS } from "@/lib/feedback-attachment-rules";
+import { feedbackNewsKeeper } from "@/lib/feedback-news";
+import { feedbackNewsSweep } from "@/lib/feedback-news-sweep";
 import { MAIL_ATTEMPT_RETENTION_DAYS } from "@/lib/mail/attempt-rules";
 import { pruneMailAttempts } from "@/lib/mail/attempts";
 import { describeMailConfig, readMailConfig } from "@/lib/mail/config";
+import { setMailKeeper } from "@/lib/mail/keepers";
 import { logStorageStartup, sweepStorageCache } from "@/lib/storage";
 import { allegroEventPoll, allegroLeftovers, allegroSync } from "@/lib/allegro-passes";
 import { describeDelcampeRefresh, refreshDelcampeCategoriesIfStale } from "@/lib/delcampe-category-catalog";
@@ -422,6 +425,9 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
   valueSnapshotSweep,
   auctionReminderSweep,
 
+  // The mail about an answer to somebody's report, or a report that is done (#3643).
+  feedbackNewsSweep,
+
   // How long the event loop was blocked (#3315): the first pass starts Node's delay monitor, every
   // later one writes what the window saw and starts the next. Quiet: the figures are on the
   // administrator's panel. In every process, and the row says which: a process that only serves can
@@ -527,6 +533,8 @@ export async function startBackgroundWork(): Promise<void> {
 
   // Every run of every job is written down (#3315): the registry times it, this records it.
   setJobRunRecorder(recordJobRun);
+  // Before the mail queue takes anything: a mail about feedback is asked about once more before it goes (#3643).
+  setMailKeeper("feedback-news", feedbackNewsKeeper);
   await startBackgroundJobs(BACKGROUND_JOBS, {
     lease: backgroundWorkLease(),
     whenDue,

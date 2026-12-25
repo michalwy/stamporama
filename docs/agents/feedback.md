@@ -204,6 +204,30 @@ Built by #3639; the rules are pure, in `feedback-lifecycle.ts`, and every writer
 - **What is resolved and then is not forgets its fix**: when its sender reopens it, and when an administrator sets
   another status, unless they name a fix with it. A question only interrupts, and keeps it.
 
+## Mail about a report
+
+Built by #3643 (the owner, 2026-12-25; [ADR-0060](../decisions/0060-mail-provider.md) §8): `feedback-news-rules.ts`
+(pure: what is news, the words), `feedback-news.ts` (who gets it, what is written down), `feedback-news-sweep.ts`
+(the pass, every five minutes).
+
+- **Two things are news**: an entry by `support` that the sender has not answered, and `doneAt`. *Fix ready* is none,
+  nor is any other status. **It follows from the rows alone** (`newsOf`), so whoever writes a comment or a status has
+  nothing to call, and must not.
+- **One mail for all of it**, 15 minutes after the oldest. `feedback_comment."toldAt"` and `doneToldAt` are written in
+  the transaction that queues it, also for what is settled without a mail; a report done again is told again,
+  because `doneAt` is then later. Everything about one person holds the lock on their `user` row, as the deletion
+  does.
+- **Not a word of the report or of the answer** goes into the subject or the text.
+- **It is asked once more before it goes** (`feedbackNewsKeeper`): answered, deleted, turned off, or no room today, and
+  it is taken back.
+- **What became of the newest news is `newsMail`, `newsMailAt` and `newsMailReason`** on the report. `no-mails` never says
+  whether the switch is off, the address is missing or there is no collection; do not tell them apart, there or in a
+  log. While the mail is in the queue `newsMailId` names it, and `newsMailAt` is the moment written on all it tells.
+  **They are written by hand**, because `updatedAt` must not move. No screen or tool shows them yet.
+- **The switch** is `user."feedbackMail"`, on at the start, on *My feedback* where the installation sends mail and takes
+  feedback (`getFeedbackMailSetting`). It is the person's, for all their collections.
+- **Without a provider nothing is settled**: what happens meanwhile is told once there is one.
+
 ## Deleting a report
 
 - **A report goes with the account that sent it** (#3652; the owner, 2026-12-25), whichever way the account is

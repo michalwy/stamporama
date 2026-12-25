@@ -952,6 +952,12 @@ test message's too, leaves a row in `MailAttempt` (#3628): when to the minute, w
 collection, whether the provider took it and if not why, **never to whom**; deleted after 30 days. Outbound traffic:
 `POST https://api.resend.com/emails`, and only when a provider is configured.
 
+**Mail about the reports somebody sent** (#3643, `src/lib/feedback-news.ts` + the pure
+`feedback-news-rules.ts`): a pass every five minutes finds people whose report was answered or is done, waits until
+the oldest of it is 15 minutes old and queues one mail, which says nothing of the report. It goes after all other
+mail and at most 20 times a day, is asked about once more before it goes, and what became of it is kept on the
+report. `User.feedbackMail` turns it off.
+
 **The morning auction reminder** (#1373, `src/lib/auction-reminder.ts` + the pure
 `auction-reminder-rules.ts`) is the first feature that queues mail. Four columns on `Collection` hold
 it: switched on (off by default, refused while no provider is configured), the hour, the collector's

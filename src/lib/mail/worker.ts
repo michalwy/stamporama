@@ -8,6 +8,7 @@ import {
   enqueueMail,
   giveUpMail,
   isBeingSent,
+  MAIL_CLASSES,
   mailBeingSent,
   putMailBack,
   standingMail,
@@ -21,7 +22,7 @@ import {
  * does background work takes messages from it (#3538, `platform/shared-queue.ts`).
  *
  * **One message at a time in the whole installation** (ADR-0097 decision 3): all of it goes through one
- * account at the provider, whoever it is for.
+ * account at the provider, whoever it is for. For the same reason mail about feedback is taken last (#3643).
  *
  * What this queue adds is **time**: a failed attempt goes back into the queue with a later
  * `nextAttemptAt`, so the poll is also what brings a retry round when it falls due. In a process with no
@@ -32,12 +33,12 @@ export const mailQueue: SharedQueueSpec<QueuedMail> = {
   id: "mail-worker",
   tag: "mail",
   pollEveryMs: 15_000,
-  classes: ["soon"],
+  classes: MAIL_CLASSES,
   slots: { any: 1 },
   lane: { any: 1, of: "installation" },
   waiting: async (only) => (activeMailProvider() ? collectionsWithDueMail(only) : []),
   standing: standingMail,
-  take: (tx, collectionId, { now }) => takeNextMail(tx, collectionId, now),
+  take: takeNextMail,
   idOf: ({ id }) => id,
   goesOn: isBeingSent,
   running: async (only) => (await mailBeingSent(only)).map(({ id, collectionId }) => ({ job: id, collectionId })),
