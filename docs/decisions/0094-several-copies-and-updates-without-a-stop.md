@@ -228,6 +228,17 @@ navigation instead of mixing the two. A form or a button on such a page can stil
 server no longer knows. That gets one clear message, that Stamporama was updated and the page needs
 reloading, instead of a general failure, and what was typed stays on the screen.
 
+**Amended by #3661: such a page goes on saving.** Next.js makes the ids of the actions from a key it
+invents for each build, so after an update the server knew none of them. The app gives it one key for
+every build. That key is public on purpose: what an action may do is decided by the session and the
+rights it checks. It would also encrypt what an inline action takes from its component, so there are no
+inline actions. What the browser sends to each action is recorded in the repository, and a change an
+older page cannot follow gets a new name for the action. The message stays for what still fails: an
+action that is gone, and a part of the page's script the new version does not have. The page never
+reloads by itself, and a save is never sent again by itself, since it may have run. When the page
+is renewed after a save, an older page loads in full, and shows the new version. The first version with this
+still refuses the pages opened before it, and so does going back to a version without it.
+
 ### 15. Tested together
 
 Each part has tests of its own. That they hold together is tested on the built app, in processes started

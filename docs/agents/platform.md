@@ -75,6 +75,18 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
   `tests/unit/shown-once.test.ts` holds it, and fails on a new action that answers with a secret, a token or a
   link until it is on one of its two lists.
 
+- **A page of the version before goes on calling the server actions** (#3661; ADR-0094 decision 14). Their ids stay
+  the same over builds, so the file, the name and the inputs of an action are something others rely on.
+  - **After you add an action or change what one is sent, run `pnpm actions:record`** and commit
+    `scripts/server-actions/inputs.json`; `tests/unit/server-actions.test.ts` fails until then. The command
+    refuses a change that an older page cannot follow, and says which.
+  - A new part is optional and goes inside an object or a form. Say in the code what a page without it
+    means; a tick box that is not there is not "off". Another meaning under the same name is a new action.
+  - Two things the record cannot see: what is behind `unknown`, and inside a field that holds JSON.
+  - **No inline server action** (`"use server"` inside a function): the key is public, and Next.js would
+    encrypt the action's values with it.
+  - The ids hold the absolute path of the file, so the image goes on being built in `/app`.
+    `scripts/server-actions/check-ids.mjs` checks them after every build.
 - **An installation's privacy policy and terms are two optional addresses** (#3654; `policy-links.ts`, pure):
   `STAMPORAMA_PRIVACY_POLICY_URL` and `STAMPORAMA_TERMS_URL`. The app holds no such text. `policyLinks(language)`
   is read on the server and handed to `PolicyLinks` or `PolicyFooter` (`src/app/policy-links.tsx`): after the
