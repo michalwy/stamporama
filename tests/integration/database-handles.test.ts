@@ -2,7 +2,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { MailProvider } from "../../src/lib/mail/provider";
 import { createMigratedDatabase, type MigratedDatabase } from "./isolation/restricted-role";
-import { addPeople, fillWorld, secretOf, sha256, worldOf } from "./isolation/world";
+import { addPeople, fillWorld, secretOf, sha256, worldOf, OTHER_MARK, OWN_MARK } from "./isolation/world";
 
 // **The handles, and the code that has been moved to them, on a connection the policies bind** (#3462,
 // ADR-0095 decision 5). The rest of the suite runs as the owner of the tables, whom no policy binds,
@@ -12,8 +12,8 @@ import { addPeople, fillWorld, secretOf, sha256, worldOf } from "./isolation/wor
 // The database was made by `pnpm migrate` for an account that is no superuser, and nobody but the two
 // accounts may connect to it (`isolation/restricted-role.ts`).
 
-const own = worldOf("wkjy");
-const other = worldOf("vqzx");
+const own = worldOf(OWN_MARK);
+const other = worldOf(OTHER_MARK);
 const mine = own.id("collection");
 const theirs = other.id("collection");
 

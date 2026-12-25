@@ -26,6 +26,13 @@ export interface World {
   id(name: string): string;
 }
 
+/**
+ * The two marks the worlds are filled under. They are searched for in answers that also carry random
+ * text (a link's key, an id), so they are long enough that chance does not spell one.
+ */
+export const OWN_MARK = "wkjyqzvx";
+export const OTHER_MARK = "vqzxjwkq";
+
 export const worldOf = (mark: string): World => ({ mark, userId: `${mark}-user`, id: (row) => `${mark}-${row}` });
 
 export const sha256 = (raw: string): string => createHash("sha256").update(raw).digest("hex");
