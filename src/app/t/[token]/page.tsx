@@ -31,6 +31,7 @@ import { SHARE_STYLESHEET } from "./share-styles";
 import { ShareSide, money } from "./share-side";
 import { PartnerFeedbackProvider, TradeNoteFeedback } from "./feedback-controls";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
+import { sharedPageFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 
 // **The partner's copy of the trade** (#640; ADR-0039 §9): a read-only page addressed by a secret
@@ -212,7 +213,7 @@ export default async function TradeSharePage({ params, searchParams }: SharePage
             collectorName={view.collectorName}
           />
         </PartnerFeedbackProvider>
-        <SharedPageFeedback language={view.language} enabled={feedbackEnabled()} />
+        <SharedPageFeedback language={view.language} adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null} />
       </main>
     </>
   );

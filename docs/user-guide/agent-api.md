@@ -34,7 +34,7 @@ Connectors → Add custom connector** — this is the whole of it:
 
    Then choose what it **may do** — *Read only* or *Read and write*, for all of them alike — and
    press **Allow**. *Read only* changes nothing in them; all it can send is a
-   [report about Stamporama itself](#reporting-a-problem-with-stamporama-itself), where your
+   [report about Stamporama itself](#sending-feedback-about-stamporama-itself), where your
    installation takes them. **Cancel** sends you back with nothing connected.
 
 There is no token to copy. The app keeps itself connected from then on, and acts as you, on the
@@ -81,7 +81,7 @@ instance.
 4. Pick what it **may do**:
    - **Read only** — it can look at this collection and change nothing in it. Anything that would
      change it is refused, and the assistant is told which kind of token would have been needed. All it
-     can send is a [report about Stamporama itself](#reporting-a-problem-with-stamporama-itself), where
+     can send is a [report about Stamporama itself](#sending-feedback-about-stamporama-itself), where
      your installation takes them.
    - **Read and write** — it can change things too.
 
@@ -1278,10 +1278,10 @@ A prompt for the pilot:
 The pictures cost the assistant's context: a tile is about 1,300 tokens at its default size, so a
 long run is better done a card or fifty tiles at a time.
 
-## Reporting a problem with Stamporama itself
+## Sending feedback about Stamporama itself
 
 When the assistant meets an error or a missing function, it can report it to whoever runs your
-installation, as you would with [Report a problem](feedback.md). These tools are there only where
+installation, as you would with [Send feedback](feedback.md). These tools are there only where
 [in-app feedback is turned on](feedback.md#turning-it-on), and none of them asks for a collection: a report
 is about the app.
 
@@ -1307,7 +1307,7 @@ to say afterwards what it sent. If you want to read a report before it goes out,
 
 When the account that connected the assistant is an [administrator](admin.md) of the instance, the
 connector also offers tools about the instance rather than a collection. Four are the reports sent
-with [Report a problem](feedback.md), and are there only where
+with [Send feedback](feedback.md), and are there only where
 [in-app feedback is turned on](feedback.md#turning-it-on):
 
 - `list_feedback` — everybody's reports, newest first, optionally only those in one status, each with where

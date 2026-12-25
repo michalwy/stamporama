@@ -2,8 +2,8 @@
 // dialog (before it sends) and by `POST /api/feedback` (which decides). Pure: no Prisma, no I/O, so
 // `pnpm test:unit` holds it and the dialog imports it.
 //
-// **The owner's limits (2026-11-28): images only — PNG, JPEG, WebP — at most five per report, each at
-// most 10 MB**, for a signed-in collector and for an anonymous visitor of a shared page alike. What a
+// **The owner's limits (2026-11-28, 2026-12-25): images only — PNG, JPEG, WebP — at most five per report,
+// each at most 10 MB and 20 MB together**, for a signed-in collector and for an anonymous visitor of a shared page alike. What a
 // file is comes from its bytes (`sniffAttachment`, the conversation log's reader), never from its
 // name or declared type; a PDF, which that reader also knows, is refused here.
 
@@ -22,16 +22,19 @@ export const MAX_FEEDBACK_ATTACHMENTS = 5;
 /** How large one picture may be: 10 MB. */
 export const MAX_FEEDBACK_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
+/** How large the pictures of one report may be together: 20 MB (#3642). */
+export const MAX_FEEDBACK_TOGETHER_BYTES = 20 * 1024 * 1024;
+
 /**
- * The most a whole request may carry: every picture at its limit plus room for the report's own
- * fields and the multipart framing. A body declared larger is refused before it is read.
+ * The most a whole request may carry: the pictures at their limit together plus room for the report's
+ * own fields and the multipart framing. A body declared larger is refused before it is read.
  */
-export const MAX_FEEDBACK_REQUEST_BYTES = MAX_FEEDBACK_ATTACHMENTS * MAX_FEEDBACK_ATTACHMENT_BYTES + 1024 * 1024;
+export const MAX_FEEDBACK_REQUEST_BYTES = MAX_FEEDBACK_TOGETHER_BYTES + 1024 * 1024;
 
 /**
  * The most a report sent through MCP may carry in pictures, together (#3638): 6,000,000 bytes, counted
  * before base64, which makes 8,000,000 of them and so still fits into a call of 8 MiB. One picture alone
- * may be as large as that. The dialog sends the bytes as they are and has no limit of this kind.
+ * may be as large as that. The dialog sends the bytes as they are, up to {@link MAX_FEEDBACK_TOGETHER_BYTES}.
  */
 export const MAX_MCP_FEEDBACK_BYTES = 6_000_000;
 
@@ -66,7 +69,10 @@ export function sniffFeedbackAttachment(bytes: Uint8Array): FeedbackAttachmentTy
 }
 
 /** Why a set of files cannot go with a report, before any byte is read. */
-export type FeedbackFilesProblem = "too_many" | "too_large" | "empty";
+export type FeedbackFilesProblem = "too_many" | "too_large" | "together_too_large" | "empty";
+
+/** Why pictures were refused, with the half that only the bytes tell. The route's answer names it. */
+export type FeedbackPictureProblem = FeedbackFilesProblem | "type";
 
 /**
  * Check what the browser chose by count and size — the cheap half, which the dialog runs as files
@@ -80,6 +86,11 @@ export function checkFeedbackFiles(
     if (file.size === 0) return { ok: false, problem: "empty", index };
     if (file.size > MAX_FEEDBACK_ATTACHMENT_BYTES) return { ok: false, problem: "too_large", index };
   }
+  let together = 0;
+  for (const [index, file] of files.entries()) {
+    together += file.size;
+    if (together > MAX_FEEDBACK_TOGETHER_BYTES) return { ok: false, problem: "together_too_large", index };
+  }
   return { ok: true };
 }
 
@@ -92,9 +103,10 @@ export function looksLikeFeedbackPicture(type: string): boolean {
 }
 
 /** The sentences the route refuses with, in English like every other refusal it gives. */
-export const FEEDBACK_FILES_MESSAGES: Record<FeedbackFilesProblem | "type", string> = {
+export const FEEDBACK_FILES_MESSAGES: Record<FeedbackPictureProblem, string> = {
   too_many: `Attach at most ${MAX_FEEDBACK_ATTACHMENTS} pictures to one report.`,
   too_large: "A picture may be at most 10 MB.",
+  together_too_large: "The pictures of one report may be at most 20 MB together.",
   empty: "One of the files is empty.",
   type: "Only pictures can be attached: PNG, JPEG or WebP.",
 };

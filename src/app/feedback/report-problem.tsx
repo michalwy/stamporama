@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { feedbackLabels } from "@/lib/feedback-labels";
+import type { FeedbackServerAdds } from "@/lib/feedback-sent-along";
 import { SourceCodeLink } from "@/app/source-code-link";
 import { FeedbackDialog } from "./feedback-dialog";
 // Loaded with the entry point, not with the dialog: the page's errors are remembered from the
@@ -12,11 +13,11 @@ import "./feedback-context";
  * The entry point inside a collection (#2720): the sidebar hands in how its own entries are drawn —
  * a row when it is open, an icon when it is folded — and this adds only the dialog behind it.
  */
-export function ReportProblem({
-  collectionSlug,
+export function SendFeedback({
+  adds,
   children,
 }: {
-  collectionSlug: string;
+  adds: FeedbackServerAdds;
   children: (open: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -26,8 +27,8 @@ export function ReportProblem({
       {open && (
         <FeedbackDialog
           labels={feedbackLabels("en")}
-          collectionSlug={collectionSlug}
-          anonymous={false}
+          place="app"
+          adds={adds}
           onClose={() => setOpen(false)}
         />
       )}
@@ -53,21 +54,28 @@ const SHARED_LINK: CSSProperties = {
  * program's source (#3441), which stands alone where the installation takes no in-app feedback
  * (#3477): a buyer is not sent to the program's own issue page.
  */
-export function SharedPageFeedback({ language, enabled }: { language?: string | null; enabled: boolean }) {
+export function SharedPageFeedback({
+  language,
+  adds,
+}: {
+  language?: string | null;
+  /** What the server would add to a report, or null where the installation takes none. */
+  adds: FeedbackServerAdds | null;
+}) {
   const [open, setOpen] = useState(false);
   const labels = feedbackLabels(language);
   return (
     <footer className="no-print" style={{ marginTop: "2.5rem", textAlign: "center" }}>
-      {enabled && (
+      {adds && (
         <button type="button" onClick={() => setOpen(true)} style={SHARED_LINK}>
-          {labels.entry}
+          {labels.entry.shared}
         </button>
       )}
       <span style={{ fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
-        {enabled && " · "}
+        {adds && " · "}
         <SourceCodeLink language={language} />
       </span>
-      {open && <FeedbackDialog labels={labels} anonymous onClose={() => setOpen(false)} />}
+      {open && adds && <FeedbackDialog labels={labels} place="shared" adds={adds} onClose={() => setOpen(false)} />}
     </footer>
   );
 }

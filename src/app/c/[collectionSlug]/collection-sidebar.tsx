@@ -34,6 +34,7 @@ import {
   navScreenByPath,
   type NavNode,
 } from "./nav-entries";
+import type { FeedbackServerAdds } from "@/lib/feedback-sent-along";
 import { SidebarFeedback } from "./sidebar-feedback";
 import { useSidebarPins } from "./shared/use-sidebar-pins";
 import { Tooltip, type TooltipPlacement } from "./shared/tooltip";
@@ -58,8 +59,8 @@ interface CollectionSidebarProps {
   accountUrl: string | null;
   /** Where *All collections* leads: the app's own list, or another site's (#3608). */
   allCollectionsHref: string;
-  /** Whether this installation takes in-app feedback (#3477). */
-  feedbackEnabled: boolean;
+  /** What the server adds to a feedback report, or null where the installation takes none (#3477). */
+  feedback: FeedbackServerAdds | null;
 }
 
 /** The tint in force, so a group's guide line, an entry's icon and an active row draw themselves in
@@ -825,7 +826,7 @@ export function CollectionSidebar({
   appReleaseDate,
   accountUrl,
   allCollectionsHref,
-  feedbackEnabled,
+  feedback,
 }: CollectionSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -1174,7 +1175,7 @@ export function CollectionSidebar({
               active={false}
             />
             <ThemeCycleButton placement="right" />
-            <SidebarFeedback collectionSlug={collectionSlug} enabled={feedbackEnabled} placement="right" />
+            <SidebarFeedback adds={feedback} placement="right" />
             {accountUrl && <AccountLink href={accountUrl} placement="right" />}
             <Tooltip content="Sign out" placement="right">
               <button
@@ -1357,7 +1358,7 @@ export function CollectionSidebar({
               size={footerButtonSize}
             />
             <ThemeCycleButton placement="top" size={footerButtonSize} />
-            <SidebarFeedback collectionSlug={collectionSlug} enabled={feedbackEnabled} size={footerButtonSize} />
+            <SidebarFeedback adds={feedback} size={footerButtonSize} />
             {accountUrl && <AccountLink href={accountUrl} placement="top" size={footerButtonSize} />}
             <Tooltip content="Sign out" align="end">
               <button

@@ -96,6 +96,17 @@ export interface FeedbackSubmission {
   recentErrors: string | null;
 }
 
+/** What the browser gathers for a report by itself. */
+export interface FeedbackContext {
+  route: string;
+  userAgent: string;
+  viewport: string;
+  language: string;
+  timeZone: string;
+  theme: string;
+  recentErrors: string[];
+}
+
 export type FeedbackParse =
   | {
       ok: true;
@@ -154,6 +165,31 @@ export function sharedPageToken(route: string): string | null {
   return token.length > 0 ? token : null;
 }
 
+/** What the browser gathered, as a report keeps it. */
+type StoredFeedbackContext = Pick<FeedbackSubmission, keyof FeedbackContext | "sharedPage">;
+
+/**
+ * What a browser gathered, trimmed, capped and without a share link's secret. The dialog shows what
+ * is sent along by this same reading (#3642), so it shows what will be stored.
+ */
+export function readFeedbackContext(raw: { readonly [Key in keyof FeedbackContext]?: unknown }): StoredFeedbackContext {
+  const errors = Array.isArray(raw.recentErrors)
+    ? raw.recentErrors
+        .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+        .slice(-FEEDBACK_ERRORS_MAX)
+        .map((entry) => entry.trim().slice(0, ERROR_LINE_MAX))
+    : [];
+  return {
+    ...redactRoute(typeof raw.route === "string" ? raw.route : "/"),
+    userAgent: text(raw.userAgent, SHORT_FIELD_MAX),
+    viewport: text(raw.viewport, 40),
+    language: text(raw.language, 40),
+    timeZone: text(raw.timeZone, 80),
+    theme: text(raw.theme, 20),
+    recentErrors: errors.length > 0 ? errors.join("\n") : null,
+  };
+}
+
 /**
  * Read a submission out of whatever the request body was. Refuses with a sentence a person can act
  * on; trims and caps everything else rather than refusing it, because context that is too long is
@@ -174,32 +210,17 @@ export function parseFeedbackSubmission(body: unknown): FeedbackParse {
     return { ok: false, message: `Keep the report under ${FEEDBACK_MESSAGE_MAX} characters.` };
   }
 
-  const rawRoute = typeof raw.route === "string" ? raw.route : "/";
-  const { route, sharedPage } = redactRoute(rawRoute);
-  const errors = Array.isArray(raw.recentErrors)
-    ? raw.recentErrors
-        .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
-        .slice(-FEEDBACK_ERRORS_MAX)
-        .map((entry) => entry.trim().slice(0, ERROR_LINE_MAX))
-    : [];
-
+  const context = readFeedbackContext(raw);
   return {
     ok: true,
     honeypot: typeof raw.website === "string" && raw.website.trim().length > 0,
-    shareToken: sharedPage ? sharedPageToken(rawRoute) : null,
+    shareToken: context.sharedPage && typeof raw.route === "string" ? sharedPageToken(raw.route) : null,
     submission: {
       kind: raw.kind,
       message,
       contact: text(raw.contact, FEEDBACK_CONTACT_MAX),
       collectionSlug: text(raw.collectionSlug, SHORT_FIELD_MAX),
-      route,
-      sharedPage,
-      userAgent: text(raw.userAgent, SHORT_FIELD_MAX),
-      viewport: text(raw.viewport, 40),
-      language: text(raw.language, 40),
-      timeZone: text(raw.timeZone, 80),
-      theme: text(raw.theme, 20),
-      recentErrors: errors.length > 0 ? errors.join("\n") : null,
+      ...context,
     },
   };
 }

@@ -13,7 +13,7 @@ import { listResponse, parseListWindow } from "../list";
 import { optionalString, requiredString } from "../params";
 import { ImageAnswer, type Operation, type OperationContext } from "../types";
 
-// The administrator's feedback tools (#2720): the reports sent with "Report a problem", read and
+// The administrator's feedback tools (#2720): the reports sent with "Send feedback", read and
 // triaged by an agent. They are **not** in `OPERATIONS` — they are about the instance, not about the
 // token's collection — and reach only a credential whose account is an administrator
 // (`admin-registry.ts`). The functions they call check that again themselves.
@@ -104,7 +104,7 @@ export const listFeedbackOperation: Operation = {
   method: "GET",
   path: "/admin/feedback",
   description:
-    "Instance administrators only. List the reports people sent with “Report a problem” — from inside the app and from pages shared with customers — newest first. Pass `status` to narrow them; triage starts with `status=new`.",
+    "Instance administrators only. List the reports people sent with “Send feedback” inside the app, from pages shared with customers and through an assistant, newest first. Pass `status` to narrow them; triage starts with `status=new`.",
   writes: false,
   instance: true,
   parameters: [

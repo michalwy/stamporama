@@ -1,6 +1,6 @@
 # In-app feedback
 
-*Report a problem* (#2720): where it is offered, what a report carries, where it is read. Read this
+*Send feedback* (#2720): where it is offered, what a report carries, where it is read. Read this
 before touching `src/lib/feedback*.ts`, `src/app/feedback/`, `/api/feedback` or the admin MCP tools.
 The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [`admin.md`](admin.md).
 
@@ -15,14 +15,15 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   the picture sweep goes on.
   Everything below is about an installation that has it on. A new way in asks the setting, which
   `tests/unit/feedback-setting.test.ts` holds.
-- **Two entry points, one dialog.** Inside a collection it is the sidebar's *Report a problem* (a
-  row when the sidebar is open, an icon on the rail), signed in. On the five pages shared with a
-  customer — `/p`, `/s`, `/t`, `/spec`, `/fb` — it is `SharedPageFeedback`: one muted, non-printing
+- **Two entry points, one dialog, two names** (#3642; the owner, 2026-12-25). Inside a collection it is the
+  sidebar's *Send feedback* (an icon in the footer row and on the rail), signed in. On the five pages shared with a
+  customer — `/p`, `/s`, `/t`, `/spec`, `/fb` — it is `SharedPageFeedback`, *Report a problem*: one muted, non-printing
   line at the foot of the page, in the page's language (`feedback-labels.ts`: en, pl, de, English
   otherwise), for a visitor with no account. **Discreet is the owner's word** (2026-11-27): the page
   is the seller's document for their buyer and the link is not part of it. It is not on the dead-link
   notices, and `/o/…` is a signed-in redirect, not a shared page. The contact field is offered only
-  to the anonymous visitor; a collector is reachable through their account.
+  to somebody without an account in that browser; a collector is reachable through theirs, and the server
+  keeps no contact of a signed-in sender. The dialog's title is `labels.entry[place]`.
 - **The dialog is portalled to `<body>`** (#2725). The sidebar that opens it is `position: sticky`,
   its own stacking context, so drawn in place the dialog ranked only within the sidebar and the
   stamp cards of the main column painted over its fields (v1.4.0). `FeedbackDialog` returns
@@ -53,13 +54,15 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   `sharp`'s default, since a high-resolution scan sheet is legitimately larger.
 - **Pictures ride along, from anyone who may send** (#2727; the owner, 2026-11-28): images only —
   PNG, JPEG, WebP, read from the bytes (`sniffFeedbackAttachment`, the conversation log's reader with
-  PDF refused) — **at most 5 per report, 10 MB each**, for an anonymous visitor of a shared page as
+  PDF refused) — **at most 5 per report, 10 MB each and 20 MB together** (#3642), for an anonymous visitor of a shared page as
   for a signed-in collector. The rules are `feedback-attachment-rules.ts` (pure; the dialog checks
   count, size and declared type as files are added, the route checks them again, the bytes are the
   server's); the dialog takes them from a picker or **pasted anywhere in it**. The request is then
   `multipart/form-data` — the report as JSON in `report`, the files in `file` — and a report without
   pictures may still be plain JSON. A refused picture refuses the whole report (`400` too many,
-  `413` too large, `422` not a picture), and nothing is stored. **`/api/feedback` is out of the
+  `413` too large, alone or together, `422` not a picture), and nothing is stored. The answer's `problem`
+  names the limit that was passed, and the dialog says it in its own language (`refusedSentence`), stays
+  open and keeps the text and the pictures. **`/api/feedback` is out of the
   proxy's matcher** (`src/proxy.ts`): Next buffers a body for the proxy only up to
   `proxyClientMaxBodySize`, 10 MB by default, and hands the route the cut copy — every other
   upload is kept off it by its `multipart/form-data` type since #2735
@@ -89,9 +92,15 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   remembered by `feedback-context.ts` from the moment a screen carrying the entry point is drawn). A
   `Json` column would also have to be added to the list `tests/unit/prisma-text-trim.test.ts` pins.
 - **The dialog names everything that rides along** (#3641): `attached` in `feedback-labels.ts`, one
-  sentence for a signed-in sender and one for a visitor of a shared page, who is not told of an account
-  or a collection. A field added to `feedback-context.ts` or to `createFeedbackReport` goes into both,
+  sentence for a signed-in sender, one for a visitor of a shared page, who is not told of an account
+  or a collection, and one for somebody signed in there, whose account the server records (#3642). A field added to `feedback-context.ts` or to `createFeedbackReport` goes into both,
   in all three languages, and into the user guide; `tests/unit/feedback-rules.test.ts` holds it.
+- **And shows every value on request** (#3642): `sentAlong` (`feedback-sent-along.ts`, pure), drawn by
+  `sent-along.tsx`. It reads the browser's fields with `readFeedbackContext`, which the server stores by, so
+  the list is what will be stored, a shared page's address without its token included; the context is gathered
+  once, as the dialog opens, and that is what is sent. What the server adds comes from the page as
+  `FeedbackServerAdds`: the collection's layout, or `sharedPageFeedbackAdds()` on a shared page, which reads the
+  session as the route does. The integration test compares the list with a stored report, column by column.
 - **The collection is resolved from the slug for the sender's own account**, so a report cannot be
   attached to somebody else's collection. `userId` and `collectionId` go null when either is deleted:
   a report outlives both.

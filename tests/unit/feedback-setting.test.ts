@@ -32,29 +32,42 @@ describe("feedbackEnabled", () => {
   });
 });
 
+const ACCOUNT = { name: "Anna", email: "anna@example.com" };
+
 describe("the way in, inside a collection", () => {
   const draw = (enabled: boolean) =>
-    renderToStaticMarkup(createElement(SidebarFeedback, { collectionSlug: "stamps", enabled }));
+    renderToStaticMarkup(
+      createElement(SidebarFeedback, {
+        adds: enabled ? { account: ACCOUNT, collection: { name: "Stamps", slug: "stamps" }, appVersion: "1.2.3" } : null,
+      })
+    );
 
-  it("is Report a problem where feedback is on", () => {
-    assert.match(draw(true), /<button[^>]*aria-label="Report a problem"/);
-    assert.doesNotMatch(draw(true), /github\.com/);
+  it("is Send feedback where feedback is on", () => {
+    assert.match(draw(true), /<button[^>]*aria-label="Send feedback"/);
+    assert.doesNotMatch(draw(true), /github\.com|Report a problem/);
   });
 
   it("is a plain link to the project's new-issue page where it is off, with nothing filled in", () => {
     const html = draw(false);
     assert.match(html, /<a href="https:\/\/github\.com\/michalwy\/stamporama\/issues\/new"[^>]*aria-label="Report an issue on GitHub"/);
     assert.match(html, /rel="noopener noreferrer"/);
-    assert.doesNotMatch(html, /<button|Report a problem/);
+    assert.doesNotMatch(html, /<button|Send feedback/);
   });
 });
 
 describe("the foot of a shared page", () => {
-  const draw = (enabled: boolean) =>
-    renderToStaticMarkup(createElement(SharedPageFeedback, { language: "en", enabled }));
+  const draw = (enabled: boolean, language = "en") =>
+    renderToStaticMarkup(
+      createElement(SharedPageFeedback, {
+        language,
+        adds: enabled ? { account: null, collection: null, appVersion: "1.2.3" } : null,
+      })
+    );
 
   it("offers Report a problem beside the source where feedback is on", () => {
     assert.match(draw(true), /<button[^>]*>Report a problem<\/button>.* · .*Source code/);
+    assert.match(draw(true, "pl"), /<button[^>]*>Zgłoś problem<\/button>/);
+    assert.match(draw(true, "de"), /<button[^>]*>Problem melden<\/button>/);
   });
 
   it("keeps the link to the source alone where it is off", () => {

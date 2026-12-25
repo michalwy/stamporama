@@ -18,6 +18,7 @@ import {
   specificationThumbs,
 } from "@/app/c/[collectionSlug]/offers/[offerId]/specification/specification-document";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
+import { sharedPageFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 
 // **An offer's specification, for a buyer with a link** (#1760): the printable page's contents
@@ -105,7 +106,7 @@ export default async function OfferSpecificationSharePage({ params }: SharePageP
           offerSpecificationSharePhotoPath(token, photoId)
         )}
       />
-      <SharedPageFeedback language={spec.language} enabled={feedbackEnabled()} />
+      <SharedPageFeedback language={spec.language} adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null} />
     </main>
   );
 }

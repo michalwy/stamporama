@@ -149,7 +149,7 @@ part (#2979):
 | The Dashboard: the operational screen of work waiting | [`dashboard.md`](docs/agents/dashboard.md) |
 | Phone screens: the `/phone` path, what the phone does and does not | [`phone.md`](docs/agents/phone.md) |
 | The administrator's panel: accounts, storage per collection, deleting a collection or an account, the registration switch | [`admin.md`](docs/agents/admin.md) |
-| *Report a problem*: the dialog, `/api/feedback`, shared pages, the admin MCP tools | [`feedback.md`](docs/agents/feedback.md) |
+| *Send feedback*, and *Report a problem* on shared pages: the dialog, `/api/feedback`, shared pages, the admin MCP tools | [`feedback.md`](docs/agents/feedback.md) |
 | Dialogs, escape handling, sidebar, settings, notifications | [`ui-shell.md`](docs/agents/ui-shell.md) *(h)* |
 | Toolbars, filters, selections, reordering, tooltips, icons, tokens, form fields, toast, printing | [`ui-patterns.md`](docs/agents/ui-patterns.md) *(h)* |
 | The Project model, cloud threads, branches, pull requests, verification | [`collaboration.md`](docs/agents/collaboration.md); why, only when changing a rule: [`collaboration-rationale.md`](docs/agents/collaboration-rationale.md) |
