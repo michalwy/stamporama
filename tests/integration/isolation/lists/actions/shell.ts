@@ -2,6 +2,7 @@
 import { collection, form, ids, TYPED } from "../build";
 import type { ActionList } from "../types";
 
+const OWN_REPORTS = "is about the account's own reports to whoever runs the installation, never about a collection";
 const NO_KEY = "needs a key of an AI service, and the collection has none";
 
 export const shellActions: readonly ActionList[] = [
@@ -24,6 +25,13 @@ export const shellActions: readonly ActionList[] = [
       },
     },
     open: { setRegistrationOpenAction: "is about the installation: it names no collection, and only an administrator may" },
+  },
+  {
+    file: "my-feedback",
+    entries: {
+      commentOnMyFeedbackAction: { args: ({ id }) => [id("feedback_report"), TYPED], reachesClosed: OWN_REPORTS },
+      reopenMyFeedbackAction: { args: ({ id }) => [id("feedback_report"), TYPED], refusesOwn: "the report is open" },
+    },
   },
   {
     file: "ai-suggestions",

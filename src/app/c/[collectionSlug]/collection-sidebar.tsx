@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { phoneHomePath } from "@/lib/phone";
 import { signOut } from "@/app/sign-out";
-import { ActionItemsBell } from "./action-items-bell";
+import { ActionItemsBell, useWaitingCount } from "./action-items-bell";
 import { QuickJumpBox } from "./quick-jump-box";
 import { Icon, type IconName } from "@/app/icons";
 import { AppVersionLabel } from "./shared/app-version-label";
@@ -15,7 +15,7 @@ import { useEscapeLayer } from "@/app/escape-stack";
 import { useAnchoredPlacement } from "@/app/use-anchored-placement";
 import { useSidebarFold } from "./shared/use-sidebar-fold";
 import { isSidebarFoldShortcut } from "./sidebar-fold";
-import { FOOTER_BUTTON_SIZE, FOOTER_BUTTON_SIZE_OF_SEVEN, railIconButtonStyle } from "./sidebar-rail-style";
+import { countBubbleStyle, footerButtonSizeFor, railIconButtonStyle } from "./sidebar-rail-style";
 import { SourceCodeLink } from "@/app/source-code-link";
 import {
   SECTION_ICONS,
@@ -587,6 +587,7 @@ function RailLink({
   label,
   tint,
   active,
+  waiting = 0,
   placement = "right",
   size,
 }: {
@@ -595,6 +596,8 @@ function RailLink({
   label: string;
   tint: string | null;
   active: boolean;
+  /** How many things there wait for the person, in an amber bubble on the icon; none at zero. */
+  waiting?: number;
   /** Where the hint opens: beside the rail, or above the expanded sidebar's footer row (#2778). */
   placement?: TooltipPlacement;
   size?: string;
@@ -606,13 +609,14 @@ function RailLink({
     if (href.startsWith("/")) router.prefetch(href);
   };
   const activeColor = tint ? `var(--color-tag-${tint})` : "var(--color-accent)";
+  const name = waiting > 0 ? `${label} — ${waiting} waiting on you` : label;
 
   return (
-    <Tooltip content={label} placement={placement}>
+    <Tooltip content={name} placement={placement}>
       <Link
         href={href}
         prefetch={false}
-        aria-label={label}
+        aria-label={name}
         aria-current={active ? "page" : undefined}
         onFocus={warmUp}
         onMouseEnter={() => {
@@ -622,6 +626,7 @@ function RailLink({
         onMouseLeave={() => setHovered(false)}
         style={{
           ...railIconButtonStyle(false, size),
+          position: "relative",
           color: active ? activeColor : tint ? `var(--color-tag-${tint})` : "var(--color-text-secondary)",
           background: active
             ? tint
@@ -634,6 +639,7 @@ function RailLink({
         }}
       >
         <Icon name={icon} />
+        {waiting > 0 && <span style={countBubbleStyle("var(--color-warning)")}>{waiting}</span>}
       </Link>
     </Tooltip>
   );
@@ -832,7 +838,9 @@ export function CollectionSidebar({
   const router = useRouter();
 
   const base = `/c/${collectionSlug}`;
-  const footerButtonSize = accountUrl ? FOOTER_BUTTON_SIZE_OF_SEVEN : FOOTER_BUTTON_SIZE;
+  // All collections, Settings, Phone screens, the theme, Send feedback and Sign out are always there.
+  const footerButtonSize = footerButtonSizeFor(6 + (feedback ? 1 : 0) + (accountUrl ? 1 : 0));
+  const feedbackWaiting = useWaitingCount(collectionId, "feedback-question");
 
   /**
    * Which sections are open.
@@ -1176,6 +1184,16 @@ export function CollectionSidebar({
             />
             <ThemeCycleButton placement="right" />
             <SidebarFeedback adds={feedback} placement="right" />
+            {feedback && (
+              <RailLink
+                href={`${base}/feedback`}
+                icon="myFeedback"
+                label="My feedback"
+                tint={null}
+                active={isNavScreenActive(pathname, base, { path: "/feedback" })}
+                waiting={feedbackWaiting}
+              />
+            )}
             {accountUrl && <AccountLink href={accountUrl} placement="right" />}
             <Tooltip content="Sign out" placement="right">
               <button
@@ -1359,6 +1377,18 @@ export function CollectionSidebar({
             />
             <ThemeCycleButton placement="top" size={footerButtonSize} />
             <SidebarFeedback adds={feedback} size={footerButtonSize} />
+            {feedback && (
+              <RailLink
+                href={`${base}/feedback`}
+                icon="myFeedback"
+                label="My feedback"
+                tint={null}
+                active={isNavScreenActive(pathname, base, { path: "/feedback" })}
+                waiting={feedbackWaiting}
+                placement="top"
+                size={footerButtonSize}
+              />
+            )}
             {accountUrl && <AccountLink href={accountUrl} placement="top" size={footerButtonSize} />}
             <Tooltip content="Sign out" align="end">
               <button

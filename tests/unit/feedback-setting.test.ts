@@ -82,7 +82,7 @@ it("every screen that carries a way in asks the setting", () => {
   const drawn = readdirSync(app, { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".tsx"))
     .map((file) => ({ file, text: readFileSync(path.join(app, file), "utf8") }))
-    .filter(({ text }) => /<(SharedPageFeedback|CollectionSidebar|FeedbackSection)\b/.test(text));
-  assert.equal(drawn.length, 7, "the five shared pages, the collection's layout and the panel");
+    .filter(({ text }) => /<(SharedPageFeedback|CollectionSidebar|FeedbackSection|MyFeedbackList|MyFeedbackReport)\b/.test(text));
+  assert.equal(drawn.length, 9, "the five shared pages, the collection's layout, the panel and the two of My feedback");
   for (const { file, text } of drawn) assert.match(text, /\bfeedbackEnabled\(\)/, file);
 });

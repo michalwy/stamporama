@@ -42,6 +42,12 @@ import { SentAlong } from "./sent-along";
 /** Wider than the shell's default: the form is one column, and the values of what is sent along need room. */
 const DIALOG_WIDTH = "44rem";
 
+/** What a report about an earlier one begins with. */
+export interface FeedbackDraft {
+  kind: FeedbackKind;
+  message: string;
+}
+
 /** A picture chosen for the report, with the address its preview is drawn from. */
 interface ChosenPicture {
   key: number;
@@ -73,17 +79,22 @@ export function FeedbackDialog({
   labels,
   place,
   adds,
+  initial,
+  onSent,
   onClose,
 }: {
   labels: FeedbackLabels;
   place: FeedbackPlace;
   /** What the server adds to the report, shown before it is sent. */
   adds: FeedbackServerAdds;
+  /** What the form begins with, for a report about an earlier one (#3640). */
+  initial?: FeedbackDraft;
+  onSent?: () => void;
   onClose: () => void;
 }) {
   const { toast } = useToast();
-  const [kind, setKind] = useState<FeedbackKind>("problem");
-  const [message, setMessage] = useState("");
+  const [kind, setKind] = useState<FeedbackKind>(initial?.kind ?? "problem");
+  const [message, setMessage] = useState(initial?.message ?? "");
   const [contact, setContact] = useState("");
   const [website, setWebsite] = useState("");
   const [pending, setPending] = useState(false);
@@ -94,10 +105,17 @@ export function FeedbackDialog({
   // Somebody signed in is reached through their account, and the server keeps no contact of theirs.
   const askContact = adds.account === null;
   const nextKey = useRef(0);
+  const messageField = useRef<HTMLTextAreaElement>(null);
   const previews = useRef<string[]>([]);
 
   // Every preview address is released when the dialog goes.
   useEffect(() => () => previews.current.forEach((url) => URL.revokeObjectURL(url)), []);
+
+  // One types on after what is filled in: the shell gives the field its focus, which keeps the caret.
+  useEffect(() => {
+    const field = messageField.current;
+    field?.setSelectionRange(field.value.length, field.value.length);
+  }, []);
 
   function addPictures(files: readonly File[]) {
     if (files.length === 0) return;
@@ -153,7 +171,15 @@ export function FeedbackDialog({
     try {
       const response = await fetch("/api/feedback", { method: "POST", headers, body });
       if (response.ok) {
-        toast({ message: labels.sent });
+        // Only a signed-in sender is told which report it is, and only inside the app is there a screen
+        // to follow it on (#3640).
+        const { id } = (await response.json().catch(() => ({}))) as { id?: unknown };
+        const report =
+          place === "app" && adds.collection && typeof id === "string"
+            ? { href: `/c/${adds.collection.slug}/feedback/${id}`, linkLabel: "See your report" }
+            : {};
+        toast({ message: labels.sent, ...report });
+        onSent?.();
         onClose();
         return;
       }
@@ -214,6 +240,7 @@ export function FeedbackDialog({
             {labels.message}
           </label>
           <TextArea
+            ref={messageField}
             id="feedback-message"
             value={message}
             onChange={(event) => setMessage(event.target.value)}

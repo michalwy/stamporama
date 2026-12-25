@@ -10,6 +10,9 @@ import {
   offersWithPlatformSale,
 } from "./offers/needs-action-lists";
 import { unseenFailedMail } from "./mail/messages";
+import { listOwnFeedbackReports } from "./feedback";
+import { FEEDBACK_KIND_LABELS, feedbackExcerpt, isFeedbackKind } from "./feedback-rules";
+import { feedbackEnabled } from "./feedback-setting";
 import { salesToReview, salesWithConfirmedBuyerChoice } from "./sales/sale-list";
 import { failedScanPreparations } from "./scan-notices";
 
@@ -43,7 +46,9 @@ import { failedScanPreparations } from "./scan-notices";
  *   is *ready to cut* is not here (#1675): scans go up many at a time, and the purchase's own cards
  *   already say which are waiting;
  * - sales the agent API recorded and the collector has not confirmed (#1948) — the *to review*
- *   marker, which nothing but *Confirm* clears.
+ *   marker, which nothing but *Confirm* clears;
+ * - reports about the app that wait for the collector's answer (#3640) — theirs and not the
+ *   collection's, so every collection shows the same ones.
  *
  * **Providers, not sources**, is the extension point: a provider returns one *or more* groups, so
  * two groups that come out of one read (the offers pair) stay one read. Adding a source is one
@@ -90,7 +95,8 @@ export type ActionItemGroupId =
   | "scan-preparation-failed"
   | "scan-duplicate-held"
   | "sale-api-review"
-  | "sale-buyer-confirmed";
+  | "sale-buyer-confirmed"
+  | "feedback-question";
 
 /**
  * How much is at stake, which is what decides both the tint and the reading order.
@@ -712,6 +718,34 @@ const saleBuyerConfirmedProvider: ActionItemProvider = {
   },
 };
 
+/**
+ * The collector's own reports about the app in which they were asked something (#3640). `warning`:
+ * somebody is waiting for them, and the report stands still until they answer. It goes with the answer,
+ * which gives the report back the status it had. Nothing where the installation takes no feedback.
+ */
+const feedbackQuestionProvider: ActionItemProvider = {
+  async load({ ownerId, limit }) {
+    if (!feedbackEnabled()) return [];
+    const waiting = await listOwnFeedbackReports(ownerId, { status: "waiting", limit, offset: 0 });
+    return [
+      {
+        id: "feedback-question" as const,
+        title: "Question about your feedback",
+        severity: "warning" as const,
+        count: waiting.total,
+        items: waiting.reports.map((report) => ({
+          key: report.id,
+          label: feedbackExcerpt(report.message),
+          detail: isFeedbackKind(report.kind) ? FEEDBACK_KIND_LABELS[report.kind] : report.kind,
+          at: report.updatedAt.toISOString(),
+          href: `feedback/${report.id}`,
+        })),
+        href: "feedback",
+      },
+    ];
+  },
+};
+
 /** Provider order is only the tie-break — {@link SEVERITY_ORDER} decides what the panel leads with,
  * so a source's place in this list never quietly outranks a worse problem from another one. */
 const PROVIDERS: ActionItemProvider[] = [
@@ -727,6 +761,7 @@ const PROVIDERS: ActionItemProvider[] = [
   scanProvider,
   saleReviewProvider,
   saleBuyerConfirmedProvider,
+  feedbackQuestionProvider,
 ];
 
 /**

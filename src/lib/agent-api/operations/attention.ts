@@ -62,7 +62,7 @@ export const getActionItemsOperation: Operation = {
   method: "GET",
   path: "/action-items",
   description:
-    "What is waiting on the collector right now — the app's notification bell: auction lots closing within a day or ended with no outcome, lots about to be bought twice, copies sold elsewhere while still listed, marketplace sales and auctions to record, listings changed or to close, undelivered mail, card scans that failed, sales this API recorded that wait for confirmation, and sales whose buyer confirmed the copy choice and are ready to pack. The question to start a day with.",
+    "What is waiting on the collector right now — the app's notification bell: auction lots closing within a day or ended with no outcome, lots about to be bought twice, copies sold elsewhere while still listed, marketplace sales and auctions to record, listings changed or to close, undelivered mail, card scans that failed, sales this API recorded that wait for confirmation, sales whose buyer confirmed the copy choice and are ready to pack, and questions asked about the feedback the collector sent. The question to start a day with.",
   writes: false,
   parameters: [
     {

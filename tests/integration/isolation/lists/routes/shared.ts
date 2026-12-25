@@ -88,6 +88,8 @@ export const otherLinkRoutes: RouteList = {
 
 const FORM = { "content-type": "application/x-www-form-urlencoded" };
 
+const OWN_REPORTS = "is about the account's own reports to whoever runs the installation, never about a collection";
+
 export const otherRoutes: RouteList = {
   "GET api/admin/feedback-attachments/[attachmentId]": {
     params: ({ id }) => ({ attachmentId: id("feedback_attachment") }),
@@ -103,6 +105,8 @@ export const otherRoutes: RouteList = {
       }),
   },
   "GET api/files/[key]": { params: ({ secret }) => ({ key: secret("file") }) },
+  "GET api/my-feedback": { reachesClosed: OWN_REPORTS },
+  "GET api/my-feedback/[reportId]": { params: ({ id }) => ({ reportId: id("feedback_report") }), reachesClosed: OWN_REPORTS },
   "PUT api/files/[key]": {
     params: ({ secret }) => ({ key: secret("upload") }),
     body: () => new TextEncoder().encode(JSON.stringify({ stamp_id: "typed", name: TYPED })),

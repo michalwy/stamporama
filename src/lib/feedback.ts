@@ -354,6 +354,7 @@ const OWN_REPORT_SELECT = {
   id: true,
   createdAt: true,
   updatedAt: true,
+  source: true,
   kind: true,
   message: true,
 } as const;
@@ -364,6 +365,8 @@ interface OwnFeedbackReportBase extends FeedbackStanding {
   id: string;
   createdAt: Date;
   updatedAt: Date;
+  /** One of `FEEDBACK_SOURCES`: whether it was sent from the app or through an assistant. */
+  source: string;
   kind: string;
   message: string;
 }
@@ -378,14 +381,16 @@ export interface OwnFeedbackReportDetail extends OwnFeedbackReportBase {
   comments: FeedbackCommentView[];
 }
 
-/** The reports a person sent signed in, the one that changed last first, with the count of them all. */
+/** The reports a person sent signed in, the one that changed last first, with the count of them all; or
+ *  only those that stand at `status`. */
 export async function listOwnFeedbackReports(
   userId: string,
-  options: { limit: number; offset: number }
+  options: { limit: number; offset: number; status?: FeedbackStatus }
 ): Promise<{ reports: OwnFeedbackReport[]; total: number }> {
+  const where = { userId, ...(options.status ? { status: options.status } : {}) };
   const { rows, total } = await personDb(userId).$transaction(async (tx) => ({
     rows: await tx.feedbackReport.findMany({
-      where: { userId },
+      where,
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       skip: options.offset,
       take: options.limit,
@@ -394,7 +399,7 @@ export async function listOwnFeedbackReports(
         comments: { select: { author: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
       },
     }),
-    total: await tx.feedbackReport.count({ where: { userId } }),
+    total: await tx.feedbackReport.count({ where }),
   }));
   return { reports: rows.map(({ comments, ...report }) => ({ ...report, lastCommentBy: comments[0]?.author ?? null })), total };
 }

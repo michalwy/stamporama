@@ -382,6 +382,8 @@ function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () =>
       dismissable={!isPending}
     >
       <form
+        // Fills the panel, so the report scrolls between the header and the buttons, which stay in view.
+        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
         onSubmit={(event) => {
           event.preventDefault();
           save();

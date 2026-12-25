@@ -1,26 +1,33 @@
 "use client";
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useContext, useState, type CSSProperties, type ReactNode } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { feedbackLabels } from "@/lib/feedback-labels";
 import type { FeedbackServerAdds } from "@/lib/feedback-sent-along";
 import { SourceCodeLink } from "@/app/source-code-link";
-import { FeedbackDialog } from "./feedback-dialog";
+import { FeedbackDialog, type FeedbackDraft } from "./feedback-dialog";
+import { MY_FEEDBACK_KEY } from "./my-feedback-key";
 // Loaded with the entry point, not with the dialog: the page's errors are remembered from the
 // moment a screen carrying it is drawn.
 import "./feedback-context";
 
 /**
- * The entry point inside a collection (#2720): the sidebar hands in how its own entries are drawn —
- * a row when it is open, an icon when it is folded — and this adds only the dialog behind it.
+ * The entry point inside a collection (#2720): whoever offers it hands in how it is drawn — the
+ * sidebar's icon, a button of *My feedback* (#3640) — and this adds only the dialog behind it.
  */
 export function SendFeedback({
   adds,
+  initial,
   children,
 }: {
   adds: FeedbackServerAdds;
+  /** What the form begins with; empty when left out. */
+  initial?: FeedbackDraft;
   children: (open: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // *My feedback* may be the screen it is opened over, and then shows the new report.
+  const queryClient = useContext(QueryClientContext);
   return (
     <>
       {children(() => setOpen(true))}
@@ -29,6 +36,8 @@ export function SendFeedback({
           labels={feedbackLabels("en")}
           place="app"
           adds={adds}
+          initial={initial}
+          onSent={() => void queryClient?.invalidateQueries({ queryKey: MY_FEEDBACK_KEY })}
           onClose={() => setOpen(false)}
         />
       )}

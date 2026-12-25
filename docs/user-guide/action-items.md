@@ -129,6 +129,10 @@ say — that still had not gone through after an hour of retries. The row names 
 the mail provider's reason. A message that got through on a later attempt never appears here.
 Opening **Settings → Email**, where every undelivered message is listed, clears it.
 
+**Question about your feedback** — amber. Whoever runs your installation has asked you something about a
+[report you sent](feedback.md#my-feedback), and it waits for your answer. The row opens the report. It is about you
+and not about this collection, so it is on the bell of each of your collections; answering it clears it from all.
+
 **Card scan could not be prepared** — amber. A card scan whose bytes all arrived but which the app
 could not turn into a card — the row says why. It waits for you on the order's **Card scans**
 section, where **Try again** prepares it once more from what was already uploaded and **Discard**

@@ -7,8 +7,9 @@ import { externalProvider } from "@/lib/auth-source";
 import { allCollectionsHref } from "@/lib/desk-collection";
 import { getCollectionBySlug } from "@/lib/shell/collection-access";
 import { QueryProvider } from "@/app/query-provider";
+import { collectionFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
-import { getAppReleaseDate, getAppVersion, getAppVersionLabel } from "@/lib/version";
+import { getAppReleaseDate, getAppVersionLabel } from "@/lib/version";
 import { CollectionSidebar } from "./collection-sidebar";
 import { CollectionFrame } from "./collection-frame";
 import { ScanUploadsPanel } from "./scan-uploads-panel";
@@ -91,11 +92,7 @@ export default async function CollectionLayout({
                   allCollectionsHref={allCollectionsHref(externalProvider())}
                   feedback={
                     feedbackEnabled()
-                      ? {
-                          account: { name: session.user.name, email: session.user.email },
-                          collection: { name: collection.name, slug: collectionSlug },
-                          appVersion: getAppVersion(),
-                        }
+                      ? collectionFeedbackAdds(session.user, { name: collection.name, slug: collectionSlug })
                       : null
                   }
                 />

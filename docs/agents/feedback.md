@@ -153,6 +153,24 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
 - **The two settings belong to the installation's `.env`**; how they get there on the owner's
   instance is the deployment's business, outside this repository (#3016).
 
+## My feedback
+
+The sender's own screen (#3640; the owner, 2026-12-25): `/c/<slug>/feedback` and `/<reportId>` under it.
+
+- **It decides nothing itself.** It reads what the collector's tools read (`agentOwnReportRow`, `agentOwnReportDetail`,
+  through `/api/my-feedback`) and writes through `feedback-conversation.ts`. What may be done with a report comes
+  with it (`canComment`, `canReopen`, `reopenUntil`). A rule about own reports goes there, never into the screen.
+- **The reports are the person's**, so the list is the same in every collection of theirs, closed ones apart, and
+  the routes name no collection. An administrator sees only their own here, too; everybody's are on the panel.
+- **The words are the owner's**: `feedback-reporter-words.ts` (pure), held by a unit test. Only *Waiting on you*
+  stands out, in amber. *Closed without change* refers to the conversation only where support wrote something.
+- **Three ways in**: the sidebar beside *Send feedback*, the bell's group *Question about your feedback*, and *See
+  your report* in the thanks after sending, for which `POST /api/feedback` tells a signed-in sender the report's id.
+  Shared pages have none, nor have the phone screens.
+- **With an external provider the list says that it holds what was sent from here**: the same account may be used
+  in other installations.
+- **After the 30 days** the form opens filled in with a text that names the old report (`followUpMessage`).
+
 ## The conversation, and the fix
 
 Built by #3639; the rules are pure, in `feedback-lifecycle.ts`, and every writer goes through them.

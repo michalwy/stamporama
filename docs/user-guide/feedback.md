@@ -43,6 +43,8 @@ collection are attached; only what you write and the pictures you add, with thei
 If a report cannot be sent, because a picture is too large or too many were sent within an hour, the dialog says
 why and stays open. What you wrote and the pictures you added are still there.
 
+Once it is sent, **See your report** in the thanks opens it under [My feedback](#my-feedback).
+
 ## Adding pictures
 
 A screenshot often says more than a paragraph. **Paste one** (Ctrl+V, or ⌘V on a Mac) anywhere in
@@ -68,29 +70,46 @@ your account and the app's version nothing is sent but the words and the picture
 may be at most 6,000,000 bytes (6 MB) together; larger ones can be sent from the app. Reports sent here and
 by the assistant count together: at most 30 an hour.
 
-The assistant can also list the reports you have sent, from the app or through it, and say where each one
-stands. Reports sent from a shared page without signing in are nobody's and are not in the list.
+The assistant can also list the reports you have sent, from the app or through it, say where each one
+stands, and answer or reopen one for you: the same as under [My feedback](#my-feedback).
+
+## My feedback
+
+**My feedback**, the icon beside *Send feedback* at the bottom of the sidebar, lists the reports you have sent
+while signed in, the one that changed last first: how each begins and when you sent it, its kind, its status and
+its last change. They are yours and not a collection's, so the list is the same in each of your collections. One
+your assistant sent says so. **Reply** stands beside the status when the last word came from *Support*. Reports
+sent from a shared page without signing in are nobody's and are not in the list.
+
+If you sign in to Stamporama through another service, you may use it at more than one address. The list then holds
+the reports you sent from this one, and says so.
+
+Open a report to see all you wrote, the names of the pictures you added, its status and the conversation about it.
+
+**When there is a question for you**, the report is *Waiting on you*, in amber. The *My feedback* icon shows how
+many wait, and the bell lists them under [Question about your feedback](action-items.md#what-it-reports). Both
+go away with your answer.
 
 ## What becomes of a report
 
-A report you sent signed in is in one of these states:
+A report you sent signed in has one of these statuses:
 
-- **new**: nobody has read it yet;
-- **accepted**: it was read and is on the list;
-- **in progress**: somebody is working on it;
-- **waiting**: there is a question for you;
-- **fix ready**: the fix is made, and you get it when your installation is next updated;
-- **done**: it is settled. If a fix was named, it is in the version you use;
-- **closed**: it was closed without a change. The conversation should say why.
+- **New**: nobody has looked at it yet;
+- **Accepted**: it was read and is on the list;
+- **In progress**: somebody is working on it;
+- **Waiting on you**: there is a question for you;
+- **Fix ready, awaiting release**: the fix is made, and you get it when your installation is next updated;
+- **Done**: it is settled. If something was changed, it is in the version you use;
+- **Closed without change**: the conversation should say why.
 
 Whoever runs your installation can **write to you** about it, and you can write back, up to 4,000 characters
-at a time. What they write comes from *Support*, without a name, and an AI assistant may have written it. For
-now you read the conversation and answer through [your assistant](agent-api.md#reporting-a-problem-with-stamporama-itself).
-Your answer to a question gives the report back the state it had before.
+at a time. What they write comes from *Support*, without a name, and an AI assistant may have written it.
+Your answer to a question gives the report back the status it had before.
 
 You can write about a report as long as it is open, also while its fix waits for the update. Once it is done or
-closed you can **reopen** it within **30 days**, saying why; it is then new again. After that, send a new report
-that names the old one. Reports closed before this was introduced cannot be reopened.
+closed you can **reopen** it within **30 days**, saying why; it is then new again. The report says until when. After
+that, **Send a new report** opens the form with the old one named in it. Reports closed before this was introduced
+cannot be reopened.
 
 What you write counts with your reports: at most 30 an hour together. A report sent from a shared page without
 signing in has no conversation.
