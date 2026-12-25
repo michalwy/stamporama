@@ -13,8 +13,9 @@ model InstanceSettings {
 }
 
 // A report sent with "Report a problem" (#2720) — from inside a collection by its collector, or from
-// a page shared with a customer by somebody with no account. Instance-level: it is read in the
-// administrator's panel and through the admin MCP tools, never from inside a collection.
+// a page shared with a customer by somebody with no account, or by a collector's assistant through MCP
+// (#3638). Instance-level: it is read in the administrator's panel and through the admin MCP tools, and
+// by the account that sent it through MCP, never from inside a collection.
 //
 // The account and the collection are kept as plain relations that go null when either is deleted —
 // a report about a problem outlives the account that reported it. Everything from `route` down is
@@ -25,7 +26,7 @@ model FeedbackReport {
   id           String   @id @default(cuid())
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-  /** `app` or `shared`, from `FEEDBACK_SOURCES`. */
+  /** `app`, `shared` or `mcp`, from `FEEDBACK_SOURCES`. */
   source       String
   /** `problem`, `idea` or `question`, from `FEEDBACK_KINDS`. */
   kind         String

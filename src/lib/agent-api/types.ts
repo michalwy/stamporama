@@ -104,6 +104,13 @@ export interface Operation {
    */
   readonly writes: boolean;
   /**
+   * Set on an operation that writes, and that a credential which may only **read** can still call
+   * (#3638, the owner, 2026-12-25): what it writes is the account's own word to whoever runs the
+   * installation, and nothing in a collection. `writes` stays true, so a client still sees that the
+   * tool writes and can ask first. Never set it on an operation that changes a collection.
+   */
+  readonly readScopeSuffices?: true;
+  /**
    * Set on an operation that is about the **instance** and not about a collection — the
    * administrator's (#2720). `/api/mcp` gives such a tool no `collection` argument and calls it
    * without choosing one (#2728), so its handler must not read `context.collectionId`.

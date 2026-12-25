@@ -33,7 +33,9 @@ Connectors → Add custom connector** — this is the whole of it:
    - **Only selected collections** — the ones you tick, and no others.
 
    Then choose what it **may do** — *Read only* or *Read and write*, for all of them alike — and
-   press **Allow**. **Cancel** sends you back with nothing connected.
+   press **Allow**. *Read only* changes nothing in them; all it can send is a
+   [report about Stamporama itself](#reporting-a-problem-with-stamporama-itself), where your
+   installation takes them. **Cancel** sends you back with nothing connected.
 
 There is no token to copy. The app keeps itself connected from then on, and acts as you, on the
 collections you chose. **One connector is enough for all of them**: when it reaches more than one,
@@ -77,8 +79,10 @@ instance.
 3. Pick **Agent** for what it is for. That is only a label, so you can tell this row of the list from
    the extension's; it does not change what the token may do.
 4. Pick what it **may do**:
-   - **Read only** — it can look at this collection and nothing else. Anything that would change
-     something is refused, and the assistant is told which kind of token would have been needed.
+   - **Read only** — it can look at this collection and change nothing in it. Anything that would
+     change it is refused, and the assistant is told which kind of token would have been needed. All it
+     can send is a [report about Stamporama itself](#reporting-a-problem-with-stamporama-itself), where
+     your installation takes them.
    - **Read and write** — it can change things too.
 
    **Start with read only.** You can always make a second token later, and an assistant that can only
@@ -1194,7 +1198,8 @@ Two things it will never do, however you ask, and they are absent rather than sw
   about them it reads only when it looks the contact up — see *your contacts* above — and it never
   changes them.
 
-And with a **read only** token it changes nothing at all, which is the setting to start from.
+And with a **read only** token it changes nothing in your collection at all, which is the setting to
+start from.
 
 ## Seeing an issue as a sheet
 
@@ -1273,6 +1278,31 @@ A prompt for the pilot:
 The pictures cost the assistant's context: a tile is about 1,300 tokens at its default size, so a
 long run is better done a card or fifty tiles at a time.
 
+## Reporting a problem with Stamporama itself
+
+When the assistant meets an error or a missing function, it can report it to whoever runs your
+installation, as you would with [Report a problem](feedback.md). These tools are there only where
+[in-app feedback is turned on](feedback.md#turning-it-on), and none of them asks for a collection: a report
+is about the app.
+
+- `send_feedback` — sends a **problem**, an **idea** or a **question** in your name, up to 4,000 characters,
+  with up to 5 pictures (PNG, JPEG or WebP, 6 MB together; larger ones can be sent from the app). It
+  answers with the report's id.
+- `list_my_feedback` — the reports you have sent, from the app or through the assistant, the one that changed
+  last first, and where each stands: `new`, `accepted`, `done` or `closed`. `done` means that it is settled,
+  not that a change is already in the version you use.
+  A connection that reaches only some of your collections lists all your reports too.
+- `get_my_feedback` — one of them in full, with the names of its pictures.
+
+> That tool just failed. Report it to whoever runs Stamporama, and tell me what you wrote.
+
+A **read only** connection can use all three, sending included: a report goes to whoever runs Stamporama
+and changes nothing in your collection. An app that asks you before a tool changes something asks before
+this one too.
+
+The assistant is told to leave out the names and addresses of your buyers, sellers and other contacts, and
+to say afterwards what it sent. If you want to read a report before it goes out, ask for that.
+
 ## For an administrator: feedback reports
 
 When the account that connected the assistant is an [administrator](admin.md) of the instance, the
@@ -1280,7 +1310,8 @@ connector also offers tools about the instance rather than a collection. Four ar
 with [Report a problem](feedback.md), and are there only where
 [in-app feedback is turned on](feedback.md#turning-it-on):
 
-- `list_feedback` — the reports, newest first, optionally only those in one status;
+- `list_feedback` — everybody's reports, newest first, optionally only those in one status, each with where
+  it came from: the app, a shared page, or an assistant (`mcp`);
 - `get_feedback` — one report with everything sent with it, including a list of the pictures
   attached to it;
 - `get_feedback_attachment` — one of those pictures, handed to the assistant as an image so it can

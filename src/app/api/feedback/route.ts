@@ -1,19 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { FeedbackAttachmentError, createFeedbackReport } from "@/lib/feedback";
+import { FeedbackAttachmentError, countSignedInFeedback, sendFeedbackReport } from "@/lib/feedback";
 import {
   FEEDBACK_FILES_MESSAGES,
   MAX_FEEDBACK_REQUEST_BYTES,
   checkFeedbackFiles,
 } from "@/lib/feedback-attachment-rules";
-import { fireFeedbackNotification } from "@/lib/feedback-notify";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 import { isIssuedSharedPageToken } from "@/lib/feedback-shared-page";
 import {
   ANONYMOUS_PER_ADDRESS,
   ANONYMOUS_TOTAL,
-  ANONYMOUS_WINDOW_MS,
   FEEDBACK_SHARED_PAGE_HEADER,
+  FEEDBACK_WINDOW_MS,
   parseFeedbackSubmission,
 } from "@/lib/feedback-rules";
 import { readBoundedBody } from "@/lib/bounded-body";
@@ -46,9 +45,6 @@ import { rateLimit } from "@/lib/rate-limit-store";
 // stream with a hard cap — never more than the declared length, which is never more than
 // `MAX_FEEDBACK_REQUEST_BYTES` — so a request that sends more than it said is cut off, not buffered.
 
-/** A signed-in collector's own bound: generous for a person, a wall for a loop. */
-const SIGNED_IN_LIMIT = 30;
-
 function refuse(status: number, message: string, headers?: Record<string, string>): NextResponse {
   return NextResponse.json({ ok: false, message }, { status, headers });
 }
@@ -75,10 +71,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const limited = await (userId
-    ? rateLimit(`feedback:user:${userId}`, SIGNED_IN_LIMIT, ANONYMOUS_WINDOW_MS)
-    : rateLimit(`feedback:address:${clientAddress(request.headers)}`, ANONYMOUS_PER_ADDRESS, ANONYMOUS_WINDOW_MS));
+    ? countSignedInFeedback(userId)
+    : rateLimit(`feedback:address:${clientAddress(request.headers)}`, ANONYMOUS_PER_ADDRESS, FEEDBACK_WINDOW_MS));
   const flooded =
-    !userId && limited.ok && !(await rateLimit("feedback:anonymous", ANONYMOUS_TOTAL, ANONYMOUS_WINDOW_MS)).ok;
+    !userId && limited.ok && !(await rateLimit("feedback:anonymous", ANONYMOUS_TOTAL, FEEDBACK_WINDOW_MS)).ok;
   if (!limited.ok || flooded) {
     return refuse(429, "Too many reports. Try again later.", {
       "Retry-After": String(limited.retryAfter || 60),
@@ -134,14 +130,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const inputs = await Promise.all(
       files.map(async (file) => ({ name: file.name, bytes: Buffer.from(await file.arrayBuffer()) }))
     );
-    await createFeedbackReport({ userId }, parsed.submission, inputs);
+    await sendFeedbackReport({ userId }, parsed.submission, inputs);
   } catch (error) {
     if (error instanceof FeedbackAttachmentError) return refuse(422, error.message);
     console.error("[feedback] could not store a report", error);
     return refuse(500, "The report could not be stored. Try again in a moment.");
   }
-  // Tell the coordinator there is something to triage (#2721). Not awaited and unable to throw:
-  // the report is stored, and that is what this request answers for.
-  fireFeedbackNotification();
   return NextResponse.json({ ok: true });
 }

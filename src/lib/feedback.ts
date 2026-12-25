@@ -5,6 +5,9 @@ import sharp from "sharp";
 import { withDecodeRoomFor } from "./photos/decode-room";
 import { instanceTaskDb, personDb } from "./db-handles";
 import { AdminError, assertAdmin } from "./admin-access";
+import { fireFeedbackNotification } from "./feedback-notify";
+import type { RateLimitResult } from "./rate-limit";
+import { rateLimit } from "./rate-limit-store";
 import { getActiveStorage, getStorage } from "./storage";
 import { attachmentExtension } from "./conversation-attachment-rules";
 import {
@@ -22,6 +25,8 @@ import {
 } from "./feedback-attachment-rules";
 import {
   FEEDBACK_NOTE_MAX,
+  FEEDBACK_WINDOW_MS,
+  SIGNED_IN_LIMIT,
   isFeedbackStatus,
   parseIssueUrl,
   type FeedbackSource,
@@ -32,7 +37,8 @@ import { getAppVersion } from "./version";
 
 // In-app feedback, stored and read (#2720). Sending is open to a signed-in collector and to an
 // anonymous visitor of a shared page; **reading and updating are an administrator's**, checked here
-// whichever surface asks — the admin panel's actions or the admin MCP tools.
+// whichever surface asks — the admin panel's actions or the admin MCP tools. A collector reads the
+// reports they sent themselves, and only those (#3638).
 
 /** What reads the reports and keeps what became of them. */
 const administration = instanceTaskDb("administration");
@@ -40,6 +46,28 @@ const administration = instanceTaskDb("administration");
 export interface FeedbackSender {
   /** The signed-in account, or null for an anonymous visitor. */
   userId: string | null;
+  /** Set by the MCP tool alone: the report is marked as sent through it (#3638). */
+  through?: "mcp";
+}
+
+/** Count one report against a signed-in sender's hour, whichever way it is sent. */
+export function countSignedInFeedback(userId: string): Promise<RateLimitResult> {
+  return rateLimit(`feedback:user:${userId}`, SIGNED_IN_LIMIT, FEEDBACK_WINDOW_MS);
+}
+
+/**
+ * Send a report: store it, and tell the coordinator there is something to triage (#2721). What the
+ * dialog's route and `send_feedback` both do. The notification is not awaited and unable to throw: the
+ * report is stored, and that is what the caller answers for.
+ */
+export async function sendFeedbackReport(
+  sender: FeedbackSender,
+  submission: FeedbackSubmission,
+  files: readonly ConversationAttachmentInput[] = []
+): Promise<{ id: string }> {
+  const report = await createFeedbackReport(sender, submission, files);
+  fireFeedbackNotification();
+  return report;
 }
 
 /**
@@ -61,7 +89,7 @@ export async function createFeedbackReport(
           select: { id: true },
         })
       : null;
-  const source: FeedbackSource = submission.sharedPage ? "shared" : "app";
+  const source: FeedbackSource = sender.through ?? (submission.sharedPage ? "shared" : "app");
 
   // Written before the rows, as a sale's files are, so a row never names a file that is not there;
   // a failure removes what was written.
@@ -281,6 +309,59 @@ export async function getFeedbackReport(adminId: string, id: string): Promise<Fe
   const report = await administration.feedbackReport.findUnique({ where: { id }, select: REPORT_SELECT });
   if (!report) throw new AdminError("not_found", "That report no longer exists.");
   return report;
+}
+
+// ── A collector's own reports (#3638) ─────────────────────────────────────────
+
+const OWN_REPORT_SELECT = {
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  kind: true,
+  message: true,
+  status: true,
+} as const;
+
+/** A report as its own sender may see it: never the issue, the administrator's note or the collection. */
+export interface OwnFeedbackReport {
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+  kind: string;
+  message: string;
+  status: string;
+}
+
+export interface OwnFeedbackReportDetail extends OwnFeedbackReport {
+  attachments: { fileName: string; contentType: string; sizeBytes: number }[];
+}
+
+/** The reports a person sent signed in, the one that changed last first, with the count of them all. */
+export async function listOwnFeedbackReports(
+  userId: string,
+  options: { limit: number; offset: number }
+): Promise<{ reports: OwnFeedbackReport[]; total: number }> {
+  return personDb(userId).$transaction(async (tx) => ({
+    reports: await tx.feedbackReport.findMany({
+      where: { userId },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      skip: options.offset,
+      take: options.limit,
+      select: OWN_REPORT_SELECT,
+    }),
+    total: await tx.feedbackReport.count({ where: { userId } }),
+  }));
+}
+
+/** One of the reports a person sent signed in, or null: another's is not told from one that is not there. */
+export async function getOwnFeedbackReport(userId: string, id: string): Promise<OwnFeedbackReportDetail | null> {
+  return personDb(userId).feedbackReport.findFirst({
+    where: { id, userId },
+    select: {
+      ...OWN_REPORT_SELECT,
+      attachments: { select: { fileName: true, contentType: true, sizeBytes: true }, orderBy: ATTACHMENT_ORDER },
+    },
+  });
 }
 
 export interface FeedbackUpdate {

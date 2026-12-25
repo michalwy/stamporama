@@ -237,7 +237,7 @@ export const MCP_SERVER_NAME = "stamporama";
  * `get_collection_vocabulary` is built on: fetch it once, hold it.
  */
 export const MCP_INSTRUCTIONS = [
-  "Every tool acts on one stamp collection. This connection reaches one collection, several, or all of the account's — `list_collections` says which. Each tool takes an optional `collection`: its id or its name from that list. Leave it out when the connection reaches exactly one; when it reaches several, name it on every call. Ids and names mean something in their own collection only — never carry one into another.",
+  "Every tool acts on one stamp collection, except one without a `collection` argument: that is about the installation itself. This connection reaches one collection, several, or all of the account's — `list_collections` says which. Every other tool takes an optional `collection`: its id or its name from that list. Leave it out when the connection reaches exactly one; when it reaches several, name it on every call. Ids and names mean something in their own collection only — never carry one into another.",
   "",
   "Call `get_collection_vocabulary` once for each collection you work in and keep the answer. Conditions, formats, areas, locations, catalogs and platforms are per-collection and id-keyed, and every tool that takes one also accepts the name from that answer.",
   "",

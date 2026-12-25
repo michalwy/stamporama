@@ -1,12 +1,16 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { NextRequest } from "next/server";
 import { prisma } from "./owner-db";
+import { ADMIN_OPERATIONS, REPORTER_OPERATIONS } from "../../src/lib/agent-api/admin-registry";
+import { OPERATIONS } from "../../src/lib/agent-api/registry";
+import { assertOperationScope } from "../../src/lib/agent-api/scope";
+import { VIEW_ONLY_OPERATIONS } from "../../src/lib/agent-api/view-registry";
 import { createAssistantToken } from "../../src/lib/api-tokens";
 import { createCollection } from "../../src/lib/shell/collection-setup";
 import { auth } from "../../src/lib/auth";
@@ -14,6 +18,7 @@ import { AdminError } from "../../src/lib/admin-access";
 import {
   FeedbackAttachmentError,
   countNewFeedbackReports,
+  countSignedInFeedback,
   createFeedbackReport,
   getFeedbackAttachmentForServing,
   getFeedbackReport,
@@ -24,6 +29,7 @@ import {
 import {
   ANONYMOUS_PER_ADDRESS,
   FEEDBACK_SHARED_PAGE_HEADER,
+  SIGNED_IN_LIMIT,
   parseFeedbackSubmission,
 } from "../../src/lib/feedback-rules";
 import { CLOSED_FEEDBACK_PICTURE_DAYS, MAX_FEEDBACK_REQUEST_BYTES } from "../../src/lib/feedback-attachment-rules";
@@ -868,9 +874,246 @@ describe("in-app feedback", () => {
     });
   });
 
+  // #3638: a collector's assistant sends a report and reads the collector's own.
+  describe("a collector's own reports through MCP", () => {
+    const TOOLS = ["get_my_feedback", "list_my_feedback", "send_feedback"];
+    const realFetch = globalThis.fetch;
+    let senderId: string;
+    let readToken: string;
+    let writeToken: string;
+    /** A connected app that reaches both of the sender's collections. */
+    let everywhereToken: string;
+    let adminToken: string;
+
+    const file = (bytes: Buffer, name = "screen.png") => `name=${name}\ndata=${bytes.toString("base64")}`;
+    const stored = () => prisma.feedbackReport.findMany({ where: { userId: senderId }, include: { attachments: true } });
+
+    before(async () => {
+      senderId = (await createUser("sender")).id;
+      const first = await createCollection(senderId, `Sender ${RUN}`, "EUR");
+      await createCollection(senderId, `Sender second ${RUN}`, "EUR");
+      const token = async (owner: string, collection: string, scope: "read" | "read_write") =>
+        (await createAssistantToken(owner, collection, { label: scope, scope, kind: "agent" })).token;
+      readToken = await token(senderId, first.id, "read");
+      writeToken = await token(senderId, first.id, "read_write");
+      adminToken = await token(adminId, (await createCollection(adminId, `Admin own ${RUN}`, "EUR")).id, "read_write");
+
+      everywhereToken = `stmpoa_feedback-${RUN}`;
+      const hash = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+      const client = await prisma.oAuthClient.create({ data: { id: `client-${RUN}`, name: RUN, redirectUris: ["https://app.example/back"] } });
+      await prisma.oAuthGrant.create({
+        data: {
+          clientId: client.id,
+          userId: senderId,
+          allCollections: true,
+          scope: "read_write",
+          accessTokenHash: hash(everywhereToken),
+          accessTokenExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
+          refreshTokenHash: hash(`stmpor_feedback-${RUN}`),
+        },
+      });
+    });
+
+    beforeEach(() => prisma.feedbackReport.deleteMany({ where: { userId: senderId } }));
+
+    after(async () => {
+      globalThis.fetch = realFetch;
+      await prisma.oAuthClient.deleteMany({ where: { name: RUN } });
+    });
+
+    it("are offered to every account, with no collection to name", async () => {
+      const answer = await mcp(everywhereToken, "tools/list");
+      const tools = (answer.result?.tools ?? []) as { name: string; inputSchema: { properties: object }; annotations: { readOnlyHint: boolean } }[];
+      const own = tools.filter(({ name }) => TOOLS.includes(name));
+      assert.deepEqual(own.map(({ name }) => name).sort(), TOOLS);
+      for (const tool of own) {
+        assert.ok(!("collection" in tool.inputSchema.properties), tool.name);
+        assert.equal(tool.annotations.readOnlyHint, tool.name !== "send_feedback");
+      }
+      assert.deepEqual((await toolNames(adminToken)).filter((name) => TOOLS.includes(name)).sort(), TOOLS);
+    });
+
+    it("sends one in the account's name, marked, about no collection, and tells the coordinator", async () => {
+      resetFeedbackNotify();
+      process.env.FEEDBACK_NOTIFY_URL = "https://trigger.example.test/fire";
+      process.env.FEEDBACK_NOTIFY_TOKEN = "test-token";
+      const fired: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        fired.push(String(input));
+        return new Response("{}");
+      }) as typeof fetch;
+      try {
+        const sent = await callTool(everywhereToken, "send_feedback", {
+          kind: "problem",
+          message: `${RUN} set_offer_price fails`,
+          attachments: [file(await picture(60, 40)), `data=${(await picture(30, 20)).toString("base64")}`],
+        });
+        assert.equal(sent.isError, false, JSON.stringify(sent.body));
+        const [report, ...more] = await stored();
+        assert.equal(more.length, 0);
+        assert.deepEqual(sent.body, { id: report.id, status: "new" });
+        assert.deepEqual(
+          [report.source, report.kind, report.message, report.route, report.collectionId, report.sharedPage, report.userAgent],
+          ["mcp", "problem", `${RUN} set_offer_price fails`, "/api/mcp", null, null, null]
+        );
+        assert.equal(report.attachments.length, 2);
+        assert.deepEqual(fired, ["https://trigger.example.test/fire"]);
+
+        // The mark, where an administrator reads it.
+        const read = await callTool(adminToken, "get_feedback", { feedback_id: report.id });
+        assert.equal(read.body.source, "mcp");
+        assert.equal((await getFeedbackReport(adminId, report.id)).source, "mcp");
+      } finally {
+        globalThis.fetch = realFetch;
+        delete process.env.FEEDBACK_NOTIFY_URL;
+        delete process.env.FEEDBACK_NOTIFY_TOKEN;
+        resetFeedbackNotify();
+      }
+    });
+
+    it("takes neither a collection nor a source from the call", async () => {
+      for (const extra of [{ collection: `Sender ${RUN}` }, { source: "app" }]) {
+        const sent = await callTool(everywhereToken, "send_feedback", { kind: "idea", message: `${RUN} extra`, ...extra });
+        assert.equal(sent.isError, true, JSON.stringify(extra));
+        assert.equal(sent.body.code, "invalid_request");
+      }
+      assert.equal((await stored()).length, 0);
+    });
+
+    it("refuses pictures the dialog would refuse, and too much together, storing nothing", async () => {
+      const png = await picture(40, 40);
+      const padded = (bytes: number) => file(Buffer.concat([png, Buffer.alloc(bytes - png.length)]));
+      const cases: [string, string[], RegExp][] = [
+        ["too many", Array.from({ length: 6 }, () => file(png)), /at most 5 pictures/],
+        ["too large together", [padded(3_000_001), padded(3_000_000)], /6,000,000 bytes together.*from the app/],
+        ["too large alone", [padded(6_000_001)], /6,000,000 bytes together.*from the app/],
+        ["not a picture", [file(Buffer.from("%PDF-1.7\n"))], /Only pictures/],
+        ["not base64", ["name=a.png\ndata=%%%"], /not base64/],
+        ["not readable", [file(Buffer.concat([png.subarray(0, 20), Buffer.alloc(50)]))], /not sent/],
+      ];
+      for (const [label, attachments, sentence] of cases) {
+        const sent = await callTool(writeToken, "send_feedback", { kind: "problem", message: `${RUN} ${label}`, attachments });
+        assert.equal(sent.isError, true, label);
+        assert.equal(sent.body.code, "invalid_request", label);
+        assert.match(String(sent.body.message), sentence, label);
+      }
+      assert.equal((await stored()).length, 0);
+      const long = await callTool(writeToken, "send_feedback", { kind: "problem", message: "x".repeat(4001) });
+      assert.match(String(long.body.message), /under 4000 characters/);
+      const kind = await callTool(writeToken, "send_feedback", { kind: "bug", message: RUN });
+      assert.deepEqual(kind.body.accepted, ["problem", "idea", "question"]);
+    });
+
+    it("takes pictures close to 6,000,000 bytes together, a call of about 8 MB", async () => {
+      // Noise does not compress, so a picture weighs about what its pixels do.
+      const noise = () => sharp(randomBytes(1000 * 990 * 3), { raw: { width: 1000, height: 990, channels: 3 } }).png().toBuffer();
+      const pictures = [await noise(), await noise()];
+      const bytes = pictures[0].length + pictures[1].length;
+      assert.ok(bytes > 5_900_000 && bytes <= 6_000_000, String(bytes));
+      const sent = await callTool(writeToken, "send_feedback", {
+        kind: "problem",
+        message: `${RUN} heavy`,
+        attachments: pictures.map((picture) => file(picture)),
+      });
+      assert.equal(sent.isError, false, JSON.stringify(sent.body));
+      const [report] = await stored();
+      assert.equal(report.attachments.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0), bytes);
+    });
+
+    it("counts with the dialog against one hourly limit", async (t) => {
+      t.mock.method(auth.api, "getSession", async () => ({ user: { id: senderId } }) as never);
+      const dialog = () =>
+        postFeedback(feedbackRequest({ kind: "idea", message: `${RUN} dialog`, route: "/c/x" }, "203.0.113.97", { shared: false }));
+      for (let n = 0; n < SIGNED_IN_LIMIT - 1; n += 1) {
+        assert.equal((await countSignedInFeedback(senderId)).ok, true);
+      }
+      const last = await callTool(writeToken, "send_feedback", { kind: "idea", message: `${RUN} the last one` });
+      assert.equal(last.isError, false, JSON.stringify(last.body));
+      assert.equal((await dialog()).status, 429);
+      const over = await callTool(writeToken, "send_feedback", { kind: "idea", message: `${RUN} over` });
+      assert.equal(over.body.code, "rate_limited");
+      assert.match(String(over.body.message), /30 reports within an hour/);
+      assert.equal((await stored()).length, 1);
+    });
+
+    it("lets a read connection use all three, and refuses it on every other tool that writes", async () => {
+      const sent = await callTool(readToken, "send_feedback", { kind: "idea", message: `${RUN} read only` });
+      assert.equal(sent.isError, false, JSON.stringify(sent.body));
+      assert.equal((await callTool(readToken, "list_my_feedback")).body.total, 1);
+      assert.equal((await callTool(readToken, "get_my_feedback", { feedback_id: sent.body.id })).body.id, sent.body.id);
+
+      const writing = [...OPERATIONS, ...VIEW_ONLY_OPERATIONS, ...REPORTER_OPERATIONS, ...ADMIN_OPERATIONS].filter(({ writes }) => writes);
+      assert.deepEqual(writing.filter(({ readScopeSuffices }) => readScopeSuffices).map(({ name }) => name), ["send_feedback"]);
+      for (const operation of writing.filter(({ name }) => name !== "send_feedback")) {
+        assert.throws(() => assertOperationScope("read", operation), { code: "forbidden" }, operation.name);
+      }
+      assert.equal((await callTool(readToken, "create_contact", { name: RUN })).body.code, "forbidden");
+    });
+
+    it("lists the sender's own reports, however they were sent, the last changed first", async () => {
+      // From the collection that the one-collection connection does not reach: the report is there all the same.
+      const slug = (await prisma.collection.findFirstOrThrow({ where: { ownerId: senderId, name: `Sender second ${RUN}` } })).slug;
+      const fromApp = await createFeedbackReport(
+        { userId: senderId },
+        submission({ kind: "problem", message: `${RUN} from the app`, route: `/c/${slug}`, collectionSlug: slug }),
+        [{ name: "screen.png", bytes: await picture(60, 40) }]
+      );
+      const sent = await callTool(writeToken, "send_feedback", { kind: "question", message: `${RUN} from mcp` });
+      await createFeedbackReport({ userId: collectorId }, submission({ kind: "idea", message: `${RUN} somebody's`, route: "/c/x" }));
+      await updateFeedbackReport(adminId, fromApp.id, {
+        status: "triaged",
+        issueUrl: "https://github.com/michalwy/stamporama/issues/2720",
+        adminNote: "between us",
+      });
+
+      const listed = await callTool(everywhereToken, "list_my_feedback");
+      const items = listed.body.items as Record<string, unknown>[];
+      assert.equal(listed.body.total, 2);
+      assert.deepEqual(items.map(({ id, status }) => [id, status]), [[fromApp.id, "accepted"], [sent.body.id, "new"]]);
+      assert.deepEqual(Object.keys(items[0]).sort(), ["createdAt", "excerpt", "id", "kind", "lastCommentBy", "status", "updatedAt"]);
+      assert.equal(items[0].excerpt, `${RUN} from the app`);
+      assert.deepEqual((await callTool(readToken, "list_my_feedback")).body, listed.body, "whatever the connection reaches");
+      const page = await callTool(everywhereToken, "list_my_feedback", { limit: 1 });
+      assert.deepEqual([page.body.total, page.body.nextCursor], [2, "1"]);
+
+      const read = await callTool(everywhereToken, "get_my_feedback", { feedback_id: fromApp.id });
+      const row = await prisma.feedbackAttachment.findFirstOrThrow({ where: { feedbackReportId: fromApp.id } });
+      const { createdAt, updatedAt, ...rest } = read.body;
+      assert.ok(createdAt && updatedAt);
+      // Everything there is: no issue, no note, no collection, no address.
+      assert.deepEqual(rest, {
+        id: fromApp.id,
+        kind: "problem",
+        message: `${RUN} from the app`,
+        status: "accepted",
+        lastCommentBy: null,
+        attachments: [{ name: "screen.png", type: "image/png", bytes: row.sizeBytes }],
+        comments: [],
+        canComment: false,
+        canReopen: false,
+        reopenUntil: null,
+      });
+    });
+
+    it("answers another's report as one that does not exist, to an administrator too", async () => {
+      const theirs = await createFeedbackReport({ userId: collectorId }, submission({ kind: "idea", message: `${RUN} theirs`, route: "/c/x" }));
+      const nobodys = await createFeedbackReport({ userId: null }, submission({ kind: "idea", message: `${RUN} nobody's`, route: "/p/x" }));
+      for (const token of [writeToken, adminToken]) {
+        const unknown = await callTool(token, "get_my_feedback", { feedback_id: "no-such-report" });
+        assert.equal(unknown.body.code, "not_found");
+        for (const { id } of [theirs, nobodys]) {
+          assert.deepEqual(await callTool(token, "get_my_feedback", { feedback_id: id }), unknown);
+        }
+      }
+      assert.equal((await callTool(writeToken, "list_my_feedback")).body.total, 0);
+      assert.equal((await callTool(adminToken, "list_my_feedback")).body.total, 0);
+    });
+  });
+
   // #3477: the setting off, by its absence and by an empty value.
   describe("where the installation takes no feedback", () => {
-    const TOOLS = ["get_feedback", "get_feedback_attachment", "list_feedback", "update_feedback"];
+    const OWN_TOOLS = ["get_my_feedback", "list_my_feedback", "send_feedback"];
+    const TOOLS = ["get_feedback", "get_feedback_attachment", "list_feedback", "update_feedback", ...OWN_TOOLS].sort();
     const JOB_TOOLS = ["get_job_timing", "list_job_runs"];
     let adminToken: string;
     let collectorToken: string;
@@ -932,6 +1175,14 @@ describe("in-app feedback", () => {
         delete process.env.FEEDBACK_NOTIFY_URL;
         delete process.env.FEEDBACK_NOTIFY_TOKEN;
         resetFeedbackNotify();
+      }
+    });
+
+    it("offers nobody the tools for their own reports (#3638)", async () => {
+      assert.deepEqual((await toolNames(collectorToken)).filter((name) => TOOLS.includes(name)), []);
+      for (const name of OWN_TOOLS) {
+        const answer = await mcp(collectorToken, "tools/call", { name, arguments: { kind: "idea", message: RUN } });
+        assert.match(answer.error?.message ?? "", /no tool named/);
       }
     });
 

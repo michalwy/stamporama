@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { accessPlace } from "../../src/lib/agent-api/access-place";
-import { assertOperationScope } from "../../src/lib/agent-api/scope";
+import { assertOperationScope, type ScopedOperation } from "../../src/lib/agent-api/scope";
 import { isApiError } from "../../src/lib/agent-api/errors";
 import {
   ASSISTANT_TOKEN_KINDS,
@@ -32,7 +32,7 @@ const reading: Pick<Operation, "name" | "writes"> = { name: "find_unlisted_copie
 const writing: Pick<Operation, "name" | "writes"> = { name: "set_offer_price", writes: true };
 
 /** What `assertOperationScope` threw, or `null` when it allowed the call. */
-function refusal(scope: "read" | "read_write", operation: Pick<Operation, "name" | "writes">) {
+function refusal(scope: "read" | "read_write", operation: ScopedOperation) {
   try {
     assertOperationScope(scope, operation);
     return null;
@@ -97,6 +97,11 @@ describe("scope enforcement against an operation", () => {
 
   it("accepts a read token on a reading operation", () => {
     assert.equal(refusal("read", reading), null);
+  });
+
+  it("accepts a read token on a writing operation that says it touches no collection", () => {
+    // `send_feedback` (#3638). It still declares that it writes, which is what a client is told.
+    assert.equal(refusal("read", { name: "send_feedback", writes: true, readScopeSuffices: true }), null);
   });
 
   it("accepts a read_write token on either", () => {

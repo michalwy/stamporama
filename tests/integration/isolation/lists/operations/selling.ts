@@ -80,6 +80,9 @@ export const sellingOperations: OperationList = {
 
 const ADMINISTRATOR = "for an administrator of the installation alone, whose tools nobody else is offered";
 
+/** `tests/integration/feedback.test.ts` asks them for another account's report. */
+const REPORTER = "about the account's own reports to whoever runs the installation, and never about a collection";
+
 export const openOperations: OpenList = {
   list_feedback: ADMINISTRATOR,
   get_feedback: ADMINISTRATOR,
@@ -87,4 +90,7 @@ export const openOperations: OpenList = {
   update_feedback: ADMINISTRATOR,
   get_job_timing: ADMINISTRATOR,
   list_job_runs: ADMINISTRATOR,
+  send_feedback: REPORTER,
+  list_my_feedback: REPORTER,
+  get_my_feedback: REPORTER,
 };

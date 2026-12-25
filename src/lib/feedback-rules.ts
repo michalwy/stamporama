@@ -25,9 +25,30 @@ export const FEEDBACK_STATUS_LABELS: Record<FeedbackStatus, string> = {
   dismissed: "Dismissed",
 };
 
-/** Where it was sent from: inside a collection, signed in, or a page shared with a customer. */
-export const FEEDBACK_SOURCES = ["app", "shared"] as const;
+/** Where it was sent from: inside a collection, signed in; a page shared with a customer; or a
+ *  collector's assistant, through the MCP connector (#3638). The server says which, never the sender. */
+export const FEEDBACK_SOURCES = ["app", "shared", "mcp"] as const;
 export type FeedbackSource = (typeof FEEDBACK_SOURCES)[number];
+
+/** What a report sent through MCP has for a page: there is none, and the column is required (#3638). */
+export const MCP_FEEDBACK_ROUTE = "/api/mcp";
+
+/** Where a report stands, in the words its sender is told (#3638). */
+export const REPORTER_STATUSES = ["new", "accepted", "done", "closed"] as const;
+export type ReporterStatus = (typeof REPORTER_STATUSES)[number];
+
+const REPORTER_STATUS: Record<FeedbackStatus, ReporterStatus> = {
+  new: "new",
+  triaged: "accepted",
+  resolved: "done",
+  dismissed: "closed",
+};
+
+/** A stored status as its sender is told it. */
+export function reporterStatus(status: string): ReporterStatus {
+  if (!isFeedbackStatus(status)) throw new Error(`"${status}" is not a status a report can have.`);
+  return REPORTER_STATUS[status];
+}
 
 /** The pages shared with customers that carry the entry point, by the first segment of their path. */
 export const SHARED_PAGE_KINDS = {
@@ -208,7 +229,12 @@ export function feedbackExcerpt(message: string, max = 140): string {
 export const ANONYMOUS_PER_ADDRESS = 5;
 /** …and all anonymous visitors together this many, so a spread-out flood is bounded too. */
 export const ANONYMOUS_TOTAL = 60;
-export const ANONYMOUS_WINDOW_MS = 60 * 60 * 1000;
+/** The window of every count here, a signed-in sender's included. */
+export const FEEDBACK_WINDOW_MS = 60 * 60 * 1000;
+
+/** A signed-in collector's own bound per window: generous for a person, a wall for a loop. One count
+ *  for the dialog and for `send_feedback` (#3638). */
+export const SIGNED_IN_LIMIT = 30;
 
 /**
  * The request header the shared pages' dialog sends (#2746), so `POST /api/feedback` can tell a

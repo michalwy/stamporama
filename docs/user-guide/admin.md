@@ -89,7 +89,8 @@ switch to *Triaged*, *Resolved*, *Dismissed* or *All*.
 
 Click a report to read it in full, with everything that was sent with it (the screen's address, the
 version, the browser, the window, any script errors) and who sent it — the account, or the contact a
-visitor chose to leave. **Pictures** sent with it are shown as thumbnails above those details; click
+visitor chose to leave. One that [a collector's assistant sent](feedback.md#through-your-assistant) says
+*Sent by an assistant (MCP)* in place of the page. **Pictures** sent with it are shown as thumbnails above those details; click
 one to open it at full size in a new tab. There you set:
 
 - its **status** — *New*, *Triaged* (it has an issue or an answer), *Resolved* (done) or *Dismissed*;

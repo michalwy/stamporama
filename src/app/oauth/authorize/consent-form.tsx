@@ -20,7 +20,7 @@ import type { AuthorizationParams } from "@/lib/oauth-rules";
 
 /** What each scope lets the app do, in a line, beside its choice. */
 const SCOPE_NOTES: Record<AssistantTokenScope, string> = {
-  read: "It can look at the collections and change nothing.",
+  read: "It can look at the collections and change nothing in them. All it can send is a report about Stamporama itself, where this installation takes them.",
   read_write: "It can also add and change things, as you would.",
 };
 

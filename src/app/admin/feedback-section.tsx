@@ -114,6 +114,11 @@ function sender(report: PanelReport): string {
   return report.source === "shared" ? "Visitor of a shared page" : "Deleted account";
 }
 
+/** Where it was sent from: the page's address, or that a collector's assistant sent it (#3638). */
+function sentFrom(report: PanelReport): string {
+  return report.source === "mcp" ? "Sent by an assistant (MCP)" : report.route;
+}
+
 function chip(active: boolean): CSSProperties {
   return {
     ...baseBtn,
@@ -201,7 +206,7 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
                   </button>
                 </td>
                 <td style={td}>{sender(report)}</td>
-                <td style={{ ...td, color: "var(--color-text-muted)", wordBreak: "break-all" }}>{report.route}</td>
+                <td style={{ ...td, color: "var(--color-text-muted)", wordBreak: "break-all" }}>{sentFrom(report)}</td>
                 <td style={{ ...td, whiteSpace: "nowrap" }}>{statusLabel(report.status)}</td>
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
                   {report.issueUrl ? (
@@ -327,7 +332,7 @@ function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () =>
                 <Fact name="From" value={sender(report)} />
                 <Fact name="Account" value={report.user ? `${report.user.name} <${report.user.email}>` : null} />
                 <Fact name="Collection" value={report.collection ? `${report.collection.name} (/c/${report.collection.slug})` : null} />
-                <Fact name="Page" value={report.route} />
+                <Fact name="Page" value={sentFrom(report)} />
                 <Fact name="Shared page" value={report.sharedPage} />
                 <Fact name="Version" value={report.appVersion} />
                 <Fact name="Browser" value={report.userAgent} />

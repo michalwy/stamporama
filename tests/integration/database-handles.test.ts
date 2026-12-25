@@ -189,6 +189,19 @@ describe("the handles", () => {
     assert.equal(await person.sidebarPin.count(), 0);
   });
 
+  it("read the reports a person has sent about the app, and change none (#3638)", async () => {
+    const person = handles.personDb(own.userId);
+    const reports = await person.feedbackReport.findMany({ include: { attachments: true } });
+    assert.deepEqual(reports.map(({ userId }) => userId), [own.userId]);
+    assert.equal(reports[0].attachments.length, 1);
+    assert.equal(await person.feedbackAttachment.count(), 1);
+    assert.equal(await value("select count(*)::int from feedback_report"), 2);
+    // @ts-expect-error -- a report is read here and changed by the administration alone
+    assert.equal((await person.feedbackReport.updateMany({ data: { status: "resolved" } })).count, 0);
+    // @ts-expect-error -- nor is one removed
+    assert.equal((await person.feedbackReport.deleteMany()).count, 0);
+  });
+
   it("read across collections for a named task, and write nothing", async () => {
     const both = [theirs, mine];
     const work = handles.instanceTaskDb("background_work");

@@ -121,7 +121,7 @@ in one installation and nothing at all in another, and the tests run the app as 
 | Code asks for (`src/lib/db-handles.ts`) | It reaches | Policy |
 | --- | --- | --- |
 | `collectionDb(collectionId)` | one collection's rows, to read and to write | `collection_scope` |
-| `personDb(userId)` | the rows of a person's own collections, and nothing inside them; reading. And the apps they have connected by signing in, with their codes and the collections each reaches; to read and to write | `person_scope` |
+| `personDb(userId)` | the rows of a person's own collections, and nothing inside them; reading. The reports about the app they have sent signed in, with their pictures; reading (#3638). And the apps they have connected by signing in, with their codes and the collections each reaches; to read and to write | `person_scope` |
 | `credentialDb(hash)` | the row whose stored hash it is; reading. The links of an offer's specification, a sale's choice, a proposal, a trade and a Facebook post, the record of every link given out, an Allegro sign-in on its way back, the extension's tokens and registration codes, the codes and tokens of connected apps, and one-time file links | `credential` |
 | `instanceTaskDb("background_work")` | the rows that wait for the background work, in every collection; reading | `background_work` |
 | `instanceTaskDb("administration")` | every collection's row, reading; and what people report about the app, to read and to write | `administration` |
@@ -228,8 +228,9 @@ the log as `[database] connected as …`.
   their collections. Its token is found by its hash, says whose it is, and is used acting for that person;
   what the app then asks for is read acting for the collection it names. What has expired, a code, a link or
   an import, is swept when the same person or collection next makes one.
-- **A report about the app belongs to nobody in it**: `feedback` can add one and read none, so its id is
-  made before the row (`submitFeedback`), and `administration` reads and changes them. The tables like this
+- **A report about the app belongs to no collection**: `feedback` can add one and read none, so its id is
+  made before the row (`storeReport`), and `administration` reads and changes them. Who sent one signed in
+  reads it through `personDb`, and changes nothing (#3638). The tables like this
   are in `TABLES_OF_THE_ADMINISTRATION`.
 
 **A migration that adds a table brings its protection**, in the same file:
