@@ -243,6 +243,12 @@ The request headers `RSC` and `Next-*` have to get through: moving around inside
 a new visit by them. A report names the page it is sent from in `X-Feedback-Shared-Page` (its path, with the
 link's token), so what is in front can tell which link it belongs to without reading the body.
 
+**What a proxy adds to a page does not run** (#3672). Some proxies and CDNs put scripts of their own into
+the pages they pass, visit statistics for one. The app's `Content-Security-Policy` has the browser run scripts from
+the app's own address only (`src/lib/security-headers.mjs`), because a script can send the page's address away, and the
+address of a page shared by link is its key. The console of the browser then names what it refused; to be rid of the
+message, switch the script off at the proxy.
+
 **Rate limits are counted in the database** (#3449; ADR-0094 §9), so several copies of the app count
 together and a restart forgets nothing. The app's own fixed windows are rows of `rate_limit_window`,
 counted by one statement with the database's clock (`src/lib/rate-limit-store.ts`); Better Auth counts
