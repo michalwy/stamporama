@@ -29,6 +29,8 @@ const screens: Record<string, PageCall> = {
   "contacts/[contactId]/page": { params: about("contactId", "contact") },
   "contacts/page": {},
   "dashboard/page": {},
+  "feedback/[reportId]/page": { params: about("reportId", "feedback_report") },
+  "feedback/page": {},
   "goals/[goalId]/page": { params: about("goalId", "collecting_goal") },
   "goals/page": {},
   "inventory/[itemId]/page": { params: about("itemId", "item") },

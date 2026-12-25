@@ -137,11 +137,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const inputs = await Promise.all(
       files.map(async (file) => ({ name: file.name, bytes: Buffer.from(await file.arrayBuffer()) }))
     );
-    await sendFeedbackReport({ userId }, parsed.submission, inputs);
+    const { id } = await sendFeedbackReport({ userId }, parsed.submission, inputs);
+    // Somebody signed in can follow it, so they are told which it is (#3640). A visitor cannot.
+    return NextResponse.json(userId ? { ok: true, id } : { ok: true });
   } catch (error) {
     if (error instanceof FeedbackAttachmentError) return refuse(422, error.message);
     console.error("[feedback] could not store a report", error);
     return refuse(500, "The report could not be stored. Try again in a moment.");
   }
-  return NextResponse.json({ ok: true });
 }

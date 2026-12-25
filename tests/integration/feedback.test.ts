@@ -1,10 +1,11 @@
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
+import nextHeaders from "next/headers";
 import { NextRequest } from "next/server";
 import { prisma } from "./owner-db";
 import { ADMIN_OPERATIONS, REPORTER_OPERATIONS } from "../../src/lib/agent-api/admin-registry";
@@ -40,6 +41,12 @@ import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { resetFeedbackNotify } from "../../src/lib/feedback-notify";
 import { deleteAccountAsAdmin } from "../../src/lib/admin";
 import { POST as postFeedback } from "../../src/app/api/feedback/route";
+import { GET as getMyFeedbackList, type MyFeedbackPage as MyFeedbackAnswer } from "../../src/app/api/my-feedback/route";
+import { GET as getMyFeedbackReport, type MyFeedbackReport } from "../../src/app/api/my-feedback/[reportId]/route";
+import { commentOnMyFeedbackAction, reopenMyFeedbackAction } from "../../src/app/actions/my-feedback";
+import MyFeedbackPage from "../../src/app/c/[collectionSlug]/feedback/page";
+import MyFeedbackReportPage from "../../src/app/c/[collectionSlug]/feedback/[reportId]/page";
+import { getActionItems } from "../../src/lib/action-items";
 import { POST as postMcp } from "../../src/app/api/mcp/route";
 import { GET as serveFeedbackAttachment } from "../../src/app/api/admin/feedback-attachments/[attachmentId]/route";
 import { getStorage } from "../../src/lib/storage";
@@ -1445,6 +1452,174 @@ describe("in-app feedback", () => {
   });
 
   // #3477: the setting off, by its absence and by an empty value.
+  // #3640: the same reads and writes as the tools of a collector's assistant, on a screen.
+  describe("My feedback", () => {
+    const realHeaders = nextHeaders.headers;
+    let personId: string;
+    let personToken: string;
+    let personCollectionId: string;
+    let otherId: string;
+    /** Who is signed in at the browser; nobody when null. */
+    let signedIn: string | null;
+    let session: { mock: { restore: () => void } };
+
+    const list = async (query = "") => getMyFeedbackList(new NextRequest(`http://localhost/api/my-feedback${query}`));
+    const rows = async () => ((await (await list()).json()) as MyFeedbackAnswer).items;
+    const open = async (reportId: string) =>
+      getMyFeedbackReport(new NextRequest(`http://localhost/api/my-feedback/${reportId}`), { params: Promise.resolve({ reportId }) });
+    const read = async (reportId: string) => (await (await open(reportId)).json()) as MyFeedbackReport;
+    const tool = async (reportId: string) => (await callTool(personToken, "get_my_feedback", { feedback_id: reportId })).body;
+    const report = async (message: string, userId: string | null = personId) =>
+      (await createFeedbackReport({ userId }, submission({ kind: "problem", message: `${RUN} ${message}`, route: "/c/x" }))).id;
+    const notified = async () =>
+      (await getActionItems(personId, personCollectionId)).groups.find(({ id }) => id === "feedback-question");
+
+    before(async () => {
+      personId = (await createUser("person")).id;
+      otherId = (await createUser("neighbour")).id;
+      personCollectionId = (await createCollection(personId, `Person ${RUN}`, "EUR")).id;
+      Object.assign(nextHeaders, { headers: async () => new Headers() });
+      session = mock.method(auth.api, "getSession", async () => (signedIn ? { user: { id: signedIn } } : null) as never);
+      personToken = (await createAssistantToken(personId, personCollectionId, { label: "person", scope: "read_write", kind: "agent" })).token;
+    });
+
+    beforeEach(async () => {
+      signedIn = personId;
+      await prisma.feedbackReport.deleteMany({ where: { userId: personId } });
+    });
+
+    after(() => {
+      session.mock.restore();
+      Object.assign(nextHeaders, { headers: realHeaders });
+    });
+
+    it("lists the person's own reports from the app and from an assistant, the last changed first", async () => {
+      const fromApp = await report("from the app");
+      const fromMcp = String((await callTool(personToken, "send_feedback", { kind: "idea", message: `${RUN} from mcp` })).body.id);
+      await report("somebody else's", otherId);
+      await report("nobody's", null);
+      await updateFeedbackReport(adminId, fromApp, { comment: "Which browser is it?" });
+
+      const mine = await rows();
+      assert.deepEqual(
+        mine.map(({ id, status, lastCommentBy, byAssistant }) => [id, status, lastCommentBy, byAssistant]),
+        [[fromApp, "waiting", "support", false], [fromMcp, "new", null, true]]
+      );
+      const told = (await callTool(personToken, "list_my_feedback")).body.items as Record<string, unknown>[];
+      assert.deepEqual(mine.map(({ byAssistant, ...row }) => (assert.equal(typeof byAssistant, "boolean"), row)), told);
+      const { byAssistant, ...whole } = await read(fromMcp);
+      assert.equal(byAssistant, true);
+      assert.deepEqual(whole, await tool(fromMcp));
+      assert.equal((await list("?cursor=nonsense")).status, 400);
+    });
+
+    it("shows another's report to nobody, an administrator included, and lets nobody write about it", async () => {
+      const theirs = await report("mine alone");
+      for (const somebody of [otherId, adminId]) {
+        signedIn = somebody;
+        assert.ok(!(await rows()).some(({ id }) => id === theirs));
+        const [unknown, asked] = [await open("no-such-report"), await open(theirs)];
+        assert.deepEqual([asked.status, await asked.json()], [404, await unknown.json()]);
+        for (const write of [commentOnMyFeedbackAction, reopenMyFeedbackAction]) {
+          const refusal = await write(theirs, "Mine?");
+          assert.equal(refusal.status, "error");
+          assert.deepEqual(refusal, await write("no-such-report", "Mine?"));
+        }
+      }
+      assert.equal(await prisma.feedbackComment.count({ where: { feedbackReportId: theirs } }), 0);
+      signedIn = null;
+      assert.deepEqual([(await list()).status, (await open(theirs)).status], [401, 401]);
+    });
+
+    it("comments and reopens as the assistant's tools do", async () => {
+      const [here, there] = [await report("twin"), await report("twin")];
+      const both = async (change: Parameters<typeof updateFeedbackReport>[2]) => {
+        for (const id of [here, there]) await updateFeedbackReport(adminId, id, change);
+      };
+      // What the screen's writing led to, and what the same through the tools did, but for ids and times.
+      const same = async (status: string) => {
+        const [a, b] = (await Promise.all([here, there].map(tool))).map((body) => ({
+          ...body,
+          id: null,
+          createdAt: null,
+          updatedAt: null,
+          comments: (body.comments as Record<string, unknown>[]).map((entry) => ({ ...entry, createdAt: null })),
+        })) as Record<string, unknown>[];
+        assert.deepEqual(a, b);
+        assert.equal(a.status, status);
+      };
+
+      await both({ status: "in_progress" });
+      await both({ comment: "Which browser is it?" });
+      assert.deepEqual(await commentOnMyFeedbackAction(here, " Firefox "), { status: "success" });
+      await callTool(personToken, "comment_on_my_feedback", { feedback_id: there, message: " Firefox " });
+      await same("in_progress");
+
+      await both({ status: "dismissed" });
+      const closed = await commentOnMyFeedbackAction(here, "Still there");
+      assert.match(closed.status === "error" ? closed.message : "", /Reopen it/);
+      assert.equal((await reopenMyFeedbackAction(here, "   ")).status, "error", "a reason is asked for");
+      assert.deepEqual(await reopenMyFeedbackAction(here, "Still there"), { status: "success" });
+      await callTool(personToken, "reopen_my_feedback", { feedback_id: there, reason: "Still there" });
+      await same("new");
+
+      await both({ status: "dismissed" });
+      await prisma.feedbackReport.update({ where: { id: here }, data: { closedAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000) } });
+      const late = await reopenMyFeedbackAction(here, "Too late");
+      assert.match(late.status === "error" ? late.message : "", /within 30 days/);
+    });
+
+    it("notifies of a question while it waits, and no longer once it is answered", async () => {
+      const id = await report("asked about");
+      await updateFeedbackReport(adminId, await report("not the person's", otherId), { comment: "And you?" });
+      assert.equal(await notified(), undefined);
+
+      await updateFeedbackReport(adminId, id, { comment: "Which browser is it?" });
+      const group = await notified();
+      assert.deepEqual([group?.count, group?.severity, group?.href], [1, "warning", "feedback"]);
+      assert.deepEqual(group?.items.map(({ label, detail, href }) => [label, detail, href]), [
+        [`${RUN} asked about`, "Problem", `feedback/${id}`],
+      ]);
+
+      assert.equal((await commentOnMyFeedbackAction(id, "Firefox")).status, "success");
+      assert.equal(await notified(), undefined);
+    });
+
+    it("tells a signed-in sender which report it is, and a visitor nothing", async () => {
+      const sent = await postFeedback(
+        feedbackRequest({ kind: "idea", message: `${RUN} just sent`, route: "/c/x" }, "203.0.113.97", { shared: false })
+      );
+      const { ok, id } = (await sent.json()) as { ok: boolean; id: string };
+      assert.deepEqual([ok, (await read(id)).message], [true, `${RUN} just sent`]);
+
+      signedIn = null;
+      const visitor = await postFeedback(
+        feedbackRequest({ kind: "idea", message: `${RUN} a visitor's`, route: `/p/${PROPOSAL_TOKEN}` }, "203.0.113.97")
+      );
+      assert.deepEqual(await visitor.json(), { ok: true });
+    });
+
+    it("is not there where the installation takes no feedback", async () => {
+      const id = await report("asked before");
+      await updateFeedbackReport(adminId, id, { comment: "Which browser is it?" });
+      delete process.env.STAMPORAMA_FEEDBACK;
+      try {
+        assert.deepEqual([(await list()).status, (await open(id)).status], [404, 404]);
+        for (const write of [commentOnMyFeedbackAction, reopenMyFeedbackAction]) {
+          assert.equal((await write(id, "Firefox")).status, "error");
+        }
+        assert.equal(await notified(), undefined);
+        const props = { params: Promise.resolve({ collectionSlug: "x", reportId: id }) };
+        for (const page of [MyFeedbackPage, MyFeedbackReportPage]) {
+          await assert.rejects(page(props), (error: { digest?: string }) => String(error.digest).includes("404"));
+        }
+      } finally {
+        process.env.STAMPORAMA_FEEDBACK = "on";
+      }
+      assert.equal((await read(id)).status, "waiting");
+    });
+  });
+
   describe("where the installation takes no feedback", () => {
     const OWN_TOOLS = ["comment_on_my_feedback", "get_my_feedback", "list_my_feedback", "reopen_my_feedback", "send_feedback"];
     const TOOLS = ["comment_feedback", "get_feedback", "get_feedback_attachment", "list_feedback", "update_feedback", ...OWN_TOOLS].sort();

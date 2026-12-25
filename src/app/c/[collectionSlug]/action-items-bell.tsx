@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ActionItemGroup, ActionItemSeverity, ActionItemsResult } from "@/lib/action-items";
+import type { ActionItemGroup, ActionItemGroupId, ActionItemSeverity, ActionItemsResult } from "@/lib/action-items";
 import { Icon } from "@/app/icons";
 import { useAnchoredPlacement } from "@/app/use-anchored-placement";
 import { Tooltip } from "./shared/tooltip";
 import { takeQuietInvalidation } from "./action-items-refresh";
 import { formatInstant, formatRelative } from "./auctions/auction-format";
+import { countBubbleStyle } from "./sidebar-rail-style";
 
 /**
  * The **notification centre** (#367): one indicator in the app's only chrome saying that something
@@ -84,6 +85,25 @@ function useRefreshOnAnyInvalidation(collectionId: string) {
   }, [queryClient, collectionId]);
 }
 
+const actionItemsQuery = (collectionId: string) => ({
+  queryKey: [ACTION_ITEMS_KEY, collectionId],
+  queryFn: async (): Promise<ActionItemsResult> => {
+    const res = await fetch(`/api/collections/${collectionId}/action-items`);
+    if (!res.ok) throw new Error("Failed to load action items");
+    return res.json();
+  },
+});
+
+/** How many things one of the bell's groups holds, for an entry of the sidebar that shows its own (#3640).
+ *  It reads what the bell has read, and when it is read again stays the bell's to say. */
+export function useWaitingCount(collectionId: string, group: ActionItemGroupId): number {
+  const { data } = useQuery({
+    ...actionItemsQuery(collectionId),
+    select: ({ groups }) => groups.find(({ id }) => id === group)?.count ?? 0,
+  });
+  return data ?? 0;
+}
+
 export function ActionItemsBell({
   collectionId,
   collectionSlug,
@@ -110,12 +130,7 @@ export function ActionItemsBell({
   useRefreshOnAnyInvalidation(collectionId);
 
   const { data, isLoading } = useQuery({
-    queryKey: [ACTION_ITEMS_KEY, collectionId],
-    queryFn: async (): Promise<ActionItemsResult> => {
-      const res = await fetch(`/api/collections/${collectionId}/action-items`);
-      if (!res.ok) throw new Error("Failed to load action items");
-      return res.json();
-    },
+    ...actionItemsQuery(collectionId),
     // A closing time is a deadline someone else set, so the badge has to move without being asked;
     // a five-minute beat is well inside the narrowest window this reports (a lot closing within the
     // day) and costs one bounded read. Focus is the other moment worth re-reading: coming back to
@@ -191,23 +206,7 @@ export function ActionItemsBell({
               rather than beside it: the trigger is an icon in a header row, and a pill in the flow
               would move the row's other contents every time the count appeared. */}
           {!isLoading && total > 0 && (
-            <span
-              style={{
-                position: "absolute",
-                top: "-0.125rem",
-                right: "-0.25rem",
-                minWidth: "1rem",
-                padding: "0 0.2rem",
-                borderRadius: "0.5rem",
-                background: tint ?? "var(--color-error)",
-                color: "var(--color-bg-elevated)",
-                fontSize: "0.625rem",
-                lineHeight: "1rem",
-                fontWeight: 700,
-                fontVariantNumeric: "tabular-nums",
-                textAlign: "center",
-              }}
-            >
+            <span style={countBubbleStyle(tint ?? "var(--color-error)")}>
               {total}
             </span>
           )}

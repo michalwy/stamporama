@@ -110,6 +110,7 @@ import {
   Merge,
   Replace,
   MessageSquare,
+  MessageSquareReply,
   MessagesSquare,
   Minus,
   Package,
@@ -391,6 +392,8 @@ const GLYPHS = {
   /** What the partner said back through the shared link (#641). Told apart from `notes`, which is
    *  the collector's own writing about their own record: this is somebody else talking. */
   feedback: MessageSquare,
+  /** *My feedback*: the reports one has sent, and what was answered (#3640). */
+  myFeedback: MessageSquareReply,
   /** What was said with a buyer — the conversation log's button and panel (#2153). Two speech
    *  bubbles against `feedback`'s one: a back-and-forth, not one reply. */
   conversation: MessagesSquare,
