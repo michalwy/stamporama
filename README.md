@@ -83,6 +83,11 @@ with **Settings → Email → Send a test message** — see [Email](docs/user-gu
 the people who use your installation to send reports to *you*, set `STAMPORAMA_FEEDBACK=on` in `.env`;
 an administrator then reads them at `/admin` — see [Sending feedback](docs/user-guide/feedback.md).
 
+**If other people use your installation**, or open the links you send them, you may have to tell them how
+you handle personal data. Stamporama has no such text of its own: put yours on a web page and set
+`STAMPORAMA_PRIVACY_POLICY_URL`, and `STAMPORAMA_TERMS_URL` for terms of use, in `.env`. The app then links
+to them — see [Privacy policy and terms](docs/user-guide/share-links.md#privacy-policy-and-terms).
+
 Stamporama also has a few **phone screens** for use away from the desk — at a fair, or handling the
 day's sales — added to an Android phone's home screen as an icon. The phone works online against
 your own server, so the server needs **one HTTPS address reachable from outside home, the same on

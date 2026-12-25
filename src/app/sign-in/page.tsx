@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { externalProvider } from "@/lib/auth-source";
+import { policyLinks } from "@/lib/policy-links";
 import { isRegistrationOpen } from "@/lib/registration-server";
 import { endedSessionNotice } from "@/lib/session-end";
 import { RETURN_TO_PARAM, landingAfterSignIn, signInStartPath } from "@/lib/sign-in-return";
@@ -30,6 +31,7 @@ export default async function SignInPage({
       signedOutNotice={await endedSessionNotice()}
       landing={landingAfterSignIn(returnTo)}
       registrationOpen={await isRegistrationOpen()}
+      policies={policyLinks()}
     />
   );
 }

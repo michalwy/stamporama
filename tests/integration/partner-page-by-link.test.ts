@@ -20,6 +20,9 @@ import { wordsOf } from "./isolation/words";
 // this is what shows that the link alone finds its row, and that everything after it is done for that row's
 // collection. `restricted-role-trades` runs the file again as the restricted role.
 
+// The policy of the installation (#3654), which a page opened from a link shows, a refusal too.
+process.env.STAMPORAMA_PRIVACY_POLICY_URL = "https://example.com/{language}/privacy";
+
 const RUN = `partner-page-${Date.now()}`;
 const userId = `test-user-${RUN}`;
 const BROWSER = { "x-forwarded-for": "203.0.113.78", "user-agent": "Partner's browser" };
@@ -94,7 +97,9 @@ describe("a trading partner's page, from the link alone", () => {
     const replaced = await mint();
     const token = await mint();
 
-    assert.match(await open(token), /Lighthouse/);
+    const page = await open(token);
+    assert.match(page, /Lighthouse/);
+    assert.match(page, /Privacy policy href https:\/\/example\.com\/en\/privacy/);
     const remark = await postFeedback(post({ lineId, note: "Is it hinged?", rejected: false }), at(token));
     assert.equal(remark.status, 200, await remark.clone().text());
     const wish = await postProposal(post({ lineId, itemId: itemIds[1] }), at(token));
@@ -110,7 +115,9 @@ describe("a trading partner's page, from the link alone", () => {
     assert.ok(lastUsedAt, "the page writes that the list was opened");
 
     // The address it replaced shows nothing and saves nothing, and its opening is still a visit.
-    assert.doesNotMatch(await open(replaced), /Lighthouse/);
+    const refusal = await open(replaced);
+    assert.doesNotMatch(refusal, /Lighthouse/);
+    assert.match(refusal, /https:\/\/example\.com\/en\/privacy/);
     assert.equal((await postFeedback(post({ lineId, note: "Again", rejected: true }), at(replaced))).status, 404);
     const { links } = await readShareLinkHistory(userId, collectionId, "trade", tradeId);
     assert.deepEqual(

@@ -143,6 +143,7 @@ function webAddress(name: string, value: string): URL {
   return url;
 }
 
-function isLoopback(hostname: string): boolean {
+/** Whether a parsed address leads to this machine, where plain `http` is as good as `https`. */
+export function isLoopback(hostname: string): boolean {
   return hostname === "localhost" || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(hostname);
 }

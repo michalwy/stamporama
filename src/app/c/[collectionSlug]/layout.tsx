@@ -19,6 +19,7 @@ import { readIncludeSpecialised } from "@/lib/specialised-checklists-preference"
 import { listSearchableCatalogVendors } from "@/lib/areas";
 import { CatalogSearchScopeProvider } from "./shared/catalog-search-scope";
 import { ClientLinksProvider } from "./shared/client-links";
+import { policyLinks } from "@/lib/policy-links";
 import { clientLinksOrigin } from "@/lib/client-links-setting";
 
 interface CollectionLayoutProps {
@@ -95,6 +96,7 @@ export default async function CollectionLayout({
                       ? collectionFeedbackAdds(session.user, { name: collection.name, slug: collectionSlug })
                       : null
                   }
+                  policies={policyLinks()}
                 />
               }
               corner={<ScanUploadsPanel collectionId={collection.id} collectionSlug={collectionSlug} />}

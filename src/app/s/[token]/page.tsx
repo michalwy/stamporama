@@ -31,6 +31,8 @@ import { Icon } from "@/app/icons";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 import { sharedPageFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
+import { policyLinks } from "@/lib/policy-links";
+import { PolicyFooter } from "@/app/policy-links";
 import { getAppReleaseDate, getAppVersionLabel } from "@/lib/version";
 import { Tooltip } from "@/app/c/[collectionSlug]/shared/tooltip";
 import { ROW_CHIP } from "@/app/c/[collectionSlug]/shared/chip-styles";
@@ -102,7 +104,7 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
   );
   if (!limited.ok) {
     const language = pageLanguage(lang, null);
-    return <Refusal labels={saleShareLabels(language)} message={saleShareLabels(language).tooManyRequests} />;
+    return <Refusal language={language} message={saleShareLabels(language).tooManyRequests} />;
   }
 
   // Every opening is a visit (#2557), recorded before the link is checked so a replaced or withdrawn
@@ -111,12 +113,7 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
   const verified = await verifySaleShareToken(token);
   if (!verified.ok) {
     const refused = pageLanguage(lang, null);
-    return (
-      <Refusal
-        labels={saleShareLabels(refused)}
-        message={saleShareRefusalMessage(verified.reason, refused)}
-      />
-    );
+    return <Refusal language={refused} message={saleShareRefusalMessage(verified.reason, refused)} />;
   }
 
   const language = pageLanguage(lang, verified.access.language);
@@ -124,7 +121,7 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
   const view = await readSaleShareView(verified.access, language);
   // The token verified against a sale that has gone since. Told the same way a withdrawn link is:
   // the buyer has no way to tell the two apart and nothing they could do differently either.
-  if (!view) return <Refusal labels={labels} message={labels.refusalUnknown} />;
+  if (!view) return <Refusal language={language} message={labels.refusalUnknown} />;
 
   const lineSections = view.lines.map((line) => (
     <section key={line.lineId} className="ss-line">
@@ -227,7 +224,11 @@ export default async function SaleSharePage({ params, searchParams }: SharePageP
           </>
         )}
         <LanguageSwitch current={language} label={labels.language} />
-        <SharedPageFeedback language={language} adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null} />
+        <SharedPageFeedback
+          language={language}
+          adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null}
+          policies={policyLinks(language)}
+        />
         <AppVersion />
       </main>
     </>
@@ -411,15 +412,16 @@ function AppVersion() {
 }
 
 /** Every dead end reads the same way: one sentence, no app around it, and nothing to sign in to. */
-function Refusal({ message, labels }: { message: string; labels: SaleShareLabels }) {
+function Refusal({ message, language }: { message: string; language: string }) {
   return (
     <>
       <style>{SALE_SHARE_STYLESHEET}</style>
       <main className="ts-page">
         <div className="ts-refusal">
-          <h1 className="ts-title">{labels.title}</h1>
+          <h1 className="ts-title">{saleShareLabels(language).title}</h1>
           <p className="ts-note">{message}</p>
         </div>
+        <PolicyFooter links={policyLinks(language)} />
       </main>
     </>
   );

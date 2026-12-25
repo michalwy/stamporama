@@ -15,6 +15,8 @@ import { FacebookPostPreviewDocument } from "@/app/c/[collectionSlug]/offers/pos
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
 import { sharedPageFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
+import { policyLinks } from "@/lib/policy-links";
+import { PolicyFooter } from "@/app/policy-links";
 
 // **A Facebook post's preview, for a buyer with a link** (#2212): the collector's printable page's
 // contents, addressed by a secret link, for somebody with no account and no session.
@@ -86,7 +88,11 @@ export default async function FacebookPostPreviewSharePage({ params }: SharePage
         preview={preview}
         photoSrc={facebookPostPreviewPhotoSrcs(preview, (photoId) => facebookPostPreviewPhotoPath(token, photoId, "full"))}
       />
-      <SharedPageFeedback language={preview.language} adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null} />
+      <SharedPageFeedback
+        language={preview.language}
+        adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null}
+        policies={policyLinks(preview.language)}
+      />
     </main>
   );
 }
@@ -106,6 +112,7 @@ function Notice({ message, heading = "Preview", lang = "en" }: { message: string
     <main style={PAGE} lang={lang}>
       <h1 style={{ margin: 0, fontSize: "1.375rem", fontWeight: 700, color: "var(--color-text-primary)" }}>{heading}</h1>
       <p style={{ marginTop: "0.75rem", fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>{message}</p>
+      <PolicyFooter links={policyLinks(lang)} />
     </main>
   );
 }

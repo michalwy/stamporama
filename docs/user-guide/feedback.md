@@ -118,7 +118,8 @@ signing in has no conversation.
 
 The pages a seller shares by link — an offer's specification, a proposal, a post's preview, a
 choice of copies, a trade — carry a small **Report a problem** link at the bottom, in the page's
-language, with a **Source code** link to the program's source beside it. Reporting needs no account. You may
+language, with a **Source code** link to the program's source beside it, and the installation's
+[privacy policy and terms](share-links.md#privacy-policy-and-terms) where it has them. Reporting needs no account. You may
 leave an email address if you want an answer; it is optional. You may add pictures the same way as inside the app (above).
 
 The same details go with the report as from inside the app, **without an account or a collection**: the

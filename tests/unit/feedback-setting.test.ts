@@ -61,6 +61,7 @@ describe("the foot of a shared page", () => {
       createElement(SharedPageFeedback, {
         language,
         adds: enabled ? { account: null, collection: null, appVersion: "1.2.3" } : null,
+        policies: [],
       })
     );
 

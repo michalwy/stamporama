@@ -67,6 +67,14 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
 
 - **A control character in source is written as an escape, never as a raw byte.** A composite map key is a natural place to want one — `` `${vendorId}\u0000${number}` `` cannot alias another concatenation the way a `-` or a `:` can — and five files had been typing the NUL *literally* into the template. It runs correctly and it typechecks, and the cost lands somewhere else entirely: `grep` and `ripgrep` classify a file holding a 0x00 byte as **binary** and skip it in silence. `grep -n "export" src/lib/issues.ts` answered with nothing at all, on a 2,500-line module exporting fifty-two things, and `rg` said only "binary file matches" — so the module was invisible to every ordinary code search until somebody happened to open it. What makes it dangerous is that the failure looks like an *answer*: a search that returns no hits reads as "this codebase does not have that", which is how `listIssueYearFacets` came to look like it did not exist. `\u0000` is the house spelling (it was already what `offer-title-template.ts` used for `EMPTY_MARK` two lines above the raw ones), it is unambiguous inside a regex literal as well as a string, and unlike `\0` no following digit can turn it into something else. The same goes for `\u0003` and any other invisible sentinel: the point of the character is that data never contains it, and none of that requires the *source file* to contain it either.
 
+- **An installation's privacy policy and terms are two optional addresses** (#3654; `policy-links.ts`, pure):
+  `STAMPORAMA_PRIVACY_POLICY_URL` and `STAMPORAMA_TERMS_URL`. The app holds no such text. `policyLinks(language)`
+  is read on the server and handed to `PolicyLinks` or `PolicyFooter` (`src/app/policy-links.tsx`): after the
+  *Source code* link, or on a line of its own on the dead-link notices and registration. Unset, nothing is
+  drawn. **A new page for a guest, and a new language of a shared page, need them too**; `policy-links.test.ts`
+  holds the languages. A wrong address stops the start (`src/instrumentation.ts`), unlike
+  `STAMPORAMA_CLIENT_LINKS_URL`: a policy left out in silence would be found by nobody.
+
 ## Module boundaries
 
 `tests/unit/module-boundary.test.ts` (#3299, ADR-0092) reads the runtime import graph of `src/`

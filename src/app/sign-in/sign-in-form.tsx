@@ -6,6 +6,8 @@ import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { formControl } from "@/app/control-style";
+import type { PolicyLink } from "@/lib/policy-links";
+import { PolicyLinks } from "@/app/policy-links";
 import { SourceCodeLink } from "@/app/source-code-link";
 
 interface SignInFormProps {
@@ -18,9 +20,11 @@ interface SignInFormProps {
   readonly landing: string;
   /** Whether the instance takes new accounts (#2713); when it does not, no sign-up link is shown. */
   readonly registrationOpen: boolean;
+  /** The installation's privacy policy and terms, where it has them (#3654). */
+  readonly policies: readonly PolicyLink[];
 }
 
-export default function SignInForm({ signedOutNotice, landing, registrationOpen }: SignInFormProps) {
+export default function SignInForm({ signedOutNotice, landing, registrationOpen, policies }: SignInFormProps) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -219,6 +223,7 @@ export default function SignInForm({ signedOutNotice, landing, registrationOpen 
           }}
         >
           <SourceCodeLink />
+          <PolicyLinks links={policies} />
         </p>
       </div>
     </main>

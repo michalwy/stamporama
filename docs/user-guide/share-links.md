@@ -63,3 +63,24 @@ in there and your own look is counted apart. The page itself is the same at both
 **90 days.** An IP address is a buyer's personal data, so each visit is removed 90 days after it
 happened, and the count and *last opened* cover what is still kept. A replaced or withdrawn link with
 no visits left disappears from the history.
+
+## Privacy policy and terms
+
+Whoever runs the installation can have it link to their privacy policy and their terms of use. The links
+are small, open in a new tab, and stand at the foot of
+
+- every page opened from a link you send — a choice of copies, a proposal, an exchange, a specification, a
+  post's preview — in that page's language, and also where the page only says that the link no longer works;
+- the pages for signing in and registering;
+- the sidebar, beside **Source code**.
+
+They are set in the installation's `.env`, each without the other: `STAMPORAMA_PRIVACY_POLICY_URL` and
+`STAMPORAMA_TERMS_URL`. With neither, no page shows anything. Stamporama has no such text and writes none; the
+address leads to a page of your own. Where you have it in several languages, write `{language}` in the
+address, for example `https://example.com/{language}/privacy`, and a Polish page links to
+`https://example.com/pl/privacy`. The languages that can come are Czech (`cs`), Danish (`da`), Dutch (`nl`),
+English (`en`), Finnish (`fi`), French (`fr`), German (`de`), Hungarian (`hu`), Italian (`it`), Norwegian
+(`no`), Polish (`pl`), Portuguese (`pt`), Romanian (`ro`), Russian (`ru`), Slovak (`sk`), Spanish (`es`),
+Swedish (`sv`) and Ukrainian (`uk`), so have the address answer for each of them.
+
+An address that does not start with `https://` stops the app from starting, and its log names the setting.

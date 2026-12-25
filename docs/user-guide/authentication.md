@@ -40,6 +40,8 @@ If your account was [deleted](admin.md#closed-collections-and-deleted-accounts),
 password is right. Until it is removed for good, an administrator of the instance can restore it.
 
 The small **Source code** link under the form opens the program's source; it needs no account.
+Beside it, and on the registration page, stand the installation's [privacy policy and terms](share-links.md#privacy-policy-and-terms),
+where it has them.
 
 ### Where signing in takes you
 

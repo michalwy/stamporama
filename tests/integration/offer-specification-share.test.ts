@@ -1,5 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import nextHeaders from "next/headers";
 import { prisma } from "./owner-db";
 import { createItem } from "../../src/lib/holdings/copies";
 import { addOfferSet } from "../../src/lib/offers/sets";
@@ -15,6 +16,9 @@ import {
   revokeOfferSpecificationShareToken,
   verifyOfferSpecificationShareToken,
 } from "../../src/lib/offer-specification-share";
+import { resetRateLimits } from "../../src/lib/rate-limit-store";
+import { pageCalls } from "./isolation/pages";
+import { wordsOf } from "./isolation/words";
 
 // A buyer's link to an offer's specification (#1760), against a real database. The token names one
 // offer and resolves to nothing else; a replaced or withdrawn link resolves to nothing at all; the
@@ -150,6 +154,31 @@ describe("an offer's specification share link (#1760)", () => {
     // The page is.
     assert.ok(await verifyOfferSpecificationShareToken(token));
     assert.ok((await readOfferSpecificationShareState(userId, collectionId, offerId)).link?.lastUsedAt);
+  });
+
+  it("shows the installation's privacy policy at the foot of the page, and of a refusal (#3654)", async () => {
+    const { token } = await createOfferSpecificationShareToken(userId, collectionId, offerId);
+    const asked = nextHeaders.headers;
+    Object.assign(nextHeaders, { headers: async () => new Headers({ "x-forwarded-for": "203.0.113.80", "user-agent": "Buyer's browser" }) });
+    process.env.STAMPORAMA_PRIVACY_POLICY_URL = "https://example.com/{language}/privacy";
+    const open = async (address: string) => {
+      const [call] = await pageCalls({ "spec/[token]/page": { params: () => ({ token: address }) } });
+      return wordsOf(await call.make({} as never, {} as never, ""));
+    };
+    try {
+      resetRateLimits();
+      const page = await open(token);
+      assert.match(page, /Copernicus/);
+      assert.match(page, /Privacy policy href https:\/\/example\.com\/en\/privacy/);
+      const refusal = await open("stmpo_nothing-like-this");
+      assert.doesNotMatch(refusal, /Copernicus/);
+      assert.match(refusal, /https:\/\/example\.com\/en\/privacy/);
+      delete process.env.STAMPORAMA_PRIVACY_POLICY_URL;
+      assert.doesNotMatch(await open(token), /example\.com|Privacy policy/);
+    } finally {
+      delete process.env.STAMPORAMA_PRIVACY_POLICY_URL;
+      Object.assign(nextHeaders, { headers: asked });
+    }
   });
 
   it("refuses an invented token and another credential's shape", async () => {

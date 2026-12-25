@@ -6,8 +6,10 @@ import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
 import { TextInput } from "@/app/c/[collectionSlug]/shared/text-input";
 import { formControl } from "@/app/control-style";
+import type { PolicyLink } from "@/lib/policy-links";
+import { PolicyFooter } from "@/app/policy-links";
 
-export default function SignUpForm() {
+export default function SignUpForm({ policies }: { policies: readonly PolicyLink[] }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -189,6 +191,7 @@ export default function SignUpForm() {
             Sign in
           </Link>
         </p>
+        <PolicyFooter links={policies} />
       </div>
     </main>
   );

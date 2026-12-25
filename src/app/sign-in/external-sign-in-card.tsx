@@ -1,4 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
+import { policyLinks } from "@/lib/policy-links";
+import { PolicyLinks } from "@/app/policy-links";
 import { SourceCodeLink } from "@/app/source-code-link";
 
 // The card of the pages an external provider's sign-in adds (#3479, ADR-0096): a heading, a few plain
@@ -56,6 +58,7 @@ export function ExternalSignInCard({
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "1.5rem" }}>{links}</div>
         <p style={{ margin: "1.5rem 0 0", textAlign: "center", fontSize: "0.75rem", color: "var(--color-text-muted)" }}>
           <SourceCodeLink />
+          <PolicyLinks links={policyLinks()} />
         </p>
       </div>
     </main>
