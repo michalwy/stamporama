@@ -69,7 +69,8 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
 
 - **What is shown only once is not taken off the screen by the app itself** (#3659). A page left open across an
   update answers `router.refresh()`, `revalidatePath`, a cookie set in an action and a redirect by loading in
-  full, and a value that is stored nowhere goes with it. So neither the action that makes one nor the screen that
+  full, and a value that is stored nowhere goes with it. Better Auth's `nextCookies` plugin would set one now and
+  then, when it renews a session, so it stays out. So neither the action that makes one nor the screen that
   called it renews the page until the value has been read: a new token joins the list when its window is closed.
   `tests/unit/shown-once.test.ts` holds it, and fails on a new action that answers with a secret, a token or a
   link until it is on one of its two lists.

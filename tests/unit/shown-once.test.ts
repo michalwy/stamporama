@@ -90,6 +90,16 @@ describe("what is shown only once (#3659)", () => {
     assert.deepEqual([...answering.keys()].sort(), [...Object.keys(SHOWN_ONCE), ...Object.keys(SHOWN_AGAIN)].sort());
   });
 
+  it("is not lost to a session that is renewed while it is read", () => {
+    // Better Auth extends a session now and then while an action only reads it. Its `nextCookies` plugin
+    // would write that into the action's answer, and a cookie written there renews the page.
+    const files = readdirSync(path.join(ROOT, "src"), { recursive: true, encoding: "utf8" }).filter((one) => /\.tsx?$/.test(one));
+    for (const file of files) {
+      const text = readFileSync(path.join(ROOT, "src", file), "utf8");
+      assert.doesNotMatch(text, /import[^;]*\bnextCookies\b[^;]*from/, file);
+    }
+  });
+
   for (const [action, { screen, refreshes }] of Object.entries(SHOWN_ONCE)) {
     it(`${action} renews nothing itself`, () => {
       const file = answering.get(action);
