@@ -145,5 +145,6 @@ sent goes with it**: what you wrote, the conversation and the pictures. If the a
 restored, the reports are kept until then, and come back with it. An issue that a report became is not part of it and
 stays.
 
-A report sent without signing in belongs to no account. To have one removed, ask whoever runs the installation: an
-administrator can delete a single report.
+An administrator can also delete a single report. It is then gone from [My feedback](#my-feedback) too.
+
+A report sent without signing in belongs to no account. To have one removed, ask whoever runs the installation.
