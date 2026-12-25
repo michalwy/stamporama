@@ -23,6 +23,7 @@ import {
   getFeedbackAttachmentForServing,
   getFeedbackReport,
   listFeedbackReports,
+  markDeliveredFixes,
   purgeClosedFeedbackPictures,
   updateFeedbackReport,
 } from "../../src/lib/feedback";
@@ -481,11 +482,13 @@ describe("in-app feedback", () => {
         const {
           // What the sender typed or chose, and what only the administrator's side keeps.
           id: storedId, kind, message, contact, status, issueUrl, adminNote, createdAt, updatedAt,
+          statusBeforeWaiting, closedAt, fixCommitSha, fixCommittedAt, doneAt,
           source, sharedPage, userId, collectionId: storedCollection,
           ...rest
         } = await prisma.feedbackReport.findUniqueOrThrow({ where: { id } });
         assert.ok(storedId && kind && message && status && createdAt && updatedAt);
         assert.deepEqual([contact, issueUrl, adminNote], [null, null, null]);
+        assert.deepEqual([statusBeforeWaiting, closedAt, fixCommitSha, fixCommittedAt, doneAt], [null, null, null, null, null]);
         assert.equal(userId, collectorId, "the account goes with a report from a shared page too");
         assert.equal(storedCollection, inApp ? collectionId : null);
         assert.equal(values.source, sharedPage ? `${source} (${sharedPage})` : source);
@@ -791,7 +794,7 @@ describe("in-app feedback", () => {
   });
 
   describe("the admin MCP tools", () => {
-    const TOOLS = ["get_feedback", "get_feedback_attachment", "list_feedback", "update_feedback"];
+    const TOOLS = ["comment_feedback", "get_feedback", "get_feedback_attachment", "list_feedback", "update_feedback"];
     let adminToken: string;
     let adminReadToken: string;
     let collectorToken: string;
@@ -951,7 +954,7 @@ describe("in-app feedback", () => {
 
   // #3638: a collector's assistant sends a report and reads the collector's own.
   describe("a collector's own reports through MCP", () => {
-    const TOOLS = ["get_my_feedback", "list_my_feedback", "send_feedback"];
+    const TOOLS = ["comment_on_my_feedback", "get_my_feedback", "list_my_feedback", "reopen_my_feedback", "send_feedback"];
     const realFetch = globalThis.fetch;
     let senderId: string;
     let readToken: string;
@@ -1003,7 +1006,7 @@ describe("in-app feedback", () => {
       assert.deepEqual(own.map(({ name }) => name).sort(), TOOLS);
       for (const tool of own) {
         assert.ok(!("collection" in tool.inputSchema.properties), tool.name);
-        assert.equal(tool.annotations.readOnlyHint, tool.name !== "send_feedback");
+        assert.equal(tool.annotations.readOnlyHint, ["get_my_feedback", "list_my_feedback"].includes(tool.name));
       }
       assert.deepEqual((await toolNames(adminToken)).filter((name) => TOOLS.includes(name)).sort(), TOOLS);
     });
@@ -1111,15 +1114,19 @@ describe("in-app feedback", () => {
       assert.equal((await stored()).length, 1);
     });
 
-    it("lets a read connection use all three, and refuses it on every other tool that writes", async () => {
+    it("lets a read connection use them all, and refuses it on every other tool that writes", async () => {
       const sent = await callTool(readToken, "send_feedback", { kind: "idea", message: `${RUN} read only` });
       assert.equal(sent.isError, false, JSON.stringify(sent.body));
       assert.equal((await callTool(readToken, "list_my_feedback")).body.total, 1);
       assert.equal((await callTool(readToken, "get_my_feedback", { feedback_id: sent.body.id })).body.id, sent.body.id);
 
       const writing = [...OPERATIONS, ...VIEW_ONLY_OPERATIONS, ...REPORTER_OPERATIONS, ...ADMIN_OPERATIONS].filter(({ writes }) => writes);
-      assert.deepEqual(writing.filter(({ readScopeSuffices }) => readScopeSuffices).map(({ name }) => name), ["send_feedback"]);
-      for (const operation of writing.filter(({ name }) => name !== "send_feedback")) {
+      assert.deepEqual(writing.filter(({ readScopeSuffices }) => readScopeSuffices).map(({ name }) => name), [
+        "send_feedback",
+        "comment_on_my_feedback",
+        "reopen_my_feedback",
+      ]);
+      for (const operation of writing.filter(({ readScopeSuffices }) => !readScopeSuffices)) {
         assert.throws(() => assertOperationScope("read", operation), { code: "forbidden" }, operation.name);
       }
       assert.equal((await callTool(readToken, "create_contact", { name: RUN })).body.code, "forbidden");
@@ -1164,7 +1171,7 @@ describe("in-app feedback", () => {
         lastCommentBy: null,
         attachments: [{ name: "screen.png", type: "image/png", bytes: row.sizeBytes }],
         comments: [],
-        canComment: false,
+        canComment: true,
         canReopen: false,
         reopenUntil: null,
       });
@@ -1185,10 +1192,262 @@ describe("in-app feedback", () => {
     });
   });
 
+  // #3639: whoever runs the installation asks, and the sender answers through their assistant.
+  describe("the conversation about a report", () => {
+    const SHA = "e4a8707476772540c46469ee9135a7e3ddfed20f";
+    const FIXED = "2026-12-20T10:00:00+01:00";
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    let senderId: string;
+    let senderToken: string;
+    let otherToken: string;
+    let adminToken: string;
+    let id: string;
+
+    const read = async () => (await callTool(senderToken, "get_my_feedback", { feedback_id: id })).body;
+    const change = async (args: Record<string, unknown>) => {
+      const changed = await callTool(adminToken, "update_feedback", { feedback_id: id, ...args });
+      assert.equal(changed.isError, false, JSON.stringify(changed.body));
+      return changed.body;
+    };
+    const ask = (args: Record<string, unknown>) => callTool(adminToken, "comment_feedback", { feedback_id: id, ...args });
+    const comment = (message: string, token = senderToken) => callTool(token, "comment_on_my_feedback", { feedback_id: id, message });
+    const reopen = (reason: string, token = senderToken) => callTool(token, "reopen_my_feedback", { feedback_id: id, reason });
+    /** The build this process says it is: made from a commit of that moment, or not saying. */
+    const runBuild = (commit?: string) => {
+      if (commit) process.env.STAMPORAMA_COMMIT_DATE = commit;
+      else delete process.env.STAMPORAMA_COMMIT_DATE;
+    };
+
+    before(async () => {
+      senderId = (await createUser("asked")).id;
+      const token = async (owner: string, name: string) =>
+        (await createAssistantToken(owner, (await createCollection(owner, `${name} ${RUN}`, "EUR")).id, { label: name, scope: "read_write", kind: "agent" })).token;
+      senderToken = await token(senderId, "Asked");
+      otherToken = await token((await createUser("bystander")).id, "Bystander");
+      adminToken = await token(adminId, "Asking");
+    });
+
+    beforeEach(async () => {
+      runBuild();
+      ({ id } = await createFeedbackReport({ userId: senderId }, submission({ kind: "problem", message: `${RUN} talk`, route: "/c/x" })));
+    });
+
+    after(() => runBuild());
+
+    it("carries a question to the sender and the answer back, with the status that it interrupted", async () => {
+      await change({ status: "in_progress" });
+      assert.equal((await read()).status, "in_progress");
+      const asked = await ask({ message: "  Which browser is it?  " });
+      assert.equal(asked.isError, false, JSON.stringify(asked.body));
+      assert.deepEqual([asked.body.status, asked.body.statusBeforeWaiting], ["waiting", "in_progress"]);
+      // Asked once more while it waits: what was interrupted stays what it was.
+      assert.equal((await ask({ message: "And which version?" })).body.statusBeforeWaiting, "in_progress");
+
+      const waiting = await read();
+      assert.deepEqual([waiting.status, waiting.lastCommentBy, waiting.canComment, waiting.canReopen], ["waiting", "support", true, false]);
+      const [first] = waiting.comments as Record<string, unknown>[];
+      assert.deepEqual([first.by, first.message], ["support", "Which browser is it?"]);
+      assert.ok(!JSON.stringify(waiting).includes("admin"), "never who it was");
+
+      const answered = await comment("Firefox 140, version 1.63");
+      assert.equal(answered.isError, false, JSON.stringify(answered.body));
+      assert.deepEqual([answered.body.status, answered.body.lastCommentBy], ["in_progress", "you"]);
+      assert.deepEqual(answered.body, await read());
+      const forAdmin = await callTool(adminToken, "get_feedback", { feedback_id: id });
+      assert.deepEqual((forAdmin.body.comments as { author: string }[]).map(({ author }) => author), ["support", "support", "reporter"]);
+      assert.deepEqual([forAdmin.body.status, forAdmin.body.statusBeforeWaiting, forAdmin.body.conversation], ["in_progress", undefined, true]);
+      const listed = await callTool(adminToken, "list_feedback", { status: "in_progress", limit: 100 });
+      assert.equal((listed.body.items as { id: string; lastCommentBy: string }[]).find((row) => row.id === id)?.lastCommentBy, "reporter");
+
+      // A comment that answers nothing changes no status, and is the last thing that happened.
+      const newer = await createFeedbackReport({ userId: senderId }, submission({ kind: "idea", message: `${RUN} newer`, route: "/c/x" }));
+      assert.equal((await comment("One more thing")).body.status, "in_progress");
+      const mine = (await callTool(senderToken, "list_my_feedback")).body.items as { id: string; lastCommentBy: string | null }[];
+      assert.deepEqual(mine.slice(0, 2).map((row) => [row.id, row.lastCommentBy]), [[id, "you"], [newer.id, null]]);
+    });
+
+    it("keeps the status an administrator names beside a comment", async () => {
+      assert.equal((await ask({ message: "On our list; it comes next month.", status: "triaged" })).body.status, "triaged");
+      const closed = await ask({ message: "It is meant to be so, because…", status: "dismissed" });
+      assert.deepEqual([closed.body.status, typeof closed.body.closedAt], ["dismissed", "string"]);
+      const told = await read();
+      assert.deepEqual([told.status, told.canComment, told.canReopen, (told.comments as unknown[]).length], ["closed", false, true, 2]);
+    });
+
+    it("refuses a comment on a closed report and names reopening, which works for 30 days and with a reason", async () => {
+      await change({ status: "resolved" });
+      const { status, reopenUntil } = await read();
+      assert.equal(status, "done", "without a fix it is done at once");
+      const refusedComment = await comment("Still there");
+      assert.equal(refusedComment.body.code, "invalid_request");
+      assert.match(String(refusedComment.body.message), /reopen_my_feedback/);
+      assert.ok(String(refusedComment.body.message).includes(String(reopenUntil)));
+      assert.equal((await reopen("   ")).isError, true);
+
+      const again = await reopen("It is still there");
+      assert.equal(again.isError, false, JSON.stringify(again.body));
+      assert.deepEqual([again.body.status, again.body.canComment, again.body.canReopen], ["new", true, false]);
+      const [entry] = again.body.comments as Record<string, unknown>[];
+      assert.deepEqual([entry.by, entry.message, entry.reopened], ["you", "It is still there", true]);
+      assert.equal((await prisma.feedbackReport.findUniqueOrThrow({ where: { id } })).closedAt, null);
+      assert.match(String((await reopen("Once more")).body.message), /open, so there is nothing to reopen/);
+
+      const age = (days: number) => new Date(Date.now() - days * DAY_MS);
+      for (const [closing, column] of [["resolved", "doneAt"], ["dismissed", "closedAt"]] as const) {
+        await change({ status: closing });
+        await prisma.feedbackReport.update({ where: { id }, data: { [column]: age(29) } });
+        assert.equal((await read()).canReopen, true, closing);
+        await prisma.feedbackReport.update({ where: { id }, data: { [column]: age(31) } });
+        assert.deepEqual([(await read()).canReopen, (await read()).reopenUntil], [false, null], closing);
+        for (const late of [await reopen("Too late"), await comment("Too late")]) {
+          assert.match(String(late.body.message), /within 30 days.*send_feedback/, closing);
+        }
+        // As the version before closed it: nobody knows when.
+        await prisma.feedbackReport.update({ where: { id }, data: { doneAt: null, closedAt: null } });
+        assert.equal((await reopen("When?")).isError, true, closing);
+        await change({ status: "new" });
+      }
+      assert.equal(((await read()).comments as unknown[]).length, 1);
+    });
+
+    it("answers for another's report as for one that does not exist, and takes nothing about it", async () => {
+      await change({ status: "resolved" });
+      const nobodys = await createFeedbackReport({ userId: null }, submission({ kind: "idea", message: `${RUN} no talk`, route: "/p/x" }));
+      for (const token of [otherToken, adminToken]) {
+        for (const [tool, words] of [["comment_on_my_feedback", "message"], ["reopen_my_feedback", "reason"]]) {
+          const call = (feedback_id: string) => callTool(token, tool, { feedback_id, [words]: "Mine?" });
+          const unknown = await call("no-such-report");
+          assert.equal(unknown.body.code, "not_found");
+          for (const theirs of [id, nobodys.id]) assert.deepEqual(await call(theirs), unknown, tool);
+        }
+      }
+      assert.equal(await prisma.feedbackComment.count({ where: { feedbackReportId: { in: [id, nobodys.id] } } }), 0);
+      assert.equal((await prisma.feedbackReport.findUniqueOrThrow({ where: { id } })).status, "resolved");
+    });
+
+    it("has none about a report sent without signing in, or whose account is gone", async () => {
+      const visitor = await createFeedbackReport({ userId: null }, submission({ kind: "idea", message: `${RUN} visitor`, route: "/p/x" }));
+      await prisma.feedbackReport.update({ where: { id }, data: { userId: null } });
+      for (const feedback_id of [visitor.id, id]) {
+        for (const status of [undefined, "triaged"]) {
+          const refusedComment = await callTool(adminToken, "comment_feedback", { feedback_id, message: "Hello?", ...(status ? { status } : {}) });
+          assert.match(String(refusedComment.body.message), /has no conversation/);
+        }
+        const waiting = await callTool(adminToken, "update_feedback", { feedback_id, status: "waiting" });
+        assert.match(String(waiting.body.message), /has no conversation/);
+        const now = await callTool(adminToken, "get_feedback", { feedback_id });
+        assert.deepEqual([now.body.status, now.body.conversation, now.body.comments], ["new", false, []]);
+        const progress = await callTool(adminToken, "update_feedback", { feedback_id, status: "in_progress" });
+        assert.equal(progress.body.status, "in_progress");
+      }
+    });
+
+    it("says that a fix is ready until the version in use has it", async () => {
+      runBuild("2026-12-19T10:00:00Z");
+      const resolved = await change({ status: "resolved", fix_commit_sha: SHA.toUpperCase(), fix_committed_at: FIXED });
+      assert.deepEqual([resolved.fixCommitSha, resolved.fixCommittedAt, resolved.doneAt], [SHA, "2026-12-20T09:00:00.000Z", undefined]);
+      const ready = await read();
+      assert.deepEqual([ready.status, ready.canComment, ready.canReopen], ["fix_ready", true, false]);
+      assert.ok(!JSON.stringify(ready).includes(SHA));
+      assert.equal((await comment("Thank you")).body.status, "fix_ready");
+      assert.match(String((await reopen("Not yet")).body.message), /nothing to reopen/);
+      // A question about it only interrupts.
+      await ask({ message: "Does it also happen in Chrome?" });
+      assert.equal((await comment("No")).body.status, "fix_ready");
+
+      await markDeliveredFixes();
+      assert.equal((await read()).status, "fix_ready", "the same version once more");
+      runBuild("2026-12-20T10:00:00+01:00");
+      assert.ok((await markDeliveredFixes()) >= 1);
+      const done = await read();
+      assert.deepEqual([done.status, done.canReopen], ["done", true]);
+      // Back on the version before, what it was told stays.
+      runBuild("2026-12-19T10:00:00Z");
+      await change({ admin_note: "seen" });
+      assert.equal((await read()).status, "done");
+
+      assert.equal((await reopen("It came back")).body.status, "new");
+      const row = await prisma.feedbackReport.findUniqueOrThrow({ where: { id } });
+      assert.deepEqual([row.fixCommitSha, row.fixCommittedAt, row.doneAt, row.closedAt], [null, null, null, null], "a reopening forgets the fix");
+    });
+
+    it("is done at once when the build has the fix, or does not know its own commit", async () => {
+      for (const build of ["2026-12-21T00:00:00Z", undefined]) {
+        runBuild(build);
+        await change({ status: "resolved", fix_commit_sha: SHA, fix_committed_at: FIXED });
+        assert.equal((await read()).status, "done", String(build));
+        await change({ status: "in_progress" });
+      }
+      // One that waited for its fix is done as well once a build cannot tell.
+      runBuild("2026-12-19T10:00:00Z");
+      await change({ status: "resolved", fix_commit_sha: SHA, fix_committed_at: FIXED });
+      assert.equal((await read()).status, "fix_ready");
+      runBuild();
+      await markDeliveredFixes();
+      assert.equal((await read()).status, "done");
+    });
+
+    it("refuses half a fix, and one that is none", async () => {
+      for (const fix of [
+        { fix_commit_sha: SHA },
+        { fix_committed_at: FIXED },
+        { fix_commit_sha: "main", fix_committed_at: FIXED },
+        { fix_commit_sha: SHA, fix_committed_at: "2026-12-20" },
+        { fix_commit_sha: SHA, fix_committed_at: new Date(Date.now() + DAY_MS).toISOString() },
+      ]) {
+        const refusedFix = await callTool(adminToken, "update_feedback", { feedback_id: id, status: "resolved", ...fix });
+        assert.equal(refusedFix.body.code, "invalid_request", JSON.stringify(fix));
+      }
+      assert.equal((await read()).status, "new");
+    });
+
+    it("counts comments with reports against one hourly limit, and what is refused not at all", async () => {
+      for (let n = 0; n < SIGNED_IN_LIMIT - 1; n += 1) assert.equal((await countSignedInFeedback(senderId)).ok, true);
+      assert.equal((await reopen("It is open")).body.code, "invalid_request");
+      assert.equal((await comment("x".repeat(4001))).body.code, "invalid_request");
+      assert.equal((await comment("The last one")).isError, false);
+      const over = await comment("One too many");
+      assert.equal(over.body.code, "rate_limited");
+      const sent = await callTool(senderToken, "send_feedback", { kind: "idea", message: `${RUN} too many` });
+      assert.equal(sent.body.code, "rate_limited");
+      assert.equal(((await read()).comments as unknown[]).length, 1);
+    });
+
+    it("keeps both of two comments that arrive together, and gives the status back once", async () => {
+      await change({ status: "triaged" });
+      await ask({ message: "Which one?" });
+      const both = await Promise.all([comment("The first"), comment("The second")]);
+      assert.deepEqual(both.map(({ isError }) => isError), [false, false], JSON.stringify(both));
+      const after = await read();
+      assert.deepEqual([after.status, (after.comments as unknown[]).length], ["accepted", 3]);
+    });
+
+    it("tells the coordinator of an answer and of a reopening", async (t) => {
+      process.env.FEEDBACK_NOTIFY_URL = "https://trigger.example.test/fire";
+      process.env.FEEDBACK_NOTIFY_TOKEN = "test-token";
+      const fired = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+      try {
+        resetFeedbackNotify();
+        await ask({ message: "Which one?" });
+        assert.equal(fired.mock.callCount(), 0, "not of the administrator's own words");
+        await comment("That one");
+        assert.equal(fired.mock.callCount(), 1);
+        await change({ status: "dismissed" });
+        resetFeedbackNotify();
+        await reopen("I do not agree");
+        assert.equal(fired.mock.callCount(), 2);
+      } finally {
+        delete process.env.FEEDBACK_NOTIFY_URL;
+        delete process.env.FEEDBACK_NOTIFY_TOKEN;
+        resetFeedbackNotify();
+      }
+    });
+  });
+
   // #3477: the setting off, by its absence and by an empty value.
   describe("where the installation takes no feedback", () => {
-    const OWN_TOOLS = ["get_my_feedback", "list_my_feedback", "send_feedback"];
-    const TOOLS = ["get_feedback", "get_feedback_attachment", "list_feedback", "update_feedback", ...OWN_TOOLS].sort();
+    const OWN_TOOLS = ["comment_on_my_feedback", "get_my_feedback", "list_my_feedback", "reopen_my_feedback", "send_feedback"];
+    const TOOLS = ["comment_feedback", "get_feedback", "get_feedback_attachment", "list_feedback", "update_feedback", ...OWN_TOOLS].sort();
     const JOB_TOOLS = ["get_job_timing", "list_job_runs"];
     let adminToken: string;
     let collectorToken: string;

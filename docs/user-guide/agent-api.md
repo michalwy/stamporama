@@ -1289,16 +1289,22 @@ is about the app.
   with up to 5 pictures (PNG, JPEG or WebP, 6 MB together; larger ones can be sent from the app). It
   answers with the report's id.
 - `list_my_feedback` — the reports you have sent, from the app or through the assistant, the one that changed
-  last first, and where each stands: `new`, `accepted`, `done` or `closed`. `done` means that it is settled,
-  not that a change is already in the version you use.
+  last first, where each stands ([what the states mean](feedback.md#what-becomes-of-a-report)) and who wrote last
+  about it, you or support.
   A connection that reaches only some of your collections lists all your reports too.
-- `get_my_feedback` — one of them in full, with the names of its pictures.
+- `get_my_feedback` — one of them in full, with the names of its pictures, the conversation about it, and whether
+  you can still write about it or reopen it.
+- `comment_on_my_feedback` — answers a question about one of your reports, or adds something to it, while it is
+  open.
+- `reopen_my_feedback` — reopens one that is done or closed, with your reason, within 30 days.
 
 > That tool just failed. Report it to whoever runs Stamporama, and tell me what you wrote.
 
-A **read only** connection can use all three, sending included: a report goes to whoever runs Stamporama
+> Has anybody answered my reports? Read me the questions, and I will tell you what to write back.
+
+A **read only** connection can use them all, sending and answering included: a report goes to whoever runs Stamporama
 and changes nothing in your collection. An app that asks you before a tool changes something asks before
-this one too.
+these too.
 
 The assistant is told to leave out the names and addresses of your buyers, sellers and other contacts, and
 to say afterwards what it sent. If you want to read a report before it goes out, ask for that.
@@ -1306,18 +1312,20 @@ to say afterwards what it sent. If you want to read a report before it goes out,
 ## For an administrator: feedback reports
 
 When the account that connected the assistant is an [administrator](admin.md) of the instance, the
-connector also offers tools about the instance rather than a collection. Four are the reports sent
+connector also offers tools about the instance rather than a collection. Five are about the reports sent
 with [Send feedback](feedback.md), and are there only where
 [in-app feedback is turned on](feedback.md#turning-it-on):
 
 - `list_feedback` — everybody's reports, newest first, optionally only those in one status, each with where
-  it came from: the app, a shared page, or an assistant (`mcp`);
+  it came from: the app, a shared page, or an assistant (`mcp`), and who wrote last about it;
 - `get_feedback` — one report with everything sent with it, including a list of the pictures
-  attached to it;
+  attached to it and the conversation with its sender;
 - `get_feedback_attachment` — one of those pictures, handed to the assistant as an image so it can
   look at the screenshot (a large one reduced to 1568 pixels on its longest edge);
-- `update_feedback` — set its status, the GitHub issue it became and a note (needs a credential
-  that may write).
+- `update_feedback` — set its status, the GitHub issue it became, the commit that fixes it and a note (needs a
+  credential that may write);
+- `comment_feedback` — write to its sender, who reads it as an answer from support. The report then waits for
+  their answer, unless another status is named (needs a credential that may write).
 
 Two more, always there for an administrator, read how the server's background jobs are doing — the figures of the *Background jobs*
 section of the [administrator's panel](admin.md#background-jobs) — so the assistant can analyse

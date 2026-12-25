@@ -10,8 +10,8 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   is a plain link to the project's new-issue page (`SidebarFeedback`, `NEW_ISSUE_URL`), with nothing
   filled in; the shared pages keep their *Source code* link and show nothing in the entry's place;
   `POST /api/feedback` answers `403` before it reads anything, the session included; the panel leaves
-  its section out; and no feedback tool is offered through MCP, neither the administrator's four
-  nor a collector's own three (`operationsForMcpCaller`). **Nothing is deleted by turning it off**, and
+  its section out; and no feedback tool is offered through MCP, neither the administrator's
+  nor a collector's own (`operationsForMcpCaller`). **Nothing is deleted by turning it off**, and
   the picture sweep goes on.
   Everything below is about an installation that has it on. A new way in asks the setting, which
   `tests/unit/feedback-setting.test.ts` holds.
@@ -105,19 +105,20 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   attached to somebody else's collection. `userId` and `collectionId` go null when either is deleted:
   a report outlives both.
 - **Reading everybody's and updating are an administrator's, checked in `feedback.ts`** whichever surface asks —
-  the panel's server action or the MCP tools. Status is `new` / `triaged` / `resolved` / `dismissed`;
+  the panel's server action or the MCP tools. Status is `new` / `triaged` / `in_progress` / `waiting` /
+  `resolved` / `dismissed` (*The conversation, and the fix*, below);
   `issueUrl` must be `https://github.com/<owner>/<repo>/issues/<n>`.
 - **The admin MCP tools are a second list, `ADMIN_OPERATIONS`, not part of `OPERATIONS`**
   (`agent-api/admin-registry.ts`): `list_feedback`, `get_feedback`, `get_feedback_attachment`,
-  `update_feedback`. They are about
+  `update_feedback`, `comment_feedback`. They are about
   the instance, not the token's collection, so they are **not on `/api/v1` and not in its OpenAPI
   document**; `/api/mcp` adds them for a credential whose account is an administrator
   (`operationsForMcpCaller`). For anyone else they do not exist — absent from `tools/list`, and a
   call by name answers as any unknown tool does. The scope check is the ordinary one: a `read`
-  credential is refused on `update_feedback`. `get_feedback` returns ids, never a name or an address,
+  credential is refused on `update_feedback` and `comment_feedback`. `get_feedback` returns ids, never a name or an address,
   and says only `contactGiven` — the persona works towards public issues.
-- **A collector's assistant sends reports and reads the collector's own** (#3638): `send_feedback`,
-  `list_my_feedback` and `get_my_feedback` (`operations/my-feedback.ts`, a list of their own,
+- **A collector's assistant sends reports, reads the collector's own and writes about them** (#3638, #3639):
+  `send_feedback`, `list_my_feedback`, `get_my_feedback`, `comment_on_my_feedback` and `reopen_my_feedback` (`operations/my-feedback.ts`, a list of their own,
   `REPORTER_OPERATIONS`), for every account, on `/api/mcp` only and with no `collection`.
   - **Sending is the dialog's own way in**: `sendFeedbackReport` stores and notifies, and
     `countSignedInFeedback` is one count for both. What both need goes in `feedback.ts`, never in the route.
@@ -129,11 +130,11 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   - **One's own reports are those sent signed in**, whichever way. Another's id, an administrator's call
     included, is answered as an unknown one. A connection that reaches some
     collections sees all of them. The issue, the note and the collection are never in an answer.
-  - **The sender is told a status in other words** (`reporterStatus`): `new`, `accepted`, `done`, `closed`.
-    `done` means settled; no text says that a change is in the version in use, which the app cannot know.
-  - `comments`, `canComment`, `canReopen`, `reopenUntil` and `lastCommentBy` stand empty until #3639.
-  - **A `read` connection can use all three, sending included** (the owner, 2026-12-25): the collector talks
-    to whoever runs the app and changes nothing in a collection. `send_feedback` still says `writes: true`,
+  - **The sender is told a status in other words** (`reporterStatus`, `feedback-lifecycle.ts`): `new`, `accepted`,
+    `in_progress`, `waiting`, `fix_ready`, `done`, `closed`; and who wrote an entry as `you` or `support`,
+    never which administrator, which is not even kept.
+  - **A `read` connection can use them all, writing included** (the owner, 2026-12-25): the collector talks
+    to whoever runs the app and changes nothing in a collection. Those that write still say `writes: true`,
     so `readOnlyHint` is false and a client can ask first; `readScopeSuffices` is what lets it through.
 - **One thing leaves the instance, and it carries nothing** (#2721). After a report is stored,
   `sendFeedbackReport` calls `fireFeedbackNotification()` (`src/lib/feedback-notify.ts`): `POST FEEDBACK_NOTIFY_URL`
@@ -151,3 +152,36 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   triage reads reports through the admin tools, and the trigger would refuse it anyway.
 - **The two settings belong to the installation's `.env`**; how they get there on the owner's
   instance is the deployment's business, outside this repository (#3016).
+
+## The conversation, and the fix
+
+Built by #3639; the rules are pure, in `feedback-lifecycle.ts`, and every writer goes through them.
+
+- **A report sent signed in has a conversation** (`feedback_comment`): entries by the `reporter` and by `support`, at
+  most 4,000 characters, added and never changed. An anonymous one has none, nor has one whose account is
+  gone: no comment, and never `waiting`.
+- **`standingAfter` is the one place where a status or a fix changes what else is on the row.** An administrator's
+  comment (`updateFeedbackReport` with `comment`; the panel and `comment_feedback`) sets `waiting` unless a status is
+  named; `statusBeforeWaiting` keeps what it interrupted, a closed status included, and the sender's answer
+  gives that back (`standingAfterAnswer`).
+- **What the sender writes is `feedback-conversation.ts`**, for any surface: `commentOnOwnReport` while the report is
+  open, `reopenOwnReport` within `FEEDBACK_REOPEN_DAYS` (30) once it is not. It answers an outcome, which the
+  surface puts in words. It counts with reports against the hour (`countSignedInFeedback`), but only what is
+  not refused, and it fires the notification as a report does.
+- **A person's own rows are written through `personDb`**: they may add an entry as `reporter` and update their
+  report, so that the entry and the status it changes are one transaction. The policies are `person_adds` and
+  `person_changes`; which columns an answer touches is this module's to keep, not the policy's.
+- **Every write lands on the row as it was read** (`asRead`, `untilWritten`): an answer and an administrator's change
+  that meet do not undo each other. The panel sends the status and the fix only when they were changed, for
+  the same reason.
+- **`resolved` is `fix_ready` for the sender until the fix is here.** A fix is a commit on `main` and its
+  committer time, both or neither. `main` takes rebase merges only, so a build has every commit that is not
+  younger than its own, whose time the release bakes in as `STAMPORAMA_COMMIT_DATE` (`getAppCommitDate`). A build that
+  does not know it, and a resolution without a fix, are done at once.
+- **`doneAt` says that a report is done here, and the row alone decides what is told**, so every process answers
+  the same. `markDeliveredFixes` sets it: `feedback-fixes-at-start`, once when a process begins to work, and
+  `feedback-fixes`, hourly. It is not taken back on an older build.
+- **The 30 days run from `doneAt`, or from `closedAt` for a dismissed report.** One closed by a version before
+  #3639 has neither and cannot be reopened. The picture sweep keeps its own clock, `updatedAt`.
+- **What is resolved and then is not forgets its fix**: when its sender reopens it, and when an administrator sets
+  another status, unless they name a fix with it. A question only interrupts, and keeps it.

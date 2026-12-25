@@ -68,7 +68,7 @@ export async function restoreAccountAsAdminAction(userId: string): Promise<Admin
   return run((id) => restoreAccountAsAdmin(id, String(userId)));
 }
 
-/** Change a feedback report's status, issue URL and note from the panel (#2720). */
+/** Change a feedback report's status, issue URL, fix and note from the panel, and write to its sender (#2720, #3639). */
 export async function updateFeedbackReportAction(
   reportId: string,
   update: FeedbackUpdate
@@ -78,6 +78,9 @@ export async function updateFeedbackReportAction(
       status: typeof update.status === "string" ? update.status : undefined,
       issueUrl: typeof update.issueUrl === "string" ? update.issueUrl : undefined,
       adminNote: typeof update.adminNote === "string" ? update.adminNote : undefined,
+      fixCommitSha: typeof update.fixCommitSha === "string" ? update.fixCommitSha : undefined,
+      fixCommittedAt: typeof update.fixCommittedAt === "string" ? update.fixCommittedAt : undefined,
+      comment: typeof update.comment === "string" ? update.comment : undefined,
     });
   });
 }

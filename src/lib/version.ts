@@ -27,3 +27,15 @@ export function getAppReleaseDate(): string | null {
   const parsed = new Date(raw);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
+
+/**
+ * When the commit the running build was made from was committed (#3639), or null.
+ *
+ * Baked beside the two above (`STAMPORAMA_COMMIT_DATE`). `main` takes rebase merges only, so a commit of
+ * `main` is in this build exactly when it is not younger. Null for a build that was not stamped.
+ */
+export function getAppCommitDate(): Date | null {
+  const raw = process.env.STAMPORAMA_COMMIT_DATE?.trim();
+  const parsed = raw ? new Date(raw) : null;
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+}

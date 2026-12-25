@@ -259,10 +259,13 @@ type WayThrough<Model extends keyof Db> = Reads<Model> & ByHand & Transactional<
 
 /** The policies called `person_scope`. The apps a person has connected are the person's and not a
  *  collection's, so these are written here too; the app's own registration, the account and its sessions
- *  are the installation's. The reports a person has sent about the app are read here and written nowhere:
- *  sending is the task `feedback` (#3638). */
-export type PersonTransaction = Reads<"collection" | "feedbackAttachment" | "feedbackReport"> &
-  Pick<
+ *  are the installation's. The reports a person has sent about the app are read here (#3638), and what
+ *  they write in the conversation about one is added here, with what that does to the report (#3639);
+ *  sending is the task `feedback`. */
+export type PersonTransaction = Reads<"collection" | "feedbackAttachment" | "feedbackComment" | "feedbackReport"> & {
+  feedbackComment: Pick<Db["feedbackComment"], "createMany">;
+  feedbackReport: Pick<Db["feedbackReport"], "updateMany">;
+} & Pick<
     DbTransaction,
     "oAuthAuthorizationCode" | "oAuthClient" | "oAuthGrant" | "oAuthGrantCollection" | "session" | "user"
   >;
@@ -270,7 +273,7 @@ export type PersonTransaction = Reads<"collection" | "feedbackAttachment" | "fee
 export type PersonDb = PersonTransaction & Transactional<PersonTransaction>;
 
 /** Reads what is one person's own before a collection is chosen: the rows of their collections, and
- *  nothing inside them. The reports they have sent about the app. And the connections they have given to
+ *  nothing inside them. The reports they have sent about the app, whose conversations it adds to. And the connections they have given to
  *  apps, which it also writes. Their closed
  *  collections are not among them, and a deleted person has nothing: a {@link ClosedError}. */
 export function personDb(
@@ -336,7 +339,7 @@ type BackgroundWork = Reads<
   | "scanUpload"
 >;
 
-type AdministrationTransaction = Reads<"collection"> & Pick<DbTransaction, "feedbackAttachment" | "feedbackReport">;
+type AdministrationTransaction = Reads<"collection"> & Pick<DbTransaction, "feedbackAttachment" | "feedbackComment" | "feedbackReport">;
 
 /** `createMany` and not `create`, which reads back what it has written. */
 type FeedbackSending = {

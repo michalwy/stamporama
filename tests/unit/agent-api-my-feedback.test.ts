@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { agentOwnReportDetail, agentOwnReportRow, readFeedbackPictures } from "../../src/lib/agent-api/my-feedback-reads";
 import { isApiError } from "../../src/lib/agent-api/errors";
 import { MAX_MCP_FEEDBACK_BYTES } from "../../src/lib/feedback-attachment-rules";
-import { FEEDBACK_STATUSES, reporterStatus } from "../../src/lib/feedback-rules";
+import { FEEDBACK_REOPEN_DAYS } from "../../src/lib/feedback-lifecycle";
 
 // A collector's own feedback reports through MCP, the pure half (#3638). The tools themselves are
 // `tests/integration/feedback.test.ts`.
@@ -41,16 +41,12 @@ describe("the pictures of one call", () => {
 
 describe("a report as its sender reads it", () => {
   const at = new Date("2026-12-25T08:00:00Z");
-  const report = { id: "r1", kind: "idea", message: "More", status: "resolved", createdAt: at, updatedAt: at };
-
-  it("has a status in the sender's words", () => {
-    assert.deepEqual(FEEDBACK_STATUSES.map(reporterStatus), ["new", "accepted", "done", "closed"]);
-    assert.throws(() => reporterStatus("urgent"), /not a status/);
-  });
+  const standing = { statusBeforeWaiting: null, closedAt: at, fixCommitSha: "abc1234", fixCommittedAt: at, doneAt: at };
+  const report = { id: "r1", kind: "idea", message: "More", status: "resolved", createdAt: at, updatedAt: at, ...standing };
 
   it("carries nothing it was not asked to, whatever the row holds", () => {
-    const row = { ...report, issueUrl: "https://github.com/a/b/issues/1", adminNote: "ours", collectionId: "c1", attachments: [] };
-    assert.deepEqual(agentOwnReportRow(row), {
+    const row = { ...report, issueUrl: "https://github.com/a/b/issues/1", adminNote: "ours", collectionId: "c1", attachments: [], comments: [] };
+    assert.deepEqual(agentOwnReportRow({ ...row, lastCommentBy: null }), {
       id: "r1",
       kind: "idea",
       excerpt: "More",
@@ -60,8 +56,24 @@ describe("a report as its sender reads it", () => {
       lastCommentBy: null,
     });
     const long = { ...row, message: "word ".repeat(100).trim() };
-    assert.equal(agentOwnReportRow(long).excerpt.length <= 200, true);
-    assert.equal(agentOwnReportDetail(long).message, long.message);
-    assert.doesNotMatch(JSON.stringify(agentOwnReportDetail(row)), /github|ours|c1/);
+    assert.equal(agentOwnReportRow({ ...long, lastCommentBy: null }).excerpt.length <= 200, true);
+    assert.equal(agentOwnReportDetail(long, at).message, long.message);
+    assert.doesNotMatch(JSON.stringify(agentOwnReportDetail(row, at)), /github|ours|c1|abc1234/);
+  });
+
+  it("carries its conversation as between them and support, and what they may do now (#3639)", () => {
+    const comments = [
+      { author: "support", createdAt: at, message: "Which one?", reopened: false },
+      { author: "reporter", createdAt: at, message: "Still there", reopened: true },
+    ];
+    const read = agentOwnReportDetail({ ...report, attachments: [], comments }, at);
+    assert.deepEqual(read.comments, [
+      { by: "support", createdAt: at.toISOString(), message: "Which one?" },
+      { by: "you", createdAt: at.toISOString(), message: "Still there", reopened: true },
+    ]);
+    assert.equal(read.lastCommentBy, "you");
+    assert.equal(agentOwnReportRow({ ...report, lastCommentBy: "support" }).lastCommentBy, "support");
+    const until = new Date(at.getTime() + FEEDBACK_REOPEN_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    assert.deepEqual([read.canComment, read.canReopen, read.reopenUntil], [false, true, until]);
   });
 });

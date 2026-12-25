@@ -43,10 +43,11 @@ export const COMMANDS_WITHOUT_A_POLICY: Readonly<Record<string, Partial<Record<C
 
 /**
  * Tables with a policy that belong to no collection and no person but to whoever runs the installation, and
- * why. The administration reads and changes them, and anybody may add a row.
+ * why. The administration reads and changes them, and anybody may send a report.
  */
 export const TABLES_OF_THE_ADMINISTRATION: Readonly<Record<string, string>> = {
   feedback_attachment: "the pictures sent with a report",
+  feedback_comment: "what is written about a report, by its sender or by the administration",
   feedback_report: "what people say about the app; most are signed in, and a report outlives its sender",
 };
 

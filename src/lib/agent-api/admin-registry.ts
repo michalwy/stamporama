@@ -3,12 +3,19 @@ import { isAdmin } from "../admin-access";
 import { feedbackEnabled } from "../feedback-setting";
 import { OPERATIONS } from "./registry";
 import {
+  commentFeedbackOperation,
   getFeedbackAttachmentOperation,
   getFeedbackOperation,
   listFeedbackOperation,
   updateFeedbackOperation,
 } from "./operations/feedback";
-import { getMyFeedbackOperation, listMyFeedbackOperation, sendFeedbackOperation } from "./operations/my-feedback";
+import {
+  commentOnMyFeedbackOperation,
+  getMyFeedbackOperation,
+  listMyFeedbackOperation,
+  reopenMyFeedbackOperation,
+  sendFeedbackOperation,
+} from "./operations/my-feedback";
 import { getJobTimingOperation, listJobRunsOperation } from "./operations/job-timing";
 import type { Operation } from "./types";
 import { VIEW_ONLY_OPERATIONS } from "./view-registry";
@@ -23,16 +30,17 @@ import { VIEW_ONLY_OPERATIONS } from "./view-registry";
 // `tools/list`, and a call by name is answered exactly as a call to a tool that was never there.
 // The scope check is the ordinary one, so a `read` credential is still refused on `update_feedback`.
 
-/** The four about feedback reports, offered only where the installation takes them (#3477). */
+/** Those about feedback reports, offered only where the installation takes them (#3477). */
 const FEEDBACK_OPERATIONS: readonly Operation[] = [
   listFeedbackOperation,
   getFeedbackOperation,
   getFeedbackAttachmentOperation,
   updateFeedbackOperation,
+  commentFeedbackOperation,
 ];
 
 /**
- * A collector's own reports about the app (#3638): sending one, and reading those they have sent. Another
+ * A collector's own reports about the app (#3638): sending one, reading those they have sent, and writing about one (#3639). Another
  * short list, for the reasons above — they are about the installation and take no collection — but offered
  * to every account, wherever the installation takes feedback.
  */
@@ -40,6 +48,8 @@ export const REPORTER_OPERATIONS: readonly Operation[] = [
   sendFeedbackOperation,
   listMyFeedbackOperation,
   getMyFeedbackOperation,
+  commentOnMyFeedbackOperation,
+  reopenMyFeedbackOperation,
 ];
 
 export const ADMIN_OPERATIONS: readonly Operation[] = [

@@ -14,13 +14,17 @@ export const FEEDBACK_KIND_LABELS: Record<FeedbackKind, string> = {
 };
 
 /** Where a report stands. `new` until somebody has read it; `triaged` once it has an issue or an
- *  answer; `resolved` when what it asked for is done; `dismissed` when nothing will be done. */
-export const FEEDBACK_STATUSES = ["new", "triaged", "resolved", "dismissed"] as const;
+ *  answer; `in_progress` while somebody works on it; `waiting` for its sender's answer; `resolved` when what
+ *  it asked for is done; `dismissed` when nothing will be done. What moves it, and what its sender is told,
+ *  is `feedback-lifecycle.ts`. */
+export const FEEDBACK_STATUSES = ["new", "triaged", "in_progress", "waiting", "resolved", "dismissed"] as const;
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
 
 export const FEEDBACK_STATUS_LABELS: Record<FeedbackStatus, string> = {
   new: "New",
   triaged: "Triaged",
+  in_progress: "In progress",
+  waiting: "Waiting on the sender",
   resolved: "Resolved",
   dismissed: "Dismissed",
 };
@@ -32,23 +36,6 @@ export type FeedbackSource = (typeof FEEDBACK_SOURCES)[number];
 
 /** What a report sent through MCP has for a page: there is none, and the column is required (#3638). */
 export const MCP_FEEDBACK_ROUTE = "/api/mcp";
-
-/** Where a report stands, in the words its sender is told (#3638). */
-export const REPORTER_STATUSES = ["new", "accepted", "done", "closed"] as const;
-export type ReporterStatus = (typeof REPORTER_STATUSES)[number];
-
-const REPORTER_STATUS: Record<FeedbackStatus, ReporterStatus> = {
-  new: "new",
-  triaged: "accepted",
-  resolved: "done",
-  dismissed: "closed",
-};
-
-/** A stored status as its sender is told it. */
-export function reporterStatus(status: string): ReporterStatus {
-  if (!isFeedbackStatus(status)) throw new Error(`"${status}" is not a status a report can have.`);
-  return REPORTER_STATUS[status];
-}
 
 /** The pages shared with customers that carry the entry point, by the first segment of their path. */
 export const SHARED_PAGE_KINDS = {
@@ -254,7 +241,7 @@ export const ANONYMOUS_TOTAL = 60;
 export const FEEDBACK_WINDOW_MS = 60 * 60 * 1000;
 
 /** A signed-in collector's own bound per window: generous for a person, a wall for a loop. One count
- *  for the dialog and for `send_feedback` (#3638). */
+ *  for the dialog and for `send_feedback` (#3638), and for what they write in a report's conversation (#3639). */
 export const SIGNED_IN_LIMIT = 30;
 
 /**

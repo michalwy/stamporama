@@ -69,9 +69,31 @@ may be at most 6,000,000 bytes (6 MB) together; larger ones can be sent from the
 by the assistant count together: at most 30 an hour.
 
 The assistant can also list the reports you have sent, from the app or through it, and say where each one
-stands: **new**, **accepted**, **done** or **closed**. *Done* means that the report is settled, not that a
-change is already in the version you use. Reports sent from a shared page without signing in are nobody's
-and are not in the list.
+stands. Reports sent from a shared page without signing in are nobody's and are not in the list.
+
+## What becomes of a report
+
+A report you sent signed in is in one of these states:
+
+- **new**: nobody has read it yet;
+- **accepted**: it was read and is on the list;
+- **in progress**: somebody is working on it;
+- **waiting**: there is a question for you;
+- **fix ready**: the fix is made, and you get it when your installation is next updated;
+- **done**: it is settled. If a fix was named, it is in the version you use;
+- **closed**: it was closed without a change. The conversation should say why.
+
+Whoever runs your installation can **write to you** about it, and you can write back, up to 4,000 characters
+at a time. What they write comes from *Support*, without a name, and an AI assistant may have written it. For
+now you read the conversation and answer through [your assistant](agent-api.md#reporting-a-problem-with-stamporama-itself).
+Your answer to a question gives the report back the state it had before.
+
+You can write about a report as long as it is open, also while its fix waits for the update. Once it is done or
+closed you can **reopen** it within **30 days**, saying why; it is then new again. After that, send a new report
+that names the old one. Reports closed before this was introduced cannot be reopened.
+
+What you write counts with your reports: at most 30 an hour together. A report sent from a shared page without
+signing in has no conversation.
 
 ## From a page shared with you
 
@@ -93,4 +115,5 @@ shows it that way too.
 ## Where reports go
 
 To whoever runs the instance, never to the Stamporama project: they are listed in the [administrator's panel](admin.md#feedback-reports),
-where each gets a status and, when it becomes one, a link to the issue tracking it.
+where each gets a status, answers for whoever sent it signed in and, when it becomes one, a link to the issue
+tracking it.

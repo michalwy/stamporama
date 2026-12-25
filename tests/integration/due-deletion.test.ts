@@ -96,7 +96,7 @@ const NOTHING = { accounts: [], collections: [], files: [], left: [] };
 
 /** What names a collection and is not a part of it, so the panel's deletion leaves it too: what somebody
  *  reported to whoever runs the installation, and the connected apps, which are their person's. */
-const NO_PART_OF_IT = /^(feedback_report|feedback_attachment|oauth_grant) /;
+const NO_PART_OF_IT = /^(feedback_report|feedback_attachment|feedback_comment|oauth_grant) /;
 
 /** That `gone` left nothing behind, and that of everybody else each row and each file is as it was. */
 async function assertOnlyGone(gone: readonly World[], before: readonly string[]): Promise<void> {

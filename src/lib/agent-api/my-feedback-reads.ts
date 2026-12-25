@@ -11,7 +11,15 @@ import {
   checkFeedbackFiles,
   sniffFeedbackAttachment,
 } from "../feedback-attachment-rules";
-import { feedbackExcerpt, reporterStatus, type ReporterStatus } from "../feedback-rules";
+import {
+  isFeedbackCommentAuthor,
+  reporterMoves,
+  reporterStatus,
+  type FeedbackCommentAuthor,
+  type FeedbackStanding,
+  type ReporterStatus,
+} from "../feedback-lifecycle";
+import { feedbackExcerpt } from "../feedback-rules";
 import { parseAttachmentFileSpec } from "./conversation-log-reads";
 import { invalidRequest, type ApiError } from "./errors";
 
@@ -42,11 +50,10 @@ export function readFeedbackPictures(attachments: readonly string[]): { name: st
 }
 
 /** The fields of a report the projection reads — structurally typed, so it unit-tests without Prisma. */
-export interface OwnReportLike {
+export interface OwnReportLike extends FeedbackStanding {
   readonly id: string;
   readonly kind: string;
   readonly message: string;
-  readonly status: string;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -57,43 +64,62 @@ interface AgentOwnReport {
   readonly status: ReporterStatus;
   readonly createdAt: string;
   readonly updatedAt: string;
-  /** Who wrote last in the conversation: nobody, as long as a report has none (#3639). */
-  readonly lastCommentBy: null;
+  /** Who wrote last in the conversation; null while nobody has. */
+  readonly lastCommentBy: CommentBy | null;
 }
 
-function agentOwnReport(report: OwnReportLike): AgentOwnReport {
+/** Who wrote, as the sender is told it: never which administrator. */
+type CommentBy = "you" | "support";
+const COMMENT_BY: Record<FeedbackCommentAuthor, CommentBy> = { reporter: "you", support: "support" };
+
+function commentBy(author: string): CommentBy {
+  if (!isFeedbackCommentAuthor(author)) throw new Error(`"${author}" does not write in a report's conversation.`);
+  return COMMENT_BY[author];
+}
+
+function agentOwnReport(report: OwnReportLike, lastCommentBy: string | null): AgentOwnReport {
   return {
     id: report.id,
     kind: report.kind,
-    status: reporterStatus(report.status),
+    status: reporterStatus(report),
     createdAt: report.createdAt.toISOString(),
     updatedAt: report.updatedAt.toISOString(),
-    lastCommentBy: null,
+    lastCommentBy: lastCommentBy === null ? null : commentBy(lastCommentBy),
   };
 }
 
 /** A report as a list gives it: the start of its message, as the administrator's list does. */
-export function agentOwnReportRow(report: OwnReportLike): AgentOwnReport & { readonly excerpt: string } {
-  return { ...agentOwnReport(report), excerpt: feedbackExcerpt(report.message, 200) };
+export function agentOwnReportRow(
+  report: OwnReportLike & { readonly lastCommentBy: string | null }
+): AgentOwnReport & { readonly excerpt: string } {
+  return { ...agentOwnReport(report, report.lastCommentBy), excerpt: feedbackExcerpt(report.message, 200) };
 }
 
-/** One report whole, with its pictures, and the conversation's fields, which stand empty until #3639. */
+/** One report whole, with its pictures, its conversation (#3639) and what its sender may do now. */
 export function agentOwnReportDetail(
   report: OwnReportLike & {
     readonly attachments: readonly { readonly fileName: string; readonly contentType: string; readonly sizeBytes: number }[];
-  }
+    readonly comments: readonly { readonly author: string; readonly createdAt: Date; readonly message: string; readonly reopened: boolean }[];
+  },
+  now: Date
 ) {
+  const { canComment, canReopen, reopenUntil } = reporterMoves(report, now);
   return {
-    ...agentOwnReport(report),
+    ...agentOwnReport(report, report.comments.at(-1)?.author ?? null),
     message: report.message,
     attachments: report.attachments.map(({ fileName, contentType, sizeBytes }) => ({
       name: fileName,
       type: contentType,
       bytes: sizeBytes,
     })),
-    comments: [],
-    canComment: false,
-    canReopen: false,
-    reopenUntil: null,
+    comments: report.comments.map(({ author, createdAt, message, reopened }) => ({
+      by: commentBy(author),
+      createdAt: createdAt.toISOString(),
+      message,
+      ...(reopened ? { reopened } : {}),
+    })),
+    canComment,
+    canReopen,
+    reopenUntil: reopenUntil?.toISOString() ?? null,
   };
 }

@@ -598,6 +598,7 @@ export function rowsOf(world: World): Record<string, Row> {
     "sidebar_pin.second": { kind: "issue", target: id("issue"), href: `/c/${mark}-slug/issues/${id("issue")}`, position: 1 },
     share_link: { kind: "sale", subjectId: id("sale"), tokenHash: secret("sale") },
     feedback_report: { source: "app", kind: "problem", userId: world.userId, collectionId: id("collection") },
+    feedback_comment: { author: "reporter", message: text("comment") },
     feedback_attachment: { ...file, contentType: "image/png", storageKey: `${id("collection")}/feedback.png`, fileName: `${mark}.png` },
     assistant_token: { tokenHash: secret("token"), scope: "read_write", kind: "agent" },
     assistant_registration_code: { codeHash: secret("registration"), expiresAt: day("2099-01-01") },

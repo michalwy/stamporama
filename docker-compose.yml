@@ -26,6 +26,7 @@ services:
       args:
         STAMPORAMA_VERSION: ${STAMPORAMA_VERSION:-dev}
         STAMPORAMA_BUILD_DATE: ${STAMPORAMA_BUILD_DATE:-}
+        STAMPORAMA_COMMIT_DATE: ${STAMPORAMA_COMMIT_DATE:-}
     command: pnpm migrate
     environment:
       DATABASE_URL: postgresql://stamporama:${POSTGRES_PASSWORD:-stamporama}@db:5432/stamporama
@@ -79,6 +80,7 @@ services:
       STAMPORAMA_RESEND_FROM: ${STAMPORAMA_RESEND_FROM:-}
       STAMPORAMA_VERSION: ${STAMPORAMA_VERSION:-dev}
       STAMPORAMA_BUILD_DATE: ${STAMPORAMA_BUILD_DATE:-}
+      STAMPORAMA_COMMIT_DATE: ${STAMPORAMA_COMMIT_DATE:-}
     # The server itself, so it receives the SIGTERM of a stop and ends cleanly (#3447).
     command: node node_modules/next/dist/bin/next start
     stop_grace_period: 30s
