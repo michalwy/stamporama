@@ -366,7 +366,7 @@ export const suggestionQueue: SharedQueueSpec<ClaimedRow> = {
     } catch (err) {
       logError(`[ai-suggestions] tile ${claimed.tileId} failed`, err);
       await finish(claimed, { status: "failed", error: "The AI read failed." }).catch(() => {});
-      return { failed: err instanceof Error ? err.message : String(err) };
+      return { failedBy: err };
     }
   },
   queueDepth: () => instanceTaskDb("background_work").scanTileSuggestion.count({ where: { status: "queued" } }),

@@ -643,7 +643,7 @@ export const facebookLotPhotoJobs: JobsOf<OfferPhotoRun> = {
       });
       if (count === 0) return;
       logError(`[offer-photos] the Facebook lot photo of offer ${run.offerId} failed`, err);
-      return { failed: `Facebook lot photo: ${message}` };
+      return { failedBy: err };
     }
   },
   queueDepth: () => instanceTaskDb("background_work").facebookLotPhoto.count({ where: { status: "queued" } }),

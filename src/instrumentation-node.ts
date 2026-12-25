@@ -34,6 +34,7 @@ import {
   type BootJob,
   type PeriodicJob,
 } from "@/lib/platform/jobs";
+import { LoggableError } from "@/lib/platform/error-text";
 import { isReady, sayDatabaseConnection } from "@/lib/platform/health";
 import { backgroundWorkLease } from "@/lib/platform/leases";
 import { whenDue } from "@/lib/platform/when-due";
@@ -367,7 +368,7 @@ const PASSES: readonly (BootJob | PeriodicJob)[] = [
     announce: () => `archived collections and deleted accounts are deleted for good after ${RESTORABLE_DAYS} days`,
     async run() {
       const { left } = await deleteWhatIsDue();
-      if (left.length > 0) return { failed: `Could not be deleted yet: ${left.join(", ")}.` };
+      if (left.length > 0) return { failedBy: new LoggableError(`${left.length} could not be deleted yet; the log says which.`) };
     },
   }),
 

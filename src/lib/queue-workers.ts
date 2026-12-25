@@ -8,6 +8,7 @@ import { delcampeCategoryWorker } from "./delcampe-category-worker";
 import { mailWorker } from "./mail/worker";
 import { offerPhotoWorker } from "./offer-photo-worker";
 import { recordQueueFigures } from "./platform/job-runs";
+import { LoggableError } from "./platform/error-text";
 import type { JobOutcome, QueueWorker } from "./platform/jobs";
 import { onceEvery, queueMetricsText, type QueueFigures } from "./platform/metrics";
 import { pictureJobWorker } from "./picture-job-worker";
@@ -79,7 +80,7 @@ export async function sampleQueues(workers: readonly QueueWorker[] = QUEUE_WORKE
     })
   );
   await recordQueueFigures(figures.flat(), sampledAt);
-  if (failed.length > 0) return { failed: `Could not be counted: ${failed.join(", ")}.` };
+  if (failed.length > 0) return { failedBy: new LoggableError(`Could not be counted: ${failed.join(", ")}.`) };
 }
 
 /** Often enough to scale by, and however many ask, it is two small reads per queue. */

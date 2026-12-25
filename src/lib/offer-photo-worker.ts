@@ -60,9 +60,8 @@ async function makeOfferPhotos(run: OfferPhotoRun): Promise<JobOutcome> {
   } catch (err) {
     logError(`[offer-photos] generation failed for offer ${offerId}`, err);
     if (!(await failOfferPhotoGeneration(run, err))) return superseded();
-    const message = err instanceof Error ? err.message : String(err);
-    await settleReady(collectionId, offerId, message);
-    return { failed: message };
+    await settleReady(collectionId, offerId, err instanceof Error ? err.message : String(err));
+    return { failedBy: err };
   }
   await settleReady(collectionId, offerId, null);
   try {

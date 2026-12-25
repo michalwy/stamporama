@@ -3,6 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma, type DbTransaction } from "../db";
 import { CLOSED_TOO, ClosedError, collectionDb, instanceTaskDb, unlessClosed } from "../db-handles";
 import { claimKeeper, type ClaimKeeper, type HeldClaim } from "./claim-keeper";
+import { LoggableError } from "./error-text";
 import { queueWorker, type JobOutcome, type QueueWorker, type TakenJob } from "./jobs";
 import { LEASE_TIMES, now, type LeaseTimes } from "./lease-keeper";
 import { processId } from "./process-id";
@@ -454,7 +455,7 @@ export function sharedQueue<T>(spec: SharedQueueSpec<T>, only: Narrowing = {}): 
       } catch (err) {
         if (!(err instanceof ClosedError)) throw err;
         logInfo(`[${spec.tag}] ${spec.idOf(job)} stopped: its collection has been closed`);
-        return { failed: "Its collection has been closed." };
+        return { failedBy: new LoggableError("Its collection has been closed.") };
       } finally {
         await finish({ job, name, claim });
       }

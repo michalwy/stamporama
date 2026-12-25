@@ -70,7 +70,7 @@ export const scanUploadQueue: SharedQueueSpec<QueuedScan> = {
       }
       logError(`[scan-uploads] preparing scan ${scan.id} failed`, err);
       await failScanUpload(scan, err);
-      return { failed: err instanceof Error ? err.message : String(err) };
+      return { failedBy: err };
     }
   },
   queueDepth: () => instanceTaskDb("background_work").scanUpload.count({ where: { status: "queued" } }),

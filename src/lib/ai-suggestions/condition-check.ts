@@ -359,7 +359,7 @@ export const conditionQueue: SharedQueueSpec<ClaimedConditionRow> = {
     } catch (err) {
       logError(`[ai-condition] tile ${claimed.tileId} failed`, err);
       await finish(claimed, { status: "failed", error: "The AI read failed." }).catch(() => {});
-      return { failed: err instanceof Error ? err.message : String(err) };
+      return { failedBy: err };
     }
   },
   queueDepth: () => instanceTaskDb("background_work").scanTileConditionRead.count({ where: { status: "queued" } }),

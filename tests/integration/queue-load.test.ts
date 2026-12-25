@@ -24,6 +24,7 @@ import { mailQueue } from "../../src/lib/mail/worker";
 import { offerPhotoQueue } from "../../src/lib/offer-photo-worker";
 import { createOffer } from "../../src/lib/offers/create";
 import { pictureJobQueue } from "../../src/lib/picture-job-worker";
+import { errorText } from "../../src/lib/platform/error-text";
 import type { QueueWorker } from "../../src/lib/platform/jobs";
 import { sharedQueue, type SharedQueueSpec } from "../../src/lib/platform/shared-queue";
 import { createPurchase } from "../../src/lib/purchases";
@@ -467,7 +468,7 @@ describe("the length of the queues, written down (#3509)", () => {
       later
     );
     error.mock.restore();
-    assert.deepEqual(answer, { failed: `Could not be counted: ${mailQueue.id}.` });
+    assert.equal(errorText(answer?.failedBy), `Could not be counted: ${mailQueue.id}.`);
     assert.equal(error.mock.calls.length, 1);
     const rows = await written(later);
     assert.equal(rows.size, QUEUE_WORKERS.length - 1);

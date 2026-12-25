@@ -31,7 +31,7 @@ describe("an error in the log", () => {
 
   it("has its message when it is made of settings", () => {
     class SettingError extends LoggableError {}
-    assert.equal(errorText(new SettingError("STAMPORAMA_X must be a number.\nIt is “y”.")), "Error: STAMPORAMA_X must be a number. It is “y”.");
+    assert.equal(errorText(new SettingError("STAMPORAMA_X must be a number.\nIt is “y”.")), "STAMPORAMA_X must be a number. It is “y”.");
   });
 
   it("has the database's own names beside the code, and no value", () => {

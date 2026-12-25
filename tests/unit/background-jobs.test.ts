@@ -17,6 +17,7 @@ import {
   type Wakeups,
   type WhenDue,
 } from "../../src/lib/platform/jobs";
+import { LoggableError } from "../../src/lib/platform/error-text";
 import { isOutsideRequest } from "../../src/lib/platform/outside-request";
 import { clipJobError, formatJobDuration, JOB_ERROR_MAX } from "../../src/lib/platform/job-timing-rules";
 import { LEASE_TIMES } from "../../src/lib/platform/lease-keeper";
@@ -1258,7 +1259,8 @@ describe("job timing (#3315)", () => {
     setJobRunRecorder(async (run) => {
       runs.push(run);
     });
-    const queue = ["ok", "said-failed", "threw"];
+    const TYPED = "Anna Nowak, anna.nowak@example.test";
+    const queue = ["ok", "said-failed", "said-why", "threw"];
     const worker = queueWorker<string>({
       id: "timed-queue",
       tag: "test",
@@ -1267,8 +1269,9 @@ describe("job timing (#3315)", () => {
       giveBack: async () => {},
       claim: async () => queue.shift() ?? null,
       run: async (job) => {
-        if (job === "said-failed") return { failed: "recorded on its row" };
-        if (job === "threw") throw new Error("boom");
+        if (job === "said-failed") return { failedBy: new Error(`${TYPED} is on its row`) };
+        if (job === "said-why") return { failedBy: new LoggableError("2 are left") };
+        if (job === "threw") throw new Error(TYPED);
       },
       queueDepth: async () => queue.length,
     });
@@ -1290,12 +1293,14 @@ describe("job timing (#3315)", () => {
     assert.deepEqual(by("timed-boot").map((run) => [run.kind, run.outcome]), [["boot", "ok"]]);
     assert.deepEqual(by("timed-periodic").map((run) => [run.kind, run.outcome]), [["periodic", "ok"]]);
     assert.deepEqual(
-      by("timed-queue").map((run) => [run.kind, run.outcome, run.error]),
+      by("timed-queue").map((run) => [run.kind, run.outcome, run.error?.replace(/ at tests\/unit\/background-jobs\.test\.ts:.*$/, "") ?? null]),
       [
         ["queue", "ok", null],
-        ["queue", "failed", "recorded on its row"],
-        ["queue", "failed", "boom"],
-      ]
+        ["queue", "failed", "Error"],
+        ["queue", "failed", "2 are left"],
+        ["queue", "failed", "Error"],
+      ],
+      "of an error it is told what the log says, and nothing that somebody typed (#3667)"
     );
     for (const run of runs) {
       assert.ok(run.startedAt instanceof Date);
