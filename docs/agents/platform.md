@@ -73,7 +73,8 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
   then, when it renews a session, so it stays out. So neither the action that makes one nor the screen that
   called it renews the page until the value has been read: a new token joins the list when its window is closed.
   `tests/unit/shown-once.test.ts` holds it, and fails on a new action that answers with a secret, a token or a
-  link until it is on one of its two lists.
+  link until it is on one of its two lists. The value's element carries `data-shown-once`, so that no other
+  button takes it away either (#3666, [`ui-shell.md`](ui-shell.md)).
 
 - **A page of the version before goes on calling the server actions** (#3661; ADR-0094 decision 14). Their ids stay
   the same over builds, so the file, the name and the inputs of an action are something others rely on.

@@ -164,7 +164,8 @@ saves go on working: the ids of the server actions are made with one public key 
 (`src/lib/server-action-key.mjs`, #3661), and `scripts/server-actions/inputs.json` records what each
 action is sent. An action the server does not know, or a part of the page's script it no longer has, is caught for the
 whole app in `src/app/stale-page.ts`: the page then shows *Stamporama was updated. Reload the page to
-go on.* and keeps what was typed. The shared pages call
+go on.* and keeps what was typed. It says so too, instead of loading in full, while it holds a value
+shown only once or a text not known to be saved (`src/app/keep-what-is-there.ts`, #3666). The shared pages call
 addresses, not actions, and those go on answering.
 
 ### Releases and deployment
