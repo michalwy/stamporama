@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { PHASE_PRODUCTION_SERVER } from "next/constants.js";
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_SERVER } from "next/constants.js";
 import { deploymentIdOfBuild, deploymentIdToBuild } from "./src/lib/deployment-id.mjs";
 import { securityHeaders } from "./src/lib/security-headers.mjs";
 import { SERVER_ACTION_KEY } from "./src/lib/server-action-key.mjs";
@@ -49,7 +49,7 @@ const nextConfig = (phase) => ({
   // `src/lib/security-headers.mjs` is the list and the reasoning. No route of this app is meant to
   // be drawn inside another site's frame — the OAuth consent screen (#2715, ADR-0084) least of all.
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [{ source: "/:path*", headers: securityHeaders({ development: phase === PHASE_DEVELOPMENT_SERVER }) }];
   },
 });
 
