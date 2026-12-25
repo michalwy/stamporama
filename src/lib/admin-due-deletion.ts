@@ -1,8 +1,9 @@
 import "server-only";
 import { prisma } from "./db";
-import { CLOSED_TOO, collectionDb, instanceTaskDb, personDb } from "./db-handles";
+import { CLOSED_TOO, collectionDb, instanceTaskDb, inTurnFor, personDb } from "./db-handles";
 import { DELETE_TRANSACTION_TIMEOUT_MS, deleteCollectionRows } from "./admin";
 import { deleteFilesLeft } from "./admin-deleted-files";
+import { deleteReportFiles, deleteReportRows, type ReportFiles } from "./feedback-deletion";
 import { Prisma } from "../generated/prisma/client";
 import { RESTORABLE_HOURS } from "./shell/closing-rules";
 
@@ -19,7 +20,8 @@ import { RESTORABLE_HOURS } from "./shell/closing-rules";
 //
 // 1. the start is written on the row, by one conditional update that a restore cannot win against any more;
 // 2. the rows go, collection by collection, each in one transaction that also writes down whose files are
-//    left (`deleted_collection_files`). An account's own row goes last;
+//    left (`deleted_collection_files`). An account's own row goes last, in one transaction with the feedback
+//    reports it sent (#3652), which writes down their pictures the same way (`deleted_feedback_files`);
 // 3. the files go, on every storage there is, and the note only when each of them has confirmed it. It stays
 //    for half an hour in any case, and the files are deleted once more after that: whatever was being
 //    prepared when the collection was closed may have put one there since.
@@ -43,15 +45,15 @@ const NOTHING_UNDER_WAY = Prisma.sql`n."rowsDeletedAt" <= now() - interval '30 m
 export interface DueDeletion {
   accounts: string[];
   collections: string[];
-  /** Whose files are gone from every storage, for good. */
+  /** Whose files are gone from every storage, for good: a collection's, or a feedback report's. */
   files: string[];
-  /** What the next run has to finish: an account, a collection, or a collection's files. */
+  /** What the next run has to finish: an account, a collection, or the files of one or of a report. */
   left: string[];
 }
 
 export interface DueDeletionOptions {
   /** Only these, in a database other tests use beside this one. */
-  only?: { readonly accounts: readonly string[]; readonly collections: readonly string[] };
+  only?: { readonly accounts: readonly string[]; readonly collections: readonly string[]; readonly reports?: readonly string[] };
 }
 
 /** Delete everything that is due, and the files that earlier runs left. */
@@ -87,6 +89,12 @@ export async function deleteWhatIsDue({ only }: DueDeletionOptions = {}): Promis
     if (only && !only.collections.includes(collectionId)) continue;
     await attempt("the files of collection", collectionId, () => deleteNotedFiles(collectionId, stagedIds), done.files);
   }
+
+  const pictures = await prisma.deletedFeedbackFiles.findMany({ orderBy: { rowsDeletedAt: "asc" } });
+  for (const report of pictures) {
+    if (only && !only.reports?.includes(report.feedbackReportId)) continue;
+    await attempt("the pictures of feedback report", report.feedbackReportId, () => deleteNotedPictures(report), done.files);
+  }
   return done;
 }
 
@@ -105,14 +113,20 @@ async function deleteDueAccount(userId: string, attempt: Attempt, done: DueDelet
   const owned = await person.collection.findMany({ where: { ownerId: userId }, orderBy: { id: "asc" }, select: { id: true } });
   for (const { id } of owned) await attempt("collection", id, () => deleteStartedCollection(id), done.collections);
 
-  // Deleting the account would take a collection along with it, and nothing would remember its files. So it
-  // asks, in the same statement, whether one is left.
-  const gone = await person.$queryRaw<{ id: string }[]>`
-    DELETE FROM "user" u
-    WHERE u."id" = ${userId} AND u."deletionStartedAt" IS NOT NULL AND ${ACCOUNT_DUE}
-      AND NOT EXISTS (SELECT 1 FROM "collection" c WHERE c."ownerId" = u."id")
-    RETURNING u."id"`;
-  if (gone.length === 0) throw new Error("It still has a collection.");
+  await inTurnFor(async (tx, _actFor, administer) => {
+    await administer();
+    // Held until the account is gone, so that no report of its arrives in between.
+    await tx.$executeRaw`SELECT 1 FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
+    await deleteReportRows(tx, { userId });
+    // Deleting the account would take a collection along with it, and nothing would remember its files. So it
+    // asks, in the same statement, whether one is left; and then its reports stay as well.
+    const gone = await tx.$queryRaw<{ id: string }[]>`
+      DELETE FROM "user" u
+      WHERE u."id" = ${userId} AND u."deletionStartedAt" IS NOT NULL AND ${ACCOUNT_DUE}
+        AND NOT EXISTS (SELECT 1 FROM "collection" c WHERE c."ownerId" = u."id")
+      RETURNING u."id"`;
+    if (gone.length === 0) throw new Error("It still has a collection.");
+  });
   return true;
 }
 
@@ -150,5 +164,14 @@ async function deleteNotedFiles(collectionId: string, stagedIds: readonly string
   const forgotten = await instanceTaskDb("background_work", CLOSED_TOO).$queryRaw<{ id: string }[]>`
     DELETE FROM "deleted_collection_files" n WHERE n."collectionId" = ${collectionId} AND ${NOTHING_UNDER_WAY}
     RETURNING n."collectionId" AS "id"`;
+  return forgotten.length > 0;
+}
+
+/** The same for the pictures of a feedback report. */
+async function deleteNotedPictures(report: ReportFiles): Promise<boolean> {
+  await deleteReportFiles(report);
+  const forgotten = await instanceTaskDb("background_work", CLOSED_TOO).$queryRaw<{ id: string }[]>`
+    DELETE FROM "deleted_feedback_files" n WHERE n."feedbackReportId" = ${report.feedbackReportId} AND ${NOTHING_UNDER_WAY}
+    RETURNING n."feedbackReportId" AS "id"`;
   return forgotten.length > 0;
 }

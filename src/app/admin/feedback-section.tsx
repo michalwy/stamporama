@@ -18,13 +18,16 @@ import {
   isFeedbackStatus,
   type FeedbackStatus,
 } from "@/lib/feedback-rules";
-import { updateFeedbackReportAction } from "@/app/actions/admin";
+import { deleteFeedbackReportAction, updateFeedbackReportAction } from "@/app/actions/admin";
+import { RowActionsMenu } from "@/app/c/[collectionSlug]/shared/row-actions-menu";
+import { filesLeft, type PanelClosing } from "./admin-panel";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { formatAttachmentSize } from "@/lib/conversation-attachment-rules";
 
 // The reports sent with "Send feedback", in the administrator's panel (#2720): the list, narrowed
 // by status, and one report opened with everything sent with it, the conversation with its sender (#3639),
-// and what an administrator sets — its status, the issue it became, the commit that fixes it, a note.
+// and what an administrator sets — its status, the issue it became, the commit that fixes it, a note. One can
+// be deleted for good, and one whose sender's account is closed says when it goes with it (#3652).
 
 export interface PanelReport {
   id: string;
@@ -51,7 +54,7 @@ export interface PanelReport {
   fixCommitSha: string | null;
   fixCommittedAt: string | null;
   doneAt: string | null;
-  user: { name: string; email: string } | null;
+  user: { name: string; email: string; closing: PanelClosing | null } | null;
   collection: { name: string; slug: string } | null;
   /** The pictures sent with it (#2727), oldest first. */
   attachments: { id: string; fileName: string; sizeBytes: number }[];
@@ -128,6 +131,13 @@ function sender(report: PanelReport): string {
   return report.source === "shared" ? "Visitor of a shared page" : "Deleted account";
 }
 
+/** When a report goes with its sender's account, which was deleted (#3652). */
+function goesWithAccount(report: PanelReport): string | null {
+  const closing = report.user?.closing;
+  if (!closing) return null;
+  return closing.state === "deleting" ? "Being deleted with its account" : `Will be deleted with its account on ${closing.deletedFrom.slice(0, 10)}`;
+}
+
 /** Where it was sent from: the page's address, or that a collector's assistant sent it (#3638). */
 function sentFrom(report: PanelReport): string {
   return report.source === "mcp" ? "Sent by an assistant (MCP)" : report.route;
@@ -148,8 +158,10 @@ function chip(active: boolean): CSSProperties {
 export function FeedbackSection({ reports, total }: { reports: PanelReport[]; total: number }) {
   const [status, setStatus] = useState<FeedbackStatus | "all">("new");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const shown = status === "all" ? reports : reports.filter((report) => report.status === status);
   const open = reports.find((report) => report.id === openId) ?? null;
+  const deleting = reports.find((report) => report.id === deletingId) ?? null;
   const counts = new Map<string, number>();
   for (const report of reports) counts.set(report.status, (counts.get(report.status) ?? 0) + 1);
 
@@ -195,6 +207,7 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
               <th style={th}>Page</th>
               <th style={th}>Status</th>
               <th style={th}>Issue</th>
+              <th style={{ ...th, width: "2.5rem" }} />
             </tr>
           </thead>
           <tbody>
@@ -219,7 +232,12 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
                     {feedbackExcerpt(report.message)}
                   </button>
                 </td>
-                <td style={td}>{sender(report)}</td>
+                <td style={td}>
+                  {sender(report)}
+                  {goesWithAccount(report) && (
+                    <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>{goesWithAccount(report)}</div>
+                  )}
+                </td>
                 <td style={{ ...td, color: "var(--color-text-muted)", wordBreak: "break-all" }}>{sentFrom(report)}</td>
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
                   {statusLabel(report.status)}
@@ -236,13 +254,68 @@ export function FeedbackSection({ reports, total }: { reports: PanelReport[]; to
                     "—"
                   )}
                 </td>
+                <td style={td}>
+                  <RowActionsMenu
+                    ariaLabel={`Actions for the report of ${when(report.createdAt)}`}
+                    actions={[
+                      {
+                        key: "delete",
+                        label: "Delete report…",
+                        icon: "delete",
+                        danger: true,
+                        onSelect: () => setDeletingId(report.id),
+                      },
+                    ]}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
       {open && <ReportDialog key={open.id} report={open} onClose={() => setOpenId(null)} />}
+      {deleting && <DeleteReportDialog key={deleting.id} report={deleting} onClose={() => setDeletingId(null)} />}
     </section>
+  );
+}
+
+function DeleteReportDialog({ report, onClose }: { report: PanelReport; onClose: () => void }) {
+  const { toast } = useToast();
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  function submit() {
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteFeedbackReportAction(report.id);
+      if (result.status === "error") {
+        setError(result.message);
+        return;
+      }
+      toast(result.bytesDeleted === false ? { message: filesLeft("Report deleted"), tone: "info" } : { message: "Report deleted" });
+      onClose();
+    });
+  }
+
+  return (
+    <DialogShell title="Delete report" onClose={onClose} dismissable={!isPending}>
+      <DialogBody>
+        <p style={{ margin: "0 0 0.75rem", fontSize: "0.9375rem", lineHeight: 1.6, color: "var(--color-text-primary)", wordBreak: "break-word" }}>
+          “{feedbackExcerpt(report.message)}”
+        </p>
+        <p style={{ margin: 0, fontSize: "0.9375rem", lineHeight: 1.6, color: "var(--color-text-primary)" }}>
+          This deletes the report from {sender(report)} with its conversation and its pictures. It cannot be undone.
+        </p>
+      </DialogBody>
+      <DialogActions
+        actionLabel={isPending ? "Deleting…" : "Delete report"}
+        variant="destructive"
+        disabled={isPending}
+        onCancel={onClose}
+        onAction={submit}
+        error={error}
+      />
+    </DialogShell>
   );
 }
 
@@ -426,6 +499,22 @@ function ReportDialog({ report, onClose }: { report: PanelReport; onClose: () =>
               </dl>
             </div>
             <div>
+              {goesWithAccount(report) && (
+                <p
+                  style={{
+                    margin: "0 0 1rem",
+                    padding: "0.5rem 0.75rem",
+                    border: "1px solid var(--color-border)",
+                    borderRadius: "0.375rem",
+                    background: "var(--color-bg-muted)",
+                    fontSize: "0.8125rem",
+                    lineHeight: 1.5,
+                    color: "var(--color-text-primary)",
+                  }}
+                >
+                  <strong>{goesWithAccount(report)}</strong>, with its conversation and pictures. Keep what you still need of it in an issue.
+                </p>
+              )}
               {conversation && (
                 <>
                   <label htmlFor="feedback-comment" style={label}>

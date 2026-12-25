@@ -339,7 +339,10 @@ type BackgroundWork = Reads<
   | "scanUpload"
 >;
 
-type AdministrationTransaction = Reads<"collection"> & Pick<DbTransaction, "feedbackAttachment" | "feedbackComment" | "feedbackReport">;
+type AdministrationTransaction = Reads<"collection"> & Pick<
+    DbTransaction,
+    "deletedFeedbackFiles" | "feedbackAttachment" | "feedbackComment" | "feedbackReport"
+  >;
 
 /** `createMany` and not `create`, which reads back what it has written. */
 type FeedbackSending = {
@@ -351,17 +354,24 @@ export type InstanceTask = keyof InstanceTasks;
 /**
  * One transaction that acts for several collections, one after another, so that what it does to them goes
  * together or not at all: an account deleted with its collections, closed ones too. It acts for none until
- * `actFor` is called.
+ * `actFor` is called, and for the administration once `administer` is: the reports an account sent about the
+ * app go with it too, and belong to no collection (#3652).
  */
 export function inTurnFor<T>(
-  work: (tx: DbTransaction, actFor: (collectionId: string) => Promise<void>) => Promise<T>,
+  work: (tx: DbTransaction, actFor: (collectionId: string) => Promise<void>, administer: () => Promise<void>) => Promise<T>,
   options?: HandleTransactionOptions
 ): Promise<T> {
   return client.$transaction(
     (tx) =>
-      work(tx, async (collectionId) => {
-        await act(tx, "stamporama.collection_id", collectionId, CLOSED_TOO);
-      }),
+      work(
+        tx,
+        async (collectionId) => {
+          await act(tx, "stamporama.collection_id", collectionId, CLOSED_TOO);
+        },
+        async () => {
+          await act(tx, "stamporama.task", "administration");
+        }
+      ),
     { ...LIMITS, ...options }
   );
 }

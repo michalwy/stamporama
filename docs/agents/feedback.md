@@ -70,8 +70,8 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   `FeedbackAttachment`, shaped like a sale's files and prepared by the same
   `prepareConversationAttachment` (thumbnail, cleaned name), but **owned by no collection**: bytes
   under `feedback/<uuid>/`, written before the rows and removed on a failure, not counted in any
-  collection's storage. The cascade from a report drops rows only — and nothing deletes a report
-  today; whatever starts to must delete the bytes. **A closed report loses its pictures after 90
+  collection's storage. The cascade from a report drops rows only, so a report is deleted in one way
+  (*Deleting a report*, below). **A closed report loses its pictures after 90
   days** (#3365; the owner, 2026-12-17): `purgeClosedFeedbackPictures` (`feedback.ts`), hourly from
   `instrumentation-node.ts`, deletes the bytes and thumbnail and then the row of every picture whose
   report is `resolved` or `dismissed` and was last updated before `closedFeedbackPictureCutoff`
@@ -102,8 +102,8 @@ The triage persona is [`feedback-triage.md`](feedback-triage.md); the panel is [
   `FeedbackServerAdds`: the collection's layout, or `sharedPageFeedbackAdds()` on a shared page, which reads the
   session as the route does. The integration test compares the list with a stored report, column by column.
 - **The collection is resolved from the slug for the sender's own account**, so a report cannot be
-  attached to somebody else's collection. `userId` and `collectionId` go null when either is deleted:
-  a report outlives both.
+  attached to somebody else's collection. `collectionId` goes null when the collection is deleted: a report
+  outlives it, but not its sender's account (*Deleting a report*, below).
 - **Reading everybody's and updating are an administrator's, checked in `feedback.ts`** whichever surface asks —
   the panel's server action or the MCP tools. Status is `new` / `triaged` / `in_progress` / `waiting` /
   `resolved` / `dismissed` (*The conversation, and the fix*, below);
@@ -203,3 +203,21 @@ Built by #3639; the rules are pure, in `feedback-lifecycle.ts`, and every writer
   #3639 has neither and cannot be reopened. The picture sweep keeps its own clock, `updatedAt`.
 - **What is resolved and then is not forgets its fix**: when its sender reopens it, and when an administrator sets
   another status, unless they name a fix with it. A question only interrupts, and keeps it.
+
+## Deleting a report
+
+- **A report goes with the account that sent it** (#3652; the owner, 2026-12-25), whichever way the account is
+  deleted for good: thirty days after it was closed (`admin-due-deletion.ts`) or at once from the panel
+  (`deleteAccountAsAdmin`). Its conversation and pictures go too. Until then nothing is deleted, so a restored
+  account has its reports as they were. A deleted collection takes none.
+- **Reports are deleted by `deleteReportRows` alone** (`feedback-deletion.ts`), acting for the administration: it
+  writes the pictures' folders to `deleted_feedback_files` in the transaction that deletes the rows, and the files
+  go afterwards, from every storage, as a collection's do ([`storage-and-jobs.md`](storage-and-jobs.md) §
+  *Deleting, copying and retention*). `userId` stays `ON DELETE SET NULL`: a cascade would forget the files. So
+  **whoever deletes a `user` row deletes its reports first**, with that row locked, or one being sent meanwhile
+  stays behind without its sender.
+- **An administrator can delete one report** (`deleteFeedbackReportAsAdmin`), on the panel only, from the row's `⋮`:
+  for a visitor who asks, and for the reports without a sender. Those that lost their account before #3652 are
+  left as they are, and no migration may delete them.
+- **A report whose sender's account is closed says when it goes**: on the panel's list, in the dialog, and as
+  `deletedWithAccountFrom` in `get_feedback`.

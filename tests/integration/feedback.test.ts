@@ -513,16 +513,58 @@ describe("in-app feedback", () => {
       assert.equal((await prisma.feedbackReport.findUniqueOrThrow({ where: { id } })).collectionId, null);
     });
 
-    it("keeps the report when its account is deleted", async () => {
+    it("goes with its account, conversation and pictures included, and with nobody else's (#3652)", async () => {
       const leaving = await createUser("leaving");
+      const send = async (userId: string | null, label: string) =>
+        (
+          await createFeedbackReport(
+            { userId },
+            submission({ kind: "problem", message: `${RUN} ${label}`, route: "/collections" }),
+            [{ name: "a.png", bytes: await picture(60, 40) }]
+          )
+        ).id;
+      const theirs = await send(leaving.id, "goes with its account");
+      const stays = [await send(collectorId, "of another account"), await send(null, "of a visitor")];
+      await updateFeedbackReport(adminId, theirs, { comment: "What did you expect?" });
+      const pictures = await prisma.feedbackAttachment.findMany({ where: { feedbackReportId: { in: [theirs, ...stays] } } });
+      const stored = (row: (typeof pictures)[number], key = row.storageKey) =>
+        getStorage(row.storageBackend).get(key, row.contentType, "delivery");
+
+      assert.equal((await deleteAccountAsAdmin(adminId, leaving.id)).bytesDeleted, true);
+
+      const left = { feedbackReportId: theirs };
+      assert.equal(await prisma.feedbackReport.count({ where: { id: theirs } }), 0);
+      assert.equal(await prisma.feedbackComment.count({ where: left }), 0);
+      assert.equal(await prisma.feedbackAttachment.count({ where: left }), 0);
+      for (const id of stays) assert.equal((await getFeedbackReport(adminId, id)).attachments.length, 1);
+      for (const row of pictures) {
+        if (row.feedbackReportId !== theirs) {
+          await stored(row);
+          continue;
+        }
+        await assert.rejects(stored(row));
+        await assert.rejects(stored(row, row.thumbKey!));
+      }
+    });
+
+    it("says to an administrator that it goes with an account that is closed, until that is restored (#3652)", async () => {
+      const closed = await createUser("closed");
       const { id } = await createFeedbackReport(
-        { userId: leaving.id },
-        submission({ kind: "problem", message: `${RUN} outlives its account`, route: "/collections" })
+        { userId: closed.id },
+        submission({ kind: "problem", message: `${RUN} of a closed account`, route: "/collections" })
       );
-      await deleteAccountAsAdmin(adminId, leaving.id);
-      const report = await prisma.feedbackReport.findUniqueOrThrow({ where: { id } });
-      assert.equal(report.userId, null);
-      assert.equal(report.message, `${RUN} outlives its account`);
+      const { token } = await createAssistantToken(adminId, (await createCollection(adminId, `Closing ${RUN}`, "EUR")).id, {
+        label: "closing",
+        scope: "read",
+        kind: "agent",
+      });
+      const says = async () => (await callTool(token, "get_feedback", { feedback_id: id })).body.deletedWithAccountFrom;
+      assert.equal(await says(), undefined);
+      const since = new Date("2026-12-01T10:00:00Z");
+      await prisma.user.update({ where: { id: closed.id }, data: { deletedAt: since } });
+      assert.equal(await says(), "2026-12-31T10:00:00.000Z");
+      await prisma.user.update({ where: { id: closed.id }, data: { deletedAt: null } });
+      assert.equal(await says(), undefined);
     });
   });
 

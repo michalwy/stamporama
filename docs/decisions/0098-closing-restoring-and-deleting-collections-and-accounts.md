@@ -114,8 +114,9 @@ what is closed, with the day it will be deleted, and offers *Restore*.
   back from it, what is marked is open there. Nothing is deleted by it.
 - A connected app that was given chosen collections keeps the ones that are closed, and reaches them again
   after a restore.
-- Reports about the app stay when an account is deleted, without its name, as before: they belong to whoever
-  runs the installation.
+- Reports about the app stayed when an account was deleted, without its name. **Changed by #3652** (the owner,
+  2026-12-25): they are deleted with the account, in the transaction that deletes its row, and
+  `deleted_feedback_files` remembers their pictures as `deleted_collection_files` does a collection's files.
 
 ## Alternatives considered
 

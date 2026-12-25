@@ -79,6 +79,7 @@ type InstallationModel =
   | "backgroundJobRun"
   | "delcampeCategory"
   | "deletedCollectionFiles"
+  | "deletedFeedbackFiles"
   | "eventLoopSample"
   | "instanceSettings"
   | "lease"

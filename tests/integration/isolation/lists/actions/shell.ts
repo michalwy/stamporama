@@ -23,6 +23,10 @@ export const shellActions: readonly ActionList[] = [
         args: ({ id }) => [id("feedback_report"), { status: "resolved", adminNote: TYPED }],
         refusesOwn: "only an administrator may, and the caller is not one",
       },
+      deleteFeedbackReportAction: {
+        args: ({ id }) => [id("feedback_report")],
+        refusesOwn: "only an administrator may, and the caller is not one",
+      },
     },
     open: { setRegistrationOpenAction: "is about the installation: it names no collection, and only an administrator may" },
   },

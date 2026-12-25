@@ -115,6 +115,17 @@ model DeletedCollectionFiles {
   @@map("deleted_collection_files")
 }
 
+// Whose pictures are still to be deleted, of the feedback reports that are gone (#3652; ADR-0098): the same
+// for a report deleted with its sender's account or by an administrator. A report without pictures has no row.
+model DeletedFeedbackFiles {
+  feedbackReportId String   @id
+  // `feedback/<uuid>`, one for each picture and its thumbnail.
+  folders          String[] @default([])
+  rowsDeletedAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("deleted_feedback_files")
+}
+
 model Verification {
   id         String    @id
   identifier String

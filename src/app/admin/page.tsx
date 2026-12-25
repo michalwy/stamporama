@@ -10,7 +10,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import SignOutButton from "../collections/sign-out-button";
 import { listFeedbackReports } from "@/lib/feedback";
 import { feedbackEnabled } from "@/lib/feedback-setting";
-import type { Closing } from "@/lib/shell/closing-rules";
+import { accountClosing, type Closing } from "@/lib/shell/closing-rules";
 import { AdminPanel, type PanelClosing } from "./admin-panel";
 import { FeedbackSection } from "./feedback-section";
 import { JobTimingSection } from "./job-timing-section";
@@ -104,6 +104,11 @@ export default async function AdminPage() {
                 closedAt: report.closedAt?.toISOString() ?? null,
                 fixCommittedAt: report.fixCommittedAt?.toISOString() ?? null,
                 doneAt: report.doneAt?.toISOString() ?? null,
+                user: report.user && {
+                  name: report.user.name,
+                  email: report.user.email,
+                  closing: panelClosing(accountClosing(report.user)),
+                },
                 comments: report.comments.map((comment) => ({ ...comment, createdAt: comment.createdAt.toISOString() })),
               }))}
             />

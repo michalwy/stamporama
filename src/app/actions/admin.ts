@@ -14,6 +14,7 @@ import {
   setRegistrationOpen,
 } from "@/lib/admin";
 import { updateFeedbackReport, type FeedbackUpdate } from "@/lib/feedback";
+import { deleteFeedbackReportAsAdmin } from "@/lib/feedback-deletion";
 
 // The administrator's panel's actions (#2719). Each resolves the session itself and hands the
 // account's id to `src/lib/admin.ts`, which is where "is this an administrator" is decided — a
@@ -83,4 +84,9 @@ export async function updateFeedbackReportAction(
       comment: typeof update.comment === "string" ? update.comment : undefined,
     });
   });
+}
+
+/** Delete one feedback report for good, with its conversation and its pictures (#3652). */
+export async function deleteFeedbackReportAction(reportId: string): Promise<AdminActionResult> {
+  return run((id) => deleteFeedbackReportAsAdmin(id, String(reportId)));
 }

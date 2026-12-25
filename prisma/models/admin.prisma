@@ -17,8 +17,10 @@ model InstanceSettings {
 // (#3638). Instance-level: it is read in the administrator's panel and through the admin MCP tools, and
 // by the account that sent it through MCP, never from inside a collection.
 //
-// The account and the collection are kept as plain relations that go null when either is deleted —
-// a report about a problem outlives the account that reported it. Everything from `route` down is
+// It is deleted with the account that sent it (#3652; the owner, 2026-12-25), by the code that deletes the
+// account (`feedback-deletion.ts`) and not by the relation, which goes null: a cascade would forget the
+// pictures' files. It outlives its collection. One without an account came from a visitor, or lost its account
+// before #3652, and stays until an administrator deletes it. Everything from `route` down is
 // context the browser gathered and the server trimmed; each is its own text column rather than one
 // `Json`, so a list can show them and none needs parsing. `route` never carries a share link's
 // token: it is replaced by `[token]` before the row is written (`feedback-rules.ts`).
@@ -96,9 +98,9 @@ model FeedbackComment {
 // A picture sent with a feedback report (#2727) — a screenshot, most often pasted. Images only (PNG,
 // JPEG, WebP), at most five per report, 10 MB each and 20 MB together (the owner, 2026-11-28 and
 // 2026-12-25). Kept as it came, read from its bytes, with a thumbnail, in the shape of a sale's or a conversation entry's files — but
-// owned by no collection: a report comes from a visitor as often as from a collector, and outlives
-// both. Bytes under `feedback/<uuid>/`; the cascade from a report drops rows only, and nothing
-// deletes a report today. A closed report's pictures are deleted 90 days after it closed (#3365).
+// owned by no collection: a report comes from a visitor as often as from a collector. Bytes under
+// `feedback/<uuid>/`; the cascade from a report drops rows only, so a report is deleted by
+// `deleteReportRows` alone, which writes the files down (`DeletedFeedbackFiles`, #3652). A closed report's pictures are deleted 90 days after it closed (#3365).
 model FeedbackAttachment {
   id               String   @id @default(cuid())
   feedbackReportId String

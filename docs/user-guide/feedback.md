@@ -137,3 +137,13 @@ shows it that way too.
 To whoever runs the instance, never to the Stamporama project: they are listed in the [administrator's panel](admin.md#feedback-reports),
 where each gets a status, answers for whoever sent it signed in and, when it becomes one, a link to the issue
 tracking it.
+
+## How long a report is kept
+
+A report you sent signed in is kept as long as your account. **When your account is deleted for good, every report you
+sent goes with it**: what you wrote, the conversation and the pictures. If the account is closed first and can still be
+restored, the reports are kept until then, and come back with it. An issue that a report became is not part of it and
+stays.
+
+A report sent without signing in belongs to no account. To have one removed, ask whoever runs the installation: an
+administrator can delete a single report.

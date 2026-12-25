@@ -34,6 +34,8 @@ let closing: typeof import("../../src/lib/shell/closing");
 let deleteWhatIsDue: typeof import("../../src/lib/admin-due-deletion").deleteWhatIsDue;
 let panel: typeof import("../../src/lib/admin");
 let stageUpload: typeof import("../../src/lib/photos").stageUpload;
+let deleteReport: typeof import("../../src/lib/feedback-deletion").deleteFeedbackReportAsAdmin;
+let sendReport: typeof import("../../src/lib/feedback").createFeedbackReport;
 let disk: import("../../src/lib/storage").Storage;
 const said: string[] = [];
 
@@ -55,10 +57,17 @@ const filesOf = (one: World) => [
   path.join(DISK, "scan-uploads", one.id("scan_upload"), "part-000001"),
 ];
 
+/** The picture of the report that this collection's owner sent about it, on both storages. It is the person's
+ *  and not the collection's (#3652). */
+const picturesOf = (one: World) =>
+  [path.join(DISK, "photos"), BUCKET].map((at) => path.join(at, "feedback", one.id("feedback_attachment"), "original.png"));
+const reportOf = (one: World) => one.id("feedback_report");
+const allFiles = () => ALL.flatMap((one) => [...filesOf(one), ...picturesOf(one)]).sort();
+
 async function writeFiles(): Promise<void> {
   await rm(DISK, { recursive: true, force: true });
   await rm(BUCKET, { recursive: true, force: true });
-  for (const file of ALL.flatMap(filesOf)) {
+  for (const file of allFiles()) {
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, file);
   }
@@ -88,14 +97,19 @@ const partsOf = (rows: readonly string[], ones: readonly World[]) =>
 const archive = (one: World, since: string) => sql(`update "collection" set "archivedAt" = ${since} where id = $1`, idOf(one));
 const deleteAccount = (userId: string, since: string) => sql(`update "user" set "deletedAt" = ${since} where id = $1`, userId);
 /** The half hour in which something under way may still write is over. */
-const later = () => sql(`update "deleted_collection_files" set "rowsDeletedAt" = "rowsDeletedAt" - interval '31 minutes'`);
+const later = async () => {
+  for (const table of ["deleted_collection_files", "deleted_feedback_files"]) {
+    await sql(`update "${table}" set "rowsDeletedAt" = "rowsDeletedAt" - interval '31 minutes'`);
+  }
+};
 
 const JUST_NOT = "now() - interval '720 hours' + interval '30 seconds'";
 const JUST = "now() - interval '720 hours'";
 const NOTHING = { accounts: [], collections: [], files: [], left: [] };
 
 /** What names a collection and is not a part of it, so the panel's deletion leaves it too: what somebody
- *  reported to whoever runs the installation, and the connected apps, which are their person's. */
+ *  reported to whoever runs the installation, and the connected apps. Both are their person's and go with the
+ *  account. */
 const NO_PART_OF_IT = /^(feedback_report|feedback_attachment|feedback_comment|oauth_grant) /;
 
 /** That `gone` left nothing behind, and that of everybody else each row and each file is as it was. */
@@ -103,9 +117,15 @@ async function assertOnlyGone(gone: readonly World[], before: readonly string[])
   const rows = await everyRow();
   const others = ALL.filter((one) => !gone.includes(one));
   assert.deepEqual(partsOf(rows, others), partsOf(before, others));
-  const parts = rows.filter((row) => !NO_PART_OF_IT.test(row));
-  assert.deepEqual(partsOf(parts, gone), gone.map((one) => ({ of: one.mark, rows: [] })));
-  assert.deepEqual(await files(), others.flatMap(filesOf).sort());
+  const people = (await sql<{ id: string }>(`select id from "user"`)).map(({ id }) => id);
+  const personStays = (one: World) => people.includes(one.userId);
+  for (const one of gone) {
+    const left = rows.filter((row) => row.includes(one.mark) && !(personStays(one) && NO_PART_OF_IT.test(row)));
+    assert.deepEqual(left, [], one.mark);
+    const reports = (all: readonly string[]) => all.filter((row) => row.startsWith("feedback_") && row.includes(one.mark)).length;
+    assert.equal(reports(rows), personStays(one) ? reports(before) : 0, "a report goes with its sender and not with its collection");
+  }
+  assert.deepEqual(await files(), [...others.flatMap(filesOf), ...ALL.filter(personStays).flatMap(picturesOf)].sort());
 }
 
 before(async () => {
@@ -120,12 +140,14 @@ before(async () => {
   await sql(`delete from "photo_upload" where id like '%.%'`);
   await database.forget();
   let storage: typeof import("../../src/lib/storage");
-  [closing, { deleteWhatIsDue }, storage, panel, { stageUpload }] = await Promise.all([
+  [closing, { deleteWhatIsDue }, storage, panel, { stageUpload }, { deleteFeedbackReportAsAdmin: deleteReport }, { createFeedbackReport: sendReport }] = await Promise.all([
     import("../../src/lib/shell/closing"),
     import("../../src/lib/admin-due-deletion"),
     import("../../src/lib/storage"),
     import("../../src/lib/admin"),
     import("../../src/lib/photos"),
+    import("../../src/lib/feedback-deletion"),
+    import("../../src/lib/feedback"),
   ]);
   disk = storage.getStorage("filesystem");
   console.log = (...words: unknown[]) => void said.push(words.join(" "));
@@ -168,7 +190,7 @@ describe("too early", () => {
     assert.deepEqual(await deleteWhatIsDue(), NOTHING);
 
     assert.deepEqual(await everyRow(), before);
-    assert.deepEqual(await files(), ALL.flatMap(filesOf).sort());
+    assert.deepEqual(await files(), allFiles());
   });
 
   it("is not a collection whose deletion was asked for: that is due at once", async () => {
@@ -251,7 +273,7 @@ describe("too much", () => {
     const run = await deleteWhatIsDue();
     assert.deepEqual([run.accounts, run.collections, run.left], [[ANN], anns.map(idOf), []]);
     await later();
-    assert.deepEqual((await deleteWhatIsDue()).files.sort(), anns.map(idOf).sort());
+    assert.deepEqual((await deleteWhatIsDue()).files.sort(), [...anns.map(idOf), ...anns.map(reportOf)].sort());
     await assertOnlyGone(anns, before);
     assert.deepEqual((await everyRow()).filter((row) => row.includes(ANN)), []);
     assert.ok(said.includes(`[deletion] deleted account ${ANN}`), said.join("\n"));
@@ -261,7 +283,7 @@ describe("too much", () => {
     await sql(`insert into "deleted_collection_files" ("collectionId", "rowsDeletedAt") values ($1, now() - interval '1 day')`, idOf(bobs[0]));
     const run = await deleteWhatIsDue();
     assert.deepEqual(run, { ...NOTHING, left: [idOf(bobs[0])] });
-    assert.deepEqual(await files(), ALL.flatMap(filesOf).sort());
+    assert.deepEqual(await files(), allFiles());
     assert.equal((await sql(`select 1 from "deleted_collection_files"`)).length, 1);
   });
 
@@ -283,7 +305,7 @@ describe("too much", () => {
     const run = await deleteWhatIsDue();
     assert.deepEqual(run.files, [whole.slice(0, -1)]);
     assert.equal(run.left.length, 7);
-    assert.deepEqual(await files(), ALL.flatMap(filesOf).sort());
+    assert.deepEqual(await files(), allFiles());
   });
 });
 
@@ -294,7 +316,8 @@ describe("too little", () => {
     bucket.refusesToDelete = true;
     const id = idOf(anns[2]);
     assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, collections: [id], left: [id] });
-    assert.deepEqual((await files()).filter((file) => file.includes(anns[2].mark)), filesOf(anns[2]).filter((file) => file.startsWith(BUCKET)).sort());
+    const itsOwn = (await files()).filter((file) => file.includes(anns[2].mark) && !picturesOf(anns[2]).includes(file));
+    assert.deepEqual(itsOwn, filesOf(anns[2]).filter((file) => file.startsWith(BUCKET)).sort());
     assert.ok(said.some((line) => line.includes(`the files of collection ${id} could not be deleted`)), said.join("\n"));
 
     // However long it takes, it is not forgotten.
@@ -344,9 +367,9 @@ describe("too little", () => {
       disk.deletePrefix = deletePrefix;
       bucket.refusesToDelete = false;
     }
-    assert.deepEqual((await files()).length, ALL.flatMap(filesOf).length - gone.length, "only the parts beside the storages");
+    assert.deepEqual((await files()).length, allFiles().length - gone.length, "only the parts beside the storages");
     await later();
-    assert.deepEqual((await deleteWhatIsDue()).files.sort(), gone.map(idOf).sort());
+    assert.deepEqual((await deleteWhatIsDue()).files.sort(), [...gone.map(idOf), ...bobs.map(reportOf)].sort());
     await assertOnlyGone(gone, before);
   });
 
@@ -377,6 +400,9 @@ describe("too little", () => {
       const rows = await everyRow();
       const whole = (all: readonly string[]) => partsOf(all, [anns[1]])[0]!.rows.length;
       assert.equal(whole(rows), whole(before), "none of its rows is gone");
+      const reports = (all: readonly string[]) => all.filter((row) => row.startsWith("feedback_") && row.includes(ANN)).length;
+      assert.equal(reports(rows), reports(before), "its reports wait with the account");
+      assert.ok(reports(before) > 0);
     } finally {
       await database.client.query(`drop trigger refuse_one on "collection"; drop function isolation.refuse()`);
     }
@@ -407,7 +433,7 @@ describe("what the administrator deletes from the panel", () => {
     assert.ok((await unsavedPhotosOf([anns[0]])) > 0);
     assert.deepEqual(await panel.deleteCollectionAsAdmin(BOB, idOf(anns[0])), { collections: 1, bytesDeleted: true });
     assert.equal(await unsavedPhotosOf([anns[0]]), 0);
-    assert.deepEqual(await files(), ALL.filter((one) => one !== anns[0]).flatMap(filesOf).sort());
+    assert.deepEqual(await files(), allFiles().filter((file) => !filesOf(anns[0]).includes(file)));
 
     await later();
     assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, files: [idOf(anns[0])] });
@@ -418,10 +444,10 @@ describe("what the administrator deletes from the panel", () => {
     const before = await everyRow();
     assert.deepEqual(await panel.deleteAccountAsAdmin(BOB, ANN), { collections: anns.length, bytesDeleted: true });
     assert.equal(await unsavedPhotosOf(anns), 0);
-    assert.deepEqual(await files(), bobs.flatMap(filesOf).sort());
+    assert.deepEqual(await files(), bobs.flatMap((one) => [...filesOf(one), ...picturesOf(one)]).sort());
 
     await later();
-    assert.deepEqual((await deleteWhatIsDue()).files.sort(), anns.map(idOf).sort());
+    assert.deepEqual((await deleteWhatIsDue()).files.sort(), [...anns.map(idOf), ...anns.map(reportOf)].sort());
     await assertOnlyGone(anns, before);
   });
 
@@ -448,5 +474,98 @@ describe("what the administrator deletes from the panel", () => {
     await later();
     assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, files: [idOf(anns[0])] });
     await assertOnlyGone([anns[0]], before);
+  });
+
+  it("is an account's pictures too when a storage failed: the next run finishes", async () => {
+    const before = await everyRow();
+    bucket.refusesToDelete = true;
+    assert.deepEqual(await panel.deleteAccountAsAdmin(BOB, ANN), { collections: anns.length, bytesDeleted: false });
+    assert.ok((await files()).some((file) => anns.flatMap(picturesOf).includes(file)));
+    bucket.refusesToDelete = false;
+
+    await later();
+    await deleteWhatIsDue();
+    await assertOnlyGone(anns, before);
+  });
+
+  const REPORT = {
+    kind: "problem", message: "just sent", contact: null, route: "/collections", collectionSlug: null, sharedPage: null,
+    userAgent: null, viewport: null, language: null, timeZone: null, theme: null, recentErrors: null,
+  } as const;
+
+  it("lets no report through that is sent while the account is deleted", async () => {
+    const before = await everyRow();
+    const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } }).png().toBuffer();
+    bucket.beforeNextPut = async () => void (await panel.deleteAccountAsAdmin(BOB, ANN));
+    await assert.rejects(sendReport({ userId: ANN }, { ...REPORT }, [{ name: "a.png", bytes }]));
+    await later();
+    await deleteWhatIsDue();
+    await assertOnlyGone(anns, before);
+  });
+
+  it("waits for a report that is just being stored, and takes it along", async () => {
+    const writer = new Client({ connectionString: process.env[OWNER_VARIABLE] ?? process.env.DATABASE_URL });
+    await writer.connect();
+    try {
+      await writer.query("begin");
+      await writer.query(
+        `insert into "feedback_report" ("id", "updatedAt", "source", "kind", "message", "route", "appVersion", "userId") values ('late-report', now(), 'app', 'idea', 'late', '/', '1', $1)`,
+        [ANN]
+      );
+      const deletion = panel.deleteAccountAsAdmin(BOB, ANN);
+      await until("the deletion waits", async () =>
+        Number((await sql(`select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`))[0]!.count) === 1
+      );
+      await writer.query("commit");
+      await deletion;
+    } finally {
+      await writer.end();
+    }
+    assert.deepEqual(await sql(`select 1 from "feedback_report" where id = 'late-report'`), []);
+  });
+
+  it("is one report with its conversation and its pictures, and nothing else", async () => {
+    const before = await everyRow();
+    const id = reportOf(anns[0]);
+    await assert.rejects(deleteReport(ANN, id), /administrator/i);
+    assert.deepEqual(await everyRow(), before);
+
+    const ofIt = (row: string) => /^feedback_/.test(row) && row.includes(anns[0].mark);
+    assert.equal(before.filter(ofIt).length, 3, "a report, an entry and a picture");
+    assert.deepEqual(await deleteReport(BOB, id), { bytesDeleted: true });
+    const noted = (row: string) => row.startsWith("deleted_feedback_files ");
+    assert.deepEqual((await everyRow()).filter((row) => !noted(row)), before.filter((row) => !ofIt(row)));
+    assert.deepEqual(await files(), allFiles().filter((file) => !picturesOf(anns[0]).includes(file)));
+    await assert.rejects(deleteReport(BOB, id), /no longer exists/);
+
+    // Whatever was on its way to a storage meanwhile goes with the next run.
+    const [late] = picturesOf(anns[0]);
+    await mkdir(path.dirname(late!), { recursive: true });
+    await writeFile(late!, "late");
+    await later();
+    assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, files: [id] });
+    assert.deepEqual(await everyRow(), before.filter((row) => !ofIt(row)));
+    assert.deepEqual(await files(), allFiles().filter((file) => !picturesOf(anns[0]).includes(file)));
+  });
+
+  it("is one report whose storage failed, once it answers again", async () => {
+    const id = reportOf(anns[1]);
+    bucket.refusesToDelete = true;
+    assert.deepEqual(await deleteReport(BOB, id), { bytesDeleted: false });
+    await later();
+    assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, left: [id] });
+    bucket.refusesToDelete = false;
+    assert.deepEqual(await deleteWhatIsDue(), { ...NOTHING, files: [id] });
+    assert.deepEqual(await files(), allFiles().filter((file) => !picturesOf(anns[1]).includes(file)));
+  });
+
+  it("is no picture of a report that is there, and none that an address cut short could stand for", async () => {
+    const folder = `feedback/${bobs[0].id("feedback_attachment")}`;
+    const wrong = { "report-gone-1": "feedback", "report-gone-2": "feedback/", "report-gone-3": "feedback/bobs", "report-gone-4": `${folder}/..`, "report-gone-5": idOf(bobs[0]), "report-gone-6": "" };
+    for (const [id, at] of [[reportOf(bobs[0]), folder], ...Object.entries(wrong)]) {
+      await sql(`insert into "deleted_feedback_files" ("feedbackReportId", "folders", "rowsDeletedAt") values ($1, $2, now() - interval '1 day')`, id, [at]);
+    }
+    assert.deepEqual((await deleteWhatIsDue()).files, []);
+    assert.deepEqual(await files(), allFiles());
   });
 });

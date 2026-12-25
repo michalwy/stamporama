@@ -103,6 +103,11 @@ function day(iso: string): string {
   return iso.slice(0, 10);
 }
 
+/** What is said when something is deleted and not every file of it. */
+export function filesLeft(done: string): string {
+  return `${done}, but some stored files could not be removed yet. The next try is within an hour; the server log says why`;
+}
+
 function Badge({ children }: { children: ReactNode }) {
   return (
     <span
@@ -182,7 +187,7 @@ export function AdminPanel({
     if (result.status === "error") {
       toast({ message: result.message, tone: "error" });
     } else if (result.bytesDeleted === false) {
-      toast({ message: `${done}, but some stored files could not be removed yet. The next try is within an hour; the server log says why`, tone: "info" });
+      toast({ message: filesLeft(done), tone: "info" });
     } else {
       toast({ message: done });
     }
@@ -411,8 +416,8 @@ function DeleteDialog({
             {target.kind === "account" ? (
               <>
                 This deletes the account <strong>{target.name}</strong> with{" "}
-                {target.collections === 1 ? "its collection" : `its ${target.collections} collections`} and{" "}
-                {storedFiles(target.storage)}.
+                {target.collections === 1 ? "its collection" : `its ${target.collections} collections`}, the
+                feedback reports it sent and {storedFiles(target.storage)}.
               </>
             ) : (
               <>

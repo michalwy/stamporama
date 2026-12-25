@@ -42,7 +42,37 @@ export async function deleteFilesLeft(collectionId: string, noted: readonly stri
   const wrong = [collectionId, ...stagedIds].find((id) => !isWholeIdentifier(id));
   if (wrong !== undefined) throw new Error(`"${wrong}" is not a whole identifier, so nothing was deleted.`);
 
-  const prefixes = [collectionId, ...stagedIds.map(stagingPrefix)];
+  const refused = await refusals([collectionId, ...stagedIds.map(stagingPrefix)]);
+  // A scan's parts wait on this machine's disk, beside the storage and not in it.
+  for (const id of stagedIds) await rm(uploadDir(id), { recursive: true, force: true });
+  throwAny(refused);
+  await uploads.deleteMany({ where: { collectionId, id: { in: late } } });
+}
+
+/** Delete everything under these prefixes from every storage there is, and throw when one of them does not
+ *  confirm that nothing is left. The caller has made sure that each names one thing, whole. */
+export async function deleteEverywhere(prefixes: readonly string[]): Promise<void> {
+  throwAny(await refusals(prefixes));
+}
+
+/** Whether `remove` went through. For whoever deletes at once: it reports instead of throwing, because the
+ *  rows are gone and the hourly deletion tries again (`admin-due-deletion.ts`). */
+export async function filesAtOnce(whose: string, remove: () => Promise<void>): Promise<boolean> {
+  try {
+    await remove();
+    return true;
+  } catch (error) {
+    console.error(`[admin] not every file of ${whose} could be deleted; the next hourly deletion tries again`, error);
+    return false;
+  }
+}
+
+function throwAny(refused: readonly unknown[]): void {
+  if (refused.length > 0) throw refused.length === 1 ? refused[0] : new AggregateError(refused, "Not all files are gone.");
+}
+
+/** Every storage is asked, also after one has refused: why each did. */
+async function refusals(prefixes: readonly string[]): Promise<unknown[]> {
   const refused: unknown[] = [];
   for (const storage of getConfiguredStorages()) {
     try {
@@ -55,8 +85,5 @@ export async function deleteFilesLeft(collectionId: string, noted: readonly stri
       refused.push(new Error(`Not all files are gone from ${storage.backend}.`, { cause: error }));
     }
   }
-  // A scan's parts wait on this machine's disk, beside the storage and not in it.
-  for (const id of stagedIds) await rm(uploadDir(id), { recursive: true, force: true });
-  if (refused.length > 0) throw refused.length === 1 ? refused[0] : new AggregateError(refused, "Not all files are gone.");
-  await uploads.deleteMany({ where: { collectionId, id: { in: late } } });
+  return refused;
 }
