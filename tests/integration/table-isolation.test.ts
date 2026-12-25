@@ -5,7 +5,7 @@ import { COMMANDS_WITHOUT_A_POLICY, INSTALLATION_TABLES } from "../fixtures/tabl
 import { createIsolationDatabase, type IsolationDatabase } from "./isolation/database";
 import { coverageProblems, guardedTables, rolledBack, tableProblems } from "./isolation/policies";
 import { createRestrictedRole, type RestrictedRole } from "./isolation/restricted-role";
-import { addPeople, fillWorld, worldOf } from "./isolation/world";
+import { addPeople, fillWorld, worldOf, OTHER_MARK, OWN_MARK } from "./isolation/world";
 
 // **The database keeps one collection's rows from another** (#3462, ADR-0095 decision 8). Both
 // questions are in `isolation/policies.ts`: has every table a policy or a place on a list, and does
@@ -15,8 +15,8 @@ import { addPeople, fillWorld, worldOf } from "./isolation/world";
 // Without that, a check that finds nothing would look like a database with nothing to find.
 
 const SHARED = process.env.DATABASE_URL!;
-const own = worldOf("wkjy");
-const other = worldOf("vqzx");
+const own = worldOf(OWN_MARK);
+const other = worldOf(OTHER_MARK);
 
 const SCOPE = `"collectionId" = (select current_setting('stamporama.collection_id', true))`;
 const FOR_EACH_ROW = SCOPE.replace("(select ", "").replace(/\)$/, "");

@@ -28,7 +28,7 @@ import nextHeaders from "next/headers";
 import { createIsolationDatabase, type IsolationDatabase } from "./database";
 import type { Ask, CallNotes } from "./lists/types";
 import { mentions, wordsOf } from "./words";
-import { addPeople, fillWorld, secretOf, sha256, worldOf, writeWorldFiles, type World } from "./world";
+import { addPeople, fillWorld, secretOf, sha256, worldOf, OTHER_MARK, OWN_MARK, writeWorldFiles, type World } from "./world";
 
 const SECRET = "isolation-suite-secret-isolation-suite";
 
@@ -115,8 +115,8 @@ export interface Isolation {
   close(): Promise<void>;
 }
 
-const theirs = worldOf("vqzx");
-const own = worldOf("wkjy");
+const theirs = worldOf(OTHER_MARK);
+const own = worldOf(OWN_MARK);
 
 function askOf(pick: (row: string) => World, seen?: Set<string>, sent?: Set<string>): Ask {
   const note = (row: string, value: string) => {
