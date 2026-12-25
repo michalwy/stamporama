@@ -83,7 +83,7 @@ such switch: accounts are made there.
 This section is shown only where [in-app feedback is turned on](feedback.md#turning-it-on)
 (`STAMPORAMA_FEEDBACK=on`); it is off by default. Reports sent earlier are kept while it is off.
 
-Under the accounts is the list of reports sent with [Report a problem](feedback.md) — from inside
+Under the accounts is the list of reports sent with [Send feedback](feedback.md) — from inside
 the app and from pages shared with customers. It opens on the **new** ones; the chips above the list
 switch to *Triaged*, *Resolved*, *Dismissed* or *All*.
 

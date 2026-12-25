@@ -14,7 +14,8 @@ import {
   FEEDBACK_SHARED_PAGE_HEADER,
   type FeedbackKind,
 } from "@/lib/feedback-rules";
-import type { FeedbackLabels } from "@/lib/feedback-labels";
+import { refusedSentence, type FeedbackLabels } from "@/lib/feedback-labels";
+import type { FeedbackPlace, FeedbackServerAdds } from "@/lib/feedback-sent-along";
 import {
   FEEDBACK_ATTACHMENT_ACCEPT,
   MAX_FEEDBACK_ATTACHMENTS,
@@ -25,20 +26,28 @@ import { formatAttachmentSize } from "@/lib/conversation-attachment-rules";
 import { Icon } from "@/app/icons";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { collectFeedbackContext } from "./feedback-context";
+import { SentAlong } from "./sent-along";
 
-// "Report a problem" (#2720): one dialog for both places it is opened from — a collection's
-// sidebar, signed in, and the foot of a page shared with a customer, anonymous. The only
-// differences are the words (the shared page's language) and the optional contact field, which is
-// offered only to somebody who has no account to be reached through.
+// The feedback dialog (#2720), for both places it is opened from: *Send feedback* in a collection's
+// sidebar, signed in, and *Report a problem* at the foot of a page shared with a customer. The only
+// differences are the words (that name, the shared page's language, what rides along) and the optional
+// contact field, which is offered only to somebody who has no account to be reached through.
 //
-// **Pictures go with it** (#2727): up to five PNG, JPEG or WebP images of 10 MB each, picked or —
-// the case that matters most — pasted as a screenshot anywhere in the dialog. They are checked here
-// by count, size and declared type so a mistake is said at once; the server reads the bytes again.
+// **Pictures go with it** (#2727): up to five PNG, JPEG or WebP images of 10 MB each and 20 MB together,
+// picked or — the case that matters most — pasted as a screenshot anywhere in the dialog. They are checked
+// here by count, size and declared type so a mistake is said at once; the server reads the bytes again.
+//
+// **A refusal loses nothing** (#3642): it is said in the open dialog, and the text and pictures stay.
+
+/** Wider than the shell's default: the form is one column, and the values of what is sent along need room. */
+const DIALOG_WIDTH = "44rem";
 
 /** A picture chosen for the report, with the address its preview is drawn from. */
 interface ChosenPicture {
   key: number;
   file: File;
+  /** The name it is sent under: a pasted picture may have none. */
+  name: string;
   preview: string;
 }
 
@@ -62,15 +71,14 @@ const label: CSSProperties = {
 
 export function FeedbackDialog({
   labels,
-  collectionSlug,
-  anonymous,
+  place,
+  adds,
   onClose,
 }: {
   labels: FeedbackLabels;
-  /** The collection the report is sent from, inside the app. */
-  collectionSlug?: string;
-  /** Sent from a shared page by somebody with no account: offer the contact field. */
-  anonymous: boolean;
+  place: FeedbackPlace;
+  /** What the server adds to the report, shown before it is sent. */
+  adds: FeedbackServerAdds;
   onClose: () => void;
 }) {
   const { toast } = useToast();
@@ -81,6 +89,10 @@ export function FeedbackDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pictures, setPictures] = useState<ChosenPicture[]>([]);
+  // Gathered once, as the dialog opens, so what it shows is what it sends.
+  const [context] = useState(collectFeedbackContext);
+  // Somebody signed in is reached through their account, and the server keeps no contact of theirs.
+  const askContact = adds.account === null;
   const nextKey = useRef(0);
   const previews = useRef<string[]>([]);
 
@@ -90,19 +102,19 @@ export function FeedbackDialog({
   function addPictures(files: readonly File[]) {
     if (files.length === 0) return;
     if (files.some((file) => !looksLikeFeedbackPicture(file.type))) {
-      setError(labels.pictureNotPicture);
+      setError(labels.pictureRefused.type);
       return;
     }
     const checked = checkFeedbackFiles([...pictures.map((picture) => picture.file), ...files]);
     if (!checked.ok) {
-      setError(checked.problem === "too_many" ? labels.pictureTooMany : checked.problem === "too_large" ? labels.pictureTooLarge : labels.pictureNotPicture);
+      setError(labels.pictureRefused[checked.problem]);
       return;
     }
     setError(null);
     const added = files.map((file) => {
       const preview = URL.createObjectURL(file);
       previews.current.push(preview);
-      return { key: nextKey.current++, file, preview };
+      return { key: nextKey.current++, file, name: file.name || "screenshot.png", preview };
     });
     setPictures((current) => [...current, ...added]);
   }
@@ -118,21 +130,21 @@ export function FeedbackDialog({
     const report = {
       kind,
       message,
-      contact: anonymous ? contact : undefined,
-      collectionSlug,
+      contact: askContact ? contact : undefined,
+      collectionSlug: adds.collection?.slug,
       website,
-      ...collectFeedbackContext(),
+      ...context,
     };
     let body: BodyInit;
     // A shared page's dialog says so up front, so the server can refuse anyone else unread (#2746), and
     // which page it is, so whatever is in front of the server can tell without the body too (#3632).
-    const headers: Record<string, string> = anonymous
+    const headers: Record<string, string> = place === "shared"
       ? { [FEEDBACK_SHARED_PAGE_HEADER]: window.location.pathname }
       : {};
     if (pictures.length > 0) {
       const form = new FormData();
       form.append("report", JSON.stringify(report));
-      for (const picture of pictures) form.append("file", picture.file, picture.file.name || "screenshot.png");
+      for (const picture of pictures) form.append("file", picture.file, picture.name);
       body = form;
     } else {
       headers["content-type"] = "application/json";
@@ -145,15 +157,8 @@ export function FeedbackDialog({
         onClose();
         return;
       }
-      setError(
-        response.status === 429
-          ? labels.tooMany
-          : response.status === 413
-            ? labels.pictureTooLarge
-            : response.status === 422
-              ? labels.pictureNotPicture
-              : labels.failed
-      );
+      const refusal = (await response.json().catch(() => null)) as { problem?: unknown } | null;
+      setError(refusedSentence(labels, response.status, refusal?.problem));
     } catch {
       setError(labels.failed);
     }
@@ -164,8 +169,10 @@ export function FeedbackDialog({
   // context, so drawn in place the shell's z-index ranked it only within the sidebar and the stamp
   // cards of the main column painted over it. Only ever drawn once opened, so `document` exists.
   return createPortal(
-    <DialogShell title={labels.entry} onClose={onClose} dismissable={!pending}>
+    <DialogShell title={labels.entry[place]} onClose={onClose} maxWidth={DIALOG_WIDTH} dismissable={!pending}>
       <form
+        // Fills the panel, so the fields scroll between the header and the buttons, which stay in view.
+        style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -179,7 +186,7 @@ export function FeedbackDialog({
         }}
       >
         <DialogBody>
-          <div role="radiogroup" aria-label={labels.entry} style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
+          <div role="radiogroup" aria-label={labels.entry[place]} style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
             {FEEDBACK_KINDS.map((option) => {
               const chosen = option === kind;
               return (
@@ -225,7 +232,7 @@ export function FeedbackDialog({
             }}
           />
 
-          {anonymous && (
+          {askContact && (
             <div style={{ marginTop: "1rem" }}>
               <label htmlFor="feedback-contact" style={label}>
                 {labels.contact}
@@ -262,9 +269,13 @@ export function FeedbackDialog({
             />
           </div>
 
-          <p style={{ margin: "0.75rem 0 0", fontSize: "0.75rem", lineHeight: 1.5, color: "var(--color-text-muted)" }}>
-            {anonymous ? labels.attached.visitor : labels.attached.signedIn}
-          </p>
+          <SentAlong
+            labels={labels}
+            place={place}
+            adds={adds}
+            context={context}
+            pictures={pictures.map((picture) => `${picture.name} (${formatAttachmentSize(picture.file.size)})`)}
+          />
         </DialogBody>
         <DialogActions
           actionLabel={pending ? labels.sending : labels.send}
@@ -312,7 +323,7 @@ function Pictures({
               }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- a local preview of a chosen file */}
-              <img src={picture.preview} alt={picture.file.name} style={{ display: "block", width: "100%", height: "4.5rem", objectFit: THUMB_OBJECT_FIT }} />
+              <img src={picture.preview} alt={picture.name} style={{ display: "block", width: "100%", height: "4.5rem", objectFit: THUMB_OBJECT_FIT }} />
               <div style={{ padding: "0.125rem 0.375rem", fontSize: "0.6875rem", color: "var(--color-text-muted)" }}>
                 {formatAttachmentSize(picture.file.size)}
               </div>
@@ -320,7 +331,7 @@ function Pictures({
                 type="button"
                 onClick={() => onRemove(picture.key)}
                 disabled={disabled}
-                aria-label={`${labels.removePicture} ${picture.file.name}`}
+                aria-label={`${labels.removePicture} ${picture.name}`}
                 style={{
                   position: "absolute",
                   top: "0.25rem",

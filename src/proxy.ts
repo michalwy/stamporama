@@ -111,7 +111,7 @@ export const config = {
   //
   // **`/api/feedback` is excluded because of its body** (#2727). For a request the proxy runs on,
   // Next buffers the body for it up to `proxyClientMaxBodySize` — 10 MB by default — and hands the
-  // route only that much, so a report carrying its pictures (five of 10 MB each) arrived cut. The
+  // route only that much, so a report carrying its pictures (20 MB together) arrived cut. The
   // route needs nothing from here: it reads the session itself, and a report sent is not a visit
   // whose lease should move.
   //

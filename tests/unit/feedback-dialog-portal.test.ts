@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-// **The Report a problem dialog is drawn above everything, wherever it is opened from** (#2725).
+// **The feedback dialog is drawn above everything, wherever it is opened from** (#2725).
 // The sidebar that opens it inside a collection is `position: sticky` — its own stacking context —
 // so drawn in place, `DialogShell`'s z-index ranked it only within the sidebar and the stamp cards
 // of the main column painted over its fields. The dialog is therefore portalled to `<body>`: the
@@ -41,5 +41,7 @@ describe("FeedbackDialog", () => {
     const element = unwrap(content);
     assert.ok(ts.isJsxElement(element) && element.openingElement.tagName.getText() === "DialogShell", "the portal draws the DialogShell");
     assert.equal(target.getText(), "document.body");
+    const title = element.openingElement.attributes.properties.find((a) => a.getText().startsWith("title="));
+    assert.equal(title?.getText(), "title={labels.entry[place]}", "named after where it is open (#3642)");
   });
 });

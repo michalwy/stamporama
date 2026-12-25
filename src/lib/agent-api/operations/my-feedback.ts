@@ -21,7 +21,7 @@ import { agentOwnReportDetail, agentOwnReportRow, readFeedbackPictures, reportRe
 import { requiredString, stringList } from "../params";
 import type { Operation } from "../types";
 
-// A collector's own reports about the app, through MCP (#3638): sending one as *Report a problem* does,
+// A collector's own reports about the app, through MCP (#3638): sending one as *Send feedback* does,
 // and reading those they have sent. They are about the installation and not about a collection, so they
 // are **not** in `OPERATIONS` (`admin-registry.ts`, `REPORTER_OPERATIONS`) and read no collection.
 //
@@ -42,7 +42,7 @@ export const sendFeedbackOperation: Operation = {
   method: "POST",
   path: "/my-feedback",
   description:
-    "Send a report about Stamporama itself — an error, a missing function, a question about how it works — to whoever runs this installation, as “Report a problem” in the app does. It is about the app and not about the collection, and it goes out in the collector's name. Leave out names, addresses and other details of buyers, sellers and other contacts, unless the collector wants them in. Afterwards tell the collector what you sent.",
+    "Send a report about Stamporama itself — an error, a missing function, a question about how it works — to whoever runs this installation, as “Send feedback” in the app does. It is about the app and not about the collection, and it goes out in the collector's name. Leave out names, addresses and other details of buyers, sellers and other contacts, unless the collector wants them in. Afterwards tell the collector what you sent.",
   writes: true,
   readScopeSuffices: true,
   instance: true,
@@ -108,7 +108,7 @@ export const listMyFeedbackOperation: Operation = {
   method: "GET",
   path: "/my-feedback",
   description:
-    "List the reports about Stamporama this account has sent, from the app with “Report a problem” and with send_feedback, and where each stands. The one that changed last comes first.",
+    "List the reports about Stamporama this account has sent, from the app with “Send feedback” and with send_feedback, and where each stands. The one that changed last comes first.",
   writes: false,
   instance: true,
   parameters: [],

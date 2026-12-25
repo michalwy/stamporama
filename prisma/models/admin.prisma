@@ -12,7 +12,7 @@ model InstanceSettings {
   @@map("instance_settings")
 }
 
-// A report sent with "Report a problem" (#2720) — from inside a collection by its collector, or from
+// A report sent with "Send feedback" (#2720) — from inside a collection by its collector, or from
 // a page shared with a customer by somebody with no account, or by a collector's assistant through MCP
 // (#3638). Instance-level: it is read in the administrator's panel and through the admin MCP tools, and
 // by the account that sent it through MCP, never from inside a collection.
@@ -64,8 +64,8 @@ model FeedbackReport {
 }
 
 // A picture sent with a feedback report (#2727) — a screenshot, most often pasted. Images only (PNG,
-// JPEG, WebP), at most five per report and 10 MB each (the owner, 2026-11-28). Kept as it came, read
-// from its bytes, with a thumbnail, in the shape of a sale's or a conversation entry's files — but
+// JPEG, WebP), at most five per report, 10 MB each and 20 MB together (the owner, 2026-11-28 and
+// 2026-12-25). Kept as it came, read from its bytes, with a thumbnail, in the shape of a sale's or a conversation entry's files — but
 // owned by no collection: a report comes from a visitor as often as from a collector, and outlives
 // both. Bytes under `feedback/<uuid>/`; the cascade from a report drops rows only, and nothing
 // deletes a report today. A closed report's pictures are deleted 90 days after it closed (#3365).

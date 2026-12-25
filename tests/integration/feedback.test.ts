@@ -32,7 +32,9 @@ import {
   SIGNED_IN_LIMIT,
   parseFeedbackSubmission,
 } from "../../src/lib/feedback-rules";
-import { CLOSED_FEEDBACK_PICTURE_DAYS, MAX_FEEDBACK_REQUEST_BYTES } from "../../src/lib/feedback-attachment-rules";
+import { CLOSED_FEEDBACK_PICTURE_DAYS, MAX_FEEDBACK_REQUEST_BYTES, MAX_FEEDBACK_TOGETHER_BYTES } from "../../src/lib/feedback-attachment-rules";
+import { sentAlong } from "../../src/lib/feedback-sent-along";
+import { getAppVersion } from "../../src/lib/version";
 import { resetRateLimits } from "../../src/lib/rate-limit-store";
 import { resetFeedbackNotify } from "../../src/lib/feedback-notify";
 import { deleteAccountAsAdmin } from "../../src/lib/admin";
@@ -446,6 +448,51 @@ describe("in-app feedback", () => {
       assert.equal(report.route, "/c/whatever/stamps?q=1");
     });
 
+    it("stores what the dialog showed, and nothing it did not show (#3642)", async () => {
+      const collector = await prisma.user.findUniqueOrThrow({ where: { id: collectorId } });
+      const collection = await prisma.collection.findUniqueOrThrow({ where: { id: collectionId } });
+      const context = {
+        route: `/t/${tradeToken}?view=values`,
+        userAgent: "u".repeat(400),
+        viewport: "1440x900",
+        language: "pl-PL",
+        timeZone: "Europe/Warsaw",
+        theme: "dark",
+        recentErrors: ["TypeError: one", " ", "TypeError: two"],
+      };
+      for (const place of ["app", "shared"] as const) {
+        const inApp = place === "app";
+        const gathered = inApp ? { ...context, route: `/c/${collection.slug}/offers?status=open` } : context;
+        const shown = sentAlong(
+          place,
+          {
+            account: { name: collector.name, email: collector.email },
+            collection: inApp ? { name: collection.name, slug: collection.slug } : null,
+            appVersion: getAppVersion(),
+          },
+          gathered,
+          []
+        );
+        const values = Object.fromEntries(shown.map(({ field, value }) => [field, value]));
+        const { id } = await createFeedbackReport(
+          { userId: collectorId },
+          submission({ kind: "idea", message: `${RUN} shown ${place}`, collectionSlug: inApp ? collection.slug : undefined, ...gathered })
+        );
+        const {
+          // What the sender typed or chose, and what only the administrator's side keeps.
+          id: storedId, kind, message, contact, status, issueUrl, adminNote, createdAt, updatedAt,
+          source, sharedPage, userId, collectionId: storedCollection,
+          ...rest
+        } = await prisma.feedbackReport.findUniqueOrThrow({ where: { id } });
+        assert.ok(storedId && kind && message && status && createdAt && updatedAt);
+        assert.deepEqual([contact, issueUrl, adminNote], [null, null, null]);
+        assert.equal(userId, collectorId, "the account goes with a report from a shared page too");
+        assert.equal(storedCollection, inApp ? collectionId : null);
+        assert.equal(values.source, sharedPage ? `${source} (${sharedPage})` : source);
+        for (const [column, value] of Object.entries(rest)) assert.equal(values[column], value, `${place}: ${column}`);
+      }
+    });
+
     it("does not attach a collection the sender does not own", async () => {
       const other = await createUser("other");
       const slug = (await prisma.collection.findUniqueOrThrow({ where: { id: collectionId } })).slug;
@@ -674,14 +721,18 @@ describe("in-app feedback", () => {
         await multipartRequest({ kind: "problem", message: `${RUN} six`, route: "/s/x" }, Array.from({ length: 6 }, (_, i) => ({ name: `${i}.png`, bytes: png })), "203.0.113.30")
       );
       assert.equal(tooMany.status, 400);
-      assert.match((await tooMany.json()).message, /at most 5/);
+      const many = await tooMany.json();
+      assert.match(many.message, /at most 5/);
+      assert.equal(many.problem, "too_many");
 
       const big = Buffer.concat([png, Buffer.alloc(10 * 1024 * 1024)]);
       const tooLarge = await postFeedback(
         await multipartRequest({ kind: "problem", message: `${RUN} big`, route: "/s/x" }, [{ name: "big.png", bytes: big }], "203.0.113.31")
       );
       assert.equal(tooLarge.status, 413);
-      assert.match((await tooLarge.json()).message, /10 MB/);
+      const large = await tooLarge.json();
+      assert.match(large.message, /10 MB/);
+      assert.equal(large.problem, "too_large");
 
       const pdf = await postFeedback(
         await multipartRequest({ kind: "problem", message: `${RUN} pdf`, route: `/p/${PROPOSAL_TOKEN}` }, [{ name: "a.png", bytes: Buffer.from("%PDF-1.7\n"), type: "image/png" }], "203.0.113.32")
@@ -696,6 +747,30 @@ describe("in-app feedback", () => {
         ]),
         FeedbackAttachmentError
       );
+    });
+
+    it("takes pictures of 20 MB together, and refuses more with nothing stored (#3642)", async () => {
+      const png = await picture(40, 40);
+      // Padded after the picture's end, so it reads as a picture of exactly this many bytes.
+      const sized = (bytes: number) => Buffer.concat([png, Buffer.alloc(bytes - png.length)]);
+      const quarter = { name: "quarter.png", bytes: sized(MAX_FEEDBACK_TOGETHER_BYTES / 4) };
+      const report = (label: string) => ({ kind: "problem", message: `${RUN} ${label}`, route: `/p/${PROPOSAL_TOKEN}` });
+
+      const full = await postFeedback(await multipartRequest(report("twenty"), [quarter, quarter, quarter, quarter], "203.0.113.33"));
+      assert.equal(full.status, 200, JSON.stringify(await full.clone().json()));
+      const [stored] = (await ownReports()).filter((row) => row.message.endsWith("twenty"));
+      const { attachments } = await getFeedbackReport(adminId, stored.id);
+      assert.equal(attachments.reduce((sum, file) => sum + file.sizeBytes, 0), MAX_FEEDBACK_TOGETHER_BYTES);
+
+      const before = (await ownReports()).length;
+      const over = await postFeedback(
+        await multipartRequest(report("over"), [quarter, quarter, quarter, quarter, { name: "one.png", bytes: png }], "203.0.113.34")
+      );
+      assert.equal(over.status, 413);
+      const refusal = await over.json();
+      assert.equal(refusal.problem, "together_too_large");
+      assert.match(refusal.message, /20 MB together/);
+      assert.equal((await ownReports()).length, before, "nothing is stored");
     });
 
     it("refuses a picture that would decode past the pixel ceiling, storing nothing (#3342)", async () => {

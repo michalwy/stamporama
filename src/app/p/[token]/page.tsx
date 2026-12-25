@@ -13,6 +13,7 @@ import {
 } from "@/lib/proposal-document-rules";
 import { ProposalPicksDocument } from "./proposal-picks";
 import { SharedPageFeedback } from "@/app/feedback/report-problem";
+import { sharedPageFeedbackAdds } from "@/lib/feedback-server-adds";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 
 // **A proposal's document, for its buyer with a link** (#2288): the collector's printable page's
@@ -90,7 +91,7 @@ export default async function ProposalSharePage({ params }: SharePageProps) {
         document={document}
         photoSrc={proposalDocumentPhotoSrcs(document, (photoId) => proposalSharePhotoPath(token, photoId, "full"))}
       />
-      <SharedPageFeedback language={document.language} enabled={feedbackEnabled()} />
+      <SharedPageFeedback language={document.language} adds={feedbackEnabled() ? await sharedPageFeedbackAdds() : null} />
     </main>
   );
 }

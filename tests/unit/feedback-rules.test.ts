@@ -6,9 +6,9 @@ import {
   parseFeedbackSubmission,
   parseIssueUrl,
   redactRoute,
+  type FeedbackContext,
 } from "../../src/lib/feedback-rules";
-import type { FeedbackContext } from "../../src/app/feedback/feedback-context";
-import { FEEDBACK_LABEL_LANGUAGES, feedbackLabels } from "../../src/lib/feedback-labels";
+import { FEEDBACK_LABEL_LANGUAGES, feedbackLabels, refusedSentence } from "../../src/lib/feedback-labels";
 
 // The pure half of in-app feedback (#2720): what is accepted from a browser, and that a share
 // link's secret never reaches a stored report.
@@ -163,6 +163,10 @@ describe("feedbackLabels", () => {
       for (const [key, value] of Object.entries(labels)) {
         if (typeof value === "string") assert.ok(value.trim().length > 0, `${language}.${key}`);
       }
+      const english = feedbackLabels("en");
+      for (const group of ["entry", "attached", "field", "pictureRefused"] as const) {
+        assert.deepEqual(Object.keys(labels[group]).sort(), Object.keys(english[group]).sort(), `${language}.${group}`);
+      }
     }
   });
 
@@ -210,11 +214,15 @@ describe("feedbackLabels", () => {
   it("names everything that is sent along, for a signed-in sender and for a visitor", () => {
     assert.deepEqual(Object.keys(RIDES_ALONG).sort(), FEEDBACK_LABEL_LANGUAGES);
     for (const language of FEEDBACK_LABEL_LANGUAGES) {
-      const { signedIn, visitor } = feedbackLabels(language).attached;
+      const { signedIn, visitor, sharedSignedIn } = feedbackLabels(language).attached;
       for (const words of [...Object.values(RIDES_ALONG[language]), PICTURES[language]]) {
         assert.ok(signedIn.includes(words), `${language} signed in: ${words}`);
         assert.ok(visitor.includes(words), `${language} visitor: ${words}`);
+        assert.ok(sharedSignedIn.includes(words), `${language} signed in, shared page: ${words}`);
       }
+      const [account, collection] = SIGNED_IN_ONLY[language];
+      assert.ok(sharedSignedIn.includes(account), `${language}: a shared page's report carries the account`);
+      assert.ok(!sharedSignedIn.includes(collection), `${language}: and no collection`);
       for (const words of SIGNED_IN_ONLY[language]) {
         assert.ok(signedIn.includes(words), `${language} signed in: ${words}`);
         assert.ok(!visitor.includes(words), `${language} visitor must not name: ${words}`);
@@ -223,11 +231,37 @@ describe("feedbackLabels", () => {
   });
 
   it("follows the page's language and falls back to English", () => {
-    assert.equal(feedbackLabels("pl").entry, "Zgłoś problem");
-    assert.equal(feedbackLabels("pl-PL").entry, "Zgłoś problem");
-    assert.equal(feedbackLabels("DE").entry, "Problem melden");
-    assert.equal(feedbackLabels("fr").entry, "Report a problem");
-    assert.equal(feedbackLabels(null).entry, "Report a problem");
-    assert.equal(feedbackLabels(undefined).entry, "Report a problem");
+    assert.equal(feedbackLabels("pl-PL").entry.shared, "Zgłoś problem");
+    assert.equal(feedbackLabels("DE").entry.shared, "Problem melden");
+    assert.equal(feedbackLabels("fr").entry.shared, "Report a problem");
+    assert.equal(feedbackLabels(null).entry.shared, "Report a problem");
+    assert.equal(feedbackLabels(undefined).entry.shared, "Report a problem");
+  });
+
+  it("is Send feedback inside the app and Report a problem on a shared page (#3642)", () => {
+    assert.deepEqual(feedbackLabels("en").entry, { app: "Send feedback", shared: "Report a problem" });
+    assert.deepEqual(feedbackLabels("pl").entry, { app: "Wyślij opinię", shared: "Zgłoś problem" });
+    assert.deepEqual(feedbackLabels("de").entry, { app: "Feedback senden", shared: "Problem melden" });
+  });
+
+  it("names every limit on pictures in every language (#3642)", () => {
+    for (const language of FEEDBACK_LABEL_LANGUAGES) {
+      const { attachHint, pictureRefused } = feedbackLabels(language);
+      for (const limit of ["5", "10 MB", "20 MB"]) assert.ok(attachHint.includes(limit), `${language}: ${limit}`);
+      assert.match(pictureRefused.too_many, /\b5\b/, language);
+      assert.match(pictureRefused.too_large, /10 MB/, language);
+      assert.match(pictureRefused.together_too_large, /20 MB/, language);
+    }
+  });
+
+  it("says which limit a refused report passed (#3642)", () => {
+    const labels = feedbackLabels("en");
+    assert.equal(refusedSentence(labels, 400, "too_many"), labels.pictureRefused.too_many);
+    assert.equal(refusedSentence(labels, 413, "too_large"), labels.pictureRefused.too_large);
+    assert.equal(refusedSentence(labels, 413, "together_too_large"), labels.pictureRefused.together_too_large);
+    assert.equal(refusedSentence(labels, 413, undefined), labels.pictureRefused.together_too_large, "from in front of the app");
+    assert.equal(refusedSentence(labels, 422, undefined), labels.pictureRefused.type);
+    assert.equal(refusedSentence(labels, 429, undefined), labels.tooMany);
+    assert.equal(refusedSentence(labels, 500, "toString"), labels.failed);
   });
 });

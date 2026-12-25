@@ -5,6 +5,7 @@ import {
   FEEDBACK_FILES_MESSAGES,
   MAX_FEEDBACK_REQUEST_BYTES,
   checkFeedbackFiles,
+  type FeedbackPictureProblem,
 } from "@/lib/feedback-attachment-rules";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 import { isIssuedSharedPageToken } from "@/lib/feedback-shared-page";
@@ -19,7 +20,7 @@ import { readBoundedBody } from "@/lib/bounded-body";
 import { clientAddress } from "@/lib/rate-limit";
 import { rateLimit } from "@/lib/rate-limit-store";
 
-// `POST /api/feedback` (#2720) — where "Report a problem" sends, from inside the app and from the
+// `POST /api/feedback` (#2720) — where the feedback dialog sends, from inside the app and from the
 // pages shared with customers.
 //
 // **Only where the installation takes feedback** (#3477): with `STAMPORAMA_FEEDBACK` off, which is the
@@ -35,8 +36,8 @@ import { rateLimit } from "@/lib/rate-limit-store";
 // that does not exist, is refused, since nothing else is reachable signed out.
 //
 // **Pictures ride along as multipart** (#2727): the report as JSON in the `report` field, and up to
-// five images in `file`, 10 MB each — from a visitor as from a collector (the owner, 2026-11-28). A
-// report without pictures may still be sent as plain JSON. The proxy does not run on this path
+// five images in `file`, 10 MB each and 20 MB together — from a visitor as from a collector (the owner,
+// 2026-11-28). A report without pictures may still be sent as plain JSON. The proxy does not run on this path
 // (`src/proxy.ts`), because Next buffers a body for the proxy only up to 10 MB and cuts the rest.
 //
 // **Everything that can refuse a request without its body does so before the body is read** (#2746):
@@ -47,6 +48,11 @@ import { rateLimit } from "@/lib/rate-limit-store";
 
 function refuse(status: number, message: string, headers?: Record<string, string>): NextResponse {
   return NextResponse.json({ ok: false, message }, { status, headers });
+}
+
+/** Refuse the pictures, naming the limit that was passed, so the dialog can say it in its own language. */
+function refusePictures(status: number, problem: FeedbackPictureProblem): NextResponse {
+  return NextResponse.json({ ok: false, message: FEEDBACK_FILES_MESSAGES[problem], problem }, { status });
 }
 
 /** The declared body length, or `null` when there is none or it is not a whole number of bytes. */
@@ -61,7 +67,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const declared = declaredLength(request);
   if (declared === null) return refuse(411, "Send the report with its length (Content-Length).");
-  if (declared > MAX_FEEDBACK_REQUEST_BYTES) return refuse(413, FEEDBACK_FILES_MESSAGES.too_large);
+  if (declared > MAX_FEEDBACK_REQUEST_BYTES) return refusePictures(413, "together_too_large");
 
   const session = await auth.api.getSession({ headers: request.headers });
   const userId = session?.user.id ?? null;
@@ -82,7 +88,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const read = await readBoundedBody(request.body, declared);
-  if (!read.ok) return refuse(413, FEEDBACK_FILES_MESSAGES.too_large);
+  if (!read.ok) return refusePictures(413, "together_too_large");
 
   let body: unknown;
   let files: File[] = [];
@@ -105,7 +111,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!parsed.ok) return refuse(400, parsed.message);
   const counted = checkFeedbackFiles(files);
   if (!counted.ok) {
-    return refuse(counted.problem === "too_large" ? 413 : 400, FEEDBACK_FILES_MESSAGES[counted.problem]);
+    const tooLarge = counted.problem === "too_large" || counted.problem === "together_too_large";
+    return refusePictures(tooLarge ? 413 : 400, counted.problem);
   }
 
   if (!userId && !parsed.submission.sharedPage) {

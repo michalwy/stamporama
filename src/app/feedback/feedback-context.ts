@@ -1,10 +1,11 @@
 "use client";
 
-import { FEEDBACK_ERRORS_MAX } from "@/lib/feedback-rules";
+import { FEEDBACK_ERRORS_MAX, type FeedbackContext } from "@/lib/feedback-rules";
 
-// What rides along with a report (#2720): gathered in the browser at the moment of sending, so the
-// person reporting does not have to describe their own machine. The dialog names every field here
-// (`attached` in `feedback-labels.ts`, #3641): a new one is added to that sentence and the user guide.
+// What rides along with a report (#2720): gathered in the browser as the dialog opens, so the person
+// reporting does not have to describe their own machine. The dialog names every field here (`attached` in
+// `feedback-labels.ts`, #3641) and shows its value (`feedback-sent-along.ts`, #3642): a new one is added
+// to both and to the user guide.
 
 /** The page's last few script errors. Kept from the moment this module loads — which is when a
  *  screen carrying the entry point is first drawn — so an error that happened before the dialog was
@@ -27,16 +28,6 @@ if (typeof window !== "undefined" && !globalForFeedback.stamporamaFeedbackListen
     const reason: unknown = event.reason;
     remember(`Unhandled rejection: ${reason instanceof Error ? reason.message : String(reason)}`);
   });
-}
-
-export interface FeedbackContext {
-  route: string;
-  userAgent: string;
-  viewport: string;
-  language: string;
-  timeZone: string;
-  theme: string;
-  recentErrors: string[];
 }
 
 export function collectFeedbackContext(): FeedbackContext {

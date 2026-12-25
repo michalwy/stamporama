@@ -1,4 +1,4 @@
-# Reporting a problem
+# Sending feedback
 
 Something does not work, something could be better, or you have a question about Stamporama itself:
 say so from where you are.
@@ -6,7 +6,7 @@ say so from where you are.
 **Whether reports go to whoever runs your installation is that installation's setting, and it is off
 unless they turned it on.** The icon in the sidebar says which it is:
 
-- **Report a problem**: in-app feedback is on, and the rest of this page is about it.
+- **Send feedback**: in-app feedback is on, and the rest of this page is about it.
 - **Report an issue on GitHub**: it is off. The link opens a new, empty issue in the Stamporama
   project, in a new tab. That page is public and needs a GitHub account, so leave out names, addresses
   and links to pages somebody shared with you. The pages shared by link then carry no way to report.
@@ -25,8 +25,8 @@ it. Older versions ignore the setting, so it can be there early.
 
 ## From inside a collection
 
-Choose **Report a problem** — the speech-bubble icon in the row at the bottom of the sidebar. Pick what it is — a **problem**, an **idea** or a **question** — and write what you did,
-what you expected and what happened.
+Choose **Send feedback** — the speech-bubble icon in the row at the bottom of the sidebar. Pick what it is —
+a **problem**, an **idea** or a **question** — and write what you did, what you expected and what happened.
 
 Sent with your words, so you do not have to describe your own machine:
 
@@ -36,8 +36,12 @@ Sent with your words, so you do not have to describe your own machine:
 - your browser, the window size, your language and time zone, and the theme (light or dark);
 - the last few script errors the page ran into, if any.
 
-The dialog lists the same things above its buttons. None of the stamps, prices or photos in your
-collection are attached; only what you write and the pictures you add.
+The dialog names the same things under the form. **Show all that is sent along** opens the list with every
+value, exactly as it will be stored, so you can read it before you send. None of the stamps, prices or photos in your
+collection are attached; only what you write and the pictures you add, with their file names.
+
+If a report cannot be sent, because a picture is too large or too many were sent within an hour, the dialog says
+why and stays open. What you wrote and the pictures you added are still there.
 
 ## Adding pictures
 
@@ -45,8 +49,8 @@ A screenshot often says more than a paragraph. **Paste one** (Ctrl+V, or ⌘V on
 the dialog — the message field included — or choose **Add pictures** to pick files. Each picture is
 shown under the message with a button to remove it again.
 
-Up to **5 pictures** go with one report, each at most **10 MB**, and only pictures: **PNG, JPEG or
-WebP**. Anything else is refused with a sentence saying why, before or when you send. The same holds
+Up to **5 pictures** go with one report, each at most **10 MB** and **20 MB together**, and only pictures: **PNG, JPEG or
+WebP**. Anything else is refused with a sentence saying which limit was passed, before or when you send. The same holds
 on a page shared with you, with or without an account.
 
 A screenshot shows whatever was on the screen. Crop or cover what you would not want the
@@ -57,7 +61,7 @@ pictures are deleted. The report itself stays.
 
 ## Through your assistant
 
-Where in-app feedback is on, an [assistant you connected](agent-api.md#reporting-a-problem-with-stamporama-itself)
+Where in-app feedback is on, an [assistant you connected](agent-api.md#sending-feedback-about-stamporama-itself)
 can send the report for you, for example when one of its own tools fails. It is sent in your name, as if you
 had written it here, and is marked as sent by an assistant. There is no screen to describe, so besides
 your account and the app's version nothing is sent but the words and the pictures. Pictures sent this way
@@ -73,16 +77,18 @@ and are not in the list.
 
 The pages a seller shares by link — an offer's specification, a proposal, a post's preview, a
 choice of copies, a trade — carry a small **Report a problem** link at the bottom, in the page's
-language, with a **Source code** link to the program's source beside it. Reporting needs no account. You may leave an email address if you want an answer; it is
-optional. You may add pictures the same way as inside the app (above).
+language, with a **Source code** link to the program's source beside it. Reporting needs no account. You may
+leave an email address if you want an answer; it is optional. You may add pictures the same way as inside the app (above).
 
 The same details go with the report as from inside the app, **without an account or a collection**: the
 page's address, the app's version, your browser, window size, language, time zone, theme and the page's
 last script errors. The one exception is a person who is signed in to Stamporama in the same browser:
-their account goes with the report here too.
+their account goes with the report here too. The dialog then says so, shows the account in the list of what
+is sent along, and does not ask for an email address.
 
 The link in your address bar is private to you, so it is **not** stored with the report: the address is
-kept without its secret part, which leaves only which kind of page it was.
+kept without its secret part, which leaves only which kind of page it was. The list of what is sent along
+shows it that way too.
 
 ## Where reports go
 

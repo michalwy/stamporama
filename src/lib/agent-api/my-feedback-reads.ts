@@ -30,7 +30,7 @@ export function readFeedbackPictures(attachments: readonly string[]): { name: st
   });
   if (files.reduce((sum, { bytes }) => sum + bytes.length, 0) > MAX_MCP_FEEDBACK_BYTES) {
     throw reportRefused(
-      `The pictures of one report may be at most ${MAX_MCP_FEEDBACK_BYTES.toLocaleString("en-US")} bytes together, before base64. Larger ones can be sent from the app, with “Report a problem”.`
+      `The pictures of one report may be at most ${MAX_MCP_FEEDBACK_BYTES.toLocaleString("en-US")} bytes together, before base64. Larger ones can be sent from the app, with “Send feedback”.`
     );
   }
   const checked = checkFeedbackFiles(files.map(({ bytes }) => ({ size: bytes.length })));

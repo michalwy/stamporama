@@ -21,7 +21,7 @@ import { updateFeedbackReportAction } from "@/app/actions/admin";
 import { THUMB_OBJECT_FIT } from "@/app/photo-viewer";
 import { formatAttachmentSize } from "@/lib/conversation-attachment-rules";
 
-// The reports sent with "Report a problem", in the administrator's panel (#2720): the list, narrowed
+// The reports sent with "Send feedback", in the administrator's panel (#2720): the list, narrowed
 // by status, and one report opened with everything sent with it and the three things an
 // administrator sets — its status, the issue it became, a note.
 
