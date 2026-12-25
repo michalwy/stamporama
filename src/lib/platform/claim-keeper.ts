@@ -11,6 +11,7 @@
 // Pure on purpose: the store is a parameter.
 
 import { answeredWithin, LEASE_TIMES, msSince, now, type LeaseTimes, type Moment } from "./lease-keeper";
+import { logError } from "./server-log";
 
 /** Extend the claims of these holders that have not ended, and say which those are. */
 export type RenewClaims = (holders: readonly string[], lastsMs: number) => Promise<readonly string[]>;
@@ -64,7 +65,7 @@ export function claimKeeper(renew: RenewClaims, times: LeaseTimes = LEASE_TIMES)
         else claim.lost = true;
       }
     } catch (err) {
-      if (!saidTrouble) console.error("[jobs] renewing the claims on jobs in hand failed; trying again", err);
+      if (!saidTrouble) logError("[jobs] renewing the claims on jobs in hand failed; trying again", err);
       saidTrouble = true;
       nextIn = times.askEveryMs;
     }

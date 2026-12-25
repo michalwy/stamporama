@@ -15,6 +15,8 @@ import {
   type ExternalProvider,
 } from "./auth-source";
 import { SIGNED_OUT_PATH, SIGN_IN_REFUSED_PATH } from "./sign-in-return";
+import { LoggableError } from "./platform/error-text";
+import { logError } from "./platform/server-log";
 
 // Better Auth as an installation with an external provider configures it (#3479; ADR-0096 decisions 2
 // to 5 and 11). `auth.ts` picks between this and the accounts the app keeps itself.
@@ -205,8 +207,7 @@ async function askProvider(provider: ExternalProvider, context: ProviderContext)
   if (!known()) {
     asking ??= register(provider, context)
       .catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error);
-        console.error(`[auth] the external provider cannot be used: ${reason}.`);
+        logError("[auth] the external provider cannot be used", error);
       })
       .finally(() => (asking = null));
     await asking;
@@ -225,7 +226,7 @@ async function register(provider: ExternalProvider, context: ProviderContext): P
   const found = described.context.socialProviders.find(({ id }) => id === EXTERNAL_PROVIDER_ID);
   if (!found) throw new Error("it does not answer, or lacks something the app needs");
   if (found.issuer !== provider.issuer) {
-    throw new Error(`it calls itself ${found.issuer}, and ${OIDC_ISSUER_SETTING} is ${provider.issuer}`);
+    throw new LoggableError(`it calls itself ${found.issuer}, and ${OIDC_ISSUER_SETTING} is ${provider.issuer}`);
   }
   context.socialProviders.push(found);
 }

@@ -2,6 +2,7 @@ import "server-only";
 import { Client } from "pg";
 import { databaseConnection, prisma } from "../db";
 import type { Wakeups } from "./jobs";
+import { logInfo, logWarning } from "./server-log";
 
 // How a process that queued work wakes those that do it (#3454; ADR-0094 decision 7): a PostgreSQL
 // notification that carries the queue's id and nothing else. The queue is still the table, and the
@@ -60,7 +61,7 @@ export function databaseWakeups({
         });
         await client.connect();
         await client.query(`LISTEN ${client.escapeIdentifier(channel)}`);
-        if (saidTrouble) console.log("[jobs] listening for queued work again");
+        if (saidTrouble) logInfo("[jobs] listening for queued work again");
         saidTrouble = false;
         // Whatever was queued while nobody listened.
         if (!stopped) woken(null);
@@ -84,7 +85,7 @@ export function databaseWakeups({
             await listenOn(client);
           } catch (err) {
             if (!stopped && !saidTrouble) {
-              console.warn("[jobs] listening for queued work failed; the polls find it until this works again", err);
+              logWarning("[jobs] listening for queued work failed; the polls find it until this works again", err);
               saidTrouble = true;
             }
           }

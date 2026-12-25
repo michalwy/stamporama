@@ -1,6 +1,7 @@
 import "server-only";
 import { collectionDb } from "../db-handles";
 import { readOutcome } from "./shortlist-rules";
+import { logError } from "../platform/server-log";
 
 /**
  * Note how the collector's identification of a tile compared with the AI's last read of it (#3182),
@@ -46,6 +47,6 @@ export async function recordReadOutcome(
     );
     await collectionDb(collectionId).aiUsage.update({ where: { id: ledger.id }, data: { outcome } });
   } catch (err) {
-    console.error(`[ai-suggestions] noting the outcome of tile ${tileId} failed`, err);
+    logError(`[ai-suggestions] noting the outcome of tile ${tileId} failed`, err);
   }
 }

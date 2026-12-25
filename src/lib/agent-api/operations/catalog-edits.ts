@@ -63,6 +63,7 @@ import { readIssue, readStamp } from "./records";
 import { loadStampLabels, resolveStampRefsEach, stampNoOf, stampIdFromRef } from "./stamp-refs";
 import { compact, type AgentIssueDetail, type AgentStampDetail } from "../collection-reads";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
+import { logError } from "../../platform/server-log";
 
 // Building the catalogue (#1438): create an issue with the stamps its catalogue numbers generate,
 // add stamps and variant runs to it, and correct names, translated names, catalogue numbers and
@@ -1664,7 +1665,7 @@ export async function updateStampNumbersFromParams(
         ...(changesName ? { replacedName: stamp.name } : {}),
       });
     } catch (err) {
-      if (!isApiError(err)) console.error("[api/v1] update_stamps update failed", err);
+      if (!isApiError(err)) logError("[api/v1] update_stamps update failed", err);
       updates.push({ ...refusalOf(index, err), entry });
     }
   }
@@ -1730,7 +1731,7 @@ export async function createIssuesFromParams(context: OperationContext, params: 
       });
       issues.push({ index, status: "created", issue: await createIssueFromParams(context, one) });
     } catch (err) {
-      if (!isApiError(err)) console.error("[api/v1] create_issues issue failed", err);
+      if (!isApiError(err)) logError("[api/v1] create_issues issue failed", err);
       issues.push(refusalOf(index, err));
     }
   }

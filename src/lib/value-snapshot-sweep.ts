@@ -1,6 +1,7 @@
 import "server-only";
 import { periodicJob } from "./platform/jobs";
 import { recordValueSnapshots } from "./value-snapshots";
+import { logInfo } from "./platform/server-log";
 
 // The periodic pass behind the daily value snapshots (#652), listed in `instrumentation-node.ts`:
 // hourly, by whichever process asks first. Hourly rather than daily so a day's row is written even when
@@ -19,7 +20,7 @@ export const valueSnapshotSweep = periodicJob({
     const pass = await recordValueSnapshots();
     // Quiet on the hourly updates; says something when a day's first rows land or a collection fails.
     if (pass.created > 0 || pass.failed > 0) {
-      console.log(
+      logInfo(
         `[value-snapshots] ${pass.recorded} collection(s) recorded (${pass.created} new day), ` +
           `${pass.areaRows} area row(s), ${pass.failed} failed`
       );

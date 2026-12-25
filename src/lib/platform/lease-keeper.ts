@@ -17,7 +17,9 @@
 // `askForLease`, at the end, is the small sibling: a lease for one piece of work and no longer (#3453).
 // The many claims on queued jobs are renewed together, by `claim-keeper.ts`.
 //
-// Pure on purpose, no imports, like `jobs.ts`: the store is a parameter.
+// Pure on purpose, and imports only the log, like `jobs.ts`: the store is a parameter.
+
+import { logError, logInfo, logWarning } from "./server-log";
 
 /** The lease itself, wherever it is kept. Each question may fail or never be answered. */
 export interface LeaseStore {
@@ -141,7 +143,7 @@ export function keepLease({
     });
 
   const trouble = (what: string, err: unknown) => {
-    if (!saidTrouble) console.error(`[jobs] ${what}; trying again`, err);
+    if (!saidTrouble) logError(`[jobs] ${what}; trying again`, err);
     saidTrouble = true;
   };
 
@@ -179,11 +181,11 @@ export function keepLease({
           if (stopped) return;
           // An answer that took longer than the lease lasts is worth nothing: ask again.
           if (held()) {
-            console.log(`[jobs] ${words.gained} (term ${term})`);
+            logInfo(`[jobs] ${words.gained} (term ${term})`);
             saidWaiting = false;
             gained();
             if (!(await lostWhileHolding(term))) return;
-            console.warn(`[jobs] ${words.lease} is lost: this process claims nothing until it has it again`);
+            logWarning(`[jobs] ${words.lease} is lost: this process claims nothing until it has it again`);
             term = null;
             await lost();
           }
@@ -191,7 +193,7 @@ export function keepLease({
           continue;
         }
         if (!saidWaiting) {
-          console.log(
+          logInfo(
             `[jobs] ${words.lease} is ${words.othersAre} for ${Math.ceil(answer.heldForMs / 1000)} s more; this process waits for it`
           );
           saidWaiting = true;
@@ -204,7 +206,7 @@ export function keepLease({
     }
   };
 
-  const keeping = keep().catch((err) => console.error(`[jobs] keeping ${words.lease} failed`, err));
+  const keeping = keep().catch((err) => logError(`[jobs] keeping ${words.lease} failed`, err));
 
   return {
     held,
@@ -218,7 +220,7 @@ export function keepLease({
       try {
         await store.giveBack(mine);
       } catch (err) {
-        console.error(`[jobs] giving ${words.lease} back failed; it ends by itself`, err);
+        logError(`[jobs] giving ${words.lease} back failed; it ends by itself`, err);
       }
     },
   };

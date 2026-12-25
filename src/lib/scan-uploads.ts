@@ -46,6 +46,7 @@ import {
   SWEEPABLE_SCAN_UPLOAD_STATUSES,
   type ScanUploadStatus,
 } from "./scan-upload-status-rules";
+import { logError } from "./platform/server-log";
 
 /**
  * A card scan uploaded in **parts** (#590).
@@ -858,7 +859,7 @@ export async function prepareScanUpload({
     try {
       await commitDetectedCut(upload.collection.ownerId, collectionId, sheet.id);
     } catch (err) {
-      console.error(`[scan-uploads] cutting scan ${upload.id} from its detected boxes failed`, err);
+      logError(`[scan-uploads] cutting scan ${upload.id} from its detected boxes failed`, err);
     }
     await collectionDb(collectionId).scanUpload.updateMany({
       where: { id: upload.id, status: "preparing" },
@@ -1093,7 +1094,7 @@ export async function gcStaleScanUploads(
       await discardUpload(upload);
       swept.push(upload);
     } catch (err) {
-      console.error(`[scan-uploads] could not sweep scan ${upload.id}; the next pass tries again`, err);
+      logError(`[scan-uploads] could not sweep scan ${upload.id}; the next pass tries again`, err);
     }
   }
 

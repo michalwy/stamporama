@@ -90,6 +90,7 @@ import {
   turnoverBackTurn,
   type BackTurnover,
 } from "./back-turnover";
+import { logError } from "./platform/server-log";
 
 /**
  * Scan sheet ingest (#566, ADR-0033): a stockbook card is scanned whole, the scan is retained, its
@@ -187,7 +188,7 @@ async function queueConditionCheck(
   as: "soon" | "background"
 ): Promise<void> {
   await enqueueConditionReads(collectionId, where, as).catch((err) => {
-    console.error("[ai-condition] queueing tiles for the condition check failed", err);
+    logError("[ai-condition] queueing tiles for the condition check failed", err);
   });
 }
 
@@ -809,7 +810,7 @@ export async function commitCut(
     // The new tiles go in line to be read by the AI model (#3181), when the collection has it read
     // tiles after the cut. Best-effort: a cut never fails over a suggestion.
     await enqueueAfterCut(owner.collectionId, sheetId).catch((err) => {
-      console.error(`[ai-suggestions] queueing the tiles of sheet ${sheetId} failed`, err);
+      logError(`[ai-suggestions] queueing the tiles of sheet ${sheetId} failed`, err);
     });
     await queueConditionCheck(owner.collectionId, { frontSheetId: sheetId }, "background");
     return report;
@@ -1239,7 +1240,7 @@ async function cropHash(crop: Crops[number]): Promise<bigint | null> {
   try {
     return toStoredHash(await computeDHash(crop.full.buffer));
   } catch (err) {
-    console.error("[scan-sheets] hashing a tile crop failed", err);
+    logError("[scan-sheets] hashing a tile crop failed", err);
     return null;
   }
 }

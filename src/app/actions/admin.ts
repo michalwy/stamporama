@@ -15,6 +15,7 @@ import {
 } from "@/lib/admin";
 import { updateFeedbackReport, type FeedbackUpdate } from "@/lib/feedback";
 import { deleteFeedbackReportAsAdmin } from "@/lib/feedback-deletion";
+import { logError } from "@/lib/platform/server-log";
 
 // The administrator's panel's actions (#2719). Each resolves the session itself and hands the
 // account's id to `src/lib/admin.ts`, which is where "is this an administrator" is decided — a
@@ -40,7 +41,7 @@ async function run(work: (id: string) => Promise<{ bytesDeleted?: boolean } | vo
     return { status: "ok", bytesDeleted: outcome?.bytesDeleted };
   } catch (error) {
     if (error instanceof AdminError) return { status: "error", message: error.message };
-    console.error("[admin] action failed", error);
+    logError("[admin] action failed", error);
     return { status: "error", message: "That did not work. Nothing was changed — try again." };
   }
 }

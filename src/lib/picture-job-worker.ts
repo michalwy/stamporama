@@ -26,6 +26,7 @@ import {
   setBackTurnover,
   turnTileSide,
 } from "./scan-sheets";
+import { logError, logWarning } from "./platform/server-log";
 
 // The work on pictures that requests ask for (#3577; ADR-0099): an uploaded photo made into its two sizes,
 // and everything that reads a whole card scan. `picture-jobs.ts` is the queue and says why.
@@ -85,12 +86,12 @@ async function runPictureJob(job: ClaimedPictureJob): Promise<JobOutcome> {
   } catch (err) {
     if (err instanceof ClosedError) throw err;
     if (err instanceof PictureJobTakenOverError) {
-      console.warn(`[pictures] job ${id} was taken over while it ran; dropped here`);
+      logWarning(`[pictures] job ${id} was taken over while it ran; dropped here`);
       return;
     }
     await failPictureJob(job, isRefusal(err) ? err.message : null);
     if (!isRefusal(err)) {
-      console.error(`[pictures] job ${id} (${kind}) failed`, err);
+      logError(`[pictures] job ${id} (${kind}) failed`, err);
       outcome = { failed: err instanceof Error ? err.message : String(err) };
     }
   }

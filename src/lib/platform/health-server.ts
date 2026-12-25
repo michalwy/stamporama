@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { METRICS_CONTENT_TYPE } from "./metrics";
+import { logError } from "./server-log";
 
 // What a process that serves nothing else answers on a port of its own: the two health addresses (#3459;
 // ADR-0094 decisions 3 and 5), as the app's own routes do (`src/app/api/health/`), and `/metrics`, what
@@ -29,7 +30,7 @@ export function healthServer(isReady: () => Promise<boolean>, metrics: () => Pro
           return send(200, METRICS_CONTENT_TYPE, await metrics());
         } catch (err) {
           // None rather than some: a queue that is missing would look like one with nothing to do.
-          console.error("[metrics] counting the queues failed", err);
+          logError("[metrics] counting the queues failed", err);
           return answer(503, { status: "unavailable" });
         }
       default:

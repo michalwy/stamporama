@@ -45,6 +45,7 @@ import type {
 } from "../offer-reads";
 import type { ListResponse } from "../list";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
+import { logError } from "../../platform/server-log";
 
 // Working on offers (#711) — the second agent workflow: find what is not listed, see what it is
 // worth, draft a listing, price it and write its texts.
@@ -836,7 +837,7 @@ export async function withdrawOffers(
           : {}),
       });
     } catch (err) {
-      if (!isApiError(err)) console.error("[api/v1] withdraw_offer offer failed", err);
+      if (!isApiError(err)) logError("[api/v1] withdraw_offer offer failed", err);
       offers.push({ ...refusalOf(index, err), offerId });
     }
   }

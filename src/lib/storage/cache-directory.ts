@@ -13,6 +13,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { bytesToEvict, cacheLowWaterBytes, cacheMaxBytes } from "./cache-rules";
 import { scheduleEviction, type EvictionSchedule } from "./cache-eviction-queue";
+import { logInfo } from "../platform/server-log";
 
 /**
  * One directory of the local storage cache (#591), and everything known about what is in it.
@@ -259,7 +260,7 @@ export class CacheDirectory {
     const swept = await remove(doomed);
     this.lastPass = { usedBytes: used - swept.bytes };
     if (swept.files > 0) {
-      console.log(
+      logInfo(
         `[storage-cache] evicted ${swept.files} cached object(s), freeing ${swept.bytes} B ` +
           `(cap ${maxBytes} B, low-water ${cacheLowWaterBytes(maxBytes)} B)`
       );

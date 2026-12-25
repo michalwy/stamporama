@@ -2,6 +2,7 @@ import "server-only";
 import { runAuctionReminders } from "./auction-reminder";
 import { kickMailWorker } from "./mail/worker";
 import { periodicJob } from "./platform/jobs";
+import { logInfo } from "./platform/server-log";
 
 // The periodic pass behind the morning auction reminder (#1373), listed in `instrumentation-node.ts`
 // — the same in-process shape as the daily value snapshots (#652), and nothing outside the instance.
@@ -21,7 +22,7 @@ export const auctionReminderSweep = periodicJob({
     const pass = await runAuctionReminders();
     // Quiet on the passes where nothing was due; says something when a day was done or failed.
     if (pass.sent > 0 || pass.empty > 0 || pass.failed > 0) {
-      console.log(
+      logInfo(
         `[auction-reminder] ${pass.sent} reminder(s) queued, ${pass.empty} with nothing ending, ` +
           `${pass.failed} failed`
       );

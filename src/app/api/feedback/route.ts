@@ -19,6 +19,7 @@ import {
 import { readBoundedBody } from "@/lib/bounded-body";
 import { clientAddress } from "@/lib/rate-limit";
 import { rateLimit } from "@/lib/rate-limit-store";
+import { logError } from "@/lib/platform/server-log";
 
 // `POST /api/feedback` (#2720) — where the feedback dialog sends, from inside the app and from the
 // pages shared with customers.
@@ -142,7 +143,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json(userId ? { ok: true, id } : { ok: true });
   } catch (error) {
     if (error instanceof FeedbackAttachmentError) return refuse(422, error.message);
-    console.error("[feedback] could not store a report", error);
+    logError("[feedback] could not store a report", error);
     return refuse(500, "The report could not be stored. Try again in a moment.");
   }
 }

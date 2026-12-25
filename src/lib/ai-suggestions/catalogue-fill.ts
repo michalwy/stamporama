@@ -31,6 +31,7 @@ import {
 } from "./catalogue-fill-rules";
 import { AI_MODELS, DEFAULT_AI_MODEL, currentAiModelId } from "./models";
 import { AI_CATALOGUE_FILL_WORKER } from "./queue";
+import { logError } from "../platform/server-log";
 
 // Filling the catalogue's empty fields from each stamp's own catalogue photo, through the Batch API
 // (#3265; ADR-0089 §12). The collector presses *Fill empty fields from photos* in Settings → AI
@@ -366,7 +367,7 @@ export async function prepareCatalogueRun(
   const progress = latestValueWriter<number>({
     everyMs: PROGRESS_EVERY_MS,
     write: (done) => collectionDb(collectionId).aiCatalogueFillRun.updateMany({ where: stillOurs(claimed), data: { done } }),
-    onError: (err) => console.error("[ai-catalogue-fill] writing a run's progress failed", err),
+    onError: (err) => logError("[ai-catalogue-fill] writing a run's progress failed", err),
   });
   try {
     while (held()) {
@@ -500,7 +501,7 @@ export const catalogueFillQueue: SharedQueueSpec<ClaimedCatalogueRun> = {
     try {
       return await prepareCatalogueRun(claimed, held);
     } catch (err) {
-      console.error(`[ai-catalogue-fill] preparing run ${claimed.id} failed`, err);
+      logError(`[ai-catalogue-fill] preparing run ${claimed.id} failed`, err);
       await endRun(claimed, "The run could not be prepared. Start it again.").catch(() => {});
       return { failed: err instanceof Error ? err.message : String(err) };
     }

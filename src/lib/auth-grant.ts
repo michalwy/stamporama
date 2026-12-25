@@ -12,6 +12,7 @@ import {
 } from "./auth-grant-rules";
 import { ProviderKeysError, verifySigned } from "./auth-provider-keys";
 import { EXTERNAL_PROVIDER_ID, externalAccountKey, type ExternalProvider } from "./auth-source";
+import { logError } from "./platform/server-log";
 
 // Checking a grant to create a collection (#3480; ADR-0096 decision 6). It is checked wherever it is
 // used: as a ground to be let in, on the page, and again when the form is sent. **Checking reads only**;
@@ -60,7 +61,7 @@ async function checkGrant(
     grant = readGrant(verified.claims);
   } catch (error) {
     if (!(error instanceof ProviderKeysError)) throw error;
-    console.error(`[auth] a grant to create a collection was refused unchecked: ${error.message}`);
+    logError(`[auth] a grant to create a collection was refused unchecked`, error);
     return { ok: false, reason: "cannot-check" };
   }
   if (!grant) return { ok: false, reason: "not-valid" };

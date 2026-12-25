@@ -37,6 +37,7 @@ import { invalidRequest, isApiError } from "../errors";
 import { optionalBoolean, optionalString, requiredString, stringList } from "../params";
 import { loadStampLabels, resolveStampRefs, resolveStampRefsEach, stampNoOf } from "./stamp-refs";
 import type { Operation, OperationContext, ParsedParams } from "../types";
+import { logError } from "../../platform/server-log";
 
 // A stamp's Colnect item-ID through the agent API (#1445) — the link listing on Colnect, the Colnect
 // links and the list sync all read, supplied by an assistant that has the stamp's Colnect page or a
@@ -197,7 +198,7 @@ export async function writeColnectIdPairs(context: OperationContext, params: Par
       const answer = await writeStampColnectId(context, stamp.stampId, colnectId);
       pairs.push({ index, entry, ...answer, status: answer.status === "unchanged" ? "unchanged" : "written" });
     } catch (err) {
-      if (!isApiError(err)) console.error("[api/v1] set_stamp_colnect_ids pair failed", err);
+      if (!isApiError(err)) logError("[api/v1] set_stamp_colnect_ids pair failed", err);
       pairs.push({ ...refusalOf(index, err), entry });
     }
   }
@@ -363,7 +364,7 @@ export async function matchColnectIds(context: OperationContext, params: ParsedP
         const answer = await writeStampColnectId(context, row.stamp.stampId, row.colnectId);
         applied.push({ ...row, status: "written", stamp: { ...row.stamp, colnectId: answer.colnectId } });
       } catch (err) {
-        if (!isApiError(err)) console.error("[api/v1] match_colnect_ids write failed", err);
+        if (!isApiError(err)) logError("[api/v1] match_colnect_ids write failed", err);
         applied.push({ ...refusalOf(row.index, err), entry: entries[row.index] });
       }
     }

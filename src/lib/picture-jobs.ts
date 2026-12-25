@@ -12,6 +12,7 @@ import {
 import { kickQueue } from "./platform/jobs";
 import { PRIORITY_OF } from "./platform/job-classes";
 import type { JobsOf } from "./platform/shared-queue";
+import { logError } from "./platform/server-log";
 
 // Work on pictures that a request asks for and does not do itself (#3577; ADR-0099).
 //
@@ -134,7 +135,7 @@ export async function dropJobPicture(job: ClaimedPictureJob): Promise<void> {
   });
   if (ended === 0) return;
   await discardStagedUploads(job.collectionId, [job.uploadId]).catch((err) =>
-    console.error(`[pictures] deleting the picture of job ${job.id} failed; the sweep does it`, err)
+    logError(`[pictures] deleting the picture of job ${job.id} failed; the sweep does it`, err)
   );
 }
 

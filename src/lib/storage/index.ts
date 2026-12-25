@@ -4,6 +4,7 @@ import { S3Storage } from "./s3";
 import { withCache } from "./cache";
 import { cacheMaxBytes, describeCacheMax } from "./cache-rules";
 import type { Storage, StorageBackend } from "./types";
+import { logError, logInfo } from "../platform/server-log";
 
 export type {
   ArrivingObject,
@@ -126,12 +127,12 @@ export function getStorage(backend: string): Storage {
  * startup (e.g. a transient GCS hiccup shouldn't take the whole app down). */
 export async function logStorageStartup(): Promise<void> {
   const storage = getActiveStorage();
-  console.log(`[storage] active write backend: ${storage.describe()}`);
+  logInfo(`[storage] active write backend: ${storage.describe()}`);
   // Said once at boot whatever the answer is, the same way the retention sweeps state their
   // instance default (#577): the cap is the number that decides whether an operator has anything
   // to do about disk, and it is theirs to set. On the filesystem backend the cache is a no-op, so
   // the line says that instead of quoting a cap nothing will ever use.
-  console.log(
+  logInfo(
     storage.backend === "filesystem"
       ? "[storage-cache] not used: the filesystem backend's bytes are already local"
       : `[storage-cache] local cache of remote objects, cap: ${describeCacheMax(cacheMaxBytes())} ` +
@@ -139,12 +140,8 @@ export async function logStorageStartup(): Promise<void> {
   );
   try {
     await storage.healthCheck();
-    console.log(`[storage] health check passed (${storage.backend})`);
+    logInfo(`[storage] health check passed (${storage.backend})`);
   } catch (err) {
-    console.error(
-      `[storage] health check FAILED (${storage.backend}): ${
-        err instanceof Error ? err.message : String(err)
-      }`
-    );
+    logError(`[storage] health check FAILED (${storage.backend})`, err);
   }
 }

@@ -12,6 +12,7 @@ import {
   type PartUploads,
 } from "./storage";
 import { chunkCount, chunkRange } from "./upload-chunk-rules";
+import { logWarning } from "./platform/server-log";
 
 /**
  * A file the browser sends to storage by itself (#3579; ADR-0099 decision 6, ADR-0011 §14).
@@ -148,7 +149,7 @@ export async function otherWayFor(file: ArrivingFile): Promise<number | "app" | 
   if (!held || held.length > 0) return null;
   const other = waysIn(file).otherwise(file.partBytes);
   if (other === "app") {
-    console.warn(
+    logWarning(
       `[uploads] a browser could not send a file to the ${file.storageBackend} storage, so it goes through the app. ` +
         "The bucket has to allow PUT requests with a content-type header from the app's address (CORS)."
     );

@@ -43,6 +43,7 @@ import {
 } from "./feedback-lifecycle";
 import type { AccountMarks } from "./shell/closing-rules";
 import { getAppCommitDate, getAppVersion } from "./version";
+import { logError } from "./platform/server-log";
 
 // In-app feedback, stored and read (#2720). Sending is open to a signed-in collector and to an
 // anonymous visitor of a shared page; **reading and updating are an administrator's**, checked here
@@ -636,7 +637,7 @@ export async function purgeClosedFeedbackPictures(
       await storage.delete(row.storageKey);
       if (row.thumbKey) await storage.delete(row.thumbKey);
     } catch (error) {
-      console.error(`[feedback] could not delete the bytes of picture ${row.id}; kept for the next pass`, error);
+      logError(`[feedback] could not delete the bytes of picture ${row.id}; kept for the next pass`, error);
       continue;
     }
     gone.push(row.id);

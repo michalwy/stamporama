@@ -5,6 +5,7 @@ import { collectionDb } from "@/lib/db-handles";
 import { MAX_UPLOAD_BYTES } from "@/lib/photos/process";
 import { attachmentTooLargeMessage } from "@/lib/conversation-attachment-rules";
 import { SaleAttachmentError, addSaleAttachments } from "@/lib/sale-attachments";
+import { logError } from "@/lib/platform/server-log";
 
 // **Adding files to a sale by hand** (#2198), from the sale screen's *Attachments* card and the
 // phone's *Sales to do*.
@@ -50,7 +51,7 @@ export async function POST(
     return NextResponse.json({ attachments }, { status: 201 });
   } catch (err) {
     if (err instanceof SaleAttachmentError) return NextResponse.json({ error: err.message }, { status: 422 });
-    console.error("[sale-attachments] upload failed:", err);
+    logError("[sale-attachments] upload failed", err);
     return NextResponse.json({ error: "The file could not be saved. Please try again." }, { status: 500 });
   }
 }

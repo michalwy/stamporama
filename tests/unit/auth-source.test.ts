@@ -92,7 +92,7 @@ describe("where accounts come from", () => {
     });
     await assert.rejects(register(), /^Error: exit 1$/);
     assert.deepEqual(said.mock.calls.map((call) => call.arguments), [
-      ['[auth] Stamporama cannot start: STAMPORAMA_OIDC_CLIENT_SECRET has to be set when STAMPORAMA_IDENTITY_SOURCE is "external".'],
+      ['[auth] Stamporama cannot start: IdentitySourceError: STAMPORAMA_OIDC_CLIENT_SECRET has to be set when STAMPORAMA_IDENTITY_SOURCE is "external".'],
     ]);
   });
 });

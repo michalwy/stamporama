@@ -115,7 +115,7 @@ describe("periodicJob", () => {
     mock.timers.tick(1_000);
     await settle();
     assert.equal(runs, 2);
-    assert.equal(error.mock.calls[0]?.arguments[0], "[test] sweep failed");
+    assert.match(error.mock.calls[0]?.arguments[0], /^\[test\] sweep failed: Error at tests\/unit\/background-jobs\.test\.ts:/);
   });
 
   it("starts once however often it is started", async () => {
@@ -323,8 +323,8 @@ describe("queueWorker", () => {
     await settle();
     assert.deepEqual(ran, ["good"]);
     assert.deepEqual(
-      error.mock.calls.map((c) => c.arguments[0]),
-      ["[test] putting the queue in order failed", "[test] worker pass failed", "[test] job failed"]
+      error.mock.calls.map((c) => String(c.arguments[0]).replace(/ at tests\/unit\/background-jobs\.test\.ts:.*$/, "")),
+      ["[test] putting the queue in order failed: Error", "[test] worker pass failed: Error", "[test] job failed: Error"]
     );
   });
 
@@ -1229,7 +1229,7 @@ describe("a pass that is made for each of several (#3539)", () => {
     });
     await begin();
     await pass(1 * MINUTE);
-    assert.equal(error.mock.calls[0]?.arguments[0], "[test] failed");
+    assert.match(error.mock.calls[0]?.arguments[0], /^\[test\] failed: Error at tests\/unit\/background-jobs\.test\.ts:/);
     list(async () => {
       throw new Error("no database");
     });

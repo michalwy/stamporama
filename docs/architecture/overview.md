@@ -288,6 +288,8 @@ Stamporama uses [Prisma](https://www.prisma.io/) with the `@prisma/adapter-pg` d
 
 **Built MCP views:** `src/generated/mcp-views.ts` is the second generated, uncommitted module (#3237): `scripts/build-mcp-views.ts` bundles each view under `mcp-views/` into one HTML document and writes them there, and the MCP route compiles that module in. `pnpm install`, `pnpm build`, `pnpm dev`, `pnpm typecheck`, `pnpm test:integration` and `pnpm check:static` build it first; it is rewritten only when its content changes. `pnpm views:build` does it by hand.
 
+**The words of our own errors:** `src/lib/platform/generated-error-texts.ts` is the third (#3653), made by `scripts/build-error-texts.ts` in the same places and before the unit tests. The server's log writes an error's message only when its words stand there, so nothing that somebody typed gets into the log (`src/lib/platform/server-log.ts`; the rule is in `docs/agents/platform.md`, *The server's log*).
+
 **Migration workflow:**
 
 | Context | Command | Notes |

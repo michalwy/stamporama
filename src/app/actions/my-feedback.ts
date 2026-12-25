@@ -9,6 +9,7 @@ import { setFeedbackMail } from "@/lib/feedback-news";
 import { SIGNED_IN_LIMIT } from "@/lib/feedback-rules";
 import { feedbackEnabled } from "@/lib/feedback-setting";
 import { signInPath } from "@/lib/sign-in-redirect";
+import { logError } from "@/lib/platform/server-log";
 
 // What a person writes about their own reports from *My feedback* (#3640). Whose the report is, what may
 // be done with it and how often is `feedback-conversation.ts`, as for the MCP tools; here it is said in
@@ -46,7 +47,7 @@ async function write(work: (userId: string) => Promise<OwnReportWrite>): Promise
     const result = await work(session.user.id);
     return result.outcome === "written" ? { status: "success" } : { status: "error", message: refusal(result) };
   } catch (error) {
-    console.error("[feedback] could not write about a report", error);
+    logError("[feedback] could not write about a report", error);
     return { status: "error", message: "That could not be sent. Try again in a moment." };
   }
 }
@@ -68,7 +69,7 @@ export async function setFeedbackMailAction(on: boolean): Promise<MyFeedbackActi
     await setFeedbackMail(session.user.id, on === true);
     return { status: "success" };
   } catch (error) {
-    console.error("[feedback] could not save whether to send mail", error);
+    logError("[feedback] could not save whether to send mail", error);
     return { status: "error", message: "That could not be saved. Try again in a moment." };
   }
 }

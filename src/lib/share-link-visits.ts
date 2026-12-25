@@ -9,6 +9,7 @@ import {
   type ShareLinkHistory,
   type ShareLinkKind,
 } from "./share-link-visit-rules";
+import { logError } from "./platform/server-log";
 
 // **A share link's visit history, the database half** (#2557). `ShareLink` is one row per link ever
 // handed out and `ShareLinkVisit` one per opening of its page; the schema says why they sit beside the
@@ -114,7 +115,7 @@ export async function recordShareLinkVisit(
     });
     return true;
   } catch (err) {
-    console.error("[share-link] could not record a visit", err);
+    logError("[share-link] could not record a visit", err);
     return false;
   }
 }

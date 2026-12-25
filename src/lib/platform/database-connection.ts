@@ -22,7 +22,9 @@ import {
   type AppRoleAccess,
 } from "./app-role";
 import { column, connected, findingsOf, HISTORY, MIGRATING, whyUnfit, wordsOf, type RoleFindings } from "./app-role-check";
+import { LoggableError } from "./error-text";
 import { APPLIED_MIGRATIONS, shippedMigrations, whatIsMissing } from "./migrations";
+import { logError, logInfo, logWarning } from "./server-log";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -38,7 +40,7 @@ export interface DatabaseConnection {
 }
 
 /** The role the installation chose cannot be used. The text is for the operator. */
-export class AppRoleUnusableError extends Error {}
+export class AppRoleUnusableError extends LoggableError {}
 
 const name = escapeIdentifier;
 
@@ -126,7 +128,7 @@ export async function chooseDatabaseConnection(env: Env, ownerUrl: string): Prom
   if (byHand) throw unusable();
   // The server gives a role that is not there the same answer as a wrong password.
   const { exists, stillToCome } = await askTheOwner(ownerUrl, access.role);
-  if (stillToCome) throw new Error(stillToCome);
+  if (stillToCome) throw new LoggableError(stillToCome);
   if (!exists) {
     return asOwner(`there is no role ${name(access.role)}. \`migrate\` makes it, or says how to: README.md, "The app's own database role"`);
   }
@@ -144,12 +146,12 @@ export async function sayWhoConnects(connection: () => Promise<DatabaseConnectio
   for (;;) {
     try {
       const { said, warns } = await connection();
-      return (warns ? console.warn : console.log)(`[database] ${said}`);
+      return (warns ? logWarning : logInfo)(`[database] ${said}`);
     } catch (error) {
       // A server that does not answer, or is not at this version yet, is said by `health.ts`.
       if (error instanceof AppRoleUnusableError && error.message !== complaint) {
         complaint = error.message;
-        console.error(`[database] not connected: ${ended(complaint)}`);
+        logError(`[database] not connected: ${ended(complaint)}`);
       }
       await new Promise((resolve) => setTimeout(resolve, againAfterMs).unref());
     }

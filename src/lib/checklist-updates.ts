@@ -24,6 +24,7 @@ import {
   type ChecklistUpdateWarning,
 } from "./checklist-update-rules";
 import { translationsByLanguage } from "./translations";
+import { logError } from "./platform/server-log";
 
 // Many checklists changed in one call (#3106): the core of `update_checklists`, and of a file import
 // that carries checklists later — so it takes stamps already resolved to ids and answers in ids,
@@ -125,7 +126,7 @@ export async function runChecklistUpdates(
             if (err instanceof EntryRefused) {
               outcomes.push({ index, status: "refused", refusal: err.refusal });
             } else {
-              console.error("[checklist-updates] entry failed", err);
+              logError("[checklist-updates] entry failed", err);
               outcomes.push({ index, status: "refused", refusal: { code: "failed" } });
             }
           }

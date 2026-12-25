@@ -17,6 +17,7 @@ import {
 } from "./auction-reminder-rules";
 import { readMailConfig, summarizeMailConfig, type MailConfigSummary } from "./mail/config";
 import { enqueueMail, isMailConfigured } from "./mail/messages";
+import { logError } from "./platform/server-log";
 
 /**
  * The morning email of the watched auction lots ending that day (#1373): its settings, and the pass
@@ -255,7 +256,7 @@ export async function runAuctionReminders(
       else if (outcome.status === "empty") result.empty++;
     } catch (err) {
       result.failed++;
-      console.error(`[auction-reminder] collection ${id} failed`, err);
+      logError(`[auction-reminder] collection ${id} failed`, err);
     }
   }
   return result;

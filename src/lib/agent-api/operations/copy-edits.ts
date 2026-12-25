@@ -21,6 +21,7 @@ import { readCopy } from "./records";
 import { loadLocationPaths } from "./reads-shared";
 import { readCollectionVocabulary } from "./vocabulary";
 import type { Operation, OperationContext, ParameterSpec, ParsedParams } from "../types";
+import { logError } from "../../platform/server-log";
 
 // A copy's condition, notes, flags and tags, and its filing into a location and ref (#2985).
 //
@@ -296,7 +297,7 @@ export async function updateCopiesFromParams(
           : { index, status: "updated", copyId, ...result }
       );
     } catch (err) {
-      if (!isApiError(err)) console.error("[api/v1] update_copies entry failed", err);
+      if (!isApiError(err)) logError("[api/v1] update_copies entry failed", err);
       copies.push(refusalOf(index, err));
     }
   }

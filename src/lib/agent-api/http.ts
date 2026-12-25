@@ -9,6 +9,7 @@ import { bearerToken, resolveAgentApiAccess, type McpCaller } from "../route-aut
 import { apiCredentialSentence } from "./access-place";
 import { errorResponseBody, isApiError, rateLimited, unauthorized, type ApiError } from "./errors";
 import { API_BASE_PATH } from "./openapi";
+import { logError } from "../platform/server-log";
 
 // What the two routes of `/api/v1` share: how a call is counted (#3528), and what is answered when one
 // fails (#3481).
@@ -41,7 +42,7 @@ function assertAllowed({ ok, retryAfter }: RateLimitResult): void {
 /** The answer to `request` for whatever was thrown. A defect is logged under the route's name. */
 export function apiErrorResponse(error: unknown, request: NextRequest, route: string): NextResponse {
   const { status, body } = errorResponseBody(error);
-  if (status === 500) console.error(`[${route}] unhandled`, error);
+  if (status === 500) logError(`[${route}] unhandled`, error);
   const headers: Record<string, string> = {};
   if (isApiError(error) && error.retryAfter !== undefined) headers["Retry-After"] = String(error.retryAfter);
   if (status === 503) headers["Retry-After"] = String(CHECK_AGAIN_AFTER);

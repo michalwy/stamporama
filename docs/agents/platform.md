@@ -95,6 +95,29 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
   holds the languages. A wrong address stops the start (`src/instrumentation.ts`), unlike
   `STAMPORAMA_CLIENT_LINKS_URL`: a policy left out in silence would be found by nobody.
 
+## The server's log
+
+- **Nothing that somebody typed goes into the log** (the owner, 2026-12-25, #3653). Every line of the server's
+  own code goes through `logInfo`, `logWarning` or `logError` (`src/lib/platform/server-log.ts`), and lint
+  refuses `console` and `process.stdout` in `src/`. **A caught error is the last argument, never part of the
+  text**: `logError(\`[tag] copy ${id} failed\`, err)`. Name a thing by its identifier, not by the name a
+  person gave it; a word that comes from outside goes through `logWord`.
+- **What is written of an error** (`error-text.ts`): its type, its code, the database's own names (model, table,
+  rule), three places in the code, and its causes. Its message only when the words are known: they stand in our
+  own source, with "…" for each value, or in a short list of fixed sentences of PostgreSQL, its driver and
+  Node.js. So `throw new Error("…")` needs nothing special. The list of our own words is
+  `src/lib/platform/generated-error-texts.ts`, made by `scripts/build-error-texts.ts` where the MCP views are built.
+- **`LoggableError` lets a whole message through, values too.** Only for one made of the installation's settings
+  or of the build's own facts, such as the name of a missing migration.
+- **What the libraries print** goes through `takeOverConsole`, first thing in `src/instrumentation.ts` and
+  `src/worker.ts`: an error that nobody caught, which Next.js prints with its message, and Better Auth's lines.
+  Their text is left out, but for the beginnings in `KNOWN_OUTPUT`, and the line says where it was written.
+- In development (`NODE_ENV=development`) the console is left alone and `logError` shows the whole error.
+- **What a line can still hold**: identifiers of collections, copies, accounts and jobs, settings of the
+  installation (never a secret), the name of a storage file. `STAMPORAMA_ALLEGRO_DEBUG=1` is the one exception,
+  chosen by whoever runs the installation: it writes refused Allegro calls whole. The `migrate` step is not the
+  server: Prisma prints a failed migration with the row it failed on.
+
 ## Module boundaries
 
 `tests/unit/module-boundary.test.ts` (#3299, ADR-0092) reads the runtime import graph of `src/`

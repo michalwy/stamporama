@@ -29,6 +29,7 @@ runsAsTheRestrictedRole("the shell", [
   "phone-offers.test.ts",
   "phone-post-close.test.ts",
   "phone-posts.test.ts",
+  "server-log.test.ts",
   "sidebar-pins.test.ts",
   "stamp-model.test.ts",
   "text-trim.test.ts",

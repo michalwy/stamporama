@@ -6,6 +6,7 @@ import { deleteFilesLeft } from "./admin-deleted-files";
 import { deleteReportFiles, deleteReportRows, type ReportFiles } from "./feedback-deletion";
 import { Prisma } from "../generated/prisma/client";
 import { RESTORABLE_HOURS } from "./shell/closing-rules";
+import { logError, logInfo } from "./platform/server-log";
 
 // Deleting for good what was closed long enough ago (#3485; ADR-0098). The hourly job of
 // `instrumentation-node.ts`; the panel's own deletion (`admin.ts`) is at once and leaves this only the files
@@ -63,11 +64,11 @@ export async function deleteWhatIsDue({ only }: DueDeletionOptions = {}): Promis
     try {
       if (await work()) {
         gone.push(id);
-        console.log(`[deletion] deleted ${what} ${id}`);
+        logInfo(`[deletion] deleted ${what} ${id}`);
       }
     } catch (error) {
       done.left.push(id);
-      console.error(`[deletion] ${what} ${id} could not be deleted; the next run tries again`, error);
+      logError(`[deletion] ${what} ${id} could not be deleted; the next run tries again`, error);
     }
   };
   const everywhere = instanceTaskDb("background_work", CLOSED_TOO);

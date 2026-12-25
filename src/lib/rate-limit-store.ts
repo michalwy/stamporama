@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { prisma, type Db } from "./db";
 import { rateLimitDigest, rateLimitVerdict, type RateLimitResult } from "./rate-limit";
+import { logError } from "./platform/server-log";
 
 // Counting a rate limit, in the database (#3449; ADR-0094 §9). What the limits are for, and what a
 // count means, is `rate-limit.ts`.
@@ -56,7 +57,7 @@ export async function rateLimit(
         "endsAt" = CASE WHEN w."endsAt" <= now() THEN EXCLUDED."endsAt" ELSE w."endsAt" END
       RETURNING w."count", (EXTRACT(EPOCH FROM w."endsAt" - now()) * 1000)::double precision AS "remainingMs"`;
   } catch (error) {
-    console.error("[rate-limit] a request could not be counted, and was let through", error);
+    logError("[rate-limit] a request could not be counted, and was let through", error);
     return { ok: true, retryAfter: 0 };
   }
   // A first hit is a window beginning, which is when the ended ones go: often enough that the table
@@ -84,7 +85,7 @@ export async function rateLimitLeft(
     if (!running) return { ok: true, retryAfter: 0 };
     return rateLimitVerdict(running.count + 1, limit, running.remainingMs);
   } catch (error) {
-    console.error("[rate-limit] a count could not be read, and the request was let through", error);
+    logError("[rate-limit] a count could not be read, and the request was let through", error);
     return { ok: true, retryAfter: 0 };
   }
 }
@@ -101,7 +102,7 @@ async function sweepEndedWindows(db: CountingDb): Promise<void> {
         LIMIT ${SWEEP_LIMIT} FOR UPDATE SKIP LOCKED
       )`;
   } catch (error) {
-    console.error("[rate-limit] ended windows could not be deleted", error);
+    logError("[rate-limit] ended windows could not be deleted", error);
   }
 }
 

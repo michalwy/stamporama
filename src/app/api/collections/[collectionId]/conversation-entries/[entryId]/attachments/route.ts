@@ -5,6 +5,7 @@ import { collectionDb } from "@/lib/db-handles";
 import { MAX_UPLOAD_BYTES } from "@/lib/photos/process";
 import { attachmentTooLargeMessage } from "@/lib/conversation-attachment-rules";
 import { ConversationAttachmentError, addConversationAttachments } from "@/lib/conversation-attachments";
+import { logError } from "@/lib/platform/server-log";
 
 // **Attaching files to a conversation entry by hand** (#2150), from the *Conversation* card.
 //
@@ -49,7 +50,7 @@ export async function POST(
     return NextResponse.json({ attachments }, { status: 201 });
   } catch (err) {
     if (err instanceof ConversationAttachmentError) return NextResponse.json({ error: err.message }, { status: 422 });
-    console.error("[conversation-attachments] upload failed:", err);
+    logError("[conversation-attachments] upload failed", err);
     return NextResponse.json({ error: "The file could not be saved. Please try again." }, { status: 500 });
   }
 }

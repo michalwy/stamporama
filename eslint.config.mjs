@@ -49,6 +49,33 @@ const eslintConfig = [
     }
   },
   {
+    // The server's log holds nothing that somebody typed (#3653): every line goes through
+    // `src/lib/platform/server-log.ts`, which takes an error as its last argument and leaves its message
+    // out unless it is known. `tests/unit/server-log-guard.test.ts` holds these rules.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/platform/server-log.ts"],
+    rules: {
+      "no-console": "error",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[object.name='process'][property.name=/^(stdout|stderr)$/]",
+          message: "Write to the log with src/lib/platform/server-log.ts."
+        },
+        {
+          selector:
+            "CallExpression[callee.name=/^log(Info|Warning|Error)$/] :matches(MemberExpression[property.name=/^(message|stack|detail)$/], CallExpression[callee.name='String'])",
+          message: "Hand the error over as the last argument: its message can hold what somebody typed."
+        },
+        {
+          selector:
+            "CallExpression[callee.name=/^log(Info|Warning|Error)$/] > TemplateLiteral.arguments > Identifier.expressions[name=/^(e|err|error)$/]",
+          message: "Hand the error over as the last argument: its message can hold what somebody typed."
+        }
+      ]
+    }
+  },
+  {
     // `react-hooks` is the one plugin referenced here that is *not* registered for everything:
     // `eslint-config-next`'s `next` config object registers it under this exact glob, and `cjs` is
     // not in it (`cts` is). A rule naming a plugin that is not registered for the file being linted

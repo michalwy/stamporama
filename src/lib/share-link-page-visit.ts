@@ -4,6 +4,7 @@ import { auth } from "./auth";
 import { clientAddress } from "./rate-limit";
 import { recordShareLinkVisit } from "./share-link-visits";
 import type { ShareLinkKind } from "./share-link-visit-rules";
+import { logError } from "./platform/server-log";
 
 /**
  * Record the opening of a share link's page (#2557), from the request in hand: the address the proxy
@@ -30,6 +31,6 @@ export async function recordShareLinkPageVisit(kind: ShareLinkKind, rawToken: st
       userId: session?.user.id ?? null,
     });
   } catch (err) {
-    console.error("[share-link] could not read the visit", err);
+    logError("[share-link] could not read the visit", err);
   }
 }

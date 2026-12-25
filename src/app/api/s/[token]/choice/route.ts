@@ -5,6 +5,7 @@ import { clientAddress } from "@/lib/rate-limit";
 import { rateLimit } from "@/lib/rate-limit-store";
 import { verifySaleShareToken } from "@/lib/sale-share";
 import { saveBuyerSetChoice } from "@/lib/sale-share-choice";
+import { logError } from "@/lib/platform/server-log";
 
 // Which copy the buyer wants, on its way in (#699).
 //
@@ -71,7 +72,7 @@ export async function POST(
     // Only a sentence written for the visitor is shown as it is (#3343); anything else could carry a
     // database's or the runtime's own wording, so it is logged and answered with a fixed sentence.
     const message = visitorMessage(error, [SaleActionBlockedError]);
-    if (message === null) console.error("[sale-share choice] could not save", error);
+    if (message === null) logError("[sale-share choice] could not save", error);
     return NextResponse.json({ error: message ?? VISITOR_FALLBACK_MESSAGE }, { status: message === null ? 500 : 400 });
   }
 }

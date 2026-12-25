@@ -3,9 +3,10 @@
 // (`database-connection.ts`, #3475) have to come to the same answer from the same environment, so the
 // answer is worked out here and nowhere else.
 //
-// Pure on purpose: no import of the app's, no connection. **Nothing here may put a password, or an
+// Pure on purpose: no connection. **Nothing here may put a password, or an
 // address that holds one, into an error's text.**
 import { scryptSync } from "node:crypto";
+import { LoggableError } from "./error-text";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -20,7 +21,7 @@ export const AS_OWNER_SETTING = "STAMPORAMA_CONNECT_AS_OWNER";
 const LONGEST_NAME = 63;
 
 /** The settings say something that cannot be used. The text is for the operator. */
-export class AppRoleSettingsError extends Error {}
+export class AppRoleSettingsError extends LoggableError {}
 
 export interface AppRoleAccess {
   readonly role: string;

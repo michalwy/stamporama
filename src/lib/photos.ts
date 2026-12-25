@@ -37,6 +37,7 @@ import {
 } from "./photo-source";
 import { VARIANT_FLAG_SELECT, childIsVariant } from "./variant-classification";
 import { parsePhotoScaleInput, photoScaleColumns, type PhotoScaleColumns } from "./photo-scale";
+import { logError } from "./platform/server-log";
 
 // Server-side photo domain for inventory copies (#112) and catalog stamps (#137, ADR-0011).
 // Collection-scoped throughout; owner checks live here, never in UI. Bytes are handled via the
@@ -698,7 +699,7 @@ async function applyPhotoChangeSetForOwner(
     if (newFront) {
       await autoSeedStampMainFromFront(ownerId, collectionId, owner.itemId, newFront.photoId).catch(
         (err) => {
-          console.error("Auto-promote copy front → stamp main failed", err);
+          logError("Auto-promote copy front → stamp main failed", err);
         }
       );
     }

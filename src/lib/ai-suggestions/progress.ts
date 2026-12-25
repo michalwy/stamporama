@@ -1,5 +1,6 @@
 import "server-only";
 import { collectionDb } from "../db-handles";
+import { logError } from "../platform/server-log";
 
 // What a tile's AI read is doing right now (#3191): one short line per tile being read, such as
 // *searching “uhlan” in Poland, 1919–1921…*, which the tile dialog shows while it waits.
@@ -23,7 +24,7 @@ export async function setReadProgress(
       data: { progress: text },
     });
   } catch (err) {
-    console.error(`[ai-suggestions] what the read of tile ${tileId} is doing could not be kept`, err);
+    logError(`[ai-suggestions] what the read of tile ${tileId} is doing could not be kept`, err);
   }
 }
 

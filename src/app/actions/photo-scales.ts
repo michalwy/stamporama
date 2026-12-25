@@ -14,6 +14,7 @@ import {
   setCopyPhotoScales,
   type ScaleListPhotos,
 } from "@/lib/photo-scales";
+import { logError } from "@/lib/platform/server-log";
 
 // The writes of a copy photo's scale (#2061): one copy's photos from its Photos card, the ticked
 // copies' photos never given one from the Copies list, and the photos an offer's images lack a scale
@@ -31,7 +32,7 @@ function failure(err: unknown, fallback: string): Failure {
   if (err instanceof PhotoScaleError || err instanceof PhotoValidationError) {
     return { status: "error", message: err.message };
   }
-  console.error("[photo-scales]", err);
+  logError("[photo-scales]", err);
   return { status: "error", message: fallback };
 }
 

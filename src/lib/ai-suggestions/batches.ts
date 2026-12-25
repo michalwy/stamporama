@@ -19,6 +19,7 @@ import {
 import { batchCostMicroUsd } from "./catalogue-fill-rules";
 import { addTokenUsage, NO_TOKENS, type AiTokenUsage } from "./models";
 import type { AiFailure } from "./provider-errors";
+import { logError, logInfo } from "../platform/server-log";
 
 // Work sent through the provider's **Message Batches API** (#3265; ADR-0089 §12): requests nobody
 // waits for, billed at half price and answered within a day — the catalogue fill now, the blind
@@ -155,7 +156,7 @@ export async function submitAiBatch(
     providerBatchId = await sendRecorded(client, input.requests, createdAt);
   } catch (err) {
     const failure = await noteAiFailure(input.collectionId, err);
-    console.error(`[ai-batches] sending batch ${batch.id} failed`, err);
+    logError(`[ai-batches] sending batch ${batch.id} failed`, err);
     if (!(err instanceof Anthropic.APIError) || !certainlyRefused(err.status)) return { outcome: "unclear" };
     await takeBack(handler, batch);
     return { outcome: "refused", failure };
@@ -302,7 +303,7 @@ async function settleSending(handlers: AiBatchHandlers, collectionId: string | u
       });
       const keyAddedAt = settings?.keyAddedAt;
       const found = await lookForBatch(access.client, row, Boolean(keyAddedAt && keyAddedAt > row.createdAt));
-      console.log(`[ai-batches] batch ${row.id}, whose sending was interrupted: ${found.verdict}`);
+      logInfo(`[ai-batches] batch ${row.id}, whose sending was interrupted: ${found.verdict}`);
       if (found.verdict === "wait") await note(LOOKING_TEXT);
       else if (found.verdict === "unknown") await lose();
       else if (found.verdict === "never_taken") await takeBack(handler, row);

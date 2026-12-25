@@ -9,6 +9,7 @@ import {
   isPhotoReductionDue,
 } from "./departed-copy-photo-rules";
 import { resolveDepartedCopyPhotoTtlMs } from "./departed-copy-photo-retention";
+import { logError } from "./platform/server-log";
 
 // The reduction of a departed copy's photos (#2547) — the fourth periodic sweep beside the photo
 // staging GC (#112), the closed-offer purge (#512) and the card-scan sweep (#578). The rules (the
@@ -119,7 +120,7 @@ export async function reduceDepartedCopyPhotos(
         } catch (err) {
           // One photo that cannot be read or written is logged and left at full size; the next pass
           // tries it again, and the rest of the pass goes on.
-          console.error(`[copy-photos] could not reduce photo ${photo.id}`, err);
+          logError(`[copy-photos] could not reduce photo ${photo.id}`, err);
         }
       }
       if (reducedAny) result.copies += 1;

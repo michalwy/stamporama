@@ -18,6 +18,8 @@ import { MCP_VIEWS } from "@/lib/agent-api/view-registry";
 import { getAppVersion } from "@/lib/version";
 import { credentialCalls } from "@/lib/credential-rate-limit";
 import { MCP_LIMIT } from "@/lib/endpoint-rate-limits";
+import { logWord } from "@/lib/platform/error-text";
+import { logError, logWarning } from "@/lib/platform/server-log";
 
 // `POST /api/mcp` (#709) — the remote MCP endpoint, served by the app itself.
 //
@@ -182,8 +184,8 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
       // that notices, so it says so in the log here rather than failing for a reason nobody can
       // see. A client sending **no** header is not refused — the specification lets a server assume
       // `2025-03-26` for it, which this build speaks.
-      console.warn(
-        `[api/mcp] a client asked for MCP revision ${outcome.refusedRevision}; this build speaks ${SUPPORTED_MCP_PROTOCOL_VERSIONS.join(", ")}. If this repeats, the endpoint is behind the specification: bump the MCP SDK and list the revision — see ADR-0090.`
+      logWarning(
+        `[api/mcp] a client asked for MCP revision ${logWord(outcome.refusedRevision)}; this build speaks ${SUPPORTED_MCP_PROTOCOL_VERSIONS.join(", ")}. If this repeats, the endpoint is behind the specification: bump the MCP SDK and list the revision — see ADR-0090.`
       );
     }
 
@@ -193,7 +195,7 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
       // views without declaring it — or one still on a handshake revision, whose requests cannot —
       // gets views whose pictures never load, and nothing on its side says why. Nothing is refused
       // here that would not be anyway; the line is for whoever reads the log.
-      console.warn(
+      logWarning(
         `[api/mcp] a client asked for "${outcome.viewUseWithoutExtension}" — a view, or a tool only views call — in a request that does not declare the MCP Apps extension (io.modelcontextprotocol/ui). Such a request is offered no view-only tool, so a view it draws cannot load its pictures. If this repeats for a host that draws views, see ADR-0091.`
       );
     }
@@ -209,7 +211,7 @@ export async function POST(request: NextRequest): Promise<NextResponse | Respons
     // JSON-RPC message. Its message is deliberately not relayed: an internal message is written for
     // a maintainer reading a log, and putting it in front of an agent spends context on a sentence
     // it cannot act on (#706).
-    console.error("[api/mcp] unhandled", error);
+    logError("[api/mcp] unhandled", error);
     return NextResponse.json(
       jsonRpcErrorResponse(
         readRequestId(message),

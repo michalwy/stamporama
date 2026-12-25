@@ -13,6 +13,7 @@ import {
 } from "@/lib/copies-collage";
 import { normalizeCollagePackaging } from "@/lib/copies-collage-rules";
 import { parseOfferPhotoConfigInput, readPhotoConfigFields } from "@/lib/offer-photo-config";
+import { logError } from "@/lib/platform/server-log";
 
 // The one-off collage of ticked copies (#2052). A refusal the collector can act on — no template, no
 // platform — comes back as a message; anything else is reported as a failure to make it.
@@ -26,7 +27,7 @@ async function getSession() {
 type Failure = { status: "error"; message: string };
 
 function failure(err: unknown, fallback: string): Failure {
-  if (!(err instanceof CopiesCollageError)) console.error("[copies-collage]", err);
+  if (!(err instanceof CopiesCollageError)) logError("[copies-collage]", err);
   return { status: "error", message: err instanceof CopiesCollageError ? err.message : fallback };
 }
 

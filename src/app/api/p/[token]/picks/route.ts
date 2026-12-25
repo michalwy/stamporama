@@ -3,6 +3,7 @@ import { VISITOR_FALLBACK_MESSAGE, visitorMessage } from "@/lib/visitor-error";
 import { clientAddress } from "@/lib/rate-limit";
 import { rateLimit } from "@/lib/rate-limit-store";
 import { saveProposalBuyerPick, verifyProposalShareToken } from "@/lib/proposal-handout";
+import { logError } from "@/lib/platform/server-log";
 
 // A lot the proposal's buyer ticks or unticks on their page (#2601), on its way in.
 //
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Only a sentence written for the visitor is shown as it is (#3343); anything else could carry a
     // database's or the runtime's own wording, so it is logged and answered with a fixed sentence.
     const message = visitorMessage(error);
-    if (message === null) console.error("[proposal-share picks] could not save", error);
+    if (message === null) logError("[proposal-share picks] could not save", error);
     return NextResponse.json({ error: message ?? VISITOR_FALLBACK_MESSAGE }, { status: message === null ? 500 : 400 });
   }
 }

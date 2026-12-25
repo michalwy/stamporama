@@ -19,6 +19,7 @@ import { groupPosts } from "./platform-module-registry";
 import type { JobOutcome } from "./platform/jobs";
 import { sharedQueue, type SharedQueueSpec } from "./platform/shared-queue";
 import { together } from "./platform/turns";
+import { logError, logWarning } from "./platform/server-log";
 
 /**
  * Making the listing photos of offers (#311; ADR-0018): the queue is `offer_photo_generation`, and every
@@ -53,11 +54,11 @@ const lotOf = (job: string) => (job.startsWith(LOT) ? job.slice(LOT.length) : nu
 async function makeOfferPhotos(run: OfferPhotoRun): Promise<JobOutcome> {
   const { offerId, collectionId } = run;
   const superseded = () =>
-    console.warn(`[offer-photos] another process took over the generation for offer ${offerId}; this one is dropped`);
+    logWarning(`[offer-photos] another process took over the generation for offer ${offerId}; this one is dropped`);
   try {
     if ((await runOfferPhotoGeneration(run)) === "superseded") return superseded();
   } catch (err) {
-    console.error(`[offer-photos] generation failed for offer ${offerId}`, err);
+    logError(`[offer-photos] generation failed for offer ${offerId}`, err);
     if (!(await failOfferPhotoGeneration(run, err))) return superseded();
     const message = err instanceof Error ? err.message : String(err);
     await settleReady(collectionId, offerId, message);
@@ -67,7 +68,7 @@ async function makeOfferPhotos(run: OfferPhotoRun): Promise<JobOutcome> {
   try {
     await (await groupPosts()).refreshLotPhotosForOffer(collectionId, offerId, run.class);
   } catch (err) {
-    console.error(`[offer-photos] queueing the lot photo of offer ${offerId} failed`, err);
+    logError(`[offer-photos] queueing the lot photo of offer ${offerId} failed`, err);
   }
 }
 
@@ -77,7 +78,7 @@ async function settleReady(collectionId: string, offerId: string, failure: strin
   try {
     await settleReadyAfterPhotos(collectionId, offerId, failure);
   } catch (err) {
-    console.error(`[offer-photos] settling the ready wait of offer ${offerId} failed`, err);
+    logError(`[offer-photos] settling the ready wait of offer ${offerId} failed`, err);
   }
 }
 

@@ -1,6 +1,7 @@
 import "server-only";
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import { discoveryAddress, type ExternalProvider } from "./auth-source";
+import { LoggableError } from "./platform/error-text";
 
 // What the external provider signed, checked with its public keys: grants (#3480) and access tokens
 // (#3481). ID tokens are the sign-in library's, which does the same with the same figures.
@@ -47,7 +48,7 @@ export async function verifySigned(
   } catch (error) {
     if (error instanceof errors.JWTExpired) return { ok: false, ended: error.claim === "exp" };
     if (ABOUT_THE_TOKEN.some((kind) => error instanceof kind)) return { ok: false, ended: false };
-    throw error instanceof ProviderKeysError ? error : new ProviderKeysError(String(error));
+    throw error instanceof ProviderKeysError ? error : new ProviderKeysError("they could not be fetched", { cause: error });
   }
 }
 
@@ -65,9 +66,9 @@ const ABOUT_THE_TOKEN = [
 ];
 
 /** The provider's keys cannot be had, so nothing can be said about what it signed. */
-export class ProviderKeysError extends Error {
-  constructor(reason: string) {
-    super(`the external provider's keys cannot be read: ${reason}`);
+export class ProviderKeysError extends LoggableError {
+  constructor(reason: string, options?: ErrorOptions) {
+    super(`the external provider's keys cannot be read: ${reason}`, options);
     this.name = "ProviderKeysError";
   }
 }
