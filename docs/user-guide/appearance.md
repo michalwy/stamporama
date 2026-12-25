@@ -73,7 +73,9 @@ the form, next to the field that caused it, and stays there until you deal with 
 ## When Stamporama is updated
 
 A page you left open while Stamporama was updated still belongs to the old version. Moving to another
-screen loads the new version by itself. If you press a button first, a message at the top says:
+screen loads the new version by itself. If you go on working first, what you save is saved, and the
+page may then load again to show the new version. Now and then the new version no longer has what the
+old page asks for. Then a message at the top says:
 
 > Stamporama was updated. Reload the page to go on.
 

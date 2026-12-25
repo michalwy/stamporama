@@ -3,6 +3,11 @@ import { fileURLToPath } from "node:url";
 import { PHASE_PRODUCTION_SERVER } from "next/constants.js";
 import { deploymentIdOfBuild, deploymentIdToBuild } from "./src/lib/deployment-id.mjs";
 import { securityHeaders } from "./src/lib/security-headers.mjs";
+import { SERVER_ACTION_KEY } from "./src/lib/server-action-key.mjs";
+
+// Next.js has no setting for it but this variable, which it reads after this file. Set whatever the
+// environment says: a build with another key would refuse the pages of every other one (#3661).
+process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY = SERVER_ACTION_KEY;
 
 const distDir = process.env.NEXT_DIST_DIR ?? ".next";
 
