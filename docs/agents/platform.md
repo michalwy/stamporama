@@ -67,6 +67,13 @@ touching. Code comments that cite `platform.md` for one of these topics mean the
 
 - **A control character in source is written as an escape, never as a raw byte.** A composite map key is a natural place to want one — `` `${vendorId}\u0000${number}` `` cannot alias another concatenation the way a `-` or a `:` can — and five files had been typing the NUL *literally* into the template. It runs correctly and it typechecks, and the cost lands somewhere else entirely: `grep` and `ripgrep` classify a file holding a 0x00 byte as **binary** and skip it in silence. `grep -n "export" src/lib/issues.ts` answered with nothing at all, on a 2,500-line module exporting fifty-two things, and `rg` said only "binary file matches" — so the module was invisible to every ordinary code search until somebody happened to open it. What makes it dangerous is that the failure looks like an *answer*: a search that returns no hits reads as "this codebase does not have that", which is how `listIssueYearFacets` came to look like it did not exist. `\u0000` is the house spelling (it was already what `offer-title-template.ts` used for `EMPTY_MARK` two lines above the raw ones), it is unambiguous inside a regex literal as well as a string, and unlike `\0` no following digit can turn it into something else. The same goes for `\u0003` and any other invisible sentinel: the point of the character is that data never contains it, and none of that requires the *source file* to contain it either.
 
+- **What is shown only once is not taken off the screen by the app itself** (#3659). A page left open across an
+  update answers `router.refresh()`, `revalidatePath`, a cookie set in an action and a redirect by loading in
+  full, and a value that is stored nowhere goes with it. So neither the action that makes one nor the screen that
+  called it renews the page until the value has been read: a new token joins the list when its window is closed.
+  `tests/unit/shown-once.test.ts` holds it, and fails on a new action that answers with a secret, a token or a
+  link until it is on one of its two lists.
+
 - **An installation's privacy policy and terms are two optional addresses** (#3654; `policy-links.ts`, pure):
   `STAMPORAMA_PRIVACY_POLICY_URL` and `STAMPORAMA_TERMS_URL`. The app holds no such text. `policyLinks(language)`
   is read on the server and handed to `PolicyLinks` or `PolicyFooter` (`src/app/policy-links.tsx`): after the
